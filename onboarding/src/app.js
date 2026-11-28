@@ -9693,6 +9693,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     document.body.classList.remove('apv-present');
     main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
@@ -10622,6 +10623,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!keep && !$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {

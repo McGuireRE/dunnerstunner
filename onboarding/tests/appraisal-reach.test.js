@@ -76,10 +76,32 @@ for (const [ph, em] of [['027 $` 1', 'a$&b@x.test'], ['027 $\' 1', "a$'b@x.test"
   A.brand.site = { name: 'Tim', phone: ph, email: em, channels: [{ key: 'call', on: false }, { key: 'text', on: false }, { key: 'email', on: true }] };
   const b = pp('Before {{reach}} after.'); expect(b.includes('email me at ' + em.replace(/&/g, '&amp;') + ' after.'), 'email with $ patterns stays as typed: ' + b);
 }
-A.brand.site = site(false, false, false);
+A.brand.site = site(true, true, true);
 // a heading or name with the token is refused, with the plain message
 const MSG = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name.';
 out.refuse = { part: A.checkSetup(Object.assign({}, setup, { campaign: { kind: 'standard' } }), [{ key: 'A', option: 'Home {{reach}}', low: 1, high: 2 }]), preparedFor: A.checkSetup(Object.assign({}, setup, { preparedFor: 'Robin {{reach}}' }), ranges),
   adTitle: A.checkSections(Object.assign({}, setup, { home: { ad: { title: 'Sunny {{reach}}', body: '', ticked: true } } })), note: A.checkSetup(setup, ranges), sections: A.checkSections(setup) };
 expect(out.refuse.part === MSG && out.refuse.preparedFor === MSG && out.refuse.adTitle === MSG && out.refuse.note === '' && out.refuse.sections === '', 'a heading or name with {{reach}} is refused plainly; paragraphs, lines and tags take it: ' + JSON.stringify(out.refuse));
+// short forms at a real sentence end (Tim's rule, 29 November 2026), every way off
+A.brand.site = site(false, false, false);
+const SHORT = [['Call Dr. Smith or {{reach}}.', ''], ['Call Mrs. Jones, Ms. Lee or {{reach}}.', ''], ['Chattels, curtains etc. Any questions, {{reach}}.', 'Chattels, curtains etc.'], ['No. Call {{reach}}.', 'No.'],
+  ['See No. 5 Main Rd or {{reach}}.', ''], ['Walk up Mt. Cargill or {{reach}}.', ''],
+  // known: "St." and "Mt." never end a sentence, so a real end there takes the next sentence too; the set-up check below stops it for a vendor
+  ['I live on Main St. Any questions, {{reach}}.', '']];
+for (const [t, want] of SHORT) { const m = /<p>([\s\S]*?)<\/p>/.exec(pp(t)), got = m ? m[1] : ''; expect(got === want, 'short form ' + JSON.stringify(t) + ' gave ' + JSON.stringify(got)); expect(!/\b(Dr|Mrs|Ms|or|Call)\.?$/.test(got), 'no stub: ' + JSON.stringify(got)); }
+// the guard: every way off and {{reach}} in Tim's wording is refused on the set-up, the sections and for a send; with one way on it is not
+const OFF = 'Your contact line ({{reach}}) is in your wording, but Call, Text and Email are all switched off. Turn one on in your settings, or take {{reach}} out.';
+const base = Object.assign({}, setup, { note: 'Thank you.', priceWording: '', methodText: '', suburbLink: '', heard: { lines: [] }, home: { on: true, ad: { title: '', body: '', ticked: false }, details: [] }, buyers: { text: '', tags: [], ticked: false } });
+const gOff = { note: A.checkSetup(Object.assign({}, base, { note: null }), ranges), price: A.checkSetup(Object.assign({}, base, { priceWording: 'Words. {{reach}}' }), ranges), sectionsHeard: A.checkSections(Object.assign({}, base, { heard: { lines: [{ text: 'Hi {{reach}}', ticked: true }] } })),
+  sectionsBuyers: A.checkSections(Object.assign({}, base, { buyers: { text: 'x', tags: ['{{reach}}'], ticked: false } })), send: A.reachOffProblem(Object.assign({}, base, { note: 'Hi {{reach}}' })), clean: A.checkSetup(base, ranges), cleanSec: A.checkSections(base) };
+expect(gOff.note === OFF && gOff.price === OFF && gOff.sectionsHeard === OFF && gOff.sectionsBuyers === OFF && gOff.send === OFF, 'every way off with {{reach}} in the wording (the default note too) is refused plainly: ' + JSON.stringify(gOff));
+expect(gOff.clean === '' && gOff.cleanSec === '', 'no token, no refusal: ' + JSON.stringify([gOff.clean, gOff.cleanSec]));
+for (const [c, t, e] of [[true, false, false], [false, true, false], [false, false, true]]) { A.brand.site = site(c, t, e); expect(A.checkSetup(Object.assign({}, base, { note: null }), ranges) === '' && A.checkSections(Object.assign({}, base, { heard: { lines: [{ text: 'Hi {{reach}}', ticked: true }] } })) === '' && A.reachOffProblem({ note: '{{reach}}' }) === '', 'with one way on the token is allowed (' + [c, t, e] + ')'); }
+// a profile that has not loaded is not "all off"
+A.brand.site = {}; expect(A.checkSetup(Object.assign({}, base, { note: null }), ranges) === '', 'no profile loaded: no refusal');
+// Tim's own page still renders safely with the token and every way off (the drop is the backstop)
+A.brand.site = site(false, false, false);
+const hOff = A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: A.writeStandard(Object.assign({}, base, { note: null }), ranges, { address: 'RB 1', preparedOn: '2026-11-28', cat: { PACKAGES: {}, ITEMS: {}, CATALOGUE: [] } }).sections, fields: {} }, {});
+expect(!/\{\{reach\}\}/.test(hOff) && !hOff.includes(PHONE) && /Thank you for having me/.test(hOff), 'the default note still draws safely with every way off');
 console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+

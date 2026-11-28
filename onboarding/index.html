@@ -7711,6 +7711,7 @@ window.JOURNEY_MEDIA_HINTS = {
     // {{reach}} goes in paragraphs (the note, method text, price wording), never in a name or heading, where dropping it would leave
     // something odd
     if ([s.preparedFor].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
+    const off = reachOffProblem(Object.assign({}, s, { note: s.note == null ? DEFAULT_NOTE : s.note }), rs.map(r => r.option)); if (off) return off;
     for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
@@ -7819,6 +7820,13 @@ window.JOURNEY_MEDIA_HINTS = {
   // checks the sections screen before saving; returns a problem in plain words, or ''. Every line is checked, ticked or not: the
   // database's wording guard reads the whole set-up, so a line saying "as is" or naming a fee can't even be kept as a draft.
   const REACH_HEADING = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name.';
+  // Call, Text and Email all off (the profile loaded) while Tim's wording holds {{reach}}: the contact line would come out as nothing, so
+  // saving or sending is refused until he turns a way on or takes the token out. The drawing still drops the sentence, as a backstop.
+  const REACH_OFF = 'Your contact line ({{reach}}) is in your wording, but Call, Text and Email are all switched off. Turn one on in your settings, or take {{reach}} out.';
+  function reachOffProblem(s, extra) {
+    if (!Array.isArray(site().channels) || reachText()) return '';
+    return /\{\{reach\}\}/.test(JSON.stringify([s || {}, extra || []])) ? REACH_OFF : '';
+  }
   function checkSections(s) {
     const ho = s.headerOpt || {};
     if (s.header !== 'own' && String(ho.url || '').trim() && !httpsUrl(ho.url)) return 'The header link must start with https:// and be the link to the photo or video itself.';
@@ -7827,6 +7835,7 @@ window.JOURNEY_MEDIA_HINTS = {
       [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
     if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
+    const off = reachOffProblem(s); if (off) return off;
     for (const [where, t] of named) { const w = wordingProblem(t) || contactProblem(t); if (w) return where + ': ' + w.charAt(0).toLowerCase() + w.slice(1) + ' Change it or take it out, then save.'; }
     return '';
   }
@@ -7979,7 +7988,8 @@ window.JOURNEY_MEDIA_HINTS = {
     // every way off: a line break is always a boundary; within a line a . ! or ? ends a sentence only when whitespace or the end follows
     // (closing ** or _ marks and quotes may come between), and never after e.g. i.e. etc. St. Mt. No. approx. vs., nor inside a link.
     // Only the sentences holding the token go; a line left empty goes with them.
-    const ABBR = ['e.g', 'i.e', 'etc', 'st', 'mt', 'no', 'approx', 'vs'];
+    // "etc." ends a sentence when a capital follows ("etc. Any"); "No." is a non-end only before a digit ("No. 5"); the rest never end one
+    const ABBR = ['e.g', 'i.e', 'mr', 'mrs', 'ms', 'dr', 'st', 'mt', 'approx', 'vs'];
     const cut = line => {
       if (!/\{\{reach\}\}/.test(line)) return line;
       const links = []; line.replace(/\[[^\]]*\]\([^)]*\)/g, (m, i) => { links.push([i, i + m.length]); return m; });
@@ -7988,7 +7998,10 @@ window.JOURNEY_MEDIA_HINTS = {
         const i = m.index, e = i + m[0].length; if (links.some(l => i >= l[0] && i < l[1])) continue;
         const tail = /^(?:\*\*|__|\*|_|["')\]])*/.exec(line.slice(e))[0], after = line.slice(e + tail.length);
         if (after && !/^\s/.test(after)) continue;
-        if (/^\.$/.test(m[0]) && ABBR.includes((/([A-Za-z.]+)$/.exec(line.slice(0, i)) || [, ''])[1].toLowerCase())) continue;
+        if (m[0] === '.') {
+          const wd = (/([A-Za-z.]+)$/.exec(line.slice(0, i)) || [, ''])[1].toLowerCase();
+          if (ABBR.includes(wd) || (wd === 'etc' && !/^\s+[A-Z]/.test(after)) || (wd === 'no' && /^\s+\d/.test(after))) continue;
+        }
         const w = /^\s*/.exec(after)[0]; parts.push(line.slice(from, e + tail.length + w.length)); from = e + tail.length + w.length; re.lastIndex = from;
       }
       parts.push(line.slice(from));
@@ -8356,7 +8369,7 @@ window.JOURNEY_MEDIA_HINTS = {
   }
   window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
-    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, writeStandard, sectionsProblem,
+    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();
@@ -18210,6 +18223,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     document.body.classList.remove('apv-present');
     main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
@@ -19139,6 +19153,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!keep && !$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
