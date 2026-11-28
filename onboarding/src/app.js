@@ -9597,7 +9597,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       (next.ranges || []).forEach((r, i) => { r.low = n('apvLo' + i); r.high = n('apvHi' + i); });
       next.bedrooms = $('#apvBeds').value.trim();
       next.method = Object.assign({}, next.method || {}, { name: $('#apvMethod').value, text: $('#apvMethodText').value.trim() });
-      const bad = APPR.checkFields(next); if (bad) { atBtn(sv, bad, 'err'); return; }
+      const bad = APPR.checkFields(next) || APPR.reachOffProblem(next.method); if (bad) { atBtn(sv, bad, 'err'); return; }
       let saved = null;
       try { const d = await must(sb.from('appraisal_views').update({ fields: next }).eq('id', rec.id).select()); saved = Array.isArray(d) ? d[0] : d; } catch (_) { atBtn(sv, 'Not saved. Check you have signal, then try again.', 'err'); return; }
       rec.fields = (saved && saved.fields) || next; Object.assign(f, rec.fields); JDIRTY = false; draw();
@@ -9978,16 +9978,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      Nothing there, nothing shown: no picture, no circle; an empty tab, no tab; a way to reach him with no detail, no button. */
   const SITE_BUCKET = 'site-public';
   let SITE = null, SITE_P = null;
+  const SITE_WAIT = 5000;
   const sitePublicUrl = p => { if (!p) return ''; try { const r = sb.storage.from(SITE_BUCKET).getPublicUrl(p); return (r && r.data && r.data.publicUrl) || ''; } catch (_) { return ''; } };
   async function siteLoad() {
     try {
-      const { data, error } = await sb.rpc('site_profile_public'); if (error || !data) { SITE = SITE || {}; return SITE; }
+      const { data, error } = await sb.rpc('site_profile_public'); if (error || !data) return SITE || {};   // not loaded: SITE stays empty, so the next siteReady() tries again
       const about = {}; Object.entries(data.about || {}).forEach(([k, a]) => { about[k] = Object.assign({}, a, { image_url: sitePublicUrl(a && a.image_path) }); });
       SITE = Object.assign({}, data, { photo_url: sitePublicUrl(data.photo_path), about });
-    } catch (_) { SITE = SITE || {}; }
+    } catch (_) { return SITE || {}; }
     APPR.brand.site = SITE; siteHeader(); return SITE;
   }
-  const siteReady = () => SITE ? Promise.resolve(SITE) : (SITE_P = SITE_P || siteLoad());
+  // waits for the profile, but never more than about 5 seconds: on a stall the caller carries on with the profile treated as not
+  // loaded (the {{reach}} check is skipped, the sentence drop stays as the backstop); the load goes on, and a failed one is tried again
+  // on the next call
+  const siteReady = () => {
+    if (SITE) return Promise.resolve(SITE);
+    SITE_P = SITE_P || siteLoad().then(x => { if (!SITE) SITE_P = null; return x; }, () => { SITE_P = null; return {}; });
+    return Promise.race([SITE_P, new Promise(res => setTimeout(() => res(null), SITE_WAIT))]);
+  };
   // the header circle: on every page (vendor onboarding and the portal), opposite the logo. No picture: nothing.
   function siteHeader() {
     const b = $('#hdrAvatar'); if (!b) return;
@@ -10219,6 +10227,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) { CMP_EDIT = null; main().innerHTML = '<div class="loading">Loading...</div>'; }
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    await siteReady();   // the contact switches, for the {{reach}} check on save and draft
     if (!keep && !$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
@@ -10360,6 +10369,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const { data, error } = await sb.functions.invoke('doc-prefill', { body: { mode: 'appraisal_draft', part: 'compare', appraisal_id: rec.id, comp_id: c.id } }); const j = await fnJson(data, error);
       if (!j || !j.ok) return { ok: false, msg: (j && (j.message || j.error)) || (netErr(error) ? 'Not drafted. Check you have signal, then try again.' : 'Not drafted. Try again.') };
       const r = j.result || {}, note = String(r.private_note || '').trim();
+      const off = APPR.reachOffProblem([r.text, r.private_note]); if (off) return { ok: false, msg: off };
       const upd = { compare_text: String(r.text || '').trim(), compare_ticked: false };
       if (note) upd.private_note = (String(c.private_note || '').trim() ? c.private_note.trim() + '\n' : '') + 'AI: ' + note;
       let rows; try { rows = await must(sb.from('appraisal_comps').update(upd).eq('id', c.id).eq('compare_ticked', false).eq('compare_text', String(c.compare_text || '')).select()); } catch (e) { return { ok: false, msg: 'Drafted, but not saved: ' + ((e && e.message) || 'try again.') }; }
@@ -10464,7 +10474,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (bad) return atBtn(cs, 'Use numbers only for the figures (' + { price: 'price', days_to_sell: 'days to sell', bedrooms: 'bedrooms', bathrooms: 'bathrooms', floor_m2: 'floor area', land_m2: 'land', cv: 'capital value', distance_m: 'distance' }[bad] + ').', 'err');
       if (row_.price === 0) row_.price = null;
       if (row_.source_url && !/^https:\/\/\S+$/.test(row_.source_url)) return atBtn(cs, 'The link needs to start with https://', 'err');
-      const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method); if (w) return atBtn(cs, w, 'err');
+      const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
       try {

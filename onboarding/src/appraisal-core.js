@@ -681,8 +681,8 @@
       + '</div>';
     return '<article class="apv-comp' + (st === 'context' ? ' ctx' : '') + '" data-comp="' + esc(c.id) + '" data-n="' + (i + 1) + '" data-st="' + (st === 'listed' ? 'listed' : 'sold') + '">'
       + (car ? '<div class="apv-two">' + car + body + '</div>' : body)
-      + (adShown(c) ? '<div class="apv-ad"><h4>How it was advertised</h4><blockquote><p>' + quote(c.ad_text) + '</p></blockquote></div>' : '')
-      + (cmpShown(c) ? '<div class="apv-cmp"><h4>How it compares with yours</h4><p>' + quote(c.compare_text) + '</p></div>' : '') + '</article>';
+      + (adShown(c) && reachPlain(c.ad_text).trim() ? '<div class="apv-ad"><h4>How it was advertised</h4><blockquote><p>' + quote(reachPlain(c.ad_text)) + '</p></blockquote></div>' : '')
+      + (cmpShown(c) && reachPlain(c.compare_text).trim() ? '<div class="apv-cmp"><h4>How it compares with yours</h4><p>' + quote(reachPlain(c.compare_text)) + '</p></div>' : '') + '</article>';
   }
   // where the two homes differ, from the figures alone: "Yours has 1 more bedroom", "This one has 38 m² more land" (sizes within 8 m² and
   // values within $10,000 are left alone, as the sample does). [text, true when it is in favour of theirs]
