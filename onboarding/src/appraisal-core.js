@@ -20,10 +20,9 @@
 
   // one line of text: escaped first, then tokens, bold and links
   function inline(text, f) {
-    let s = esc(text);
+    let s = esc(reachPlain(text));
     s = s.replace(/\{\{range:([A-Za-z0-9_-]{1,20})\}\}/g, (m, k) => { const r = rangeOf(f, k); return r ? '<span class="apv-fig" data-range="' + esc(k) + '">' + esc(fmtRange(r)) + '</span>' : ''; });
     s = s.replace(/\{\{bedrooms\}\}/g, () => '<span data-f="bedrooms">' + esc((f && f.bedrooms) || '') + '</span>');
-    s = s.replace(/\{\{reach\}\}/g, () => esc(reachText()));
     s = s.replace(/\{\{method\}\}/g, () => '<span data-f="method">' + esc(((f && f.method) || {}).name || '') + '</span>');
     s = s.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
     s = s.replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
@@ -57,12 +56,12 @@
     switch (sec.type) {
       case 'heading': return '<h2>' + inline(sec.text, f) + '</h2>';
       // a paragraph built round how to reach Tim ({{reach}}) is left out when every way to reach him is off (off means off)
-      case 'para': if (/\{\{reach\}\}/.test(String(sec.text || '')) && !reachText()) return '';
+      case 'para': if (/\{\{reach\}\}/.test(String(sec.text || '')) && !reachPlain(sec.text).trim()) return '';
         return '<p' + (sec.cls === 'lede' ? ' class="apv-lede"' : '') + '>' + inline(sec.text, f) + '</p>';
       case 'note': return '<p class="apv-note">' + inline(sec.text, f) + '</p>';
       case 'byline': return '<p class="apv-by">' + inline(sec.text, f) + '</p>';
       // an ordered list reads as the sample's steps: numbered cards in a row (two to a row on a phone)
-      case 'list': { const t = sec.ordered ? 'ol' : 'ul'; return '<' + t + ' class="apv-list' + (sec.ordered ? ' apv-steps' : '') + '">' + (sec.items || []).map(x => '<li>' + inline(x, f) + '</li>').join('') + '</' + t + '>'; }
+      case 'list': { const t = sec.ordered ? 'ol' : 'ul'; return '<' + t + ' class="apv-list' + (sec.ordered ? ' apv-steps' : '') + '">' + (sec.items || []).filter(x => !/\{\{reach\}\}/.test(String(x || '')) || reachPlain(x).trim()).map(x => '<li>' + inline(x, f) + '</li>').join('') + '</' + t + '>'; }
       case 'table': return table(sec.head || [], sec.rows || [], { f });
       case 'ranges': return table(sec.head || ['Option', 'What it involves', 'Range'], ((f && f.ranges) || []).map(r => [r.option || '', r.involves || '', fmtRange(r)]),
         { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc(((f.ranges || [])[i] || {}).key || '') + '"' });
@@ -131,7 +130,7 @@
       : (rs.length ? '<p class="apv-kick">In today\'s market I would expect buyers to land between</p>' : '') + table(sec.head || ['Part', 'Where I would expect buyers to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
     // the pyramid: one for each part Tim appraised, each with its own label when there is more than one; then his price wording
     const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => pyramid(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
-    const words = paras(String(sec.wording || '')).map(x => x.replace(/\s+/g, ' '));
+    const words = paras(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
     const pw = words.length ? '<div class="apv-pw">' + words.map((x, i) => { const m = i === 0 && /^(How buyers set the price\.)\s*(.*)$/.exec(x); return '<p>' + (m ? '<strong>' + esc(m[1]) + '</strong> ' + esc(m[2]) : esc(x)) + '</p>'; }).join('') + '</div>' : '';
     return '<div class="apv-opinion"><div class="apv-opin-card">' + body + '</div>' + pyr + pw + '<p class="apv-valn">' + esc(VALUATION_LABEL) + '</p></div>';
   }
@@ -261,6 +260,9 @@
     if (!METHODS.some(m => m.key === s.method)) return 'Choose the sale method you recommend.';
     if (s.basis && s.basis !== 'comparables') return 'Only comparables can be used for now.';
     if (!s.plan) return 'Choose the marketing plan you recommend.';
+    // {{reach}} goes in paragraphs (the note, method text, price wording), never in a name or heading, where dropping it would leave
+    // something odd
+    if ([s.preparedFor].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
     for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
@@ -366,6 +368,7 @@
   }
   // checks the sections screen before saving; returns a problem in plain words, or ''. Every line is checked, ticked or not: the
   // database's wording guard reads the whole set-up, so a line saying "as is" or naming a fee can't even be kept as a draft.
+  const REACH_HEADING = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading.';
   function checkSections(s) {
     const ho = s.headerOpt || {};
     if (s.header !== 'own' && String(ho.url || '').trim() && !httpsUrl(ho.url)) return 'The header link must start with https:// and be the link to the photo or video itself.';
@@ -373,6 +376,7 @@
     const named = [].concat(((s.heard && s.heard.lines) || []).map((l, i) => ['Line ' + (i + 1) + ' of What I heard', l && l.text]),
       [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
+    if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
     for (const [where, t] of named) { const w = wordingProblem(t) || contactProblem(t); if (w) return where + ': ' + w.charAt(0).toLowerCase() + w.slice(1) + ' Change it or take it out, then save.'; }
     return '';
   }
@@ -444,7 +448,7 @@
       + (a.still ? '<img class="apv-intro-still" src="' + esc(a.still) + '" alt="A still from my video introduction">' : '') + '</div></section>';
   }
   function heard(sec, f) {
-    const items = (sec.items || []).filter(x => String(x || '').trim()); if (!items.length) return '';
+    const items = (sec.items || []).map(x => reachPlain(x)).filter(x => String(x || '').trim()); if (!items.length) return '';
     // plain text only: escaped, never a link or markup (the review of 5b248b9)
     // the sample's cards, two to a row on a wide screen; each line is Tim's own, ticked (the sample's card titles have no field yet)
     return '<section class="apv-heard" data-stage="' + esc(sec.stage) + '"><h2>What I heard from you</h2><p class="apv-lede">Before any numbers, here is what you told me matters. Everything on this page is built around it.</p><ul class="apv-heard-list">' + items.map(x => '<li>' + quote(x) + '</li>').join('') + '</ul></section>';
@@ -457,7 +461,7 @@
     const figs = (sec.details || []).filter(d => d && String(d[0] || '').trim() && String(d[1] || '').trim());
     const car = carousel(ph.map((p, k) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + ph.length + (p.room ? ', ' + p.room : '') })), 'Photos of your home');
     // the sample's layout: the photos beside the draft advertisement, then the key details as a grid of facts
-    const adH = ad ? '<div class="apv-adraft"><p class="apv-kick">Draft advertisement</p>' + (ad.title ? '<h3>' + esc(ad.title) + '</h3>' : '') + (ad.paras || []).map(p => '<p>' + quote(p) + '</p>').join('') + '</div>' : '';
+    const adH = ad ? '<div class="apv-adraft"><p class="apv-kick">Draft advertisement</p>' + (ad.title ? '<h3>' + esc(ad.title) + '</h3>' : '') + (ad.paras || []).map(p => reachPlain(p)).filter(p => String(p).trim()).map(p => '<p>' + quote(p) + '</p>').join('') + '</div>' : '';
     return '<section class="apv-home" data-stage="' + esc(sec.stage) + '"><h2>Your home, as buyers would see it</h2><p class="apv-mock"><span class="apv-tag mock">Mockup</span> ' + esc(MOCK_LINE) + '</p>'
       + '<div class="apv-home-card">' + (car && adH ? '<div class="apv-two">' + car + adH + '</div>' : car + adH) + (figs.length ? '<dl class="apv-figs apv-facts">' + figs.map(([k, v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>' : '')
       + '</div></section>';
@@ -469,9 +473,9 @@
       + (list.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn prev" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + list.length + '</span><button type="button" class="apv-car-btn next" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>';
   }
   function buyers(sec, f) {
-    const tags = (sec.tags || []).filter(t => String(t || '').trim());
-    if (!String(sec.text || '').trim() && !tags.length) return '';
-    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>The buyers I have in mind</h2>' + paras(sec.text).map(p => '<p>' + quote(p) + '</p>').join('')
+    const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = paras(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
+    if (!text.length && !tags.length) return '';
+    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>The buyers I have in mind</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
       + (tags.length ? '<p class="apv-tags">' + tags.map(t => '<span class="apv-tag">' + esc(t) + '</span>').join(' ') + '</p>' : '') + '</section>';
   }
   // which of Tim's reviews a vendor reads: ticked, still on Google, and words a vendor may read; newest first
@@ -516,6 +520,13 @@
     const cf = contactFor(site());
     if (cf.phone) return (cf.call && cf.text ? 'call or text me on ' : cf.call ? 'call me on ' : 'text me on ') + cf.phone;
     return cf.email ? 'email me at ' + cf.email : '';
+  }
+  // Tim's own words with {{reach}} in them, as plain text (escaped by whoever draws it): the token becomes reachText(); with every way
+  // to reach him off, only the sentence holding it goes ("Thank you. Any questions, {{reach}}." keeps "Thank you.")
+  function reachPlain(t) {
+    t = String(t == null ? '' : t); if (!/\{\{reach\}\}/.test(t)) return t;
+    const r = reachText(); if (r) return t.replace(/\{\{reach\}\}/g, r);
+    return t.replace(/(^|[.!?]["')\]]*\s+)[^.!?\n]*?\{\{reach\}\}[^.!?\n]*(?:[.!?]+["')\]]*|(?=\n)|$)[ \t]*/g, '$1').replace(/[ \t]+$/gm, '').trim();
   }
   // the closing line's verb: "Call or text", "Call" or "Text", as the switches allow
   const reachVerb = cf => cf.call && cf.text ? 'Call or text' : cf.call ? 'Call' : cf.text ? 'Text' : '';
@@ -590,7 +601,9 @@
     // the profile picture in a circle, opposite the logo (it opens the About overlay); no picture, no circle
     const av = /^(https:\/\/|blob:|data:image\/)/.test(String(S.photo_url || '')) ? '<button type="button" class="apv-avatar" data-apv-nav data-about-open aria-label="' + esc('About and contact' + (S.name ? ': ' + S.name : '')) + '"><img src="' + esc(S.photo_url) + '" alt=""></button>' : '';
     const top = logo || jump || av ? '<div class="apv-top"><div class="apv-top-in">' + (logo || av ? '<div class="apv-top-row">' + logo + av + '</div>' : '') + jump + '</div></div>' : '';
-    return '<article class="apv-doc">' + top + heroHtml + anchored + '</article>';
+    // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
+    // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
+    return ('<article class="apv-doc">' + top + heroHtml + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */
