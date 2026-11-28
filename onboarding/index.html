@@ -7578,7 +7578,7 @@ window.JOURNEY_MEDIA_HINTS = {
       : (rs.length ? '<p class="apv-kick">In today\'s market I would expect buyers to land between</p>' : '') + table(sec.head || ['Part', 'Where I would expect buyers to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
     // the pyramid: one for each part Tim appraised, each with its own label when there is more than one; then his price wording
     const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => pyramid(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
-    const words = paras(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const words = parasNl(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
     const pw = words.length ? '<div class="apv-pw">' + words.map((x, i) => { const m = i === 0 && /^(How buyers set the price\.)\s*(.*)$/.exec(x); return '<p>' + (m ? '<strong>' + esc(m[1]) + '</strong> ' + esc(m[2]) : esc(x)) + '</p>'; }).join('') + '</div>' : '';
     return '<div class="apv-opinion"><div class="apv-opin-card">' + body + '</div>' + pyr + pw + '<p class="apv-valn">' + esc(VALUATION_LABEL) + '</p></div>';
   }
@@ -7767,6 +7767,8 @@ window.JOURNEY_MEDIA_HINTS = {
   // a segment length Tim typed: the number, or '' when it is outside 4 to 12 seconds
   const clipLen = v => { const n = +v; return v !== '' && v != null && isFinite(n) && n >= CLIP.min && n <= CLIP.max ? n : ''; };
   const paras = t => String(t || '').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  // the same, but a single line break inside a paragraph stays one (so a line holding {{reach}} can go without its neighbours)
+  const parasNl = t => String(t || '').split(/\n\s*\n/).map(x => x.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')).filter(Boolean);
   // the facts a mockup listing may show, in the order a listing shows them. Never the owners (Relab), rates, valuations, the title or
   // legal description, and never the bedroom count on its own: the room wording comes only from Tim's call on each room (FVC.wording).
   const HOME_FACTS = [['pType', 'Type'], ['living_dining', 'Living and dining'], ['pBath', 'Bathrooms'], ['ensuites', 'Ensuites'], ['toilets', 'Toilets'],
@@ -7805,7 +7807,7 @@ window.JOURNEY_MEDIA_HINTS = {
     else if (s.intro && s.intro.asset) o.before.push({ type: 'intro', stage: STAGES.intro, asset: String(s.intro.asset) });
     const lines = tickedLines(s.heard);
     if (lines.length) o.before.push({ type: 'heard', stage: STAGES.heard, items: lines });
-    const hm = s.home || {}, ad = hm.ad && hm.ad.ticked && (String(hm.ad.title || '').trim() || String(hm.ad.body || '').trim()) ? { title: String(hm.ad.title || '').replace(/\s+/g, ' ').trim(), paras: paras(hm.ad.body) } : null;
+    const hm = s.home || {}, ad = hm.ad && hm.ad.ticked && (String(hm.ad.title || '').trim() || String(hm.ad.body || '').trim()) ? { title: String(hm.ad.title || '').replace(/\s+/g, ' ').trim(), paras: parasNl(hm.ad.body) } : null;
     const photos = (hm.photos || []).filter(Boolean).map(String);
     if (hm.on && (photos.length || ad)) o.before.push({ type: 'home', stage: STAGES.home, label: MOCKUP_LABEL, photos,
       details: (hm.details || []).filter(d => Array.isArray(d) && String(d[0] || '').trim() && String(d[1] || '').trim()).map(d => [String(d[0]), String(d[1])]), ad });
@@ -7816,7 +7818,7 @@ window.JOURNEY_MEDIA_HINTS = {
   }
   // checks the sections screen before saving; returns a problem in plain words, or ''. Every line is checked, ticked or not: the
   // database's wording guard reads the whole set-up, so a line saying "as is" or naming a fee can't even be kept as a draft.
-  const REACH_HEADING = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading.';
+  const REACH_HEADING = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name.';
   function checkSections(s) {
     const ho = s.headerOpt || {};
     if (s.header !== 'own' && String(ho.url || '').trim() && !httpsUrl(ho.url)) return 'The header link must start with https:// and be the link to the photo or video itself.';
@@ -7921,7 +7923,7 @@ window.JOURNEY_MEDIA_HINTS = {
       + (list.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn prev" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + list.length + '</span><button type="button" class="apv-car-btn next" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>';
   }
   function buyers(sec, f) {
-    const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = paras(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
+    const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
     if (!text.length && !tags.length) return '';
     return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>The buyers I have in mind</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
       + (tags.length ? '<p class="apv-tags">' + tags.map(t => '<span class="apv-tag">' + esc(t) + '</span>').join(' ') + '</p>' : '') + '</section>';
@@ -7973,8 +7975,26 @@ window.JOURNEY_MEDIA_HINTS = {
   // to reach him off, only the sentence holding it goes ("Thank you. Any questions, {{reach}}." keeps "Thank you.")
   function reachPlain(t) {
     t = String(t == null ? '' : t); if (!/\{\{reach\}\}/.test(t)) return t;
-    const r = reachText(); if (r) return t.replace(/\{\{reach\}\}/g, r);
-    return t.replace(/(^|[.!?]["')\]]*\s+)[^.!?\n]*?\{\{reach\}\}[^.!?\n]*(?:[.!?]+["')\]]*|(?=\n)|$)[ \t]*/g, '$1').replace(/[ \t]+$/gm, '').trim();
+    const r = reachText(); if (r) return t.replace(/\{\{reach\}\}/g, () => r);
+    // every way off: a line break is always a boundary; within a line a . ! or ? ends a sentence only when whitespace or the end follows
+    // (closing ** or _ marks and quotes may come between), and never after e.g. i.e. etc. St. Mt. No. approx. vs., nor inside a link.
+    // Only the sentences holding the token go; a line left empty goes with them.
+    const ABBR = ['e.g', 'i.e', 'etc', 'st', 'mt', 'no', 'approx', 'vs'];
+    const cut = line => {
+      if (!/\{\{reach\}\}/.test(line)) return line;
+      const links = []; line.replace(/\[[^\]]*\]\([^)]*\)/g, (m, i) => { links.push([i, i + m.length]); return m; });
+      const parts = []; let from = 0, m; const re = /[.!?]+/g;
+      while ((m = re.exec(line))) {
+        const i = m.index, e = i + m[0].length; if (links.some(l => i >= l[0] && i < l[1])) continue;
+        const tail = /^(?:\*\*|__|\*|_|["')\]])*/.exec(line.slice(e))[0], after = line.slice(e + tail.length);
+        if (after && !/^\s/.test(after)) continue;
+        if (/^\.$/.test(m[0]) && ABBR.includes((/([A-Za-z.]+)$/.exec(line.slice(0, i)) || [, ''])[1].toLowerCase())) continue;
+        const w = /^\s*/.exec(after)[0]; parts.push(line.slice(from, e + tail.length + w.length)); from = e + tail.length + w.length; re.lastIndex = from;
+      }
+      parts.push(line.slice(from));
+      return parts.filter(x => !/\{\{reach\}\}/.test(x)).join('').replace(/[ \t]+$/, '');
+    };
+    return t.split('\n').map(l => ({ l, had: /\{\{reach\}\}/.test(l) })).map(o => ({ l: cut(o.l), had: o.had })).filter(o => !(o.had && !o.l.trim())).map(o => o.l).join('\n').trim();
   }
   // the closing line's verb: "Call or text", "Call" or "Text", as the switches allow
   const reachVerb = cf => cf.call && cf.text ? 'Call or text' : cf.call ? 'Call' : cf.text ? 'Text' : '';

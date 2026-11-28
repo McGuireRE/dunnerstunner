@@ -54,8 +54,31 @@ expect((li.match(/<li>/g) || []).length === 1 && /<li>Keep this\.<\/li>/.test(li
 A.brand.site = { name: 'Tim', phone: '027 <b>1</b> & 2', email: 'a<i>@x.test', channels: [{ key: 'call', on: true }, { key: 'text', on: true }, { key: 'email', on: true }] };
 const hs = A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: deep, fields: W.fields }, {});
 expect(!/<b>1<\/b>/.test(hs) && !/<i>@x/.test(hs) && hs.includes('&lt;b&gt;1&lt;/b&gt;'), 'contact details with markup stay escaped wherever the token lands');
+// sentence edges, every way off: only the sentence holding the token goes; no stubs; empty lines and paragraphs vanish
+A.brand.site = site(false, false, false);
+const pp = t => A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: [{ type: 'para', text: t }], fields: {} }, {}).replace(/<p class="apv-kick[^>]*>[^<]*<\/p>/g, '');
+const EDGE = [['Homes here sell above $1.2m, so {{reach}}.', ''], ['See www.mcguire.co.nz or {{reach}}.', ''], ['See [my site](https://example.nz) or {{reach}}.', ''], ['Price: $1,200,000.00 or {{reach}}', ''],
+  ['For anything, e.g. the chattels, {{reach}}.', ''], ['Thanks. For help e.g. {{reach}}. Bye.', 'Thanks. Bye.'], ['Line one\nAny questions {{reach}}.', 'Line one'], ['Line one.\nAny questions {{reach}}.\nLine three.', 'Line one.\nLine three.'],
+  ['I sold 3 Main St. last year. Questions, {{reach}}.', 'I sold 3 Main St. last year.'], ['Sold above $1.2m. Questions, {{reach}}.', 'Sold above $1.2m.'], ['**Questions?** {{reach}}.', '**Questions?**']];
+for (const [t, want] of EDGE) { const h = pp(t), m = /<p>([\s\S]*?)<\/p>/.exec(h), got = m ? m[1].replace(/<\/?strong>/g, '**') : ''; expect(got === want, 'edge ' + JSON.stringify(t) + ' gave ' + JSON.stringify(got)); expect(!/\bso \.|or $|e\.g\. ?$/.test(got), 'no stub left: ' + JSON.stringify(got)); }
+// the same in the other fields: a line break is a boundary in the ad; price wording, heard, buyers text and tags
+const sx = { v: 1, method: 'deadline', plan: 'x', campaign: { kind: 'standard' }, suburb: 'X', preparedFor: 'R', note: 'Note at $1.2m, so {{reach}}.', priceWording: 'How buyers set the price. At $1.2m, {{reach}}.', methodText: 'M.', suburbLink: 'S.',
+  heard: { lines: [{ text: 'Over $1.2m so {{reach}}', ticked: true }, { text: 'Kept. Ring {{reach}}.', ticked: true }] }, home: { on: true, ad: { title: 'Sunny', body: 'Over $1.2m. Call {{reach}}.\n\nSecond line\nCall {{reach}}', ticked: true }, details: [['Bedrooms', '3']] },
+  buyers: { text: 'Families at $1.2m so {{reach}}.\n\nKept here.', tags: ['T {{reach}}', 'Real'], ticked: true }, reviews: { on: false }, tabs: {} };
+const WX = A.writeStandard(sx, [{ key: 'A', option: 'Home', low: 1, high: 2 }], { address: '1 X', preparedOn: '2026-11-28', cat: { PACKAGES: {}, ITEMS: {}, CATALOGUE: [] } });
+const hx = A.render({ setup: { v: 1 }, title: 'T', status: 'draft', sections: WX.sections, fields: WX.fields }, {});
+expect(!/so \.|, \.|Call\s*<|Call\.|Ring\./.test(hx.replace(/<[^>]+>/g, '|')) && !/\{\{reach\}\}/.test(hx), 'no stubs in the note, price wording, heard, ad, buyers text and tags');
+expect(/Second line/.test(hx) && /Over \$1\.2m\./.test(hx) && /Kept\./.test(hx) && /Kept here\./.test(hx) && />Real</.test(hx), 'the other sentences, lines and tags stay');
+// "$" patterns in a phone or email are literal words
+for (const [ph, em] of [['027 $` 1', 'a$&b@x.test'], ['027 $\' 1', "a$'b@x.test"], ['027 $1 1', 'a$$b@x.test']]) {
+  A.brand.site = { name: 'Tim', phone: ph, email: em, channels: [{ key: 'call', on: true }, { key: 'text', on: false }, { key: 'email', on: true }] };
+  const a = pp('Before {{reach}} after.'); expect(a.includes('call me on ' + ph + ' after.'), 'phone with $ patterns stays as typed: ' + a);
+  A.brand.site = { name: 'Tim', phone: ph, email: em, channels: [{ key: 'call', on: false }, { key: 'text', on: false }, { key: 'email', on: true }] };
+  const b = pp('Before {{reach}} after.'); expect(b.includes('email me at ' + em.replace(/&/g, '&amp;') + ' after.'), 'email with $ patterns stays as typed: ' + b);
+}
+A.brand.site = site(false, false, false);
 // a heading or name with the token is refused, with the plain message
-const MSG = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading.';
+const MSG = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name.';
 out.refuse = { part: A.checkSetup(Object.assign({}, setup, { campaign: { kind: 'standard' } }), [{ key: 'A', option: 'Home {{reach}}', low: 1, high: 2 }]), preparedFor: A.checkSetup(Object.assign({}, setup, { preparedFor: 'Robin {{reach}}' }), ranges),
   adTitle: A.checkSections(Object.assign({}, setup, { home: { ad: { title: 'Sunny {{reach}}', body: '', ticked: true } } })), note: A.checkSetup(setup, ranges), sections: A.checkSections(setup) };
 expect(out.refuse.part === MSG && out.refuse.preparedFor === MSG && out.refuse.adTitle === MSG && out.refuse.note === '' && out.refuse.sections === '', 'a heading or name with {{reach}} is refused plainly; paragraphs, lines and tags take it: ' + JSON.stringify(out.refuse));

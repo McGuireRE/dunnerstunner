@@ -405,7 +405,7 @@ range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherr
   off only the sentence holding it is left out (a phone number Tim types into his note himself stays his words). The token works the
   same in every paragraph, line and tag Tim writes (note, method text, price wording, What I heard, the advertisement, the buyers and
   their tags); a heading or name with it (a part's name, "Prepared for", the advertisement's title, the credit line, a key detail) is
-  refused: "Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading." It never shows as typed. Other portal pages that mention the
+  refused: "Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name." It never shows as typed. Other portal pages that mention the
   phone aren't covered yet. Replacing or removing a picture deletes the old file; if the delete fails, Tim is
   told under the button.
 - **E. The picture in a circle on every page's header** (the portal, the vendor's pages, the appraisal's own top bar), opposite the
