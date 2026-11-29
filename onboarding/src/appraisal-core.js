@@ -6,7 +6,8 @@
 // ranges (the options table from fields.ranges), method (the recommended method's sentence), wave (the buyer-wave graph),
 // methods (the ways-to-sell table, with the recommended one marked). Phase A (033): byline, opinion, campaign, methodcards, plans,
 // panel. Phase B (036): header, intro, heard, home, buyers, reviews (each with a stage, and nothing drawn when empty).
-// Text may hold **bold**, [words](https://link), a bare https:// link, and the tokens {{range:<key>}}, {{bedrooms}} and {{method}}.
+// Text may hold **bold**, [words](https://link), a bare https:// link, and the tokens {{range:<key>}}, {{bedrooms}}, {{method}} and
+// {{reach}} (how to reach Tim, as his Call, Text and Email switches allow: see reachText).
 (function () {
   'use strict';
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -19,7 +20,7 @@
 
   // one line of text: escaped first, then tokens, bold and links
   function inline(text, f) {
-    let s = esc(text);
+    let s = esc(reachPlain(text));
     s = s.replace(/\{\{range:([A-Za-z0-9_-]{1,20})\}\}/g, (m, k) => { const r = rangeOf(f, k); return r ? '<span class="apv-fig" data-range="' + esc(k) + '">' + esc(fmtRange(r)) + '</span>' : ''; });
     s = s.replace(/\{\{bedrooms\}\}/g, () => '<span data-f="bedrooms">' + esc((f && f.bedrooms) || '') + '</span>');
     s = s.replace(/\{\{method\}\}/g, () => '<span data-f="method">' + esc(((f && f.method) || {}).name || '') + '</span>');
@@ -41,9 +42,12 @@
     const sub = String(sec.subtitle || '').replace(/\{\{early\}\}/g, String(early));
     const cols = bars.map((b, i) => '<div class="apv-wcol' + (i < mk ? ' on' : '') + (mk && i === mk ? ' after-mark' : '') + '"><div class="apv-wbar-wrap"><span class="apv-wpct">' + esc(b.pct) + '%</span><div class="apv-wbar" style="height:' + Math.round(+b.pct / peak * 100) + '%" title="' + esc((b.label || '') + ': about ' + b.pct + '% of interested buyers') + '"></div></div><span class="apv-wlab">' + esc(b.label) + '</span></div>').join('')
       + (sec.tail ? '<div class="apv-wcol tail"><div class="apv-wbar-wrap"><span class="apv-wtrickle">' + esc(sec.trickle || '') + '</span><div class="apv-wdots"></div></div><span class="apv-wlab">' + esc(sec.tail) + '</span></div>' : '');
+    // the sample's bracket over the first wave: the share of buyers the bars add up to (a figure from the bars, never invented)
+    const total = bars.reduce((s, b) => s + (+b.pct), 0);
+    const brack = bars.length ? '<div class="apv-wbrack" style="grid-column:1 / span ' + bars.length + '"><span>' + esc(Math.round(total) + '% of buyers') + '</span></div>' : '';
     return '<figure class="apv-wave" role="img" aria-label="' + esc(sec.title || '') + '"><figcaption><strong>' + esc(sec.title || '') + '</strong><span>' + esc(sub) + '</span></figcaption>'
       + (mk ? '<p class="apv-wmark">' + esc(sec.markerLabel || '') + '</p>' : '')
-      + '<div class="apv-wgrid" style="--mk:' + mk + ';--n:' + (bars.length + (sec.tail ? 1 : 0)) + '">' + cols + '</div>'
+      + '<div class="apv-wgrid" style="--mk:' + mk + ';--n:' + (bars.length + (sec.tail ? 1 : 0)) + '">' + brack + cols + '</div>'
       + (sec.caption ? '<p class="apv-wcap">' + inline(sec.caption) + '</p>' : '') + '</figure>';
   }
   const methodMatch = (name, rowName) => !!name && String(rowName || '').toLowerCase().indexOf(String(name).toLowerCase()) === 0;
@@ -51,10 +55,13 @@
     if (!sec || typeof sec !== 'object') return '';
     switch (sec.type) {
       case 'heading': return '<h2>' + inline(sec.text, f) + '</h2>';
-      case 'para': return '<p' + (sec.cls === 'lede' ? ' class="apv-lede"' : '') + '>' + inline(sec.text, f) + '</p>';
+      // a paragraph built round how to reach Tim ({{reach}}) is left out when every way to reach him is off (off means off)
+      case 'para': if (/\{\{reach\}\}/.test(String(sec.text || '')) && !reachPlain(sec.text).trim()) return '';
+        return '<p' + (sec.cls === 'lede' ? ' class="apv-lede"' : '') + '>' + inline(sec.text, f) + '</p>';
       case 'note': return '<p class="apv-note">' + inline(sec.text, f) + '</p>';
       case 'byline': return '<p class="apv-by">' + inline(sec.text, f) + '</p>';
-      case 'list': { const t = sec.ordered ? 'ol' : 'ul'; return '<' + t + ' class="apv-list">' + (sec.items || []).map(x => '<li>' + inline(x, f) + '</li>').join('') + '</' + t + '>'; }
+      // an ordered list reads as the sample's steps: numbered cards in a row (two to a row on a phone)
+      case 'list': { const t = sec.ordered ? 'ol' : 'ul'; return '<' + t + ' class="apv-list' + (sec.ordered ? ' apv-steps' : '') + '">' + (sec.items || []).filter(x => !/\{\{reach\}\}/.test(String(x || '')) || reachPlain(x).trim()).map(x => '<li>' + inline(x, f) + '</li>').join('') + '</' + t + '>'; }
       case 'table': return table(sec.head || [], sec.rows || [], { f });
       case 'ranges': return table(sec.head || ['Option', 'What it involves', 'Range'], ((f && f.ranges) || []).map(r => [r.option || '', r.involves || '', fmtRange(r)]),
         { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc(((f.ranges || [])[i] || {}).key || '') + '"' });
@@ -67,7 +74,7 @@
       case 'campaign': return '<div class="apv-camp' + ((sec.bars || []).length + (sec.tail ? 1 : 0) > 9 ? ' dense' : '') + '">' + wave(sec) + '</div>';
       case 'methodcards': return methodCards(sec);
       case 'plans': return plans(sec);
-      case 'panel': return '<aside class="apv-panel"><h2>' + inline(sec.title, f) + '</h2>' + (sec.items || []).map(x => '<p>' + inline(x, f) + '</p>').join('') + '</aside>';
+      case 'panel': return '<aside class="apv-panel"><h3 class="apv-panel-h">' + inline(sec.title, f) + '</h3>' + (sec.items || []).map(x => '<p>' + inline(x, f) + '</p>').join('') + aboutBits() + '</aside>';
       // LW3 phase B (036): each draws its own heading, and nothing at all when it has nothing to show (Tim, 28 November 2026)
       case 'header': return hero(sec, ev);
       case 'intro': return intro(sec, ev);
@@ -75,30 +82,77 @@
       case 'home': return home(sec, ev);
       case 'buyers': return buyers(sec, f);
       case 'reviews': return reviews(sec, ev);
+      case 'pvideo': return pvideo(sec);
       default: return '';
     }
   }
   // the opinion of price: one row per part Tim appraised, always labelled as an appraisal, not a registered valuation
   const VALUATION_LABEL = 'This is an appraisal, not a registered valuation: my opinion of the range buyers are likely to pay, from recent sales and the market today.';
+  // The price pyramid (Tim, 28 November 2026, from his "price range presentation illustration" chat): buyers stacked in four bands,
+  // widest at the base, green, yellow, orange and a red peak. His range runs from the top of the green band ("Got to be better than",
+  // his lower figure) to halfway up the red peak ("Top of range", his upper figure: at 6:29pm he moved it there from the orange, "so
+  // that it doesn't suggest that I am underselling their property"). The tip of the peak carries no number: the cherry on top is set
+  // by competition. The red peak is drawn large enough that its lower half sits visibly inside the bracket. Every band is named by
+  // position and label as well as colour; one text alternative for screen readers.
+  // Tim's price wording (approved 8:00pm, 28 November 2026; it replaced the cherry wording): how the market behaves, not about him.
+  // It follows the pyramid and the range figures, so "the range above" is true.
+  const PRICE_WORDING = 'How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.';
+  function pyramid(r, label) {
+    const AX = 110, TOP = 46, H = 236, HALF = 104;   // apex x, apex y, height, half the base
+    const at = d => [AX - HALF * d / H, AX + HALF * d / H];   // the pyramid's edges, d below the apex
+    // bands from the apex down: red (large, so its lower half sits clearly inside the bracket), orange, yellow, green (widest)
+    const B = [['red', 0, 84], ['orange', 84, 136], ['yellow', 136, 184], ['green', 184, 236]];
+    const poly = ([k, a, b]) => { const [l1, r1] = at(a), [l2, r2] = at(b); return '<polygon class="apv-pyr-' + k + '" points="' + [[l1, TOP + a], [r1, TOP + a], [r2, TOP + b], [l2, TOP + b]].map(p => p.map(n => Math.round(n * 10) / 10).join(',')).join(' ') + '"/>'; };
+    const yTop = TOP + 42, yLow = TOP + 184, BX = 232, TX = 244;   // top of range: halfway up the red; bottom: the top of the green
+    const lo = dollars(r.low), hi = dollars(r.high);
+    const alt = 'Appraisal range ' + lo + ' to ' + hi + '. Above it, the top price is set by competition between buyers.';
+    const t = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
+    const lead = y => { const [, re] = at(y - TOP); return '<line class="apv-pyr-lead" x1="' + Math.round(re + 3) + '" y1="' + y + '" x2="' + BX + '" y2="' + y + '"/>'; };
+    return '<figure class="apv-pyr"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '')
+      + '<svg viewBox="0 0 400 320" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
+      + B.map(poly).join('')
+      + t(AX + 14, 20, 'Cherry on top:', 'apv-pyr-k') + t(AX + 14, 36, 'set by competition between buyers', 'apv-pyr-s')
+      + '<line class="apv-pyr-lead" x1="' + (AX + 10) + '" y1="40" x2="' + (AX + 4) + '" y2="' + (TOP + 14) + '"/>'
+      + lead(yTop) + lead(yLow)
+      + '<path class="apv-pyr-br" d="M' + BX + ',' + yTop + ' h8 V' + yLow + ' h-8"/>'
+      + t(TX + 6, yTop - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, yTop + 15, hi, 'apv-pyr-v')
+      + t(TX + 6, Math.round((yTop + yLow) / 2) + 5, 'Appraisal range', 'apv-pyr-k')
+      + t(TX + 6, yLow - 4, 'Got to be better than', 'apv-pyr-s') + t(TX + 6, yLow + 15, lo, 'apv-pyr-v')
+      + t(AX, TOP + H + 24, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
+      + '</svg></figure>';
+  }
   function opinion(sec, f) {
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
+    // the sample's note card: a line in small capitals, then the range in large display type; a part not named "Your home" keeps its name
+    const yours = rs.length === 1 && /^\s*your (home|property)\s*$/i.test(String(rs[0].option || ''));
     const body = rs.length === 1 && !sec.table
-      ? '<p class="apv-opin"><span class="apv-opin-part">' + inline(rs[0].option || '', f) + '</span><span class="apv-fig apv-opin-fig" data-range="' + esc(rs[0].key) + '">' + esc(fmtRange(rs[0])) + '</span></p>'
-      : table(sec.head || ['Part', 'Where I would expect buyers to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
-    return '<div class="apv-opinion">' + body + '<p class="apv-valn">' + esc(VALUATION_LABEL) + '</p></div>';
+      ? '<p class="apv-kick">' + esc('In today\'s market I would expect ' + (yours ? 'your home' : 'it') + ' to sell between') + '</p><p class="apv-opin">' + (yours ? '' : '<span class="apv-opin-part">' + inline(rs[0].option || '', f) + '</span>') + '<span class="apv-fig apv-opin-fig" data-range="' + esc(rs[0].key) + '">' + esc(fmtRange(rs[0])) + '</span></p>'
+      : (rs.length ? '<p class="apv-kick">In today\'s market I would expect buyers to land between</p>' : '') + table(sec.head || ['Part', 'Where I would expect buyers to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
+    // the pyramid: one for each part Tim appraised, each with its own label when there is more than one; then his price wording
+    const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => pyramid(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
+    const words = parasNl(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
+    const pw = words.length ? '<div class="apv-pw">' + words.map((x, i) => { const m = i === 0 && /^(How buyers set the price\.)\s*(.*)$/.exec(x); return '<p>' + (m ? '<strong>' + esc(m[1]) + '</strong> ' + esc(m[2]) : esc(x)) + '</p>'; }).join('') + '</div>' : '';
+    return '<div class="apv-opinion"><div class="apv-opin-card">' + body + '</div>' + pyr + pw + '<p class="apv-valn">' + esc(VALUATION_LABEL) + '</p></div>';
   }
   // every sale method explained, as points that open; the recommended one marked and open (in print, every one is open)
   function methodCards(sec) {
+    if (!(sec.items || []).length) return '';   // nothing to explain, nothing drawn (Tim, 28 November 2026)
     return '<div class="apv-mcs">' + (sec.items || []).map(m => { const rec = m.key === sec.rec;
-      return '<details class="apv-mc' + (rec ? ' apv-rec' : '') + '" data-method="' + esc(m.key) + '"' + (rec ? ' open' : '') + '><summary>' + (rec ? '<span class="apv-tag">Recommended</span> ' : '') + '<strong>' + esc(m.name) + '</strong></summary>'
+      return '<details class="apv-mc' + (rec ? ' apv-rec' : '') + '" data-method="' + esc(m.key) + '"' + (rec ? ' open' : '') + '><summary><strong>' + esc(m.name) + '</strong>' + (rec ? ' <span class="apv-tag">Recommended</span>' : '') + '</summary>'
         + '<dl><dt>How it works</dt><dd>' + inline(m.how) + '</dd><dt>What it suits</dt><dd>' + inline(m.suits) + '</dd><dt>Worth knowing</dt><dd>' + inline(m.know) + '</dd></dl></details>'; }).join('') + '</div>';
   }
-  // the marketing plans as cards that swipe sideways inside their own strip (the page itself never scrolls sideways); Tim's pick first
+  // the marketing plans as cards that swipe sideways inside their own strip (the page itself never scrolls sideways); Tim's pick first.
+  // As in the sample: arrows and a dot for each plan under the strip (screen only; in print every plan is on the page).
   function plans(sec) {
-    const cards = (sec.items || []).map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '">' + (p.rec ? '<span class="apv-tag">Recommended</span>' : '')
-      + '<h3>' + esc(p.name) + '</h3>' + (p.price ? '<p class="apv-plan-price">' + esc(dollars(p.price)) + ' <span>incl. GST</span></p>' : '') + (p.tagline ? '<p>' + inline(p.tagline) + '</p>' : '')
-      + ((p.items || []).length ? '<ul>' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>').join('');
-    return '<div class="apv-plans" role="list">' + cards + '</div>' + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '');
+    const items = sec.items || [];
+    if (!items.length) return '';   // no plan, no strip, no note (Tim, 28 November 2026)
+    const cards = items.map(p => '<div class="apv-plan' + (p.rec ? ' apv-rec' : '') + '" data-plan="' + esc(p.key) + '" role="listitem">' + (p.rec ? '<span class="apv-tag">Recommended for your home</span>' : '<span class="apv-pill">Also available</span>')
+      + '<h3>' + esc(p.name) + '</h3>' + (p.price ? '<p class="apv-plan-price">' + esc(dollars(p.price)) + '</p><p class="apv-plan-gst">Including GST.' + (p.tagline ? ' ' + inline(p.tagline) : '') + '</p>' : (p.tagline ? '<p class="apv-plan-gst">' + inline(p.tagline) + '</p>' : ''))
+      + ((p.items || []).length ? '<ul class="apv-tick">' + p.items.map(x => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>').join('');
+    const nav = items.length > 1 ? '<div class="apv-pnav no-print"><button type="button" class="apv-pbtn" data-apv-nav data-apv-plan="-1" aria-label="Previous plan">‹</button>'
+      + items.map((p, i) => '<button type="button" class="apv-pdot' + (i ? '' : ' on') + '" data-apv-nav data-apv-plan-i="' + i + '" aria-label="' + esc(p.name + ' plan') + '"' + (i ? '' : ' aria-current="true"') + '></button>').join('')
+      + '<button type="button" class="apv-pbtn" data-apv-nav data-apv-plan="1" aria-label="Next plan">›</button></div>' : '';
+    return '<div class="apv-plans-wrap"><div class="apv-plans" role="list" tabindex="0" aria-label="Marketing plans">' + cards + '</div>' + nav + '</div>' + (sec.included ? '<p class="apv-note">' + inline(sec.included) + '</p>' : '');
   }
 
   /* ───────── LW3 phase A: writing the standard sections from Tim's set-up ───────── */
@@ -180,7 +234,7 @@
     const rest = parts.slice(1).filter(s => !/^(dunedin|new zealand|nz|otago)$/i.test(s));
     return rest[0] || '';
   }
-  const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, call or text me on 027 562 7207.';
+  const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
   // the marketing plans from the shared catalogue (catalogue.js: PACKAGES and ITEMS), Tim's pick first and marked
   function plansFor(pick, cat) {
     const P = (cat && cat.PACKAGES) || {}, I = (cat && cat.ITEMS) || {};
@@ -206,7 +260,11 @@
     if (!METHODS.some(m => m.key === s.method)) return 'Choose the sale method you recommend.';
     if (s.basis && s.basis !== 'comparables') return 'Only comparables can be used for now.';
     if (!s.plan) return 'Choose the marketing plan you recommend.';
-    for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
+    // {{reach}} goes in paragraphs (the note, method text, price wording), never in a name or heading, where dropping it would leave
+    // something odd
+    if ([s.preparedFor].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
+    const off = reachOffProblem(Object.assign({}, s, { note: s.note == null ? DEFAULT_NOTE : s.note }), rs.map(r => r.option)); if (off) return off;
+    for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
   // writes the standard sections, in the agreed order, from the set-up. ctx: { address, preparedOn, cat: { PACKAGES, ITEMS, CATALOGUE } }
@@ -215,6 +273,7 @@
     const c = ctx || {}, m = methodOf(s.method), who = String(s.preparedFor || '').trim();
     const fields = { ranges: (ranges || []).map((r, i) => ({ key: r.key || String.fromCharCode(65 + i), option: String(r.option || '').trim(), involves: '', low: Math.round(+r.low), high: Math.round(+r.high) })),
       method: { name: m.short || m.name, key: m.key, text: String(s.methodText || '').trim() || methodSentence(s.campaign, m.key) } };
+    const priceWording = String(s.priceWording == null ? PRICE_WORDING : s.priceWording).trim().slice(0, 1500);
     const note = String(s.note == null ? DEFAULT_NOTE : s.note).split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     const panel = [HEAD_AND_SHOULDERS];
     if (isHill(s.suburb)) panel.push(DALMORE_LINE);
@@ -224,7 +283,7 @@
       { type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) },
     ].concat(note.length ? [{ type: 'heading', text: 'A note from Tim' }] : [], note.map((t, i) => i === 0 ? { type: 'para', cls: 'lede', text: t } : { type: 'para', text: t }), [
       { type: 'heading', text: 'My opinion of price' },
-      { type: 'opinion' },
+      Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {}),
       { type: 'heading', text: 'How I would sell it' },
       { type: 'method' },
       waveFor(s.campaign, m.key),
@@ -239,6 +298,7 @@
     // LW3 phase B (036): only what Tim has ticked or uploaded is written; with none of it, the sections are exactly as phase A wrote them
     const b = phaseB(s), at = sections.findIndex(x => x.type === 'heading' && x.text === 'My opinion of price');
     if (b.header) sections.unshift(b.header);
+    if (b.pvideo) sections.splice(sections.findIndex(x => x.type === 'byline') + 1, 0, b.pvideo);
     sections.splice(at + (b.header ? 1 : 0), 0, ...b.before);
     if (b.reviews) sections.push(b.reviews);
     return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', sections, fields };
@@ -260,6 +320,8 @@
   // a segment length Tim typed: the number, or '' when it is outside 4 to 12 seconds
   const clipLen = v => { const n = +v; return v !== '' && v != null && isFinite(n) && n >= CLIP.min && n <= CLIP.max ? n : ''; };
   const paras = t => String(t || '').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  // the same, but a single line break inside a paragraph stays one (so a line holding {{reach}} can go without its neighbours)
+  const parasNl = t => String(t || '').split(/\n\s*\n/).map(x => x.split('\n').map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean).join('\n')).filter(Boolean);
   // the facts a mockup listing may show, in the order a listing shows them. Never the owners (Relab), rates, valuations, the title or
   // legal description, and never the bedroom count on its own: the room wording comes only from Tim's call on each room (FVC.wording).
   const HOME_FACTS = [['pType', 'Type'], ['living_dining', 'Living and dining'], ['pBath', 'Bathrooms'], ['ensuites', 'Ensuites'], ['toilets', 'Toilets'],
@@ -282,7 +344,7 @@
   const tickedLines = h => ((h && h.lines) || []).filter(l => l && l.ticked && String(l.text || '').trim()).map(l => String(l.text).replace(/\s+/g, ' ').trim());
   // the phase B sections from the set-up: { header, before: [the sections that go before the opinion of price], reviews }
   function phaseB(s) {
-    const o = { header: null, before: [], reviews: null }, ho = s.headerOpt || {};
+    const o = { header: null, before: [], reviews: null, pvideo: null }, ho = s.headerOpt || {};
     const frame = { focus: { x: num0((ho.focus || {}).x, 0, 100, 50), y: num0((ho.focus || {}).y, 0, 100, 50) }, zoom: num0(ho.zoom, 1, 3, 1), bright: num0(ho.bright, 0.5, 1.5, 1) };
     if (s.header === 'own' ? !!ho.asset : httpsUrl(ho.url)) {
       o.header = s.header === 'own'
@@ -291,10 +353,14 @@
       // a video header is a short slow loop (Tim, 28 November 2026, 9:22am): its playback speed, 0.5 to 1.0, 0.6 unless Tim sets it
       if (o.header.kind === 'video') o.header.speed = clipSpeed(ho.speed);
     }
-    if (s.intro && s.intro.asset) o.before.push({ type: 'intro', stage: STAGES.intro, asset: String(s.intro.asset) });
+    // a personal address on YouTube or Vimeo (Tim, 28 November 2026) goes above the letter; when there is one, it wins over an uploaded
+    // introduction, which is then left out
+    const pv = pvOf(s.pvideo);
+    if (pv) o.pvideo = { type: 'pvideo', stage: STAGES.intro, provider: pv.provider, id: pv.id, hash: pv.hash || '' };
+    else if (s.intro && s.intro.asset) o.before.push({ type: 'intro', stage: STAGES.intro, asset: String(s.intro.asset) });
     const lines = tickedLines(s.heard);
     if (lines.length) o.before.push({ type: 'heard', stage: STAGES.heard, items: lines });
-    const hm = s.home || {}, ad = hm.ad && hm.ad.ticked && (String(hm.ad.title || '').trim() || String(hm.ad.body || '').trim()) ? { title: String(hm.ad.title || '').replace(/\s+/g, ' ').trim(), paras: paras(hm.ad.body) } : null;
+    const hm = s.home || {}, ad = hm.ad && hm.ad.ticked && (String(hm.ad.title || '').trim() || String(hm.ad.body || '').trim()) ? { title: String(hm.ad.title || '').replace(/\s+/g, ' ').trim(), paras: parasNl(hm.ad.body) } : null;
     const photos = (hm.photos || []).filter(Boolean).map(String);
     if (hm.on && (photos.length || ad)) o.before.push({ type: 'home', stage: STAGES.home, label: MOCKUP_LABEL, photos,
       details: (hm.details || []).filter(d => Array.isArray(d) && String(d[0] || '').trim() && String(d[1] || '').trim()).map(d => [String(d[0]), String(d[1])]), ad });
@@ -305,6 +371,14 @@
   }
   // checks the sections screen before saving; returns a problem in plain words, or ''. Every line is checked, ticked or not: the
   // database's wording guard reads the whole set-up, so a line saying "as is" or naming a fee can't even be kept as a draft.
+  const REACH_HEADING = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name.';
+  // Call, Text and Email all off (the profile loaded) while Tim's wording holds {{reach}}: the contact line would come out as nothing, so
+  // saving or sending is refused until he turns a way on or takes the token out. The drawing still drops the sentence, as a backstop.
+  const REACH_OFF = 'Your contact line ({{reach}}) is in your wording, but Call, Text and Email are all switched off. Turn one on in your settings, or take {{reach}} out.';
+  function reachOffProblem(s, extra) {
+    if (!Array.isArray(site().channels) || reachText()) return '';
+    return /\{\{reach\}\}/.test(JSON.stringify([s || {}, extra || []])) ? REACH_OFF : '';
+  }
   function checkSections(s) {
     const ho = s.headerOpt || {};
     if (s.header !== 'own' && String(ho.url || '').trim() && !httpsUrl(ho.url)) return 'The header link must start with https:// and be the link to the photo or video itself.';
@@ -312,6 +386,8 @@
     const named = [].concat(((s.heard && s.heard.lines) || []).map((l, i) => ['Line ' + (i + 1) + ' of What I heard', l && l.text]),
       [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
+    if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
+    const off = reachOffProblem(s); if (off) return off;
     for (const [where, t] of named) { const w = wordingProblem(t) || contactProblem(t); if (w) return where + ': ' + w.charAt(0).toLowerCase() + w.slice(1) + ' Change it or take it out, then save.'; }
     return '';
   }
@@ -321,7 +397,9 @@
   const styleOf = sec => 'object-position:' + num0((sec.focus || {}).x, 0, 100, 50) + '% ' + num0((sec.focus || {}).y, 0, 100, 50) + '%;transform-origin:' + num0((sec.focus || {}).x, 0, 100, 50) + '% ' + num0((sec.focus || {}).y, 0, 100, 50) + '%;transform:scale(' + num0(sec.zoom, 1, 3, 1) + ');filter:brightness(' + num0(sec.bright, 0.5, 1.5, 1) + ')';
   // the header: a photo, or a video that plays muted and looped, with its still frame for paper and for reduced motion. A library
   // photo is credited "DunedinNZ"; Tim's own carries his credit line if he wrote one. Nothing to show: no header at all.
-  function hero(sec, ev) {
+  // head: the kicker and the title, laid over the foot of the header as in the sample (none in the Sections screen's preview)
+  // preview: the Sections screen's small preview, with no title and no Pause button (it has nothing to pause there)
+  function hero(sec, ev, head, preview) {
     let url = '', still = '', mime = '';
     if (sec.src === 'library') { if (!httpsUrl(sec.url)) return ''; url = sec.url; }
     else { const a = ((ev && ev.assets) || {})[sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
@@ -330,8 +408,49 @@
       ? '<video class="apv-hero-m" autoplay muted loop playsinline preload="metadata" data-speed="' + esc(clipSpeed(sec.speed)) + '"' + (still ? ' poster="' + esc(still) + '"' : '') + ' style="' + st + '" aria-hidden="true"><source src="' + esc(url) + '"' + (mime ? ' type="' + esc(mime) + '"' : '') + '></video>'
         + (still ? '<img class="apv-hero-still" src="' + esc(still) + '" alt="" style="' + st + '">' : '')
       : '<img class="apv-hero-m" src="' + esc(url) + '" alt="" style="' + st + '">';
-    return '<figure class="apv-hero' + (sec.kind === 'video' ? ' vid' : '') + (sec.kind === 'video' && !still ? ' nostill' : '') + '" data-stage="' + esc(sec.stage) + '">' + media
-      + (credit ? '<figcaption class="apv-credit">' + esc((sec.src === 'library' ? 'Photo: ' : '') + credit) + '</figcaption>' : '') + '</figure>';
+    // a video header has the sample's Pause and Play button (screen only; it stays still for reduced motion)
+    return '<figure class="apv-hero' + (sec.kind === 'video' ? ' vid' : '') + (sec.kind === 'video' && !still ? ' nostill' : '') + (head ? ' has-head' : '') + '" data-stage="' + esc(sec.stage) + '">' + media
+      + (credit ? '<figcaption class="apv-credit">' + esc((sec.src === 'library' ? (sec.kind === 'video' ? 'Video: ' : 'Photo: ') : '') + credit) + '</figcaption>' : '')
+      + (sec.kind === 'video' && !preview ? '<button type="button" class="apv-vbtn no-print" data-apv-nav data-apv-vid>Pause</button>' : '')
+      + (head ? '<div class="apv-hero-in">' + head + '</div>' : '') + '</figure>';
+  }
+  // A YouTube or Vimeo link, read for its id only: the page builds the player's address itself (youtube-nocookie.com/embed/ID,
+  // player.vimeo.com/video/ID) and never uses the link as pasted. Returns { provider, id, hash } or null.
+  function videoEmbed(u) {
+    let x; try { x = new URL(String(u || '').trim()); } catch (_) { return null; }
+    if (x.protocol !== 'https:' || x.username || x.password || x.port) return null;
+    const h = x.hostname.toLowerCase(), seg = x.pathname.split('/').filter(Boolean), YT = /^[A-Za-z0-9_-]{11}$/;
+    if (['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(h)) {
+      const id = seg[0] === 'watch' ? x.searchParams.get('v') : ['embed', 'shorts', 'live'].includes(seg[0]) ? seg[1] : null;
+      return id && YT.test(id) ? { provider: 'youtube', id } : null;
+    }
+    if (h === 'youtu.be') return seg[0] && YT.test(seg[0]) ? { provider: 'youtube', id: seg[0] } : null;
+    if (h === 'vimeo.com' || h === 'www.vimeo.com' || h === 'player.vimeo.com') {
+      const i = seg.findIndex(p => /^[0-9]{6,12}$/.test(p)); if (i < 0) return null;
+      if (h === 'player.vimeo.com' && seg[0] !== 'video') return null;
+      const hash = seg[i + 1] && /^[0-9a-f]{6,20}$/.test(seg[i + 1]) ? seg[i + 1] : (x.searchParams.get('h') && /^[0-9a-f]{6,20}$/.test(x.searchParams.get('h')) ? x.searchParams.get('h') : '');
+      return { provider: 'vimeo', id: seg[i], hash };
+    }
+    return null;
+  }
+  // what the set-up keeps for the personal video: the provider, the id and Vimeo's privacy hash, never the link as typed.
+  // pvOf reads it back (or an older set-up that kept the link, read through videoEmbed); videoUrl rebuilds a plain link for the field.
+  function pvOf(pv) {
+    if (!pv || typeof pv !== 'object') return null;
+    if (pv.provider === 'youtube' && /^[A-Za-z0-9_-]{11}$/.test(String(pv.id || ''))) return { provider: 'youtube', id: String(pv.id) };
+    if (pv.provider === 'vimeo' && /^[0-9]{6,12}$/.test(String(pv.id || ''))) return { provider: 'vimeo', id: String(pv.id), hash: /^[0-9a-f]{6,20}$/.test(String(pv.hash || '')) ? String(pv.hash) : '' };
+    return pv.url ? videoEmbed(pv.url) : null;
+  }
+  const videoUrl = v => !v ? '' : v.provider === 'youtube' ? 'https://youtu.be/' + v.id : 'https://vimeo.com/' + v.id + (v.hash ? '/' + v.hash : '');
+  const embedSrc = v => v.provider === 'youtube' ? 'https://www.youtube-nocookie.com/embed/' + encodeURIComponent(v.id) + '?rel=0&autoplay=1'
+    : 'https://player.vimeo.com/video/' + encodeURIComponent(v.id) + '?autoplay=1&dnt=1' + (v.hash ? '&h=' + encodeURIComponent(v.hash) : '');
+  // the personal address: a poster with a play button; the player loads only when the vendor presses it, so nothing calls YouTube or
+  // Vimeo until then. Screen only: print shows nothing for it.
+  function pvideo(sec) {
+    if (!sec || !['youtube', 'vimeo'].includes(sec.provider) || !(sec.provider === 'youtube' ? /^[A-Za-z0-9_-]{11}$/ : /^[0-9]{6,12}$/).test(String(sec.id || ''))) return '';
+    const v = { provider: sec.provider, id: String(sec.id), hash: /^[0-9a-f]{6,20}$/.test(String(sec.hash || '')) ? String(sec.hash) : '' };
+    return '<section class="apv-pvideo no-print" data-stage="' + esc(sec.stage) + '"><div class="apv-pv-box"><button type="button" class="apv-pv-play" data-apv-nav data-apv-embed="' + esc(embedSrc(v)) + '" data-apv-embed-title="A personal message from Tim">'
+      + '<span class="apv-pv-icon" aria-hidden="true"></span><span class="apv-pv-t">A personal message from Tim</span><span class="apv-pv-s">' + esc('Press play to watch. It opens from ' + (v.provider === 'youtube' ? 'YouTube' : 'Vimeo') + '.') + '</span></button></div></section>';
   }
   // Tim's video introduction: played by the vendor (not on its own), with its still frame in print
   function intro(sec, ev) {
@@ -340,9 +459,10 @@
       + (a.still ? '<img class="apv-intro-still" src="' + esc(a.still) + '" alt="A still from my video introduction">' : '') + '</div></section>';
   }
   function heard(sec, f) {
-    const items = (sec.items || []).filter(x => String(x || '').trim()); if (!items.length) return '';
+    const items = (sec.items || []).map(x => reachPlain(x)).filter(x => String(x || '').trim()); if (!items.length) return '';
     // plain text only: escaped, never a link or markup (the review of 5b248b9)
-    return '<section class="apv-heard" data-stage="' + esc(sec.stage) + '"><h2>What I heard from you</h2><ul class="apv-list">' + items.map(x => '<li>' + quote(x) + '</li>').join('') + '</ul></section>';
+    // the sample's cards, two to a row on a wide screen; each line is Tim's own, ticked (the sample's card titles have no field yet)
+    return '<section class="apv-heard" data-stage="' + esc(sec.stage) + '"><h2>What I heard from you</h2><p class="apv-lede">Before any numbers, here is what you told me matters. Everything on this page is built around it.</p><ul class="apv-heard-list">' + items.map(x => '<li>' + quote(x) + '</li>').join('') + '</ul></section>';
   }
   // their home as a listing could show it, clearly a mockup: Tim's photos in his order, the key details he ticked, his advertisement.
   // With no photo to show and no advertisement ticked, nothing is drawn.
@@ -350,16 +470,23 @@
     const ph = (sec.photos || []).map(id => ((ev && ev.homePhotos) || {})[id]).filter(p => p && p.url), ad = sec.ad && (sec.ad.title || (sec.ad.paras || []).length) ? sec.ad : null;
     if (!ph.length && !ad) return '';
     const figs = (sec.details || []).filter(d => d && String(d[0] || '').trim() && String(d[1] || '').trim());
-    const car = ph.length ? '<div class="apv-car" data-n="' + ph.length + '"><div class="apv-car-strip" tabindex="0" aria-label="Photos of your home">' + ph.map((p, k) => '<img src="' + esc(p.url) + '" alt="' + esc('Photo ' + (k + 1) + ' of ' + ph.length + (p.room ? ', ' + p.room : '')) + '"' + (k ? ' loading="lazy"' : '') + ' decoding="async">').join('') + '</div>'
-      + (ph.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + ph.length + '</span><button type="button" class="apv-car-btn" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>' : '';
-    return '<section class="apv-home" data-stage="' + esc(sec.stage) + '"><h2>Your home as a listing</h2><p class="apv-mock"><span class="apv-tag mock">Mockup, not live</span> ' + esc(sec.label || MOCKUP_LABEL) + '</p>'
-      + '<div class="apv-home-card">' + car + (figs.length ? '<dl class="apv-figs">' + figs.map(([k, v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>' : '')
-      + (ad ? '<div class="apv-adraft">' + (ad.title ? '<h3>' + esc(ad.title) + '</h3>' : '') + (ad.paras || []).map(p => '<p>' + quote(p) + '</p>').join('') + '</div>' : '') + '</div></section>';
+    const car = carousel(ph.map((p, k) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + ph.length + (p.room ? ', ' + p.room : '') })), 'Photos of your home');
+    // the sample's layout: the photos beside the draft advertisement, then the key details as a grid of facts
+    const adH = ad ? '<div class="apv-adraft"><p class="apv-kick">Draft advertisement</p>' + (ad.title ? '<h3>' + esc(ad.title) + '</h3>' : '') + (ad.paras || []).map(p => reachPlain(p)).filter(p => String(p).trim()).map(p => '<p>' + quote(p) + '</p>').join('') + '</div>' : '';
+    return '<section class="apv-home" data-stage="' + esc(sec.stage) + '"><h2>Your home, as buyers would see it</h2><p class="apv-mock"><span class="apv-tag mock">Mockup</span> ' + esc(MOCK_LINE) + '</p>'
+      + '<div class="apv-home-card">' + (car && adH ? '<div class="apv-two">' + car + adH + '</div>' : car + adH) + (figs.length ? '<dl class="apv-figs apv-facts">' + figs.map(([k, v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>' : '')
+      + '</div></section>';
+  }
+  // a swipeable photo strip (the sample's carousel): the arrows and the count sit over the photo; in print only the first photo shows
+  function carousel(ph, label) {
+    const list = (ph || []).filter(p => p && p.url); if (!list.length) return '';
+    return '<div class="apv-car" data-n="' + list.length + '"><div class="apv-car-strip" tabindex="0" aria-label="' + esc(label) + '">' + list.map((p, k) => '<img src="' + esc(p.url) + '" alt="' + esc(p.alt || '') + '"' + (k ? ' loading="lazy"' : '') + ' decoding="async">').join('') + '</div>'
+      + (list.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn prev" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + list.length + '</span><button type="button" class="apv-car-btn next" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>';
   }
   function buyers(sec, f) {
-    const tags = (sec.tags || []).filter(t => String(t || '').trim());
-    if (!String(sec.text || '').trim() && !tags.length) return '';
-    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>The buyers I have in mind</h2>' + paras(sec.text).map(p => '<p>' + quote(p) + '</p>').join('')
+    const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
+    if (!text.length && !tags.length) return '';
+    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>The buyers I have in mind</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
       + (tags.length ? '<p class="apv-tags">' + tags.map(t => '<span class="apv-tag">' + esc(t) + '</span>').join(' ') + '</p>' : '') + '</section>';
   }
   // which of Tim's reviews a vendor reads: ticked, still on Google, and words a vendor may read; newest first
@@ -378,15 +505,138 @@
   // { comps: the shown comparables in order (vendor fields only), photos: { compId: [{ url, alt }] }, months: market_months rows,
   //   market: show the Dunedin market report }. It goes in before the opinion of price. With no ev, or nothing in it, the page is
   //   exactly as phase A (and 032) drew it.
+  // The look (Tim, 28 November 2026: "not looking like the original example"): the approved sample of 24 November 2026. A top bar
+  // with the logo and a row of chips that jump to each section; the kicker and the title (over the header photo or video when there
+  // is one); the sections in their order, each heading with an anchor; the sale methods and the plans inside the campaign, as in the
+  // sample; and the closing line. Every style is scoped under .apv-doc, so the rest of the portal is unchanged.
+  // APPR.brand: the logo files, set once by the page (none in the node tests, so no logo is drawn there).
+  // site: Tim's About and contact from the site-wide settings (038, site_profile_public, with image links made by the page):
+  // { name, licence, phone, email, photo_url, about: { tim: { heading, body, image_url }, agency: {...} }, channels: [{ key, value }] }.
+  // Nothing in it is written here: no name, phone or email is ever typed into the appraisal's drawing.
+  const brand = { light: '', dark: '', site: null };
+  const site = () => brand.site || {};
+  const aboutTabs = () => [['tim', 'Tim'], ['agency', 'McGuire Real Estate']].map(([k, label]) => { const a = (site().about || {})[k] || {}; return { key: k, label, heading: cleanV(a.heading, 120), body: String(a.body || '').trim(), image: httpsUrl(a.image_url) || /^blob:|^data:image\//.test(String(a.image_url || '')) ? String(a.image_url) : '' }; })
+    .filter(t => t.heading || t.body || t.image);
+  // The phone and email the appraisal shows (the signature line, the closing line, the print contact line) all come from here. Off
+  // means off (Tim, 28 November 2026): the phone only while Call or Text is on, the email only while Email is on. site_profile_public()
+  // already leaves them out when their switches are off; this checks again, so nothing a vendor sees can show them.
+  function contactFor(S) {
+    S = S || {}; const on = k => ((S.channels || []).some(c => c && c.key === k && c.on !== false));
+    const phone = String(S.phone || '').trim(), email = String(S.email || '').trim(), call = !!phone && on('call'), text = !!phone && on('text');
+    return { phone: call || text ? phone : '', email: email && on('email') ? email : '', call, text };
+  }
+  // how to reach Tim, in the letter's words, as the switches allow: "call or text me on ...", "call me on ...", "text me on ...", else
+  // "email me at ..." when only Email is on, else nothing (and the sentence holding it is left out)
+  function reachText() {
+    const cf = contactFor(site());
+    if (cf.phone) return (cf.call && cf.text ? 'call or text me on ' : cf.call ? 'call me on ' : 'text me on ') + cf.phone;
+    return cf.email ? 'email me at ' + cf.email : '';
+  }
+  // Tim's own words with {{reach}} in them, as plain text (escaped by whoever draws it): the token becomes reachText(); with every way
+  // to reach him off, only the sentence holding it goes ("Thank you. Any questions, {{reach}}." keeps "Thank you.")
+  function reachPlain(t) {
+    t = String(t == null ? '' : t); if (!/\{\{reach\}\}/.test(t)) return t;
+    const r = reachText(); if (r) return t.replace(/\{\{reach\}\}/g, () => r);
+    // every way off: a line break is always a boundary; within a line a . ! or ? ends a sentence only when whitespace or the end follows
+    // (closing ** or _ marks and quotes may come between), and never after e.g. i.e. etc. St. Mt. No. approx. vs., nor inside a link.
+    // Only the sentences holding the token go; a line left empty goes with them.
+    // "etc." ends a sentence when a capital follows ("etc. Any"); "No." is a non-end only before a digit ("No. 5"); the rest never end one
+    const ABBR = ['e.g', 'i.e', 'mr', 'mrs', 'ms', 'dr', 'st', 'mt', 'approx', 'vs'];
+    const cut = line => {
+      if (!/\{\{reach\}\}/.test(line)) return line;
+      const links = []; line.replace(/\[[^\]]*\]\([^)]*\)/g, (m, i) => { links.push([i, i + m.length]); return m; });
+      const parts = []; let from = 0, m; const re = /[.!?]+/g;
+      while ((m = re.exec(line))) {
+        const i = m.index, e = i + m[0].length; if (links.some(l => i >= l[0] && i < l[1])) continue;
+        const tail = /^(?:\*\*|__|\*|_|["')\]])*/.exec(line.slice(e))[0], after = line.slice(e + tail.length);
+        if (after && !/^\s/.test(after)) continue;
+        if (m[0] === '.') {
+          const wd = (/([A-Za-z.]+)$/.exec(line.slice(0, i)) || [, ''])[1].toLowerCase();
+          if (ABBR.includes(wd) || (wd === 'etc' && !/^\s+[A-Z]/.test(after)) || (wd === 'no' && /^\s+\d/.test(after))) continue;
+        }
+        const w = /^\s*/.exec(after)[0]; parts.push(line.slice(from, e + tail.length + w.length)); from = e + tail.length + w.length; re.lastIndex = from;
+      }
+      parts.push(line.slice(from));
+      return parts.filter(x => !/\{\{reach\}\}/.test(x)).join('').replace(/[ \t]+$/, '');
+    };
+    return t.split('\n').map(l => ({ l, had: /\{\{reach\}\}/.test(l) })).map(o => ({ l: cut(o.l), had: o.had })).filter(o => !(o.had && !o.l.trim())).map(o => o.l).join('\n').trim();
+  }
+  // the closing line's verb: "Call or text", "Call" or "Text", as the switches allow
+  const reachVerb = cf => cf.call && cf.text ? 'Call or text' : cf.call ? 'Call' : cf.text ? 'Text' : '';
+  // the About button on the point of difference panel (it opens the overlay the page owns), and, on paper, the contact line and both
+  // About sections in full. Nothing there: no button, nothing printed.
+  function aboutBits() {
+    const S = site(), tabs = aboutTabs(), cf = contactFor(S), contact = [cf.phone, cf.email].filter(Boolean);
+    if (!tabs.length && !contact.length && !S.photo_url) return '';
+    return '<p class="apv-about-row no-print"><button type="button" class="apv-about-btn" data-apv-nav data-about-open>About Tim and McGuire Real Estate</button></p>'
+      + '<div class="apv-print-only apv-about-print">' + (contact.length ? '<p class="apv-about-contact">' + esc([S.name].concat(contact).filter(Boolean).join(' · ')) + '</p>' : '')
+      + tabs.map(t => '<div class="apv-about-p"><h4>' + esc(t.heading || ('About ' + t.label)) + '</h4>' + (t.image ? '<img src="' + esc(t.image) + '" alt="' + esc(t.label) + '">' : '') + paras(t.body).map(x => '<p>' + esc(x) + '</p>').join('') + '</div>').join('') + '</div>';
+  }
+  // the mockup's label, as in the sample (the section still stores its longer label, MOCKUP_LABEL, for the record)
+  const MOCK_LINE = 'A draft only. Nothing here is advertised or live.';
+  // the chips' short names for the headings the appraisal writes; any other heading keeps its own words
+  const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from me$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^the buyers i have in mind$/i, 'Your buyers'],
+    [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
+    [/^my opinion of price$/i, 'My opinion'], [/^how i would sell it$/i, 'Campaign'], [/^what my clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month']];
+  const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
+  const NOTE_HEADING = 'A note from Tim';
+  const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
   function render(rec, ev) {
     const f = (rec && rec.fields) || {};
-    // phase B: the header (a photo or video across the top) goes above the title; every other section in its place
-    const secs = (rec && rec.sections) || [], top = secs.filter(s => s && s.type === 'header').map(s => section(s, f, ev)).join('');
-    const parts = secs.map(s => s && s.type === 'header' ? '' : section(s, f, ev));
-    const extra = rec && rec.setup && rec.setup.v && ev ? evidence(ev, f) : '';
-    if (extra) { let at = secs.findIndex(s => s && s.type === 'heading' && /^my opinion of price$/i.test(String(s.text || '').trim()));
-      if (at < 0) at = secs.findIndex(s => s && s.type === 'opinion'); if (at < 0) at = parts.length; parts.splice(at, 0, extra); }
-    return '<article class="apv-doc">' + top + '<h1>' + esc((rec && rec.title) || 'Market appraisal') + '</h1>' + parts.join('') + '</article>';
+    const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object');
+    const written = !!(rec && rec.setup && rec.setup.v);
+    // the kicker and the title: an appraisal written from its set-up is headed by its address, as in the sample
+    const title = written && String(rec.address || '').trim() ? rec.address : (rec && rec.title) || 'Market appraisal';
+    const date = rec && rec.prepared_on ? longDate(rec.prepared_on) : '';
+    const head = (written || date ? '<p class="apv-kick apv-kick-top">Appraisal' + (date ? ' · ' + esc(date) : '') + '</p>' : '') + '<h1>' + esc(title) + '</h1>';
+    // phase B: the header (a photo or video across the top) carries the title over its foot; with no header, the title on its own
+    const heroSec = secs.find(s => s.type === 'header'), heroHtml = heroSec ? hero(heroSec, ev, head) : '';
+    const parts = []; let letter = false;
+    // the letter's signature, as in the sample: name, phone and email (the email when the page has given it)
+    const S = site(), CF = contactFor(S), sigLine = [S.name, CF.phone, CF.email].filter(x => String(x || '').trim());
+    const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
+    for (let i = 0; i < secs.length; i++) {
+      const s = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
+      if (s.type === 'header') continue;
+      // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
+      if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
+      if (letter && s.type === 'para') { parts.push(section(s, f, ev)); if (nx.type !== 'para') { parts.push(sig); letter = false; } continue; }
+      letter = false;
+      // the "Prepared for" line has no place on the sample's screen: it is kept for print only
+      if (s.type === 'byline') { parts.push('<p class="apv-by apv-print-only">' + inline(s.text, f) + '</p>'); continue; }
+      // every way to sell: one card with its heading, its line, each method, and the general note (the sample's "ways a home can be sold")
+      const mAt = nx.type === 'methodcards' ? 1 : nx.type === 'para' && nx2.type === 'methodcards' ? 2 : 0;
+      // no method to explain or no plan to show: no heading, no line, no strip (Tim, 28 November 2026: nothing there, nothing shown)
+      if (s.type === 'heading' && mAt && !((mAt === 2 ? nx2 : nx).items || []).length) { i += mAt; continue; }
+      if (s.type === 'heading' && nx.type === 'plans' && !(nx.items || []).length) { i++; continue; }
+      if (s.type === 'heading' && mAt) { parts.push('<div class="apv-card apv-mcard"><h3 class="apv-h3">' + inline(s.text, f) + '</h3>' + (mAt === 2 ? '<p class="apv-note">' + inline(nx.text, f) + '</p>' : '') + section(mAt === 2 ? nx2 : nx, f, ev) + '<p class="apv-note">' + esc(METHODS_NOTE) + '</p></div>'); i += mAt; continue; }
+      // the marketing plans sit inside the campaign under a smaller heading, as in the sample's "Choose your marketing"
+      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> The one I recommend for your home is shown first.</p>' + section(nx, f, ev)); i++; continue; }
+      parts.push(section(s, f, ev));
+    }
+    const extra = written && ev ? evidence(ev, f) : '';
+    if (extra) {
+      // the evidence goes in before the opinion of price: find where that heading landed among the parts
+      let at = parts.findIndex(p => /^<h2>my opinion of price<\/h2>$/i.test(p));
+      if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
+    }
+    // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready")
+    if (written && CF.phone) parts.push('<section class="apv-close"><h2 class="apv-close-h">When you\'re ready, I\'m ready</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
+    // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
+    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-close">/.test(p);
+    const kept = parts.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
+    // each section heading gets an anchor, and a chip in the jump bar
+    const nav = []; let k = 0;
+    const body = (heroHtml ? '' : '<div class="apv-head">' + head + '</div>') + kept.join('');
+    const anchored = body.replace(/<h2>([\s\S]*?)<\/h2>/g, (m, inner) => { const id = 'apv-s' + (++k), label = navLabel(inner.replace(/<[^>]+>/g, '').trim()); nav.push([id, label]); return '<h2 id="' + id + '">' + inner + '</h2>'; });
+    const logo = brand.light ? '<span class="apv-logo"><img class="logo-light" src="' + esc(brand.light) + '" alt="McGuire Real Estate">' + (brand.dark ? '<img class="logo-dark" src="' + esc(brand.dark) + '" alt="McGuire Real Estate">' : '') + '</span>' : '';
+    const jump = nav.length > 1 ? '<nav class="apv-jump no-print" aria-label="Sections">' + nav.map(([id, l]) => '<a class="apv-chip" href="#' + id + '" data-apv-go="' + id + '">' + l + '</a>').join('') + '</nav>' : '';
+    // the profile picture in a circle, opposite the logo (it opens the About overlay); no picture, no circle
+    const av = /^(https:\/\/|blob:|data:image\/)/.test(String(S.photo_url || '')) ? '<button type="button" class="apv-avatar" data-apv-nav data-about-open aria-label="' + esc('About and contact' + (S.name ? ': ' + S.name : '')) + '"><img src="' + esc(S.photo_url) + '" alt=""></button>' : '';
+    const top = logo || jump || av ? '<div class="apv-top"><div class="apv-top-in">' + (logo || av ? '<div class="apv-top-row">' + logo + av + '</div>' : '') + jump + '</div></div>' : '';
+    // the last word on {{reach}}: anywhere it was not drawn as words above (a heading, a label, a caption), it becomes how to reach Tim
+    // as the switches allow, or nothing; it never shows as typed, and the phone never shows with Call and Text off
+    return ('<article class="apv-doc">' + top + heroHtml + anchored + '</article>').replace(/\{\{reach\}\}/g, () => esc(reachText()));
   }
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */
@@ -403,40 +653,126 @@
   // what a vendor reads of the advertisement wording: only if it passes the wording rules (another agency's "as is" is never shown)
   const adShown = c => !!String((c && c.ad_text) || '').trim() && !wordingProblem(c.ad_text);
   const cmpShown = c => !!(c && c.compare_ticked && String(c.compare_text || '').trim());
-  function compCard(c, i, photos) {
+  // one comparable, laid out as in the sample: the photos on the left (above, on a phone), and beside them its status, the address, the
+  // price in large type, how and when it sold, its figures as a table, and how near it is; then the advertisement and how it compares.
+  // The "Yours" column (Tim, 28 November 2026): with the vendor's own figures (ev.subject, APPR.subjectOf), a row shows only when both
+  // homes have that figure, and the tags say where they differ. With no figures of theirs at all, the card shows this home's alone.
+  function compCard(c, i, photos, subject) {
     const st = STATUS_WORDS[c.status] ? c.status : 'sold';
-    const price = c.price > 0 ? (st === 'listed' ? 'Asking ' : st === 'sold' ? 'Sold for ' : '') + dollars(c.price) : (st === 'listed' ? (c.method || 'Price on request') : '');
-    const when = st === 'listed' ? (c.listed_on ? 'Listed ' + longDate(c.listed_on) : '') : (c.sold_on ? 'Sold ' + longDate(c.sold_on) : '');
-    const figs = [['Price', price], ['Date', when], ['Method', st === 'listed' && !(c.price > 0) ? '' : c.method], ['Days to sell', c.days_to_sell != null && st !== 'listed' ? c.days_to_sell + ' days' : ''],
-      ['Bedrooms', c.bedrooms != null ? String(c.bedrooms) : ''], ['Bathrooms', c.bathrooms != null ? num1(c.bathrooms) : ''], ['Floor area', c.floor_m2 ? num1(c.floor_m2) + ' m²' : ''],
-      ['Land', c.land_m2 ? num1(c.land_m2) + ' m²' : ''], ['Capital value', c.cv ? dollars(c.cv) : ''], ['Agency', c.agency],
-      ['How near', [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ')]].filter(x => String(x[1] || '').trim());
-    const ph = (photos || []).filter(p => p && p.url);
-    const car = ph.length ? '<div class="apv-car" data-n="' + ph.length + '"><div class="apv-car-strip" tabindex="0" aria-label="Photos of ' + esc(c.address) + '">' + ph.map((p, k) => '<img src="' + esc(p.url) + '" alt="' + esc('Photo ' + (k + 1) + ' of ' + ph.length + ', ' + c.address) + '"' + (k ? ' loading="lazy"' : '') + ' decoding="async">').join('') + '</div>'
-      + (ph.length > 1 ? '<div class="apv-car-ctl no-print"><button type="button" class="apv-car-btn" data-car="-1" aria-label="Previous photo">‹</button><span class="apv-car-at" aria-live="polite">1 of ' + ph.length + '</span><button type="button" class="apv-car-btn" data-car="1" aria-label="Next photo">›</button></div>' : '') + '</div>' : '';
-    return '<article class="apv-comp' + (st === 'context' ? ' ctx' : '') + '" data-comp="' + esc(c.id) + '"><header class="apv-comp-h"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><div><h3>' + esc(c.address) + '</h3>'
-      + '<p class="apv-comp-tags"><span class="apv-tag st-' + st + '">' + esc(STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + '</p></div></header>' + car
-      + (figs.length ? '<dl class="apv-figs">' + figs.map(([k, v]) => '<div><dt>' + esc(k) + '</dt><dd>' + esc(v) + '</dd></div>').join('') + '</dl>' : '')
-      + (adShown(c) ? '<div class="apv-ad"><h4>How it was advertised</h4><blockquote><p>' + quote(c.ad_text) + '</p></blockquote></div>' : '')
-      + (cmpShown(c) ? '<div class="apv-cmp"><h4>How it compares with your home</h4><p>' + quote(c.compare_text) + '</p></div>' : '') + '</article>';
+    const price = c.price > 0 ? (st === 'listed' ? 'Asking ' : '') + dollars(c.price) : (st === 'listed' ? (c.method || 'Price on request') : '');
+    const when = st === 'listed' ? (c.listed_on ? 'On the market since ' + longDate(c.listed_on) : '') : (c.sold_on ? 'Sold ' + longDate(c.sold_on) : '');
+    const how = [when, st === 'listed' && !(c.price > 0) ? '' : c.method, c.days_to_sell != null && st !== 'listed' ? 'sold in ' + c.days_to_sell + ' days' : '', c.agency].filter(x => String(x || '').trim());
+    const Y = subject && Object.keys(subject).length ? subject : null;
+    const fmt = { bedrooms: v => String(v), bathrooms: v => num1(v), floor_m2: v => num1(v) + ' m²', land_m2: v => num1(v) + ' m²', cv: v => dollars(v) };
+    const has = v => v != null && v !== '' && isFinite(+v) && (+v > 0 || v === 0);
+    const all = [['Bedrooms', 'bedrooms', 'bedrooms'], ['Bathrooms', 'bathrooms', 'bathrooms'], ['Floor area', 'floor_m2', 'floor_m2'], ['Land', 'land_m2', 'land_m2'], ['Rating valuation', 'cv', 'cv']]
+      .map(([label, ck, yk]) => [label, has(c[ck]) && (ck !== 'floor_m2' && ck !== 'land_m2' && ck !== 'cv' || +c[ck] > 0) ? fmt[ck](c[ck]) : '', Y && has(Y[yk]) && +Y[yk] >= 0 ? fmt[ck](Y[yk]) : '', ck, yk]);
+    const rows = Y ? all.filter(x => x[1] && x[2]) : all.filter(x => x[1]);
+    const tags = Y ? diffTags(c, Y) : [];
+    const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
+    const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
+    const body = '<div class="apv-comp-body"><header class="apv-comp-h">'
+      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '') + '</p>'
+      + '<h3>' + esc(c.address) + '</h3></header>'
+      + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
+      + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
+        + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td' + (Y ? '' : ' class="d"') + '>' + esc(r[1]) + '</td>' + (Y ? '<td class="d">' + esc(r[2]) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '')
+      + (tags.length ? '<p class="apv-dtags">' + tags.map(t => '<span class="apv-dtag' + (t[1] ? ' up' : '') + '">' + esc(t[0]) + '</span>').join('') + '</p>' : '')
+      + '</div>';
+    return '<article class="apv-comp' + (st === 'context' ? ' ctx' : '') + '" data-comp="' + esc(c.id) + '" data-n="' + (i + 1) + '" data-st="' + (st === 'listed' ? 'listed' : 'sold') + '">'
+      + (car ? '<div class="apv-two">' + car + body + '</div>' : body)
+      + (adShown(c) && reachPlain(c.ad_text).trim() ? '<div class="apv-ad"><h4>How it was advertised</h4><blockquote><p>' + quote(reachPlain(c.ad_text)) + '</p></blockquote></div>' : '')
+      + (cmpShown(c) && reachPlain(c.compare_text).trim() ? '<div class="apv-cmp"><h4>How it compares with yours</h4><p>' + quote(reachPlain(c.compare_text)) + '</p></div>' : '') + '</article>';
   }
+  // where the two homes differ, from the figures alone: "Yours has 1 more bedroom", "This one has 38 m² more land" (sizes within 8 m² and
+  // values within $10,000 are left alone, as the sample does). [text, true when it is in favour of theirs]
+  function diffTags(c, Y) {
+    const out = [], d = (k, unit, small, one, many) => { if (!(c[k] != null && Y[k] != null && isFinite(+c[k]) && isFinite(+Y[k]))) return; const x = Math.round((+Y[k] - +c[k]) * 10) / 10, a = Math.abs(x);
+      if (a < small || (k !== 'bedrooms' && k !== 'bathrooms' && !(+c[k] > 0))) return; const what = unit ? num1(a) + ' ' + unit + ' more ' + one : a + ' more ' + (a === 1 ? one : many);
+      out.push([(x > 0 ? 'Yours has ' : 'This one has ') + what, x > 0]); };
+    d('bedrooms', '', 1, 'bedroom', 'bedrooms'); d('bathrooms', '', 1, 'bathroom', 'bathrooms'); d('land_m2', 'm²', 8, 'land'); d('floor_m2', 'm²', 8, 'floor area');
+    return out;
+  }
+  // the vendor's own figures for the "Yours" column: bedrooms only from Tim's room calls (FVC.bedrooms), never a value from Relab, the
+  // rating valuation only when Tim has said it may show (setup.showCv). fn/prefill_shared.ts yoursOf, case for case.
+  const YOURS_KEYS = { pBath: 'bathrooms', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv' };
+  const cleanV = (s, max) => String(s == null ? '' : s).replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
+  function subjectOf(facts, rooms, showCv) {
+    const out = {};
+    const L = (rooms || []).filter(r => r && !r.archived), n = L.filter(r => r.tim_class === 'bedroom').length;
+    const beds = n > 0 ? n : L.some(r => r.base === 'bedroom' && !r.tim_class) ? null : L.some(r => r.base === 'bedroom' || r.tim_class) ? 0 : null;
+    if (beds != null) out.bedrooms = beds;
+    Object.entries(YOURS_KEYS).forEach(([k, name]) => {
+      if (k === 'capital_value' && !showCv) return;
+      const f = (facts || []).find(x => x && x.key === k && x.value_id && x.source !== 'relab'); if (!f) return;
+      const v = cleanV(f.display || (Array.isArray(f.value) ? f.value.join(', ') : f.value), 120); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
+      const num = Number(String(v).replace(/[$,\s]|m²|m2/g, ''));
+      out[name] = ['bathrooms', 'floor_m2', 'land_m2', 'cv', 'year_built', 'parking'].includes(name) && isFinite(num) && num > 0 ? num : v;
+    });
+    return out;
+  }
+  // "Everything that sold in {suburb} last month" (Tim, 28 November 2026): every sale held for the suburb and that month, not only the
+  // comparables, with the month's totals above. Full street addresses (Tim: REINZ figures are provided to members for this purpose).
+  // s: { suburb, month: 'YYYY-MM', rows: market_sales rows }. Comparables that appear in it are marked. No sale held: nothing drawn.
+  function suburbSales(s, comps) {
+    const rows = ((s && s.rows) || []).filter(r => r && +r.price > 0 && r.sold_on).slice().sort((a, b) => (a.sold_on < b.sold_on ? -1 : a.sold_on > b.sold_on ? 1 : 0));
+    if (!rows.length || !String((s && s.suburb) || '').trim()) return '';
+    const pr = rows.map(r => +r.price).sort((a, b) => a - b), med = a => a.length % 2 ? a[(a.length - 1) / 2] : Math.round((a[a.length / 2 - 1] + a[a.length / 2]) / 2);
+    const days = rows.map(r => r.days_to_sell).filter(x => x != null && isFinite(+x)).map(Number).sort((a, b) => a - b);
+    const month = monthYear(s.month + '-01');
+    const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const compOf = r => (comps || []).findIndex(c => c && c.address && (same(c.address, r.address) || addrSame(c.address, r.address)));
+    const totals = [['Homes sold', String(rows.length)], ['Median sale price', dollars(med(pr))], ['Lowest to highest', dollars(pr[0]) + ' to ' + dollars(pr[pr.length - 1])]].concat(days.length ? [['Median days to sell', String(med(days))]] : []);
+    const head = ['Sold', 'Address', 'Price', 'Bedrooms', 'Bathrooms', 'Floor', 'Land', 'Days to sell'];
+    return '<section class="apv-suburb"><h2>' + esc('Everything that sold in ' + s.suburb + ' last month') + '</h2>'
+      + '<p class="apv-lede">' + esc('Every home sold in ' + s.suburb + ' in ' + month + ', not only the ones I picked above, so you can see the whole picture.') + '</p>'
+      + '<div class="mk-tiles apv-sub-tiles">' + totals.map(([k, v]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(month) + '</div></div>').join('') + '</div>'
+      + '<table class="apv-tbl apv-sub-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
+      + rows.map(r => { const ci = compOf(r); return '<tr' + (ci >= 0 ? ' class="apv-sub-comp" data-comp-n="' + (ci + 1) + '"' : '') + '>' + [longDate(r.sold_on), r.address || '', dollars(r.price), r.bedrooms != null ? String(r.bedrooms) : '', r.bathrooms != null ? num1(r.bathrooms) : '',
+        r.floor_m2 ? num1(r.floor_m2) + ' m²' : '', r.land_m2 ? num1(r.land_m2) + ' m²' : '', r.days_to_sell != null ? String(r.days_to_sell) : ''].map((v, j) => '<td data-h="' + esc(head[j]) + '">' + (j === 1 && ci >= 0 ? '<span class="apv-tag near">Comparable ' + (ci + 1) + '</span> ' : '') + esc(v) + '</td>').join('') + '</tr>'; }).join('')
+      + '</tbody></table><p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', sales recorded for ' + s.suburb + ' in ' + month + '.') + '</p></section>';
+  }
+  // Tim's range is never on the early charts (Tim, 28 November 2026): the price evidence and the market charts show the sales alone, and
+  // the range first appears in the opinion of price, as the pyramid
   function evidence(ev, f) {
+    const chartRanges = [];
     const comps = (ev.comps || []).filter(c => c && c.shown !== false).map(vendorComp);
-    const dots = window.MKT && comps.length ? window.MKT.dots(comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : '') })), (f && f.ranges) || []) : '';
+    const dots = window.MKT && comps.length ? window.MKT.dots(comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : '') })), chartRanges) : '';
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
     const nPrice = comps.filter(c => !(c.price > 0)).length;
     const num = c => comps.indexOf(c);
-    const market = ev.market && window.MKT ? window.MKT.report(ev.months || [], (f && f.ranges) || [], { area: ev.area }) : '';
+    const market = ev.market && window.MKT ? window.MKT.report(ev.months || [], chartRanges, { area: ev.area }) : '';
     let h = '';
     if (comps.length) {
       // the price dots only when at least one comparable has a price to plot (Tim, 28 November 2026: nothing to show, no section)
-      if (dots) h += '<h2>Price evidence at a glance</h2>' + dots + (nPrice ?'<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + ' no price to show, so ' + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '');
-      if (sold.length) h += '<h2>Recent sales nearby</h2><div class="apv-comps">' + sold.map(c => compCard(c, num(c), (ev.photos || {})[c.id])).join('') + '</div>';
-      if (listed.length) h += '<h2>On the market now</h2><div class="apv-comps">' + listed.map(c => compCard(c, num(c), (ev.photos || {})[c.id])).join('') + '</div>';
+      if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed) + '<div class="apv-card">' + dots
+        + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + ' no price to show, so ' + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
+        + '<p class="apv-note no-print">Tap a dot to see the home.</p></div>';
+      // the sample's one list of sales and listings, in Tim's order, with All, Sold and On the market to narrow it when there are both
+      const both = sold.length && listed.length;
+      // the sample's line: on a phone you swipe, on a bigger screen you use the arrows; with no photos at all, nothing about photos
+      const anyPh = comps.some(c => ((ev.photos || {})[c.id] || []).some(x => x && x.url));
+      h += '<h2>Sales and current listings</h2>' + (anyPh ? '<p class="apv-lede no-print"><span class="apv-narrow">Swipe through each home\'s photos</span><span class="apv-wide">Use the arrows to see each home\'s photos</span> and see how it measures up, line by line.</p>' : '<p class="apv-lede">See how each home measures up, line by line.</p>')
+        + (both ? '<div class="apv-filters no-print" role="group" aria-label="Show"><button type="button" class="apv-chip on" data-apv-nav data-apv-f="all" aria-pressed="true">All</button><button type="button" class="apv-chip" data-apv-nav data-apv-f="sold" aria-pressed="false">Sold</button><button type="button" class="apv-chip" data-apv-nav data-apv-f="listed" aria-pressed="false">On the market</button></div>' : '')
+        + '<div class="apv-comps">' + comps.map(c => compCard(c, num(c), (ev.photos || {})[c.id], ev.subject)).join('') + '</div>';
     }
+    // the order Tim asked for (28 November 2026): the comparables, the market, then everything that sold in the suburb last month, then
+    // the opinion of price
+    const sub = suburbSales(ev.suburbSales, comps);
     // the heading follows the area charted: "The Dunedin market" by default, or the area Tim chose (setup.marketArea)
     if (market) h += '<h2>' + esc('The ' + (window.MKT.pickArea(ev.months || [], ev.area) || 'Dunedin') + ' market') + '</h2>' + market;
+    h += sub;
     return h ? '<section class="apv-evidence">' + h + '</section>' : '';
+  }
+  // the line under "The price evidence at a glance": how many sold, between which prices, since when, and how many are on the market.
+  // Only figures the comparables hold; a sale with no price or date is simply not counted in that part.
+  function evLede(sold, listed) {
+    const s = sold.filter(c => c.status === 'sold'), pr = s.map(c => +c.price).filter(x => x > 0), dates = s.map(c => c.sold_on).filter(Boolean).sort();
+    const parts = [];
+    if (pr.length) parts.push((pr.length === 1 ? 'One comparable home sold for ' + dollars(pr[0]) : pr.length + ' comparable homes sold between ' + dollars(Math.min(...pr)) + ' and ' + dollars(Math.max(...pr))) + (dates.length ? ' since ' + monthYear(dates[0]) : ''));
+    if (listed.length) parts.push((listed.length === 1 ? 'one is' : listed.length + ' are') + ' on the market now');
+    if (!parts.length) return '';
+    const t = parts.join(', and '); return '<p class="apv-lede">' + esc(t.charAt(0).toUpperCase() + t.slice(1)) + '.</p>';
   }
 
   // the comparables rule (Tim, 25 November 2026): at least five nearby sales, ideally from the last three months, going back as far as
@@ -583,9 +919,9 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { render, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
-    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, writeStandard, sectionsProblem,
+    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();

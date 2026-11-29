@@ -26,27 +26,72 @@ const ctx = { address: 'RB 3 Core Road, Rbvale', preparedOn: '2026-11-28', cat }
 
 // ── 1. nothing earlier changes ──
 const wNew = NEW.writeStandard(SETUP_A, ranges, ctx), wOld = OLD.writeStandard(SETUP_A, ranges, ctx);
-expect(JSON.stringify(wNew) === JSON.stringify(wOld), 'a phase A set-up is written exactly as before');
+// the one addition: the opinion of price carries Tim's price wording (setup.priceWording, the agreed default when not set)
+const noWords = w => JSON.stringify(Object.assign({}, w, { sections: w.sections.map(x => x.type === 'opinion' ? { type: 'opinion' } : x) }));
+const opN = wNew.sections.find(x => x.type === 'opinion');
+expect(noWords(wNew) === JSON.stringify(wOld) && opN.wording === NEW.PRICE_WORDING, 'a phase A set-up is written exactly as before, plus the price wording');
+expect(/^How buyers set the price\. /.test(NEW.PRICE_WORDING) && /It is a guide, not a ceiling, and nothing pleases me more than proving it wrong\.$/.test(NEW.PRICE_WORDING) && !/cherr|How I think about price/i.test(NEW.PRICE_WORDING), 'the default price wording is the one Tim approved on 28 November 2026 (8:00pm), with no cherry wording');
 const own = Object.assign({}, SETUP_A, { header: 'own' });
-expect(JSON.stringify(NEW.writeStandard(own, ranges, ctx)) === JSON.stringify(OLD.writeStandard(own, ranges, ctx)), '"Use my own" with nothing uploaded is written exactly as before');
-const HAND = { title: 'RB 1 Hand Road: Market Appraisal', setup: {}, fields: { ranges: [{ key: 'A', option: 'Current condition', involves: 'As it stands', low: 400000, high: 450000 }], bedrooms: '3', method: { name: 'Deadline sale', text: 'A deadline sale.' } },
+expect(noWords(NEW.writeStandard(own, ranges, ctx)) === JSON.stringify(OLD.writeStandard(own, ranges, ctx)), '"Use my own" with nothing uploaded is written exactly as before, plus the price wording');
+out.pw = { edited: NEW.writeStandard(Object.assign({}, SETUP_A, { priceWording: 'My own words.' }), ranges, ctx).sections.find(x => x.type === 'opinion').wording, cleared: 'wording' in NEW.writeStandard(Object.assign({}, SETUP_A, { priceWording: '' }), ranges, ctx).sections.find(x => x.type === 'opinion'),
+  guarded: NEW.checkSetup(Object.assign({}, SETUP_A, { priceWording: 'Sold as is, no fees.' }), ranges) };
+expect(out.pw.edited === 'My own words.' && out.pw.cleared === false && !!out.pw.guarded, 'the price wording: editable per appraisal, cleared means none, and guarded like the other vendor text: ' + JSON.stringify(out.pw));
+const HAND = { title: 'RB 1 Hand Road: Market Appraisal', address: 'RB 1 Hand Road, Rbvale', setup: {}, fields: { ranges: [{ key: 'A', option: 'Current condition', involves: 'As it stands', low: 400000, high: 450000 }], bedrooms: '3', method: { name: 'Deadline sale', text: 'A deadline sale.' } },
   sections: [{ type: 'heading', text: 'What I heard' }, { type: 'para', cls: 'lede', text: 'You told me **lots**. {{range:A}} with {{bedrooms}} bedrooms by {{method}}.' }, { type: 'list', items: ['One', 'Two'] }, { type: 'table', head: ['A', 'B'], rows: [['1', '2']] },
     { type: 'ranges' }, { type: 'method' }, { type: 'wave', title: 'Wave', bars: [{ label: 'Week 1', pct: 35 }, { label: 'Week 2', pct: 25 }], marker: 1, markerLabel: 'Offers due' }, { type: 'methods', head: ['Method'], rows: [['Deadline sale, by a date']] }, { type: 'note', text: 'Small print.' }] };
-expect(NEW.render(HAND) === OLD.render(HAND), 'the hand-loaded kind of record draws exactly as before');
-const recA = { title: wNew.title, setup: SETUP_A, fields: wNew.fields, sections: wNew.sections };
-expect(NEW.render(recA, { comps: [], photos: {}, months: [], market: false }) === OLD.render(recA, { comps: [], photos: {}, months: [], market: false }), 'a phase A row draws exactly as before');
+// the look changed on 28 November 2026 (the approved sample), so "exactly as before" is now "nothing lost": every text, photo and link
+// the d012895 core drew is still drawn (tests/apv-nothing-lost.js lists the labels the new look words differently)
+const { lost } = require('./apv-nothing-lost.js');
+out.lostHand = lost(OLD.render(HAND), NEW.render(HAND));
+expect(!out.lostHand.length, 'the hand-loaded kind of record: nothing lost in the new look: ' + JSON.stringify(out.lostHand));
+// with its address and date, so the new heading is covered: the address as the title, "Appraisal · date" over it
+const recA = { title: wNew.title, address: ctx.address, prepared_on: ctx.preparedOn, setup: SETUP_A, fields: wNew.fields, sections: wNew.sections };
+out.lostA = lost(OLD.render(recA, { comps: [], photos: {}, months: [], market: false }), NEW.render(recA, { comps: [], photos: {}, months: [], market: false }));
+expect(!out.lostA.length, 'a phase A row: nothing lost in the new look: ' + JSON.stringify(out.lostA));
 const comps = [{ id: 'c1', status: 'sold', address: 'RB 5 Core Road', suburb: 'Rbvale', price: 520000, sold_on: '2026-10-01', ring: 'suburb', compare_text: 'Similar.', compare_ticked: true, private_note: 'TIM-ONLY-NOTE' },
   { id: 'c2', status: 'listed', address: 'RB 7 Core Road', suburb: 'Rbvale', price: 590000, listed_on: '2026-11-01', ring: '750m' }];
 const months = Array.from({ length: 12 }, (_, i) => ({ area: 'Dunedin', month: `2026-${String(i + 1).padStart(2, '0')}-01`, median: 500000 + i * 1000, lower_quartile: 400000, upper_quartile: 600000, sales: 100, days_to_sell: 30, bands: [], source: 'reinz', gathered_at: '2026-11-05T09:00:00+13:00' }));
 const evC = { comps, photos: { c1: [{ url: 'https://img.example.test/c1.jpg' }] }, months, market: true };
 const recC = Object.assign({}, recA, { setup: Object.assign({}, SETUP_A, { market: true }) });
-expect(NEW.render(recC, evC) === OLD.render(recC, evC), 'a phase C row with priced comparables and the market report draws exactly as before');
+out.lostC = lost(OLD.render(recC, evC), NEW.render(recC, evC));
+expect(!out.lostC.length, 'a phase C row with priced comparables and the market report: nothing lost in the new look: ' + JSON.stringify(out.lostC));
+// and the lost() check itself notices a missing sentence, photo or link
+expect(lost('<p>Keep me.</p><img src="a.jpg">', '<p>Other.</p>').length === 2, 'the nothing-lost check catches a missing sentence and photo');
+// and the four the review found it let through: a dropped table heading, a dropped short value, a dropped repeat of a paragraph, changed alt text
+const T1 = '<table><thead><tr><th>Option</th><th>Range</th></tr></thead><tbody><tr><td>A</td><td>3</td></tr></tbody></table>';
+out.selfCheck = { header: lost(T1, T1.replace('<th>Option</th>', '<th></th>')), short: lost(T1, T1.replace('<td>3</td>', '<td></td>')),
+  dup: lost('<p>Again.</p><p>Again.</p>', '<p>Again.</p>'), alt: lost('<img src="a.jpg" alt="Photo 1 of 2, Kitchen">', '<img src="a.jpg" alt="Photo">'),
+  scoped: lost('<p>Price</p>', '<p>$1</p>'), inComp: lost('<article class="apv-comp" data-comp="c1"><dt>Price</dt><dd>Sold for $1</dd></article>', '<article class="apv-comp" data-comp="c1"><p>$1</p></article>') };
+expect(out.selfCheck.header.length === 1 && out.selfCheck.short.length === 1 && out.selfCheck.dup.length === 1 && out.selfCheck.alt.length === 1 && out.selfCheck.scoped.length === 1 && !out.selfCheck.inComp.length,
+  'the nothing-lost check catches a dropped heading, a dropped short value, a dropped repeat and changed alt text; a reworded label is excused only inside a comparable: ' + JSON.stringify(out.selfCheck));
+// and the two more the review asked for: a section heading made smaller, and on-screen text moved to paper only
+out.selfCheck2 = { demoted: lost('<h2>Sales and current listings</h2><p>x</p>', '<h3>Sales and current listings</h3><p>x</p>'), designed: lost('<h2>Marketing plans</h2>', '<h3 class="apv-h3">Marketing plans</h3>'),
+  printOnly: lost('<p>Call me any time.</p>', '<div class="apv-print-only"><p>Call me any time.</p></div>'), byline: lost('<p class="apv-by">Prepared for Robin</p>', '<p class="apv-by apv-print-only">Prepared for Robin</p>'),
+  paperBefore: lost('<div class="apv-print-only"><p>On paper.</p></div>', '<div class="apv-print-only"><p>On paper.</p></div>'), stillH2: lost('<h2>Reviews</h2>', '<section><h2>Reviews</h2></section>') };
+expect(out.selfCheck2.demoted.length === 1 && /^heading demoted/.test(out.selfCheck2.demoted[0]) && !out.selfCheck2.designed.length && out.selfCheck2.printOnly.length === 1 && /^moved to print only/.test(out.selfCheck2.printOnly[0]) && !out.selfCheck2.byline.length && !out.selfCheck2.paperBefore.length && !out.selfCheck2.stillH2.length,
+  'the nothing-lost check catches a section heading made smaller and on-screen text moved to print only, and lets through only the listed, designed ones: ' + JSON.stringify(out.selfCheck2));
+// a chart's range label is excused only when the opinion's pyramid names the same figures
+{ const CH = '<figure class="mk-fig" data-chart="dots"><p>My range: $1,000 to $2,000</p><p>Sold</p></figure>', CH2 = '<figure class="mk-fig" data-chart="dots"><p>Sold</p></figure>';
+  const PY = f => '<div class="apv-opinion"><figure class="apv-pyr"><svg viewBox="0 0 400 320" role="img" aria-label="x" class="apv-pyr-svg"><title>Appraisal range ' + f + '. Above it, the top price is set by competition between buyers.</title></svg></figure></div>';
+  out.pyrCheck = { none: lost(CH, CH2), same: lost(CH, CH2 + PY('$1,000 to $2,000')), other: lost(CH, CH2 + PY('$1,000 to $3,000')) };
+  expect(out.pyrCheck.none.length === 1 && !out.pyrCheck.same.length && out.pyrCheck.other.length === 1, 'a range label leaving a chart is excused only by a pyramid with the same figures: ' + JSON.stringify(out.pyrCheck)); }
+// nothing there, nothing shown (Tim, 28 November 2026): no plan, no method, or a heading with nothing under it draws nothing, and gets no chip
+const EMPTY_SECS = [{ type: 'heading', text: 'Lonely heading' }, { type: 'heading', text: 'My opinion of price' }, { type: 'opinion' }, { type: 'heading', text: 'How I would sell it' }, { type: 'method' },
+  { type: 'heading', text: 'Every way to sell, explained' }, { type: 'para', text: 'Whichever way you choose.' }, { type: 'methodcards', rec: 'deadline', items: [] }, { type: 'heading', text: 'Marketing plans' }, { type: 'plans', items: [], included: 'Every plan includes: photos.' }, { type: 'heading', text: 'Last and empty' }];
+const he = NEW.render({ title: 'RB 9 Empty Road: Market Appraisal', address: 'RB 9 Empty Road', prepared_on: '2026-11-28', setup: SETUP_A, fields: wNew.fields, sections: EMPTY_SECS }, {});
+out.empty = { chips: (he.match(/class="apv-chip"/g) || []).map(() => 1).length, h2: (he.match(/<h2[^>]*>[^<]*/g) || []).map(x => x.replace(/<h2[^>]*>/, '')) };
+expect(!/Lonely heading|Last and empty|Every way to sell|Whichever way|settled\.govt\.nz|Marketing plans|apv-plans|Every plan includes|Swipe|Use the arrows/.test(he) && out.empty.chips === 2,
+  'no plans, no methods, or a heading alone: no heading, no line, no strip, and no chip: ' + JSON.stringify(out.empty));
+// the Sections screen's preview of the header: the header alone, no title over it and no Pause button
+const vidSec = NEW.phaseB(Object.assign({}, SETUP_A, { header: 'own', headerOpt: { asset: 'h1', kind: 'video' } })).header, vidEv = { assets: { h1: { url: 'https://img.example.test/h.webm', still: 'https://img.example.test/h.jpg', mime: 'video/webm' } } };
+const pv = NEW.heroPreview(vidSec, vidEv), full = NEW.render({ title: 't', address: 'RB 9 Empty Road', setup: SETUP_A, fields: {}, sections: [vidSec] }, vidEv);
+expect(/class="apv-hero vid/.test(pv) && !/<h1|apv-kick|apv-vbtn|has-head/.test(pv) && /apv-vbtn/.test(full) && /<h1>RB 9 Empty Road<\/h1>/.test(full), 'the header preview has no title and no Pause button; the appraisal itself has both');
 expect(!/TIM-ONLY-NOTE/.test(NEW.render(recC, evC)), 'a comparable\'s private note never reaches the page');
 
 // ── 8. the C fix: nothing to plot, nothing drawn ──
 const noPrice = { comps: [{ id: 'c3', status: 'sold', address: 'RB 9 Core Road', suburb: 'Rbvale', sold_on: '2026-10-01', ring: 'suburb' }], photos: {}, months: [], market: true };
 const hNo = NEW.render(recC, noPrice);
-expect(!/Price evidence at a glance/.test(hNo) && /Recent sales nearby/.test(hNo), 'no priced comparable: no price dots heading, the sale itself still shown');
+expect(!/Price evidence at a glance/.test(hNo) && /Sales and current listings/.test(hNo), 'no priced comparable: no price dots heading, the sale itself still shown');
 expect(!/The Dunedin market/.test(hNo), 'the market report switched on with no figures: no heading, no empty report');
 const gapMonths = [{ area: 'Dunedin', month: '2026-10-01', bands: [], source: 'reinz' }];
 expect(!/The Dunedin market/.test(NEW.render(recC, { comps: [], photos: {}, months: gapMonths, market: true })), 'a market month with no figures at all: no report');
@@ -56,7 +101,7 @@ const draw = (s, ev) => { const w = NEW.writeStandard(s, ranges, ctx); return { 
 const EMPTY = Object.assign({}, SETUP_A, { headerOpt: { url: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1 }, heard: { lines: [{ id: 'l1', text: 'You want to move by March.', ticked: false }] },
   home: { on: true, photos: [], details: [['Rooms', '3 bedrooms']], ad: { title: 'To wake up to the sun', body: 'Draft.', ticked: false } }, buyers: { text: 'Families.', tags: ['Gardeners'], ticked: false }, intro: {}, reviews: { on: true } });
 let r = draw(EMPTY, { reviews: [{ ticked: false, rating: 5, body: 'Great', reviewer: 'Sam', reviewed_on: '2026-10-01' }] });
-['apv-hero', 'apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'apv-reviews', 'What I heard from you', 'Your home as a listing', 'The buyers I have in mind', 'What my clients say', 'A short video from me', 'Mockup'].forEach(t => expect(!r.h.includes(t), 'nothing uploaded or ticked: no ' + t + ' on the page'));
+['apv-hero', 'apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'apv-reviews', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'What my clients say', 'A short video from me', 'Mockup'].forEach(t => expect(!r.h.includes(t), 'nothing uploaded or ticked: no ' + t + ' on the page'));
 expect(!r.w.sections.some(x => ['header', 'intro', 'heard', 'home', 'buyers'].includes(x.type)), 'nothing ticked or uploaded is written as a section');
 expect(r.w.sections.some(x => x.type === 'reviews'), 'reviews switched on is written (drawn only when a ticked review exists)');
 // each one appears once it has content
@@ -71,11 +116,11 @@ const ev = { homePhotos: { d1: { url: 'https://img.example.test/d1.jpg', room: '
   reviews: [{ ticked: true, rating: 5, body: 'Tim was <b>wonderful</b>.', reviewer: 'Sam', reviewed_on: '2026-10-01', url: 'https://g.example.test/r1' }, { ticked: true, rating: 4, body: 'No fees to worry about.', reviewer: 'J.', reviewed_on: '2026-11-01' },
     { ticked: false, rating: 1, body: 'UNTICKED REVIEW', reviewer: 'K', reviewed_on: '2026-11-02' }, { ticked: true, removed_at: '2026-11-10', rating: 5, body: 'GONE REVIEW', reviewer: 'L', reviewed_on: '2026-11-03' }] };
 r = draw(FULL, ev); out.full = r.w.sections.map(x => x.type + (x.stage ? ':' + x.stage : '')).join(',');
-expect(/class="apv-hero"/.test(r.h) && /Photo: DunedinNZ/.test(r.h) && /object-position:30% 70%/.test(r.h) && /scale\(1\.4\)/.test(r.h) && /brightness\(1\.2\)/.test(r.h), 'a library photo: drawn with the framing, credited DunedinNZ');
+expect(/class="apv-hero[ "]/.test(r.h) && /Photo: DunedinNZ/.test(r.h) && /object-position:30% 70%/.test(r.h) && /scale\(1\.4\)/.test(r.h) && /brightness\(1\.2\)/.test(r.h), 'a library photo: drawn with the framing, credited DunedinNZ');
 expect(r.h.indexOf('apv-hero') < r.h.indexOf('<h1>'), 'the header sits above the title');
 expect(/A short video from me/.test(r.h) && /<video controls/.test(r.h) && /intro\.jpg/.test(r.h) && !/<video controls[^>]*autoplay/.test(r.h), 'the video introduction: the vendor plays it, its still frame for print');
 expect(/What I heard from you/.test(r.h) && /quiet/.test(r.h) && !/move by March/.test(r.h), 'What I heard: the ticked line only');
-expect(/Your home as a listing/.test(r.h) && /Mockup, not live/.test(r.h) && r.h.includes(NEW.MOCKUP_LABEL), 'the mockup is labelled as a mockup, not live');
+expect(/Your home, as buyers would see it/.test(r.h) && /<span class="apv-tag mock">Mockup<\/span>/.test(r.h) && r.h.includes(NEW.MOCK_LINE) && /Nothing here is advertised or live/.test(r.h), 'the mockup is labelled as the sample labels it: Mockup, a draft only, nothing advertised or live');
 expect(r.h.indexOf('d2.jpg') < r.h.indexOf('d1.jpg') && !/dGone/.test(r.h), 'photos in Tim\'s order; one that can\'t be shown is left out');
 expect(/3 bedrooms plus study/.test(r.h) && /Heat pump/.test(r.h) && !/<dt>Land area<\/dt>/.test(r.h), 'a blank key detail is left out, never shown empty');
 expect(/To wake up to the sun/.test(r.h) && /call me, Tim/.test(r.h), 'the ticked advertisement is shown');
@@ -88,10 +133,10 @@ const st = Object.fromEntries(r.w.sections.filter(x => ['header', 'intro', 'hear
 expect(JSON.stringify(st) === JSON.stringify({ header: 1, intro: 1, heard: 1, home: 2, buyers: 2, reviews: 3 }), 'every new section carries its stage: ' + JSON.stringify(st));
 // the mockup with only photos, or only the advertisement, still shows; with neither it doesn't
 const onlyPh = JSON.parse(JSON.stringify(FULL)); onlyPh.home.ad.ticked = false;
-expect(/Your home as a listing/.test(draw(onlyPh, ev).h) && !/To wake up/.test(draw(onlyPh, ev).h), 'photos and no ticked advertisement: the mockup shows its photos only');
-expect(!/Your home as a listing/.test(draw(onlyPh, {}).h), 'photos chosen but none can be shown, and no advertisement: no mockup');
+expect(/Your home, as buyers would see it/.test(draw(onlyPh, ev).h) && !/To wake up/.test(draw(onlyPh, ev).h), 'photos and no ticked advertisement: the mockup shows its photos only');
+expect(!/Your home, as buyers would see it/.test(draw(onlyPh, {}).h), 'photos chosen but none can be shown, and no advertisement: no mockup');
 const homeOff = JSON.parse(JSON.stringify(FULL)); homeOff.home.on = false;
-expect(!/Your home as a listing/.test(draw(homeOff, ev).h), 'the mockup switched off: not shown');
+expect(!/Your home, as buyers would see it/.test(draw(homeOff, ev).h), 'the mockup switched off: not shown');
 // the intro's asset missing (removed): nothing
 expect(!/A short video from me/.test(draw(FULL, Object.assign({}, ev, { assets: {} })).h), 'the video introduction missing from storage: not shown');
 // Tim's own header: a video, muted and looped, with its still; and a photo with his credit

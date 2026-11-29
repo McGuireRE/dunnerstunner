@@ -12,7 +12,7 @@ mock database, a rollback test for any migration, an independent review and Tim'
 | C | Comparables: gathering from REINZ/Relab in Tim's signed-in browser, photos and carousels, the comparables rule, the price dots, the Dunedin market report (shared with the quarterly market update) | 4 to 5 |
 | C2 | When the browser can't be reached: upload a report (PDF) for the AI to read, photos fetched from a listing page, and case-by-case suburbs | 2 |
 | B | Their home as a mockup listing, What I heard from you, ideal buyers, video introduction, Google reviews, header (needs LW1 for rooms and photos). Built 28 Nov, migration 036, not applied | 2 to 3 |
-| E | Send to the vendor: frozen snapshot, private signed-in link, short-lived photo links, "I'd like to proceed" | 2 to 3 |
+| E | Send to the vendor: frozen snapshot, private signed-in link, short-lived photo links, "I'd like to proceed". Built 28 Nov, migration 037, not applied | 2 to 3 |
 | F | Paper and print | 1 |
 | D | Bespoke: several titles and units, options that add up, no comparables, net yield | 3 to 4 |
 
@@ -63,7 +63,7 @@ collecting comparables, is done for him. D moves earlier if a bespoke reappraisa
   quartile), days to sell, sales per month, and price bands with the vendor's range marked; the latest twelve months of Dunedin (or the
   area in `setup.marketArea`; the heading reads "The {area} market", Dunedin by default). A month with no figures is drawn as a gap.
   The source line follows `market_months.source`. From the shared `market_months` store, imported once a month at `/appraisals/market`. Individual REINZ
-  sales go into `market_sales` (suburb and price public; the address Tim's only). Chart code: `src/market-core.js` (window.MKT), for the
+  sales go into `market_sales` (suburb and price public; the address shown only in the appraisal's suburb table, see the additions below). Chart code: `src/market-core.js` (window.MKT), for the
   Quarterly market update to reuse.
 - **Where it shows**: on an appraisal written from its set-up, the evidence goes in just before "My opinion of price": Price evidence at
   a glance, Recent sales nearby, On the market now, The Dunedin market. With no shown comparables and the report off, the page is
@@ -237,6 +237,113 @@ Gathered by a monthly scheduled task in Tim's signed-in browser, from his **"Tim
 - Matching: by `ref`, else `link`, else the reviewer and date. The same review again changes nothing (Tim's tick stays); a review whose
   words, stars or date changed is updated and unticked, so Tim checks it again. At most 500 reviews a pack.
 
+## Phase E in detail (built 28 November 2026, migration 037, not applied; builds on 036)
+
+- **Send** (`/appraisals/<id>/send`, Tim only): Tim ticks who it goes to (the property's owners, ticked, and contacts, and the contact of
+  its open Questions before we meet; never anyone else), reads and edits the email (MAIL.appraisalDraft, in his voice, with
+  [the appraisal link]) and ticks that he has read both. `agent_appraisal_send` makes the frozen copy (`appraisal_snapshots`) as a
+  whitelist on the server and marks the appraisal sent; the notify function (`ap_send`) sends the email with their link
+  (packages.dunnerstunner.co.nz/onboarding/?appraisal=<id>). A failed email is said plainly and can be sent again.
+- **The copy**: Tim's ticked wording only; the shown comparables (never his private note, the source or its link); the header, the video
+  introduction, the mockup's photos and his ticked reviews frozen as they were, by file path; the market months (never market_sales).
+  The wording guard and the contact check (no link, phone or email, Tim's own excepted) run on every string: Tim's own wording that fails
+  stops the send, naming it; another agency's advertisement or a review that fails is left out and listed for him.
+- **The vendor's page**: they sign in with the email code (the link is remembered on the device through the sign-in), and
+  `vendor_appraisal_read` gives the newest copy sent to them, drawn by the same renderer as the present view. Photos and videos come
+  through 600-second links from repo-link, for files listed in that copy only. Anyone else: "This appraisal isn't here".
+- **"I'd like to proceed"** opens their Questions before we meet, linked to this appraisal (`prelistings.appraisal_id`), straight into the
+  questions. **"Build your own"** opens packages.dunnerstunner.co.nz/?ap=<id>#custom from Tim's recommended plan, with "Back to your
+  appraisal" and "Save to my appraisal"; the plan is saved to their appraisal (`appraisal_vendor_plans`) when they are back.
+- **Tim is told** (notify `ap_event`, once each) when they open it, proceed or build a plan; each sits on his Needs you list until he
+  ticks Done, and on the appraisal's "Sent to the vendor" card, with the email's status and what was left out.
+- **Send updated version**: "Make an updated version" copies the newest sent appraisal, its comparables, photos and files into a new
+  draft in the same chain; sending it makes version 2, which the people it is sent to see from then on.
+- **The whitelist** (review of 7a1eea5): each section is rebuilt on the server from the keys its type draws (`appraisal_section_clean`):
+  lists of lines keep plain lines and lines ticked true (as their text alone); unknown types and keys, nested ones included, never reach a
+  vendor. The market report holds only the area it draws and its latest twelve months. Column headings (opinion, ranges, table, methods)
+  are kept only when the section has a list there, so the renderer's own headings show when it has none (re-review of f73d2fb: with two
+  price ranges the table had lost its headings); a table cell that isn't text or a number is blanked, never dropped. Cleaning never
+  changes the drawing: tests/appraisal-clean.test.js draws 53 real section sets before and after, byte for byte.
+- **Too big**: an appraisal whose wording is over 2 MB is refused at Send with "This appraisal is too long to send (its wording is over
+  2 MB). Shorten or remove some sections, then send again".
+- **Once only**: opening is recorded once per person per copy, proceeding once per person per appraisal, a plan built once per person per
+  copy (unique indexes, so two at the same moment can't both count). One current plan per person per appraisal; a newer one supersedes it;
+  at most 10 saves per person per version ("Your plan has been saved 10 times, which is as many as can be kept. Call or text Tim on 027 562 7207 to change it.").
+  Tim is emailed once; later saves show on his Needs you item as "Plan last changed".
+- **Updated versions**: the draft never names the sent version's header or video. What is still to copy is listed in `setup.copyPending`;
+  the appraisal and Send pages show "Not copied yet from the version you sent: ..." with "Finish copying photos and videos" and "Leave them
+  out", and Send asks before sending a version with anything missing.
+- **Two co-owners who both proceed**: each gets their own Questions before we meet. The questionnaire belongs to one contact
+  (`prelistings.contact_email`, checked by `pl_mine`), so a second person can't answer another's; joining them needs a change to the
+  questionnaire model, left for later.
+- Not in this phase: sending the hand-loaded appraisal (it has no set-up); a check of what would be left out before sending.
+
+### The sealed copy carries the look (lw3e on lw3-look, 28 November 2026)
+
+- What a vendor is sent draws exactly as Tim's live page did when he pressed Send (tests/appraisal-sealed-look.test.js compares the
+  two drawings, and the vendor's own page): the "Yours" figures on each comparable, everything that sold in the suburb last month with
+  full street addresses, the personal video (YouTube or Vimeo id only), the ticked comparison only, the price wording and pyramid, and
+  Tim's About and contact (name, licence line, phone and email only while their switches were on, the ways to reach him that were on,
+  the About tabs) with the About overlay on that page using the same.
+- His picture and About images are copied into the appraisal's own folder when he presses Send, so changing or removing them later
+  never changes a sent copy. A picture that couldn't be copied is left out and listed for him ("Left out of their copy: your profile
+  picture (It couldn't be copied into the appraisal.)").
+- Later changes to his profile, switches, video, the suburb's sales or the property's figures never reach a sealed copy, and its seal
+  still matches. The seal covers all of it.
+
+### Sealed versions and validity (Tim, 28 November 2026, 4:22pm)
+
+- **Permanent links**: each sent version has its own link, packages.dunnerstunner.co.nz/onboarding/?appraisal=<id>&v=<n> (a snapshot id
+  also works). The plain link (no &v) opens the newest. An older version's link opens that version, with, at the top:
+  "There's a newer version of this appraisal, dated {date}. Open the newest version" (the link opens the newest). Who may read is
+  unchanged; Tim opens every version from the "Sent to the vendor" card, which lists each version's seal line and permanent link.
+- **The seal**, stored when a version is sent and never changed: sealed_at, the version number, and seal_sha256, the SHA-256 of the
+  canonical seal text {format 'mre.appraisal-seal/1', version, sealed_at, content, files, recipients, sent_by} (appraisal_seal_text).
+  Files: Supabase Storage keeps no SHA-256 of a file, so each listed file's bucket, path, size and eTag are sealed instead; an empty entry
+  is never sealed, and a listed file missing from storage stops the send: "A file in this appraisal is missing: {file name}. Upload it
+  again or take it out, then send again". Shown near the top, and in print:
+  "Sealed {date and time} NZT. Version {n}. Reference {first 12 of the fingerprint}."
+  (for example "Sealed 28 November 2026 at 4:33 pm NZT. Version 1. Reference e079d6bc45d9.")
+- **Tim's copy view** (`/appraisals/<id>/copy`): "The permanent link to this version: ...", "Check the seal" and "Download the sealed copy".
+  Check the seal works the fingerprint out again and compares each sealed file's size and eTag with storage now:
+  "The seal matches: this copy is exactly as it was sealed on {date and time} NZT (reference {12}). Every file it lists ({n}) is as it
+  was sealed." If a file has changed or gone: "... But these files have changed or gone since it was sealed: {name} (gone), {name}
+  (changed)." If the wording doesn't match: "The seal doesn't match: this copy is not as it was sealed. Sealed reference {12}, now {12}.
+  Keep this page and tell your support person."
+  The download is one self-contained HTML file (not a PDF): the page's styles, the appraisal as they see it with its photos embedded
+  (videos as a note; a photo that can't be fetched is named where it would be, with "(A photo that couldn't be included in this file:
+  {name}.)" and a line at the top), the seal line, the permanent link, the sealed record as JSON (script#sealed-record), and under "The
+  seal": "To check this copy, compute the SHA-256 of the seal text below; it should equal {full fingerprint}." with the exact seal text.
+- **Validity**: three months from sealed_at, counted on the UTC calendar and clamped to the month's end exactly as Postgres does
+  (appraisal_expires_at; the portal's apExpiresAt matches): sealed 29 or 30 November 2026 expires 28 February 2027, 31 August expires
+  30 November, 30 November 2027 expires 29 February 2028. The vendor's page uses the database's own expires_at. Worked out each time the
+  page is drawn and never written into the copy. After that, a highlighted bar at the top: "This appraisal was prepared on {date}. Its
+  price estimate was for that date and is no longer current, as the market moves. Ask for an updated appraisal." with the button "Ask for
+  an updated appraisal". Pressing it records the ask once per person per version and tells Tim once (email subject and Needs you: "{name}
+  asked for an updated appraisal: {address}"); the button then reads "Tim has been asked" (with "Tim has been asked. He'll be in touch."
+  under it), and stays so on later visits.
+  On an older version when a newer version sent to them is still current, the bar ends "There's a newer version, which is current." with
+  the button "Open the newest version" in place of the ask, and the database refuses the ask ("There's a newer version of this
+  appraisal, which is still current").
+- **Needs you, expiry**: from two weeks before the three months, for a property not yet listed (stage appraisal, questionnaire, plan,
+  accepted or agreement): "Appraisal for {address} expires {date}" (after the date: "expired {date}"), for the newest version, with Done
+  (agent_appraisal_expiry_done: recorded once for that version; a newer version brings its own item).
+- **The agency agreement's appraisal link** (Tim, 28 November 2026: "Just the permalink", then "Make them one"): one field, the existing
+  config.apprUrl ("Appraisal web address", clause 23.1). On a draft (not sent, nobody signed) the agreement's page 1 offers "Use the
+  latest sealed appraisal" under that field: it fills the field with the newest sent version's permanent link and ticks "Written
+  appraisal given" ("Version {n}, sent {date}. It's kept when you save the agreement."). Tim can still type anything there, or empty it,
+  as before. The link is entered once and prints in two places: in clause 23.1 (page 7, as the field always has) and on the front page
+  (Appointment of Agency D, right of the asking price and median lines: "Written appraisal (permanent link):" then the link on two
+  lines), in full, with no seal reference. The emailed front page shows "Written appraisal: {link}" under "Given. Asking price...", and
+  the lawyer's and Tim's summaries show it once. The front page shows it only when the field holds one of our permanent links; a typed
+  address prints in clause 23.1 only, as before, so every agreement without our link prints byte for byte as before.
+  The database (agreements_appr_link, also when an agreement's property moves) checks only values that look like one of our appraisal links (dunnerstunner.co.nz/onboarding
+  with appraisal=): such a value must be a sent version's permanent link for the agreement's own property, added on an unsigned draft
+  ("An appraisal link can only be added on a draft agreement that hasn't been sent or signed"; "That isn't the permanent link of an
+  appraisal sent for this property. Use "Use the latest sealed appraisal", or type a different address"). Other typed text is left
+  exactly as today, on drafts and sent agreements; guard_signed_agreement is unchanged. Live had no apprLink anywhere (037 was never
+  applied) and no apprUrl that looks like ours (checked read-only, 28 November 2026), so nothing needed converting.
+
 ## The packs (for the chat that gathers them in Tim's signed-in browser)
 
 Claude produces these as JSON from REINZ (and Relab where REINZ lacks something), and Tim (or Claude) pastes them into the import box.
@@ -340,6 +447,93 @@ build time.
   phase C: no priced comparable, no "Price evidence at a glance"; the market report switched on with no figures, no report (both fixed
   in phase B). Tim's own edit view still shows the empty section with a prompt to add something.
 
+## The look, and Tim's additions (28 November 2026, branch lw3-look; migration 038, not applied)
+
+The appraisal now draws like the approved sample of 24 November 2026 (top bar with the logo and jump chips, the title over the header,
+cards, carousels, the opinion card, the plans strip, the panel, the closing line, the sample's paper look in print). Fonts are hosted on
+the site (`onboarding/assets/fonts`, SIL Open Font License), under their plain names: the portal and vendor onboarding pages load fonts
+only from the site.
+Tim's range is never on the early charts (Tim, 28 November 2026): the price evidence and the market charts show the sales alone, with
+no range band, "My range" line, label or note. The range first appears in the opinion of price, after the comparables and the suburb
+table, as **the price pyramid** (Tim, 28 November 2026, from his "price range presentation illustration" chat; it replaces the
+cherries): an inline picture of buyers in four bands, widest at the base, green (#97C459), yellow (#FAC775), orange (#EF9F27) and a red
+peak (#E24B4A). A bracket on the right, "Appraisal range", runs from the top of the green band ("Got to be better than", with his lower
+figure) to halfway up the red peak ("Top of range", with his upper figure). At 6:29pm Tim moved the top there from the orange "so that
+it doesn't suggest that I am underselling their property"; the bottom stays at the top of the green ("let's leave it there, as I will
+then be able to chat about the tyre kickers"). So the bracket spans yellow, orange and the lower half of the red, and the red peak is
+drawn large enough for that to read at 390 px and in print. The tip of the peak never carries a number: "Cherry on top: set by
+competition between buyers" (Tim's choice, 28 November 2026, replacing "set by competition, not printed"). Under the base: "Widest base: the most buyers". Screen readers hear "Appraisal range $X to $Y. Above it, the
+top price is set by competition between buyers." With two or more options, one pyramid each, with its own label, side by side on wide
+screens and stacked on a phone; the options table keeps its headings. After it, Tim's price wording (`setup.priceWording`, written into
+the opinion section as `wording`; set-up screen, "Your price wording"; cleared means none, checked like the other vendor text). The
+large range figures in the opinion card stay. The default (Tim approved it at 8:00pm, 28 November 2026, replacing the cherry wording:
+"I don't want it to be about me and price. I am describing how the market is behaving, and how I take advantage of the market's
+appetite... The range is not prescriptive, and I love proving my estimate wrong (by exceeding expectations)."), with its heading in
+bold, word for word: **How buyers set the price.** Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top
+the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are
+still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I
+expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong. (It sits after the
+range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherry on top" label.
+
+- **A. The "Yours" column.** Each comparable shows This home and Yours side by side, a row only when both homes have the figure, and
+  tags for the differences ("Yours has 1 more bedroom", "This one has 38 m² more land"). Their figures come from the property profile:
+  bedrooms only from Tim's room calls (FVC), bathrooms, floor, land, garaging or parking, year built; never a value from Relab; the
+  rating valuation only when Tim ticks "Show their rating valuation in the Yours column" (`setup.showCv`). `APPR.subjectOf` and
+  `yoursOf` in `fn/prefill_shared.ts` are the same rule (a test compares them). The words under each card must compare and contrast both
+  homes: "Draft the comparison" and "Draft all" (doc-prefill `appraisal_draft`, part `compare`, Sonnet, `record_compare`) send both
+  homes' figures, the comparable's advertisement (scrubbed of its address, agency, phone, email, links and names) and Tim's first-visit
+  notes, never the client heart. The draft arrives unticked; a weak point of their home goes to Tim's private note on the comparable.
+  A draft never replaces ticked wording (the save touches only a row still unticked). A single draft asks before replacing unticked
+  wording; "Draft all" skips ticked and hidden comparables, asks once before replacing unticked wording, and says how many it drafted
+  and skipped, and why.
+  When Tim types his own, the screen reminds him to mention both homes.
+- **B. The order.** Price evidence, the comparables, the market report, then **Everything that sold in {suburb} last month**, then the
+  opinion of price. The table lists every sale held in `market_sales` for the appraisal's suburb in the latest full month (not only the
+  comparables), with the month's totals (homes sold, median, lowest to highest, median days to sell), comparables marked. Full street
+  addresses (Tim, 28 November 2026, 3:11pm: "it is important that the prospect is fully informed, and we always show the full street
+  address. REINZ figures are provided to us as members for this very purpose."). `market_sales` addresses show in this table on the
+  appraisal, on the vendor's private page and in print; they stay off every other screen. No sales held: no section, and Tim's copy
+  prompts him to load the month's figures. (`market_sales` holds no sale method, so the method column is left out.)
+- **C. A personal message on YouTube or Vimeo** (Sections screen): only youtube.com, youtu.be and vimeo.com links; the set-up keeps the
+  provider, id and Vimeo's privacy hash (`setup.pvideo`), never the link as typed (the field shows a plain link rebuilt from the id); the
+  section (`pvideo`) keeps the same, and the page builds the player's address itself (youtube-nocookie.com/embed/ID,
+  player.vimeo.com/video/ID). It sits above the letter as a poster; the player loads only when pressed (sandboxed, strict referrer
+  policy), so nothing calls YouTube or Vimeo before then. Print shows nothing for it. With a link, an uploaded introduction is left out.
+- **D. About and contact, one settings page** (`/portal/settings/about`): Tim's picture (made square from the middle, about 512 px),
+  name, licence line, phone, email, About Tim and About McGuire Real Estate (heading, text, an optional image each), and the ways to
+  reach him (Call, Text, Email, Send a message, WhatsApp, Messenger, Discord, Telegram, Signal), each on or off, in his order, each
+  detail checked as its service writes links. Seeded with the phone and email the vendor pages already use. The appraisal's signature
+  line, closing line and print contact line read these settings through one function (`APPR.contactFor`). Off means off (Tim, 28
+  November 2026): with Call and Text both off the phone appears nowhere on the appraisal pages a vendor sees (signature, closing line, the letter's
+  "Any questions at all" sentence, print, the dialog),
+  and with Email off the email is hidden the same way; `site_profile_public()` doesn't return them. The closing line reads "Call or
+  text", "Call" or "Text" as the switches allow, and isn't shown when neither is on. The default letter ends "Any questions at all,
+  {{reach}}.": the token becomes "call or text me on ...", "call me on ...", "text me on ..." or "email me at ...", and with every way
+  off only the sentence holding it is left out (a phone number Tim types into his note himself stays his words). The token works the
+  same in every paragraph, line and tag Tim writes (note, method text, price wording, What I heard, the advertisement, the buyers and
+  their tags); a heading or name with it (a part's name, "Prepared for", the advertisement's title, the credit line, a key detail) is
+  refused: "Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name." It never shows as typed. With Call, Text and Email all off and {{reach}} in his wording, saving (set-up and sections) is refused, and so is a send (phase E: the Send page checks `APPR.reachOffProblem`, comparable wording included, and `agent_appraisal_send` checks again against the contact it seals, `appraisal_reach_off` in 037, so a page loaded before a switch went off can't get round it): "Your contact line ({{reach}}) is in your wording, but Call, Text and Email are all switched off. Turn one on in your settings, or take {{reach}} out." The sentence drop stays as a backstop. Off means off on the rest of the vendor's appraisal path too (phase E): the footer, the "This appraisal isn't here" card, the ask-for-an-update and "I'd like to proceed" errors, the email draft and the 11th plan save's words name only a way that is on, in the same words ("Call or text Tim on ...", "Call Tim on ...", "Text Tim on ...", "Email Tim at ..."), from the copy's sealed contact where it has one and otherwise today's, and with every way off leave the line out or say "get in touch with Tim". The same refusal covers the appraisal page quick edit and the comparables' Edit and AI draft (Draft and Draft all); a comparable's own wording is drawn through the same drop. The profile is waited for about 5 seconds at most; on a stall or a failed load the screens open with the check skipped, and the next screen tries again. Later: quotes and brackets around a sentence end, and "St." or "Mt." at a real end, are not yet handled exactly (a sentence can be lost with its neighbour). Other portal pages that mention the
+  phone aren't covered yet. Replacing or removing a picture deletes the old file; if the delete fails, Tim is
+  told under the button.
+- **E. The picture in a circle on every page's header** (the portal, the vendor's pages, the appraisal's own top bar), opposite the
+  logo; the bar is a little taller and the logo larger. Tapping it, or "About Tim and McGuire Real Estate" on the point of difference
+  panel, opens one dialog: picture, name and licence line, the ways to reach him as big buttons, then the two About tabs. "Send a
+  message" is for signed-in people: `contact_send` (their own email from their sign-in, bounded, five a day each) puts it on Tim's
+  Needs you, and notify emails Tim once per message (`contact_mark_emailed`, service role; never to anyone but Tim). People who aren't
+  signed in see Call, Text and Email, not the form. On Tim's own pages the form is a preview, with a line when his About is empty;
+  while presenting, on his copy of an appraisal and on any page done in person, the dialog holds only what a vendor sees (no preview,
+  no line for Tim, no settings link). The email to Tim goes to his settings email when set, otherwise notify's own address. Room is kept in the header (`#hdrMe`) for a
+  signed-in person's own picture later (not built). Print: the contact line and both About sections in full under the panel.
+- **Migration 038** (`038_site_profile_contact.sql`): `appraisal_drafts` takes part `compare`; `site_profile` (one row, agent-only, read
+  by anyone through `site_profile_public()`); the `site-public` bucket (public read, 2 MB, photos only, agent-only writes under
+  `profile/` and `about/`, which Tim can also list there, so a delete or replace finds the old file); `contact_messages` with `contact_send` (one sender at a time, so the five a day holds), `agent_contact_done` and `contact_mark_emailed`. Rollback test:
+  `tests/site-profile-rollback.sql` (via `site-profile-rollback.js`), run on the local stand-in.
+- **For phase E's frozen copy** (the send branch builds it as a whitelist): the Yours figures (`ev.subject`), the suburb table rows
+  (`ev.suburbSales`: suburb, month, and each sale's date, address, price, bedrooms, bathrooms, floor, land, days to sell), the
+  personal video (the `pvideo` section: provider, id, hash), and the About and contact (`site_profile_public` with the picture's and
+  About images' public links, whose phone and email already follow the switches) as they stood when sent. The price pyramid needs
+  nothing more: it is drawn from `fields.ranges` and the opinion section's `wording`, both already in the sections.
+
 ## Open questions for Tim (with defaults, asked before the phase that needs them)
 
 1. Phase B: the AI may read "why they wanted to talk" and Tim's notes for What I heard; the client heart is never read. DEFAULT TAKEN
@@ -356,4 +550,10 @@ build time.
    Valley has plenty of residential homes too, so it is taken case by case, with AI help on whether each sale would appeal to investors.
    Built in C2: a group can be "Case by case"; the AI suggests a verdict per sale and for the subject; only a mismatch is flagged, Tim
    decides, nothing is hidden. Which suburbs are case by case is Tim's data on the screen, never in code.
-5. Phase E: the vendor keeps the copy they were sent until Tim taps "Send updated version".
+7. Phase E: may an owner Tim has set aside (former) keep reading their appraisal while their own Questions before we meet is still open?
+   DECIDED (Tim, 28 November 2026, 3:11pm: "yes, remove access"): no. Anyone Tim marks as former loses access at once: the copy, its photo
+   links, the listing on their home page, "I'd like to proceed" and saving a plan. One condition in `appraisal_vendor_ok` (migration 037),
+   which every vendor function asks, and its mirror in the mock.
+5. Phase E: the vendor keeps the copy they were sent until Tim taps "Send updated version". DEFAULT TAKEN (built in phase E, 28 November
+   2026): an updated version is a new draft copied from the newest sent one; sending it makes the next numbered copy; each person sees
+   the newest copy sent to them; older copies stay for Tim.
