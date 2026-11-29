@@ -480,11 +480,15 @@
   // The email that takes a vendor to their appraisal: a draft in Tim's voice that he reads, changes if he likes and sends from the
   // appraisal's Send page. [the appraisal link] becomes their own button when it goes (the notify function). It never names a figure,
   // a fee or a commission: the appraisal itself says all of that, behind their sign-in.
-  // i: { first (their preferred names, one or more), address, update (a newer version of one already sent) }
+  // i: { first (their preferred names, one or more), address, update (a newer version of one already sent), contact (how to reach Tim
+  // as his switches allow: APPR.contactFor's { phone, email, call, text }) }. Off means off (Tim, 28 November 2026): the "any
+  // questions" line names only a way that is on, in the same words as {{reach}}, and is left out with every way off or none given.
   const APPRAISAL_LINK = '[the appraisal link]';
   function appraisalDraft(i) {
     const firsts = (Array.isArray(i.first) ? i.first : [i.first]).map(s_).filter(Boolean), addr = s_(i.address) || 'your property', up = !!i.update;
     const subject = up ? `Your updated appraisal: ${addr}` : `Your appraisal: ${addr}`;
+    const cf = i.contact || {}, ph = s_(cf.phone), em = s_(cf.email);
+    const reach = ph && (cf.call || cf.text) ? (cf.call && cf.text ? 'call or text me on ' : cf.call ? 'call me on ' : 'text me on ') + ph : em ? 'email me at ' + em : '';
     const body = [`Hello ${names(firsts) || 'there'},`,
       up ? `I've updated my appraisal of ${addr}. The new version is ready for you to look at, in the same private place as before:`
         : `Thank you for having me through ${addr}. As promised, my appraisal is ready: where I think buyers will land, how I would sell it, and the marketing I would suggest. It's private to you:`,
@@ -492,7 +496,7 @@
       'Open the link and sign in with this email address. You\'ll get a sign-in email straight away, with no password needed. You can come back to it any time with the same link.',
       up ? 'If anything in it raises a question, or you are ready to talk about next steps, press "I\'d like to proceed" at the bottom of the page.'
         : 'Take your time with it. When you\'re ready, press "I\'d like to proceed" at the bottom of the page and answer a few quick questions, so I can shape the plan around what matters most to you. There\'s no obligation.',
-      `Any questions at all, just call or text me on ${TIM_PHONE}.`, 'Tim'].join('\n\n');
+      reach ? `Any questions at all, just ${reach}.` : '', 'Tim'].filter(Boolean).join('\n\n');
     return { subject, body };
   }
   // Tim's own note when a vendor opens their appraisal, presses "I'd like to proceed" or saves a plan they built (the notify function).

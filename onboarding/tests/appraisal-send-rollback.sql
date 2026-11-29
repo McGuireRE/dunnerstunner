@@ -7,7 +7,7 @@
 do $t$
 declare out text := ''; x text; x2 text; x3 text; jh jsonb; n int; j jsonb; j2 jsonb; r record; ok boolean; tz text;
   pid uuid; pid2 uuid; aid uuid; aid_bad uuid; hid uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; d1 uuid; d2 uuid; d3 uuid; hd uuid; it uuid; pl0 uuid;
-  sid uuid; sid2 uuid; mid uuid; v2 uuid; v3 uuid; plid uuid; ev bigint; jh_ag uuid; jh_ag2 uuid; aid4 uuid; c6 uuid; sid4 uuid; lm date; j4 jsonb; aid5 uuid; aid6 uuid; reach_off text;
+  sid uuid; sid2 uuid; mid uuid; v2 uuid; v3 uuid; plid uuid; ev bigint; jh_ag uuid; jh_ag2 uuid; aid4 uuid; c6 uuid; sid4 uuid; lm date; j4 jsonb; aid5 uuid; aid6 uuid; reach_off text; ch_before jsonb; ph0 text; em0 text;
   views_before text; views_after text; pl_before text; pl_after text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   owner text := json_build_object('email', 'rb-owner@example.com', 'sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text;
@@ -126,12 +126,12 @@ begin
     and p.proname in ('guard_appraisal_kept', 'guard_appraisal_mail', 'guard_appraisal_event', 'guard_prelisting_appraisal', 'appraisal_contact_problem', 'appraisal_contact_find', 'appraisal_chain_of',
       'appraisal_vendor_ok', 'appraisal_vendor_newest', 'appraisal_snapshot_build', 'agent_appraisal_send', 'agent_appraisal_new_version', 'agent_appraisal_events_seen', 'agent_appraisal_mail_unstick',
       'appraisal_seal_text', 'appraisal_seal_of', 'vendor_appraisal_ask_update', 'agent_appraisal_seal_check',
-      'ap_s', 'ap_n', 'ap_b', 'ap_lines', 'ap_lines_opt', 'ap_rows', 'appraisal_section_clean', 'appraisal_reach_off',
+      'ap_s', 'ap_n', 'ap_b', 'ap_lines', 'ap_lines_opt', 'ap_rows', 'appraisal_section_clean', 'appraisal_reach_off', 'appraisal_tim_reach',
       'vendor_appraisals_mine', 'vendor_appraisal_read', 'appraisal_vendor_can_read', 'vendor_appraisal_proceed', 'vendor_appraisal_plan_save', 'appraisal_event_mine')
     and (has_function_privilege('anon', p.oid, 'execute') or (p.proname !~ '^(agent_|vendor_)' and p.proname not in ('appraisal_vendor_can_read', 'appraisal_event_mine') and has_function_privilege('authenticated', p.oid, 'execute')));
   if x is not null then out := out || 'CALLABLE WHEN IT SHOULD NOT BE: ' || x || '; '; else out := out || 'functions: none for anon, the helpers for nobody; '; end if;
   select string_agg(p.proname, ',') into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('appraisal_snapshot_build', 'agent_appraisal_send', 'agent_appraisal_new_version',
-      'vendor_appraisal_read', 'appraisal_vendor_can_read', 'vendor_appraisal_proceed', 'vendor_appraisal_plan_save', 'appraisal_vendor_ok', 'guard_appraisal_mail', 'guard_appraisal_event', 'appraisal_reach_off')
+      'vendor_appraisal_read', 'appraisal_vendor_can_read', 'vendor_appraisal_proceed', 'vendor_appraisal_plan_save', 'appraisal_vendor_ok', 'guard_appraisal_mail', 'guard_appraisal_event', 'appraisal_reach_off', 'appraisal_tim_reach')
     and coalesce(array_to_string(p.proconfig, ' '), '') <> 'search_path=public';
   if x is not null then out := out || 'NO SEARCH PATH: ' || x || '; '; end if;
 
@@ -263,7 +263,29 @@ begin
     if j->>'event_id' is not null then out := out || 'A LATER SAVE TOLD TIM AGAIN; '; end if; end loop;
   begin perform public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1},"total":1}'); out := out || 'AN 11TH SAVE WAS KEPT; '; exception when others then out := out || 'an 11th save: refused (' || left(sqlerrm, 45) || '); '; end;
   if (public.vendor_appraisal_read(aid)->'plan'->'sel'->>'signboard') = '10' then out := out || 'the newest plan is the one they see; '; else out := out || 'THE CURRENT PLAN ISN''T THE NEWEST; '; end if;
+  -- the 11th save's words follow Tim's switches as they are now (off means off): every way on, then Call and Text off, then every way off
   execute 'reset role';
+  x3 := ''; select channels, phone, email into ch_before, ph0, em0 from public.site_profile where id;
+  foreach x2 in array array['[{"key":"call","on":true},{"key":"text","on":true},{"key":"email","on":true}]', '[{"key":"call","on":false},{"key":"text","on":false},{"key":"email","on":true}]',
+      '[{"key":"call","on":false},{"key":"text","on":true}]', '[{"key":"call","on":false},{"key":"text","on":false},{"key":"email","on":false},{"key":"form","on":true}]'] loop
+    execute 'reset role';
+    update public.site_profile set channels = x2::jsonb where id;
+    execute 'set local role authenticated'; perform set_config('request.jwt.claims', owner, true);
+    begin perform public.vendor_appraisal_plan_save(sid, '{"sel":{"lim":1},"total":1}'); x3 := x3 || 'saved|';
+    exception when others then x3 := x3 || replace(replace(sqlerrm, ph0, 'phone'), em0, 'email') || '|'; end;
+  end loop;
+  if x3 = 'Your plan has been saved 10 times, which is as many as can be kept. Call or text Tim on phone to change it|'
+         || 'Your plan has been saved 10 times, which is as many as can be kept. Email Tim at email to change it|'
+         || 'Your plan has been saved 10 times, which is as many as can be kept. Text Tim on phone to change it|'
+         || 'Your plan has been saved 10 times, which is as many as can be kept. Get in touch with Tim to change it|'
+  then out := out || 'the 11th save''s words follow the switches: no phone with call and text off, a neutral line with every way off; ';
+  else out := out || 'THE 11TH SAVE''S WORDS DON''T FOLLOW THE SWITCHES: ' || lower(x3) || '; '; end if;
+  execute 'reset role';
+  update public.site_profile set channels = ch_before where id;
+  if public.appraisal_tim_reach('{"phone":"027 000 0000","email":"rb@example.com","channels":[{"key":"call","value":""}]}') = 'Call Tim on 027 000 0000'
+     and public.appraisal_tim_reach('{"phone":"027 000 0000","email":"rb@example.com","channels":[{"key":"form","value":""},{"key":"email","value":""}]}') = 'Email Tim at rb@example.com'
+     and public.appraisal_tim_reach('{"phone":"","email":"","channels":[{"key":"call","value":""},{"key":"email","value":""}]}') = '' and public.appraisal_tim_reach(null) = ''
+  then out := out || 'how to reach tim in words: as the switches allow; '; else out := out || 'TIM_REACH WRONG; '; end if;
   select count(*) filter (where superseded_at is null), count(*) into n, ev from public.appraisal_vendor_plans where chain_id = aid and email = 'rb-owner@example.com';
   if n = 1 and ev = 10 then out := out || 'plans: one current, nine superseded, ten kept; '; else out := out || 'PLANS WRONG: ' || n || ' current of ' || ev || '; '; end if;
   select count(*) into n from public.appraisal_events where snapshot_id = sid and kind = 'plan_built' and actor = 'rb-owner@example.com';
@@ -457,7 +479,10 @@ begin
     perform set_config('timezone', tz, true);
     for r in select * from (values ('2026-11-28T12:00:00Z', '2027-02-28T12:00:00Z'), ('2026-11-29T12:00:00Z', '2027-02-28T12:00:00Z'),
         ('2026-11-30T12:00:00Z', '2027-02-28T12:00:00Z'), ('2026-11-30T23:30:00Z', '2027-02-28T23:30:00Z'), ('2026-12-31T08:00:00Z', '2027-03-31T08:00:00Z'),
-        ('2026-08-31T12:00:00Z', '2026-11-30T12:00:00Z'), ('2027-11-30T12:00:00Z', '2028-02-29T12:00:00Z'), ('2027-11-29T10:15:00.123456Z', '2028-02-29T10:15:00.123456Z')) as t(a, b) loop
+        ('2026-08-31T12:00:00Z', '2026-11-30T12:00:00Z'), ('2027-11-30T12:00:00Z', '2028-02-29T12:00:00Z'), ('2027-11-29T10:15:00.123456Z', '2028-02-29T10:15:00.123456Z'),
+        ('2026-08-29T03:00:00Z', '2026-11-29T03:00:00Z'), ('2026-08-30T03:00:00Z', '2026-11-30T03:00:00Z'), ('2026-10-31T22:30:00Z', '2027-01-31T22:30:00Z'),
+        ('2026-12-01T03:00:00Z', '2027-03-01T03:00:00Z'), ('2027-03-31T03:00:00Z', '2027-06-30T03:00:00Z'), ('2027-05-31T03:00:00Z', '2027-08-31T03:00:00Z'),
+        ('2028-08-31T03:00:00Z', '2028-11-30T03:00:00Z')) as t(a, b) loop
       if public.appraisal_expires_at(r.a::timestamptz) <> r.b::timestamptz then x := x || tz || ':' || r.a || ' '; end if;
     end loop;
   end loop;

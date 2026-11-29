@@ -473,6 +473,8 @@ function idCheckErr(snap,name,personId){ const c=(snap||{}).id_check; const phot
   if(c.aml_file_id&&!(DB.aml_files||[]).some(f=>f.id===c.aml_file_id&&f.person_id===personId)) return "That AML file isn't this person's"; return null; }
 function ownEmailErr(agreementId,person){ const em=String((person||{}).email||'').trim().toLowerCase(); if(!em||(DB.agreement_people||[]).some(x=>x.agreement_id===agreementId&&x.id!==person.id&&String(x.email||'').trim().toLowerCase()===em)) return 'Each person signs from their own email. Ask Tim to give each person their own email, or sign in person with him'; return null; }
 function rpc(name,a){ logCall('rpc:'+name); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
+  // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)
+  try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
 if(['agent_repo_add','agent_repo_set','agent_repo_share','agent_repo_archive','vendor_repo_list','agent_property_export'].includes(name)) return repoRpc(name,a); if(localStorage.getItem('trHang')==='1'&&['get_translations','set_my_language'].includes(name)) return new Promise(()=>{}); const before=new Map((DB.agreements||[]).map(x=>[x.id,JSON.parse(JSON.stringify(x))]));
   // mockSaveDelay = ms: the inspection save answers late, as on a slow connection (the work is done when the answer arrives)
   // mockRpcDelay = ms: every function call answers late (the shared records' button notes: "Saving..." while it waits)
@@ -775,6 +777,10 @@ function apBuild(r){
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
   return {content:{v:1,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+// 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
+function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
+  if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
+  return em&&k.includes('email')?'Email Tim at '+em:''; }
 function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   try{ const l=JSON.parse(localStorage.getItem('mockApCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockApCalls',JSON.stringify(l)); }catch(_){}
   const c=v=>JSON.parse(JSON.stringify(v)), em=apEmail();
@@ -865,7 +871,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     if(!ks.length) return bad('Choose at least one item for your plan'); if(typeof P.total!=='number'||P.total<0||P.total>1e6) return bad('That plan couldn\'t be read. Build it again');
     const plan={sel:clean,total:Math.round(P.total*100)/100}; if(/^[a-z0-9_]{1,40}$/.test(P.band||'')) plan.band=P.band; if(typeof P.on_request==='number'&&P.on_request>=0&&P.on_request<=80) plan.on_request=Math.round(P.on_request);
     // one current plan per person per appraisal, at most 10 saves per person per version; Tim told once per person per copy
-    const mine=APP().filter(p=>p.snapshot_id===s.id&&p.email===em); if(mine.length>=10) return bad('Your plan has been saved 10 times, which is as many as can be kept. Call or text Tim on 027 562 7207 to change it');
+    const mine=APP().filter(p=>p.snapshot_id===s.id&&p.email===em); if(mine.length>=10) return bad('Your plan has been saved 10 times, which is as many as can be kept. '+(apTimReachM(sitePublic(siteRow()))||'Get in touch with Tim')+' to change it');
     mine.forEach(p=>{ if(!p.superseded_at) p.superseded_at=now(); });
     const row={id:uid(),snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,email:em,user_id:S.user.id,plan,created_at:stamp(),superseded_at:null}; APP().push(row);
     let ev=null; if(!APE().some(e=>e.snapshot_id===s.id&&e.kind==='plan_built'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'plan_built',actor:em,at:now(),detail:{plan_id:row.id,total:plan.total},notified_at:null,seen_at:null}); }

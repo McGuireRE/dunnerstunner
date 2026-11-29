@@ -710,7 +710,9 @@ Builds on 036 (live). Additive only: no existing column, row, policy, function, 
   Internal (callable by nobody): `appraisal_snapshot_build` (the whitelist: each section rebuilt by `appraisal_section_clean` from the
   keys its type draws, with `ap_s`, `ap_n`, `ap_b`, `ap_lines`, `ap_lines_opt` (column headings kept only when present), `ap_rows` (other cells blanked); market months for the drawn area's latest twelve only), `appraisal_contact_problem`, `appraisal_contact_find`,
   `appraisal_chain_of`, `appraisal_vendor_ok`, `appraisal_vendor_newest`, `appraisal_reach_off` (no way to reach Tim in a sealed contact:
-  `agent_appraisal_send` refuses {{reach}} in the sealed sections, figures, comparables (ticked comparison text included) or set-up then, in the set-up page's REACH_OFF words), and the guards.
+  `agent_appraisal_send` refuses {{reach}} in the sealed sections, figures, comparables (ticked comparison text included) or set-up then, in the set-up page's REACH_OFF words), `appraisal_tim_reach` (how to reach Tim in words, as a contact's switches allow:
+  "Call or text Tim on ...", "Call Tim on ...", "Text Tim on ...", "Email Tim at ...", or '' with every way off; the 11th plan save's
+  refusal uses it with today's `site_profile_public()`, else "Get in touch with Tim"), and the guards.
 - Edge functions: `repo-link` gains the appraisal mode ({snapshot, bucket, path}; 600-second links in appraisal-media, appraisal-video or
   property-files); `notify` gains `ap_send` (Tim's reviewed email, to exactly its people) and `ap_event` (Tim told once).
 Tests: tests/appraisal-send-rollback.js/.sql on tests/appraisal-send-standin.sql (after the 036 chain; checks the stand-in against

@@ -10077,8 +10077,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     apPendingWire(rec, () => viewAppraisalSend(rec.id));
     let edited = false;
     const chosen = () => $$('[data-apto]').filter(x => x.checked).map(x => cands[+x.dataset.apto]);
-    const draft = () => { if (edited) return; const w = MAIL.appraisalDraft({ first: chosen().map(firstOf).filter(Boolean), address: rec.address, update: isUpdate }); $('#apSub').value = w.subject; $('#apBody').value = w.body; };
+    // the "any questions" line follows Tim's switches (off means off): today's public profile, which is what Send seals
+    const draft = () => { if (edited) return; const w = MAIL.appraisalDraft({ first: chosen().map(firstOf).filter(Boolean), address: rec.address, update: isUpdate, contact: APPR.contactFor(SITE || {}) }); $('#apSub').value = w.subject; $('#apBody').value = w.body; };
     try { await mlAgentLoad(); } catch (_) { }
+    await siteReady();
     draft();
     $$('[data-apto]').forEach(x => x.addEventListener('change', draft));
     ['#apSub', '#apBody'].forEach(s => $(s).addEventListener('input', () => { edited = true; }));
@@ -10245,6 +10247,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the month's end, so 30 November gives 28 February and 31 August gives 30 November; setUTCMonth alone would roll into March or December)
   const apExpiresAt = t => { const s = new Date(t), y = s.getUTCFullYear(), m = s.getUTCMonth() + 3, last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
     const e = new Date(s.getTime()); e.setUTCFullYear(y, m, Math.min(s.getUTCDate(), last)); return e; };
+  window.__apExpiresAt = apExpiresAt;   // for the tests: the page's own rule, checked against the database's on month ends
   // o.expiresAt: the database's own expiry when it gave one (the vendor's page)
   const apExpired = (t, o) => !!t && AP_NOW() >= (o && o.expiresAt ? new Date(o.expiresAt) : apExpiresAt(t)).getTime();
   // each version's permanent link (the one Tim can cite), and the appraisal's own link (the newest copy sent to them)
@@ -10274,7 +10277,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { localStorage.removeItem('apPlan'); } catch (_) { }
     return { saved: false, msg: 'Your plan didn\'t save: ' + String((e && e.message) || 'please build it again.').replace(/\.?$/, '.') };
   }
-  function apVendorExtras(d, ps, c) {
+  // how to reach Tim on the vendor's appraisal pages, as his switches allow (off means off, Tim, 28 November 2026), with the same
+  // wording rule as {{reach}}: "Call or text Tim on ...", "Call Tim on ...", "Text Tim on ...", else "Email Tim at ...", else '' (every
+  // way off: the sentence is left out, or a neutral line used). site: the copy's sealed contact where it has one, otherwise today's
+  // public profile (site_profile_public); none loaded counts as every way off.
+  function apTimReach(site, html) {
+    const cf = APPR.contactFor(site || {}), b = v => html ? `<strong translate="no">${esc(v)}</strong>` : v;
+    if (cf.phone) return `${APPR.reachVerb(cf)} Tim on ${b(cf.phone)}`;
+    return cf.email ? `Email Tim at ${b(cf.email)}` : '';
+  }
+  // "Please try again, or call or text Tim on ...", in the same words, or "or get in touch with Tim" with every way off
+  const apTryAgain = (site, start) => `${start} Please try again, or ${(apTimReach(site) || 'Get in touch with Tim').replace(/^./, ch => ch.toLowerCase())}.`;
+  function apVendorExtras(d, ps, c, site) {
+    const reach = apTimReach(site, true);
     const media = Object.keys(c.photos || {}).length + Object.keys(c.assets || {}).length + Object.keys(c.homePhotos || {}).length;
     const nw = d.newest && d.newest.version > d.version ? d.newest : null;
     return { top: `${nw ? `<div class="card note tight no-print" id="apvNewer"><p style="margin:0">There's a newer version of this appraisal, dated ${esc(apDay(nw.sent_at))}. <a href="${esc(apVersionUrl(d.chain_id))}" id="apvNewerLink">Open the newest version</a></p></div>` : ''}
@@ -10287,15 +10302,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p>${d.prelisting_id ? 'Carry on with the few quick questions, so I can shape the plan around what matters most to you.' : 'Press below and answer a few quick questions, so I can shape the plan around what matters most to you. There\'s no obligation, and nothing to sign yet.'}</p>
         <div class="toolbar"><button class="btn primary" type="button" id="apvProceed">${d.prelisting_id ? 'Carry on with my questions' : 'I\'d like to proceed'}</button></div></section>
       ${media ? '<p class="small no-print" id="apvMediaNote">Photos and videos open for a short time each visit. If one stops showing, reload the page.</p>' : ''}
-      <p class="small">Questions at any stage? Call or text Tim on <strong>027 562 7207</strong>.</p>` };
+      ${reach ? `<p class="small" id="apvReach">Questions at any stage? ${reach}.</p>` : ''}` };
   }
-  function apVendorExtrasWire(d, ps, c, id) {
+  function apVendorExtrasWire(d, ps, c, id, site) {
     // the newest version from an older version's page; asking for an updated appraisal (once per person per version; Tim told once)
     ['#apvNewerLink', '#apvExpiredNewer'].forEach(q => { const nl = $(q); if (nl) nl.addEventListener('click', e => { e.preventDefault(); viewVendorAppraisal(d.chain_id); }); });
     const ask = $('#apvAskUpdate'); if (ask && !d.asked) ask.addEventListener('click', async () => {
       ask.disabled = true; atBtn(ask, 'Asking Tim...', 'busy');
       let r = null, e = null; try { const x = await sb.rpc('vendor_appraisal_ask_update', { p_snapshot: d.snapshot_id }); r = x.data; e = x.error; } catch (err) { e = err; }
-      if (e || !r) { ask.disabled = false; atBtn(ask, netErr(e) ? 'That didn\'t go: no signal. Try again when you have signal.' : 'That didn\'t go. Please try again, or call Tim on 027 562 7207.', 'err'); return; }
+      if (e || !r) { ask.disabled = false; atBtn(ask, netErr(e) ? 'That didn\'t go: no signal. Try again when you have signal.' : apTryAgain(site, 'That didn\'t go.'), 'err'); return; }
       apNotify(r.event_id); d.asked = true; ask.textContent = 'Tim has been asked'; atBtn(ask, 'Tim has been asked. He\'ll be in touch.', 'ok');
     });
     // the "Build your own" card opens the campaign builder, starting from the plan Tim recommends, with the way back here
@@ -10315,23 +10330,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let d = null, err = null;
     try { const { data, error } = await sb.rpc('vendor_appraisal_read', Object.assign({ p_id: id }, opt && opt.version ? { p_version: opt.version } : {})); if (error) err = error; else d = data; } catch (e) { err = e; }
     if (!d || !d.content) {
-      main().innerHTML = `<div class="login-card" id="apvNone"><h1>This appraisal isn't here</h1><p class="lede">${netErr(err) ? 'Check you have signal, then reload the page.' : `There's no appraisal for <span translate="no">${esc((SESSION && SESSION.user && SESSION.user.email) || 'this email')}</span> at this link. Check you signed in with the email address Tim sent it to.`}</p><p class="small">Questions? Call or text Tim on <strong>027 562 7207</strong>.</p></div>`;
+      // no copy here, so today's public profile says how to reach Tim (nothing with every way off)
+      const reach = apTimReach(await siteReady(), true);
+      if (!$('#main .loading')) return;
+      main().innerHTML = `<div class="login-card" id="apvNone"><h1>This appraisal isn't here</h1><p class="lede">${netErr(err) ? 'Check you have signal, then reload the page.' : `There's no appraisal for <span translate="no">${esc((SESSION && SESSION.user && SESSION.user.email) || 'this email')}</span> at this link. Check you signed in with the email address Tim sent it to.`}</p>${reach ? `<p class="small" id="apvNoneReach">Questions? ${reach}.</p>` : ''}</div>`;
       top(); return;
     }
     apNotify(d.event_id);
     const ps = opt && opt.justSaved ? { saved: true } : await apSavePendingPlan(d);
     const c = d.content, ev = await apCopyEv(c, apVendorLink(d.snapshot_id));
     if (!$('#main .loading')) return;
-    const x = apVendorExtras(d, ps, c);
+    // how to reach Tim around the copy: its sealed contact, or today's public profile for a copy without one
+    const rsite = ev.site || await siteReady() || {};
+    if (!$('#main .loading')) return;
+    const x = apVendorExtras(d, ps, c, rsite);
     main().innerHTML = `<div class="view-pad apv apv-vendor" id="apvVendor">${x.top}<div id="apvDoc"></div>${x.bottom}</div>`;
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
-    apVendorExtrasWire(d, ps, c, id);
+    apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
     pb.addEventListener('click', async () => {
       if (d.prelisting_id) return viewPrelisting(d.prelisting_id, true);
       pb.disabled = true; atBtn(pb, 'Opening your questions...', 'busy');
       const { data: r, error: e } = await sb.rpc('vendor_appraisal_proceed', { p_snapshot: (d.newest && d.newest.snapshot_id) || d.snapshot_id });   // the appraisal as it stands now
-      if (e || !r || !r.prelisting_id) { pb.disabled = false; atBtn(pb, netErr(e) ? 'No signal. Try again when you have signal.' : 'That didn\'t open. Please try again, or call Tim on 027 562 7207.', 'err'); return; }
+      if (e || !r || !r.prelisting_id) { pb.disabled = false; atBtn(pb, netErr(e) ? 'No signal. Try again when you have signal.' : apTryAgain(rsite, 'That didn\'t open.'), 'err'); return; }
       apNotify(r.event_id);
       return viewPrelisting(r.prelisting_id, true);
     });

@@ -270,7 +270,10 @@ const dialogs = []; let dlgNo = false;
   const S1 = d.appraisal_snapshots.find(s => s.version === 1), S2 = d.appraisal_snapshots.find(s => s.version === 2);
   expect([S1, S2].every(s => /^[0-9a-f]{64}$/.test(s.seal_sha256) && s.sealed_at && s.files.length === s.paths.length && s.files.every(f => f.bucket && f.path && 'size' in f)), 'each version is sealed: sealed_at, the fingerprint and every file listed');
   expect(S1.seal_sha256 !== S2.seal_sha256, 'each version has its own fingerprint');
-  const after = (s, m, dd) => { const t = new Date(s.sealed_at); t.setUTCMonth(t.getUTCMonth() + m); t.setUTCDate(t.getUTCDate() + dd); return t; };
+  // m months on (on the UTC calendar, clamped to the month's end, as the page and the database work out the expiry: a seal on 29
+  // November is three months old on 28 February, not 1 March), then dd days
+  const after = (s, m, dd) => { const t = new Date(s.sealed_at), y = t.getUTCFullYear(), mm = t.getUTCMonth() + m, last = new Date(Date.UTC(y, mm + 1, 0)).getUTCDate();
+    t.setUTCFullYear(y, mm, Math.min(t.getUTCDate(), last)); t.setUTCDate(t.getUTCDate() + dd); return t; };
   const ref = s => 'Reference ' + s.seal_sha256.slice(0, 12) + '.';
   await X.ctx.close(); X = await mk(390, 'light'); p = X.p;
   await as(p, OWNER, d);

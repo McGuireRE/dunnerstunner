@@ -551,6 +551,20 @@ language sql immutable set search_path = public as $$
        where jsonb_typeof(c) = 'object' and c->>'key' = 'email')))
 $$;
 revoke all on function public.appraisal_reach_off(jsonb) from public, anon, authenticated;
+-- how to reach Tim in words, as a contact's switches allow (the same rule as appraisal-core.js reachText and the vendor pages'
+-- apTimReach): 'Call or text Tim on <phone>', 'Call Tim on ...', 'Text Tim on ...', else 'Email Tim at <email>', else '' (every way off)
+create function public.appraisal_tim_reach(p_site jsonb) returns text
+language sql immutable set search_path = public as $$
+  with ch as (select coalesce(array_agg(c->>'key'), '{}') k from jsonb_array_elements(case when jsonb_typeof(p_site->'channels') = 'array' then p_site->'channels' else '[]'::jsonb end) c
+               where jsonb_typeof(c) = 'object'),
+       v as (select btrim(coalesce(p_site->>'phone', '')) ph, btrim(coalesce(p_site->>'email', '')) em, ch.k from ch)
+  select case when ph <> '' and 'call' = any(k) and 'text' = any(k) then 'Call or text Tim on ' || ph
+              when ph <> '' and 'call' = any(k) then 'Call Tim on ' || ph
+              when ph <> '' and 'text' = any(k) then 'Text Tim on ' || ph
+              when em <> '' and 'email' = any(k) then 'Email Tim at ' || em
+              else '' end from v
+$$;
+revoke all on function public.appraisal_tim_reach(jsonb) from public, anon, authenticated;
 
 -- ═══════════════ Tim's functions ═══════════════
 -- send: Tim chooses who it goes to and has read the email; the copy is made, the appraisal marked sent (this transaction alone), the
@@ -929,7 +943,9 @@ begin
   -- one current plan per person per appraisal, the earlier ones kept as superseded; at most 10 saves per person per version
   perform pg_advisory_xact_lock(hashtext('appraisal plan ' || s.chain_id::text || ' ' || em));
   if (select count(*) from public.appraisal_vendor_plans where snapshot_id = s.id and email = em) >= 10 then
-    raise exception 'Your plan has been saved 10 times, which is as many as can be kept. Call or text Tim on 027 562 7207 to change it';
+    -- how to reach Tim, as his switches are now (site_profile_public: off stays off); with every way off, a neutral line
+    raise exception '%', 'Your plan has been saved 10 times, which is as many as can be kept. '
+      || coalesce(nullif(public.appraisal_tim_reach(public.site_profile_public()), ''), 'Get in touch with Tim') || ' to change it';
   end if;
   update public.appraisal_vendor_plans set superseded_at = now() where chain_id = s.chain_id and email = em and superseded_at is null;
   insert into public.appraisal_vendor_plans (snapshot_id, chain_id, property_id, email, user_id, plan)
