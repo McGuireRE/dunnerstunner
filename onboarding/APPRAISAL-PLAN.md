@@ -290,6 +290,10 @@ Gathered by a monthly scheduled task in Tim's signed-in browser, from his **"Tim
   picture (It couldn't be copied into the appraisal.)").
 - Later changes to his profile, switches, video, the suburb's sales or the property's figures never reach a sealed copy, and its seal
   still matches. The seal covers all of it.
+- 039 (Tim, 29 November 2026): `appraisal_snapshot_build` freezes the past year's sales for the suburb and any suburbs joined with it
+  as one ({suburb, suburbs, area, from, to, rows}, newest first, drawn fields only), worked out on the server exactly as the live page
+  works them out, so the sealed copy still draws what the live page drew. Only that block of the function changed (tested on the local
+  stand-in: tests/appraisal-suburb-year-rollback.js). No copy had been sent when this changed.
 
 ### Sealed versions and validity (Tim, 28 November 2026, 4:22pm)
 
@@ -494,6 +498,17 @@ range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherr
   address. REINZ figures are provided to us as members for this very purpose."). `market_sales` addresses show in this table on the
   appraisal, on the vendor's private page and in print; they stay off every other screen. No sales held: no section, and Tim's copy
   prompts him to load the month's figures. (`market_sales` holds no sale method, so the method column is left out.)
+  **Changed by Tim, 29 November 2026 (migration 039, not applied):** after seeing one sale for his suburb, "this is not a handy
+  metric. it is much better, as a whole for all appraisals, to do this for the past year". Earlier the same day: "please treat
+  dalmore, liberton, and pine hill as one suburb". So, for every appraisal, the section is now **Everything that sold in {area} in
+  the past year**: every sale held in `market_sales` with sold_on from today in New Zealand less 12 months to today (both included;
+  a future-dated sale is left out), newest first. {area} is the suburb alone, or, when Tim has joined suburbs as one on his never-mix
+  list (a third choice, "One suburb: their sales count together", `suburb_groups.mode` 'one_suburb'), every suburb in that group in
+  plain words, the appraisal's own first and the rest alphabetical ("A, B and C"). Which suburbs are joined is Tim's data on the
+  Comparables screen, never in code: he adds the group himself. One-suburb sales are counted by the comparables rule like any other
+  (neither kept apart nor checked case by case). The tiles read "Past 12 months"; the lede and source say "in the 12 months to {Month
+  YYYY}". On screen (Tim's page, presenting and the vendor's page) the newest ten rows show, then "Show all {n} sales"; print and the
+  downloaded sealed file show every row. A copy sealed in the old shape ({suburb, month, rows}) still draws the old way.
 - **C. A personal message on YouTube or Vimeo** (Sections screen): only youtube.com, youtu.be and vimeo.com links; the set-up keeps the
   provider, id and Vimeo's privacy hash (`setup.pvideo`), never the link as typed (the field shows a plain link rebuilt from the id); the
   section (`pvideo`) keeps the same, and the page builds the player's address itself (youtube-nocookie.com/embed/ID,

@@ -3,9 +3,9 @@
 //    Tim's room calls, never a value from Relab, the rating valuation only when Tim ticks it), a row only when both homes have a figure;
 //    "Draft the comparison" and "Draft all" (doc-prefill, part compare, Sonnet) arriving unticked, weak points to Tim's private note;
 //    the reminder to mention both homes.
-// B. The order (comparables, the market, everything sold in the suburb last month, then the opinion) and the suburb table: every sale
-//    held for that suburb and the latest full month, full street addresses, the month's totals, comparables marked; none held, no
-//    section, and Tim is prompted.
+// B. The order (comparables, the market, everything sold in the suburb in the past year, then the opinion) and the suburb table: every
+//    sale held for that suburb in the past year (Tim, 29 November 2026), newest first, full street addresses, the year's totals,
+//    comparables marked; none held, no section, and Tim is prompted.
 // C. A YouTube or Vimeo personal address above the letter: only those links, the player's address built by the page, nothing loaded
 //    until pressed, sandboxed, hidden when empty or in print, and it wins over an uploaded introduction.
 // D. One settings page (settings/about): the picture made square and small, name and licence, phone and email, the two About tabs,
@@ -30,7 +30,8 @@ const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { 
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const TIM_PRICE_WORDING = 'How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.';
 const LM = (() => { const y = +today.slice(0, 4), m = +today.slice(5, 7); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); })();
-const OLD = (() => { const [y, m] = LM.split('-').map(Number); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); })();
+// 13 months back: outside the past year (Tim, 29 November 2026), so never shown
+const OLD = (() => { const [y, m] = LM.split('-').map(Number); return (y - 1) + '-' + String(m).padStart(2, '0'); })();
 const svg = (c, w, h) => `<svg xmlns="http://www.w3.org/2000/svg" width="${w || 900}" height="${h || 600}"><rect width="100%" height="100%" fill="${c}"/><circle cx="50%" cy="45%" r="22%" fill="#fff" opacity=".7"/></svg>`;
 const BLOBS = { 'appraisals/AVX/comps/C1/p0.svg': svg('#b85c46'), 'appraisals/AVX/comps/C2/p0.svg': svg('#6b8fa8'), 'about/rb-agency.svg': svg('#2D5', 400, 200) };
 const fv = (id, key, value, source) => ({ id, property_id: 'P1', key, value, display: null, source, source_name: source, source_ref: null, as_of: null, recorded_at: now, recorded_by: 'agent' });
@@ -151,9 +152,9 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   expect(c1.head.join('|') === 'Figure|This home|Yours' && c1.rows.join(';') === 'Bedrooms|3|3;Bathrooms|1|2;Land|640 m²|760 m²', 'A: Yours beside This home; a row only when both have it; bedrooms from Tim\'s room calls (3, not Relab\'s 7); no Relab floor area; no rating valuation until ticked: ' + JSON.stringify(c1));
   expect(c1.tags.join('|') === 'Yours has 1 more bathroom|Yours has 120 m² more land', 'A: the difference tags, from the figures: ' + JSON.stringify(c1.tags));
   expect(!/TIM-ONLY/.test(s.text), 'A: no private note on the page');
-  expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|Everything that sold in Rbvale last month|My opinion of price|How I would sell it|When you\'re ready, I\'m ready', 'B: the comparables, then everything sold last month, then the opinion: ' + s.h2.join('|'));
-  expect(s.sub && s.sub.rows.join('|') === 'RB 2 Add Road, Rbvale|Comparable 1 RB 12 Add Road, Rbvale|RB 9 Other Street, Rbvale' && s.sub.comp.length === 1, 'B: every sale in Rbvale last month (not another suburb or month), full street addresses, the comparable marked: ' + JSON.stringify(s.sub));
-  expect(s.sub && s.sub.tiles.join('|') === 'Homes sold=3|Median sale price=$560,000|Lowest to highest=$548,000 to $612,000|Median days to sell=20', 'B: the month\'s totals: ' + JSON.stringify(s.sub && s.sub.tiles));
+  expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|Everything that sold in Rbvale in the past year|My opinion of price|How I would sell it|When you\'re ready, I\'m ready', 'B: the comparables, then everything sold in the past year, then the opinion: ' + s.h2.join('|'));
+  expect(s.sub && s.sub.rows.join('|') === 'RB 9 Other Street, Rbvale|Comparable 1 RB 12 Add Road, Rbvale|RB 2 Add Road, Rbvale' && s.sub.comp.length === 1, 'B: every sale in Rbvale in the past year, newest first (not another suburb, nor one 13 months ago), full street addresses, the comparable marked: ' + JSON.stringify(s.sub));
+  expect(s.sub && s.sub.tiles.join('|') === 'Homes sold=3|Median sale price=$560,000|Lowest to highest=$548,000 to $612,000|Median days to sell=20', 'B: the year\'s totals: ' + JSON.stringify(s.sub && s.sub.tiles));
   expect(s.avatar && s.aboutBtn, 'E: the circle in the appraisal\'s top bar, and the About button on the panel');
   expect(!(await side(p)), 'Tim\'s copy: no sideways scroll at 390'); await shot(p, 'tim_390');
 
@@ -363,11 +364,11 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   out.msg = await p.evaluate(() => ({ text: document.querySelector('.cm-msg').textContent, script: !!document.querySelector('#cmPage script') }));
   await p.click('#cmDone'); await wait(p, 500);
   expect(out.msg.text === 'Hi <script>x</script>' && !out.msg.script && (await db(p)).contact_messages[0].done_at, 'E: shown as written, never as markup; Done takes it off: ' + JSON.stringify(out.msg));
-  // no picture and no About: no circle, no About button; no sales held for last month: no suburb section, and Tim is prompted
+  // no picture and no About: no circle, no About button; no sales held for the past year: no suburb section, and Tim is prompted
   await edit(p, "d.market_sales=[]; d.site_profile=[{id:true,name:'Tim McGuire',licence:'',phone:'',email:'',photo_path:null,about:{},channels:[]}];");
   await p.goto(PB + 'appraisals/AVX'); await wait(p, 1400);
   out.none = await p.evaluate(() => ({ av: !!document.querySelector('#apvDoc .apv-avatar'), hdr: !document.querySelector('#hdrAvatar').hidden, btn: !!document.querySelector('#apvDoc [data-about-open]'), sub: !!document.querySelector('.apv-suburb'), close: !!document.querySelector('.apv-close'), prompt: (document.querySelector('#apvPrompts') || {}).innerText || '' }));
-  expect(!out.none.av && !out.none.hdr && !out.none.btn && !out.none.sub && !out.none.close && /No sales are loaded for Rbvale/.test(out.none.prompt) && /Your About is empty/.test(out.none.prompt), 'G: nothing there, nothing shown, and Tim is prompted: ' + JSON.stringify(out.none));
+  expect(!out.none.av && !out.none.hdr && !out.none.btn && !out.none.sub && !out.none.close && /No sales are loaded for Rbvale in the past year/.test(out.none.prompt) && /Your About is empty/.test(out.none.prompt), 'G: nothing there, nothing shown, and Tim is prompted: ' + JSON.stringify(out.none));
   expect(!(await side(p)), 'wide dark: no sideways scroll'); await shot(p, 'tim_1280_dark');
   await X.ctx.close();
 

@@ -560,7 +560,7 @@ function lw3cTable(table,op,payload,rows,single){
     if(op==='update') rows.forEach(r=>{ if(avSent(r.appraisal_id)) throw new Error(SENT_MSG); if(['appraisal_id','path','mime_type','size_bytes','source','created_at','page_url'].some(k=>k in payload&&!same(payload[k]??null,r[k]??null))) throw new Error("Where a photo is kept, and what it is, can't change");
       if(payload.comp_id&&!(DB.appraisal_comps||[]).some(c=>c.id===payload.comp_id&&c.appraisal_id===r.appraisal_id)) throw new Error("That comparable isn't on this appraisal"); });
   }
-  if(table==='suburb_groups'&&(op==='insert'||op==='update')) (op==='insert'?list:rows.map(r=>Object.assign({},r,payload))).forEach(n=>{ if(!String(n.name||'').trim()) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_name_check"'); if(!Array.isArray(n.suburbs)||!n.suburbs.length||n.suburbs.length>40) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_suburbs_check"'); if(n.mode!=null&&!['never_mix','case_by_case'].includes(n.mode)) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_mode_check"'); if(op==='insert'){ n.kind=n.kind||'never_mix'; n.note=n.note||''; n.mode=n.mode||'never_mix'; } });
+  if(table==='suburb_groups'&&(op==='insert'||op==='update')) (op==='insert'?list:rows.map(r=>Object.assign({},r,payload))).forEach(n=>{ if(!String(n.name||'').trim()) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_name_check"'); if(!Array.isArray(n.suburbs)||!n.suburbs.length||n.suburbs.length>40) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_suburbs_check"'); if(n.mode!=null&&!['never_mix','case_by_case','one_suburb'].includes(n.mode)) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_mode_check"'); if(op==='insert'){ n.kind=n.kind||'never_mix'; n.note=n.note||''; n.mode=n.mode||'never_mix'; } });
   if(op==='delete'){ DB[table]=(DB[table]||[]).filter(r=>!rows.includes(r)); save(); return {data:null,error:null}; }
   return null; }
 function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
@@ -738,11 +738,22 @@ const apSubject=(p,cv)=>{ const o={}; if(p&&typeof p==='object'&&!Array.isArray(
 const apSiteCopy=(aid,p)=>{ if(!/^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(p||''))) return null; const n='appraisals/'+aid+'/site/'+String(p).replace(/\//g,'-'); return SO()[n]?n:null; };
 // the latest full month in New Zealand, as the database works it out
 const apLastMonth=()=>{ const t=new Date(Date.now()).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'}), y=+t.slice(0,4), m=+t.slice(5,7); return m===1?(y-1)+'-12':y+'-'+String(m-1).padStart(2,'0'); };
+// 039: the past year as the database works it out: (today NZ - interval '12 months')::date to today NZ, both included
+const apPastYear=()=>{ const t=new Date(Date.now()).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'}), y=+t.slice(0,4)-1, m=+t.slice(5,7), d=+t.slice(8,10), last=new Date(Date.UTC(y,m,0)).getUTCDate();
+  return {from:y+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(d,last)).padStart(2,'0'),to:t}; };
+// 039: the suburb, then every suburb joined with it in a one_suburb group (distinct, case and spaces ignored, first spelling by group
+// name then id), alphabetical
+const apJoined=sub=>{ const low=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase(), seen=new Set([low(sub)]), rest=[], cmp=(a,c)=>a<c?-1:a>c?1:0;
+  (DB.suburb_groups||[]).filter(g=>g.mode==='one_suburb'&&(g.suburbs||[]).some(x=>low(x)===low(sub))).sort((a,c)=>cmp(String(a.name),String(c.name))||cmp(String(a.id),String(c.id)))
+    .forEach(g=>(g.suburbs||[]).forEach(x=>{ const k=low(x); if(k&&!seen.has(k)){ seen.add(k); rest.push(String(x).replace(/\s+/g,' ').trim()); } }));
+  return [sub].concat(rest.sort((a,c)=>cmp(low(a),low(c)))); };
 function apBuildExtras(r,b,extras){ const out={}, sid=r.id;
   if(b.content.comps.length&&extras&&typeof extras==='object'&&'subject' in extras) out.subject=apSubject(extras.subject,!!(r.setup&&r.setup.showCv===true));
   const sub=String((r.setup||{}).suburb||'').trim();
-  if(sub){ const lm=apLastMonth(); out.suburbSales={suburb:sub,month:lm,rows:(DB.market_sales||[]).filter(x=>String(x.sold_on||'').slice(0,7)===lm&&String(x.suburb||'').trim().toLowerCase()===sub.toLowerCase())
-    .slice().sort((a,c)=>a.sold_on<c.sold_on?-1:a.sold_on>c.sold_on?1:String(a.id)<String(c.id)?-1:1).map(x=>{ const o={}; ['suburb','sold_on','price','address','bedrooms','bathrooms','floor_m2','land_m2','days_to_sell','source'].forEach(k=>{ if(x[k]!=null) o[k]=x[k]; }); return o; })}; }
+  // 039: the past year (today in New Zealand less 12 months, clamped to the month's end, to today), and suburbs joined as one suburb
+  if(sub){ const {from,to}=apPastYear(), subs=apJoined(sub), want=new Set(subs.map(x=>x.toLowerCase())), cmp=(a,c)=>a<c?-1:a>c?1:0;
+    out.suburbSales={suburb:sub,suburbs:subs,area:subs.length<2?sub:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],from,to,rows:(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&want.has(String(x.suburb||'').trim().toLowerCase()))
+    .slice().sort((a,c)=>-cmp(a.sold_on,c.sold_on)||cmp(String(a.address||''),String(c.address||''))||(+a.price- +c.price)||cmp(String(a.id),String(c.id))).map(x=>{ const o={}; ['suburb','sold_on','price','address','bedrooms','bathrooms','floor_m2','land_m2','days_to_sell','source'].forEach(k=>{ if(x[k]!=null) o[k]=x[k]; }); return o; })}; }
   const sp=sitePublic(siteRow());
   if(sp){ const about={}; Object.entries(sp.about||{}).forEach(([k,v])=>{ if(!['tim','agency'].includes(k)||!v||typeof v!=='object') return; const img=apSiteCopy(sid,v.image_path);
       if(img) b.paths.push({bucket:AMB,path:img}); else if(v.image_path) b.left_out.push({what:'picture',which:'your About image',why:'It couldn\'t be copied into the appraisal.'});

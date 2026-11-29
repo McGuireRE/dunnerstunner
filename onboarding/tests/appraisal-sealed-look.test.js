@@ -1,6 +1,6 @@
 // The sealed copy carries the whole look (lw3e on lw3-look, 28 November 2026), against the mock database, with invented data only.
 // Tim's live page and the copy sealed when he presses Send draw exactly the same appraisal: the "Yours" figures on each comparable,
-// everything that sold in the suburb last month with full addresses, the personal video, Tim's About and contact as they were (a switch
+// everything that sold in the suburb in the past year with full addresses (and the suburbs Tim joins as one, Tim 29 November 2026), the personal video, Tim's About and contact as they were (a switch
 // that was off stays off), the ticked comparison only, and the price wording and pyramid. Images are compared by place, not by link
 // (every link is made fresh). Then Tim changes his picture, name and switches, a sale is added, the property's figures change and the
 // appraisal's record is edited behind the guard: the sealed copy, its About overlay and its seal are as they were.
@@ -19,6 +19,16 @@ const now = new Date().toISOString();
 const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const LM = (() => { const y = +today.slice(0, 4), m = +today.slice(5, 7); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); })();
+// the past year (Tim, 29 November 2026): 12 calendar months back from today in New Zealand (clamped to the month's end), to today
+const FROM = (() => { const y = +today.slice(0, 4) - 1, m = +today.slice(5, 7), d = +today.slice(8, 10), last = new Date(Date.UTC(y, m, 0)).getUTCDate(); return y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(d, last)).padStart(2, '0'); })();
+const before = iso => new Date(Date.parse(iso + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
+const sale1 = (i, suburb, on, price, address) => ({ id: 'MS' + i, suburb, sold_on: on, price, address, bedrooms: 3, bathrooms: 1, floor_m2: 100 + i, land_m2: 500 + i, property_type: 'house', days_to_sell: 10 + i, source: 'reinz', source_ref: 'R' + i, gathered_at: now });
+// Rbvale joined with Rbhill and Rbridge as one suburb (invented names); Othervale is in no group
+const JOINED = [sale1(10, 'Rbhill', day(0), 501000, 'RB 1 Hill Road, Rbhill'), sale1(11, 'Rbhill', day(2), 502000, 'RB 2 Hill Road, Rbhill'), sale1(12, ' rbhill ', day(40), 503000, 'RB 3 Hill Road, Rbhill'),
+  sale1(13, 'Rbhill', day(100), 504000, 'RB 4 Hill Road, Rbhill'), sale1(14, 'Rbridge', day(150), 505000, 'RB 5 Ridge Road, Rbridge'), sale1(15, 'Rbridge', day(200), 506000, 'RB 6 Ridge Road, Rbridge'),
+  sale1(16, 'Rbhill', day(250), 507000, 'RB 7 Hill Road, Rbhill'), sale1(17, 'Rbvale', day(300), 508000, 'RB 8 Vale Road, Rbvale'),
+  sale1(18, 'Rbvale', FROM, 509000, 'RB-EDGE-IN, Rbvale'), sale1(19, 'Rbvale', before(FROM), 510000, 'RB-EDGE-OUT, Rbvale'), sale1(20, 'Rbhill', day(-1), 511000, 'RB-FUTURE, Rbhill'),
+  sale1(21, 'Othervale', day(5), 512000, 'RB-NOT-JOINED, Othervale')];
 const AV = '11111111-aaaa-4aaa-8aaa-0000000000a1', P1 = '22222222-bbbb-4bbb-8bbb-0000000000a1', C1 = '33333333-cccc-4ccc-8ccc-0000000000a1', C2 = '33333333-cccc-4ccc-8ccc-0000000000a2';
 const TIM = 'agent-test@example.com', OWNER = 'rb-owner@example.com';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -49,8 +59,9 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: 'profile/rb-me.png',
     about: { tim: { heading: 'About RB Tim', body: 'RB about words.\n\nA second paragraph.', image_path: 'about/rb-tim.png' }, agency: { heading: '', body: 'RB agency words.', image_path: null } },
     channels: [{ key: 'call', on: false }, { key: 'text', on: true }, { key: 'email', on: true }, { key: 'form', on: true }, { key: 'whatsapp', on: false, value: '+64 27 000 2222' }, { key: 'telegram', on: true, value: 'rbtester' }], updated_at: now }],
-  suburb_groups: [], market_months: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [],
-  market_sales: [sale(1, 'Rbvale', LM, 3, 548000, 'RB 2 Seal Road, Rbvale', 3), sale(2, 'Rbvale', LM, 9, 560000, 'RB 12 Seal Road, Rbvale', 3), sale(3, 'Rbvale', LM, 21, 612000, 'RB 9 Other Street, Rbvale', 4), sale(4, 'Othervale', LM, 5, 999000, 'RB-OTHER-SUBURB', 5)] });
+  suburb_groups: [{ id: 'G1', name: 'RB one area', kind: 'never_mix', mode: 'one_suburb', suburbs: ['Rbridge', 'Rbvale', 'Rbhill'], note: '', created_at: now, updated_at: now }],
+  market_months: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [],
+  market_sales: JOINED.concat([sale(1, 'Rbvale', LM, 3, 548000, 'RB 2 Seal Road, Rbvale', 3), sale(2, 'Rbvale', LM, 9, 560000, 'RB 12 Seal Road, Rbvale', 3), sale(3, 'Rbvale', LM, 21, 612000, 'RB 9 Other Street, Rbvale', 4), sale(4, 'Othervale', LM, 5, 999000, 'RB-OTHER-SUBURB', 5)]) });
 
 (async () => {
   const b = await chromium.launch();
@@ -93,10 +104,22 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
     Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); });
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
   const live = await drawn(p);
-  out.live = { length: live.length, yours: /Yours/.test(live), suburb: /Everything that sold in Rbvale last month/.test(live), video: /apv-pvideo/.test(live), pyramid: /apv-pyr/.test(live), wording: /How buyers set the price\./.test(live) };
+  out.live = { length: live.length, yours: /Yours/.test(live), suburb: /Everything that sold in Rbvale, Rbhill and Rbridge in the past year/.test(live), video: /apv-pvideo/.test(live), pyramid: /apv-pyr/.test(live), wording: /How buyers set the price\./.test(live) };
   expect(Object.values(out.live).every(Boolean) && /RB-TICKED: a little smaller than yours\./.test(live) && !/RB-UNTICKED draft/.test(live) && /RB 9 Other Street, Rbvale/.test(live) && /RB Tim/.test(live) && /027 000 1111/.test(live),
-    'the live page draws the whole look (Yours, the suburb last month with addresses, the video, the pyramid and wording, the ticked comparison, Tim\'s contact): ' + JSON.stringify(out.live));
-  expect(!/RB-OTHER-SUBURB/.test(live), 'only the suburb\'s own sales');
+    'the live page draws the whole look (Yours, the joined suburbs\' past year with addresses, the video, the pyramid and wording, the ticked comparison, Tim\'s contact): ' + JSON.stringify(out.live));
+  expect(!/RB-OTHER-SUBURB|RB-NOT-JOINED/.test(live), 'only the suburb\'s own sales, and its joined suburbs\'');
+  // the past year: a sale exactly 12 months ago is in, a day older is out, a future-dated one is out; newest first, comparables marked
+  out.liveRows = await p.evaluate(() => Array.from(document.querySelectorAll('#apvDoc .apv-suburb tbody tr')).map(r => r.children[1].textContent));
+  out.liveTiles = await p.evaluate(() => Array.from(document.querySelectorAll('#apvDoc .apv-suburb .mk-tile')).map(t => t.querySelector('.k').textContent + '=' + t.querySelector('.s').textContent));
+  out.liveLede = await p.evaluate(() => [document.querySelector('#apvDoc .apv-suburb .apv-lede').textContent, document.querySelector('#apvDoc .apv-suburb .apv-note').textContent]);
+  const TO = new Date(today + 'T12:00:00Z').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  expect(out.liveRows.length === 12 && out.liveRows.includes('RB-EDGE-IN, Rbvale') && !out.liveRows.some(r => /RB-EDGE-OUT|RB-FUTURE/.test(r)) && out.liveRows[0] === 'RB 1 Hill Road, Rbhill' && out.liveRows[11] === 'RB-EDGE-IN, Rbvale'
+    && out.liveRows.includes('RB 3 Hill Road, Rbhill') && out.liveRows.filter(r => /^Comparable \d/.test(r)).length === 1, 'the past year, newest first: 12 months ago in, a day older out, a future date out, joined suburbs in, the comparable marked: ' + JSON.stringify(out.liveRows));
+  expect(out.liveTiles.join('|') === 'Homes sold=Past 12 months|Median sale price=Past 12 months|Lowest to highest=Past 12 months|Median days to sell=Past 12 months'
+    && out.liveLede[0] === 'Every home sold in Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + ', not only the ones I picked above, so you can see the whole picture.'
+    && out.liveLede[1] === 'Source: REINZ, sales recorded for Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + '.', 'the tiles, lede and source speak of the past year: ' + JSON.stringify([out.liveTiles, out.liveLede]));
+  out.liveCut = await p.evaluate(() => ({ shown: Array.from(document.querySelectorAll('#apvDoc .apv-suburb tbody tr')).filter(r => r.offsetParent !== null).length, btn: (document.querySelector('#apvDoc [data-apv-suball]') || {}).textContent || '' }));
+  expect(out.liveCut.shown === 10 && out.liveCut.btn === 'Show all 12 sales', 'on screen: the newest ten, then Show all: ' + JSON.stringify(out.liveCut));
   const plain = h => h.replace(/<[^>]+>/g, ''); out.reachLive = (/RB-REACH: any questions, ([^.]*)\./.exec(plain(live)) || [])[1];
   expect(out.reachLive === 'text me on 027 000 1111' && !/\{\{reach\}\}/.test(live), 'the contact line renders as the switches allow (Call off, Text on): ' + out.reachLive);
   out.compLive = { cmp: /RB-TICKED: a little smaller than yours\. RB-CMP-REACH, text me on (<span translate="no">)?027 000 1111(<\/span>)?\./.test(live), ad: /RB-AD-COMP: a sunny home\.<br>RB-AD-COMP-REACH, text me on (<span translate="no">)?027 000 1111(<\/span>)?\./.test(live) };
@@ -112,7 +135,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   expect(!!S, 'sent and sealed');
   out.sealedKeys = S ? Object.keys(S.content).filter(k => ['subject', 'suburbSales', 'site'].includes(k)) : [];
   expect(S && S.content.subject && S.content.subject.bedrooms === 3 && S.content.subject.bathrooms === 2 && S.content.subject.land_m2 === 760 && !('cv' in S.content.subject), 'Yours sealed: bedrooms from the room calls, the chosen figures, no rating valuation unless shown: ' + JSON.stringify(S && S.content.subject));
-  expect(S && S.content.suburbSales && S.content.suburbSales.month === LM && S.content.suburbSales.rows.length === 3 && S.content.suburbSales.rows.every(r => !('source_ref' in r) && !('id' in r) && !('property_type' in r)), 'the suburb\'s sales sealed: that suburb and month, drawn fields only');
+  expect(S && S.content.suburbSales && S.content.suburbSales.from === FROM && S.content.suburbSales.to === today && S.content.suburbSales.area === 'Rbvale, Rbhill and Rbridge' && JSON.stringify(S.content.suburbSales.suburbs) === '["Rbvale","Rbhill","Rbridge"]' && S.content.suburbSales.rows.length === 12 && S.content.suburbSales.rows[0].address === 'RB 1 Hill Road, Rbhill' && S.content.suburbSales.rows.every(r => !('source_ref' in r) && !('id' in r) && !('property_type' in r)), 'the suburb\'s sales sealed: the past year, the joined suburbs, newest first, drawn fields only: ' + JSON.stringify(S && S.content.suburbSales && Object.assign({}, S.content.suburbSales, { rows: S.content.suburbSales.rows.length })));
   expect(S && S.content.site && S.content.site.phone === '027 000 1111' && S.content.site.photo === `appraisals/${AV}/site/profile-rb-me.png` && S.content.site.about.tim.image === `appraisals/${AV}/site/about-rb-tim.png`
     && JSON.stringify(S.content.site.channels) === JSON.stringify([{ key: 'text', value: '' }, { key: 'email', value: '' }, { key: 'form', value: '' }, { key: 'telegram', value: 'rbtester' }]) && !JSON.stringify(S.content.site).includes('+64 27 000 2222'),
     'Tim\'s About and contact sealed as they were, off staying off, with copies of his pictures: ' + JSON.stringify(S && S.content.site));
@@ -141,6 +164,12 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   const vend = await drawn(Y.p); out.vendorSame = vend === live;
   if (!out.vendorSame) { let i = 0; while (i < vend.length && vend[i] === live[i]) i++; out.vendorDiff = { at: i, live: live.slice(Math.max(0, i - 150), i + 250), vendor: vend.slice(Math.max(0, i - 150), i + 250) }; }
   expect(out.vendorSame, 'the vendor\'s page draws exactly the same');
+  // the vendor's page: ten on screen, every row in print, and Show all opens the rest (no sideways scroll either way)
+  const rowsShown = q => q.evaluate(() => Array.from(document.querySelectorAll('#apvDoc .apv-suburb tbody tr')).filter(r => r.offsetParent !== null).length);
+  out.vendorCut = { screen: await rowsShown(Y.p) }; await Y.p.emulateMedia({ media: 'print' }); out.vendorCut.print = await rowsShown(Y.p); await Y.p.emulateMedia({ media: 'screen' });
+  out.vendorCut.side = await Y.p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  await Y.p.click('#apvDoc [data-apv-suball]'); await wait(Y.p, 300); out.vendorCut.all = await rowsShown(Y.p); out.vendorCut.btnGone = !(await Y.p.$('#apvDoc [data-apv-suball]'));
+  expect(out.vendorCut.screen === 10 && out.vendorCut.print === 12 && out.vendorCut.all === 12 && out.vendorCut.btnGone && !out.vendorCut.side, 'the vendor\'s page: ten on screen, all twelve in print, Show all opens the rest: ' + JSON.stringify(out.vendorCut));
   await Y.p.click('[data-about-open]'); await wait(Y.p, 600);
   out.vendorAbout = (await Y.p.textContent('#aboutDlg')).replace(/\s+/g, ' ');
   out.vendorChans = await Y.p.evaluate(() => [...document.querySelectorAll('#aboutDlg [data-ch]')].map(x => x.dataset.ch).join());
@@ -150,7 +179,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   // ── later: Tim changes his picture, name and switches, a sale is added, the property's figures change, and the record is edited ──
   await edit(p, `const s = d.site_profile[0]; delete d.storage_objects[s.photo_path]; s.photo_path = 'profile/rb-new.png'; s.name = 'RB Renamed'; s.phone = '027 999 9999';
     s.about = { tim: { heading: 'RB new about', body: 'RB new words.', image_path: null } }; s.channels = [{ key: 'call', on: true }, { key: 'text', on: true }, { key: 'email', on: false }];
-    d.market_sales.push({ id: 'MS9', suburb: 'Rbvale', sold_on: '${LM}-15', price: 700000, address: 'RB-LATER-SALE', bedrooms: 5, bathrooms: 3, source: 'reinz' });
+    d.market_sales.push({ id: 'MS9', suburb: 'Rbvale', sold_on: '${day(1)}', price: 700000, address: 'RB-LATER-SALE', bedrooms: 5, bathrooms: 3, source: 'reinz' });
     d.property_fact_values.push({ id: 'F9', property_id: '${P1}', key: 'pFloor', value: '333', source: 'tim' }); d.property_profile.push({ property_id: '${P1}', key: 'pFloor', value_id: 'F9', chosen_by: 'tim', chosen_at: '${now}' });
     d.appraisal_views[0].setup.pvideo = { provider: 'youtube', id: 'Rb_Later-12' }; d.appraisal_views[0].sections = d.appraisal_views[0].sections.filter(x => x.type !== 'pvideo');`);
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);

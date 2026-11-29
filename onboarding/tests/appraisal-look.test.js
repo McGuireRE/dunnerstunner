@@ -193,6 +193,34 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   out.present = await p.evaluate(() => { window.scrollTo(0, 3000); const t = document.querySelector('.apv-top'); return { portalBar: getComputedStyle(document.querySelector('header.top')).display, sticky: getComputedStyle(t).position, at: Math.round(t.getBoundingClientRect().top), text: document.querySelector('#main').innerText }; });
   expect(out.present.portalBar === 'none' && out.present.sticky === 'sticky' && out.present.at <= 1 && !/TIM-ONLY-LOOK/.test(out.present.text), 'presenting: the appraisal\'s own sticky top bar, no private notes: ' + JSON.stringify(Object.assign({}, out.present, { text: undefined })));
   expect(!(await side(p)), 'presenting, phone: no sideways scroll'); await p.evaluate(() => window.scrollTo(0, 0)); await shot(p, 'present_390_light');
+  // the past year's sales (Tim, 29 November 2026), presenting on a phone: 14 in Rbvale and a suburb joined with it as one (invented
+  // names), newest first, ten on screen with "Show all 14 sales", every row in print, the comparable marked, no sideways scroll
+  await p.evaluate(dd => { const d = JSON.parse(localStorage.getItem('mockdb'));
+    d.suburb_groups = [{ id: 'GL', name: 'RB look area', kind: 'never_mix', mode: 'one_suburb', suburbs: ['Rbvale', 'Rblook'], note: '', created_at: new Date().toISOString(), updated_at: new Date().toISOString() }];
+    d.market_sales = dd.map((on, i) => ({ id: 'MSL' + i, suburb: i % 2 ? 'Rblook' : 'Rbvale', sold_on: on, price: 500000 + i * 1000, address: i === 3 ? 'RB 12 Look Road' : 'RB ' + (40 + i) + ' Year Road', bedrooms: 3, bathrooms: 1, floor_m2: 110, land_m2: 600, days_to_sell: 20, source: 'reinz' }))
+      .concat([{ id: 'MSLX', suburb: 'Rbvale', sold_on: dd[0].slice(0, 4) - 2 + dd[0].slice(4), price: 400000, address: 'RB-TOO-OLD', source: 'reinz' }]);
+    localStorage.setItem('mockdb', JSON.stringify(d)); }, Array.from({ length: 14 }, (_, i) => day(5 + i * 20)));
+  await p.goto(PB + 'appraisals/AVL/present'); await wait(p, 1400);
+  const subRows = () => p.evaluate(() => { const s = document.querySelector('#apvDoc .apv-suburb'); return s ? { h: s.querySelector('h2').textContent, rows: Array.from(s.querySelectorAll('tbody tr')).map(r => (r.offsetParent !== null ? '' : 'hidden:') + r.children[1].textContent), btn: (s.querySelector('[data-apv-suball]') || {}).textContent || '' } : null; });
+  out.yearPresent = await subRows();
+  const yr = out.yearPresent || { rows: [] };
+  expect(yr.h === 'Everything that sold in Rbvale and Rblook in the past year' && yr.rows.length === 14 && yr.rows.filter(r => !/^hidden:/.test(r)).length === 10 && yr.rows.slice(0, 10).every(r => !/^hidden:/.test(r))
+    && yr.rows[0] === 'RB 40 Year Road' && yr.rows[13] === 'hidden:RB 53 Year Road' && yr.rows[3] === 'Comparable 1 RB 12 Look Road' && !yr.rows.some(r => /RB-TOO-OLD/.test(r)) && yr.btn === 'Show all 14 sales',
+    'presenting: the joined suburbs named, newest first, the newest ten on screen, then Show all, the comparable marked: ' + JSON.stringify(yr));
+  expect(!(await side(p)), 'presenting the past year: no sideways scroll at 390');
+  await p.emulateMedia({ media: 'print' }); out.yearPrint = await subRows(); await p.emulateMedia({ media: 'screen' });
+  expect(out.yearPrint && out.yearPrint.rows.filter(r => !/^hidden:/.test(r)).length === 14, 'print: every row: ' + JSON.stringify(out.yearPrint && out.yearPrint.rows.length));
+  await p.click('#apvDoc [data-apv-suball]'); await wait(p, 300); out.yearAll = await subRows();
+  expect(out.yearAll && out.yearAll.rows.every(r => !/^hidden:/.test(r)) && !out.yearAll.btn, 'Show all: every row, and the button goes: ' + JSON.stringify(out.yearAll && out.yearAll.btn));
+  expect(!(await side(p)), 'all the year\'s rows: no sideways scroll at 390'); await shot(p, 'present_390_year');
+  // the renderer: a copy sealed before 039 in the old shape ({ suburb, month, rows }) still draws the old way; a suburb in no group alone
+  out.oldShape = await p.evaluate(() => { const el = document.createElement('div');
+    el.innerHTML = window.APPR.suburbSales({ suburb: 'Rbold', month: '2026-10', rows: [{ sold_on: '2026-10-20', price: 600000, address: 'RB 2 Old Road' }, { sold_on: '2026-10-02', price: 500000, address: 'RB 1 Old Road' }] }, []);
+    const lone = document.createElement('div'); lone.innerHTML = window.APPR.suburbSales({ suburb: 'Rbalone', suburbs: ['Rbalone'], area: 'Rbalone', from: '2025-11-29', to: '2026-11-29', rows: [{ sold_on: '2026-11-01', price: 600000, address: 'RB 3 Alone Road' }] }, []);
+    return { h: el.querySelector('h2').textContent, rows: Array.from(el.querySelectorAll('tbody tr')).map(r => r.children[1].textContent).join('|'), s: el.querySelector('.mk-tile .s').textContent, note: el.querySelector('.apv-note').textContent, btn: !!el.querySelector('[data-apv-suball]'),
+      lone: lone.querySelector('h2').textContent, loneBtn: !!lone.querySelector('[data-apv-suball]'), loneNote: lone.querySelector('.apv-note').textContent }; });
+  expect(out.oldShape.h === 'Everything that sold in Rbold last month' && out.oldShape.rows === 'RB 1 Old Road|RB 2 Old Road' && out.oldShape.s === 'October 2026' && out.oldShape.note === 'Source: REINZ, sales recorded for Rbold in October 2026.' && !out.oldShape.btn
+    && out.oldShape.lone === 'Everything that sold in Rbalone in the past year' && !out.oldShape.loneBtn && out.oldShape.loneNote === 'Source: REINZ, sales recorded for Rbalone in the 12 months to November 2026.', 'the old shape draws the old way; a suburb alone in the past year: ' + JSON.stringify(out.oldShape));
   await X.ctx.close();
 
   // ── 2. Phone, dark ──

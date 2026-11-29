@@ -577,7 +577,8 @@
   // the chips' short names for the headings the appraisal writes; any other heading keeps its own words
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from me$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^the buyers i have in mind$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
-    [/^my opinion of price$/i, 'My opinion'], [/^how i would sell it$/i, 'Campaign'], [/^what my clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month']];
+    [/^my opinion of price$/i, 'My opinion'], [/^how i would sell it$/i, 'Campaign'], [/^what my clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
+    [/^everything that sold in .+ in the past year$/i, 'The past year\'s sales']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
@@ -714,23 +715,59 @@
   // "Everything that sold in {suburb} last month" (Tim, 28 November 2026): every sale held for the suburb and that month, not only the
   // comparables, with the month's totals above. Full street addresses (Tim: REINZ figures are provided to members for this purpose).
   // s: { suburb, month: 'YYYY-MM', rows: market_sales rows }. Comparables that appear in it are marked. No sale held: nothing drawn.
+  //
+  // The past year (Tim, 29 November 2026: "this is not a handy metric. it is much better, as a whole for all appraisals, to do this for
+  // the past year"), and suburbs Tim joins as one suburb (Tim, 29 November 2026; suburb_groups mode one_suburb, his data, never in code).
+  // s (new shape): { suburb, suburbs: [the suburb first, then the joined ones], area: their names in words, from, to: 'YYYY-MM-DD', rows }.
+  // The old shape { suburb, month, rows } (a copy sealed before 039, should one exist) still draws the old way. Rows newest first; on
+  // screen the newest SUB_SCREEN, then "Show all {n} sales"; print shows every row.
+  const SUB_SCREEN = 10;
+  // the window: today in New Zealand less 12 calendar months (clamped to the month's end, as PostgreSQL's date - interval '12 months'
+  // does: 29 February gives 28 February), to today, both included
+  function pastYear(today) {
+    const t = String(today || ''), y = +t.slice(0, 4) - 1, m = +t.slice(5, 7), d = +t.slice(8, 10);
+    const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+    return { from: y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(d, last)).padStart(2, '0'), to: t.slice(0, 10) };
+  }
+  // the appraisal's suburb and every suburb joined with it in a one-suburb group: its own spelling first, the rest alphabetical (case
+  // ignored), each once, as migration 039 lists them
+  function joinedSuburbs(suburb, groups) {
+    const low = x => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase(), own = String(suburb || '').trim(); if (!own) return [];
+    const seen = new Set([low(own)]), rest = [];
+    const by = (a, b) => (String(a || '') < String(b || '') ? -1 : String(a || '') > String(b || '') ? 1 : 0);
+    // groups by name, then id (a suburb in two groups takes the first group's spelling, as 039's distinct on)
+    (groups || []).filter(g => g && g.mode === 'one_suburb' && (g.suburbs || []).some(x => low(x) === low(own))).sort((a, b) => by(a.name, b.name) || by(a.id, b.id))
+      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(String(x).replace(/\s+/g, ' ').trim()); } }));
+    return [own].concat(rest.sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0)));
+  }
+  // "A", "A and B", "A, B and C"
+  const areaName = list => { const l = (list || []).filter(Boolean); return l.length < 2 ? (l[0] || '') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
   function suburbSales(s, comps) {
-    const rows = ((s && s.rows) || []).filter(r => r && +r.price > 0 && r.sold_on).slice().sort((a, b) => (a.sold_on < b.sold_on ? -1 : a.sold_on > b.sold_on ? 1 : 0));
+    const old = !(s && s.to);
+    const byDate = (a, b) => (a.sold_on < b.sold_on ? -1 : a.sold_on > b.sold_on ? 1 : 0);
+    // newest first; sales on the same day by address, then price, so the live page and the sealed copy list them alike
+    const newest = (a, b) => -byDate(a, b) || (String(a.address || '') < String(b.address || '') ? -1 : String(a.address || '') > String(b.address || '') ? 1 : 0) || (+a.price - +b.price);
+    const rows = ((s && s.rows) || []).filter(r => r && +r.price > 0 && r.sold_on).slice().sort(old ? byDate : newest);
     if (!rows.length || !String((s && s.suburb) || '').trim()) return '';
     const pr = rows.map(r => +r.price).sort((a, b) => a - b), med = a => a.length % 2 ? a[(a.length - 1) / 2] : Math.round((a[a.length / 2 - 1] + a[a.length / 2]) / 2);
     const days = rows.map(r => r.days_to_sell).filter(x => x != null && isFinite(+x)).map(Number).sort((a, b) => a - b);
-    const month = monthYear(s.month + '-01');
+    const area = old ? s.suburb : (String(s.area || '').trim() || s.suburb), to = old ? '' : monthYear(s.to);
+    const month = old ? monthYear(s.month + '-01') : '';
     const same = (a, b) => String(a || '').replace(/\s+/g, ' ').trim().toLowerCase() === String(b || '').replace(/\s+/g, ' ').trim().toLowerCase();
     const compOf = r => (comps || []).findIndex(c => c && c.address && (same(c.address, r.address) || addrSame(c.address, r.address)));
     const totals = [['Homes sold', String(rows.length)], ['Median sale price', dollars(med(pr))], ['Lowest to highest', dollars(pr[0]) + ' to ' + dollars(pr[pr.length - 1])]].concat(days.length ? [['Median days to sell', String(med(days))]] : []);
     const head = ['Sold', 'Address', 'Price', 'Bedrooms', 'Bathrooms', 'Floor', 'Land', 'Days to sell'];
-    return '<section class="apv-suburb"><h2>' + esc('Everything that sold in ' + s.suburb + ' last month') + '</h2>'
-      + '<p class="apv-lede">' + esc('Every home sold in ' + s.suburb + ' in ' + month + ', not only the ones I picked above, so you can see the whole picture.') + '</p>'
-      + '<div class="mk-tiles apv-sub-tiles">' + totals.map(([k, v]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(month) + '</div></div>').join('') + '</div>'
+    const cut = !old && rows.length > SUB_SCREEN;
+    return '<section class="apv-suburb"><h2>' + esc('Everything that sold in ' + area + (old ? ' last month' : ' in the past year')) + '</h2>'
+      + '<p class="apv-lede">' + esc('Every home sold in ' + area + (old ? ' in ' + month : ' in the 12 months to ' + to) + ', not only the ones I picked above, so you can see the whole picture.') + '</p>'
+      + '<div class="mk-tiles apv-sub-tiles">' + totals.map(([k, v]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(old ? month : 'Past 12 months') + '</div></div>').join('') + '</div>'
       + '<table class="apv-tbl apv-sub-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
-      + rows.map(r => { const ci = compOf(r); return '<tr' + (ci >= 0 ? ' class="apv-sub-comp" data-comp-n="' + (ci + 1) + '"' : '') + '>' + [longDate(r.sold_on), r.address || '', dollars(r.price), r.bedrooms != null ? String(r.bedrooms) : '', r.bathrooms != null ? num1(r.bathrooms) : '',
+      + rows.map((r, i) => { const ci = compOf(r), cls = [ci >= 0 ? 'apv-sub-comp' : '', cut && i >= SUB_SCREEN ? 'apv-sub-more' : ''].filter(Boolean).join(' ');
+        return '<tr' + (cls ? ' class="' + cls + '"' : '') + (ci >= 0 ? ' data-comp-n="' + (ci + 1) + '"' : '') + '>' + [longDate(r.sold_on), r.address || '', dollars(r.price), r.bedrooms != null ? String(r.bedrooms) : '', r.bathrooms != null ? num1(r.bathrooms) : '',
         r.floor_m2 ? num1(r.floor_m2) + ' m²' : '', r.land_m2 ? num1(r.land_m2) + ' m²' : '', r.days_to_sell != null ? String(r.days_to_sell) : ''].map((v, j) => '<td data-h="' + esc(head[j]) + '">' + (j === 1 && ci >= 0 ? '<span class="apv-tag near">Comparable ' + (ci + 1) + '</span> ' : '') + esc(v) + '</td>').join('') + '</tr>'; }).join('')
-      + '</tbody></table><p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', sales recorded for ' + s.suburb + ' in ' + month + '.') + '</p></section>';
+      + '</tbody></table>'
+      + (cut ? '<div class="toolbar no-print"><button type="button" class="btn ghost apv-sub-all" data-apv-suball>' + esc('Show all ' + rows.length + ' sales') + '</button></div>' : '')
+      + '<p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', sales recorded for ' + area + ' in ' + (old ? month : 'the 12 months to ' + to) + '.') + '</p></section>';
   }
   // Tim's range is never on the early charts (Tim, 28 November 2026): the price evidence and the market charts show the sales alone, and
   // the range first appears in the opinion of price, as the pyramid
@@ -785,7 +822,8 @@
     const low = s => String(s || '').trim().toLowerCase();
     // never-mix groups keep their sales apart; case-by-case groups (035) are counted, and only a mismatch the AI suggests is flagged
     const inG = (g, s) => (g.suburbs || []).some(x => low(x) === low(s)) && low(s);
-    const groupOf = s => (o.groups || []).find(g => (g.mode || 'never_mix') !== 'case_by_case' && inG(g, s));
+    // one-suburb groups (039) are counted together, like any sale: neither never-mix nor checked case by case
+    const groupOf = s => (o.groups || []).find(g => !['case_by_case', 'one_suburb'].includes(g.mode || 'never_mix') && inG(g, s));
     const cbcOf = s => (o.groups || []).find(g => g.mode === 'case_by_case' && inG(g, s));
     const back = new Date(today + 'T12:00:00'); back.setMonth(back.getMonth() - 3); const cut = back.toISOString().slice(0, 10);
     const items = [], add = (kind, text) => items.push({ kind, text });
@@ -919,7 +957,7 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

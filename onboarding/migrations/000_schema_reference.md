@@ -718,3 +718,19 @@ Builds on 036 (live). Additive only: no existing column, row, policy, function, 
 Tests: tests/appraisal-send-rollback.js/.sql on tests/appraisal-send-standin.sql (after the 036 chain; checks the stand-in against
 live's function definitions); browser test tests/appraisal-send.test.js; function tests tests/appraisal-notify-fn.test.js and
 tests/repo-link-fn.test.js; tests/mail-core.test.js (the email).
+
+## 039 The past year's sales, and suburbs joined as one suburb (Tim, 29 November 2026; tested in a rollback block on a local PostgreSQL stand-in built to live 037, NOT yet on the live project)
+Builds on 034, 035, 037 and 038 (all live). Additive only: no table, column, row, policy or signed-record protection changes.
+- `suburb_groups.mode` gains 'one_suburb' ("One suburb: their sales count together"): the check `suburb_groups_mode_check` is
+  widened to never_mix | case_by_case | one_suburb; existing rows keep their mode, and the default stays never_mix. The suburbs in a
+  group are Tim's data, never in code. The comparables rule counts one-suburb sales like any other; the AI buyer check reads only
+  case_by_case groups, as before.
+- `appraisal_snapshot_build` (037) replaced with only its "everything that sold" block changed: content.`suburbSales` is now {suburb,
+  suburbs (the appraisal's own first, then every suburb in a one_suburb group with it, alphabetical, once each), area (their names in
+  words: "A, B and C"), from, to ('YYYY-MM-DD': today in New Zealand less interval '12 months', and today), rows (market_sales in that
+  window for those suburbs, newest first, drawn fields only)}. Grants, security definer, search_path and volatility unchanged (create or
+  replace keeps them). The renderer still draws an older copy's {suburb, month, rows} the old way (none had been sent).
+Tests: tests/appraisal-suburb-year-rollback.js/.sql on the 037 stand-in chain (tests/appraisal-send-standin.sql, then 037); browser
+tests tests/appraisal-sealed-look.test.js (the live page and the sealed copy draw alike, window edges, joined suburbs, ten on screen,
+every row in print), tests/appraisal-look.test.js, tests/appraisal-additions.test.js, tests/appraisal-c2.test.js and
+tests/appraisal-comps.test.js.

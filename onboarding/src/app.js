@@ -9870,7 +9870,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;   // Tim has moved on
     // Tim's own prompts (never on the vendor's page): what would add a section that has nothing to show yet
     const sub = ev.suburbSales, S0 = SITE || {}, aboutEmpty = !APPR.aboutTabs().length;
-    const prompts = [sub && !sub.rows.length && ev.comps.length ? `No sales are loaded for ${esc(sub.suburb)} in ${esc(MKT.monthName(sub.month + '-01'))}, so "Everything that sold in ${esc(sub.suburb)} last month" isn't shown. Load last month's figures on ${plink('appraisals/market', 'Market figures', 'btn link')}.` : '',
+    const prompts = [sub && !sub.rows.length && ev.comps.length ? `No sales are loaded for ${esc(sub.area || sub.suburb)} in the past year, so "Everything that sold in ${esc(sub.area || sub.suburb)} in the past year" isn't shown. Load the year's sales on ${plink('appraisals/market', 'Market figures', 'btn link')}.` : '',
       aboutEmpty ? `Your About is empty, so the About button and overlay show only your contact details. Write about yourself and McGuire Real Estate on ${plink('settings/about', 'About and contact', 'btn link')}.` : '',
       !S0.photo_url ? `No profile picture yet, so no circle shows in the top bar. Add one on ${plink('settings/about', 'About and contact', 'btn link')}.` : ''].filter(Boolean);
     const sent = rec.status === 'sent', sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did
@@ -10227,6 +10227,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       catch (_) { const nm = decodeURIComponent(String(img.getAttribute('src') || '').split('?')[0].replace(/^.*\//, '')) || 'a photo'; missed.push(nm);
         img.replaceWith(Object.assign(document.createElement('p'), { className: 'small apv-missed', textContent: `(A photo that couldn't be included in this file: ${nm}.)` })); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
+    $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
     $$('.no-print, button', doc).forEach(x => x.remove());
     const styles = $$('style').map(x => x.textContent).join('\n');
     const rec = { format: 'mre.appraisal-seal/1', version: s.version, sealed_at: s.sealed_at, seal_sha256: s.seal_sha256, permanent_link: apVersionUrl(s.chain_id, s.version), files: s.files, content: s.content };
@@ -10391,17 +10392,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { rooms = ((await must(sb.from('property_rooms').select('base,tim_class,position,archived_at').eq('property_id', rec.property_id))) || []).map(r => ({ base: r.base, tim_class: r.tim_class || '', position: r.position, archived: !!r.archived_at })); } catch (_) { rooms = []; }
     return APPR.subjectOf(facts, rooms, !!(rec.setup || {}).showCv);
   }
-  // the latest full calendar month, in New Zealand: "2026-10" on any day in November 2026
-  const lastFullMonth = () => { const t = todayNZ(), y = +t.slice(0, 4), m = +t.slice(5, 7); return m === 1 ? (y - 1) + '-12' : y + '-' + String(m - 1).padStart(2, '0'); };
-  // every sale held for the appraisal's suburb in the latest full month (market_sales; nothing held: null, and no section is drawn)
+  // every sale held for the appraisal's suburb in the past year (Tim, 29 November 2026: "much better, as a whole for all appraisals, to
+  // do this for the past year"): sold_on from today in New Zealand less 12 months to today, both included (APPR.pastYear, as migration
+  // 039 works it out). Suburbs Tim has joined as one suburb on his never-mix list (suburb_groups, mode one_suburb) count together; the
+  // suburbs are his data, never in code. Nothing held: rows [], and no section is drawn (Tim is prompted).
   async function apvSuburbSales(rec) {
     const suburb = String((rec.setup || {}).suburb || '').trim(); if (!suburb) return null;
-    const month = lastFullMonth(), [y, m] = month.split('-').map(Number), next = m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0');
+    const { from, to } = APPR.pastYear(todayNZ());
     try {
-      const { data, error } = await sb.from('market_sales').select('suburb,sold_on,price,address,bedrooms,bathrooms,floor_m2,land_m2,days_to_sell,source').gte('sold_on', month + '-01').lt('sold_on', next + '-01');
+      let groups = [];
+      try { const g = await sb.from('suburb_groups').select('id,name,suburbs,mode'); if (!g.error) groups = g.data || []; } catch (_) { groups = []; }
+      const area = APPR.joinedSuburbs(suburb, groups), want = new Set(area.map(x => x.toLowerCase()));
+      const { data, error } = await sb.from('market_sales').select('suburb,sold_on,price,address,bedrooms,bathrooms,floor_m2,land_m2,days_to_sell,source').gte('sold_on', from);
       if (error) return null;
-      const rows = (data || []).filter(r => String(r.suburb || '').trim().toLowerCase() === suburb.toLowerCase());
-      return rows.length ? { suburb, month, rows } : { suburb, month, rows: [] };
+      // up to today: a sale dated later (a typing slip) is left out, as 039 leaves it out
+      const rows = (data || []).filter(r => r && r.sold_on && String(r.sold_on).slice(0, 10) <= to && want.has(String(r.suburb || '').trim().toLowerCase()));
+      return { suburb, suburbs: area, area: APPR.areaName(area), from, to, rows };
     } catch (_) { return null; }
   }
   // phase B: signed links for an appraisal's header and video files ({ id: { url, still, mime, kind } }); none for a file not to hand
@@ -10719,8 +10725,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the appraisal's own controls: the jump chips, All / Sold / On the market, the plans' arrows and dots, a tap on a price dot, and the
   // header video's Pause and Play. None of them changes anything saved.
   document.addEventListener('click', e => {
-    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],.apv-doc .mk-dot') : null; if (!t) return;
+    const t = e.target && e.target.closest ? e.target.closest('[data-apv-go],[data-apv-f],[data-apv-plan],[data-apv-plan-i],[data-apv-vid],[data-apv-suball],.apv-doc .mk-dot') : null; if (!t) return;
     const doc = t.closest('.apv-doc'); if (!doc) return;
+    // "Show all {n} sales" (Tim, 29 November 2026): the newest ten are on screen, the rest open here (print always shows every row)
+    if (t.hasAttribute('data-apv-suball')) { const sec = t.closest('.apv-suburb'); if (sec) sec.classList.add('all'); t.remove(); return; }
     const smooth = !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ? 'smooth' : 'auto';
     if (t.dataset.apvGo) { e.preventDefault(); const h = document.getElementById(t.dataset.apvGo); if (!h) return;
       h.scrollIntoView({ behavior: smooth, block: 'start' });
@@ -10761,7 +10769,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const CMP_REPORT_KIND = 'Comparables or market report';
   const RPT_SRC = { relab: 'Relab', reinz: 'REINZ', other: 'another source' };
   const BUYER_WORDS = { owner: 'Likely a family or owner-occupier sale', investor: 'Likely an investor or student sale', unclear: 'Unclear' };
-  const GRP_MODES = [['never_mix', 'Never mix'], ['case_by_case', 'Case by case']];
+  // one_suburb (039, Tim, 29 November 2026: suburbs he treats as one): the suburbs' sales count together, for the comparables rule and
+  // for "Everything that sold in ..." on the appraisal. Which suburbs is his data on this list, never in code.
+  const GRP_MODES = [['never_mix', 'Never mix'], ['case_by_case', 'Case by case'], ['one_suburb', 'One suburb: their sales count together']];
+  const grpModeOf = v => (GRP_MODES.some(m => m[0] === v) ? v : 'never_mix');
+  const grpModeName = v => GRP_MODES.find(m => m[0] === grpModeOf(v))[1];
   // a function's answer, also when it came back with an error status (its JSON body says why)
   const fnJson = async (data, error) => { if (data) return data; try { return error && error.context && typeof error.context.json === 'function' ? await error.context.json() : null; } catch (_) { return null; } };
   async function viewAppraisalComps(id, keep) {
@@ -10875,8 +10887,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight"><label class="choice cb"><input type="checkbox" id="cmpMarket"${rec.setup.market ? ' checked' : ''}${ro ? ' disabled' : ''}><span class="mark"></span><span><span class="ct">Show the Dunedin market report</span><span class="cd">From the shared market figures, loaded once a month.</span></span></label>
         <label class="choice cb"><input type="checkbox" id="cmpShowCv"${rec.setup.showCv ? ' checked' : ''}${ro ? ' disabled' : ''}><span class="mark"></span><span><span class="ct">Show their rating valuation in the Yours column</span><span class="cd">Off unless you tick it. Bedrooms always come from your room calls on the first visit, never from Relab.</span></span></label></div>
       <h2>Your never-mix list</h2>
-      <div class="card tight" id="grpCard"><p class="small" style="margin:0 0 6px">Never mix: a sale in the group is not counted for a home outside it. Case by case: the sales are counted, the AI suggests whether each looks like an investor or student sale or a family home, and only a mismatch with this home is flagged.</p>
-        ${groups.map(g => `<div class="cmp-grp" data-grp="${esc(g.id)}"><div class="row2"><div><label class="f" for="grpN-${esc(g.id)}">Name</label><input type="text" id="grpN-${esc(g.id)}" value="${esc(g.name)}"></div><div><label class="f" for="grpS-${esc(g.id)}">Suburbs <span class="opt">(commas between)</span></label><input type="text" id="grpS-${esc(g.id)}" value="${esc((g.suburbs || []).join(', '))}"></div></div>
+      <div class="card tight" id="grpCard"><p class="small" style="margin:0 0 6px">Never mix: a sale in the group is not counted for a home outside it. Case by case: the sales are counted, the AI suggests whether each looks like an investor or student sale or a family home, and only a mismatch with this home is flagged. One suburb: the suburbs count as one, so their sales count together, and "Everything that sold in ..." on the appraisal shows every sale in all of them.</p>
+        ${groups.map(g => `<div class="cmp-grp" data-grp="${esc(g.id)}"><p class="small cmp-grp-mode" style="margin:0 0 4px"><strong>${esc(g.name)}</strong>: ${esc(grpModeName(g.mode))}</p><div class="row2"><div><label class="f" for="grpN-${esc(g.id)}">Name</label><input type="text" id="grpN-${esc(g.id)}" value="${esc(g.name)}"></div><div><label class="f" for="grpS-${esc(g.id)}">Suburbs <span class="opt">(commas between)</span></label><input type="text" id="grpS-${esc(g.id)}" value="${esc((g.suburbs || []).join(', '))}"></div></div>
           <label class="f" for="grpM-${esc(g.id)}">How their sales are used</label><select id="grpM-${esc(g.id)}">${GRP_MODES.map(([k, t]) => `<option value="${k}"${(g.mode || 'never_mix') === k ? ' selected' : ''}>${t}</option>`).join('')}</select>
           <div class="toolbar"><button class="btn ghost" type="button" data-grp-save="${esc(g.id)}" id="grpSave-${esc(g.id)}">Save</button><button class="btn link" type="button" data-grp-rm="${esc(g.id)}" id="grpRm-${esc(g.id)}">Remove</button></div></div>`).join('')}
         <div class="row2"><div><label class="f" for="grpName">New group</label><input type="text" id="grpName" data-nodirty placeholder="Student and investor sales"></div><div><label class="f" for="grpSuburbs">Suburbs <span class="opt">(commas between)</span></label><input type="text" id="grpSuburbs" data-nodirty></div></div>
@@ -11090,12 +11102,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const subs = s => String(s || '').split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
     $('#grpAdd').addEventListener('click', async e => { const b = e.currentTarget, name = $('#grpName').value.replace(/\s+/g, ' ').trim(), s = subs($('#grpSuburbs').value);
       if (!name || !s.length) return atBtn(b, 'Give the group a name and at least one suburb.', 'err');
-      const mode = $('#grpMode').value === 'case_by_case' ? 'case_by_case' : 'never_mix';
+      const mode = grpModeOf($('#grpMode').value);
       try { await must(sb.from('suburb_groups').insert({ name, suburbs: s, mode }).select()); } catch (er) { return fail(b, er); }
-      again('grpAdd', 'Added "' + name + '" to your list' + (mode === 'case_by_case' ? ', checked case by case.' : ', never mixed.'), 'ok'); });
+      again('grpAdd', 'Added "' + name + '" to your list' + (mode === 'case_by_case' ? ', checked case by case.' : mode === 'one_suburb' ? ', counted as one suburb.' : ', never mixed.'), 'ok'); });
     $$('[data-grp-save]').forEach(b => b.addEventListener('click', async () => { const g = b.dataset.grpSave, name = $('#grpN-' + g).value.replace(/\s+/g, ' ').trim(), s = subs($('#grpS-' + g).value);
       if (!name || !s.length) return atBtn(b, 'Give the group a name and at least one suburb.', 'err');
-      const mode = $('#grpM-' + g).value === 'case_by_case' ? 'case_by_case' : 'never_mix';
+      const mode = grpModeOf($('#grpM-' + g).value);
       try { await must(sb.from('suburb_groups').update({ name, suburbs: s, mode }).eq('id', g).select()); } catch (er) { return fail(b, er); }
       again('grpSave-' + g, 'Saved.', 'ok'); }));
     $$('[data-grp-rm]').forEach(b => b.addEventListener('click', async () => { const g = b.dataset.grpRm;
