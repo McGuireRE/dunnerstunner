@@ -219,6 +219,42 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   await p.goto(PB + 'appraisals/headers'); await wait(p, 900);
   expect(!(await side(p)) && (await p.$$('#hlList .hl-item')).length === 2, 'dark, phone: the library, no sideways scroll'); await shot(p, '390_dark');
   await X.ctx.close();
+  // ── a clip row that fails to save leaves nothing behind in storage: the clip and its still both removed ──
+  X = await mk(390); p = X.p; await signIn(p, TIM, SEED());
+  await p.goto(PB + 'appraisals/headers'); await wait(p, 900);
+  await p.evaluate(() => { window.__hlStillForTest = () => Promise.resolve({ blob: new Blob([new Uint8Array(400)], { type: 'image/jpeg' }) }); localStorage.setItem('mockRpcError', 'null');
+    const d = JSON.parse(localStorage.getItem('mockdb')); d.storage_objects['clips/rb-other.mp4'] = { size: 10, mime: 'video/mp4', bucket: 'header-library' };
+    d.header_clips = [{ id: '0c0c0c0c-1111-4222-8333-0000000000ff', title: 'RB other', path: 'clips/rb-other.mp4', bucket: 'header-library', mime_type: 'video/mp4', size_bytes: 10, is_default: true, archived_at: null, sort_order: 1 }]; localStorage.setItem('mockdb', JSON.stringify(d)); });
+  await p.goto(PB + 'appraisals/headers'); await wait(p, 900);
+  await p.evaluate(() => { window.__hlStillForTest = () => Promise.resolve({ blob: new Blob([new Uint8Array(400)], { type: 'image/jpeg' }) }); });
+  // the table refuses the clip after both its files are up (mockHlInsertFail)
+  await p.evaluate(() => localStorage.setItem('mockHlInsertFail', 'new row violates row-level security policy for table "header_clips"'));
+  await p.setInputFiles('#hlFiles', [{ name: '100009-rb-refused-preview.mp4', mimeType: 'video/mp4', buffer: C_A }]); await wait(p, 1500);
+  await p.evaluate(() => localStorage.removeItem('mockHlInsertFail'));
+  out.failLoad = await notes(p); d = await db(p);
+  out.failLeft = Object.keys(d.storage_objects).filter(k => /^(clips|stills)\//.test(k) && k !== 'clips/rb-other.mp4');
+  expect(/Not loaded/.test(out.failLoad.join('|')) && out.failLeft.length === 0 && d.header_clips.length === 1, 'a clip that can\'t be filed: said plainly, and neither the clip nor its still is left in storage: ' + JSON.stringify([out.failLoad, out.failLeft]));
+  // with the still stand-in, a clip that files keeps its still
+  await p.setInputFiles('#hlFiles', [{ name: '100010-rb-short-preview.mp4', mimeType: 'video/mp4', buffer: C_B }]); await wait(p, 1500);
+  d = await db(p); const withStill = d.header_clips.find(c => c.asset_ref === '100010');
+  expect(withStill && withStill.still_path && d.storage_objects[withStill.still_path] && d.storage_objects[withStill.still_path].bucket === 'header-library' && /Added as "Rb short" \(library asset 100010\)\.$/.test((await notes(p)).join('|')), 'a clip that files keeps its still frame beside it: ' + JSON.stringify(withStill && withStill.still_path));
+  // ── a clip that couldn't be copied at Send: left out, and named plainly as the header video ──
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
+    const w = window.APPR.writeStandard(r.setup, [{ key: 'A', option: 'Your home', low: 555000, high: 595000 }], { address: r.address, preparedOn: r.prepared_on, cat: { PACKAGES, ITEMS, CATALOGUE } });
+    Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); delete d.storage_objects['clips/rb-other.mp4']; localStorage.setItem('mockdb', JSON.stringify(d)); });
+  await p.goto(PB + 'appraisals/' + AV); await wait(p, 1500);   // the page loads the edited records
+  await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
+  await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
+  await p.click('#apSendBtn'); await wait(p, 3000);
+  out.leftText = await p.evaluate(() => document.body.innerText.split('\n').find(l => /Left out of their copy/.test(l)) || '');
+  d = await db(p); const S2 = (d.appraisal_snapshots || [])[0]; out.S2 = S2 ? S2.left_out : (await p.textContent('#apSendPage')).slice(0, 400);
+  expect(S2 && (S2.left_out || []).some(x => x.what === 'header') && /Left out of their copy: the header video \(The header clip from your library couldn't be copied into the appraisal\.\)/.test(out.leftText),
+    'a clip not copied: left out, and named as the header video: ' + out.leftText);
+  await p.goto(PB + 'appraisals/' + AV); await wait(p, 1500);
+  out.leftText2 = await p.evaluate(() => (document.body.innerText.split('\n').find(l => /Left out of their copy/.test(l)) || ''));
+  expect(/the header video/.test(out.leftText2) && !/advertisement wording/.test(out.leftText2), 'and on the appraisal\'s sent list: ' + out.leftText2);
+  await X.ctx.close();
+
   // anon: nothing
   X = await mk(390); p = X.p; await p.goto(PB); await p.evaluate(() => { localStorage.removeItem('mocksession'); });
   out.anon = await p.evaluate(async () => { const c = window.supabase.createClient(); const t = await c.from('header_clips').select('*'); const r = await c.rpc('agent_header_clip_archive', { p_id: '0c0c0c0c-1111-4222-8333-000000000001', p_archived: true }); return { rows: (t.data || []).length, rpc: !!r.error }; });

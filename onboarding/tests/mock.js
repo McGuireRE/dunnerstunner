@@ -579,6 +579,8 @@ function lw3cTable(table,op,payload,rows,single){
   // 041 header_clips (guard_header_clip): the file and still in storage (type and size from there), an MP4 and a photo; files never
   // change; the first clip becomes the default; at most one default, never an archived one; a clip an appraisal uses is never deleted
   if(table==='header_clips'){ const HC=()=>(DB.header_clips||=[]);
+    // localStorage mockHlInsertFail = a message: filing a clip fails with it (after its files are in storage), as a refused insert would
+    if(op==='insert'&&localStorage.getItem('mockHlInsertFail')) throw new Error(localStorage.getItem('mockHlInsertFail'));
     if(op==='insert') list.forEach(n=>{ if(!/^clips\/[A-Za-z0-9._-]{1,200}$/.test(String(n.path||''))) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_path_check"');
       if(n.still_path!=null&&!/^stills\/[A-Za-z0-9._-]{1,200}$/.test(String(n.still_path))) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_still_path_check"');
       if(!String(n.title||'').trim()||String(n.title).length>120) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_title_check"');

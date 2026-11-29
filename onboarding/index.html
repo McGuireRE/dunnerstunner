@@ -18581,7 +18581,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
-  const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : 'the advertisement wording for ' + (x.comp || 'a comparable');
+  const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : 'the advertisement wording for ' + (x.comp || 'a comparable');
   const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal' };
   const AP_MAIL = { queued: 'Waiting to go', sending: 'May have gone: not confirmed', sent: 'Email sent', failed: 'The email didn\'t go' };
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
@@ -19168,6 +19168,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['dragleave', 'drop'].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.remove('over'); }));
     drop.addEventListener('drop', e => hlLoad(Array.from((e.dataTransfer && e.dataTransfer.files) || []), all || []));
   }
+  // the still frame for a clip (abStill, phase B). The tests' browser can't decode H.264, so a test may stand in its own still frame
+  // through window.__hlStillForTest; nothing in the portal sets it
+  const hlStillOf = f => (typeof window.__hlStillForTest === 'function' ? window.__hlStillForTest(f) : abStill(f, 0));
   // loads the dropped files one by one, saying plainly what each became: "Added as ...", "Already in your library", or why it wasn't
   async function hlLoad(files, have) {
     const res = $('#hlResults'); if (!res || !files.length) return;
@@ -19185,15 +19188,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if ((ref && refs.has(ref)) || names.has(f.name)) { line(f.name, 'Already in your library, so it was skipped.', 'ok'); continue; }
       const li = line(f.name, 'Loading...', 'busy'), msg = (t, k) => { li.dataset.kind = k; $('.small', li).textContent = t; };
       const key = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2)), path = 'clips/' + key + '.mp4';
+      let stillPath = null;
       try {
         const up = await sb.storage.from(HLB).upload(path, f, { contentType: 'video/mp4', upsert: false }); if (up.error) throw up.error;
         // the still: the clip's first frame, taken on this device (the clip itself is never changed)
-        let stillPath = null; const st = await abStill(f, 0);
+        const st = await hlStillOf(f);
         if (st && st.blob) { const sp = 'stills/' + key + '.jpg'; const u2 = await sb.storage.from(HLB).upload(sp, st.blob, { contentType: st.blob.type || 'image/jpeg', upsert: false }); if (!u2.error) stillPath = sp; }
         await must(sb.from('header_clips').insert({ title, asset_ref: /^\d{1,20}$/.test(ref) ? ref : null, credit, path, still_path: stillPath, file_name: f.name.slice(0, 200), sort_order: have.length + added + 1 }).select());
         added++; if (ref) refs.add(ref); names.add(f.name);
         msg('Added as "' + title + '"' + (ref ? ' (library asset ' + ref + ')' : '') + (note ? ', with its licence note' : '') + (stillPath ? '' : '. No still frame could be taken on this device, so paper copies show no header with it') + '.', 'ok');
-      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again.' : ((e && e.message) || 'try again.')), 'err'); try { await sb.storage.from(HLB).remove([path]); } catch (_) { } }
+      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again.' : ((e && e.message) || 'try again.')), 'err');
+        // nothing left behind: the clip and its still both go when the clip can't be filed
+        try { await sb.storage.from(HLB).remove([path].concat(stillPath ? [stillPath] : [])); } catch (_) { } }
     }
     notes.filter(x => !clips.some(f => { const n = hlFromName(f.name); return n.ref && (x.lic.ref === n.ref || x.n.ref === n.ref); })).forEach(x => line(x.name, 'A licence note with no clip beside it, so nothing was loaded from it.', 'err'));
     if (added) { const keepRes = res.innerHTML; const y = window.scrollY; await viewHeaderLibrary(true); window.scrollTo(0, y); const r2 = $('#hlResults'); if (r2) r2.innerHTML = keepRes; }
