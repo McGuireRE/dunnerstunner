@@ -24,7 +24,7 @@ const FROM = (() => { const y = +today.slice(0, 4) - 1, m = +today.slice(5, 7), 
 const before = iso => new Date(Date.parse(iso + 'T12:00:00Z') - 864e5).toISOString().slice(0, 10);
 const sale1 = (i, suburb, on, price, address) => ({ id: 'MS' + i, suburb, sold_on: on, price, address, bedrooms: 3, bathrooms: 1, floor_m2: 100 + i, land_m2: 500 + i, property_type: 'house', days_to_sell: 10 + i, source: 'reinz', source_ref: 'R' + i, gathered_at: now });
 // Rbvale joined with Rbhill and Rbridge as one suburb (invented names); Othervale is in no group
-const JOINED = [sale1(10, 'Rbhill', day(0), 501000, 'RB 1 Hill Road, Rbhill'), sale1(11, 'Rbhill', day(2), 502000, 'RB 2 Hill Road, Rbhill'), sale1(12, ' rbhill ', day(40), 503000, 'RB 3 Hill Road, Rbhill'),
+const JOINED = [sale1(10, 'Rbhill', day(0), 501000, 'RB 1 Hill Road, Rbhill'), sale1(11, 'Rbhill', day(2), 502000, 'RB 2 Hill Road, Rbhill'), sale1(12, '\u00a0rbhill\t ', day(40), 503000, 'RB 3 Hill Road, Rbhill'),
   sale1(13, 'Rbhill', day(100), 504000, 'RB 4 Hill Road, Rbhill'), sale1(14, 'Rbridge', day(150), 505000, 'RB 5 Ridge Road, Rbridge'), sale1(15, 'Rbridge', day(200), 506000, 'RB 6 Ridge Road, Rbridge'),
   sale1(16, 'Rbhill', day(250), 507000, 'RB 7 Hill Road, Rbhill'), sale1(17, 'Rbvale', day(300), 508000, 'RB 8 Vale Road, Rbvale'),
   sale1(18, 'Rbvale', FROM, 509000, 'RB-EDGE-IN, Rbvale'), sale1(19, 'Rbvale', before(FROM), 510000, 'RB-EDGE-OUT, Rbvale'), sale1(20, 'Rbhill', day(-1), 511000, 'RB-FUTURE, Rbhill'),
@@ -59,7 +59,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: 'profile/rb-me.png',
     about: { tim: { heading: 'About RB Tim', body: 'RB about words.\n\nA second paragraph.', image_path: 'about/rb-tim.png' }, agency: { heading: '', body: 'RB agency words.', image_path: null } },
     channels: [{ key: 'call', on: false }, { key: 'text', on: true }, { key: 'email', on: true }, { key: 'form', on: true }, { key: 'whatsapp', on: false, value: '+64 27 000 2222' }, { key: 'telegram', on: true, value: 'rbtester' }], updated_at: now }],
-  suburb_groups: [{ id: 'G1', name: 'RB one area', kind: 'never_mix', mode: 'one_suburb', suburbs: ['Rbridge', 'Rbvale', 'Rbhill'], note: '', created_at: now, updated_at: now }],
+  suburb_groups: [{ id: 'G1', name: 'RB one area', kind: 'never_mix', mode: 'one_suburb', suburbs: ['Rbridge\t', 'Rbvale', '\u00a0Rbhill'], note: '', created_at: now, updated_at: now }],
   market_months: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [],
   market_sales: JOINED.concat([sale(1, 'Rbvale', LM, 3, 548000, 'RB 2 Seal Road, Rbvale', 3), sale(2, 'Rbvale', LM, 9, 560000, 'RB 12 Seal Road, Rbvale', 3), sale(3, 'Rbvale', LM, 21, 612000, 'RB 9 Other Street, Rbvale', 4), sale(4, 'Othervale', LM, 5, 999000, 'RB-OTHER-SUBURB', 5)]) });
 
@@ -102,6 +102,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
     // a line built round {{reach}} (how to reach Tim, as his switches allow), so the test sees the contact line it renders
     w.sections.push({ type: 'para', text: 'RB-REACH: any questions, {{reach}}.' });
     Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  // the API's row limit, made small: the live page must still draw every sale (it reads them as one value, as the sealed copy is built)
+  await p.evaluate(() => localStorage.setItem('mockRowCap', '5'));
+  out.capped = await p.evaluate(async () => { const c = window.supabase.createClient(); const r = await c.from('market_sales').select('*'); return r.data.length; });
+  expect(out.capped === 5, 'the mock enforces the row limit on a table read: ' + out.capped);
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
   const live = await drawn(p);
   out.live = { length: live.length, yours: /Yours/.test(live), suburb: /Everything that sold in Rbvale, Rbhill and Rbridge in the past year/.test(live), video: /apv-pvideo/.test(live), pyramid: /apv-pyr/.test(live), wording: /How buyers set the price\./.test(live) };
@@ -114,7 +118,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   out.liveLede = await p.evaluate(() => [document.querySelector('#apvDoc .apv-suburb .apv-lede').textContent, document.querySelector('#apvDoc .apv-suburb .apv-note').textContent]);
   const TO = new Date(today + 'T12:00:00Z').toLocaleDateString('en-NZ', { month: 'long', year: 'numeric', timeZone: 'UTC' });
   expect(out.liveRows.length === 12 && out.liveRows.includes('RB-EDGE-IN, Rbvale') && !out.liveRows.some(r => /RB-EDGE-OUT|RB-FUTURE/.test(r)) && out.liveRows[0] === 'RB 1 Hill Road, Rbhill' && out.liveRows[11] === 'RB-EDGE-IN, Rbvale'
-    && out.liveRows.includes('RB 3 Hill Road, Rbhill') && out.liveRows.filter(r => /^Comparable \d/.test(r)).length === 1, 'the past year, newest first: 12 months ago in, a day older out, a future date out, joined suburbs in, the comparable marked: ' + JSON.stringify(out.liveRows));
+    && out.liveRows.includes('RB 3 Hill Road, Rbhill') && out.liveRows.filter(r => /^Comparable \d/.test(r)).length === 1, 'the past year, newest first, past the row limit (tabs and non-breaking spaces in names matched): 12 months ago in, a day older out, a future date out, joined suburbs in, the comparable marked: ' + JSON.stringify(out.liveRows));
   expect(out.liveTiles.join('|') === 'Homes sold=Past 12 months|Median sale price=Past 12 months|Lowest to highest=Past 12 months|Median days to sell=Past 12 months'
     && out.liveLede[0] === 'Every home sold in Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + ', not only the ones I picked above, so you can see the whole picture.'
     && out.liveLede[1] === 'Source: REINZ, sales recorded for Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + '.', 'the tiles, lede and source speak of the past year: ' + JSON.stringify([out.liveTiles, out.liveLede]));

@@ -508,7 +508,9 @@ range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherr
   Comparables screen, never in code: he adds the group himself. One-suburb sales are counted by the comparables rule like any other
   (neither kept apart nor checked case by case). The tiles read "Past 12 months"; the lede and source say "in the 12 months to {Month
   YYYY}". On screen (Tim's page, presenting and the vendor's page) the newest ten rows show, then "Show all {n} sales"; print and the
-  downloaded sealed file show every row. A copy sealed in the old shape ({suburb, month, rows}) still draws the old way.
+  downloaded sealed file show every row. A copy sealed in the old shape ({suburb, month, rows}) still draws the old way. The database
+  works the section out in one place (`appraisal_suburb_sales`); Tim's live page reads it through `agent_appraisal_suburb_sales` and
+  Send seals the same, so no row limit can make the two differ. The list on the Comparables screen is now headed "Your suburb groups".
 - **C. A personal message on YouTube or Vimeo** (Sections screen): only youtube.com, youtu.be and vimeo.com links; the set-up keeps the
   provider, id and Vimeo's privacy hash (`setup.pvideo`), never the link as typed (the field shows a plain link rebuilt from the id); the
   section (`pvideo`) keeps the same, and the page builds the player's address itself (youtube-nocookie.com/embed/ID,

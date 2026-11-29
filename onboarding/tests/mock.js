@@ -490,6 +490,8 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   try{ const l=JSON.parse(localStorage.getItem('mockApprCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockApprCalls',JSON.stringify(l)); }catch(_){}
   if(!isAgentMe()) return bad('Agent only');
   const AV=()=>(DB.appraisal_views||=[]), norm=s=>String(s||'').replace(/\s+/g,' ').trim();
+  // 039 agent_appraisal_suburb_sales: what Tim's live page draws for "Everything that sold in ...", the same value a sealed copy is built from
+  if(name==='agent_appraisal_suburb_sales'){ const r=AV().find(v=>v.id===a.p_id); if(!r) return bad('Appraisal not found'); return ok(JSON.parse(JSON.stringify(apSuburbSales((r.setup||{}).suburb)))); }
   if(name==='agent_appraisal_create'){ let pid=a.p_property||null, addr=norm(a.p_address), made=false, likes=[]; const k=norm(a.p_kind)||'standard';
     if(!['standard','bespoke'].includes(k)) return bad('Unknown kind of appraisal');
     if(!pid){ if(addr.length<3) return bad('Add the address'); if(addr.length>300) return bad('That address is too long'); if(PT().some(p=>norm(p.address).toLowerCase()===addr.toLowerCase())) return bad('That address is already on file. Choose it from the list');
@@ -529,6 +531,9 @@ function lw3cTable(table,op,payload,rows,single){
   if(offline()) throw new Error('Failed to fetch');
   if(!isAgentMe()){ if(op==='select') return {data:single?undefined:[],error:single?{message:'not found'}:null}; if(!(S&&S.user)) throw new Error('permission denied for table '+table); if(op==='insert') throw new Error('new row violates row-level security policy for table "'+table+'"'); return {data:[],error:null}; }
   const list=Array.isArray(payload)?payload:[payload];
+  // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
+  // market_sales gives back at most that many rows, with no error, as PostgREST does
+  if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
   if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
@@ -743,17 +748,22 @@ const apPastYear=()=>{ const t=new Date(Date.now()).toLocaleDateString('en-CA',{
   return {from:y+'-'+String(m).padStart(2,'0')+'-'+String(Math.min(d,last)).padStart(2,'0'),to:t}; };
 // 039: the suburb, then every suburb joined with it in a one_suburb group (distinct, case and spaces ignored, first spelling by group
 // name then id), alphabetical
-const apJoined=sub=>{ const low=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase(), seen=new Set([low(sub)]), rest=[], cmp=(a,c)=>a<c?-1:a>c?1:0;
+// 039 ap_suburb_name: spaces, tabs, line breaks and non-breaking spaces run together as one space, trimmed (those only, as the database)
+const apSubName=x=>String(x==null?'':x).replace(/[ \t\n\r\f\v ]+/g,' ').replace(/^ | $/g,'');
+const apJoined=sub=>{ const low=x=>apSubName(x).toLowerCase(), seen=new Set([low(sub)]), rest=[], cmp=(a,c)=>a<c?-1:a>c?1:0;
   (DB.suburb_groups||[]).filter(g=>g.mode==='one_suburb'&&(g.suburbs||[]).some(x=>low(x)===low(sub))).sort((a,c)=>cmp(String(a.name),String(c.name))||cmp(String(a.id),String(c.id)))
-    .forEach(g=>(g.suburbs||[]).forEach(x=>{ const k=low(x); if(k&&!seen.has(k)){ seen.add(k); rest.push(String(x).replace(/\s+/g,' ').trim()); } }));
-  return [sub].concat(rest.sort((a,c)=>cmp(low(a),low(c)))); };
+    .forEach(g=>(g.suburbs||[]).forEach(x=>{ const k=low(x); if(k&&!seen.has(k)){ seen.add(k); rest.push(apSubName(x)); } }));
+  return [apSubName(sub)].concat(rest.sort((a,c)=>cmp(low(a),low(c)))); };
+// 039 appraisal_suburb_sales(suburb): the past year's sales for the suburb and the suburbs joined with it, newest first (same day:
+// address, price, id), drawn fields only, as one value (no row limit); null for a blank suburb
+function apSuburbSales(raw){ const sub=apSubName(raw); if(!sub) return null; const {from,to}=apPastYear(), subs=apJoined(sub), want=new Set(subs.map(x=>x.toLowerCase())), cmp=(a,c)=>a<c?-1:a>c?1:0;
+  return {suburb:sub,suburbs:subs,area:subs.length<2?sub:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],from,to,rows:(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&want.has(apSubName(x.suburb).toLowerCase()))
+    .slice().sort((a,c)=>-cmp(a.sold_on,c.sold_on)||cmp(String(a.address||''),String(c.address||''))||(+a.price- +c.price)||cmp(String(a.id),String(c.id))).map(x=>{ const o={}; ['suburb','sold_on','price','address','bedrooms','bathrooms','floor_m2','land_m2','days_to_sell','source'].forEach(k=>{ if(x[k]!=null) o[k]=x[k]; }); return o; })}; }
 function apBuildExtras(r,b,extras){ const out={}, sid=r.id;
   if(b.content.comps.length&&extras&&typeof extras==='object'&&'subject' in extras) out.subject=apSubject(extras.subject,!!(r.setup&&r.setup.showCv===true));
   const sub=String((r.setup||{}).suburb||'').trim();
-  // 039: the past year (today in New Zealand less 12 months, clamped to the month's end, to today), and suburbs joined as one suburb
-  if(sub){ const {from,to}=apPastYear(), subs=apJoined(sub), want=new Set(subs.map(x=>x.toLowerCase())), cmp=(a,c)=>a<c?-1:a>c?1:0;
-    out.suburbSales={suburb:sub,suburbs:subs,area:subs.length<2?sub:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],from,to,rows:(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&want.has(String(x.suburb||'').trim().toLowerCase()))
-    .slice().sort((a,c)=>-cmp(a.sold_on,c.sold_on)||cmp(String(a.address||''),String(c.address||''))||(+a.price- +c.price)||cmp(String(a.id),String(c.id))).map(x=>{ const o={}; ['suburb','sold_on','price','address','bedrooms','bathrooms','floor_m2','land_m2','days_to_sell','source'].forEach(k=>{ if(x[k]!=null) o[k]=x[k]; }); return o; })}; }
+  // 039: appraisal_suburb_sales, the same value Tim's live page reads (agent_appraisal_suburb_sales)
+  if(apSubName(sub)) out.suburbSales=apSuburbSales(sub);
   const sp=sitePublic(siteRow());
   if(sp){ const about={}; Object.entries(sp.about||{}).forEach(([k,v])=>{ if(!['tim','agency'].includes(k)||!v||typeof v!=='object') return; const img=apSiteCopy(sid,v.image_path);
       if(img) b.paths.push({bucket:AMB,path:img}); else if(v.image_path) b.left_out.push({what:'picture',which:'your About image',why:'It couldn\'t be copied into the appraisal.'});
@@ -909,7 +919,7 @@ function rpcInner(name,a){
   if(['agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
   if(name.startsWith('agent_fv_')||name==='agent_tap_extra') return fvRpc(name,a,me);
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
-  if(name==='agent_appraisal_create'||name==='agent_appraisal_save') return appraisalRpc(name,a,me);
+  if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
   if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick'].includes(name)) return lw3cRpc(name,a,me);
   if(AP_RPCS.includes(name)) return apRpc(name,a,me);

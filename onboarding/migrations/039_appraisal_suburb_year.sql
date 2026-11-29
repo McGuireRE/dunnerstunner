@@ -3,13 +3,20 @@
 --
 --   suburb_groups.mode  a third choice, 'one_suburb' ("One suburb: their sales count together"), beside 'never_mix' and 'case_by_case'
 --                      (035). The check on the column is widened to allow it; every existing row keeps its mode. Which suburbs are
---                      joined is Tim's data on his never-mix list, never in code.
---   appraisal_snapshot_build  (037, called by agent_appraisal_send) replaced with ONLY its "everything that sold" block changed: the
---                      sales from today in New Zealand less 12 months to today (both included), from the appraisal's suburb and every
---                      suburb joined with it in a one-suburb group, newest first, each sale's drawn fields only. The frozen value is now
---                      { suburb, suburbs, area, from, to, rows }; the renderer still draws a copy in the old { suburb, month, rows } shape
---                      the old way. Everything else in the function is 037's (as live on 29 November 2026) word for word, with the
---                      same security definer, search_path and grants (create or replace keeps them; the revoke below is 037's own).
+--                      joined is Tim's data on his list of suburb groups, never in code.
+--   ap_suburb_name     how a suburb's name is matched: spaces, tabs, line breaks and non-breaking spaces run together as one space,
+--                      trimmed (appraisal-core.js suburbName does the same). Compared in lower case.
+--   appraisal_suburb_sales(suburb)  the one place the section's sales are worked out: sold_on from today in New Zealand less 12 months
+--                      to today (both included), from the suburb and every suburb joined with it in a one-suburb group, newest first
+--                      (same day: address, price, id), each sale's drawn fields only. Returns { suburb, suburbs, area, from, to, rows }
+--                      as one value, so no row limit applies. Internal: callable by nobody directly.
+--   agent_appraisal_suburb_sales(appraisal)  Tim's live page reads the section through this (is_agent), so it draws exactly what
+--                      a sealed copy holds.
+--   appraisal_snapshot_build  (037, called by agent_appraisal_send) replaced with ONLY its "everything that sold" block changed: it
+--                      calls appraisal_suburb_sales. Everything else in the function is 037's (as live on 29 November 2026) word for
+--                      word, with the same security definer, search_path and grants (create or replace keeps them; the revoke below
+--                      is 037's own). Its lm and ssales variables are no longer used. The renderer still draws a copy in the old
+--                      { suburb, month, rows } shape the old way.
 --
 -- Tim's words (29 November 2026): "this is not a handy metric. it is much better, as a whole for all appraisals, to do this for the past
 -- year"; and the same day he asked for three of his suburbs to be treated as one (he joins them on his list; no suburb is named here).
@@ -17,6 +24,50 @@
 -- ═══════════════ one suburb ═══════════════
 alter table public.suburb_groups drop constraint suburb_groups_mode_check;
 alter table public.suburb_groups add constraint suburb_groups_mode_check check (mode in ('never_mix', 'case_by_case', 'one_suburb'));
+
+-- ═══════════════ the past year's sales ═══════════════
+create function public.ap_suburb_name(t text) returns text language sql immutable set search_path = public as $$
+  select btrim(regexp_replace(coalesce(t, ''), '[ \t\n\r\f\v ]+', ' ', 'g'), ' ')
+$$;
+revoke all on function public.ap_suburb_name(text) from public, anon, authenticated;
+
+create function public.appraisal_suburb_sales(p_suburb text) returns jsonb
+language plpgsql stable set search_path = public as $$
+declare sub text := public.ap_suburb_name(p_suburb); td date := (now() at time zone 'Pacific/Auckland')::date; fd date; subs text[]; others text[]; ssales jsonb;
+begin
+  if sub = '' then return null; end if;
+  fd := (td - interval '12 months')::date;
+  -- the suburbs joined with it: each once (case and spacing ignored, the first group by name then id gives the spelling), alphabetical
+  select coalesce(array_agg(q.nm order by lower(q.nm) collate "C"), '{}') into others from (
+    select distinct on (lower(public.ap_suburb_name(u.sb))) public.ap_suburb_name(u.sb) nm
+      from public.suburb_groups g, unnest(g.suburbs) with ordinality as u(sb, ord)
+     where g.mode = 'one_suburb' and exists (select 1 from unnest(g.suburbs) as w(sb) where lower(public.ap_suburb_name(w.sb)) = lower(sub))
+       and public.ap_suburb_name(u.sb) <> '' and lower(public.ap_suburb_name(u.sb)) <> lower(sub)
+     order by lower(public.ap_suburb_name(u.sb)), g.name collate "C", g.id, u.ord) q;
+  subs := array[sub] || others;
+  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('suburb', ms.suburb, 'sold_on', ms.sold_on, 'price', ms.price, 'address', ms.address, 'bedrooms', ms.bedrooms,
+      'bathrooms', ms.bathrooms, 'floor_m2', ms.floor_m2, 'land_m2', ms.land_m2, 'days_to_sell', ms.days_to_sell, 'source', ms.source))
+      order by ms.sold_on desc, ms.address collate "C", ms.price, ms.id), '[]'::jsonb)
+    into ssales from public.market_sales ms
+   where ms.sold_on >= fd and ms.sold_on <= td and lower(public.ap_suburb_name(ms.suburb)) = any (select lower(z.sb) from unnest(subs) as z(sb));
+  return jsonb_build_object('suburb', sub, 'suburbs', to_jsonb(subs),
+    'area', case when cardinality(subs) < 2 then sub else array_to_string(subs[1:cardinality(subs) - 1], ', ') || ' and ' || subs[cardinality(subs)] end,
+    'from', to_char(fd, 'YYYY-MM-DD'), 'to', to_char(td, 'YYYY-MM-DD'), 'rows', ssales);
+end $$;
+revoke all on function public.appraisal_suburb_sales(text) from public, anon, authenticated;
+
+-- Tim's live page: the same value for one appraisal (null when it has no suburb)
+create function public.agent_appraisal_suburb_sales(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare s text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select coalesce(v.setup->>'suburb', '') into s from public.appraisal_views v where v.id = p_id;
+  if not found then raise exception 'Appraisal not found'; end if;
+  return public.appraisal_suburb_sales(s);
+end $$;
+revoke all on function public.agent_appraisal_suburb_sales(uuid) from public, anon;
+grant execute on function public.agent_appraisal_suburb_sales(uuid) to authenticated;
 
 -- ═══════════════ the sealed copy: the past year ═══════════════
 -- the frozen copy, built only from what a vendor may see. Returns {content, paths, left_out}. Raises, naming what to fix, when Tim's own
@@ -27,7 +78,6 @@ declare r public.appraisal_views; secs jsonb; flds jsonb; comps jsonb := '[]'::j
   assets jsonb := '{}'::jsonb; home jsonb := '{}'::jsonb; reviews jsonb := '[]'::jsonb; paths jsonb := '[]'::jsonb; left_out jsonb := '[]'::jsonb;
   c record; m record; a record; d record; rv record; x text; prob text; ad text; cmp text; nmax int; ids uuid[]; marea text;
   extras jsonb; sub text; lm date; ssales jsonb; sp jsonb; site jsonb; k text; v jsonb; img text; about jsonb := '{}'::jsonb;
-  td date; fd date; subs text[]; others text[];
 begin
   select * into r from public.appraisal_views where id = p_id;
   if not found then raise exception 'Appraisal not found'; end if;
@@ -138,30 +188,11 @@ begin
   -- the vendor's own figures for the "Yours" column, only beside shown comparables (the live page works them out only then)
   extras := jsonb_strip_nulls(jsonb_build_object('subject', case when jsonb_array_length(comps) > 0 and jsonb_typeof(p_extras) = 'object' and p_extras ? 'subject'
     then public.ap_subject(p_extras->'subject', coalesce(r.setup->>'showCv', '') = 'true') end));
-  -- everything that sold in their suburb in the past year (Tim, 29 November 2026: "much better, as a whole for all appraisals, to do
-  -- this for the past year"): sold_on from today in New Zealand less 12 months to today, both included, with full street addresses (Tim,
-  -- 28 November 2026: REINZ provides the figures to members for this), each sale's drawn fields only. Suburbs Tim has joined as one
-  -- suburb (suburb_groups mode one_suburb, Tim, 29 November 2026) count together: their names in words, the appraisal's own first and
-  -- the rest alphabetical, as appraisal-core.js joinedSuburbs and areaName.
+  -- everything that sold in their suburb in the past year, and in suburbs Tim has joined with it as one (039: appraisal_suburb_sales,
+  -- the same function Tim's live page reads through agent_appraisal_suburb_sales, so the sealed copy draws what the live page drew)
   sub := btrim(coalesce(r.setup->>'suburb', ''));
-  if sub <> '' then
-    td := (now() at time zone 'Pacific/Auckland')::date;
-    fd := (td - interval '12 months')::date;
-    select coalesce(array_agg(q.nm order by lower(q.nm) collate "C"), '{}') into others from (
-      select distinct on (lower(regexp_replace(btrim(u.sb), '\s+', ' ', 'g'))) regexp_replace(btrim(u.sb), '\s+', ' ', 'g') nm
-        from public.suburb_groups g, unnest(g.suburbs) with ordinality as u(sb, ord)
-       where g.mode = 'one_suburb' and exists (select 1 from unnest(g.suburbs) as w(sb) where lower(regexp_replace(btrim(w.sb), '\s+', ' ', 'g')) = lower(regexp_replace(sub, '\s+', ' ', 'g')))
-         and btrim(u.sb) <> '' and lower(regexp_replace(btrim(u.sb), '\s+', ' ', 'g')) <> lower(regexp_replace(sub, '\s+', ' ', 'g'))
-       order by lower(regexp_replace(btrim(u.sb), '\s+', ' ', 'g')), g.name collate "C", g.id, u.ord) q;
-    subs := array[sub] || others;
-    select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('suburb', ms.suburb, 'sold_on', ms.sold_on, 'price', ms.price, 'address', ms.address, 'bedrooms', ms.bedrooms,
-        'bathrooms', ms.bathrooms, 'floor_m2', ms.floor_m2, 'land_m2', ms.land_m2, 'days_to_sell', ms.days_to_sell, 'source', ms.source))
-        order by ms.sold_on desc, ms.address collate "C", ms.price, ms.id), '[]'::jsonb)
-      into ssales from public.market_sales ms
-     where ms.sold_on >= fd and ms.sold_on <= td and lower(btrim(ms.suburb)) = any (select lower(z.sb) from unnest(subs) as z(sb));
-    extras := extras || jsonb_build_object('suburbSales', jsonb_build_object('suburb', sub, 'suburbs', to_jsonb(subs),
-      'area', case when cardinality(subs) < 2 then sub else array_to_string(subs[1:cardinality(subs) - 1], ', ') || ' and ' || subs[cardinality(subs)] end,
-      'from', to_char(fd, 'YYYY-MM-DD'), 'to', to_char(td, 'YYYY-MM-DD'), 'rows', ssales));
+  if public.ap_suburb_name(sub) <> '' then
+    extras := extras || jsonb_build_object('suburbSales', public.appraisal_suburb_sales(sub));
   end if;
   -- Tim's About and contact as the public saw it at that moment (038 site_profile_public: off stays off), its drawn fields only, and his
   -- picture and About images from the copies made at Send (a picture not copied is left out, and listed for Tim)

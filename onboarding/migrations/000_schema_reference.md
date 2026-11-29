@@ -725,11 +725,19 @@ Builds on 034, 035, 037 and 038 (all live). Additive only: no table, column, row
   widened to never_mix | case_by_case | one_suburb; existing rows keep their mode, and the default stays never_mix. The suburbs in a
   group are Tim's data, never in code. The comparables rule counts one-suburb sales like any other; the AI buyer check reads only
   case_by_case groups, as before.
-- `appraisal_snapshot_build` (037) replaced with only its "everything that sold" block changed: content.`suburbSales` is now {suburb,
-  suburbs (the appraisal's own first, then every suburb in a one_suburb group with it, alphabetical, once each), area (their names in
-  words: "A, B and C"), from, to ('YYYY-MM-DD': today in New Zealand less interval '12 months', and today), rows (market_sales in that
-  window for those suburbs, newest first, drawn fields only)}. Grants, security definer, search_path and volatility unchanged (create or
-  replace keeps them). The renderer still draws an older copy's {suburb, month, rows} the old way (none had been sent).
+- `ap_suburb_name(t)` (internal): how a suburb's name is matched: spaces, tabs, line breaks and non-breaking spaces run together as one
+  space, trimmed, compared in lower case (appraisal-core.js `suburbName` is the same).
+- `appraisal_suburb_sales(p_suburb)` (internal, callable by nobody directly): the one place the section is worked out, as one jsonb value
+  (so the API's row limit never cuts it): {suburb, suburbs (the appraisal's own first, then every suburb in a one_suburb group with it,
+  alphabetical, once each), area (their names in words: "A, B and C"), from, to ('YYYY-MM-DD': today in New Zealand less interval
+  '12 months', and today), rows (market_sales in that window for those suburbs, newest first, same day by address, price, id, drawn
+  fields only)}; null for a blank suburb.
+- `agent_appraisal_suburb_sales(p_id)` (security definer, is_agent, granted to authenticated): Tim's live page reads the section
+  through it, so it draws exactly what Send seals.
+- `appraisal_snapshot_build` (037) replaced with only its "everything that sold" block changed: content.`suburbSales` is
+  `appraisal_suburb_sales(setup.suburb)`. Grants, security definer, search_path and volatility unchanged (create or replace keeps
+  them). The renderer still draws an older copy's {suburb, month, rows} the old way (none had been sent).
+- The Comparables screen's list is headed "Your suburb groups" (never mix, case by case, or one suburb).
 Tests: tests/appraisal-suburb-year-rollback.js/.sql on the 037 stand-in chain (tests/appraisal-send-standin.sql, then 037); browser
 tests tests/appraisal-sealed-look.test.js (the live page and the sealed copy draw alike, window edges, joined suburbs, ten on screen,
 every row in print), tests/appraisal-look.test.js, tests/appraisal-additions.test.js, tests/appraisal-c2.test.js and

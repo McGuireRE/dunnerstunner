@@ -729,15 +729,18 @@
     const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
     return { from: y + '-' + String(m).padStart(2, '0') + '-' + String(Math.min(d, last)).padStart(2, '0'), to: t.slice(0, 10) };
   }
+  // how a suburb's name is matched, exactly as 039 ap_suburb_name: spaces, tabs, line breaks and non-breaking spaces run together as
+  // one space, then trimmed (only those: JavaScript's own trim() takes more, which the database wouldn't)
+  const suburbName = x => String(x == null ? '' : x).replace(/[ \t\n\r\f\v\u00a0]+/g, ' ').replace(/^ | $/g, '');
   // the appraisal's suburb and every suburb joined with it in a one-suburb group: its own spelling first, the rest alphabetical (case
-  // ignored), each once, as migration 039 lists them
+  // ignored), each once, as migration 039 appraisal_suburb_sales lists them (the database does this for the page; kept here for tests)
   function joinedSuburbs(suburb, groups) {
-    const low = x => String(x || '').replace(/\s+/g, ' ').trim().toLowerCase(), own = String(suburb || '').trim(); if (!own) return [];
+    const low = x => suburbName(x).toLowerCase(), own = suburbName(suburb); if (!own) return [];
     const seen = new Set([low(own)]), rest = [];
     const by = (a, b) => (String(a || '') < String(b || '') ? -1 : String(a || '') > String(b || '') ? 1 : 0);
     // groups by name, then id (a suburb in two groups takes the first group's spelling, as 039's distinct on)
     (groups || []).filter(g => g && g.mode === 'one_suburb' && (g.suburbs || []).some(x => low(x) === low(own))).sort((a, b) => by(a.name, b.name) || by(a.id, b.id))
-      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(String(x).replace(/\s+/g, ' ').trim()); } }));
+      .forEach(g => (g.suburbs || []).forEach(x => { const k = low(x); if (k && !seen.has(k)) { seen.add(k); rest.push(suburbName(x)); } }));
     return [own].concat(rest.sort((a, b) => (low(a) < low(b) ? -1 : low(a) > low(b) ? 1 : 0)));
   }
   // "A", "A and B", "A, B and C"
@@ -830,7 +833,7 @@
     const shown = (comps || []).filter(c => c && c.shown !== false), sg = groupOf(o.suburb);
     const mixed = c => { const g = groupOf(c.suburb); return (g || sg) && g !== sg; };
     shown.filter(c => mixed(c) && c.status !== 'context').forEach(c => { const g = groupOf(c.suburb) || sg;
-      add('warn', c.address + ' is ' + (groupOf(c.suburb) ? 'in ' + c.suburb + ', on' : 'outside') + ' your never-mix list (' + g.name + '), so it isn\'t counted. Hide it, or mark it for context only.'); });
+      add('warn', c.address + ' is ' + (groupOf(c.suburb) ? 'in ' + c.suburb + ', in' : 'outside') + ' your never-mix group (' + g.name + '), so it isn\'t counted. Hide it, or mark it for context only.'); });
     const ok = shown.filter(c => !mixed(c));
     caseByCase(ok.filter(c => c.status !== 'listed' && cbcOf(c.suburb)), o.buyers, add, cbcOf);
     const near = ok.filter(c => c.status !== 'listed' && c.sold_on && c.ring !== 'further');
@@ -957,7 +960,7 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

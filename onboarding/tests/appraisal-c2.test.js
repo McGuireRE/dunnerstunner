@@ -154,7 +154,7 @@ const READING = { report: { source: 'relab', title: 'RB Invented Comparables Rep
   // ── 5. Case-by-case suburbs: the AI check, mismatch flagged, nothing hidden ──
   let items = await ruleItems(p);
   expect(items.some(x => x === 'info:2 sales are in a suburb you check case by case (RB mixed area). Use "Check who they appeal to" and the AI will look at each one.'), 'not yet checked: a plain note: ' + JSON.stringify(items));
-  expect(!items.some(x => /never-mix list/.test(x)), 'a case-by-case suburb\'s sales are counted, not kept apart');
+  expect(!items.some(x => /never-mix group/.test(x)), 'a case-by-case suburb\'s sales are counted, not kept apart');
   await setLS(p, { buyerMode: 'fail' }); await p.click('#cmpBuyers'); await wait(p, 700);
   expect(/nothing is flagged/.test((await note(p, 'cmpBuyers')) || '') && !(await db(p)).appraisal_buyer_checks.length, 'a failure: no flag, a plain note');
   await setLS(p, { buyerMode: null, buyerResult: { subject: { verdict: 'owner', reason: 'Three bedrooms on a family section.' }, byAddress: { 'RB 7 Mix Road, Rbmix': { verdict: 'investor', reason: 'Six bedrooms in 130 m2, advertised as tenanted.' }, 'RB 9 Mix Road, Rbmix': { verdict: 'owner', reason: 'Three bedrooms in 140 m2.' } } } });
@@ -180,13 +180,13 @@ const READING = { report: { source: 'relab', title: 'RB Invented Comparables Rep
   d = await db(p); expect(/checked case by case/.test((await note(p, 'grpAdd')) || '') && d.suburb_groups.find(g => g.name === 'RB student pocket').mode === 'case_by_case', 'a new case-by-case group');
   await p.selectOption('#grpM-G1', 'never_mix'); await p.click('#grpSave-G1'); await wait(p, 600);
   items = await ruleItems(p); d = await db(p);
-  expect(d.suburb_groups.find(g => g.id === 'G1').mode === 'never_mix' && items.some(x => /RB 7 Mix Road, Rbmix is in Rbmix, on your never-mix list/.test(x)), 'switched back to never mix: the old rule applies');
+  expect(d.suburb_groups.find(g => g.id === 'G1').mode === 'never_mix' && items.some(x => /RB 7 Mix Road, Rbmix is in Rbmix, in your never-mix group/.test(x)), 'switched back to never mix: the old rule applies');
   // one suburb (039, Tim, 29 November 2026): the third choice, shown on the group; the sales are counted, neither kept apart nor checked
   expect(await p.$$eval('#grpM-G1 option', o => o.map(x => x.value + '=' + x.textContent).join('|')) === 'never_mix=Never mix|case_by_case=Case by case|one_suburb=One suburb: their sales count together', 'the three choices, in plain words');
   await p.selectOption('#grpM-G1', 'one_suburb'); await p.click('#grpSave-G1'); await wait(p, 600);
   items = await ruleItems(p); d = await db(p);
   out.oneSuburb = { mode: d.suburb_groups.find(g => g.id === 'G1').mode, label: await p.$eval('[data-grp="G1"] .cmp-grp-mode', e => e.textContent), items };
-  expect(out.oneSuburb.mode === 'one_suburb' && out.oneSuburb.label === 'RB mixed area: One suburb: their sales count together' && !items.some(x => /never-mix list|case by case/.test(x)), 'one suburb: saved, shown on the group, its sales counted (not kept apart, not checked case by case): ' + JSON.stringify(out.oneSuburb));
+  expect(out.oneSuburb.mode === 'one_suburb' && out.oneSuburb.label === 'RB mixed area: One suburb: their sales count together' && !items.some(x => /never-mix group|case by case/.test(x)), 'one suburb: saved, shown on the group, its sales counted (not kept apart, not checked case by case): ' + JSON.stringify(out.oneSuburb));
   await p.fill('#grpName', 'RB joined area'); await p.fill('#grpSuburbs', 'Rbjoin, Rbjoin East'); await p.selectOption('#grpMode', 'one_suburb'); await p.click('#grpAdd'); await wait(p, 600);
   d = await db(p); expect(/counted as one suburb/.test((await note(p, 'grpAdd')) || '') && d.suburb_groups.find(g => g.name === 'RB joined area').mode === 'one_suburb', 'a new one-suburb group');
   await p.selectOption('#grpM-G1', 'case_by_case'); await p.click('#grpSave-G1'); await wait(p, 600);

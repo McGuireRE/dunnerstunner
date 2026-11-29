@@ -57,7 +57,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   expect(r.ok && r.items[0].text === '5 nearby sales: at least five are needed.' && r.items.some(x => x.kind === 'info' && x.text === '3 of them sold in the last three months, so older sales make up the rest. That is fine: go back as far as it takes.')
     && r.items.some(x => x.kind === 'ok' && x.text === '3 true comparables, going back to June 2026.'), 'rule: five nearby, going back to find three true comparables: ' + JSON.stringify(out.rule5));
   r = A.compsRule(five.concat([c('7', { suburb: 'Rbvale', sold_on: '2026-11-02' })]), { today: T, suburb: 'Testville', groups: [{ name: 'RB student sales', suburbs: ['rbvale'] }] });
-  expect(r.items.some(x => x.kind === 'warn' && x.text === '7 Rbcomp Road is in Rbvale, on your never-mix list (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.') && r.items.some(x => x.kind === 'ok' && x.text === '5 nearby sales: at least five are needed.'), 'rule: a never-mix sale is not counted: ' + JSON.stringify(r.items));
+  expect(r.items.some(x => x.kind === 'warn' && x.text === '7 Rbcomp Road is in Rbvale, in your never-mix group (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.') && r.items.some(x => x.kind === 'ok' && x.text === '5 nearby sales: at least five are needed.'), 'rule: a never-mix sale is not counted: ' + JSON.stringify(r.items));
   // one-suburb groups (039): their sales count like any other, for a home in the group or outside it
   r = A.compsRule(five.concat([c('7', { suburb: 'Rbvale', sold_on: '2026-11-02' })]), { today: T, suburb: 'Testville', groups: [{ name: 'RB joined', mode: 'one_suburb', suburbs: ['rbvale', 'Testville'] }] });
   expect(!r.items.some(x => /never-mix|case by case/.test(x.text)) && r.items.some(x => x.kind === 'ok' && x.text === '6 nearby sales: at least five are needed.'), 'rule: a one-suburb sale is counted: ' + JSON.stringify(r.items));
@@ -65,6 +65,10 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   out.pastYear = [A.pastYear('2026-11-29'), A.pastYear('2028-02-29'), A.pastYear('2027-03-31'), A.pastYear('2026-01-01')].map(x => x.from + '..' + x.to).join(' ');
   expect(out.pastYear === '2025-11-29..2026-11-29 2027-02-28..2028-02-29 2026-03-31..2027-03-31 2025-01-01..2026-01-01', 'the past year: 12 calendar months back, clamped to the month end: ' + out.pastYear);
   const G = [{ id: 'g2', name: 'RB b', mode: 'one_suburb', suburbs: ['Rbzed', ' rbvale '] }, { id: 'g1', name: 'RB a', mode: 'one_suburb', suburbs: ['Rbvale', 'Rbhill', 'RBZED'] }, { id: 'g3', name: 'RB c', mode: 'never_mix', suburbs: ['Rbvale', 'Rbnever'] }, { id: 'g4', name: 'RB d', mode: 'one_suburb', suburbs: ['Rbother', 'Rbelse'] }];
+  // names matched as 039's ap_suburb_name: spaces, tabs, line breaks and non-breaking spaces only (not every Unicode space, as trim() would)
+  out.names = [A.suburbName('\t Rb\u00a0\u00a0vale\n \u00a0'), A.suburbName(null), A.suburbName('\u00a0\t'), A.suburbName('\u2003Rbvale'),
+    JSON.stringify(A.joinedSuburbs('\u00a0Rbvale\t', [{ id: 'g9', name: 'RB nb', mode: 'one_suburb', suburbs: ['Rbvale ', '\tRbtab\u00a0'] }]))].join('|');
+  expect(out.names === 'Rb vale|||\u2003Rbvale|["Rbvale","Rbtab"]', 'suburb names: tabs and non-breaking spaces run together and trimmed, as the database does: ' + JSON.stringify(out.names));
   out.joined = [A.joinedSuburbs('Rbvale', G), A.joinedSuburbs('Rbloner', G), A.joinedSuburbs('', G)].map(l => JSON.stringify(l) + '=' + A.areaName(l)).join(' ');
   expect(out.joined === '["Rbvale","Rbhill","RBZED"]=Rbvale, Rbhill and RBZED ["Rbloner"]=Rbloner []=', 'joined suburbs: its own first, the rest alphabetical, once each (first group by name), never-mix and other groups not joined: ' + out.joined);
   r = A.compsRule(five.map(x => Object.assign({}, x, { ring: x.id === '1' ? null : x.ring, compare_ticked: x.id !== '2', ad_text: x.id === '4' ? 'Sold as is' : '' })), { today: T, suburb: 'Testville' });
@@ -206,12 +210,13 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   expect(!(await byAddr(p, '52 Rbcomp Road, Testville')) && /^Removed 52 Rbcomp Road/.test((await note(p, 'cmpAdd')) || ''), 'removed, said under Add');
 
   // ── 5. The comparables rule at the button, with the never-mix list ──
+  expect(await p.evaluate(() => Array.from(document.querySelectorAll('h2')).some(h => h.textContent === 'Your suburb groups') && !/never-mix list/i.test(document.body.innerText)), 'the list is headed Your suburb groups');
   await p.fill('#grpName', 'RB student sales'); await p.fill('#grpSuburbs', 'Rbvale, Rbtown'); await p.click('#grpAdd'); await wait(p, 600);
   out.grp = await note(p, 'grpAdd'); let d = await db(p);
   expect(/^Added "RB student sales"/.test(out.grp || '') && d.suburb_groups.length === 1 && d.suburb_groups[0].suburbs.join() === 'Rbvale,Rbtown', 'never-mix group added: ' + out.grp);
   await p.click('#cmpCheck'); await wait(p, 200);
   out.rule1 = await ruleItems(p); out.rule1n = await note(p, 'cmpCheck');
-  expect(out.rule1.includes('err:Only 4 nearby sales: at least five are needed. Add 1 more, from the same suburb first, then within 750 m, then 1.5 km.') && out.rule1.includes('warn:2 Rbvale Street, Rbvale is in Rbvale, on your never-mix list (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.')
+  expect(out.rule1.includes('err:Only 4 nearby sales: at least five are needed. Add 1 more, from the same suburb first, then within 750 m, then 1.5 km.') && out.rule1.includes('warn:2 Rbvale Street, Rbvale is in Rbvale, in your never-mix group (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.')
     && out.rule1.includes('ok:3 true comparables from the last three months: at least three are needed.') && /^Not yet/.test(out.rule1n || '') && /\|err$/.test(out.rule1n), 'rule with the never-mix list: ' + JSON.stringify([out.rule1, out.rule1n]));
   expect(out.rule1.includes('warn:The advertisement wording for 34 Rbcomp Road, Testville isn\'t shown to the vendor: Please write "current condition" rather than "as is".') && out.rule1.includes('warn:How 34 Rbcomp Road, Testville compares isn\'t ticked yet, so the vendor won\'t see a comparison.'), 'rule: per-comparable checks shown');
   // Tim edits the group to leave Rbvale out: the sale counts and the rule is met
