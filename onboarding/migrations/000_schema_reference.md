@@ -747,16 +747,20 @@ tests/appraisal-comps.test.js.
 Builds on 034 and 039 (live). Additive only: three new columns with defaults, new functions, and 039's `appraisal_suburb_sales` replaced.
 - `market_sales.left_out` (boolean, default false), `left_out_by`, `left_out_at`: Tim's switch on one sale. `agent_market_import`
   (034) names the columns it writes, so a newer pack never clears it.
-- `ap_is_home(type)` (internal): the one rule for a home. A blank type is a home; a type naming lifestyle, section, land, rural, farm,
-  grazing, dairy, horticulture, forestry, orchard, vineyard, commercial, industrial, retail, office, business, hospitality, car park or
-  vacant (whole words, case and spacing ignored) is not.
+- `ap_is_home(type)` (internal): the one rule for a home. A blank type is a home; a type naming lifestyle, section, land, farmland,
+  farm, rural, grazing, dairy, horticulture, forestry, orchard, vineyard, commercial, industrial, retail, business, hospitality, car
+  park(s) or vacant (whole words, case and spacing ignored) is not, nor a type that is an office ("office", "offices", "office
+  building"); "dwelling with home office", "mixed use" and "retirement village unit" are homes.
 - `appraisal_joined_suburbs(suburb)` (internal): 039's joined-suburb list, word for word, in its own function.
 - `appraisal_suburb_sales` (039) replaced with only its sales filter changed: homes only (`ap_is_home`) and not `left_out`. The live
   page (`agent_appraisal_suburb_sales`) and Send (`appraisal_snapshot_build`) still both call it.
 - `agent_market_sale_leave_out(p_id, p_left_out)` (security definer, is_agent, granted to authenticated): sets or clears the switch,
   with who and when.
-- `agent_market_sales_review()` (security definer, is_agent, granted to authenticated): every stored sale, newest first, as one jsonb
-  value: its fields, home, left_out (with who and when), area (its suburb and any joined with it), median (the past-year median of
-  homes not left out in that area) and low (a home under half that median: a flag, never a hiding). The Market figures screen.
+- `agent_market_sales_review()` (security definer, is_agent, granted to authenticated): one jsonb value {stored (every sale stored),
+  from, to, sales: the past 12 months' sales, newest first}: each with its fields, home, left_out (with who and when), area (its
+  suburb and any joined with it), median (the past-year median of homes not left out in that area), low (a home under half that
+  median: a flag, never a hiding) and same_as_left_out (no REINZ reference, and a sale Tim left out sold in the same suburb on the
+  same day). Each area's joined suburbs and median are worked out once (3,000 sales in about 0.1 s on the stand-in). The Market
+  figures screen.
 Tests: tests/appraisal-suburb-homes-rollback.js/.sql on the stand-in chain with 037 and 039 applied (ends with Send sealing exactly the
 live read); browser tests tests/appraisal-market-sales.test.js and tests/appraisal-sealed-look.test.js.

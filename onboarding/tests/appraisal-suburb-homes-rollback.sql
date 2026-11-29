@@ -5,7 +5,7 @@
 -- stand-in is built; then 037 and 039). Self-contained: it makes every row it needs (invented data only, every name and address marked
 -- RB). The agent is the first row of public.agents, as in 032's to 039's tests.
 do $t$
-declare out text := ''; x text; j jsonb; ss jsonb; lv jsonb; r record; pid uuid; aid uuid; tok uuid; cnt int;
+declare out text := ''; x text; j jsonb; jr jsonb; t0 timestamptz; ms1 numeric; ms2 numeric; ss jsonb; lv jsonb; r record; pid uuid; aid uuid; tok uuid; cnt int;
   others_before text; import_before text; build_before text; sales_before text; views_before text;
   td date := (now() at time zone 'Pacific/Auckland')::date;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
@@ -61,9 +61,9 @@ begin
 
   -- ── what counts as a home ──
   select string_agg(coalesce(t, 'null') || '=' || public.ap_is_home(t)::text, ',' order by i) into x
-    from unnest(array[null, '', 'house', ' UNIT ', 'Townhouse', 'Apartment', 'flat', 'Residential dwelling', 'Home and income', 'Lifestyle', 'lifestyle dwelling', 'Residential section', 'Bare land', 'Rural', 'Farm', 'Commercial', 'INDUSTRIAL', 'Retail', 'Office', E'Section\t', 'Island house']) with ordinality as u(t, i);
-  if x = 'null=true,=true,house=true, UNIT =true,Townhouse=true,Apartment=true,flat=true,Residential dwelling=true,Home and income=true,Lifestyle=false,lifestyle dwelling=false,Residential section=false,Bare land=false,Rural=false,Farm=false,Commercial=false,INDUSTRIAL=false,Retail=false,Office=false,' || E'Section\t' || '=false,Island house=true'
-  then out := out || 'homes: house, unit, townhouse, apartment, flat and a blank type; not lifestyle, sections, land, rural, commercial, industrial, retail or office; '; else out := out || 'HOME RULE WRONG: ' || x || '; '; end if;
+    from unnest(array[null, '', 'house', ' UNIT ', 'Townhouse', 'Apartment', 'flat', 'Residential dwelling', 'Home and income', 'Lifestyle', 'lifestyle dwelling', 'Residential section', 'Bare land', 'Rural', 'Farm', 'Commercial', 'INDUSTRIAL', 'Retail', 'Office', E'Section\t', 'Island house', 'farmland', 'Farm land', 'Carpark', 'carparks', 'Car park', 'Offices', 'Commercial office', 'Office building', 'Dwelling with home office', 'Mixed use', 'Retirement village unit']) with ordinality as u(t, i);
+  if x = 'null=true,=true,house=true, UNIT =true,Townhouse=true,Apartment=true,flat=true,Residential dwelling=true,Home and income=true,Lifestyle=false,lifestyle dwelling=false,Residential section=false,Bare land=false,Rural=false,Farm=false,Commercial=false,INDUSTRIAL=false,Retail=false,Office=false,' || E'Section\t' || '=false,Island house=true,farmland=false,Farm land=false,Carpark=false,carparks=false,Car park=false,Offices=false,Commercial office=false,Office building=false,Dwelling with home office=true,Mixed use=true,Retirement village unit=true'
+  then out := out || 'homes: house, unit, townhouse, apartment, flat and a blank type; not lifestyle, sections, land or farmland, rural, car parks, commercial, industrial, retail or an office (a home office is a home; mixed use and retirement units count for now); '; else out := out || 'HOME RULE WRONG: ' || x || '; '; end if;
 
   -- ── homes only, on the live read and the sealed value alike ──
   ss := public.appraisal_snapshot_build(aid, null)->'content'->'suburbSales';
@@ -76,13 +76,16 @@ begin
 
   -- ── the review list: every stored sale, the token one flagged, nothing hidden ──
   execute 'set local role authenticated'; perform set_config('request.jwt.claims', agent, true);
-  j := public.agent_market_sales_review();
+  jr := public.agent_market_sales_review();
   execute 'reset role';
+  j := jr->'sales';
+  if (jr->>'stored')::bigint = (select count(*) from public.market_sales) and jr->>'from' = to_char((td - interval '12 months')::date, 'YYYY-MM-DD') and jr->>'to' = to_char(td, 'YYYY-MM-DD')
+  then out := out || 'the list: the past 12 months, with the count of every sale stored; '; else out := out || 'LIST HEAD WRONG: ' || (jr - 'sales')::text || '; '; end if;
   select count(*) into cnt from jsonb_array_elements(j) e where (e->>'address') like 'RB-%';
   if cnt = 9 then out := out || 'the list: every stored sale, homes or not; '; else out := out || 'LIST COUNT WRONG: ' || cnt || '; '; end if;
   select string_agg(e->>'address', '|' order by e->>'address') into x from jsonb_array_elements(j) e where (e->>'low')::boolean and (e->>'address') like 'RB-%';
   if x = 'RB-TOKEN, Rbvale' then out := out || 'flagged: only the home under half the area''s median (a cheap section is not a home, so not flagged); '; else out := out || 'FLAG WRONG: ' || coalesce(x, 'none') || '; '; end if;
-  select e into j from jsonb_array_elements(j) e where e->>'address' = 'RB-TOKEN, Rbvale';
+  select e into j from jsonb_array_elements(jr->'sales') e where e->>'address' = 'RB-TOKEN, Rbvale';
   if j->>'area' = 'Rbvale and Rbhill' and (j->>'median')::numeric = 595000 and (j->>'home')::boolean and not (j->>'left_out')::boolean
   then out := out || 'the token sale: its area, the median of its homes (595000), still counted until Tim says; '; else out := out || 'TOKEN ROW WRONG: ' || j::text || '; '; end if;
 
@@ -103,6 +106,16 @@ begin
   execute 'reset role';
   select * into r from public.market_sales where id = tok;
   if (j->>'sales_updated')::int = 1 and r.price = 93500 and r.left_out then out := out || 're-import: the sale updated, still left out; '; else out := out || 'RE-IMPORT CLEARED IT: ' || j::text || ' ' || r.left_out::text || '; '; end if;
+  -- a pack with no REINZ reference that corrects the left-out sale's price adds it again as a new row: it counts, but the list flags it
+  execute 'set local role authenticated'; perform set_config('request.jwt.claims', agent, true);
+  j := public.agent_market_import(jsonb_build_object('format', 'mre.market/1', 'gathered_at', now(), 'months', '[]'::jsonb, 'sales', jsonb_build_array(
+    jsonb_build_object('suburb', ' rbvale', 'sold_on', td - 5, 'price', 93250, 'address', 'RB-TOKEN CORRECTED, Rbvale', 'property_type', 'house'))));
+  jr := public.agent_market_sales_review();
+  execute 'reset role';
+  select string_agg(e->>'address', '|' order by e->>'address') into x from jsonb_array_elements(jr->'sales') e where (e->>'same_as_left_out')::boolean;
+  if (j->>'sales_added')::int = 1 and x = 'RB-TOKEN CORRECTED, Rbvale' then out := out || 'a corrected copy with no reference: flagged as possibly the same sale (not hidden); ';
+  else out := out || 'SAME-SALE FLAG WRONG: ' || coalesce(x, 'none') || '; '; end if;
+  delete from public.market_sales where address = 'RB-TOKEN CORRECTED, Rbvale';
   -- and Tim can put it back
   execute 'set local role authenticated'; perform set_config('request.jwt.claims', agent, true);
   j := public.agent_market_sale_leave_out(tok, false);
@@ -128,6 +141,26 @@ begin
   begin perform public.agent_market_sales_review(); out := out || 'ANON READ THE LIST; '; exception when insufficient_privilege then out := out || 'anon: list refused; '; end;
   execute 'reset role';
   if not (select left_out from public.market_sales where id = tok) then out := out || 'the switch as Tim left it; '; else out := out || 'THE SWITCH MOVED; '; end if;
+
+  -- ── speed: 3,000 invented sales in 40 suburbs (two groups joined), well inside live's 8 s limit ──
+  insert into public.suburb_groups (name, suburbs, mode) values ('RB speed A', array['Rbs1', 'Rbs2', 'Rbs3'], 'one_suburb'), ('RB speed B', array['Rbs10', 'Rbs11'], 'one_suburb');
+  insert into public.market_sales (suburb, sold_on, price, address, property_type, source, source_ref)
+    select 'Rbs' || (g % 40), td - (g % 360), 300000 + (g * 7919) % 900000, 'RB-SPEED ' || g, (array['house', 'unit', '', 'lifestyle', 'section'])[1 + g % 5], 'reinz', 'RB-SP-' || g
+      from generate_series(1, 3000) g;
+  update public.market_sales set left_out = true where source_ref like 'RB-SP-%' and right(source_ref, 2) = '07';
+  execute 'set local role authenticated'; perform set_config('request.jwt.claims', agent, true);
+  t0 := clock_timestamp(); jr := public.agent_market_sales_review(); ms1 := extract(epoch from clock_timestamp() - t0) * 1000;
+  execute 'reset role';
+  t0 := clock_timestamp(); j := public.appraisal_suburb_sales('Rbs1'); ms2 := extract(epoch from clock_timestamp() - t0) * 1000;
+  select count(*) into cnt from jsonb_array_elements(jr->'sales') e where e->>'address' like 'RB-SPEED %';
+  if cnt = 3000 and ms1 < 2000 and ms2 < 2000 and jsonb_array_length(j->'rows') > 0 then out := out || '3,000 sales: the list in ' || round(ms1) || ' ms, one area''s sales in ' || round(ms2) || ' ms; ';
+  else out := out || 'TOO SLOW OR WRONG: ' || cnt || ' rows, ' || round(ms1) || ' ms, ' || round(ms2) || ' ms; '; end if;
+  -- the median worked out once per area equals the median worked out sale by sale (as 040's first draft did)
+  -- (checked on the first sale of each suburb: the check itself works sale by sale, so it is slow by design)
+  select count(*) into cnt from (select distinct on (e->>'suburb') e from jsonb_array_elements(jr->'sales') e where e->>'address' like 'RB-SPEED %' order by e->>'suburb') q(e) where (e->>'median')::numeric is distinct from (
+    select round(percentile_cont(0.5) within group (order by x.price)) from public.market_sales x where x.sold_on >= td - interval '12 months' and x.sold_on <= td and not x.left_out and public.ap_is_home(x.property_type)
+      and lower(public.ap_suburb_name(x.suburb)) = any (select lower(z) from unnest(public.appraisal_joined_suburbs(e->>'suburb')) z));
+  if cnt = 0 then out := out || 'each area''s median as worked out sale by sale; '; else out := out || 'MEDIANS DIFFER: ' || cnt || '; '; end if;
 
   -- ── the end: the live read equals the sealed value, through Send ──
   execute 'set local role authenticated'; perform set_config('request.jwt.claims', agent, true);

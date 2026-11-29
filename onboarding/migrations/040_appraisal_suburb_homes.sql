@@ -13,9 +13,13 @@
 --   appraisal_suburb_sales  (039) replaced with only its sales filter changed: homes only, and no sale Tim has left out. The live page
 --                      (agent_appraisal_suburb_sales) and Send (appraisal_snapshot_build) both call it, so they still draw alike.
 --   agent_market_sale_leave_out(id, on)  Tim only (is_agent): sets or clears the switch.
---   agent_market_sales_review()  Tim only: every stored sale, newest first, for the Market figures screen, each with whether it
---                      counts as a home, Tim's switch, and a flag (never a hiding) when a home sold for under half the past-year
---                      median of homes in its suburb or suburb group.
+--   agent_market_sales_review()  Tim only, for the Market figures screen: { stored: how many sales are stored in all, sales: the
+--                      sales of the past 12 months (the same window the appraisals use; older sales stay stored but aren't listed),
+--                      newest first }, each with whether it counts as a home, Tim's switch, a flag (never a hiding) when a home sold
+--                      for under half the past-year median of homes in its suburb or suburb group, and a flag when a sale with no
+--                      REINZ reference sold in the same suburb on the same day as one Tim left out ("possibly the same sale": a pack
+--                      that corrected a left-out sale's price or address adds it again as a new row). Each area's joined suburbs and
+--                      median are worked out once, not once per sale.
 --
 -- Tim's words (30 November 2026): "Agreed, res homes only".
 
@@ -26,7 +30,10 @@ alter table public.market_sales add column left_out_at timestamptz;
 
 -- ═══════════════ what counts as a home ═══════════════
 create function public.ap_is_home(t text) returns boolean language sql immutable set search_path = public as $$
-  select lower(public.ap_suburb_name(t)) !~ '\m(lifestyle|section|sections|land|rural|farm|farmlet|grazing|dairy|horticulture|horticultural|forestry|orchard|vineyard|commercial|industrial|retail|office|business|hospitality|carpark|car park|vacant)\M'
+  -- an office counts as not a home only when the type is an office ("office", "offices", "office building"), never "dwelling with home
+  -- office"; "commercial office" is out as commercial. Mixed use and retirement village units count as homes for now.
+  select lower(public.ap_suburb_name(t)) !~ '\m(lifestyle|sections?|land|farmland|farms?|farmlet|grazing|dairy|horticultur[a-z]*|forestry|orchards?|vineyards?|rural|commercial|industrial|retail|business|hospitality|carparks?|car ?parks?|vacant)\M'
+     and lower(public.ap_suburb_name(t)) !~ '^offices?( (building|block|space|suite|premises))?$'
 $$;
 revoke all on function public.ap_is_home(text) from public, anon, authenticated;
 
@@ -83,27 +90,34 @@ end $$;
 revoke all on function public.agent_market_sale_leave_out(uuid, boolean) from public, anon;
 grant execute on function public.agent_market_sale_leave_out(uuid, boolean) to authenticated;
 
--- every stored sale, newest first, with: home (ap_is_home), Tim's switch, the area it counts in (its suburb and any joined with it),
--- that area's past-year median of homes not left out, and low: a home under half that median (a flag for Tim, never a hiding)
+-- the Market figures screen's list: the past 12 months' sales (older ones are counted in "stored" but not listed), newest first, with:
+-- home (ap_is_home), Tim's switch, the area each counts in (its suburb and any joined with it), that area's past-year median of homes
+-- not left out, low (a home under half that median: a flag for Tim, never a hiding), and same_as_left_out (no REINZ reference, not left
+-- out, and a sale Tim left out sold in the same suburb on the same day). Each distinct suburb's area and median is worked out once.
 create function public.agent_market_sales_review() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
-declare td date := (now() at time zone 'Pacific/Auckland')::date; fd date; res jsonb;
+declare td date := (now() at time zone 'Pacific/Auckland')::date; fd date; res jsonb; n bigint;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   fd := (td - interval '12 months')::date;
-  with s as (select ms.*, public.appraisal_joined_suburbs(ms.suburb) subs from public.market_sales ms),
-  m as (select s.id, (select percentile_cont(0.5) within group (order by x.price) from public.market_sales x
-                       where x.sold_on >= fd and x.sold_on <= td and not x.left_out and public.ap_is_home(x.property_type)
-                         and lower(public.ap_suburb_name(x.suburb)) = any (select lower(z.sb) from unnest(s.subs) as z(sb))) med
-          from s)
+  select count(*) into n from public.market_sales;
+  with s as (select ms.*, lower(public.ap_suburb_name(ms.suburb)) k, public.ap_is_home(ms.property_type) home
+               from public.market_sales ms where ms.sold_on >= fd and ms.sold_on <= td),
+  keys as (select s.k, min(public.ap_suburb_name(s.suburb)) nm from s group by s.k),
+  ar as (select keys.k, j.subs, array(select lower(z.sb) from unnest(j.subs) as z(sb)) lk
+           from keys cross join lateral (select public.appraisal_joined_suburbs(keys.nm) subs) j),
+  -- materialized: worked out once per area (left to the planner, the median was worked out again for every sale)
+  med as materialized (select ar.k, (select percentile_cont(0.5) within group (order by h.price) from s h where h.home and not h.left_out and h.k = any (ar.lk)) med from ar),
+  lo as (select distinct s.k, s.sold_on from s where s.left_out)
   select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'suburb', s.suburb, 'sold_on', s.sold_on, 'price', s.price, 'address', s.address,
-      'property_type', s.property_type, 'source', s.source, 'home', public.ap_is_home(s.property_type), 'left_out', s.left_out,
+      'property_type', s.property_type, 'source', s.source, 'home', s.home, 'left_out', s.left_out,
       'left_out_by', s.left_out_by, 'left_out_at', s.left_out_at,
-      'area', case when cardinality(s.subs) < 2 then s.subs[1] else array_to_string(s.subs[1:cardinality(s.subs) - 1], ', ') || ' and ' || s.subs[cardinality(s.subs)] end,
-      'median', round(m.med), 'low', coalesce(public.ap_is_home(s.property_type) and s.price < m.med / 2, false))
+      'area', case when cardinality(ar.subs) < 2 then ar.subs[1] else array_to_string(ar.subs[1:cardinality(ar.subs) - 1], ', ') || ' and ' || ar.subs[cardinality(ar.subs)] end,
+      'median', round(med.med), 'low', coalesce(s.home and s.price < med.med / 2, false),
+      'same_as_left_out', (s.source_ref is null and not s.left_out and exists (select 1 from lo where lo.k = s.k and lo.sold_on = s.sold_on)))
       order by s.sold_on desc, s.address collate "C", s.price, s.id), '[]'::jsonb) into res
-    from s join m on m.id = s.id;
-  return res;
+    from s join ar on ar.k = s.k join med on med.k = s.k;
+  return jsonb_build_object('stored', n, 'from', to_char(fd, 'YYYY-MM-DD'), 'to', to_char(td, 'YYYY-MM-DD'), 'sales', res);
 end $$;
 revoke all on function public.agent_market_sales_review() from public, anon;
 grant execute on function public.agent_market_sales_review() to authenticated;

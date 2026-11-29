@@ -18,7 +18,9 @@ const TIM = 'agent-test@example.com';
 const sale = (i, suburb, ago, price, address, type) => ({ id: 'MS' + i, suburb, sold_on: day(ago), price, address, bedrooms: 3, bathrooms: 1, floor_m2: 110, land_m2: 600, property_type: type, days_to_sell: 20, source: 'reinz', source_ref: 'RB-R' + i, gathered_at: now });
 const SALES = [sale(1, 'Rbvale', 10, 600000, 'RB 1 Home Road, Rbvale', 'house'), sale(2, 'Rbhill', 20, 620000, 'RB 2 Hill Road, Rbhill', 'House'), sale(3, 'Rbvale', 30, 580000, 'RB 3 Unit Road, Rbvale', 'unit'),
   sale(4, 'Rbvale', 40, 610000, 'RB 4 Blank Road, Rbvale', ''), sale(5, 'Rbvale', 15, 1450000, 'RB 5 Lifestyle Road, Rbvale', 'lifestyle'), sale(6, 'Rbhill', 25, 250000, 'RB 6 Section Road, Rbhill', 'section'),
-  sale(7, 'Rbvale', 5, 93000, 'RB 7 Token Road, Rbvale', 'house')];
+  sale(7, 'Rbvale', 5, 93000, 'RB 7 Token Road, Rbvale', 'house'),
+  // older than the past year: stored and counted, not listed
+  sale(8, 'Rbvale', 400, 500000, 'RB 8 Old Road, Rbvale', 'house')];
 const SETUP = { v: 1, suburb: 'Rbvale', preparedFor: 'Robin', note: 'Robin, thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'claude', tabs: { reinz: true }, market: false };
 const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 9 Home Street, Rbvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
   property_people: [], agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [],
@@ -71,8 +73,10 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 9 Home Street, Rbval
   expect(tok.low && tok.lowText === 'Well below the usual prices here (under half the $600,000 median of homes in Rbvale and Rbhill this past year): possibly not a market sale.' && tok.sw && !tok.on && out.list.filter(x => x.low).length === 1,
     'only the token sale is flagged, in plain words, and its switch is off until Tim moves it: ' + JSON.stringify(tok));
   expect(out.list.filter(x => x.nothome).map(x => x.addr).join('|') === 'RB 5 Lifestyle Road, Rbvale|RB 6 Section Road, Rbhill' && out.list.filter(x => x.nothome).every(x => !x.sw), 'the lifestyle block and the section: marked never counted, with no switch');
+  out.count = await p.textContent('#mktCount');
+  expect(out.count === '8 individual sales stored. Their addresses are for you only.' && !out.list.some(x => /Old Road/.test(x.addr)), 'the count is every sale stored (from the database, never cut by the row limit); the list is the past 12 months only: ' + out.count);
   out.text = await p.evaluate(() => document.querySelector('#mktSales').innerText);
-  expect(/One sale is flagged below for you to look at\./.test(out.text) && /Appraisals count homes only/.test(out.text), 'the list explains itself: ' + out.text.slice(0, 300));
+  expect(/One sale is flagged below for you to look at\./.test(out.text) && /Appraisals count homes only/.test(out.text) && /past 12 months' sales, the ones appraisals use, newest first; older sales stay stored/.test(out.text), 'the list explains itself: ' + out.text.slice(0, 300));
   expect(!(await side(p)), 'Market figures with the sales: no sideways scroll at 390'); await shot(p, '390_light');
 
   // ── Tim leaves the token sale out ──
@@ -90,7 +94,15 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 9 Home Street, Rbval
   await p.click('#mktImport'); await wait(p, 900);
   d = await db(p); const r7b = d.market_sales.find(x => x.id === 'MS7');
   out.reimport = { price: r7b.price, left_out: r7b.left_out, n: d.market_sales.length, on: (await list(p)).find(x => x.id === 'MS7').on };
-  expect(out.reimport.price === 93500 && out.reimport.left_out === true && out.reimport.n === 7 && out.reimport.on, 're-import: the sale updated in place and still left out: ' + JSON.stringify(out.reimport));
+  expect(out.reimport.price === 93500 && out.reimport.left_out === true && out.reimport.n === 8 && out.reimport.on, 're-import: the sale updated in place and still left out: ' + JSON.stringify(out.reimport));
+  // a pack with no REINZ reference that corrects the left-out sale's price comes in as a new row: it counts, and the list flags it
+  await p.fill('#mktPack', JSON.stringify({ format: 'mre.market/1', gathered_at: now, months: [], sales: [{ suburb: 'Rbvale', sold_on: day(5), price: 93250, address: 'RB 7 Token Road (corrected), Rbvale', property_type: 'house' }] }));
+  await p.click('#mktImport'); await wait(p, 900);
+  out.same = (await list(p)).filter(x => /corrected/.test(x.addr)).map(x => x.addr + ':' + (x.sw && !x.on));
+  out.sameText = await p.evaluate(() => (document.querySelector('.mkt-sameflag') || {}).textContent || '');
+  expect(out.same.length === 1 && /:true$/.test(out.same[0]) && out.sameText === 'Possibly the same sale as one you left out (same suburb, same day). If so, leave this one out too.', 'a corrected copy with no reference: flagged as possibly the same sale, not hidden: ' + JSON.stringify([out.same, out.sameText]));
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.market_sales = d.market_sales.filter(x => !/corrected/.test(x.address)); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  await p.goto(PB + 'appraisals/market'); await wait(p, 1200);
   // and back on
   await p.click('label:has(#mktOut-MS7)'); await wait(p, 600);
   d = await db(p); expect(d.market_sales.find(x => x.id === 'MS7').left_out === false && /Counted on appraisals again\./.test(await p.textContent('#mktOutNote-MS7')), 'switched back: counted again');

@@ -519,7 +519,12 @@ range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherr
   part-share sale, the Market figures screen lists every stored sale (Tim only, newest first) with a "Leave out of appraisals" switch
   on each home; a home sold for under half the past-year median of homes in its suburb or suburb group is flagged ("Well below the
   usual prices here: possibly not a market sale") but never left out until Tim switches it. Importing a newer pack keeps his choice.
-  A copy already sent never changes.
+  A copy already sent never changes. The list shows the past 12 months' sales only (the window the appraisals use; older sales stay
+  stored and are counted in "{n} individual sales stored"). Not homes: lifestyle, sections, land or farmland, rural, car parks,
+  commercial, industrial, retail, and a type that is an office ("office", "offices", "office building"; a "dwelling with home office"
+  is a home). "Mixed use" and "retirement village unit" count as homes for now: Tim may decide otherwise later. A sale with no REINZ
+  reference that a later pack corrects (price or address) comes back as a new row that counts; when it sold in the same suburb on the
+  same day as one Tim left out, the list flags it ("Possibly the same sale as one you left out") for him to switch off too.
 - **C. A personal message on YouTube or Vimeo** (Sections screen): only youtube.com, youtu.be and vimeo.com links; the set-up keeps the
   provider, id and Vimeo's privacy hash (`setup.pvideo`), never the link as typed (the field shows a plain link rebuilt from the id); the
   section (`pvideo`) keeps the same, and the page builds the player's address itself (youtube-nocookie.com/embed/ID,

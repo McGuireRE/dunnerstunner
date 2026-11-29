@@ -610,12 +610,14 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   if(name==='agent_market_sale_leave_out'){ const r=(DB.market_sales||[]).find(x=>x.id===a.p_id); if(typeof a.p_left_out!=='boolean') return bad('Say whether to leave it out'); if(!r) return bad('That sale isn\'t stored');
     Object.assign(r,{left_out:a.p_left_out,left_out_by:me.email,left_out_at:now()}); save(); return ok({id:r.id,left_out:r.left_out,left_out_by:r.left_out_by,left_out_at:r.left_out_at}); }
   if(name==='agent_market_sales_review'){ const {from,to}=apPastYear(), cmp=(x,y)=>x<y?-1:x>y?1:0;
-    const L=(DB.market_sales||[]).map(r=>{ const subs=apJoined(r.suburb), want=new Set(subs.map(x=>x.toLowerCase()));
+    const P=(DB.market_sales||[]).filter(r=>r.sold_on>=from&&r.sold_on<=to), key=x=>apSubName(x).toLowerCase();
+    const L=P.map(r=>{ const subs=apJoined(r.suburb), want=new Set(subs.map(x=>x.toLowerCase()));
       const pr=(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&!x.left_out&&apIsHome(x.property_type)&&want.has(apSubName(x.suburb).toLowerCase())).map(x=>+x.price).sort((p,q)=>p-q);
       const med=pr.length?(pr.length%2?pr[(pr.length-1)/2]:(pr[pr.length/2-1]+pr[pr.length/2])/2):null;
       return {id:r.id,suburb:r.suburb,sold_on:r.sold_on,price:r.price,address:r.address||'',property_type:r.property_type||'',source:r.source||'reinz',home:apIsHome(r.property_type),left_out:!!r.left_out,left_out_by:r.left_out_by||null,left_out_at:r.left_out_at||null,
-        area:subs.length<2?subs[0]:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],median:med==null?null:Math.round(med),low:med!=null&&apIsHome(r.property_type)&&+r.price<med/2}; });
-    return ok(L.sort((x,y)=>-cmp(x.sold_on,y.sold_on)||cmp(x.address,y.address)||(x.price-y.price)||cmp(String(x.id),String(y.id)))); }
+        area:subs.length<2?subs[0]:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],median:med==null?null:Math.round(med),low:med!=null&&apIsHome(r.property_type)&&+r.price<med/2,
+        same_as_left_out:!r.source_ref&&!r.left_out&&P.some(x=>x.left_out&&key(x.suburb)===key(r.suburb)&&x.sold_on===r.sold_on)}; });
+    return ok({stored:(DB.market_sales||[]).length,from,to,sales:L.sort((x,y)=>-cmp(x.sold_on,y.sold_on)||cmp(x.address,y.address)||(x.price-y.price)||cmp(String(x.id),String(y.id)))}); }
   // 035: Tim's ticks on a report's reading, recorded once, only of items the reading holds
   if(name==='agent_report_imported'){ const r=(DB.appraisal_reports||[]).find(x=>x.id===a.p_report); if(!r) return bad('Report not found'); if(avSent(r.appraisal_id)) return bad(SENT_MSG); if(r.imported_at) return bad('What you ticked from this report is already recorded');
     const cs=a.p_comps||[], ms=a.p_months||[]; if(cs.some(x=>!(r.result.comps||[]).some(e=>e.id===x))) return bad("That comparable isn't in this report's reading"); if(ms.some(x=>!(r.result.market||[]).some(e=>e.id===x))) return bad("That month isn't in this report's reading");
@@ -762,7 +764,7 @@ const apPastYear=()=>{ const t=new Date(Date.now()).toLocaleDateString('en-CA',{
 // 039 ap_suburb_name: spaces, tabs, line breaks and non-breaking spaces run together as one space, trimmed (those only, as the database)
 const apSubName=x=>String(x==null?'':x).replace(/[ \t\n\r\f\v ]+/g,' ').replace(/^ | $/g,'');
 // 040 ap_is_home: a blank type is a home; a type naming lifestyle, a section, land, rural, commercial and the like is not
-const apIsHome=t=>!/(^|[^a-z0-9])(lifestyle|section|sections|land|rural|farm|farmlet|grazing|dairy|horticulture|horticultural|forestry|orchard|vineyard|commercial|industrial|retail|office|business|hospitality|carpark|car park|vacant)($|[^a-z0-9])/.test(apSubName(t).toLowerCase());
+const apIsHome=t=>{ const v=apSubName(t).toLowerCase(); return !/(^|[^a-z0-9_])(lifestyle|sections?|land|farmland|farms?|farmlet|grazing|dairy|horticultur[a-z]*|forestry|orchards?|vineyards?|rural|commercial|industrial|retail|business|hospitality|carparks?|car ?parks?|vacant)($|[^a-z0-9_])/.test(v)&&!/^offices?( (building|block|space|suite|premises))?$/.test(v); };
 const apJoined=sub=>{ const low=x=>apSubName(x).toLowerCase(), seen=new Set([low(sub)]), rest=[], cmp=(a,c)=>a<c?-1:a>c?1:0;
   (DB.suburb_groups||[]).filter(g=>g.mode==='one_suburb'&&(g.suburbs||[]).some(x=>low(x)===low(sub))).sort((a,c)=>cmp(String(a.name),String(c.name))||cmp(String(a.id),String(c.id)))
     .forEach(g=>(g.suburbs||[]).forEach(x=>{ const k=low(x); if(k&&!seen.has(k)){ seen.add(k); rest.push(apSubName(x)); } }));
