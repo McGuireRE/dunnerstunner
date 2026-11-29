@@ -25,10 +25,14 @@ const before = iso => new Date(Date.parse(iso + 'T12:00:00Z') - 864e5).toISOStri
 const sale1 = (i, suburb, on, price, address) => ({ id: 'MS' + i, suburb, sold_on: on, price, address, bedrooms: 3, bathrooms: 1, floor_m2: 100 + i, land_m2: 500 + i, property_type: 'house', days_to_sell: 10 + i, source: 'reinz', source_ref: 'R' + i, gathered_at: now });
 // Rbvale joined with Rbhill and Rbridge as one suburb (invented names); Othervale is in no group
 const JOINED = [sale1(10, 'Rbhill', day(0), 501000, 'RB 1 Hill Road, Rbhill'), sale1(11, 'Rbhill', day(2), 502000, 'RB 2 Hill Road, Rbhill'), sale1(12, '\u00a0rbhill\t ', day(40), 503000, 'RB 3 Hill Road, Rbhill'),
-  sale1(13, 'Rbhill', day(100), 504000, 'RB 4 Hill Road, Rbhill'), sale1(14, 'Rbridge', day(150), 505000, 'RB 5 Ridge Road, Rbridge'), sale1(15, 'Rbridge', day(200), 506000, 'RB 6 Ridge Road, Rbridge'),
+  Object.assign(sale1(13, 'Rbhill', day(100), 504000, 'RB 4 Hill Road, Rbhill'), { property_type: '' }), sale1(14, 'Rbridge', day(150), 505000, 'RB 5 Ridge Road, Rbridge'), sale1(15, 'Rbridge', day(200), 506000, 'RB 6 Ridge Road, Rbridge'),
   sale1(16, 'Rbhill', day(250), 507000, 'RB 7 Hill Road, Rbhill'), sale1(17, 'Rbvale', day(300), 508000, 'RB 8 Vale Road, Rbvale'),
   sale1(18, 'Rbvale', FROM, 509000, 'RB-EDGE-IN, Rbvale'), sale1(19, 'Rbvale', before(FROM), 510000, 'RB-EDGE-OUT, Rbvale'), sale1(20, 'Rbhill', day(-1), 511000, 'RB-FUTURE, Rbhill'),
-  sale1(21, 'Othervale', day(5), 512000, 'RB-NOT-JOINED, Othervale')];
+  sale1(21, 'Othervale', day(5), 512000, 'RB-NOT-JOINED, Othervale'),
+  // homes only (040, Tim 30 November 2026): a lifestyle block and a section are never counted; a sale Tim left out is not either;
+  // a blank type (RB 4 Hill Road above) counts as a home
+  Object.assign(sale1(22, 'Rbvale', day(6), 1250000, 'RB-LIFESTYLE, Rbvale'), { property_type: 'Lifestyle' }), Object.assign(sale1(23, 'Rbhill', day(8), 210000, 'RB-SECTION, Rbhill'), { property_type: 'Residential section' }),
+  Object.assign(sale1(24, 'Rbvale', day(9), 93000, 'RB-LEFT-OUT, Rbvale'), { left_out: true, left_out_by: 'agent-test@example.com', left_out_at: now })];
 const AV = '11111111-aaaa-4aaa-8aaa-0000000000a1', P1 = '22222222-bbbb-4bbb-8bbb-0000000000a1', C1 = '33333333-cccc-4ccc-8ccc-0000000000a1', C2 = '33333333-cccc-4ccc-8ccc-0000000000a2';
 const TIM = 'agent-test@example.com', OWNER = 'rb-owner@example.com';
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -108,9 +112,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   expect(out.capped === 5, 'the mock enforces the row limit on a table read: ' + out.capped);
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800); await shot(p, 'live');
   const live = await drawn(p);
-  out.live = { length: live.length, yours: /Yours/.test(live), suburb: /Everything that sold in Rbvale, Rbhill and Rbridge in the past year/.test(live), video: /apv-pvideo/.test(live), pyramid: /apv-pyr/.test(live), wording: /How buyers set the price\./.test(live) };
+  out.live = { length: live.length, yours: /Yours/.test(live), suburb: /Every home sold in Rbvale, Rbhill and Rbridge in the past year/.test(live), video: /apv-pvideo/.test(live), pyramid: /apv-pyr/.test(live), wording: /How buyers set the price\./.test(live) };
   expect(Object.values(out.live).every(Boolean) && /RB-TICKED: a little smaller than yours\./.test(live) && !/RB-UNTICKED draft/.test(live) && /RB 9 Other Street, Rbvale/.test(live) && /RB Tim/.test(live) && /027 000 1111/.test(live),
     'the live page draws the whole look (Yours, the joined suburbs\' past year with addresses, the video, the pyramid and wording, the ticked comparison, Tim\'s contact): ' + JSON.stringify(out.live));
+  expect(!/RB-LIFESTYLE|RB-SECTION|RB-LEFT-OUT/.test(live), 'homes only, and never a sale Tim left out (040)');
   expect(!/RB-OTHER-SUBURB|RB-NOT-JOINED/.test(live), 'only the suburb\'s own sales, and its joined suburbs\'');
   // the past year: a sale exactly 12 months ago is in, a day older is out, a future-dated one is out; newest first, comparables marked
   out.liveRows = await p.evaluate(() => Array.from(document.querySelectorAll('#apvDoc .apv-suburb tbody tr')).map(r => r.children[1].textContent));
@@ -121,7 +126,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
     && out.liveRows.includes('RB 3 Hill Road, Rbhill') && out.liveRows.filter(r => /^Comparable \d/.test(r)).length === 1, 'the past year, newest first, past the row limit (tabs and non-breaking spaces in names matched): 12 months ago in, a day older out, a future date out, joined suburbs in, the comparable marked: ' + JSON.stringify(out.liveRows));
   expect(out.liveTiles.join('|') === 'Homes sold=Past 12 months|Median sale price=Past 12 months|Lowest to highest=Past 12 months|Median days to sell=Past 12 months'
     && out.liveLede[0] === 'Every home sold in Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + ', not only the ones I picked above, so you can see the whole picture.'
-    && out.liveLede[1] === 'Source: REINZ, sales recorded for Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + '.', 'the tiles, lede and source speak of the past year: ' + JSON.stringify([out.liveTiles, out.liveLede]));
+    && out.liveLede[1] === 'Source: REINZ, home sales recorded for Rbvale, Rbhill and Rbridge in the 12 months to ' + TO + '.', 'the tiles, lede and source speak of the past year: ' + JSON.stringify([out.liveTiles, out.liveLede]));
   out.liveCut = await p.evaluate(() => ({ shown: Array.from(document.querySelectorAll('#apvDoc .apv-suburb tbody tr')).filter(r => r.offsetParent !== null).length, btn: (document.querySelector('#apvDoc [data-apv-suball]') || {}).textContent || '' }));
   expect(out.liveCut.shown === 10 && out.liveCut.btn === 'Show all 12 sales', 'on screen: the newest ten, then Show all: ' + JSON.stringify(out.liveCut));
   const plain = h => h.replace(/<[^>]+>/g, ''); out.reachLive = (/RB-REACH: any questions, ([^.]*)\./.exec(plain(live)) || [])[1];

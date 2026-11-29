@@ -605,6 +605,17 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   try{ const l=JSON.parse(localStorage.getItem('mockLw3cCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockLw3cCalls',JSON.stringify(l)); }catch(_){}
   if(!isAgentMe()) return bad('Agent only');
   const CP=()=>(DB.appraisal_comps||=[]), ws=s=>String(s||'').replace(/\s+/g,' ');
+  // 040: Tim's "Leave out of appraisals" switch on one sale, and the list he sets it from (every stored sale, newest first, with
+  // whether it is a home, the area it counts in, that area's past-year median of homes, and low: a home under half that median)
+  if(name==='agent_market_sale_leave_out'){ const r=(DB.market_sales||[]).find(x=>x.id===a.p_id); if(typeof a.p_left_out!=='boolean') return bad('Say whether to leave it out'); if(!r) return bad('That sale isn\'t stored');
+    Object.assign(r,{left_out:a.p_left_out,left_out_by:me.email,left_out_at:now()}); save(); return ok({id:r.id,left_out:r.left_out,left_out_by:r.left_out_by,left_out_at:r.left_out_at}); }
+  if(name==='agent_market_sales_review'){ const {from,to}=apPastYear(), cmp=(x,y)=>x<y?-1:x>y?1:0;
+    const L=(DB.market_sales||[]).map(r=>{ const subs=apJoined(r.suburb), want=new Set(subs.map(x=>x.toLowerCase()));
+      const pr=(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&!x.left_out&&apIsHome(x.property_type)&&want.has(apSubName(x.suburb).toLowerCase())).map(x=>+x.price).sort((p,q)=>p-q);
+      const med=pr.length?(pr.length%2?pr[(pr.length-1)/2]:(pr[pr.length/2-1]+pr[pr.length/2])/2):null;
+      return {id:r.id,suburb:r.suburb,sold_on:r.sold_on,price:r.price,address:r.address||'',property_type:r.property_type||'',source:r.source||'reinz',home:apIsHome(r.property_type),left_out:!!r.left_out,left_out_by:r.left_out_by||null,left_out_at:r.left_out_at||null,
+        area:subs.length<2?subs[0]:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],median:med==null?null:Math.round(med),low:med!=null&&apIsHome(r.property_type)&&+r.price<med/2}; });
+    return ok(L.sort((x,y)=>-cmp(x.sold_on,y.sold_on)||cmp(x.address,y.address)||(x.price-y.price)||cmp(String(x.id),String(y.id)))); }
   // 035: Tim's ticks on a report's reading, recorded once, only of items the reading holds
   if(name==='agent_report_imported'){ const r=(DB.appraisal_reports||[]).find(x=>x.id===a.p_report); if(!r) return bad('Report not found'); if(avSent(r.appraisal_id)) return bad(SENT_MSG); if(r.imported_at) return bad('What you ticked from this report is already recorded');
     const cs=a.p_comps||[], ms=a.p_months||[]; if(cs.some(x=>!(r.result.comps||[]).some(e=>e.id===x))) return bad("That comparable isn't in this report's reading"); if(ms.some(x=>!(r.result.market||[]).some(e=>e.id===x))) return bad("That month isn't in this report's reading");
@@ -750,6 +761,8 @@ const apPastYear=()=>{ const t=new Date(Date.now()).toLocaleDateString('en-CA',{
 // name then id), alphabetical
 // 039 ap_suburb_name: spaces, tabs, line breaks and non-breaking spaces run together as one space, trimmed (those only, as the database)
 const apSubName=x=>String(x==null?'':x).replace(/[ \t\n\r\f\v ]+/g,' ').replace(/^ | $/g,'');
+// 040 ap_is_home: a blank type is a home; a type naming lifestyle, a section, land, rural, commercial and the like is not
+const apIsHome=t=>!/(^|[^a-z0-9])(lifestyle|section|sections|land|rural|farm|farmlet|grazing|dairy|horticulture|horticultural|forestry|orchard|vineyard|commercial|industrial|retail|office|business|hospitality|carpark|car park|vacant)($|[^a-z0-9])/.test(apSubName(t).toLowerCase());
 const apJoined=sub=>{ const low=x=>apSubName(x).toLowerCase(), seen=new Set([low(sub)]), rest=[], cmp=(a,c)=>a<c?-1:a>c?1:0;
   (DB.suburb_groups||[]).filter(g=>g.mode==='one_suburb'&&(g.suburbs||[]).some(x=>low(x)===low(sub))).sort((a,c)=>cmp(String(a.name),String(c.name))||cmp(String(a.id),String(c.id)))
     .forEach(g=>(g.suburbs||[]).forEach(x=>{ const k=low(x); if(k&&!seen.has(k)){ seen.add(k); rest.push(apSubName(x)); } }));
@@ -757,7 +770,7 @@ const apJoined=sub=>{ const low=x=>apSubName(x).toLowerCase(), seen=new Set([low
 // 039 appraisal_suburb_sales(suburb): the past year's sales for the suburb and the suburbs joined with it, newest first (same day:
 // address, price, id), drawn fields only, as one value (no row limit); null for a blank suburb
 function apSuburbSales(raw){ const sub=apSubName(raw); if(!sub) return null; const {from,to}=apPastYear(), subs=apJoined(sub), want=new Set(subs.map(x=>x.toLowerCase())), cmp=(a,c)=>a<c?-1:a>c?1:0;
-  return {suburb:sub,suburbs:subs,area:subs.length<2?sub:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],from,to,rows:(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&want.has(apSubName(x.suburb).toLowerCase()))
+  return {suburb:sub,suburbs:subs,area:subs.length<2?sub:subs.slice(0,-1).join(', ')+' and '+subs[subs.length-1],from,to,rows:(DB.market_sales||[]).filter(x=>x.sold_on>=from&&x.sold_on<=to&&want.has(apSubName(x.suburb).toLowerCase())&&!x.left_out&&apIsHome(x.property_type))
     .slice().sort((a,c)=>-cmp(a.sold_on,c.sold_on)||cmp(String(a.address||''),String(c.address||''))||(+a.price- +c.price)||cmp(String(a.id),String(c.id))).map(x=>{ const o={}; ['suburb','sold_on','price','address','bedrooms','bathrooms','floor_m2','land_m2','days_to_sell','source'].forEach(k=>{ if(x[k]!=null) o[k]=x[k]; }); return o; })}; }
 function apBuildExtras(r,b,extras){ const out={}, sid=r.id;
   if(b.content.comps.length&&extras&&typeof extras==='object'&&'subject' in extras) out.subject=apSubject(extras.subject,!!(r.setup&&r.setup.showCv===true));
@@ -921,7 +934,7 @@ function rpcInner(name,a){
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
-  if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick'].includes(name)) return lw3cRpc(name,a,me);
+  if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review'].includes(name)) return lw3cRpc(name,a,me);
   if(AP_RPCS.includes(name)) return apRpc(name,a,me);
   if(SIGN_RPCS.includes(name)) return signRpc(name,a,me);
   if(DRAFT_RPCS.includes(name)) return draftRpc(name,a,me);

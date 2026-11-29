@@ -578,7 +578,7 @@
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from me$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^the buyers i have in mind$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
     [/^my opinion of price$/i, 'My opinion'], [/^how i would sell it$/i, 'Campaign'], [/^what my clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
-    [/^everything that sold in .+ in the past year$/i, 'The past year\'s sales']];
+    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
@@ -761,7 +761,8 @@
     const totals = [['Homes sold', String(rows.length)], ['Median sale price', dollars(med(pr))], ['Lowest to highest', dollars(pr[0]) + ' to ' + dollars(pr[pr.length - 1])]].concat(days.length ? [['Median days to sell', String(med(days))]] : []);
     const head = ['Sold', 'Address', 'Price', 'Bedrooms', 'Bathrooms', 'Floor', 'Land', 'Days to sell'];
     const cut = !old && rows.length > SUB_SCREEN;
-    return '<section class="apv-suburb"><h2>' + esc('Everything that sold in ' + area + (old ? ' last month' : ' in the past year')) + '</h2>'
+    // homes only since 040 (Tim, 30 November 2026: "Agreed, res homes only"), so the heading and source say homes
+    return '<section class="apv-suburb"><h2>' + esc(old ? 'Everything that sold in ' + area + ' last month' : 'Every home sold in ' + area + ' in the past year') + '</h2>'
       + '<p class="apv-lede">' + esc('Every home sold in ' + area + (old ? ' in ' + month : ' in the 12 months to ' + to) + ', not only the ones I picked above, so you can see the whole picture.') + '</p>'
       + '<div class="mk-tiles apv-sub-tiles">' + totals.map(([k, v]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(old ? month : 'Past 12 months') + '</div></div>').join('') + '</div>'
       + '<table class="apv-tbl apv-sub-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
@@ -770,7 +771,7 @@
         r.floor_m2 ? num1(r.floor_m2) + ' m²' : '', r.land_m2 ? num1(r.land_m2) + ' m²' : '', r.days_to_sell != null ? String(r.days_to_sell) : ''].map((v, j) => '<td data-h="' + esc(head[j]) + '">' + (j === 1 && ci >= 0 ? '<span class="apv-tag near">Comparable ' + (ci + 1) + '</span> ' : '') + esc(v) + '</td>').join('') + '</tr>'; }).join('')
       + '</tbody></table>'
       + (cut ? '<div class="toolbar no-print"><button type="button" class="btn ghost apv-sub-all" data-apv-suball>' + esc('Show all ' + rows.length + ' sales') + '</button></div>' : '')
-      + '<p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', sales recorded for ' + area + ' in ' + (old ? month : 'the 12 months to ' + to) + '.') + '</p></section>';
+      + '<p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', ' + (old ? 'sales' : 'home sales') + ' recorded for ' + area + ' in ' + (old ? month : 'the 12 months to ' + to) + '.') + '</p></section>';
   }
   // Tim's range is never on the early charts (Tim, 28 November 2026): the price evidence and the market charts show the sales alone, and
   // the range first appears in the opinion of price, as the pyramid

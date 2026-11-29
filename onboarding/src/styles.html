@@ -1454,6 +1454,13 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-sub-tiles { margin-top: 10px; }
 .apv-doc .apv-sub-tbl tr.apv-sub-comp td { background: var(--accent-soft); }
 .apv-doc .apv-sub-tbl .apv-tag { font-size: 12px; padding: 1px 8px; margin: 0 4px 0 0; }
+/* the stored sales and Tim's "Leave out of appraisals" switch (040) */
+.mkt-sales .what { width: 100%; overflow-wrap: anywhere; }
+.mkt-sales .what > .small { display: block; }
+.mkt-sales .mkt-lowflag { color: var(--warn); font-weight: 600; margin-top: 4px; }
+.mkt-sales .mkt-nothome { color: var(--muted); margin-top: 4px; }
+.mkt-sales li.out .what > strong, .mkt-sales li.out .what > .small:first-of-type { opacity: .6; }
+.mkt-sales .choice { margin-top: 6px; }
 /* the past year's sales (Tim, 29 November 2026): the newest ten on screen until "Show all" is tapped; print always shows every row */
 @media screen { .apv-doc .apv-suburb:not(.all) .apv-sub-tbl tr.apv-sub-more { display: none !important; } }
 .apv-doc .apv-pvideo { margin: 6px 0 22px; }

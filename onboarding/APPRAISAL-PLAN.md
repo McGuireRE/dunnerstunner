@@ -511,6 +511,15 @@ range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherr
   downloaded sealed file show every row. A copy sealed in the old shape ({suburb, month, rows}) still draws the old way. The database
   works the section out in one place (`appraisal_suburb_sales`); Tim's live page reads it through `agent_appraisal_suburb_sales` and
   Send seals the same, so no row limit can make the two differ. The list on the Comparables screen is now headed "Your suburb groups".
+  **Homes only, and Tim's switch (Tim, 30 November 2026, migration 040, not applied):** "Agreed, res homes only". The section counts
+  residential homes only: a sale whose type names lifestyle, a section or land, rural or farm, commercial, industrial, retail or office
+  property is never counted; house, unit, townhouse, apartment, flat and the like are, and a blank type counts as a home (a pack may
+  leave it out). The rule is one database function (`ap_is_home`), used by the live page and Send alike. The heading now reads
+  **Every home sold in {area} in the past year**, and the source "home sales recorded for ...", so it stays true. For a token or
+  part-share sale, the Market figures screen lists every stored sale (Tim only, newest first) with a "Leave out of appraisals" switch
+  on each home; a home sold for under half the past-year median of homes in its suburb or suburb group is flagged ("Well below the
+  usual prices here: possibly not a market sale") but never left out until Tim switches it. Importing a newer pack keeps his choice.
+  A copy already sent never changes.
 - **C. A personal message on YouTube or Vimeo** (Sections screen): only youtube.com, youtu.be and vimeo.com links; the set-up keeps the
   provider, id and Vimeo's privacy hash (`setup.pvideo`), never the link as typed (the field shows a plain link rebuilt from the id); the
   section (`pvideo`) keeps the same, and the page builds the player's address itself (youtube-nocookie.com/embed/ID,

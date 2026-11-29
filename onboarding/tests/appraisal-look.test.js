@@ -204,7 +204,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   const subRows = () => p.evaluate(() => { const s = document.querySelector('#apvDoc .apv-suburb'); return s ? { h: s.querySelector('h2').textContent, rows: Array.from(s.querySelectorAll('tbody tr')).map(r => (r.offsetParent !== null ? '' : 'hidden:') + r.children[1].textContent), btn: (s.querySelector('[data-apv-suball]') || {}).textContent || '' } : null; });
   out.yearPresent = await subRows();
   const yr = out.yearPresent || { rows: [] };
-  expect(yr.h === 'Everything that sold in Rbvale and Rblook in the past year' && yr.rows.length === 14 && yr.rows.filter(r => !/^hidden:/.test(r)).length === 10 && yr.rows.slice(0, 10).every(r => !/^hidden:/.test(r))
+  expect(yr.h === 'Every home sold in Rbvale and Rblook in the past year' && yr.rows.length === 14 && yr.rows.filter(r => !/^hidden:/.test(r)).length === 10 && yr.rows.slice(0, 10).every(r => !/^hidden:/.test(r))
     && yr.rows[0] === 'RB 40 Year Road' && yr.rows[13] === 'hidden:RB 53 Year Road' && yr.rows[3] === 'Comparable 1 RB 12 Look Road' && !yr.rows.some(r => /RB-TOO-OLD/.test(r)) && yr.btn === 'Show all 14 sales',
     'presenting: the joined suburbs named, newest first, the newest ten on screen, then Show all, the comparable marked: ' + JSON.stringify(yr));
   expect(!(await side(p)), 'presenting the past year: no sideways scroll at 390');
@@ -220,7 +220,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
     return { h: el.querySelector('h2').textContent, rows: Array.from(el.querySelectorAll('tbody tr')).map(r => r.children[1].textContent).join('|'), s: el.querySelector('.mk-tile .s').textContent, note: el.querySelector('.apv-note').textContent, btn: !!el.querySelector('[data-apv-suball]'),
       lone: lone.querySelector('h2').textContent, loneBtn: !!lone.querySelector('[data-apv-suball]'), loneNote: lone.querySelector('.apv-note').textContent }; });
   expect(out.oldShape.h === 'Everything that sold in Rbold last month' && out.oldShape.rows === 'RB 1 Old Road|RB 2 Old Road' && out.oldShape.s === 'October 2026' && out.oldShape.note === 'Source: REINZ, sales recorded for Rbold in October 2026.' && !out.oldShape.btn
-    && out.oldShape.lone === 'Everything that sold in Rbalone in the past year' && !out.oldShape.loneBtn && out.oldShape.loneNote === 'Source: REINZ, sales recorded for Rbalone in the 12 months to November 2026.', 'the old shape draws the old way; a suburb alone in the past year: ' + JSON.stringify(out.oldShape));
+    && out.oldShape.lone === 'Every home sold in Rbalone in the past year' && !out.oldShape.loneBtn && out.oldShape.loneNote === 'Source: REINZ, home sales recorded for Rbalone in the 12 months to November 2026.', 'the old shape draws the old way; a suburb alone in the past year: ' + JSON.stringify(out.oldShape));
   await X.ctx.close();
 
   // ── 2. Phone, dark ──

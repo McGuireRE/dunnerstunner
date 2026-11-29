@@ -11112,11 +11112,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // the shared market figures (market_months and market_sales): what is loaded, a preview of the report, and the import box.
   // The same store feeds every appraisal's market report and, later, the Quarterly market update.
+  // the stored sales with Tim's "Leave out of appraisals" switch (040). Appraisals count homes only (Tim, 30 November 2026: "Agreed,
+  // res homes only"); a home that sold for under half the usual price in its area is flagged for him to look at, never hidden by itself.
+  function mktSalesHTML(list, failed) {
+    if (failed) return '';
+    if (!list) return `<h2>The sales stored</h2><div class="card warnc tight" id="mktSales"><p class="small" style="margin:0">The list of sales didn't load. Check you have signal, then open this page again.</p></div>`;
+    if (!list.length) return '';
+    const nLow = list.filter(s => s.low && !s.left_out).length;
+    return `<h2>The sales stored</h2>
+      <div class="card tight" id="mktSales"><p class="small" style="margin:0 0 6px">Appraisals count homes only: a lifestyle block, a section, land or a commercial sale is never counted. Switch on "Leave out of appraisals" for a sale that wasn't a true market sale, such as a part share. Newest first.${nLow ? ` ${nLow === 1 ? 'One sale is' : nLow + ' sales are'} flagged below for you to look at.` : ''}</p>
+        <ul class="needs mkt-sales">${list.map(s => { const id = esc(s.id);
+          const what = [fmtDate(s.sold_on), APPR.dollars(s.price), String(s.property_type || '').trim() || 'type not given', s.area && s.area !== s.suburb ? 'counted in ' + s.area : ''].filter(Boolean).join(', ');
+          return `<li class="mkt-sale${s.left_out ? ' out' : ''}${s.low ? ' low' : ''}" data-sale="${id}"><div class="what"><strong translate="no">${esc(s.address || '(no address)')}</strong><span class="small"><span translate="no">${esc(s.suburb)}</span>. ${esc(what)}</span>
+            ${s.home ? '' : '<span class="small mkt-nothome">Not a home, so never counted on an appraisal.</span>'}
+            ${s.low ? `<span class="small mkt-lowflag">Well below the usual prices here (under half the ${esc(APPR.dollars(s.median))} median of homes in ${esc(s.area || s.suburb)} this past year): possibly not a market sale.</span>` : ''}
+            ${s.home ? `<label class="choice cb"><input type="checkbox" id="mktOut-${id}" data-mkt-out="${id}" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Leave out of appraisals</span><span class="cd">Only you see this switch.</span></span></label>
+            <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
+  }
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
     let months = [], nSales = 0, failed = false;
     try { months = (await must(sb.from('market_months').select('*').order('month'))) || []; nSales = ((await must(sb.from('market_sales').select('id'))) || []).length; } catch (_) { failed = true; }
+    // 040 (Tim, 30 November 2026): every stored sale, newest first, for his "Leave out of appraisals" switch. One value from the
+    // database (agent_market_sales_review), so no row limit cuts it; whether a sale counts as a home and the low-price flag are worked
+    // out there, by the same rule the appraisals use.
+    let review = null;
+    if (!failed) { try { const { data, error } = await sb.rpc('agent_market_sales_review'); if (!error && Array.isArray(data)) review = data; } catch (_) { review = null; } }
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#mktPage')) return;
     const areas = {}; months.forEach(m => { (areas[m.area] ||= []).push(m); });
@@ -11127,6 +11149,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight" id="mktHave">${Object.keys(areas).length ? `<ul class="needs">${Object.keys(areas).sort().map(a => { const L = areas[a].slice().sort((x, y) => (x.month < y.month ? -1 : 1)), last = L[L.length - 1];
         return `<li><div class="what"><strong translate="no">${esc(a)}</strong><span class="small">${L.length} month${L.length === 1 ? '' : 's'}, to ${esc(MKT.monthName(last.month))}; gathered ${esc(MKT.longDate(last.gathered_at))}</span></div></li>`; }).join('')}</ul>` : '<p class="small" style="margin:0">No market figures yet.</p>'}
         <p class="small" style="margin:8px 0 0">${nSales} individual sale${nSales === 1 ? '' : 's'} stored. Their addresses are for you only.</p></div>
+      ${mktSalesHTML(review, failed)}
       <h2>Import figures</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">Paste the market pack gathered from REINZ (format mre.market/1). A newer gathering replaces an older one for the same month; the same sale twice is stored once.</p>
         <label class="f" for="mktPack" style="margin-top:0">Pack</label><textarea id="mktPack" rows="5" data-nodirty spellcheck="false" placeholder='{"format":"mre.market/1","months":[...]}'></textarea>
@@ -11134,6 +11157,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${months.length ? `<h2>How it reads on an appraisal</h2><div class="apv-doc" id="mktPreview">${MKT.report(months, [], {})}</div>` : ''}
     </div>`;
     if (!keep) top();
+    // Tim's switch: left out of every appraisal's "Every home sold in ..." from now on (a copy already sent never changes)
+    $$('[data-mkt-out]').forEach(cb => cb.addEventListener('change', async () => { const id = cb.dataset.mktOut, on = cb.checked, note = $('#mktOutNote-' + id);
+      cb.disabled = true; if (note) { note.textContent = 'Saving...'; note.dataset.kind = 'busy'; }
+      let res = null, err = null; try { const r = await sb.rpc('agent_market_sale_leave_out', { p_id: id, p_left_out: on }); res = r.data; err = r.error; } catch (e) { err = e; }
+      cb.disabled = false;
+      if (err || !res) { cb.checked = !on; if (note) { note.textContent = netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'); note.dataset.kind = 'err'; } return; }
+      const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
+      if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; } }));
     $('#mktImport').addEventListener('click', async e => { const b = e.currentTarget; let pk = null;
       try { pk = JSON.parse($('#mktPack').value); } catch (_) { return atBtn(b, 'That isn\'t a pack: paste the whole of it, from the first { to the last }.', 'err'); }
       if (!pk || pk.format !== 'mre.market/1') return atBtn(b, 'That isn\'t a market pack (format mre.market/1).', 'err');
