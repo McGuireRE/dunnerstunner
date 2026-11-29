@@ -1,8 +1,8 @@
-import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/517293f7eae8e38728e01d669d09550831af8871/fn/shared.ts";
+import { admin, APP_URL, cors, esc, fmtDT, frontPageTable, json, sendMail, TIM_EMAIL, wrap } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/3c77513ace498abd69a813e24b06d09c2b487f5c/fn/shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import { contactMail, timTo } from "./contact_mail.ts";
 // Phase 2 adds makeFormPdf: repin both imports to the commit that contains it before deploying.
-import { makeAgreementPdf, makeFormPdf, makeNoticePdf, makeVariationPdf } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/517293f7eae8e38728e01d669d09550831af8871/fn/pdfload.ts";
+import { makeAgreementPdf, makeFormPdf, makeNoticePdf, makeVariationPdf } from "https://raw.githubusercontent.com/McGuireRE/dunnerstunner/3c77513ace498abd69a813e24b06d09c2b487f5c/fn/pdfload.ts";
 
 // LW3 phase E (037): the appraisal email Tim sends, and a vendor's opening, "I'd like to proceed" and own plan, told to Tim.
 // Relative imports: notify.ts is loaded from its raw GitHub URL pinned to a commit, so these come from the same commit.
