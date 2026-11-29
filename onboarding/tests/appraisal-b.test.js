@@ -112,18 +112,32 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
   ['Your home, as buyers would see it', 'What my clients say', 'apv-hero'].forEach(t => expect(!h.includes(t), 'switched on but empty: no ' + t + ' when presenting'));
 
-  // ── 2. the header: Leave it to Claude with a library link ──
+  // ── 2. the header: Leave it to Claude, from the header library (041, Tim 30 November 2026) ──
   await p.goto(sections()); await wait(p, 900);
-  expect(/Nothing|blank/.test(await p.textContent('#absHeader')) && !(await p.$('#absFrame')), 'Leave it to Claude with no link: no preview, no header');
-  await p.fill('#absLibUrl', 'javascript:alert(1)'); await p.dispatchEvent('#absLibUrl', 'change'); await wait(p, 300);
-  expect(/https:\/\//.test(await saveSections(p) || ''), 'a link that isn\'t https is refused at the button');
-  await p.fill('#absLibUrl', 'https://library.rbtest.invalid/rb-hill.jpg'); await p.dispatchEvent('#absLibUrl', 'change'); await wait(p, 400);
-  expect(!!(await p.$('#absFrame .apv-hero')) && /DunedinNZ/.test(await p.textContent('#absFrame')), 'the library photo previews, credited DunedinNZ');
+  expect(/Your header library is empty/.test(await p.textContent('#absHeader')) && !(await p.$('#absFrame')), 'Leave it to Claude with an empty library: no preview, no header, and where to load clips');
+  // a clip in the library (invented): the first loaded is the default, shown chosen, credited DunedinNZ
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.storage_objects['clips/rb-hill.mp4'] = { size: 4000, mime: 'video/mp4', bucket: 'header-library' }; d.storage_objects['stills/rb-hill.jpg'] = { size: 900, mime: 'image/jpeg', bucket: 'header-library' };
+    d.header_clips = [{ id: '0c0c0c0c-1111-4222-8333-000000000001', title: 'RB hill aerial', asset_ref: '100001', credit: 'DunedinNZ', bucket: 'header-library', path: 'clips/rb-hill.mp4', still_path: 'stills/rb-hill.jpg', file_name: '100001-rb-hill-aerial-preview.mp4', mime_type: 'video/mp4', size_bytes: 4000, still_mime: 'image/jpeg', sort_order: 1, is_default: true, archived_at: null, created_by: 'agent-test@example.com', created_at: new Date().toISOString() }];
+    localStorage.setItem('mockdb', JSON.stringify(d)); });
+  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
+  expect(/class="apv-hero[ "]/.test(h) && /Video: DunedinNZ/.test(h), 'not yet saved: the page already draws the library default, credited DunedinNZ');
+  await p.goto(sections()); await wait(p, 900);
+  out.pick = await p.evaluate(() => Array.from(document.querySelectorAll('#absHeader .hl-thumb')).map(l => l.querySelector('.hl-t').textContent + (l.querySelector('input').checked ? '*' : '') + (l.querySelector('.hl-def') ? '(default)' : '')));
+  expect(out.pick.join('|') === 'RB hill aerial*(default)' && !!(await p.$('#absFrame .apv-hero')) && /DunedinNZ/.test(await p.textContent('#absFrame')), 'the library as thumbnails, the default chosen and previewed: ' + JSON.stringify(out.pick));
   expect(!(await p.$('#absFrame h1, #absFrame .apv-kick, #absFrame .apv-vbtn')), 'the preview is the header alone: no hidden title, no Pause button');
-  expect(!(await p.$('#absCredit')), 'a library photo\'s credit is always DunedinNZ (no credit box)');
+  expect(!(await p.$('#absCredit')) && !!(await p.$('#absSpeed')), 'a library clip\'s credit is always DunedinNZ (no credit box); its slow-loop speed can be set');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved');
-  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p); out.libHero = h.slice(0, 600); out.libSetup = (await av(p)).setup.headerOpt;
-  expect(/class="apv-hero[ "]/.test(h) && /Photo: DunedinNZ/.test(h) && h.indexOf('apv-hero') >= 0 && h.indexOf('apv-hero') < h.indexOf('<h1'), 'presenting: the library header above the title, credited DunedinNZ');
+  out.libSetup = (await av(p)).setup.headerOpt;
+  expect(out.libSetup.clip === '0c0c0c0c-1111-4222-8333-000000000001' && !out.libSetup.url, 'saving keeps the chosen clip: ' + JSON.stringify(out.libSetup));
+  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p); out.libHero = h.slice(0, 600);
+  expect(/class="apv-hero[ "]/.test(h) && /Video: DunedinNZ/.test(h) && h.indexOf('apv-hero') >= 0 && h.indexOf('apv-hero') < h.indexOf('<h1') && /data-speed="0\.6"/.test(h), 'presenting: the library clip above the title, a slow loop, credited DunedinNZ');
+  // a link typed before the library still draws, until a clip is picked
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), v = d.appraisal_views.find(x => x.id === 'AVB'); v.setup.headerOpt = Object.assign({}, v.setup.headerOpt, { clip: '', url: 'https://library.rbtest.invalid/rb-hill.jpg' });
+    v.sections = v.sections.map(s => s.type === 'header' ? { type: 'header', stage: 1, src: 'library', url: 'https://library.rbtest.invalid/rb-hill.jpg', kind: 'image', credit: 'DunedinNZ' } : s); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
+  expect(/Photo: DunedinNZ/.test(h) && /rb-hill\.jpg/.test(h), 'an older typed link still draws');
+  await p.goto(sections()); await wait(p, 900);
+  expect(/linked file before the library existed/.test(await p.textContent('#absHeader')) && !(await p.$('#absHeader input[name="absClip"]:checked')), 'the Sections screen says so, with nothing picked');
 
   // ── 3. Use my own: a photo, framed, zoomed, brightened and credited ──
   await p.goto(sections()); await wait(p, 900);

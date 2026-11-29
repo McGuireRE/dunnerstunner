@@ -311,6 +311,16 @@
   const MOCKUP_LABEL = 'A mockup of how your listing could look, to show you how I would present your home. It is not live, and nothing has been advertised.';
   const LIBRARY_CREDIT = 'DunedinNZ';
   const VIDEO_URL = /\.(mp4|webm|mov)(?:[?#]|$)/i;
+  const CLIP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  // the header library's default (041, Tim 30 November 2026: "default to the signal hill aerial one"): an appraisal written from its
+  // set-up with no header of its own, and not "Use my own", draws the default clip at the usual framing and speed. Exactly the section
+  // migration 041's appraisal_snapshot_build puts first in a sealed copy, so the live page and the copy draw alike. Nothing is saved.
+  const defaultHeader = id => ({ type: 'header', stage: 1, src: 'clip', clip: String(id), kind: 'video', credit: 'DunedinNZ', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: 0.6 });
+  function withDefaultHeader(rec, defaultId) {
+    const secs = ((rec && rec.sections) || []).filter(x => x && typeof x === 'object');
+    if (!CLIP_ID.test(String(defaultId || '')) || !(rec && rec.setup && rec.setup.v) || rec.setup.header === 'own' || secs.some(x => x.type === 'header')) return rec;
+    return Object.assign({}, rec, { sections: [defaultHeader(defaultId)].concat(rec.sections || []) });
+  }
   const httpsUrl = u => /^https:\/\/[^\s"'<>]+$/.test(String(u || '').trim()) && String(u).length <= 1000;
   const num0 = (v, lo, hi, d) => { const n = +v; return isFinite(n) && v !== '' && v != null ? Math.max(lo, Math.min(hi, n)) : d; };
   // the header clip (Tim, 28 November 2026, 9:22am): a segment of 4 to 12 seconds (8 unless Tim sets it), played slowly (0.5 to 1.0,
@@ -346,9 +356,13 @@
   function phaseB(s) {
     const o = { header: null, before: [], reviews: null, pvideo: null }, ho = s.headerOpt || {};
     const frame = { focus: { x: num0((ho.focus || {}).x, 0, 100, 50), y: num0((ho.focus || {}).y, 0, 100, 50) }, zoom: num0(ho.zoom, 1, 3, 1), bright: num0(ho.bright, 0.5, 1.5, 1) };
-    if (s.header === 'own' ? !!ho.asset : httpsUrl(ho.url)) {
+    // 041 (Tim, 30 November 2026): "Leave it to Claude" with a clip picked from his header library (ho.clip); a link typed before the
+    // library (ho.url) still draws; neither: no header is written, and the library's default is drawn (withDefaultHeader)
+    const clip = s.header !== 'own' && CLIP_ID.test(String(ho.clip || '')) ? String(ho.clip) : '';
+    if (s.header === 'own' ? !!ho.asset : clip || httpsUrl(ho.url)) {
       o.header = s.header === 'own'
         ? Object.assign({ type: 'header', stage: STAGES.header, src: 'asset', asset: String(ho.asset), kind: ho.kind === 'video' ? 'video' : 'image', credit: String(ho.credit || '').replace(/\s+/g, ' ').trim().slice(0, 120) }, frame)
+        : clip ? Object.assign({ type: 'header', stage: STAGES.header, src: 'clip', clip, kind: 'video', credit: LIBRARY_CREDIT }, frame)
         : Object.assign({ type: 'header', stage: STAGES.header, src: 'library', url: String(ho.url).trim(), kind: VIDEO_URL.test(ho.url) ? 'video' : 'image', credit: LIBRARY_CREDIT }, frame);
       // a video header is a short slow loop (Tim, 28 November 2026, 9:22am): its playback speed, 0.5 to 1.0, 0.6 unless Tim sets it
       if (o.header.kind === 'video') o.header.speed = clipSpeed(ho.speed);
@@ -402,7 +416,7 @@
   function hero(sec, ev, head, preview) {
     let url = '', still = '', mime = '';
     if (sec.src === 'library') { if (!httpsUrl(sec.url)) return ''; url = sec.url; }
-    else { const a = ((ev && ev.assets) || {})[sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
+    else { const a = ((ev && ev.assets) || {})[sec.src === 'clip' ? sec.clip : sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
     const st = styleOf(sec), credit = String(sec.credit || '').trim();
     const media = sec.kind === 'video'
       ? '<video class="apv-hero-m" autoplay muted loop playsinline preload="metadata" data-speed="' + esc(clipSpeed(sec.speed)) + '"' + (still ? ' poster="' + esc(still) + '"' : '') + ' style="' + st + '" aria-hidden="true"><source src="' + esc(url) + '"' + (mime ? ' type="' + esc(mime) + '"' : '') + '></video>'
@@ -410,7 +424,7 @@
       : '<img class="apv-hero-m" src="' + esc(url) + '" alt="" style="' + st + '">';
     // a video header has the sample's Pause and Play button (screen only; it stays still for reduced motion)
     return '<figure class="apv-hero' + (sec.kind === 'video' ? ' vid' : '') + (sec.kind === 'video' && !still ? ' nostill' : '') + (head ? ' has-head' : '') + '" data-stage="' + esc(sec.stage) + '">' + media
-      + (credit ? '<figcaption class="apv-credit">' + esc((sec.src === 'library' ? (sec.kind === 'video' ? 'Video: ' : 'Photo: ') : '') + credit) + '</figcaption>' : '')
+      + (credit ? '<figcaption class="apv-credit">' + esc((sec.src === 'library' || sec.src === 'clip' ? (sec.kind === 'video' ? 'Video: ' : 'Photo: ') : '') + credit) + '</figcaption>' : '')
       + (sec.kind === 'video' && !preview ? '<button type="button" class="apv-vbtn no-print" data-apv-nav data-apv-vid>Pause</button>' : '')
       + (head ? '<div class="apv-hero-in">' + head + '</div>' : '') + '</figure>';
   }
@@ -961,7 +975,7 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

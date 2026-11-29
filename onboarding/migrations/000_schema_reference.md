@@ -764,3 +764,26 @@ Builds on 034 and 039 (live). Additive only: three new columns with defaults, ne
   figures screen.
 Tests: tests/appraisal-suburb-homes-rollback.js/.sql on the stand-in chain with 037 and 039 applied (ends with Send sealing exactly the
 live read); browser tests tests/appraisal-market-sales.test.js and tests/appraisal-sealed-look.test.js.
+
+## 041 The header library (Tim, 30 November 2026: "i'd like them selectable for the header of my appraisals. default to the signal hill aerial one."; tested in a rollback block on a local PostgreSQL stand-in built to live 040, NOT yet on the live project)
+Builds on 036 and 037 to 040 (live). Additive only: a private bucket and its policies, one table with its guard, new functions, and two
+037 functions replaced with only what must change.
+- Bucket `header-library` (private, 50 MB, video/mp4 and JPEG, PNG or WebP): `clips/` and `stills/` only. Tim reads and adds
+  (`header_library_agent_read`, `header_library_agent_add`); a file is removed only once no clip names it (`header_library_agent_remove`).
+  Vendors and anon: nothing. The Dunedin NZ Visual Library's terms restrict passing the files on and changing them: never in the repo,
+  never public, never re-encoded.
+- `header_clips` (id, title, asset_ref, credit default 'DunedinNZ', bucket, path, still_path, file_name, mime_type, size_bytes, still_mime,
+  sort_order, is_default, archived_at, created_by, created_at). RLS: Tim only (`header_clips_agent`). At most one default
+  (`header_clips_one_default`), never an archived one. Trigger `guard_header_clip`: the file and still in storage first (type and size
+  read from there; MP4 only; a photo still); files never change; the first clip loaded becomes the default; a clip used on an appraisal
+  (setup.headerOpt.clip, a header section, or a sealed copy's assets) is never deleted, nor the default while other clips remain.
+- `agent_header_clip_default(p_id)`, `agent_header_clip_archive(p_id, p_archived)`: security definer, is_agent, granted to authenticated.
+- `ap_clip_copy(p_aid, p_clip)` (internal): {path, still_path} of the byte-for-byte copy the page makes at Send
+  (appraisals/<id>/header/library-<clip>.mp4 in appraisal-video, .jpg in appraisal-media), or null.
+- `appraisal_section_clean` (037): a header also keeps `clip`. `appraisal_snapshot_build` (039's text): an appraisal written from its
+  set-up with no header of its own, and not "Use my own", gets the library default as its first section ({type header, stage 1, src
+  clip, clip, kind video, credit DunedinNZ, focus 50/50, zoom 1, bright 1, speed 0.6}, as appraisal-core.js defaultHeader); `clip` is
+  left out of the contact check (an id, not wording); a clip header's copy is frozen in `assets` (bucket appraisal-video, still in
+  appraisal-media) and listed in `paths`, or left out and listed for Tim. Grants and settings unchanged.
+Tests: tests/header-library-rollback.js/.sql on the stand-in chain (037, 039 and 040 applied; ends with Send sealing the clip); browser
+tests tests/appraisal-header-library.test.js and tests/appraisal-b.test.js.

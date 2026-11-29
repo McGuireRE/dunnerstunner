@@ -516,11 +516,22 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // ── migration 034 (LW3 phase C): comparables, photos, the never-mix list and the market store, mirroring the database ──
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
-const LW3C_TABLES=['appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
+const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
   'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans'];   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
+// 041: the private header library bucket and its clips
+const HLB_M='header-library', HL_MIME=['video/mp4','image/jpeg','image/png','image/webp'];
+const hlUsed=id=>(DB.appraisal_snapshots||[]).some(s=>s.content&&s.content.assets&&id in s.content.assets)||(DB.appraisal_views||[]).some(v=>((v.setup||{}).headerOpt||{}).clip===id||(Array.isArray(v.sections)?v.sections:[]).some(e=>e&&e.clip===id));
+function headerLibBucket(){ return {
+  upload:(p,blob,o)=>{ logCall('up:'+HLB_M+':'+p); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');
+    if(!/^(clips|stills)\/[^/]+$/.test(String(p))) return bad('new row violates row-level security policy');
+    if(SO()[p]) return Promise.resolve({data:null,error:{message:'The resource already exists',statusCode:'409'}});
+    const mime=(o&&o.contentType)||blob.type; if(!HL_MIME.includes(mime)) return bad('mime type '+mime+' is not supported'); if(blob.size>52428800) return bad('The object exceeded the maximum allowed size');
+    SO()[p]={size:blob.size,mime,bucket:HLB_M}; (window.__repoBlobs||={})[p]=blob; blobKeep(p,blob); save(); return ok({path:p}); },   // kept across page loads, as storage keeps it
+  createSignedUrl:p=>{ if(offline()) return netFail(); if(!isAgentMe()||!SO()[p]||SO()[p].bucket!==HLB_M) return bad('Object not found'); const bl=(window.__repoBlobs||{})[p]; return ok({signedUrl:bl?URL.createObjectURL(bl):(SO()[p].mime==='video/mp4'?'data:video/mp4;base64,':PNG1)}); },
+  remove:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok([]); const gone=(ps||[]).filter(p=>SO()[p]&&SO()[p].bucket===HLB_M&&!(DB.header_clips||[]).some(c=>c.path===p||c.still_path===p)); gone.forEach(p=>{ delete SO()[p]; }); save(); return ok(gone.map(name=>({name}))); } }; }
 const avSent=id=>(DB.appraisal_views||[]).some(v=>v.id===id&&v.status==='sent');
 function avGuard(op,payload,rows){ const list=Array.isArray(payload)?payload:[payload];
   if(op==='update'){ rows.forEach(r=>{ if(r.status==='sent') throw new Error(SENT_MSG); const n=Object.assign({},r,payload);
@@ -565,6 +576,25 @@ function lw3cTable(table,op,payload,rows,single){
     if(op==='update') rows.forEach(r=>{ if(avSent(r.appraisal_id)) throw new Error(SENT_MSG); if(['appraisal_id','path','mime_type','size_bytes','source','created_at','page_url'].some(k=>k in payload&&!same(payload[k]??null,r[k]??null))) throw new Error("Where a photo is kept, and what it is, can't change");
       if(payload.comp_id&&!(DB.appraisal_comps||[]).some(c=>c.id===payload.comp_id&&c.appraisal_id===r.appraisal_id)) throw new Error("That comparable isn't on this appraisal"); });
   }
+  // 041 header_clips (guard_header_clip): the file and still in storage (type and size from there), an MP4 and a photo; files never
+  // change; the first clip becomes the default; at most one default, never an archived one; a clip an appraisal uses is never deleted
+  if(table==='header_clips'){ const HC=()=>(DB.header_clips||=[]);
+    if(op==='insert') list.forEach(n=>{ if(!/^clips\/[A-Za-z0-9._-]{1,200}$/.test(String(n.path||''))) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_path_check"');
+      if(n.still_path!=null&&!/^stills\/[A-Za-z0-9._-]{1,200}$/.test(String(n.still_path))) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_still_path_check"');
+      if(!String(n.title||'').trim()||String(n.title).length>120) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_title_check"');
+      if(n.asset_ref!=null&&!/^\d{1,20}$/.test(String(n.asset_ref))) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_asset_ref_check"');
+      if(HC().some(c=>c.path===n.path)) throw new Error('duplicate key value violates unique constraint "header_clips_path_key"');
+      const o=SO()[n.path]; if(!o||o.bucket!==HLB_M) throw new Error("The clip isn't in storage yet. Try again"); n.bucket=HLB_M; n.mime_type=o.mime; n.size_bytes=o.size;
+      if(n.mime_type!=='video/mp4') throw new Error('Header clips must be MP4 videos'); if(n.size_bytes>52428800) throw new Error('Clips over 50 MB are refused');
+      n.still_mime=null; if(n.still_path){ const so=SO()[n.still_path]; if(!so||so.bucket!==HLB_M) throw new Error("The still frame isn't in storage yet. Try again"); if(!AM_MIME.includes(so.mime)) throw new Error('A still frame must be a JPEG, PNG or WebP photo'); n.still_mime=so.mime; } else n.still_path=null;
+      n.credit=n.credit||'DunedinNZ'; n.file_name=n.file_name||''; n.sort_order=n.sort_order||0; n.archived_at=n.archived_at||null; n.created_by=meEmail(); n.created_at=now();
+      n.is_default=!n.archived_at&&!HC().some(c=>c.is_default); });
+    if(op==='update') rows.forEach(r=>{ if(['bucket','path','still_path','mime_type','size_bytes','still_mime','created_by','created_at'].some(k=>k in payload&&!same(payload[k]??null,r[k]??null))) throw new Error("A clip's file never changes. Load it again as a new clip instead");
+      const n=Object.assign({},r,payload); if(n.is_default&&n.archived_at) throw new Error('new row for relation "header_clips" violates check constraint "header_clips_check"');
+      if(n.is_default&&HC().some(c=>c!==r&&c.is_default)) throw new Error('duplicate key value violates unique constraint "header_clips_one_default"'); });
+    if(op==='delete') rows.forEach(r=>{ if(hlUsed(r.id)) throw new Error('This clip is used on an appraisal, so it can be archived but never deleted');
+      if(r.is_default&&HC().some(c=>c.id!==r.id&&!c.archived_at)) throw new Error('This is your default header. Choose another default first'); });
+  }
   if(table==='suburb_groups'&&(op==='insert'||op==='update')) (op==='insert'?list:rows.map(r=>Object.assign({},r,payload))).forEach(n=>{ if(!String(n.name||'').trim()) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_name_check"'); if(!Array.isArray(n.suburbs)||!n.suburbs.length||n.suburbs.length>40) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_suburbs_check"'); if(n.mode!=null&&!['never_mix','case_by_case','one_suburb'].includes(n.mode)) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_mode_check"'); if(op==='insert'){ n.kind=n.kind||'never_mix'; n.note=n.note||''; n.mode=n.mode||'never_mix'; } });
   if(op==='delete'){ DB[table]=(DB[table]||[]).filter(r=>!rows.includes(r)); save(); return {data:null,error:null}; }
   return null; }
@@ -605,6 +635,12 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   try{ const l=JSON.parse(localStorage.getItem('mockLw3cCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockLw3cCalls',JSON.stringify(l)); }catch(_){}
   if(!isAgentMe()) return bad('Agent only');
   const CP=()=>(DB.appraisal_comps||=[]), ws=s=>String(s||'').replace(/\s+/g,' ');
+  // 041: one default at a time, never archived; archive or bring back (the default never archived; brought back with no default: it)
+  if(name==='agent_header_clip_default'){ const HC=(DB.header_clips||=[]), c=HC.find(x=>x.id===a.p_id); if(!c) return bad("That clip isn't in your library"); if(c.archived_at) return bad("An archived clip can't be the default. Bring it back first");
+    HC.forEach(x=>{ x.is_default=x.id===c.id; }); save(); return ok({id:c.id,is_default:true}); }
+  if(name==='agent_header_clip_archive'){ const HC=(DB.header_clips||=[]), c=HC.find(x=>x.id===a.p_id); if(typeof a.p_archived!=='boolean') return bad('Say whether to archive it'); if(!c) return bad("That clip isn't in your library");
+    if(a.p_archived&&c.is_default) return bad('This is your default header. Choose another default first');
+    c.archived_at=a.p_archived?(c.archived_at||now()):null; if(!a.p_archived&&!HC.some(x=>x.is_default)) c.is_default=true; save(); return ok({id:c.id,archived_at:c.archived_at,is_default:!!c.is_default}); }
   // 040: Tim's "Leave out of appraisals" switch on one sale, and the list he sets it from (every stored sale, newest first, with
   // whether it is a home, the area it counts in, that area's past-year median of homes, and low: a home under half that median)
   if(name==='agent_market_sale_leave_out'){ const r=(DB.market_sales||[]).find(x=>x.id===a.p_id); if(typeof a.p_left_out!=='boolean') return bad('Say whether to leave it out'); if(!r) return bad('That sale isn\'t stored');
@@ -742,7 +778,7 @@ function apSecClean(s){ if(!s||typeof s!=='object'||Array.isArray(s)) return nul
   else if(t==='methodcards') o={rec:apS(s.rec),items:apObjs(s.items,m=>({key:apS(m.key),name:apS(m.name),how:apS(m.how),suits:apS(m.suits),know:apS(m.know)}))};
   else if(t==='plans') o={included:apS(s.included),items:apObjs(s.items,p=>({key:apS(p.key),name:apS(p.name),price:apN(p.price),tagline:apS(p.tagline),items:apLines(p.items),rec:apB(p.rec)}))};
   else if(t==='panel') o={title:apS(s.title),items:apLines(s.items)};
-  else if(t==='header') o={stage:apN(s.stage),src:apS(s.src),asset:apS(s.asset),url:/^https:\/\/[^\s"'<>]+$/.test(s.url||'')?s.url:undefined,kind:apS(s.kind),credit:apS(s.credit),focus:s.focus&&typeof s.focus==='object'?{x:apN(s.focus.x),y:apN(s.focus.y)}:undefined,zoom:apN(s.zoom),bright:apN(s.bright),speed:apN(s.speed)};
+  else if(t==='header') o={stage:apN(s.stage),src:apS(s.src),asset:apS(s.asset),clip:apS(s.clip),url:/^https:\/\/[^\s"'<>]+$/.test(s.url||'')?s.url:undefined,kind:apS(s.kind),credit:apS(s.credit),focus:s.focus&&typeof s.focus==='object'?{x:apN(s.focus.x),y:apN(s.focus.y)}:undefined,zoom:apN(s.zoom),bright:apN(s.bright),speed:apN(s.speed)};
   else if(t==='intro') o={stage:apN(s.stage),asset:apS(s.asset)}; else if(t==='heard') o={stage:apN(s.stage),items:apLines(s.items)};
   else if(t==='home') o={stage:apN(s.stage),label:apS(s.label),photos:apLines(s.photos),details:(Array.isArray(s.details)?s.details:[]).filter(d=>Array.isArray(d)&&typeof d[0]==='string'&&typeof d[1]==='string').map(d=>[d[0],d[1]]),
     ad:s.ad&&typeof s.ad==='object'&&!Array.isArray(s.ad)&&(s.ad.ticked===undefined||s.ad.ticked===true)?{title:apS(s.ad.title),paras:apLines(s.ad.paras)}:undefined};
@@ -788,10 +824,13 @@ function apBuildExtras(r,b,extras){ const out={}, sid=r.id;
     s.channels=(sp.channels||[]).filter(c=>c&&['call','text','email','form','whatsapp','messenger','discord','telegram','signal'].includes(c.key)).map(c=>({key:c.key,value:c.value||''})); out.site=s; }
   Object.assign(b.content,out); return b; }
 function apBuild(r){
-  const secs=(r.sections||[]).map(apSecClean).filter(Boolean), f=r.fields||{};
+  let secs=(r.sections||[]).map(apSecClean).filter(Boolean); const f=r.fields||{};
+  // 041: no header of its own (and not "Use my own"): the library's default, as the live page draws it
+  { const dc=(DB.header_clips||[]).find(c=>c.is_default&&!c.archived_at);
+    if(dc&&r.setup&&r.setup.v&&r.setup.header!=='own'&&!secs.some(s=>s.type==='header')) secs=[{type:'header',stage:1,src:'clip',clip:dc.id,kind:'video',credit:'DunedinNZ',focus:{x:50,y:50},zoom:1,bright:1,speed:0.6}].concat(secs); }
   const flds={}; if(Array.isArray(f.ranges)) flds.ranges=f.ranges.filter(q=>q&&typeof q==='object').map(q=>{ const o={}; ['key','option','involves','low','high'].forEach(k=>{ if(q[k]!=null) o[k]=q[k]; }); return o; }); if(typeof f.bedrooms==='string') flds.bedrooms=f.bedrooms; if(f.method&&typeof f.method==='object'){ flds.method={}; ['name','key','text'].forEach(k=>{ if(f.method[k]!=null) flds.method[k]=f.method[k]; }); }
   let w=apprWording([secs,flds,r.title,r.prepared_for,r.address]); if(w) throw new Error(w);
-  const chk=apStrings([secs.map(s=>{ const o=Object.assign({},s); delete o.url; delete o.asset; delete o.photos; return o; }),Object.assign({},flds,{ranges:(flds.ranges||[]).map(q=>({option:q.option,involves:q.involves}))}),r.title,r.prepared_for]).find(apContact);
+  const chk=apStrings([secs.map(s=>{ const o=Object.assign({},s); delete o.url; delete o.asset; delete o.photos; delete o.clip; return o; }),Object.assign({},flds,{ranges:(flds.ranges||[]).map(q=>({option:q.option,involves:q.involves}))}),r.title,r.prepared_for]).find(apContact);
   if(chk) throw new Error('This wording holds a link, a phone number or an email, which don\'t belong on an appraisal: "'+chk.slice(0,80)+'". Change it on the set-up or sections screen, then send.');
   const comps=[], photos={}, paths=[], left_out=[];
   (DB.appraisal_comps||[]).filter(c=>c.appraisal_id===r.id&&c.shown!==false).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(c=>{
@@ -807,6 +846,12 @@ function apBuild(r){
       months=rows.filter(m=>ix(m.month)>=hi-11).sort((a,b)=>ix(a.month)-ix(b.month)).map(m=>{ const o=Object.assign({},m); delete o.id; delete o.source_url; delete o.updated_at; return o; }); } }
   const assets={}, aids=secs.filter(s=>(s.type==='header'&&s.src==='asset')||s.type==='intro').map(s=>s.asset);
   (DB.appraisal_assets||[]).filter(x=>x.appraisal_id===r.id&&aids.includes(x.id)).forEach(x=>{ assets[x.id]={bucket:x.bucket,path:x.path,mime:x.mime_type,kind:x.kind,role:x.role}; if(x.still_path) assets[x.id].still_path=x.still_path; paths.push({bucket:x.bucket,path:x.path}); if(x.still_path) paths.push({bucket:AMB,path:x.still_path}); });
+  // 041 ap_clip_copy: a library clip's byte-for-byte copy made at Send in the appraisal's own header folder; not there: left out, listed
+  Array.from(new Set(secs.filter(s=>s.type==='header'&&s.src==='clip'&&UUIDX.test(String(s.clip||''))).map(s=>s.clip))).forEach(cid=>{
+    const base='appraisals/'+r.id+'/header/library-'+cid, v=SO()[base+'.mp4'], st=SO()[base+'.jpg'];
+    if(!(DB.header_clips||[]).some(c=>c.id===cid)||!v||v.bucket!==AVB){ left_out.push({what:'header',why:'The header clip from your library couldn\'t be copied into the appraisal.'}); return; }
+    assets[cid]={bucket:AVB,path:base+'.mp4',mime:'video/mp4',kind:'video',role:'header'}; paths.push({bucket:AVB,path:base+'.mp4'});
+    if(st&&st.bucket===AMB){ assets[cid].still_path=base+'.jpg'; paths.push({bucket:AMB,path:base+'.jpg'}); } });
   const home={}, hids=[].concat(...secs.filter(s=>s.type==='home').map(s=>s.photos||[]));
   (DB.property_documents||[]).filter(d=>d.property_id===r.property_id&&hids.includes(d.id)&&d.kind==='Photo'&&!d.archived_at&&d.bucket==='property-files'&&/^image\//.test(d.mime_type||'')).forEach(d=>{ home[d.id]={path:d.path}; if(d.room) home[d.id].room=d.room; paths.push({bucket:'property-files',path:d.path}); });
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
@@ -936,7 +981,7 @@ function rpcInner(name,a){
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
-  if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review'].includes(name)) return lw3cRpc(name,a,me);
+  if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);
   if(AP_RPCS.includes(name)) return apRpc(name,a,me);
   if(SIGN_RPCS.includes(name)) return signRpc(name,a,me);
   if(DRAFT_RPCS.includes(name)) return draftRpc(name,a,me);
@@ -2360,7 +2405,7 @@ window.supabase={createClient(){ return {
     if(n==='notify'&&o.body.type==='form_signed'){ const fm=(DB.property_forms||[]).find(x=>x.id===o.body.form_id); if(fm&&fm.status==='signed'&&(fm.kind==='healthy_homes'||fm.countersigned_at)&&!fm.document_id&&fm.agreement_id===o.body.agreement_id){ const d={id:uid(),property_id:fm.property_id,kind:fm.kind==='healthy_homes'?'Healthy Homes checklist and statement':'Vendor Declaration',name:(fm.kind==='healthy_homes'?'Healthy-Homes-Checklist-and-Statement':'Vendor-Declaration')+'.pdf',path:'properties/'+fm.property_id+'/generated/'+fm.id+'.pdf',source:'generated',created_by:'system',created_at:now(),bucket:'private',folder:'agency'}; (DB.property_documents||=[]).push(d); fm.document_id=d.id; save(); } }
     if(n==='notify'&&o.body.type==='contact') return contactNotify(o.body);
     return ok({ok:true});}},
-  storage:{from(b){ if(b===RB) return repoBucket(); if(b===AMB) return apprBucket(); if(b===AVB) return videoBucket(); if(b===SPB) return sitePublicBucket(); return{upload:(p)=>ok({path:p}),createSignedUrl:()=>ok({signedUrl:PNG1})}}},
+  storage:{from(b){ if(b===RB) return repoBucket(); if(b===AMB) return apprBucket(); if(b===AVB) return videoBucket(); if(b===SPB) return sitePublicBucket(); if(b===HLB_M) return headerLibBucket(); return{upload:(p)=>ok({path:p}),createSignedUrl:()=>ok({signedUrl:PNG1})}}},
   auth:{getSession:()=>ok({session:S}),onAuthStateChange(){},signInWithOtp:o=>{ try{ const l=JSON.parse(localStorage.getItem('otpLog')||'[]'); l.push(o||null); localStorage.setItem('otpLog',JSON.stringify(l)); }catch(_){} return ok({}); },   // otpLog: each sign-in link asked for, with where it brings the person back to
  signOut:async()=>{localStorage.removeItem('mocksession');}}
 };}};

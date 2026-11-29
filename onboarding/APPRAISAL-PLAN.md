@@ -565,6 +565,34 @@ range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherr
   About images' public links, whose phone and email already follow the switches) as they stood when sent. The price pyramid needs
   nothing more: it is drawn from `fields.ranges` and the opinion section's `wording`, both already in the sections.
 
+## The header library (Tim, 30 November 2026, migration 041, not applied)
+
+Tim, 10:20am: "i'd like them selectable for the header of my appraisals. default to the signal hill aerial one." "Them" are his
+Dunedin NZ Visual Library clips (720p preview MP4s, 13 to 20 seconds, royalty free, "Please Credit: DunedinNZ").
+
+- **Licence.** The library's terms restrict passing the files on and changing them. So the clips are never in this (public)
+  repository and never at a public address: they live in a private bucket (`header-library`) and are only ever opened through
+  short-lived signed links, by Tim and by a vendor reading their own appraisal. They are never re-encoded or edited: looping, slow
+  playback and framing are playback settings only. The credit "Video: DunedinNZ" always shows.
+- **Loading** (`/appraisals/headers`, Tim only, linked from the set-up and Sections screens): choose or drop several MP4s at once, with
+  their licence notes (.txt) if he has them. The asset number, title and credit come from a note when there is one, otherwise from the
+  file name (`<asset number>-...-<title words>-preview.mp4`). Each file says plainly what it became ("Added as ...", "Already in your
+  library, so it was skipped", or why it wasn't loaded). The still for each clip is its first frame, taken in Tim's browser and kept
+  beside it (the clip itself is untouched). Tim edits titles, makes one clip the default, archives or brings one back, and deletes an
+  unused one. The first clip loaded becomes the default; there is never more than one, and the default can't be archived or deleted
+  (choose another first). A clip used on an appraisal (a saved draft or a sent copy) can be archived but never deleted.
+- **Choosing.** On the set-up and Sections screens, "Leave it to Claude" shows the library as thumbnails (title under each, the default
+  marked); "Use my own" upload is unchanged. Saving either screen keeps the clip chosen (setup.headerOpt.clip, written into the header
+  section as today). A link typed before the library still draws until a clip is picked.
+- **The default, drawn.** An appraisal written from its set-up with no header of its own, and not "Use my own", draws the library's
+  default when it is drawn (`APPR.withDefaultHeader`): Cam's appraisal and the other drafts pick it up with nothing written into their
+  saved records. Saving the set-up or Sections screen writes the clip shown as chosen.
+- **Playback** as phase B: muted, looped, Tim's speed (0.6 unless he sets it), the still for print and reduced motion.
+- **At Send** the page copies the clip byte for byte into the appraisal's own header folder (appraisal-video, and its still in
+  appraisal-media); the database (041 `ap_clip_copy`) freezes that copy into the sealed copy's file list, sealed by size and eTag like
+  the other files, so a later change to the library never changes a sent copy, and the vendor's links come through repo-link as for any
+  header (no change to the edge functions). A clip that couldn't be copied is left out of their copy and listed for Tim.
+
 ## Open questions for Tim (with defaults, asked before the phase that needs them)
 
 1. Phase B: the AI may read "why they wanted to talk" and Tim's notes for What I heard; the client heart is never read. DEFAULT TAKEN

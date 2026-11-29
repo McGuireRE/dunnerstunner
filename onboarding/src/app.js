@@ -9389,6 +9389,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals', 'appraisals', () => viewPortalAppraisals()),
     R('appraisals/new', 'appraisalNew', () => viewAppraisalNew(null)),
     R('appraisals/new/:id', 'appraisalNew', p => viewAppraisalNew(p)),
+    R('appraisals/headers', 'appraisalHeaders', () => viewHeaderLibrary()),   // 041: the header library (before appraisals/:id)
     R('appraisals/market', 'appraisalMarket', () => viewMarketFigures()),   // before appraisals/:id, which would take "market" as an id
     R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),     // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
     R('appraisals/:id/setup', 'appraisal', a => viewAppraisalSetup(a)),
@@ -9765,6 +9766,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     let owners = [];
     if (okId(rec.property_id)) { try { owners = ((await must(sb.from('property_people').select('legal_name,pref_name,role,position').eq('property_id', rec.property_id).order('position'))) || []).filter(x => (x.role || 'owner') === 'owner'); } catch (_) { owners = []; } }
+    // 041: the header library, for the thumbnails under "Leave it to Claude"
+    const hlLib = ((await hlList(true)) || []).filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
+    const hlUrls = hlLib.length ? await hlClipUrls(hlLib.map(c => c.id)) : {};
     if (!$('#main .loading')) return;
     const firstName = x => String((x.pref_name || '').trim() || (x.legal_name || '').trim().split(/\s+/)[0] || '').trim();
     const ownerNames = owners.map(firstName).filter(Boolean);
@@ -9817,8 +9821,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Marketing plan</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">The one you pick shows first, marked as recommended.</p><div class="choices" id="apsPlan">${Object.keys(PK).map(k => radio('apsPlan', k, esc(PK[k].name), esc(APPR.dollars(PK[k].price)) + ' incl. GST', S.plan === k)).join('')}${radio('apsPlan', 'custom', 'Build your own', 'Chosen item by item', S.plan === 'custom')}</div></div>
       <h2>Header image or video</h2>
-      <div class="card tight"><div class="choices" id="apsHeader">${radio('apsHeader', 'claude', 'Leave it to Claude', 'A photo or footage from the Dunedin NZ Visual Library, credited DunedinNZ', S.header !== 'own')}${radio('apsHeader', 'own', 'Use my own', 'A photo or video you upload', S.header === 'own')}</div>
-        <p class="small" style="margin:8px 0 0">Choose the photo or video, and frame it, on the ${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn link')} screen. Until one is chosen, no header is shown.</p></div>
+      <div class="card tight"><div class="choices" id="apsHeader">${radio('apsHeader', 'claude', 'Leave it to Claude', 'Footage from your Dunedin NZ Visual Library clips, credited DunedinNZ', S.header !== 'own')}${radio('apsHeader', 'own', 'Use my own', 'A photo or video you upload', S.header === 'own')}</div>
+        <div id="apsClipWrap"${S.header === 'own' ? ' hidden' : ''}>${hlPickerHTML(hlLib, hlUrls, (() => { const ho = Object.assign({}, S.headerOpt || {}); if (!ho.clip && !String(ho.url || '').trim()) ho.clip = (hlLib.find(c => c.is_default && !c.archived_at) || {}).id || ''; return ho; })(), 'apsClip', '')}</div>
+        <p class="small" style="margin:8px 0 0">Frame it, and set how slowly it plays, on the ${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn link')} screen. Your own photo or video is uploaded there too.</p></div>
       <h2>Private notes</h2>
       <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>
       ${sent ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="apsSave">Save and write the appraisal</button></div>'}
@@ -9838,6 +9843,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#apsHill').textContent = hill ? 'The line about where you live shows on this appraisal: ' + APPR.DALMORE_LINE : 'Where you live is not mentioned outside Pine Hill, Liberton and Dalmore. You can add your own link to this suburb below.';
       $('#apsLinkWrap').hidden = hill;
       $('#apsWeeksWrap').hidden = val('apsCamp') !== 'weeks';
+      $('#apsClipWrap').hidden = val('apsHeader') === 'own';
+      $$('#apsClipWrap .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked));
       const camp = { kind: val('apsCamp') || 'standard', weeks: +$('#apsWeeks').value || 0 };
       $('#apsMethodText').placeholder = APPR.methodSentence(camp, val('apsMethod') || 'deadline');
     };
@@ -9851,6 +9858,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : $('#apsLink').value.replace(/\s+/g, ' ').trim(), note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500),
         campaign: camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp }, method: val('apsMethod'), methodText: $('#apsMethodText').value.trim(),
         basis: val('apsBasis') || 'comparables', plan: val('apsPlan'), header: val('apsHeader') || 'claude' });
+      // 041: the library clip chosen under "Leave it to Claude" (a clip replaces a link typed before the library)
+      if (next.header !== 'own' && APPR.CLIP_ID.test(val('apsClip'))) next.headerOpt = Object.assign({}, S.headerOpt || {}, { clip: val('apsClip'), url: '' });
       const bad = APPR.checkSetup(next, ranges); if (bad) { atBtn(sv, bad, 'err'); return; }
       const w = APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } });
       const bad2 = APPR.sectionsProblem([w.sections, w.title, next.preparedFor]); if (bad2) { atBtn(sv, bad2, 'err'); return; }
@@ -9881,7 +9890,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>` : ''}</div>`;
-    $('#apvDoc').innerHTML = APPR.render(rec, ev); abWireVideos($('#apvDoc'));
+    $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
     top();
@@ -10107,6 +10116,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // contact as they are now, and seals the lot)
       const extras = {}; try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
       await apCopySiteImages(rec);
+      await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
       const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
       if (error || !data) { sb_.disabled = false; atBtn(sb_, netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.'), 'err'); return; }
       JDIRTY = false;
@@ -10374,9 +10384,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (ev.market) { try { const { data, error } = await sb.from('market_months').select('*').order('month'); if (!error) ev.months = data || []; } catch (_) { ev.months = []; } }
     // LW3 phase B (036): only what the sections name: the header and video files, the mockup's photos, and Tim's ticked reviews.
     // Anything that fails to load is left out, and a section with nothing left to show isn't drawn.
-    const secs = (rec.sections || []).filter(s => s && typeof s === 'object');
+    // 041: the header library's default, drawn when the appraisal has no header of its own (APPR.withDefaultHeader; nothing saved)
+    ev.headerDefault = (await hlDefault()) || '';
+    const secs = (APPR.withDefaultHeader(rec, ev.headerDefault).sections || []).filter(s => s && typeof s === 'object');
     const assetIds = secs.filter(s => ((s.type === 'header' && s.src === 'asset') || s.type === 'intro') && okId(s.asset)).map(s => s.asset);
     if (assetIds.length) ev.assets = await abAssetUrls(rec.id, assetIds);
+    const clipIds = secs.filter(s => s.type === 'header' && s.src === 'clip' && APPR.CLIP_ID.test(String(s.clip || ''))).map(s => s.clip);
+    if (clipIds.length) ev.assets = Object.assign(ev.assets || {}, await hlClipUrls(clipIds));
     const docIds = [].concat(...secs.filter(s => s.type === 'home').map(s => (s.photos || []).filter(okId)));
     if (docIds.length) ev.homePhotos = await abHomePhotoUrls(rec.property_id, docIds);
     if (secs.some(s => s.type === 'reviews')) { try { const { data, error } = await sb.from('tim_reviews').select('id,reviewer,rating,reviewed_on,body,url,ticked,removed_at').eq('ticked', true); if (!error) ev.reviews = data || []; } catch (_) { ev.reviews = []; } }
@@ -10416,6 +10430,154 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       }
     } catch (_) { }
     return out;
+  }
+  /* ── 041: the header library (Tim, 30 November 2026, 10:20am: "i'd like them selectable for the header of my appraisals. default to
+     the signal hill aerial one."). Dunedin NZ Visual Library clips, kept in a PRIVATE bucket (header-library) and only ever opened by
+     short-lived signed links: the library's terms restrict passing the files on and changing them, so they are never re-encoded or
+     edited (looping, slow playback and framing are playback settings), and the credit "DunedinNZ" always shows. ── */
+  const HLB = 'header-library';
+  // the library's clips (Tim only), in his order; archived ones too when asked
+  async function hlList(all) {
+    try { const { data, error } = await sb.from('header_clips').select('*').order('sort_order').order('created_at'); if (error) return null; return (data || []).filter(c => all || !c.archived_at); } catch (_) { return null; }
+  }
+  // the picker on the set-up and Sections screens: a row of thumbnails (each clip's still, its title under it, the default marked).
+  // ho: the set-up's headerOpt (ho.clip chosen; ho.url a link typed before the library); name: the radio group's name
+  function hlPickerHTML(lib, urls, ho, name, dis) {
+    const typed = !ho.clip && String(ho.url || '').trim();
+    if (!lib.length) return `<p class="small" style="margin:8px 0 0">Your header library is empty, so no header is shown yet. Load the Dunedin NZ Visual Library clips on ${plink('appraisals/headers', 'Header library', 'btn link')}.</p>`;
+    return `<div class="hl-pick" role="radiogroup" aria-label="Header from your library">${lib.map(c => { const u = urls[c.id] || {}, on = ho.clip === c.id;
+        return `<label class="hl-thumb${on ? ' on' : ''}"><input type="radio" name="${name}" value="${esc(c.id)}"${on ? ' checked' : ''}${dis}>
+          <span class="hl-img">${u.still ? `<img src="${esc(u.still)}" alt="" loading="lazy">` : '<span class="hl-noimg">No still</span>'}</span>
+          <span class="hl-t">${esc(c.title)}</span>${c.is_default && !c.archived_at ? '<span class="hl-def">Default</span>' : ''}${c.archived_at ? '<span class="hl-def">Archived</span>' : ''}</label>`; }).join('')}</div>
+      <p class="small" style="margin:6px 0 0">Credited DunedinNZ on the page.${typed ? ' You chose a linked file before the library existed: it stays until you pick a clip here.' : ''} Add or change clips on ${plink('appraisals/headers', 'Header library', 'btn link')}.</p>`;
+  }
+  // what a dropped file says about itself. The library's own names look like "<asset number>-...-<title words>-preview.mp4"; a licence
+  // note (.txt) beside it may give the asset number, the title and the credit ("Please Credit: DunedinNZ"). Returns { ref, title }.
+  function hlFromName(name) {
+    const base = String(name || '').replace(/\.[A-Za-z0-9]{2,4}$/, ''), m = /^(\d{3,20})[-_ ]+(.*)$/.exec(base);
+    const words = (m ? m[2] : base).replace(/[-_]+/g, ' ').replace(/\bpreview\b/ig, ' ').replace(/\s+/g, ' ').trim();
+    return { ref: m ? m[1] : '', title: words ? words.charAt(0).toUpperCase() + words.slice(1) : '' };
+  }
+  function hlFromLicence(text) {
+    const t = String(text || ''), get = re => { const m = re.exec(t); return m ? m[1].replace(/\s+/g, ' ').trim() : ''; };
+    return { ref: get(/asset\s*(?:id|number|no\.?|#)?\s*[:#]?\s*(\d{3,20})/i) || get(/\bid\s*[:#]\s*(\d{3,20})/i),
+      title: get(/^\s*title\s*[:\-]\s*(.{1,120})$/im), credit: get(/please\s+credit\s*[:\-]?\s*([^\n\r]{1,120})/i) };
+  }
+  // the header library screen (Tim only): load several clips at once, title them, mark one default, archive or delete
+  async function viewHeaderLibrary(keep) {
+    header('Header library', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
+    const all = await hlList(true), urls = all && all.length ? await hlClipUrls(all.map(c => c.id)) : {};
+    if (!keep && !$('#main .loading')) return;
+    if (keep && !$('#hlPage')) return;
+    const live = (all || []).filter(c => !c.archived_at), gone = (all || []).filter(c => c.archived_at);
+    const card = c => { const u = urls[c.id] || {}, id = esc(c.id);
+      return `<li class="hl-item${c.archived_at ? ' out' : ''}" data-clip="${id}"><div class="hl-img">${u.still ? `<img src="${esc(u.still)}" alt="">` : '<span class="hl-noimg">No still</span>'}</div>
+        <div class="hl-body"><label class="f" for="hlTitle-${id}" style="margin-top:0">Title</label><input type="text" id="hlTitle-${id}" maxlength="120" value="${esc(c.title)}" data-nodirty>
+          <p class="small" style="margin:4px 0 0">${c.asset_ref ? 'Library asset ' + esc(c.asset_ref) + '. ' : ''}Credit: ${esc(c.credit || 'DunedinNZ')}. ${esc(c.file_name || '')}${c.size_bytes ? ', ' + (c.size_bytes >= 1e5 ? (Math.round(c.size_bytes / 1e5) / 10) + ' MB' : Math.max(1, Math.round(c.size_bytes / 1e3)) + ' KB') : ''}.</p>
+          ${c.is_default ? '<p class="small hl-isdef" style="margin:4px 0 0"><strong>Your default header</strong>: every appraisal without a header of its own shows this one.</p>' : ''}
+          <div class="toolbar"><button class="btn ghost" type="button" data-hl-title="${id}" id="hlSave-${id}">Save title</button>
+            ${c.archived_at ? `<button class="btn ghost" type="button" data-hl-arch="${id}" data-on="0" id="hlArch-${id}">Bring back</button>`
+              : `${c.is_default ? '' : `<button class="btn ghost" type="button" data-hl-def="${id}" id="hlDef-${id}">Make default</button><button class="btn link" type="button" data-hl-arch="${id}" data-on="1" id="hlArch-${id}">Archive</button>`}`}
+            ${c.is_default ? '' : `<button class="btn link" type="button" data-hl-del="${id}" id="hlDel-${id}">Delete</button>`}</div></div></li>`; };
+    main().innerHTML = `<div class="view-pad" id="hlPage"><span class="agent-flag">Only you see this</span><h1>Header library</h1>
+      <p class="lede">Your Dunedin NZ Visual Library clips, for the header of your appraisals. They stay private: only you, and a vendor reading their appraisal, ever see them, through short-lived links. Each plays muted and slowly on a loop, exactly as the library made it, credited DunedinNZ.</p>
+      ${all ? '' : '<div class="card warnc tight"><p class="small" style="margin:0">Your library didn\'t load. Check you have signal, then open this page again.</p></div>'}
+      <h2>Load clips</h2>
+      <div class="card tight" id="hlLoad"><p class="small" style="margin:0 0 6px">Choose or drop the MP4 clips (720p previews are ideal; up to 50 MB each), several at once. Add their licence notes (.txt) too if you have them: the asset number, title and credit are read from them; otherwise from each file's name.</p>
+        <label class="hl-drop" id="hlDrop" for="hlFiles"><span>Drop clips here, or tap to choose</span><input type="file" id="hlFiles" multiple accept="video/mp4,.mp4,.txt,text/plain" data-nodirty></label>
+        <ul class="needs hl-results" id="hlResults" aria-live="polite"></ul></div>
+      <h2>Your clips</h2>
+      ${live.length ? `<ul class="needs hl-list" id="hlList">${live.map(card).join('')}</ul>` : '<div class="card tight"><p class="small" style="margin:0">No clips yet. The first one you load becomes your default header.</p></div>'}
+      ${gone.length ? `<h2>Archived</h2><p class="small">Not offered for new appraisals. Any appraisal already using one keeps it.</p><ul class="needs hl-list" id="hlGone">${gone.map(card).join('')}</ul>` : ''}
+    </div>`;
+    if (!keep) top();
+    const again = async (btnId, msg, kind) => { const y = window.scrollY; await viewHeaderLibrary(true); window.scrollTo(0, y); const b = document.getElementById(btnId); if (b) atBtn(b, msg, kind || 'ok'); };
+    const fail = (b, e, what) => atBtn(b, netErr(e) ? (what || 'Not saved') + '. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
+    $$('[data-hl-title]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.hlTitle, t = $('#hlTitle-' + id).value.replace(/\s+/g, ' ').trim();
+      if (!t) return atBtn(b, 'Give it a title.', 'err');
+      try { await must(sb.from('header_clips').update({ title: t.slice(0, 120) }).eq('id', id).select()); } catch (e) { return fail(b, e); }
+      again('hlSave-' + id, 'Saved.'); }));
+    $$('[data-hl-def]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.hlDef;
+      const { error } = await sb.rpc('agent_header_clip_default', { p_id: id }); if (error) return fail(b, error);
+      again('hlSave-' + id, 'This is now your default header.'); }));
+    $$('[data-hl-arch]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.hlArch, on = b.dataset.on === '1';
+      const { error } = await sb.rpc('agent_header_clip_archive', { p_id: id, p_archived: on }); if (error) return fail(b, error);
+      again('hlSave-' + id, on ? 'Archived. Appraisals already using it keep it.' : 'Brought back.'); }));
+    $$('[data-hl-del]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.hlDel, c = (all || []).find(x => x.id === id); if (!c) return;
+      if (!confirm('Delete "' + c.title + '" from your library? It can\'t be undone.')) return;
+      try { await must(sb.from('header_clips').delete().eq('id', id)); } catch (e) { return fail(b, e, 'Not deleted'); }
+      try { await sb.storage.from(HLB).remove([c.path].concat(c.still_path ? [c.still_path] : [])); } catch (_) { }
+      const y = window.scrollY; await viewHeaderLibrary(true); window.scrollTo(0, y); }));
+    const inp = $('#hlFiles'), drop = $('#hlDrop');
+    inp.addEventListener('change', () => hlLoad(Array.from(inp.files || []), all || []));
+    ['dragenter', 'dragover'].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.add('over'); }));
+    ['dragleave', 'drop'].forEach(k => drop.addEventListener(k, e => { e.preventDefault(); drop.classList.remove('over'); }));
+    drop.addEventListener('drop', e => hlLoad(Array.from((e.dataTransfer && e.dataTransfer.files) || []), all || []));
+  }
+  // loads the dropped files one by one, saying plainly what each became: "Added as ...", "Already in your library", or why it wasn't
+  async function hlLoad(files, have) {
+    const res = $('#hlResults'); if (!res || !files.length) return;
+    const line = (name, msg, kind) => { const li = document.createElement('li'); li.dataset.kind = kind; li.innerHTML = `<div class="what"><strong translate="no">${esc(name)}</strong><span class="small">${esc(msg)}</span></div>`; res.appendChild(li); return li; };
+    res.innerHTML = '';
+    const notes = await Promise.all(files.filter(f => /\.txt$/i.test(f.name) || f.type === 'text/plain').map(async f => { let t = ''; try { t = await f.text(); } catch (_) { } return { name: f.name, lic: hlFromLicence(t), n: hlFromName(f.name) }; }));
+    const clips = files.filter(f => !(/\.txt$/i.test(f.name) || f.type === 'text/plain'));
+    const refs = new Set(have.map(c => c.asset_ref).filter(Boolean)), names = new Set(have.map(c => c.file_name).filter(Boolean));
+    let added = 0;
+    for (const f of clips) {
+      if (!(f.type === 'video/mp4' || (!f.type && /\.mp4$/i.test(f.name)))) { line(f.name, 'Not loaded: only MP4 clips go in the header library.', 'err'); continue; }
+      if (f.size > 52428800) { line(f.name, 'Not loaded: it is over 50 MB. Use the 720p preview.', 'err'); continue; }
+      const n = hlFromName(f.name), note = notes.find(x => (n.ref && (x.lic.ref === n.ref || x.n.ref === n.ref))) || null;
+      const ref = n.ref || (note && note.lic.ref) || '', title = ((note && note.lic.title) || n.title || 'Library clip').slice(0, 120), credit = ((note && note.lic.credit) || 'DunedinNZ').slice(0, 120);
+      if ((ref && refs.has(ref)) || names.has(f.name)) { line(f.name, 'Already in your library, so it was skipped.', 'ok'); continue; }
+      const li = line(f.name, 'Loading...', 'busy'), msg = (t, k) => { li.dataset.kind = k; $('.small', li).textContent = t; };
+      const key = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2)), path = 'clips/' + key + '.mp4';
+      try {
+        const up = await sb.storage.from(HLB).upload(path, f, { contentType: 'video/mp4', upsert: false }); if (up.error) throw up.error;
+        // the still: the clip's first frame, taken on this device (the clip itself is never changed)
+        let stillPath = null; const st = await abStill(f, 0);
+        if (st && st.blob) { const sp = 'stills/' + key + '.jpg'; const u2 = await sb.storage.from(HLB).upload(sp, st.blob, { contentType: st.blob.type || 'image/jpeg', upsert: false }); if (!u2.error) stillPath = sp; }
+        await must(sb.from('header_clips').insert({ title, asset_ref: /^\d{1,20}$/.test(ref) ? ref : null, credit, path, still_path: stillPath, file_name: f.name.slice(0, 200), sort_order: have.length + added + 1 }).select());
+        added++; if (ref) refs.add(ref); names.add(f.name);
+        msg('Added as "' + title + '"' + (ref ? ' (library asset ' + ref + ')' : '') + (note ? ', with its licence note' : '') + (stillPath ? '' : '. No still frame could be taken on this device, so paper copies show no header with it') + '.', 'ok');
+      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again.' : ((e && e.message) || 'try again.')), 'err'); try { await sb.storage.from(HLB).remove([path]); } catch (_) { } }
+    }
+    notes.filter(x => !clips.some(f => { const n = hlFromName(f.name); return n.ref && (x.lic.ref === n.ref || x.n.ref === n.ref); })).forEach(x => line(x.name, 'A licence note with no clip beside it, so nothing was loaded from it.', 'err'));
+    if (added) { const keepRes = res.innerHTML; const y = window.scrollY; await viewHeaderLibrary(true); window.scrollTo(0, y); const r2 = $('#hlResults'); if (r2) r2.innerHTML = keepRes; }
+  }
+  // the default clip's id ('' when there is none)
+  async function hlDefault() {
+    try { const { data, error } = await sb.from('header_clips').select('id,is_default,archived_at').eq('is_default', true); if (error) return ''; const d = (data || []).find(c => c.is_default && !c.archived_at); return d ? d.id : ''; } catch (_) { return ''; }
+  }
+  // signed links (an hour) for clips and their stills: { id: { url, still, mime, kind, role } }; a clip not to hand is left out
+  async function hlClipUrls(ids) {
+    const out = {};
+    try {
+      const { data, error } = await sb.from('header_clips').select('*'); if (error) return out;
+      for (const c of (data || []).filter(x => ids.includes(x.id))) {
+        const u = await sb.storage.from(HLB).createSignedUrl(c.path, 3600); if (!u || u.error || !u.data) continue;
+        let still = ''; if (c.still_path) { const s = await sb.storage.from(HLB).createSignedUrl(c.still_path, 3600); if (s && !s.error && s.data) still = s.data.signedUrl; }
+        out[c.id] = { url: u.data.signedUrl, still, mime: 'video/mp4', kind: 'video', role: 'header' };
+      }
+    } catch (_) { }
+    return out;
+  }
+  // at Send: the clip the copy will draw (the one Tim picked, else the default), copied byte for byte into the appraisal's own header
+  // folder (appraisal-video, and its still in appraisal-media), where the database seals it (041 ap_clip_copy). A copy already there is
+  // kept; one that fails is left out of their copy and listed for Tim, as his pictures are.
+  async function hlCopyForSend(rec) {
+    try {
+      const secs = (APPR.withDefaultHeader(rec, await hlDefault()).sections || []);
+      const h = secs.find(s => s && s.type === 'header'); if (!h || h.src !== 'clip' || !APPR.CLIP_ID.test(String(h.clip || ''))) return;
+      const { data, error } = await sb.from('header_clips').select('*').eq('id', h.clip); if (error || !data || !data[0]) return;
+      const c = data[0], base = `appraisals/${rec.id}/header/library-${c.id}`;
+      const put = async (bucket, from, to) => { const u = await sb.storage.from(HLB).createSignedUrl(from, 600); if (!u || u.error || !u.data) return;
+        const res = await fetch(u.data.signedUrl); if (!res.ok) return; const blob = await res.blob();
+        const { error: e2 } = await sb.storage.from(bucket).upload(to, blob, { contentType: blob.type || undefined, upsert: false });
+        if (e2 && !/already exists|409/.test(String(e2.message || e2.statusCode || ''))) return; };
+      await put(AVB, c.path, base + '.mp4');
+      if (c.still_path) await put(AMB, c.still_path, base + '.jpg');
+    } catch (_) { }
   }
   // phase B: the mockup's photos, from the one store (property_documents on this property, photos only, not removed): { id: { url, room } }
   async function abHomePhotoUrls(pid, ids) {
@@ -11231,6 +11393,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { nTicked = ((await must(sb.from('tim_reviews').select('id').eq('ticked', true))) || []).length; } catch (_) { nTicked = 0; }
     const urls = assets.length ? await abAssetUrls(rec.id, assets.map(a => a.id)) : {};
     const phUrls = photos.length ? await abHomePhotoUrls(pid, photos.map(d => d.id)) : {};
+    // 041: the header library (clips not archived, and the one this appraisal uses even if archived since), with their stills
+    const libAll = (await hlList(true)) || [], lib = libAll.filter(c => !c.archived_at || c.id === ((rec.setup || {}).headerOpt || {}).clip);
+    if (lib.length) Object.assign(urls, await hlClipUrls(lib.map(c => c.id)));
+    const libDefault = (lib.find(c => c.is_default && !c.archived_at) || {}).id || '';
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#absPage')) return;
     const S = JSON.parse(JSON.stringify(rec.setup));
@@ -11238,7 +11404,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { const pv0 = APPR.pvOf(S.pvideo); S.pvideo = pv0 ? Object.assign({ provider: pv0.provider, id: pv0.id }, pv0.hash ? { hash: pv0.hash } : {}) : null; }
     let pvTyped = null; const pvShown = () => pvTyped != null ? pvTyped : APPR.videoUrl(APPR.pvOf(S.pvideo));
     S.header = S.header === 'own' ? 'own' : 'claude';
-    S.headerOpt = Object.assign({ url: '', asset: '', kind: 'image', credit: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: APPR.CLIP.speed }, S.headerOpt || {});
+    S.headerOpt = Object.assign({ url: '', asset: '', clip: '', kind: 'image', credit: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: APPR.CLIP.speed }, S.headerOpt || {});
+    // "Leave it to Claude" with nothing chosen yet: the library's default is shown chosen, and saving here keeps it (until then the page
+    // draws the default anyway)
+    if (S.header === 'claude' && !S.headerOpt.clip && !String(S.headerOpt.url || '').trim() && libDefault) S.headerOpt.clip = libDefault;
     const seg = { start: 0, len: APPR.CLIP.len };   // the segment for the next clip (not saved: only the clip is kept)
     S.heard = Object.assign({ lines: [] }, S.heard || {}); S.intro = Object.assign({}, S.intro || {});
     S.home = Object.assign({ on: false, photos: [], facts: {}, ad: {} }, S.home || {}); S.home.ad = Object.assign({ title: '', body: '', ticked: false }, S.home.ad || {});
@@ -11261,7 +11430,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const previewHTML = hp => `${hp ? `<p class="small" style="margin:10px 0 4px">Drag on the picture to choose what stays in view.</p><div class="abs-frame" id="absFrame">${hp}</div>
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
-          ${(S.header === 'own' ? S.headerOpt.kind === 'video' : APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<label class="f" for="absSpeed">Playback speed <span class="opt">(<span id="absSpeedV">${esc(APPR.clipSpeed(S.headerOpt.speed))}</span> times: a slow loop)</span></label><input type="range" id="absSpeed" min="${APPR.CLIP.speedMin}" max="${APPR.CLIP.speedMax}" step="0.05" value="${esc(APPR.clipSpeed(S.headerOpt.speed))}"${dis}><p class="small" style="margin:4px 0 0">It plays muted, slowly and on a loop. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+          ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<label class="f" for="absSpeed">Playback speed <span class="opt">(<span id="absSpeedV">${esc(APPR.clipSpeed(S.headerOpt.speed))}</span> times: a slow loop)</span></label><input type="range" id="absSpeed" min="${APPR.CLIP.speedMin}" max="${APPR.CLIP.speedMax}" step="0.05" value="${esc(APPR.clipSpeed(S.headerOpt.speed))}"${dis}><p class="small" style="margin:4px 0 0">It plays muted, slowly and on a loop. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs" id="absPage"><span class="agent-flag">Only you see this</span><h1>Sections</h1>
@@ -11270,8 +11439,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so it can\'t be changed. A sent copy never changes.</p></div>' : ''}
       <h2>Header photo or video</h2>
       <div class="card tight" id="absHeader"><div class="choices">${['claude', 'own'].map(k => `<label class="choice"><input type="radio" name="absHeader" value="${k}"${S.header === k ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${k === 'claude' ? 'Leave it to Claude' : 'Use my own'}</span><span class="cd">${k === 'claude' ? 'A photo or footage from the Dunedin NZ Visual Library, credited DunedinNZ' : 'A photo or video you upload'}</span></span></label>`).join('')}</div>
-        ${S.header === 'claude' ? `<label class="f" for="absLibUrl">Link to the photo or video from the Dunedin NZ Visual Library <span class="opt">(the file itself, starting https://)</span></label><input type="url" id="absLibUrl" value="${esc(S.headerOpt.url || '')}" placeholder="https://"${dis}>
-          <p class="small" style="margin:6px 0 0">Credited DunedinNZ on the page. Leave it blank and no header is shown.</p>`
+        ${S.header === 'claude' ? hlPickerHTML(lib, urls, S.headerOpt, 'absClip', dis)
         : `<p class="small" style="margin:8px 0 6px">For a video, choose the part to use first: a short clip of ${APPR.CLIP.min} to ${APPR.CLIP.max} seconds is made from it on this device and played as a slow loop. Only the clip is uploaded.</p>
           <div class="row2"><div><label class="f" for="absSegStart" style="margin-top:0">Clip starts at (seconds)</label><input type="number" id="absSegStart" min="0" step="1" inputmode="numeric" value="${esc(seg.start)}"${dis}></div><div><label class="f" for="absSegLen" style="margin-top:0">Clip length (${APPR.CLIP.min} to ${APPR.CLIP.max} seconds)</label><input type="number" id="absSegLen" min="${APPR.CLIP.min}" max="${APPR.CLIP.max}" step="1" inputmode="numeric" value="${esc(seg.len)}"${dis}></div></div>
           <label class="f" for="absHeaderFile">Your photo or video <span class="opt">(JPEG, PNG or WebP photo; MP4, WebM or MOV video)</span></label><input type="file" id="absHeaderFile" accept="${AB_PHOTO_TYPES.concat(AB_VIDEO_TYPES).join(',')}"${dis}>
@@ -11323,7 +11491,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!$('#absPage') || sent) return;
       const v = q => { const e = $(q); return e ? e.value : null; };
       const r = $('input[name="absHeader"]:checked'); if (r) S.header = r.value;
-      if (v('#absLibUrl') != null) S.headerOpt.url = v('#absLibUrl').trim();
+      { const c = $('input[name="absClip"]:checked'); if (c) { S.headerOpt.clip = c.value; S.headerOpt.url = ''; } }   // 041: a library clip replaces a typed link
       if (v('#absZoom') != null) S.headerOpt.zoom = +v('#absZoom'); if (v('#absBright') != null) S.headerOpt.bright = +v('#absBright');
       if (v('#absCredit') != null) S.headerOpt.credit = v('#absCredit').replace(/\s+/g, ' ').trim(); if (v('#absSpeed') != null) S.headerOpt.speed = APPR.clipSpeed(v('#absSpeed'));
       if (v('#absSegStart') != null) seg.start = Math.max(0, Math.round(+v('#absSegStart') || 0)); if (v('#absSegLen') != null) seg.len = v('#absSegLen');
@@ -11439,7 +11607,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wire = () => {
       if (sent) return;
       $$('input[name="absHeader"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; setTimeout(redraw, 0); }));
-      const lib = $('#absLibUrl'); if (lib) lib.addEventListener('change', () => { JDIRTY = true; read(); $('#absPrev').innerHTML = previewHTML(header_()); wireFrame(); });
+      $$('input[name="absClip"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; read(); $$('#absHeader .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked)); $('#absPrev').innerHTML = previewHTML(header_()); wireFrame(); }));
       wireFrame();
       const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => upload('header', hf.files && hf.files[0], hf));
       const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => upload('intro', inf.files && inf.files[0], inf));
