@@ -101,7 +101,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   // ── 1. nothing uploaded or ticked: the appraisal shows no phase B section ──
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
   let h = await doc(p);
-  ['apv-hero', 'A short video from me', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'What my clients say', 'Mockup'].forEach(t => expect(!h.includes(t), 'before anything is added: no ' + t));
+  ['apv-hero', 'A short video from me', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'Mockup'].forEach(t => expect(!h.includes(t), 'before anything is added: no ' + t));
   expect(!!(await p.$('#apvTools a[data-plink="appraisals/AVB/sections"]')), 'the appraisal\'s tools open the sections screen');
   await p.goto(sections()); await wait(p, 900); await shot(p, '1_empty');
   expect(!(await side(p)), 'the sections screen: no sideways scroll at 390 px');
@@ -268,9 +268,9 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.goto(sections()); await wait(p, 900); await setLS(p, { draftResult_buyers: BUY }); await p.click('#absbuyersDraft'); await wait(p, 700);
   d = await db(p); expect(d.appraisal_drafts.find(x => x.part === 'buyers').inputs.questions.join() === 'ib_hobbies,ideal_for', 'the ideal buyers drafted from the brainstorm only');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved unticked');
-  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); expect(!/The buyers I have in mind/.test(await doc(p)), 'unticked: not shown');
+  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); expect(!/Which buyers would be attracted to your property/.test(await doc(p)), 'unticked: not shown');
   await p.goto(sections()); await wait(p, 900); await tick(p, '#absBuyTick'); await saveSections(p);
-  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p); expect(/The buyers I have in mind/.test(h) && /Gardeners/.test(h), 'ticked: shown');
+  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p); expect(/Which buyers would be attracted to your property/.test(h) && /Gardeners/.test(h), 'ticked: shown');
 
   // ── 9. Google reviews ──
   await p.goto(PB + 'appraisals/reviews'); await wait(p, 900);

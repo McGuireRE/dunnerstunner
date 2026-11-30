@@ -164,7 +164,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   let s = await docInfo(p); out.written = s;
   // in the sample's look the letter has no heading and ends with the signature line, the methods and plans sit under smaller headings inside the
   // campaign, the panel has its own heading, and the closing line ends the page: the agreed order holds across all of them
-  expect(s.order.join('|') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|My opinion of price|How I would sell it|Every way to sell, explained|Marketing plans|Tim is not like other agents|When you\'re ready, I\'m ready' && !s.noteK && s.h2.join('|') === 'My opinion of price|How I would sell it|When you\'re ready, I\'m ready', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
+  expect(s.order.join('|') === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz|My opinion of price|Recommended marketing method|Every way to sell, explained|Marketing plans|Tim is not like other agents|When you\'re ready, I\'m ready' && !s.noteK && s.h2.join('|') === 'My opinion of price|Recommended marketing method|When you\'re ready, I\'m ready', 'the standard sections in the agreed order, the letter ending with the sample\'s signature line and no heading over it: ' + s.order.join('|'));
   expect(/^Prepared for Robin and Sam by Tim McGuire, McGuire Real Estate, \d{1,2} [A-Z][a-z]+ 20\d\d$/.test(s.by), 'byline: ' + s.by);
   expect(s.lede === 'Thank you for having me through.', 'Tim\'s note, first paragraph as the lede: ' + s.lede);
   expect(s.fig.join('|') === '$520,000 to $575,000|$150,000 to $180,000', 'the opinion shows each part\'s range: ' + s.fig);

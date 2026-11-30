@@ -27,7 +27,8 @@ const ctx = { address: 'RB 3 Core Road, Rbvale', preparedOn: '2026-11-28', cat }
 // ── 1. nothing earlier changes ──
 const wNew = NEW.writeStandard(SETUP_A, ranges, ctx), wOld = OLD.writeStandard(SETUP_A, ranges, ctx);
 // the one addition: the opinion of price carries Tim's price wording (setup.priceWording, the agreed default when not set)
-const noWords = w => JSON.stringify(Object.assign({}, w, { sections: w.sections.map(x => x.type === 'opinion' ? { type: 'opinion' } : x) }));
+// and (Tim, 30 November 2026) the campaign heading is about the recommendation: "Recommended marketing method", not "How I would sell it"
+const noWords = w => JSON.stringify(Object.assign({}, w, { sections: w.sections.map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : x) }));
 const opN = wNew.sections.find(x => x.type === 'opinion');
 expect(noWords(wNew) === JSON.stringify(wOld) && opN.wording === NEW.PRICE_WORDING, 'a phase A set-up is written exactly as before, plus the price wording');
 expect(/^How buyers set the price\. /.test(NEW.PRICE_WORDING) && /It is a guide, not a ceiling, and nothing pleases me more than proving it wrong\.$/.test(NEW.PRICE_WORDING) && !/cherr|How I think about price/i.test(NEW.PRICE_WORDING), 'the default price wording is the one Tim approved on 28 November 2026 (8:00pm), with no cherry wording');
@@ -101,7 +102,7 @@ const draw = (s, ev) => { const w = NEW.writeStandard(s, ranges, ctx); return { 
 const EMPTY = Object.assign({}, SETUP_A, { headerOpt: { url: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1 }, heard: { lines: [{ id: 'l1', text: 'You want to move by March.', ticked: false }] },
   home: { on: true, photos: [], details: [['Rooms', '3 bedrooms']], ad: { title: 'To wake up to the sun', body: 'Draft.', ticked: false } }, buyers: { text: 'Families.', tags: ['Gardeners'], ticked: false }, intro: {}, reviews: { on: true } });
 let r = draw(EMPTY, { reviews: [{ ticked: false, rating: 5, body: 'Great', reviewer: 'Sam', reviewed_on: '2026-10-01' }] });
-['apv-hero', 'apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'apv-reviews', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'What my clients say', 'A short video from me', 'Mockup'].forEach(t => expect(!r.h.includes(t), 'nothing uploaded or ticked: no ' + t + ' on the page'));
+['apv-hero', 'apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'apv-reviews', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'A short video from me', 'Mockup'].forEach(t => expect(!r.h.includes(t), 'nothing uploaded or ticked: no ' + t + ' on the page'));
 expect(!r.w.sections.some(x => ['header', 'intro', 'heard', 'home', 'buyers'].includes(x.type)), 'nothing ticked or uploaded is written as a section');
 expect(r.w.sections.some(x => x.type === 'reviews'), 'reviews switched on is written (drawn only when a ticked review exists)');
 // each one appears once it has content
@@ -124,7 +125,7 @@ expect(/Your home, as buyers would see it/.test(r.h) && /<span class="apv-tag mo
 expect(r.h.indexOf('d2.jpg') < r.h.indexOf('d1.jpg') && !/dGone/.test(r.h), 'photos in Tim\'s order; one that can\'t be shown is left out');
 expect(/3 bedrooms plus study/.test(r.h) && /Heat pump/.test(r.h) && !/<dt>Land area<\/dt>/.test(r.h), 'a blank key detail is left out, never shown empty');
 expect(/To wake up to the sun/.test(r.h) && /call me, Tim/.test(r.h), 'the ticked advertisement is shown');
-expect(/The buyers I have in mind/.test(r.h) && /Gardeners/.test(r.h), 'the ticked ideal buyers are shown');
+expect(/Which buyers would be attracted to your property/.test(r.h) && /Gardeners/.test(r.h), 'the ticked ideal buyers are shown');
 expect(/What my clients say/.test(r.h) && /Sam, October 2026/.test(r.h) && /&lt;b&gt;wonderful/.test(r.h) && !/UNTICKED REVIEW|GONE REVIEW/.test(r.h) && !/No fees/.test(r.h), 'reviews: ticked, still on Google, escaped, and none a vendor may not read');
 expect(/aria-label="5 out of 5 stars"/.test(r.h), 'stars are labelled for screen readers');
 const order = ['apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'My opinion of price', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
