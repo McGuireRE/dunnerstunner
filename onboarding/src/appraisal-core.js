@@ -283,8 +283,13 @@
     return rest[0] || '';
   }
   // the headings about the seller and the recommendation, not about Tim (Tim, 30 November 2026). An appraisal written before keeps
-  // "How I would sell it" in its sections; it is drawn with the new words (RENAMED), on the live page and in a sealed copy alike. A
-  // hand-loaded appraisal (no set-up) is Tim's own wording and is drawn as he wrote it.
+  // "How I would sell it" in its sections; while it is a live, unsent appraisal it is drawn with the new words (RENAMED), and Send
+  // seals the new words (043 appraisal_snapshot_build maps the same heading and marks the copy look 2). A copy sealed before 043 (no
+  // look 2: the page sets rec.oldLook for it, on the vendor's page and Tim's look at what was sent) is drawn exactly as it was sealed,
+  // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
+  // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
+  const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
+  let OLD_LOOK = false;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
   const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
@@ -553,7 +558,7 @@
   function buyers(sec, f) {
     const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
     if (!text.length && !tags.length) return '';
-    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
+    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
       + (tags.length ? '<p class="apv-tags">' + tags.map(t => '<span class="apv-tag">' + esc(t) + '</span>').join(' ') + '</p>' : '') + '</section>';
   }
   // which of Tim's reviews a vendor reads: ticked, still on Google, and words a vendor may read; newest first
@@ -650,6 +655,10 @@
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
   function render(rec, ev) {
+    const was = OLD_LOOK; OLD_LOOK = !!(rec && rec.oldLook);
+    try { return draw(rec, ev); } finally { OLD_LOOK = was; }
+  }
+  function draw(rec, ev) {
     const f = (rec && rec.fields) || {};
     const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object');
     const written = !!(rec && rec.setup && rec.setup.v);
@@ -665,7 +674,7 @@
     const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
     for (let i = 0; i < secs.length; i++) {
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && !OLD_LOOK && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
@@ -1052,7 +1061,9 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  // a sealed copy's look: 2 from 043 (the headings about the seller), else 1 (drawn with the headings it was sealed with)
+  const sealedLook = c => (c && +c.look >= 2 ? 2 : 1);
+  window.APPR = { sealedLook, OLD_HEADINGS, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

@@ -803,3 +803,12 @@ No existing row, policy, trigger or signed-record protection is changed; a seale
   `pBath`; bedrooms come from Tim's room calls, else the profile's chosen `pBed` (only ever his own entry, 028).
 Tests: tests/living-areas-rollback.js/.sql on the stand-in chain (037, 039, 040 and 041 applied; ends with Send and an updated version);
 browser and Node test tests/appraisal-living-areas.test.js.
+
+## 043 A sent copy looks exactly as sealed: the headings (the review of 64b8c24, 30 November 2026; tested in a rollback block on a local PostgreSQL stand-in built to 042, NOT yet on the live project)
+Builds on 042. Additive only: one function replaced with only what must change; no sealed copy changes.
+- `appraisal_snapshot_build` (042's text): an appraisal written from its set-up has a "How I would sell it" heading (case and the spaces
+  round it ignored) sealed as "Recommended marketing method", as its live page draws it; the content carries `look` 2. The page draws a
+  copy without look 2 (every copy sealed before 043) with the headings it was sealed with: "How I would sell it" as stored, and "The
+  buyers I have in mind" over the ideal buyers (appraisal-core.js OLD_HEADINGS, `rec.oldLook`). A hand-loaded appraisal is never
+  changed. Grants and settings unchanged. Apply 043 with the page that draws the new headings, so Send seals what the live page drew.
+Tests: tests/sealed-headings-rollback.js/.sql on the stand-in chain (with 042 applied); browser test tests/appraisal-sealed-headings.test.js.

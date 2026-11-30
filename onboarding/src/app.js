@@ -10194,7 +10194,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     Object.keys(ev.photos).forEach(k => { ev.photos[k] = ev.photos[k].filter(Boolean); });
     return ev;
   }
-  const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }) });
+  // a copy sealed before 043 (no look 2) is drawn with the headings it was sealed with (APPR.render's oldLook)
+  const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), oldLook: APPR.sealedLook(c) < 2 });
   // a vendor's link to one file of their copy: 600 seconds, from repo-link, only for files listed in that copy
   const apVendorLink = sid => async (bucket, path) => { try { const { data, error } = await sb.functions.invoke('repo-link', { body: { snapshot: sid, bucket, path } }); return !error && data && data.url ? data.url : null; } catch (_) { return null; } };
   const apAgentLink = async (bucket, path) => { try { const u = await sb.storage.from(bucket).createSignedUrl(path, 600); return u && !u.error && u.data ? u.data.signedUrl : null; } catch (_) { return null; } };
