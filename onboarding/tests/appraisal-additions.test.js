@@ -414,7 +414,8 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   await p.goto(PB + 'appraisals/AVX'); await wait(p, 1400);
   P = await pyr(); out.pyr2 = P && P.map(x => ({ cap: x.cap, alt: x.alt, left: x.left, w: x.w }));
   out.pyr2Head = await p.evaluate(() => Array.from(document.querySelectorAll('#apvDoc .apv-opinion .apv-ranges th')).map(t => t.textContent));
-  expect(P && P.length === 2 && P[0].cap === 'Current condition' && P[1].cap === 'With light preparation' && /\$540,000 to \$580,000/.test(P[0].alt) && /\$575,000 to \$620,000/.test(P[1].alt) && P[0].left === P[1].left, 'pyramid: two options, one each with its own label, stacked on a phone: ' + JSON.stringify(out.pyr2));
+  // from look 6 (047) each caption carries its figures too (appraisal-before-you-sell.test.js)
+  expect(P && P.length === 2 && P[0].cap === 'Current condition $540,000 to $580,000' && P[1].cap === 'With light preparation $575,000 to $620,000' && /\$540,000 to \$580,000/.test(P[0].alt) && /\$575,000 to \$620,000/.test(P[1].alt) && P[0].left === P[1].left, 'pyramid: two options, one each with its own label, stacked on a phone: ' + JSON.stringify(out.pyr2));
   expect(out.pyr2Head.length === 2 && out.pyr2Head.every(Boolean), 'pyramid: the multi-option price table keeps its column headings: ' + JSON.stringify(out.pyr2Head));
   expect(!(await side(p)), 'two pyramids: no sideways scroll at 390'); await p.locator('#apvDoc .apv-opinion').screenshot({ path: path.join(__dirname, 'out', 'appraisal_add_pyramid2_390.png') });
   const twoRanges = await db(p);

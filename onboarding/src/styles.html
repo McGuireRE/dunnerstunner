@@ -1434,6 +1434,26 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-cher-lead { fill: none; stroke: var(--ink); stroke-opacity: .8; stroke-width: 2.5; stroke-dasharray: 6 8; }
 .apv-doc .cv-n .apv-cher-lead { stroke-width: 4; stroke-dasharray: 10 12; }
 .apv-doc .apv-cher-fb { display: none; }
+/* 047: two ranges, the "as it is" pile beside the full one: its photo at 70 per cent inside a drawing as wide as the other, so the labels
+   match; on a phone, one under the other; side by side, their bases level */
+.apv-doc .apv-pyrs.pair { align-items: end; }
+.apv-doc .apv-pyr-fig { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 047: Before you sell: a card for each recommendation, its tag, what to do, why, and the rough cost and who can do it */
+.apv-doc .apv-prep-list { list-style: none; padding: 0; margin: 14px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+@media (min-width: 760px) { .apv-doc .apv-prep-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.apv-doc .apv-prep-i { background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 10px; padding: 16px 18px; min-width: 0; overflow-wrap: anywhere; }
+.apv-doc .apv-prep-i[data-tag="plan"] { border-left-color: var(--ok); }
+.apv-doc .apv-prep-tag { margin: 0 0 6px; }
+.apv-doc .apv-prep-i h3 { margin: 0 0 6px; font-size: 18px; }
+.apv-doc .apv-prep-i p { margin: 0 0 6px; }
+.apv-doc .apv-tag.prep-rec { background: var(--accent-fill); color: var(--on-accent); }
+.apv-doc .apv-tag.prep-plan { background: var(--ok-soft); color: var(--ok-text); }
+.apv-doc .apv-prep-dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 14px; margin: 8px 0 0; }
+.apv-doc .apv-prep-dl div { min-width: 0; }
+.apv-doc .apv-prep-dl dt { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.apv-doc .apv-prep-dl dd { margin: 1px 0 0; }
+.apv-doc .apv-prep-tie { font-weight: 600; margin: 4px 0 0; }
+@media print { .apv-doc .apv-prep-i { break-inside: avoid; } }
 .apv-doc .apv-cher.failed .apv-cher-art { display: none; }
 .apv-doc .apv-cher.failed .apv-cher-fb { display: block; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .apv-doc .apv-cher-a { fill: #E2B663; } }

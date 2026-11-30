@@ -849,3 +849,19 @@ Builds on 045. Additive only: one function replaced with only what must change; 
   A copy with look 1 to 4 (sealed before 046) draws every old phrase, exactly as sealed. Kept everywhere: the price wording ("My job
   is..."), the letter, the contact line, "What I heard from you" and the valuation label.
 Tests: tests/wording-look-rollback.js/.sql on the stand-in chain (with 041 to 045 applied); browser test tests/appraisal-wording.test.js.
+
+## 047 Before you sell, and the "as it is" estimate (Tim, 1 December 2026; tested in a rollback block on a local PostgreSQL stand-in built to 046, NOT yet on the live project)
+Builds on 046. Additive only: two functions replaced with only what must change; no table, and no sealed copy changes.
+- Tim's recommendations are kept with the set-up, `appraisal_views.setup.prep` (each `{what, why, cost, who, tag: plan|rec}`, his
+  own), and the set-up writes them into `sections` as one section `{type: 'prep', items}` directly above the price heading. With none,
+  no section is written.
+- `appraisal_section_clean` (041's text): a `prep` section keeps its items, each with what to do (required: an item without it is left
+  out), why, cost and who as plain text, and its tag (`plan`, else `rec`). Nothing else of an item, and nothing of the set-up, is sealed.
+- `appraisal_snapshot_build` (046's text): the content carries `look` 6. The two piles need nothing new sealed: both ranges, with their
+  names, were already in fields.ranges.
+- The page from look 6: "Before you sell" above the price (each item's tag "Your plan" or "Recommended", what to do, why, rough cost,
+  who can do it; "The range below assumes this work is done." only with two ranges; no items, no section and no chip), and with two
+  ranges the first ("As it is" when unnamed) as a smaller pile (the photo, or the fallback pyramid, at 70 per cent, its labels the
+  same size) beside the second ("With the work done" when unnamed), each captioned with its name and figures, one screen-reader
+  description of both. A copy with look 1 to 5 draws no Before you sell, and two ranges as two piles of the same size.
+Tests: tests/before-you-sell-rollback.js/.sql on the stand-in chain (with 041 to 046 applied); browser test tests/appraisal-before-you-sell.test.js.

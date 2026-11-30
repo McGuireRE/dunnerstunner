@@ -9792,12 +9792,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (S.preparedFor == null) S.preparedFor = rec.prepared_for || (ownerNames.length > 1 ? ownerNames.slice(0, -1).join(', ') + ' and ' + ownerNames.slice(-1) : ownerNames[0] || '');
     let parts = ((rec.fields || {}).ranges || []).map(r => ({ key: r.key, option: r.option || '', low: r.low, high: r.high }));
     if (!parts.length) parts = [{ key: 'A', option: 'Your home', low: '', high: '' }];
+    // 047: Before you sell, Tim's recommendations to improve or present the home, kept with the set-up and written above the price
+    let preps = (Array.isArray(S.prep) ? S.prep : []).filter(x => x && typeof x === 'object').map(x => ({ what: x.what || '', why: x.why || '', cost: x.cost || '', who: x.who || '', tag: x.tag === 'plan' ? 'plan' : 'rec' }));
     const sent = rec.status === 'sent';
     const radio = (name, val, title, desc, on, off) => `<label class="choice${off ? ' off' : ''}"><input type="radio" name="${name}" value="${esc(val)}"${on ? ' checked' : ''}${off ? ' disabled' : ''}><span class="mark"></span><span><span class="ct">${title}</span>${desc ? `<span class="cd">${desc}</span>` : ''}</span></label>`;
     const PK = typeof PACKAGES !== 'undefined' ? PACKAGES : {};
     const partsHTML = () => parts.map((r, i) => `<div class="card tight aps-part" data-part="${i}"><label class="f" for="apsPart${i}" style="margin-top:0">Part</label><input type="text" id="apsPart${i}" value="${esc(r.option)}" placeholder="Your home">
         <div class="row2"><div><label class="f" for="apsLo${i}">Low</label><input type="text" inputmode="numeric" id="apsLo${i}" value="${esc(r.low)}" placeholder="$"></div><div><label class="f" for="apsHi${i}">High</label><input type="text" inputmode="numeric" id="apsHi${i}" value="${esc(r.high)}" placeholder="$"></div></div>
         ${parts.length > 1 ? `<button class="btn link" type="button" data-aps-rm="${i}">Remove this part</button>` : ''}</div>`).join('');
+    const prepHTML = () => preps.length ? preps.map((x, i) => `<div class="card tight aps-prep" data-prep="${i}">
+        <p class="small" style="margin:0 0 4px"><strong>Recommendation ${i + 1}</strong></p>
+        <label class="f" for="apsPrepWhat${i}" style="margin-top:0">What to do</label><input type="text" id="apsPrepWhat${i}" value="${esc(x.what)}" placeholder="Paint the front door">
+        <label class="f" for="apsPrepWhy${i}">Why it matters to buyers <span class="opt">(optional)</span></label><textarea id="apsPrepWhy${i}" rows="2">${esc(x.why)}</textarea>
+        <div class="row2"><div><label class="f" for="apsPrepCost${i}">Rough cost <span class="opt">(optional)</span></label><input type="text" id="apsPrepCost${i}" value="${esc(x.cost)}" placeholder="About $2,500, or to be quoted"></div>
+          <div><label class="f" for="apsPrepWho${i}">Who can do it <span class="opt">(optional)</span></label><input type="text" id="apsPrepWho${i}" value="${esc(x.who)}" placeholder="A painter, or built into the marketing"></div></div>
+        <div class="choices" role="radiogroup" aria-label="Whose idea it is">${radio('apsPrepTag' + i, 'plan', 'Your plan', 'They raised it', x.tag === 'plan')}${radio('apsPrepTag' + i, 'rec', 'Recommended', 'Your advice', x.tag !== 'plan')}</div>
+        <div class="toolbar" style="margin-top:6px">${i ? `<button class="btn link" type="button" data-aps-prep-up="${i}">Move up</button>` : ''}${i < preps.length - 1 ? `<button class="btn link" type="button" data-aps-prep-down="${i}">Move down</button>` : ''}<button class="btn link" type="button" data-aps-prep-rm="${i}">Remove</button></div></div>`).join('')
+      : '<p class="small" style="margin:0 0 6px" id="apsPrepNone">None yet, so the appraisal has no Before you sell section.</p>';
     main().innerHTML = `<div class="view-pad aps" id="apsPage"><span class="agent-flag">Only you see this</span><h1>Appraisal set-up</h1>
       <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
       ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so it can\'t be changed. A sent copy never changes.</p></div>' : ''}
@@ -9819,7 +9830,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Your range</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">One range for each part that sells. These are your figures: nothing is priced for you.</p>
         <div id="apsParts">${partsHTML()}</div>
-        <button class="btn link" type="button" id="apsAddPart">Add a part</button></div>
+        <button class="btn link" type="button" id="apsAddPart">Add a part</button>
+        <p class="small" style="margin:6px 0 0">For an "as it is" estimate beside one with the work done, use two parts: the first shows as a smaller pile of cherries beside the second.</p></div>
+      <h2>Before you sell</h2>
+      <div class="card tight"><p class="small" style="margin:0 0 6px">What would improve or present the home, shown just above the price. With two parts, a line says the range assumes this work is done.</p>
+        <div id="apsPreps">${prepHTML()}</div>
+        <button class="btn link" type="button" id="apsAddPrep">Add a recommendation</button></div>
       <h2>Your price wording</h2>
       <div class="card tight"><label class="f" for="apsPriceWords" style="margin-top:0">Beside the price pyramid in your opinion of price <span class="opt">(a blank line starts a new paragraph; clear it and none shows)</span></label><textarea id="apsPriceWords" rows="6">${esc(S.priceWording)}</textarea>
         <p class="small" style="margin:6px 0 0">The pyramid shows your range from "got to be better than" to the top of your range, halfway up the red peak. The tip of the peak never carries a number.</p></div>
@@ -9847,7 +9863,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const redrawParts = () => { $('#apsParts').innerHTML = partsHTML(); wireParts(); };
     const wireParts = () => $$('[data-aps-rm]').forEach(b => b.addEventListener('click', () => { readParts(); parts.splice(+b.dataset.apsRm, 1); JDIRTY = true; redrawParts(); }));
     wireParts();
-    $('#apsAddPart').addEventListener('click', () => { readParts(); const used = parts.map(r => r.key); let k = 65; while (used.includes(String.fromCharCode(k))) k++; parts.push({ key: String.fromCharCode(k), option: '', low: '', high: '' }); JDIRTY = true; redrawParts(); const n = $('#apsPart' + (parts.length - 1)); if (n) n.focus(); });
+    // 047: a second part is the estimate with the work done, and the first becomes "as it is" unless Tim has named it
+    $('#apsAddPart').addEventListener('click', () => { readParts(); const used = parts.map(r => r.key); let k = 65; while (used.includes(String.fromCharCode(k))) k++;
+      if (parts.length === 1 && /^\s*(your home|your property)?\s*$/i.test(parts[0].option)) parts[0].option = APPR.PAIR_NAMES[0];
+      parts.push({ key: String.fromCharCode(k), option: parts.length === 1 ? APPR.PAIR_NAMES[1] : '', low: '', high: '' }); JDIRTY = true; redrawParts(); const n = $('#apsLo' + (parts.length - 1)); if (n) n.focus(); });
+    const readPreps = () => { preps = preps.map((x, i) => ({ what: ($('#apsPrepWhat' + i) || {}).value || '', why: ($('#apsPrepWhy' + i) || {}).value || '', cost: ($('#apsPrepCost' + i) || {}).value || '',
+      who: ($('#apsPrepWho' + i) || {}).value || '', tag: val('apsPrepTag' + i) === 'plan' ? 'plan' : 'rec' })); };
+    const redrawPreps = () => { $('#apsPreps').innerHTML = prepHTML(); wirePreps(); };
+    const movePrep = (i, to) => { readPreps(); preps.splice(to, 0, preps.splice(i, 1)[0]); JDIRTY = true; redrawPreps(); const n = $(`[data-prep="${to}"] [data-aps-prep-up], [data-prep="${to}"] [data-aps-prep-down]`); if (n) n.focus(); };
+    const wirePreps = () => {
+      $$('[data-aps-prep-rm]').forEach(b => b.addEventListener('click', () => { readPreps(); preps.splice(+b.dataset.apsPrepRm, 1); JDIRTY = true; redrawPreps(); }));
+      $$('[data-aps-prep-up]').forEach(b => b.addEventListener('click', () => movePrep(+b.dataset.apsPrepUp, +b.dataset.apsPrepUp - 1)));
+      $$('[data-aps-prep-down]').forEach(b => b.addEventListener('click', () => movePrep(+b.dataset.apsPrepDown, +b.dataset.apsPrepDown + 1)));
+    };
+    wirePreps();
+    $('#apsAddPrep').addEventListener('click', () => { readPreps(); if (preps.length >= APPR.PREP_MAX) { atBtn($('#apsAddPrep'), 'Up to ' + APPR.PREP_MAX + ' recommendations.', 'err'); return; } preps.push({ what: '', why: '', cost: '', who: '', tag: 'rec' }); JDIRTY = true; redrawPreps(); const n = $('#apsPrepWhat' + (preps.length - 1)); if (n) n.focus(); });
     // what follows the choices on screen: the tabs still to open, the Dalmore line or the suburb link, the weeks box, the sentence's default
     const follow = () => {
       const miss = APS_TABS.filter(([k, , , need]) => need && !$(`[data-aps-tab="${k}"]`).checked).map(x => x[1].replace(/, signed in$/, ''));
@@ -9864,13 +9894,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#apsPage').addEventListener('input', follow); $('#apsPage').addEventListener('change', follow); follow();
     const sv = $('#apsSave');
     if (sv) sv.addEventListener('click', async () => {
-      readParts();
+      readParts(); readPreps();
       const ranges = parts.map(r => ({ key: r.key, option: String(r.option).replace(/\s+/g, ' ').trim(), low: Math.round(num(r.low)), high: Math.round(num(r.high)) }));
       const tabs = {}; APS_TABS.forEach(([k]) => { tabs[k] = !!$(`[data-aps-tab="${k}"]`).checked; });
       const camp = val('apsCamp'), next = Object.assign({}, S, { v: 1, tabs, preparedFor: $('#apsFor').value.replace(/\s+/g, ' ').trim(), suburb: $('#apsSuburb').value.replace(/\s+/g, ' ').trim(),
         suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : $('#apsLink').value.replace(/\s+/g, ' ').trim(), note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500),
         campaign: camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp }, method: val('apsMethod'), methodText: $('#apsMethodText').value.trim(),
-        basis: val('apsBasis') || 'comparables', plan: val('apsPlan'), header: val('apsHeader') || 'claude' });
+        basis: val('apsBasis') || 'comparables', plan: val('apsPlan'), header: val('apsHeader') || 'claude',
+        prep: preps.map(x => ({ what: x.what.replace(/\s+/g, ' ').trim(), why: x.why.replace(/\s+/g, ' ').trim(), cost: x.cost.replace(/\s+/g, ' ').trim(), who: x.who.replace(/\s+/g, ' ').trim(), tag: x.tag })).filter(x => x.what || x.why || x.cost || x.who) });
       // 041: the library clip chosen under "Leave it to Claude" (a clip replaces a link typed before the library)
       if (next.header !== 'own' && APPR.CLIP_ID.test(val('apsClip'))) next.headerOpt = Object.assign({}, S.headerOpt || {}, { clip: val('apsClip'), url: '' });
       const bad = APPR.checkSetup(next, ranges); if (bad) { atBtn(sv, bad, 'err'); return; }

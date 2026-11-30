@@ -166,7 +166,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);
   const S = ((await db(p)).appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 5 && S.content.fields.ranges.length === 1, 'sealed at look 5 (046; 045 brought look 4), with the range: ' + JSON.stringify(S && [S.content.look, S.content.fields]));
+  expect(S && S.content.look >= 5 && S.content.fields.ranges.length === 1, 'sealed at look 5 or later (046 and 047; 045 brought look 4), with the range: ' + JSON.stringify(S && [S.content.look, S.content.fields]));
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);
   const copy = await drawn(p); out.same = copy === live;
   if (!out.same) { let i = 0; while (i < copy.length && copy[i] === live[i]) i++; out.firstDiff = { at: i, live: live.slice(Math.max(0, i - 120), i + 200), copy: copy.slice(Math.max(0, i - 120), i + 200) }; }

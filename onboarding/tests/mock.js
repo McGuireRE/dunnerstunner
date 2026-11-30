@@ -788,7 +788,9 @@ function apSecClean(s){ if(!s||typeof s!=='object'||Array.isArray(s)) return nul
   else if(t==='intro') o={stage:apN(s.stage),asset:apS(s.asset)}; else if(t==='heard') o={stage:apN(s.stage),items:apLines(s.items)};
   else if(t==='home') o={stage:apN(s.stage),label:apS(s.label),photos:apLines(s.photos),details:(Array.isArray(s.details)?s.details:[]).filter(d=>Array.isArray(d)&&typeof d[0]==='string'&&typeof d[1]==='string').map(d=>[d[0],d[1]]),
     ad:s.ad&&typeof s.ad==='object'&&!Array.isArray(s.ad)&&(s.ad.ticked===undefined||s.ad.ticked===true)?{title:apS(s.ad.title),paras:apLines(s.ad.paras)}:undefined};
-  else if(t==='buyers') o={stage:apN(s.stage),text:apS(s.text),tags:apLines(s.tags)}; else if(t==='reviews') o={stage:apN(s.stage),max:apN(s.max)}; else return null;
+  else if(t==='buyers') o={stage:apN(s.stage),text:apS(s.text),tags:apLines(s.tags)}; else if(t==='reviews') o={stage:apN(s.stage),max:apN(s.max)};
+  // 047: Before you sell: each item's vendor fields only; an item without what to do is left out
+  else if(t==='prep') o={items:(Array.isArray(s.items)?s.items:[]).filter(q=>q&&typeof q==='object'&&!Array.isArray(q)&&typeof q.what==='string'&&q.what.trim()).map(q=>{ const r={what:q.what}; ['why','cost','who'].forEach(k=>{ if(typeof q[k]==='string') r[k]=q[k]; }); r.tag=q.tag==='plan'?'plan':'rec'; return r; })}; else return null;
   return apStripU(Object.assign({type:t},o)); }
 // ap_subject: the "Yours" figures passed at Send, only these keys, a number or a short plain value; the rating valuation only with showCv
 const AP_SUBJ=['bedrooms','bathrooms','living_areas','floor_m2','land_m2','year_built','garaging','parking','cv'];
@@ -878,7 +880,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:5,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:6,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;

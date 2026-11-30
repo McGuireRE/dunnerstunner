@@ -184,7 +184,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
     X = await mk(w); p = X.p; await signIn(p, TIM, D2);
     await p.goto(PB + 'appraisals/' + AV); await wait(p, 2000);
     C = await cher(p); out['two' + w] = C.map(x => ({ cap: x.cap, wide: x.wide, left: x.left, smallest: x.smallest, alt: x.alt }));
-    expect(C.length === 2 && C[0].cap === 'Current condition' && C[1].cap === 'With light preparation' && C.every(x => !x.wide) && /\$540,000 to \$580,000/.test(C[0].alt) && /\$575,000 to \$620,000/.test(C[1].alt)
+    // from look 6 (047) the first is the smaller "as it is" pile, and each caption carries its figures (appraisal-before-you-sell.test.js)
+    expect(C.length === 2 && C[0].cap === 'Current condition $540,000 to $580,000' && C[1].cap === 'With light preparation $575,000 to $620,000' && C.every(x => !x.wide) && /\$540,000 to \$580,000/.test(C[0].alt) && /\$575,000 to \$620,000/.test(C[1].alt)
       && (w === 390 ? C[0].left === C[1].left : C[1].left > C[0].left + 100) && C.every(x => x.smallest >= 12), 'two options at ' + w + ': one each, labelled, ' + (w === 390 ? 'stacked' : 'side by side') + ', readable: ' + JSON.stringify(out['two' + w]));
     expect(!(await side(p)), 'two options at ' + w + ': no sideways scroll'); await p.locator('#apvDoc .apv-opinion').screenshot({ path: path.join(__dirname, 'out', 'cherries_two_' + w + '.png') });
     await X.ctx.close();

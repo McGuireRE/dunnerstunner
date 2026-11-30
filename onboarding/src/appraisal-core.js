@@ -82,6 +82,7 @@
       case 'home': return home(sec, ev);
       case 'buyers': return buyers(sec, f);
       case 'reviews': return reviews(sec, ev);
+      case 'prep': return prep(sec, f);
       case 'pvideo': return pvideo(sec);
       default: return '';
     }
@@ -104,13 +105,16 @@
   const rangeAlt = r => 'Appraisal range ' + dollars(r.low) + ' to ' + dollars(r.high) + '. The cherry on top, set by competition between buyers, is within the range.';
   const svgT = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
   // the coloured pyramid (the fallback): the bracket wraps the red peak, from its base to its tip
-  function pyramidSvg(r) {
-    const AX = 150, TOP = 76, H = 236, HALF = 104;   // apex x, apex y, height, half the base
+  // k: the smaller pile (047) draws the pyramid at k of its size on the same base line, its labels the same size
+  function pyramidSvg(r, k) {
+    const z = k > 0 && k < 1 ? k : 1;
+    const AX = 150, H = Math.round(236 * z), TOP = 76 + (236 - H), HALF = Math.round(104 * z);   // apex x, apex y, height, half the base
     const at = d => [AX - HALF * d / H, AX + HALF * d / H];   // the pyramid's edges, d below the apex
     // bands from the apex down: red, orange, yellow, green (widest)
-    const B = [['red', 0, 84], ['orange', 84, 136], ['yellow', 136, 184], ['green', 184, 236]];
+    const B = [['red', 0, 84], ['orange', 84, 136], ['yellow', 136, 184], ['green', 184, 236]].map(([c, a, b]) => [c, Math.round(a * z), Math.round(b * z)]);
     const poly = ([k, a, b]) => { const [l1, r1] = at(a), [l2, r2] = at(b); return '<polygon class="apv-pyr-' + k + '" points="' + [[l1, TOP + a], [r1, TOP + a], [r2, TOP + b], [l2, TOP + b]].map(p => p.map(n => Math.round(n * 10) / 10).join(',')).join(' ') + '"/>'; };
-    const yTop = TOP, yLow = TOP + 84, BX = AX + 122, TX = BX + 12;   // the bracket wraps the red peak alone: its tip to its base (Tim, 30 November 2026, 3:01pm)
+    const yTop = TOP, yLow = TOP + Math.round(84 * z), BX = AX + 122, TX = BX + 12;
+    const dy = Math.round((84 - (yLow - yTop)) / 2), lt = yTop - dy, ll = yLow + dy;   // the labels keep the full spacing (047)   // the bracket wraps the red peak alone: its tip to its base (Tim, 30 November 2026, 3:01pm)
     const alt = rangeAlt(r), t = svgT;
     const lead = y => { const [, re] = at(y - TOP); return '<line class="apv-pyr-lead" x1="' + Math.round(re + 3) + '" y1="' + y + '" x2="' + BX + '" y2="' + y + '"/>'; };
     return '<svg viewBox="0 0 440 350" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
@@ -119,9 +123,9 @@
       + '<line class="apv-pyr-lead" x1="' + (AX - 12) + '" y1="18" x2="' + (AX - 2) + '" y2="' + (TOP - 2) + '"/>'
       + lead(yTop) + lead(yLow)
       + '<path class="apv-pyr-br" d="M' + BX + ',' + yTop + ' h8 V' + yLow + ' h-8"/>'
-      + t(TX + 6, yTop - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, yTop + 17, dollars(r.high), 'apv-pyr-v apv-cher-hi')
+      + t(TX + 6, lt - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, lt + 17, dollars(r.high), 'apv-pyr-v apv-cher-hi')
       + t(TX + 6, Math.round((yTop + yLow) / 2) + 5, 'Appraisal range', 'apv-pyr-k')
-      + t(TX + 6, yLow - 2, dollars(r.low), 'apv-pyr-v apv-cher-lo') + t(TX + 6, yLow + 16, 'Got to be better than', 'apv-pyr-s')
+      + t(TX + 6, ll - 2, dollars(r.low), 'apv-pyr-v apv-cher-lo') + t(TX + 6, ll + 16, 'Got to be better than', 'apv-pyr-s')
       + t(AX, TOP + H + 26, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
       + '</svg>';
   }
@@ -134,21 +138,27 @@
   // the range up: "the base range goes under the bottom of the top cherry, and the to the top remains where it is", so the bracket
   // wraps the top cherry alone and every row below it sits under the range. Two drawings of the same thing: wide (the cherry-on-top label on the
   // left, for one option on a wide screen) and narrow (that label above the photo, for a phone and for several options side by side).
+  const SMALL = 0.7;   // the "as it is" pile beside the full one (047)
   const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 200, edgeX: 470, leadX: 356, leadY: 145 };
-  function cherrySvg(r, wide) {
-    const C = CHERRY, t = svgT, alt = rangeAlt(r);
+  // k: the smaller pile (047, Tim, 1 December 2026: the "as it is" estimate, "the same photo scaled down, at about 70 per cent"): the photo
+  // and its bracket at k of their size, the drawing as wide as the full one, so its labels stay the same size and readable on a phone
+  function cherrySvg(r, wide, k) {
+    const z = k > 0 && k < 1 ? k : 1, C0 = CHERRY, t = svgT, alt = rangeAlt(r);
+    const C = z === 1 ? C0 : Object.assign({}, C0, { w: Math.round(C0.w * z), h: Math.round(C0.h * z), top: Math.round(C0.top * z), low: Math.round(C0.low * z), edgeX: Math.round(C0.edgeX * z), leadX: Math.round(C0.leadX * z), leadY: Math.round(C0.leadY * z) });
     // wide: [image x, image y, label column's right edge, font sizes]; narrow: the label above the photo
     const IX = wide ? 330 : 0, IY = wide ? 10 : 210, BX = IX + C.w + 26, TX = BX + 40;
     const fs = wide ? { s: 30, k: 32, v: 56 } : { s: 52, k: 56, v: 84 };
-    const W = wide ? TX + 440 : TX + 600, Hh = IY + C.h + (wide ? 60 : 100);
+    const W = (wide ? 440 : 600) + IX + C0.w + 66, Hh = IY + C.h + (wide ? 60 : 100);
     const yTop = IY + C.top, yLow = IY + C.low;
+    // the labels keep the full pile's spacing round the bracket's middle, so on the smaller pile (a shorter bracket) they never overlap
+    const dy = Math.round(((C0.low - C0.top) - (C.low - C.top)) / 2), lt = yTop - dy, ll = yLow + dy;
     const lab = wide
       ? t(IX - 30, IY + C.leadY - 14, 'Cherry on top', 'apv-cher-k apv-cher-a', 'end') + t(IX - 30, IY + C.leadY + 22, 'set by competition', 'apv-cher-s', 'end')
         + t(IX - 30, IY + C.leadY + 54, 'between buyers,', 'apv-cher-s', 'end') + t(IX - 30, IY + C.leadY + 86, 'within the range', 'apv-cher-s', 'end')
         + '<path class="apv-cher-lead" d="M' + (IX - 20) + ' ' + (IY + C.leadY) + ' H' + (IX + C.leadX - 6) + '"/>'
       : t(0, 62, 'Cherry on top', 'apv-cher-k apv-cher-a') + t(0, 132, 'set by competition between buyers, within the range', 'apv-cher-s')
         + '<path class="apv-cher-lead" d="M' + (IX + 330) + ' 156 L' + (IX + C.leadX - 6) + ' ' + (IY + C.leadY) + '"/>';
-    return '<svg class="apv-cher-svg ' + (wide ? 'cv-w' : 'cv-n') + '" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="' + esc(alt) + '"><title>' + esc(alt) + '</title>'
+    return '<svg class="apv-cher-svg ' + (wide ? 'cv-w' : 'cv-n') + (z === 1 ? '' : ' cv-small') + '" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="' + esc(alt) + '"><title>' + esc(alt) + '</title>'
       + '<image class="apv-cher-img" href="' + esc(C.src) + '" x="' + IX + '" y="' + IY + '" width="' + C.w + '" height="' + C.h + '"/>'
       + lab
       + '<path class="apv-cher-br" data-top="' + C.top + '" data-low="' + C.low + '" d="M' + (BX - 18) + ' ' + yTop + ' h18 V' + yLow + ' h-18"/>'
@@ -156,17 +166,21 @@
       + '<path class="apv-cher-lead" d="M' + (IX + C.edgeX) + ' ' + yLow + ' H' + (BX - 18) + '"/>'
       // the bracket is short, so (as in the mockup Tim approved) the top label sits above its line, the bottom label below its line, and
       // "Appraisal range" between the two figures
-      + t(TX, yTop - Math.round(fs.v * 0.75), 'Top of range', 'apv-cher-s') + t(TX, yTop + Math.round(fs.v * 0.2), dollars(r.high), 'apv-cher-v apv-cher-hi')
+      + t(TX, lt - Math.round(fs.v * 0.75), 'Top of range', 'apv-cher-s') + t(TX, lt + Math.round(fs.v * 0.2), dollars(r.high), 'apv-cher-v apv-cher-hi')
       + t(TX, Math.round((yTop + yLow) / 2) + Math.round(fs.k * 0.35), 'Appraisal range', 'apv-cher-k')
-      + t(TX, yLow + Math.round(fs.v * 0.4), dollars(r.low), 'apv-cher-v apv-cher-lo') + t(TX, yLow + Math.round(fs.v * 0.4) + Math.round(fs.s * 1.3), 'Got to be better than', 'apv-cher-s')
-      + t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle')
+      + t(TX, ll + Math.round(fs.v * 0.4), dollars(r.low), 'apv-cher-v apv-cher-lo') + t(TX, ll + Math.round(fs.v * 0.4) + Math.round(fs.s * 1.3), 'Got to be better than', 'apv-cher-s')
+      // the smaller photo is narrower than this line on a phone, so there it starts at the photo's left edge
+      + (z < 1 && !wide ? t(IX, IY + C.h + 70, 'Widest base: the most buyers', 'apv-cher-s') : t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle'))
       + '</svg>';
   }
   // the cherries for one option: both drawings and the coloured pyramid as the fallback (shown only if the photo fails to load: the page
   // marks the figure "failed"). Font sizes are set in each drawing's own units, so the labels stay readable on a phone and in print.
-  function cherries(r, label) {
-    return '<figure class="apv-pyr apv-cher"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '')
-      + '<div class="apv-cher-art">' + cherrySvg(r, true) + cherrySvg(r, false) + '</div><div class="apv-cher-fb">' + pyramidSvg(r) + '</div></figure>';
+  // o.small: the smaller pile beside the full one (look 6: the "as it is" estimate, the same photo at about 70 per cent); o.figs: the
+  // caption carries the figures as well as the name
+  function cherries(r, label, o) {
+    const sm = !!(o && o.small), cap = label ? '<figcaption class="apv-pyr-cap">' + esc(label) + (o && o.figs ? ' <span class="apv-pyr-fig">' + esc(fmtRange(r)) + '</span>' : '') + '</figcaption>' : '';
+    return '<figure class="apv-pyr apv-cher' + (sm ? ' small' : '') + '"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + cap
+      + '<div class="apv-cher-art">' + cherrySvg(r, true, sm ? SMALL : 1) + cherrySvg(r, false, sm ? SMALL : 1) + '</div><div class="apv-cher-fb">' + pyramidSvg(r, sm ? SMALL : 1) + '</div></figure>';
   }
   function opinion(sec, f) {
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
@@ -177,7 +191,13 @@
       : (rs.length ? '<p class="apv-kick">' + (OLD_LOOK < 5 ? 'In today\'s market I would expect buyers to land between' : 'In today\'s market, buyers are expected to land between') + '</p>' : '') + table(sec.head || ['Part', OLD_LOOK < 5 ? 'Where I would expect buyers to land' : 'Where buyers are expected to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
     // the cherries (the pyramid if the photo can't load): one for each part Tim appraised, each labelled when there is more than one; then
     // his price wording
-    const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => cherries(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
+    // from look 6 (047, Tim, 1 December 2026), two ranges are an "as it is" estimate and one with the work done: the first a smaller pile
+    // beside the full one, each captioned with its name and figures, one description of both for screen readers
+    const pair = OLD_LOOK >= 6 && rs.length === 2;
+    const pname = (r, i) => String(r.option || '').trim() || PAIR_NAMES[i];
+    const pyr = !rs.length ? '' : pair
+      ? '<div class="apv-pyrs many pair" role="group" aria-label="' + esc('Two price estimates. ' + rs.map((r, i) => pname(r, i) + ': ' + fmtRange(r) + '.').join(' ')) + '">' + rs.map((r, i) => cherries(r, pname(r, i), { small: i === 0, figs: true })).join('') + '</div>'
+      : '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => cherries(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>';
     const words = parasNl(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
     const pw = words.length ? '<div class="apv-pw">' + words.map((x, i) => { const m = i === 0 && /^(How buyers set the price\.)\s*(.*)$/.exec(x); return '<p>' + (m ? '<strong>' + esc(m[1]) + '</strong> ' + esc(m[2]) : esc(x)) + '</p>'; }).join('') + '</div>' : '';
     return '<div class="apv-opinion"><div class="apv-opin-card">' + body + '</div>' + pyr + pw + '<p class="apv-valn">' + esc(VALUATION_LABEL) + '</p></div>';
@@ -289,14 +309,29 @@
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  // the look being drawn: LOOK (5) for a live appraisal and a copy sealed from 046 on; a copy sealed before is drawn as it was sealed:
+  // the look being drawn: LOOK (6) for a live appraisal and a copy sealed from 047 on; a copy sealed before is drawn as it was sealed:
   // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header), 3 (044: clips as supplied, and the
   // price evidence as numbered dots along one price line, with no range)
-  // or 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS)
-  const LOOK = 5;
+  // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
+  // piles of the same size)
+  const LOOK = 6;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
+  // "Before you sell" (047, Tim, 1 December 2026): recommendations to improve or present the home, drawn directly above the price. Each
+  // has what to do, why it matters to buyers, a rough cost and who can do it (both optional), and a tag: "Your plan" (the seller raised
+  // it) or "Recommended" (Tim's advice). About the seller and the recommendation: never "I" or "my".
+  const PREP_HEADING = 'Before you sell', PREP_LEDE = 'A few things that would help buyers see your home at its best.';
+  const PREP_TIE = 'The range below assumes this work is done.';
+  const PREP_TAGS = { plan: 'Your plan', rec: 'Recommended' }, PREP_MAX = 12;
+  // two ranges: the "as it is" estimate first, then with the work done (the names when Tim leaves one blank)
+  const PAIR_NAMES = ['As it is', 'With the work done'];
+  // the items as stored and drawn: what to do is required; the rest plain, trimmed text
+  // text only, as 047's appraisal_section_clean keeps it (a number or anything else is left out)
+  const oneLine = v => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '';
+  const PREP_LEN = { what: 200, why: 600, cost: 80, who: 120 };
+  const prepItems = list => (Array.isArray(list) ? list : []).filter(x => x && typeof x === 'object' && !Array.isArray(x) && oneLine(x.what))
+    .map(x => ({ what: oneLine(x.what), why: oneLine(x.why), cost: oneLine(x.cost), who: oneLine(x.who), tag: x.tag === 'plan' ? 'plan' : 'rec' }));
   // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
   // 'My job is...'"). From look 5 (046) the set-up writes the new words. An appraisal written before keeps the old words in its sections
   // and fields: while it is live and unsent it is drawn with the new words (REWORDED, REMETHOD), and Send seals the new words (046
@@ -361,7 +396,14 @@
     // something odd
     if ([s.preparedFor].concat(rs.map(r => r.option)).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
     const off = reachOffProblem(Object.assign({}, s, { note: s.note == null ? DEFAULT_NOTE : s.note }), rs.map(r => r.option)); if (off) return off;
-    for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording].concat(rs.map(r => r.option))) { const w = wordingProblem(t); if (w) return w; }
+    // 047: each recommendation says what to do; its words are checked like the rest
+    const pl = Array.isArray(s.prep) ? s.prep.filter(x => x && typeof x === 'object') : [];
+    if (pl.some(x => !oneLine(x.what) && (oneLine(x.why) || oneLine(x.cost) || oneLine(x.who)))) return 'Each recommendation in Before you sell needs what to do.';
+    if (pl.filter(x => oneLine(x.what)).length > PREP_MAX) return 'Before you sell holds up to ' + PREP_MAX + ' recommendations.';
+    const long = pl.find(x => Object.keys(PREP_LEN).some(k => oneLine(x[k]).length > PREP_LEN[k]));
+    if (long) return 'A recommendation in Before you sell is too long (' + oneLine(long.what).slice(0, 40) + '). Keep what to do under 200 characters, why under 600, the cost under 80 and who under 120.';
+    if (pl.some(x => ['what', 'why', 'cost', 'who'].some(k => /\{\{reach\}\}/.test(String(x[k] || ''))))) return 'Before you sell can\'t hold {{reach}}. Write it out in words.';
+    for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording].concat(rs.map(r => r.option), ...pl.map(x => [x.what, x.why, x.cost, x.who]))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
   // writes the standard sections, in the agreed order, from the set-up. ctx: { address, preparedOn, cat: { PACKAGES, ITEMS, CATALOGUE } }
@@ -398,6 +440,9 @@
     if (b.pvideo) sections.splice(sections.findIndex(x => x.type === 'byline') + 1, 0, b.pvideo);
     sections.splice(at + (b.header ? 1 : 0), 0, ...b.before);
     if (b.reviews) sections.push(b.reviews);
+    // 047: "Before you sell", directly above the price, only when Tim has written at least one recommendation
+    const pi = prepItems(s.prep);
+    if (pi.length) sections.splice(sections.findIndex(x => x.type === 'heading' && x.text === PRICE_HEADING), 0, { type: 'prep', items: pi });
     return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', sections, fields };
   }
 
@@ -580,6 +625,20 @@
     return '<section class="apv-intro' + (a.still ? '' : ' nostill') + '" data-stage="' + esc(sec.stage) + '"><h2>' + (OLD_LOOK < 5 ? 'A short video from me' : 'A short video from Tim') + '</h2><div class="apv-intro-box"><video controls playsinline preload="metadata"' + (a.still ? ' poster="' + esc(a.still) + '"' : '') + '><source src="' + esc(a.url) + '"' + (a.mime ? ' type="' + esc(a.mime) + '"' : '') + '></video>'
       + (a.still ? '<img class="apv-intro-still" src="' + esc(a.still) + '" alt="' + (OLD_LOOK < 5 ? 'A still from my video introduction' : 'A still from Tim\'s video introduction') + '">' : '') + '</div></section>';
   }
+  // "Before you sell" (047): nothing to recommend, nothing drawn (no heading, no chip). Drawn only from look 6: a copy sealed before
+  // never had one. The tie to the price shows only with two ranges (the "as it is" estimate and the one with the work done).
+  function prep(sec, f) {
+    if (OLD_LOOK < 6) return '';
+    const items = prepItems(sec.items).map(x => Object.assign({}, x, { what: reachPlain(x.what).trim(), why: reachPlain(x.why).trim(), cost: reachPlain(x.cost).trim(), who: reachPlain(x.who).trim() })).filter(x => x.what);
+    if (!items.length) return '';
+    const two = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0).length === 2;
+    return '<section class="apv-prep"><h2>' + esc(PREP_HEADING) + '</h2><p class="apv-lede">' + esc(PREP_LEDE) + '</p><ol class="apv-prep-list">'
+      + items.map(x => '<li class="apv-prep-i" data-tag="' + x.tag + '"><p class="apv-prep-tag"><span class="apv-tag prep-' + x.tag + '">' + esc(PREP_TAGS[x.tag]) + '</span></p><h3>' + esc(x.what) + '</h3>'
+        + (x.why ? '<p>' + esc(x.why) + '</p>' : '')
+        + (x.cost || x.who ? '<dl class="apv-prep-dl">' + (x.cost ? '<div><dt>Rough cost</dt><dd>' + esc(x.cost) + '</dd></div>' : '') + (x.who ? '<div><dt>Who can do it</dt><dd>' + esc(x.who) + '</dd></div>' : '') + '</dl>' : '')
+        + '</li>').join('') + '</ol>'
+      + (two ? '<p class="apv-prep-tie">' + esc(PREP_TIE) + '</p>' : '') + '</section>';
+  }
   function heard(sec, f) {
     const items = (sec.items || []).map(x => reachPlain(x)).filter(x => String(x || '').trim()); if (!items.length) return '';
     // plain text only: escaped, never a link or markup (the review of 5b248b9)
@@ -700,7 +759,7 @@
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
     [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
-    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales']];
+    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
@@ -750,6 +809,8 @@
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
       let at = parts.findIndex(p => /^<h2>(my opinion of price|the price opinion)<\/h2>$/i.test(p));
+      // 047: "Before you sell" stays directly above the price, so the evidence goes in above it
+      if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--;
       if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
     }
     // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
@@ -1127,7 +1188,7 @@
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
-    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
+    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     shownComps, compsInOrder, isShown, phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();
