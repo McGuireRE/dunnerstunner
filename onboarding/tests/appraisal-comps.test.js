@@ -305,10 +305,11 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   let s = await docInfo(); out.doc = { h2: s.h2, dots: s.dots, range: s.range, cards: s.cards, charts: s.charts, bandOn: s.bandOn };
   expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|The Dunedin market|My opinion of price|Recommended marketing method|When you\'re ready, I\'m ready', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
   expect(s.dots.length === 6 && s.dots.map(x => x[0]).sort().join() === '1,2,3,4,5,6' && s.dots.find(x => x[0] === '4')[1] === 'context' && s.dots.find(x => x[0] === '5')[1] === 'listed' && s.dots.find(x => x[0] === '2')[2] === 545000, 'a numbered dot for every shown comparable: ' + JSON.stringify(s.dots));
-  // the range is never on the early charts (Tim, 28 November 2026): the dots show the sales alone, and the range is the opinion's pyramid
+  // the price evidence (Tim, 30 November 2026, superseding the 28th): a scatter with the range shaded across it, "The range", never
+  // "my range"; the range is also the opinion's pyramid. The market charts still never show it (below).
   out.rangeOk = await p.evaluate(() => { const d = document.querySelector('#apvDoc'), sv = d.querySelector('.apv-opinion .apv-pyr-svg'); return { early: !!d.querySelector('.mk-dots .mk-range'), pyr: sv ? sv.getAttribute('aria-label') : null }; });
-  expect(!s.range && !out.rangeOk.early && !/My range/.test(s.legend) && /Sold/.test(s.legend) && /On the market/.test(s.legend) && /For context only, not comparable/.test(s.legend) && /^Appraisal range \$520,000 to \$575,000\./.test(out.rangeOk.pyr || ''),
-    'the dots show the sales alone (legend without a range); the range is in the opinion\'s pyramid: ' + JSON.stringify([s.range, out.rangeOk, s.legend]));
+  expect(s.range && s.range.lab === 'The range' && out.rangeOk.early && !/My range/.test(s.legend) && /The range/.test(s.legend) && /Sold/.test(s.legend) && /On the market/.test(s.legend) && /For context only, not comparable/.test(s.legend) && /^Appraisal range \$520,000 to \$575,000\./.test(out.rangeOk.pyr || ''),
+    'the price evidence shows the range, "The range" (never "my range"); the range is in the opinion\'s pyramid too: ' + JSON.stringify([s.range, out.rangeOk, s.legend]));
   const card = a => s.cards.find(c => c.a === a);
   expect(s.cards.length === 6 && card('30 Rbcomp Road, Testville').n === '2' && card('38 Rbcomp Road, Testville').tags.includes('On the market') && card('36 Rbcomp Road, Testville').tags.includes('For context only, not comparable'), 'the cards: numbered in Tim\'s order, with their status: ' + JSON.stringify(s.cards.map(c => [c.n, c.a, c.tags])));
   expect(card('32 Rbcomp Road, Testville').cmp === 'A slightly smaller home on a smaller section.' && card('34 Rbcomp Road, Testville').cmp === '' && card('30 Rbcomp Road, Testville').cmp === 'A similar home with a smaller garden than yours.', 'only ticked comparisons show');

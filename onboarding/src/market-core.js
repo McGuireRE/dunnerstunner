@@ -3,7 +3,8 @@
 // that scales to its box, so nothing scrolls sideways at 390 px). Colours come from the page's own colour variables, so light and
 // dark both work. Every mark has a hover title, and each chart has its figures as a table under "See the figures".
 //
-//   MKT.dots(points, ranges)        price evidence at a glance: each comparable a numbered dot, Tim's range(s) shaded
+//   MKT.dots(points, ranges)        price evidence at a glance, as drawn up to look 3: each comparable a numbered dot along a price line
+//   MKT.scatter(points, ranges)     price evidence at a glance from look 4: price up the side, date along the bottom, the range shaded
 //   MKT.report(months, ranges, o)   the Dunedin market report: median with its spread, days to sell, sales per month, price bands
 //   MKT.pickArea(months, prefer)    the area to chart (Tim's choice, else Dunedin, else the area with most months)
 //   MKT.lastYear(months, area)      that area's months, oldest first, the latest twelve
@@ -67,6 +68,63 @@
     return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (old ? ', with my range shaded' : rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
       + draw(W, 'n') + draw(760, 'w') + legend
       + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
+  }
+
+  /* ───────── price evidence as a scatter (look 4) ───────── */
+  // Tim, 30 November 2026 (superseding the 28 November decision that the range stays off this chart): sale price up the side, sale date
+  // along the bottom, one dot per shown comparable with the same number as its card, sold and on the market told apart by shape as well
+  // as colour (sold a round dot, on the market a square, for context only a diamond), and the appraisal's range shaded across the full
+  // width of the chart, labelled "The range" (two or more: each band by its part's name, and "The ranges" in the key). The cherry on top
+  // sits within the range: the range is the market evidence, never "my range". No range set: no shading and no label.
+  // points: [{ n, price, status: sold|listed|context, label, when, date: 'YYYY-MM-DD' }]; ranges: [{ key, option, low, high }]
+  const SHAPE = { sold: 'round dots', listed: 'squares', context: 'diamonds' };
+  const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+  function scatter(points, ranges) {
+    const pts = (points || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
+    if (!pts.length) return '';
+    const stOf = p => STATUS[p.status] ? p.status : 'sold';
+    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.1, hi * 0.03); lo = Math.max(0, lo - pad); hi += pad;
+    const ds = pts.map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
+    const dpad = Math.max((d1 - d0) * 0.06, 20 * 864e5); d0 -= dpad; d1 += dpad;
+    const draw = (Wd, cls) => {
+      const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
+      const x = t => L + (t - d0) / (d1 - d0) * (R - L), y = v => B - (v - lo) / (hi - lo) * (B - T);
+      // the price lines up the side
+      const yt = ticks(lo, hi, wide ? 5 : 4).filter(v => v >= lo && v <= hi);
+      const grid = yt.map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(short(v)) + '</text>').join('');
+      // the months along the bottom: every 1, 2, 3, 6 or 12 months, so the labels never collide
+      const a = new Date(d0), b = new Date(d1), m0 = a.getUTCFullYear() * 12 + a.getUTCMonth() + 1, m1 = b.getUTCFullYear() * 12 + b.getUTCMonth();
+      const most = wide ? 7 : 4, step = [1, 2, 3, 6, 12, 24].find(k => Math.floor((m1 - m0) / k) + 1 <= most) || 24, xt = [];
+      for (let i = Math.ceil(m0 / step) * step; i <= m1; i += step) xt.push(i);
+      const xlab = xt.map(i => { const t = Date.UTC(Math.floor(i / 12), i % 12, 1); return '<line class="mk-axis" x1="' + x(t).toFixed(1) + '" x2="' + x(t).toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '"/><text class="mk-tick" x="' + x(t).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(MONTHS[i % 12].slice(0, 3) + ' ' + Math.floor(i / 12)) + '</text>'; }).join('');
+      const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>' + xlab;
+      // the range across the full width, labelled inside its top left corner (above it when the band is too thin to hold the words)
+      const bands = rs.map((r, i) => { const yt0 = y(+r.high), yb0 = y(+r.low), lab = rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'The range';
+        const ly = yb0 - yt0 >= 17 ? yt0 + 13 : yt0 - 4;
+        return '<g class="mk-range" data-range="' + esc(r.key || i) + '" data-low="' + esc(r.low) + '" data-high="' + esc(r.high) + '"><rect x="' + L + '" y="' + yt0.toFixed(1) + '" width="' + (R - L) + '" height="' + Math.max(2, yb0 - yt0).toFixed(1) + '"><title>' + esc(lab + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
+          + '<text class="mk-range-lab" x="' + (L + 6) + '" y="' + ly.toFixed(1) + '">' + esc(lab) + '</text></g>'; }).join('');
+      // dots that would sit on top of each other are nudged sideways, never up or down (the price stays exact)
+      const placed = [];
+      const marks = pts.slice().sort((p, q) => dayMs(p.date) - dayMs(q.date) || p.price - q.price).map(p => {
+        const cy = y(+p.price), x0 = x(dayMs(p.date)); let cx = x0;
+        for (let k = 1; k < 12 && placed.some(o => Math.abs(o.cx - cx) < rad * 2 && Math.abs(o.cy - cy) < rad * 2); k++) cx = Math.max(L + rad, Math.min(R - rad, x0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (rad * 2 + 1)));
+        placed.push({ cx, cy }); const st = stOf(p), X = cx.toFixed(1), Y = cy.toFixed(1), s = rad - 1;
+        const shape = st === 'listed' ? '<rect class="mk-shape" x="' + (cx - s).toFixed(1) + '" y="' + (cy - s).toFixed(1) + '" width="' + 2 * s + '" height="' + 2 * s + '" rx="2"/>'
+          : st === 'context' ? '<path class="mk-shape" d="M' + X + ',' + (cy - rad - 2).toFixed(1) + 'L' + (cx + rad + 2).toFixed(1) + ',' + Y + 'L' + X + ',' + (cy + rad + 2).toFixed(1) + 'L' + (cx - rad - 2).toFixed(1) + ',' + Y + 'Z"/>'
+          : '<circle class="mk-shape" cx="' + X + '" cy="' + Y + '" r="' + rad + '"/>';
+        return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '" data-date="' + esc(String(p.date).slice(0, 10)) + '" data-shape="' + (st === 'listed' ? 'square' : st === 'context' ? 'diamond' : 'circle') + '">' + shape
+          + '<text x="' + X + '" y="' + (cy + 3.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text><title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
+      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + bands + grid + axis + marks + '</svg>';
+    };
+    const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => stOf(p) === s));
+    // the words a screen reader gives for the chart
+    const desc = 'Price evidence: ' + (pts.length === 1 ? 'one comparable' : pts.length + ' comparables') + ', each placed by its price, up the side, and its date, along the bottom, and numbered as on its card. '
+      + used.map((s, i) => { const w = (s === 'sold' ? 'sold homes' : s === 'listed' ? 'homes on the market' : 'homes for context only') + ' are ' + SHAPE[s]; return i ? w : w.charAt(0).toUpperCase() + w.slice(1); }).join(', ') + '.'
+      + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '');
+    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
+    return '<figure class="mk-fig mk-dots mk-scatter">' + draw(W, 'n') + draw(760, 'w') + legend
+      + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]])) + '</figure>';
   }
 
   /* ───────── the market report ───────── */
@@ -164,5 +222,5 @@
       + '<div class="mk-grid">' + charts + '</div>'
       + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.</p></div>';
   }
-  window.MKT = { dots, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES };
+  window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES };
 })();

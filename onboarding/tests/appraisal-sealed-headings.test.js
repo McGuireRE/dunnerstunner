@@ -123,9 +123,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
       try { A.render(rec, { comps: [{ id: 'c1', position: 1, status: 'sold', address: 'RB 1', price: 520000, sold_on: '2026-10-01' }], photos: {} }); } finally { M.dots = real; } };
     [1, 2, 3, undefined].forEach(r);
     return { seen, old: words(real(pts, rg, { oldWords: true })), oldTwo: words(real(pts, rg.concat([{ key: 'B', low: 560000, high: 600000 }]), { oldWords: true })), now: words(real(pts, rg)), none: words(real(pts, [], { oldWords: true })) }; });
-  expect(JSON.stringify(out.key.seen) === JSON.stringify([{ look: 1, oldWords: true }, { look: 2, oldWords: false }, { look: 3, oldWords: false }, { oldWords: false }]), 'the drawing tells the dots the look: old words only for a look 1 copy: ' + JSON.stringify(out.key.seen));
+  // from look 4 (045) the price evidence is MKT.scatter, so live and look 4 never call the old dots (appraisal-scatter.test.js)
+  expect(JSON.stringify(out.key.seen) === JSON.stringify([{ look: 1, oldWords: true }, { look: 2, oldWords: false }, { look: 3, oldWords: false }]), 'the drawing tells the dots the look: old words only for a look 1 copy, and look 4 and live draw the scatter: ' + JSON.stringify(out.key.seen));
   expect(out.key.old.key === 'My range, shaded' && /, with my range shaded$/.test(out.key.old.aria) && out.key.oldTwo.key === 'My ranges, shaded', 'a look 1 copy: "My range, shaded" and "with my range shaded", as sealed: ' + JSON.stringify([out.key.old, out.key.oldTwo]));
-  expect(out.key.now.key === 'The range' && /, with the range shaded$/.test(out.key.now.aria), 'live and look 3: "The range" and "with the range shaded": ' + JSON.stringify(out.key.now));
+  expect(out.key.now.key === 'The range' && /, with the range shaded$/.test(out.key.now.aria), 'look 2 and 3: "The range" and "with the range shaded": ' + JSON.stringify(out.key.now));
   expect(out.key.none.key === '' && !/shaded/.test(out.key.none.aria), 'no range: no key and nothing about shading, in either look');
   await X.ctx.close();
   await b.close();

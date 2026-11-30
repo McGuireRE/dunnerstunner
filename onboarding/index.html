@@ -1353,6 +1353,22 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .mk-key.line { height: 3px; border-radius: 2px; background: var(--accent); }
 .apv-doc .mk-key.spread { border-radius: 2px; background: var(--accent); opacity: .28; }
 .apv-doc .mk-key.ref { height: 0; border-radius: 0; border-top: 2px dashed var(--ink); opacity: .6; }
+/* the price evidence as a scatter (look 4, Tim 30 November 2026): sold a round dot, on the market a square, for context only a diamond;
+   the range shaded across the full width, see-through so two ranges show where they overlap */
+.mk-scatter .mk-dot .mk-shape { stroke: var(--surface); stroke-width: 2; }
+.mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
+.mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+/* on the appraisal, the sample's colours, as the dots had them: a sale an ink mark, a listing outlined in the warm colour */
+.apv-doc .mk-scatter .mk-dot.sold .mk-shape { fill: var(--ink); stroke: var(--surface); }
+.apv-doc .mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--warn); stroke-width: 2.5; }
+.mk-scatter .mk-dot.context .mk-shape, .apv-doc .mk-scatter .mk-dot.context .mk-shape { fill: var(--line); stroke: var(--muted); stroke-width: 1.5; }
+.mk-scatter .mk-dot.sold text { fill: var(--on-accent); }
+.apv-doc .mk-scatter .mk-dot.sold text { fill: var(--surface); }
+.mk-scatter .mk-range rect, .apv-doc .mk-scatter .mk-range rect { fill: var(--accent); fill-opacity: .16; stroke: var(--accent); stroke-opacity: .5; stroke-width: 1; }
+.mk-scatter .mk-range-lab, .apv-doc .mk-scatter .mk-range-lab { font-size: 11.5px; font-weight: 700; fill: var(--ink); font-family: var(--body); }
+.mk-scatter .mk-key.listed { border-radius: 2px; background: var(--surface); }
+.mk-scatter .mk-key.context, .apv-doc .mk-scatter .mk-key.context { border-radius: 1px; width: 10px; height: 10px; margin: 0 1px; transform: rotate(45deg); background: var(--line); border: 1.5px solid var(--muted); box-sizing: border-box; }
+.mk-scatter .mk-key.range, .apv-doc .mk-scatter .mk-key.range { border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
 .apv-doc .mk-spread { opacity: .28; }
 .apv-doc .mk-line { stroke-width: 2.5; }
 .apv-doc .mk-ref { stroke: var(--ink); stroke-opacity: .55; stroke-dasharray: 5 4; stroke-width: 1.5; }
@@ -7398,7 +7414,8 @@ window.JOURNEY_MEDIA_HINTS = {
 // that scales to its box, so nothing scrolls sideways at 390 px). Colours come from the page's own colour variables, so light and
 // dark both work. Every mark has a hover title, and each chart has its figures as a table under "See the figures".
 //
-//   MKT.dots(points, ranges)        price evidence at a glance: each comparable a numbered dot, Tim's range(s) shaded
+//   MKT.dots(points, ranges)        price evidence at a glance, as drawn up to look 3: each comparable a numbered dot along a price line
+//   MKT.scatter(points, ranges)     price evidence at a glance from look 4: price up the side, date along the bottom, the range shaded
 //   MKT.report(months, ranges, o)   the Dunedin market report: median with its spread, days to sell, sales per month, price bands
 //   MKT.pickArea(months, prefer)    the area to chart (Tim's choice, else Dunedin, else the area with most months)
 //   MKT.lastYear(months, area)      that area's months, oldest first, the latest twelve
@@ -7462,6 +7479,63 @@ window.JOURNEY_MEDIA_HINTS = {
     return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (old ? ', with my range shaded' : rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
       + draw(W, 'n') + draw(760, 'w') + legend
       + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
+  }
+
+  /* ───────── price evidence as a scatter (look 4) ───────── */
+  // Tim, 30 November 2026 (superseding the 28 November decision that the range stays off this chart): sale price up the side, sale date
+  // along the bottom, one dot per shown comparable with the same number as its card, sold and on the market told apart by shape as well
+  // as colour (sold a round dot, on the market a square, for context only a diamond), and the appraisal's range shaded across the full
+  // width of the chart, labelled "The range" (two or more: each band by its part's name, and "The ranges" in the key). The cherry on top
+  // sits within the range: the range is the market evidence, never "my range". No range set: no shading and no label.
+  // points: [{ n, price, status: sold|listed|context, label, when, date: 'YYYY-MM-DD' }]; ranges: [{ key, option, low, high }]
+  const SHAPE = { sold: 'round dots', listed: 'squares', context: 'diamonds' };
+  const dayMs = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) : null; };
+  function scatter(points, ranges) {
+    const pts = (points || []).filter(p => p && +p.price > 0 && dayMs(p.date) != null), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
+    if (!pts.length) return '';
+    const stOf = p => STATUS[p.status] ? p.status : 'sold';
+    const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
+    let lo = Math.min(...vals), hi = Math.max(...vals); const pad = Math.max((hi - lo) * 0.1, hi * 0.03); lo = Math.max(0, lo - pad); hi += pad;
+    const ds = pts.map(p => dayMs(p.date)); let d0 = Math.min(...ds), d1 = Math.max(...ds);
+    const dpad = Math.max((d1 - d0) * 0.06, 20 * 864e5); d0 -= dpad; d1 += dpad;
+    const draw = (Wd, cls) => {
+      const wide = Wd > 500, L = wide ? 58 : 50, R = Wd - 14, T = 12, H = wide ? 300 : 236, B = H - 30, rad = wide ? 11 : 10;
+      const x = t => L + (t - d0) / (d1 - d0) * (R - L), y = v => B - (v - lo) / (hi - lo) * (B - T);
+      // the price lines up the side
+      const yt = ticks(lo, hi, wide ? 5 : 4).filter(v => v >= lo && v <= hi);
+      const grid = yt.map(v => '<line class="mk-grid" x1="' + L + '" x2="' + R + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="mk-tick" x="' + (L - 6) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + esc(short(v)) + '</text>').join('');
+      // the months along the bottom: every 1, 2, 3, 6 or 12 months, so the labels never collide
+      const a = new Date(d0), b = new Date(d1), m0 = a.getUTCFullYear() * 12 + a.getUTCMonth() + 1, m1 = b.getUTCFullYear() * 12 + b.getUTCMonth();
+      const most = wide ? 7 : 4, step = [1, 2, 3, 6, 12, 24].find(k => Math.floor((m1 - m0) / k) + 1 <= most) || 24, xt = [];
+      for (let i = Math.ceil(m0 / step) * step; i <= m1; i += step) xt.push(i);
+      const xlab = xt.map(i => { const t = Date.UTC(Math.floor(i / 12), i % 12, 1); return '<line class="mk-axis" x1="' + x(t).toFixed(1) + '" x2="' + x(t).toFixed(1) + '" y1="' + B + '" y2="' + (B + 4) + '"/><text class="mk-tick" x="' + x(t).toFixed(1) + '" y="' + (B + 18) + '" text-anchor="middle">' + esc(MONTHS[i % 12].slice(0, 3) + ' ' + Math.floor(i / 12)) + '</text>'; }).join('');
+      const axis = '<line class="mk-axis" x1="' + L + '" x2="' + R + '" y1="' + B + '" y2="' + B + '"/>' + xlab;
+      // the range across the full width, labelled inside its top left corner (above it when the band is too thin to hold the words)
+      const bands = rs.map((r, i) => { const yt0 = y(+r.high), yb0 = y(+r.low), lab = rs.length > 1 ? (r.option || 'Range ' + (i + 1)) : 'The range';
+        const ly = yb0 - yt0 >= 17 ? yt0 + 13 : yt0 - 4;
+        return '<g class="mk-range" data-range="' + esc(r.key || i) + '" data-low="' + esc(r.low) + '" data-high="' + esc(r.high) + '"><rect x="' + L + '" y="' + yt0.toFixed(1) + '" width="' + (R - L) + '" height="' + Math.max(2, yb0 - yt0).toFixed(1) + '"><title>' + esc(lab + ': ' + dollars(r.low) + ' to ' + dollars(r.high)) + '</title></rect>'
+          + '<text class="mk-range-lab" x="' + (L + 6) + '" y="' + ly.toFixed(1) + '">' + esc(lab) + '</text></g>'; }).join('');
+      // dots that would sit on top of each other are nudged sideways, never up or down (the price stays exact)
+      const placed = [];
+      const marks = pts.slice().sort((p, q) => dayMs(p.date) - dayMs(q.date) || p.price - q.price).map(p => {
+        const cy = y(+p.price), x0 = x(dayMs(p.date)); let cx = x0;
+        for (let k = 1; k < 12 && placed.some(o => Math.abs(o.cx - cx) < rad * 2 && Math.abs(o.cy - cy) < rad * 2); k++) cx = Math.max(L + rad, Math.min(R - rad, x0 + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (rad * 2 + 1)));
+        placed.push({ cx, cy }); const st = stOf(p), X = cx.toFixed(1), Y = cy.toFixed(1), s = rad - 1;
+        const shape = st === 'listed' ? '<rect class="mk-shape" x="' + (cx - s).toFixed(1) + '" y="' + (cy - s).toFixed(1) + '" width="' + 2 * s + '" height="' + 2 * s + '" rx="2"/>'
+          : st === 'context' ? '<path class="mk-shape" d="M' + X + ',' + (cy - rad - 2).toFixed(1) + 'L' + (cx + rad + 2).toFixed(1) + ',' + Y + 'L' + X + ',' + (cy + rad + 2).toFixed(1) + 'L' + (cx - rad - 2).toFixed(1) + ',' + Y + 'Z"/>'
+          : '<circle class="mk-shape" cx="' + X + '" cy="' + Y + '" r="' + rad + '"/>';
+        return '<g class="mk-dot ' + st + '" data-n="' + esc(p.n) + '" data-price="' + esc(p.price) + '" data-date="' + esc(String(p.date).slice(0, 10)) + '" data-shape="' + (st === 'listed' ? 'square' : st === 'context' ? 'diamond' : 'circle') + '">' + shape
+          + '<text x="' + X + '" y="' + (cy + 3.5).toFixed(1) + '" text-anchor="middle">' + esc(p.n) + '</text><title>' + esc(p.n + '. ' + (p.label || '') + ': ' + dollars(p.price) + ', ' + STATUS[st].toLowerCase() + (p.when ? ' (' + p.when + ')' : '')) + '</title></g>'; }).join('');
+      return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="' + esc(desc) + '">' + bands + grid + axis + marks + '</svg>';
+    };
+    const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => stOf(p) === s));
+    // the words a screen reader gives for the chart
+    const desc = 'Price evidence: ' + (pts.length === 1 ? 'one comparable' : pts.length + ' comparables') + ', each placed by its price, up the side, and its date, along the bottom, and numbered as on its card. '
+      + used.map((s, i) => { const w = (s === 'sold' ? 'sold homes' : s === 'listed' ? 'homes on the market' : 'homes for context only') + ' are ' + SHAPE[s]; return i ? w : w.charAt(0).toUpperCase() + w.slice(1); }).join(', ') + '.'
+      + (rs.length === 1 ? ' The range, ' + dollars(rs[0].low) + ' to ' + dollars(rs[0].high) + ', is shaded across the chart.' : rs.length ? ' The ranges are shaded across the chart: ' + rs.map((r, i) => (r.option || 'Range ' + (i + 1)) + ', ' + dollars(r.low) + ' to ' + dollars(r.high)).join('; ') + '.' : '');
+    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + ' mk-shape-key"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
+    return '<figure class="mk-fig mk-dots mk-scatter">' + draw(W, 'n') + draw(760, 'w') + legend
+      + table(['No.', 'Comparable', 'Price', 'Date', 'Status'], pts.slice().sort((p, q) => (+p.n || 0) - (+q.n || 0)).map(p => [String(p.n), p.label || '', dollars(p.price), p.when || longDate(p.date), STATUS[stOf(p)]])) + '</figure>';
   }
 
   /* ───────── the market report ───────── */
@@ -7559,7 +7633,7 @@ window.JOURNEY_MEDIA_HINTS = {
       + '<div class="mk-grid">' + charts + '</div>'
       + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.</p></div>';
   }
-  window.MKT = { dots, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES };
+  window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES };
 })();
 
 </script>
@@ -7855,9 +7929,10 @@ window.JOURNEY_MEDIA_HINTS = {
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  // the look being drawn: LOOK (3) for a live appraisal and a copy sealed from 044 on; a copy sealed before is drawn as it was sealed:
-  // 1 (before 043: the old headings, the slow header) or 2 (043: the new headings, the slow header)
-  const LOOK = 3;
+  // the look being drawn: LOOK (4) for a live appraisal and a copy sealed from 045 on; a copy sealed before is drawn as it was sealed:
+  // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header) or 3 (044: clips as supplied, and the
+  // price evidence as numbered dots along one price line, with no range)
+  const LOOK = 4;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -8272,7 +8347,7 @@ window.JOURNEY_MEDIA_HINTS = {
       if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> The one I recommend for your home is shown first.</p>' + section(nx, f, ev)); i++; continue; }
       parts.push(section(s, f, ev));
     }
-    const extra = written && ev ? evidence(ev, f) : '';
+    const extra = written && ev ? evidence(ev, f, rec) : '';
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
       let at = parts.findIndex(p => /^<h2>my opinion of price<\/h2>$/i.test(p));
@@ -8453,21 +8528,29 @@ window.JOURNEY_MEDIA_HINTS = {
       + (cut ? '<div class="toolbar no-print"><button type="button" class="btn ghost apv-sub-all" data-apv-suball>' + esc('Show all ' + rows.length + ' sales') + '</button></div>' : '')
       + '<p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', ' + (old ? 'sales' : 'home sales') + ' recorded for ' + area + ' in ' + (old ? month : 'the 12 months to ' + to) + '.') + '</p></section>';
   }
-  // Tim's range is never on the early charts (Tim, 28 November 2026): the price evidence and the market charts show the sales alone, and
-  // the range first appears in the opinion of price, as the pyramid
-  function evidence(ev, f) {
+  // The market charts never show Tim's range (Tim, 28 November 2026). The price evidence (Tim, 30 November 2026, superseding the 28th):
+  // from look 4 a scatter, price up the side and date along the bottom, with the appraisal's range shaded across it (MKT.scatter). A
+  // copy sealed at look 3 or before keeps the numbered dots along one price line, with no range, exactly as it was sealed (MKT.dots).
+  // An on-the-market home with no listing date sits at the appraisal's own date (sealed with it), so the sealed copy draws the same.
+  const isoDay = d => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
+  function evidence(ev, f, rec) {
     const chartRanges = [];
     const comps = shownComps(ev.comps).map(vendorComp);
-    const dots = window.MKT && comps.length ? window.MKT.dots(comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : '') })), chartRanges, { oldWords: OLD_LOOK < 2 }) : '';
+    const scat = OLD_LOOK >= 4;
+    const today = isoDay(rec && rec.prepared_on) || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+    const dateOf = c => c.status === 'listed' ? isoDay(c.listed_on) || today : isoDay(c.sold_on);
+    const whenOf = c => c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : 'on the market now') : (c.sold_on ? longDate(c.sold_on) : '');
+    const pts = comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
+    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
-    const nPrice = comps.filter(c => !(c.price > 0)).length;
+    const nPrice = comps.filter(c => !(c.price > 0) || (scat && !dateOf(c))).length;
     const num = c => comps.indexOf(c);
     const market = ev.market && window.MKT ? window.MKT.report(ev.months || [], chartRanges, { area: ev.area }) : '';
     let h = '';
     if (comps.length) {
       // the price dots only when at least one comparable has a price to plot (Tim, 28 November 2026: nothing to show, no section)
       if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed) + '<div class="apv-card">' + dots
-        + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + ' no price to show, so ' + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
+        + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + (scat ? ' no price or date to show, so ' : ' no price to show, so ') + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
         + '<p class="apv-note no-print">Tap a dot to see the home.</p></div>';
       // the sample's one list of sales and listings, in Tim's order, with All, Sold and On the market to narrow it when there are both
       const both = sold.length && listed.length;
@@ -8641,7 +8724,7 @@ window.JOURNEY_MEDIA_HINTS = {
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  // a sealed copy's look: 2 from 043 (the headings about the seller), else 1 (drawn with the headings it was sealed with)
+  // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
@@ -19000,7 +19083,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     Object.keys(ev.photos).forEach(k => { ev.photos[k] = ev.photos[k].filter(Boolean); });
     return ev;
   }
-  // a sealed copy is drawn in the look it was sealed with (APPR.render's look: 1 before 043, 2 from 043, 3 from 044)
+  // a sealed copy is drawn in the look it was sealed with (APPR.render's look: 1 before 043, 2 from 043, 3 from 044, 4 from 045)
   const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), look: APPR.sealedLook(c) });
   // a vendor's link to one file of their copy: 600 seconds, from repo-link, only for files listed in that copy
   const apVendorLink = sid => async (bucket, path) => { try { const { data, error } = await sb.functions.invoke('repo-link', { body: { snapshot: sid, bucket, path } }); return !error && data && data.url ? data.url : null; } catch (_) { return null; } };

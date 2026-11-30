@@ -1345,6 +1345,22 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .mk-key.line { height: 3px; border-radius: 2px; background: var(--accent); }
 .apv-doc .mk-key.spread { border-radius: 2px; background: var(--accent); opacity: .28; }
 .apv-doc .mk-key.ref { height: 0; border-radius: 0; border-top: 2px dashed var(--ink); opacity: .6; }
+/* the price evidence as a scatter (look 4, Tim 30 November 2026): sold a round dot, on the market a square, for context only a diamond;
+   the range shaded across the full width, see-through so two ranges show where they overlap */
+.mk-scatter .mk-dot .mk-shape { stroke: var(--surface); stroke-width: 2; }
+.mk-scatter .mk-dot.sold .mk-shape { fill: var(--accent-fill); }
+.mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--accent); stroke-width: 2.5; }
+/* on the appraisal, the sample's colours, as the dots had them: a sale an ink mark, a listing outlined in the warm colour */
+.apv-doc .mk-scatter .mk-dot.sold .mk-shape { fill: var(--ink); stroke: var(--surface); }
+.apv-doc .mk-scatter .mk-dot.listed .mk-shape { fill: var(--surface); stroke: var(--warn); stroke-width: 2.5; }
+.mk-scatter .mk-dot.context .mk-shape, .apv-doc .mk-scatter .mk-dot.context .mk-shape { fill: var(--line); stroke: var(--muted); stroke-width: 1.5; }
+.mk-scatter .mk-dot.sold text { fill: var(--on-accent); }
+.apv-doc .mk-scatter .mk-dot.sold text { fill: var(--surface); }
+.mk-scatter .mk-range rect, .apv-doc .mk-scatter .mk-range rect { fill: var(--accent); fill-opacity: .16; stroke: var(--accent); stroke-opacity: .5; stroke-width: 1; }
+.mk-scatter .mk-range-lab, .apv-doc .mk-scatter .mk-range-lab { font-size: 11.5px; font-weight: 700; fill: var(--ink); font-family: var(--body); }
+.mk-scatter .mk-key.listed { border-radius: 2px; background: var(--surface); }
+.mk-scatter .mk-key.context, .apv-doc .mk-scatter .mk-key.context { border-radius: 1px; width: 10px; height: 10px; margin: 0 1px; transform: rotate(45deg); background: var(--line); border: 1.5px solid var(--muted); box-sizing: border-box; }
+.mk-scatter .mk-key.range, .apv-doc .mk-scatter .mk-key.range { border-radius: 3px; background: color-mix(in srgb, var(--accent) 22%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 50%, transparent); }
 .apv-doc .mk-spread { opacity: .28; }
 .apv-doc .mk-line { stroke-width: 2.5; }
 .apv-doc .mk-ref { stroke: var(--ink); stroke-opacity: .55; stroke-dasharray: 5 4; stroke-width: 1.5; }

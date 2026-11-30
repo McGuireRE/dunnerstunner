@@ -10194,7 +10194,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     Object.keys(ev.photos).forEach(k => { ev.photos[k] = ev.photos[k].filter(Boolean); });
     return ev;
   }
-  // a sealed copy is drawn in the look it was sealed with (APPR.render's look: 1 before 043, 2 from 043, 3 from 044)
+  // a sealed copy is drawn in the look it was sealed with (APPR.render's look: 1 before 043, 2 from 043, 3 from 044, 4 from 045)
   const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), look: APPR.sealedLook(c) });
   // a vendor's link to one file of their copy: 600 seconds, from repo-link, only for files listed in that copy
   const apVendorLink = sid => async (bucket, path) => { try { const { data, error } = await sb.functions.invoke('repo-link', { body: { snapshot: sid, bucket, path } }); return !error && data && data.url ? data.url : null; } catch (_) { return null; } };

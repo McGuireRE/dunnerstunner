@@ -154,7 +154,9 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   expect(s.reviews === 3 && s.buyers === 3, 'reviews and the ideal buyers drawn: ' + JSON.stringify([s.reviews, s.buyers]));
   expect(s.homeImgs.length === 3 && s.homeImgs.every(x => x.blob) && s.homeImgs[0].ok && s.homeImgs[0].w > 200, 'phone: the mockup\'s own photos have loaded, with real size: ' + JSON.stringify(s.homeImgs));
   expect(/^Swipe through each home's photos/.test(s.swipe) && /^Swipe to compare the plans/.test(s.planNote), 'phone: the sample\'s swipe wording: ' + JSON.stringify([s.swipe, s.planNote]));
-  expect(s.rangeLab.length === 0 && s.pyr === 'Appraisal range $555,000 to $595,000. The cherry on top, set by competition between buyers, is within the range.', 'no range over the dots; the range first shows in the opinion, as the cherries: ' + JSON.stringify([s.rangeLab, s.pyr]));
+  // Tim, 30 November 2026 (superseding the 28th): the range is shaded on the price evidence, labelled "The range", and still shows in
+  // the opinion as the cherries
+  expect(s.rangeLab.join() === 'The range,The range' && s.pyr === 'Appraisal range $555,000 to $595,000. The cherry on top, set by competition between buyers, is within the range.', 'the range over the price evidence (both drawings), and in the opinion, as the cherries: ' + JSON.stringify([s.rangeLab, s.pyr]));
   expect(s.sig === 'Tim McGuire · 027 562 7207 · tim@mcguire.co.nz' && s.by === 'none' && !s.noteK, 'the letter ends with the signature line; no heading over it; "Prepared for" on paper only: ' + JSON.stringify([s.sig, s.by, s.noteK]));
   expect(s.jump.ox === 'auto' && s.jump.wrap === 'nowrap', 'phone: the chips stay one sideways strip: ' + JSON.stringify(s.jump));
   expect(/^"?Cormorant Garamond"?,/.test(s.fontH1) && /^"?Barlow"?,/.test(s.fontBody) && !/MRE/.test(s.fontH1 + s.fontBody), 'the sample\'s fonts, under the site\'s plain names (with fallbacks): ' + JSON.stringify([s.fontH1, s.fontBody]));

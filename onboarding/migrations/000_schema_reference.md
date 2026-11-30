@@ -823,3 +823,13 @@ Builds on 043. Additive only: one function replaced with only what must change; 
   longer offers a speed.
 Tests: tests/header-clip-play-rollback.js/.sql on the stand-in chain (with 042 and 043 applied); browser and Node test
 tests/appraisal-clip-play.test.js.
+
+## 045 The price evidence as a scatter (Tim, 30 November 2026, superseding the 28 November decision that the range stays off this chart; tested in a rollback block on a local PostgreSQL stand-in built to 044, NOT yet on the live project)
+Builds on 044. Additive only: one function replaced with only what must change; no sealed copy changes.
+- `appraisal_snapshot_build` (044's text): the content carries `look` 4. Nothing else changes: everything the scatter draws (each
+  shown comparable's status, price, sold_on and listed_on, fields.ranges, prepared_on) was already sealed.
+- The page (appraisal-core.js evidence, market-core.js MKT.scatter) draws the price evidence from look 4 as a scatter: price up the side,
+  date along the bottom, one numbered dot per shown comparable (sold round, on the market square, for context only a diamond), the
+  range shaded across the full width ("The range"; two: "The ranges" in the key, each band by its name). An on-the-market home with
+  no listing date sits at prepared_on. A copy with look 1 to 3 (sealed before 045) keeps the old numbered dots, with no range.
+Tests: tests/scatter-look-rollback.js/.sql on the stand-in chain (with 041 to 044 applied); browser test tests/appraisal-scatter.test.js.

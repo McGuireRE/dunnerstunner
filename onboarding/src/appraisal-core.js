@@ -289,9 +289,10 @@
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  // the look being drawn: LOOK (3) for a live appraisal and a copy sealed from 044 on; a copy sealed before is drawn as it was sealed:
-  // 1 (before 043: the old headings, the slow header) or 2 (043: the new headings, the slow header)
-  const LOOK = 3;
+  // the look being drawn: LOOK (4) for a live appraisal and a copy sealed from 045 on; a copy sealed before is drawn as it was sealed:
+  // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header) or 3 (044: clips as supplied, and the
+  // price evidence as numbered dots along one price line, with no range)
+  const LOOK = 4;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -706,7 +707,7 @@
       if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> The one I recommend for your home is shown first.</p>' + section(nx, f, ev)); i++; continue; }
       parts.push(section(s, f, ev));
     }
-    const extra = written && ev ? evidence(ev, f) : '';
+    const extra = written && ev ? evidence(ev, f, rec) : '';
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
       let at = parts.findIndex(p => /^<h2>my opinion of price<\/h2>$/i.test(p));
@@ -887,21 +888,29 @@
       + (cut ? '<div class="toolbar no-print"><button type="button" class="btn ghost apv-sub-all" data-apv-suball>' + esc('Show all ' + rows.length + ' sales') + '</button></div>' : '')
       + '<p class="apv-note">' + esc('Source: ' + (rows.some(r => r.source === 'other') ? 'published sales figures' : 'REINZ') + ', ' + (old ? 'sales' : 'home sales') + ' recorded for ' + area + ' in ' + (old ? month : 'the 12 months to ' + to) + '.') + '</p></section>';
   }
-  // Tim's range is never on the early charts (Tim, 28 November 2026): the price evidence and the market charts show the sales alone, and
-  // the range first appears in the opinion of price, as the pyramid
-  function evidence(ev, f) {
+  // The market charts never show Tim's range (Tim, 28 November 2026). The price evidence (Tim, 30 November 2026, superseding the 28th):
+  // from look 4 a scatter, price up the side and date along the bottom, with the appraisal's range shaded across it (MKT.scatter). A
+  // copy sealed at look 3 or before keeps the numbered dots along one price line, with no range, exactly as it was sealed (MKT.dots).
+  // An on-the-market home with no listing date sits at the appraisal's own date (sealed with it), so the sealed copy draws the same.
+  const isoDay = d => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
+  function evidence(ev, f, rec) {
     const chartRanges = [];
     const comps = shownComps(ev.comps).map(vendorComp);
-    const dots = window.MKT && comps.length ? window.MKT.dots(comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : '') })), chartRanges, { oldWords: OLD_LOOK < 2 }) : '';
+    const scat = OLD_LOOK >= 4;
+    const today = isoDay(rec && rec.prepared_on) || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+    const dateOf = c => c.status === 'listed' ? isoDay(c.listed_on) || today : isoDay(c.sold_on);
+    const whenOf = c => c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : 'on the market now') : (c.sold_on ? longDate(c.sold_on) : '');
+    const pts = comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
+    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
-    const nPrice = comps.filter(c => !(c.price > 0)).length;
+    const nPrice = comps.filter(c => !(c.price > 0) || (scat && !dateOf(c))).length;
     const num = c => comps.indexOf(c);
     const market = ev.market && window.MKT ? window.MKT.report(ev.months || [], chartRanges, { area: ev.area }) : '';
     let h = '';
     if (comps.length) {
       // the price dots only when at least one comparable has a price to plot (Tim, 28 November 2026: nothing to show, no section)
       if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed) + '<div class="apv-card">' + dots
-        + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + ' no price to show, so ' + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
+        + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + (scat ? ' no price or date to show, so ' : ' no price to show, so ') + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
         + '<p class="apv-note no-print">Tap a dot to see the home.</p></div>';
       // the sample's one list of sales and listings, in Tim's order, with All, Sold and On the market to narrow it when there are both
       const both = sold.length && listed.length;
@@ -1075,7 +1084,7 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  // a sealed copy's look: 2 from 043 (the headings about the seller), else 1 (drawn with the headings it was sealed with)
+  // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,

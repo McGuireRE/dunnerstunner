@@ -124,7 +124,7 @@ const SEED = (bytes) => ({ header_clips: [{ id: CLIP, title: 'RB big aerial', as
   await p.click('#apSendBtn'); await wait(p, 2500);
   let d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   out.sealedAsset = S && S.content.assets[CLIP];
-  expect(S && S.content.look === 3 && out.sealedAsset && out.sealedAsset.bytes === 15 * MB, 'sealed: look 3, the clip with its size: ' + JSON.stringify(out.sealedAsset));
+  expect(S && S.content.look === 4 && out.sealedAsset && out.sealedAsset.bytes === 15 * MB, 'sealed: look 4 (045; 044 brought look 3), the clip with its size: ' + JSON.stringify(out.sealedAsset));
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800); await shot(p, 'copy');
   const copy = await drawn(p); out.same = copy === live;
   if (!out.same) { let i = 0; while (i < copy.length && copy[i] === live[i]) i++; out.firstDiff = { at: i, live: live.slice(Math.max(0, i - 160), i + 200), copy: copy.slice(Math.max(0, i - 160), i + 200) }; }
