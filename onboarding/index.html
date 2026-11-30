@@ -116,6 +116,14 @@ body.about-open { overflow: hidden; }
 .agent-nav[hidden] { display: none; }
 .agent-nav .mode-btn[aria-current="page"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
 body.is-agent .brand img { cursor: pointer; }
+/* a narrow phone (Tim's look note, 30 November 2026): the header stays on one row with Journey, Sign out, the light/dark switch and his
+   picture. Tighter gaps, a slightly smaller logo, and Journey shown by its icon (its word stays for screen readers); no button smaller */
+@media (max-width: 400px) {
+  .brand { gap: 8px; } .brand-right { gap: 6px; } body .brand > img { height: 30px; }
+  .brand-right .mode-btn:not(.theme-btn) { padding: 5px 9px; min-height: 40px; }
+  .jbtn span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .jbtn { min-width: 44px; min-height: 40px; justify-content: center; }
+}
 @media (max-width: 440px) { body.is-agent .step-count { display: none; } body.is-agent .brand-right { gap: 6px; } body.is-agent .mode-btn { padding: 5px 9px; } body.is-agent .brand img { height: 30px; flex-shrink: 0; } body.is-agent .brand-right { flex-wrap: wrap; justify-content: flex-end; min-width: 0; row-gap: 6px; } .agent-nav { flex-wrap: wrap; justify-content: flex-end; } }
 .home-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 18px 0; }
 .home-tile { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 22px 20px; cursor: pointer; min-height: 220px; transition: border-color .15s, transform .15s; }
@@ -1107,7 +1115,14 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 /* the comparables screen (Tim only) */
 .cmp-list { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 10px; }
 .cmp-row { margin: 0; }
-.cmp-row.off { opacity: .72; border-style: dashed; }
+/* a hidden comparable: only its content is faded, never its buttons (Tim, 30 Nov: "i cannot unhide a comparable readily") */
+.cmp-row.off { border-style: dashed; }
+.cmp-row.off .cmp-what, .cmp-row.off .apv-comp-n, .cmp-row.off > p, .cmp-row.off .cmp-photos img { opacity: .72; }
+.cmp-hidden-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 4px; padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); color: var(--warn); border: 1px solid var(--warn); font-weight: 600; }
+.cmp-hidden-strip .btn { min-height: 44px; margin: 0; }
+.cmp-hidden-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; font-size: .95em; }
+.cmp-hidden-one { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; overflow-wrap: anywhere; }
+.cmp-hidden-sum .btn { min-height: 40px; min-width: 44px; padding: 6px 12px; margin: 0; }
 .cmp-top { display: flex; gap: 10px; align-items: flex-start; }
 .cmp-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
 .cmp-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
@@ -7640,25 +7655,25 @@ window.JOURNEY_MEDIA_HINTS = {
   // widest at the base, green, yellow, orange and a red peak. Every band is named by position and label as well as colour.
   // The cherries edition (Tim, 30 November 2026): "Can we make a cherries edition of the price estimate graphic?", with his own photo of
   // cherries stacked in a pyramid on a plate (onboarding/assets/cherries.webp, his to publish). At 12:31pm: "what i really want to
-  // convey, is that the cherry on top is found within the estimate range". So the range runs from the second row of cherries from the
-  // base ("Got to be better than", his lower figure) to the top of the top cherry ("Top of range", his upper figure), and the cherry on
+  // convey, is that the cherry on top is found within the estimate range". So the range runs from just under the bottom of the top
+  // cherry ("Got to be better than", his lower figure; 3:01pm) to its top ("Top of range", his upper figure), and the cherry on
   // top is "set by competition between buyers, within the range" ("it is the market evidence, not my feelings": never "my range"). The
   // cherry on top never carries a number of its own. The cherries replace the coloured pyramid; the pyramid stays as the fallback if
-  // the photo can't load, on the same rule: its range runs to the tip of the red peak (replacing 28 November's "halfway up").
+  // the photo can't load, on the same rule: its bracket wraps the red peak alone, from its base to its tip.
   // One text alternative for screen readers.
   // Tim's price wording (approved 8:00pm, 28 November 2026; it replaced the cherry wording): how the market behaves, not about him.
   // It follows the graphic and the range figures, so "the range above" is true.
   const PRICE_WORDING = 'How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.';
   const rangeAlt = r => 'Appraisal range ' + dollars(r.low) + ' to ' + dollars(r.high) + '. The cherry on top, set by competition between buyers, is within the range.';
   const svgT = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
-  // the coloured pyramid (the fallback): the bracket from the top of the green band to the tip of the red peak
+  // the coloured pyramid (the fallback): the bracket wraps the red peak, from its base to its tip
   function pyramidSvg(r) {
     const AX = 150, TOP = 76, H = 236, HALF = 104;   // apex x, apex y, height, half the base
     const at = d => [AX - HALF * d / H, AX + HALF * d / H];   // the pyramid's edges, d below the apex
     // bands from the apex down: red, orange, yellow, green (widest)
     const B = [['red', 0, 84], ['orange', 84, 136], ['yellow', 136, 184], ['green', 184, 236]];
     const poly = ([k, a, b]) => { const [l1, r1] = at(a), [l2, r2] = at(b); return '<polygon class="apv-pyr-' + k + '" points="' + [[l1, TOP + a], [r1, TOP + a], [r2, TOP + b], [l2, TOP + b]].map(p => p.map(n => Math.round(n * 10) / 10).join(',')).join(' ') + '"/>'; };
-    const yTop = TOP, yLow = TOP + 184, BX = AX + 122, TX = BX + 12;   // top of range: the tip of the red; bottom: the top of the green
+    const yTop = TOP, yLow = TOP + 84, BX = AX + 122, TX = BX + 12;   // the bracket wraps the red peak alone: its tip to its base (Tim, 30 November 2026, 3:01pm)
     const alt = rangeAlt(r), t = svgT;
     const lead = y => { const [, re] = at(y - TOP); return '<line class="apv-pyr-lead" x1="' + Math.round(re + 3) + '" y1="' + y + '" x2="' + BX + '" y2="' + y + '"/>'; };
     return '<svg viewBox="0 0 440 350" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
@@ -7669,7 +7684,7 @@ window.JOURNEY_MEDIA_HINTS = {
       + '<path class="apv-pyr-br" d="M' + BX + ',' + yTop + ' h8 V' + yLow + ' h-8"/>'
       + t(TX + 6, yTop - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, yTop + 17, dollars(r.high), 'apv-pyr-v apv-cher-hi')
       + t(TX + 6, Math.round((yTop + yLow) / 2) + 5, 'Appraisal range', 'apv-pyr-k')
-      + t(TX + 6, yLow - 4, 'Got to be better than', 'apv-pyr-s') + t(TX + 6, yLow + 17, dollars(r.low), 'apv-pyr-v apv-cher-lo')
+      + t(TX + 6, yLow - 2, dollars(r.low), 'apv-pyr-v apv-cher-lo') + t(TX + 6, yLow + 16, 'Got to be better than', 'apv-pyr-s')
       + t(AX, TOP + H + 26, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
       + '</svg>';
   }
@@ -7677,10 +7692,12 @@ window.JOURNEY_MEDIA_HINTS = {
     return '<figure class="apv-pyr"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '') + pyramidSvg(r) + '</figure>';
   }
   // the cherries: Tim's photo, cropped to its content (832 x 815; rows 220 to 1035 of his original). In the photo's own pixels: the top
-  // of the top cherry at y 80 (his 300), the second row of cherries from the base at y 582 (his 802), the top cherry's left side at
-  // x 356, y 145, the cherries' right side at that row at x 660. Two drawings of the same thing: wide (the cherry-on-top label on the
+  // of the top cherry at y 80 (his 300), just under the bottom of the top cherry at y 200 (his 420), the top cherry's left side at
+  // x 356, y 145, and its right side at about x 470, where both bracket leaders end. At 3:01pm (30 November 2026) Tim moved the foot of
+  // the range up: "the base range goes under the bottom of the top cherry, and the to the top remains where it is", so the bracket
+  // wraps the top cherry alone and every row below it sits under the range. Two drawings of the same thing: wide (the cherry-on-top label on the
   // left, for one option on a wide screen) and narrow (that label above the photo, for a phone and for several options side by side).
-  const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 582, tipX: 405, leadX: 356, leadY: 145, lowX: 660 };
+  const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 200, edgeX: 470, leadX: 356, leadY: 145 };
   function cherrySvg(r, wide) {
     const C = CHERRY, t = svgT, alt = rangeAlt(r);
     // wide: [image x, image y, label column's right edge, font sizes]; narrow: the label above the photo
@@ -7698,11 +7715,13 @@ window.JOURNEY_MEDIA_HINTS = {
       + '<image class="apv-cher-img" href="' + esc(C.src) + '" x="' + IX + '" y="' + IY + '" width="' + C.w + '" height="' + C.h + '"/>'
       + lab
       + '<path class="apv-cher-br" data-top="' + C.top + '" data-low="' + C.low + '" d="M' + (BX - 18) + ' ' + yTop + ' h18 V' + yLow + ' h-18"/>'
-      + '<path class="apv-cher-lead" d="M' + (IX + C.tipX + 20) + ' ' + yTop + ' H' + (BX - 18) + '"/>'
-      + '<path class="apv-cher-lead" d="M' + (IX + C.lowX) + ' ' + yLow + ' H' + (BX - 18) + '"/>'
-      + t(TX, yTop + Math.round(fs.s * 0.35), 'Top of range', 'apv-cher-s') + t(TX, yTop + Math.round(fs.s * 0.35) + fs.v + 4, dollars(r.high), 'apv-cher-v apv-cher-hi')
+      + '<path class="apv-cher-lead" d="M' + (IX + C.edgeX) + ' ' + yTop + ' H' + (BX - 18) + '"/>'
+      + '<path class="apv-cher-lead" d="M' + (IX + C.edgeX) + ' ' + yLow + ' H' + (BX - 18) + '"/>'
+      // the bracket is short, so (as in the mockup Tim approved) the top label sits above its line, the bottom label below its line, and
+      // "Appraisal range" between the two figures
+      + t(TX, yTop - Math.round(fs.v * 0.75), 'Top of range', 'apv-cher-s') + t(TX, yTop + Math.round(fs.v * 0.2), dollars(r.high), 'apv-cher-v apv-cher-hi')
       + t(TX, Math.round((yTop + yLow) / 2) + Math.round(fs.k * 0.35), 'Appraisal range', 'apv-cher-k')
-      + t(TX, yLow - fs.v - 4, 'Got to be better than', 'apv-cher-s') + t(TX, yLow + Math.round(fs.v * 0.35), dollars(r.low), 'apv-cher-v apv-cher-lo')
+      + t(TX, yLow + Math.round(fs.v * 0.4), dollars(r.low), 'apv-cher-v apv-cher-lo') + t(TX, yLow + Math.round(fs.v * 0.4) + Math.round(fs.s * 1.3), 'Got to be better than', 'apv-cher-s')
       + t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle')
       + '</svg>';
   }
@@ -19742,6 +19761,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<li class="card tight cmp-row${c.shown === false ? ' off' : ''}" data-cmp="${esc(c.id)}"><div class="cmp-top"><span class="apv-comp-n" aria-hidden="true">${i + 1}</span><div class="cmp-what"><strong translate="no">${esc(c.address)}</strong>
         <span class="small">${esc(line(c) || 'No price or date yet')}</span>
         <span class="cmp-pills"><span class="pill">${esc(stName(c.status))}</span>${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span></div></div>
+        ${c.shown === false && !ro ? `<div class="cmp-hidden-strip" id="cmpHiddenStrip-${esc(c.id)}"><span>Hidden: not on the appraisal.</span><button class="btn primary" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowTop-${esc(c.id)}">Show it again</button></div>` : ''}
         ${String(c.compare_text || '').trim() ? `<p class="small cmp-cmpline"><strong>How it compares${c.compare_ticked ? '' : ' (not ticked yet)'}:</strong> ${esc(c.compare_text)}</p>` : ''}
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
@@ -19780,6 +19800,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn ghost" type="button" id="cmpCheck">Check against the comparables rule</button>${anyCbc && !ro ? '<button class="btn ghost" type="button" id="cmpBuyers">Check who they appeal to</button>' : ''}</div>
         ${anyCbc ? `<p class="small" style="margin:6px 0 0">${buyers ? 'Case-by-case sales last checked ' + esc(fmtDate(new Date(buyers.checked_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) + '. ' : ''}In suburbs you check case by case, the AI suggests who each sale appealed to, and only a mismatch with this home is flagged. Nothing is hidden for you.</p>` : ''}</div>
       <h2>Your comparables</h2>
+      ${!ro && comps.some(c => c.shown === false) ? `<div class="cmp-hidden-sum" id="cmpHiddenSum"><span>Hidden from the appraisal:</span> ${comps.filter(c => c.shown === false).map(c => `<span class="cmp-hidden-one"><span translate="no">${esc(c.address)}</span> <button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowSum-${esc(c.id)}" aria-label="Show ${esc(c.address)} again">Show</button></span>`).join(' ')}</div>` : ''}
       ${comps.length ? `<ol class="cmp-list" id="cmpList">${comps.map(row).join('')}</ol>` : '<div class="card note tight"><p class="small" style="margin:0">No comparables yet. Add one, or import a pack gathered from REINZ.</p></div>'}
       ${ro ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="cmpAdd">Add a comparable</button>${comps.length ? '<button class="btn ghost" type="button" id="cmpDraftAll">Draft all the comparisons</button>' : ''}</div>
         ${comps.length ? '<p class="small" style="margin:0 0 8px">The AI drafts how each home compares with theirs, from both homes\' figures, the advertisement and your first-visit notes. Each draft arrives unticked: read it, change it, then tick it. Weak points of their home go to your private note, never the page.</p>' : ''}${CMP_EDIT === 'new' ? editor(null) : ''}`}

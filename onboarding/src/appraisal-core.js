@@ -92,25 +92,25 @@
   // widest at the base, green, yellow, orange and a red peak. Every band is named by position and label as well as colour.
   // The cherries edition (Tim, 30 November 2026): "Can we make a cherries edition of the price estimate graphic?", with his own photo of
   // cherries stacked in a pyramid on a plate (onboarding/assets/cherries.webp, his to publish). At 12:31pm: "what i really want to
-  // convey, is that the cherry on top is found within the estimate range". So the range runs from the second row of cherries from the
-  // base ("Got to be better than", his lower figure) to the top of the top cherry ("Top of range", his upper figure), and the cherry on
+  // convey, is that the cherry on top is found within the estimate range". So the range runs from just under the bottom of the top
+  // cherry ("Got to be better than", his lower figure; 3:01pm) to its top ("Top of range", his upper figure), and the cherry on
   // top is "set by competition between buyers, within the range" ("it is the market evidence, not my feelings": never "my range"). The
   // cherry on top never carries a number of its own. The cherries replace the coloured pyramid; the pyramid stays as the fallback if
-  // the photo can't load, on the same rule: its range runs to the tip of the red peak (replacing 28 November's "halfway up").
+  // the photo can't load, on the same rule: its bracket wraps the red peak alone, from its base to its tip.
   // One text alternative for screen readers.
   // Tim's price wording (approved 8:00pm, 28 November 2026; it replaced the cherry wording): how the market behaves, not about him.
   // It follows the graphic and the range figures, so "the range above" is true.
   const PRICE_WORDING = 'How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.';
   const rangeAlt = r => 'Appraisal range ' + dollars(r.low) + ' to ' + dollars(r.high) + '. The cherry on top, set by competition between buyers, is within the range.';
   const svgT = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
-  // the coloured pyramid (the fallback): the bracket from the top of the green band to the tip of the red peak
+  // the coloured pyramid (the fallback): the bracket wraps the red peak, from its base to its tip
   function pyramidSvg(r) {
     const AX = 150, TOP = 76, H = 236, HALF = 104;   // apex x, apex y, height, half the base
     const at = d => [AX - HALF * d / H, AX + HALF * d / H];   // the pyramid's edges, d below the apex
     // bands from the apex down: red, orange, yellow, green (widest)
     const B = [['red', 0, 84], ['orange', 84, 136], ['yellow', 136, 184], ['green', 184, 236]];
     const poly = ([k, a, b]) => { const [l1, r1] = at(a), [l2, r2] = at(b); return '<polygon class="apv-pyr-' + k + '" points="' + [[l1, TOP + a], [r1, TOP + a], [r2, TOP + b], [l2, TOP + b]].map(p => p.map(n => Math.round(n * 10) / 10).join(',')).join(' ') + '"/>'; };
-    const yTop = TOP, yLow = TOP + 184, BX = AX + 122, TX = BX + 12;   // top of range: the tip of the red; bottom: the top of the green
+    const yTop = TOP, yLow = TOP + 84, BX = AX + 122, TX = BX + 12;   // the bracket wraps the red peak alone: its tip to its base (Tim, 30 November 2026, 3:01pm)
     const alt = rangeAlt(r), t = svgT;
     const lead = y => { const [, re] = at(y - TOP); return '<line class="apv-pyr-lead" x1="' + Math.round(re + 3) + '" y1="' + y + '" x2="' + BX + '" y2="' + y + '"/>'; };
     return '<svg viewBox="0 0 440 350" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
@@ -121,7 +121,7 @@
       + '<path class="apv-pyr-br" d="M' + BX + ',' + yTop + ' h8 V' + yLow + ' h-8"/>'
       + t(TX + 6, yTop - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, yTop + 17, dollars(r.high), 'apv-pyr-v apv-cher-hi')
       + t(TX + 6, Math.round((yTop + yLow) / 2) + 5, 'Appraisal range', 'apv-pyr-k')
-      + t(TX + 6, yLow - 4, 'Got to be better than', 'apv-pyr-s') + t(TX + 6, yLow + 17, dollars(r.low), 'apv-pyr-v apv-cher-lo')
+      + t(TX + 6, yLow - 2, dollars(r.low), 'apv-pyr-v apv-cher-lo') + t(TX + 6, yLow + 16, 'Got to be better than', 'apv-pyr-s')
       + t(AX, TOP + H + 26, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
       + '</svg>';
   }
@@ -129,10 +129,12 @@
     return '<figure class="apv-pyr"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '') + pyramidSvg(r) + '</figure>';
   }
   // the cherries: Tim's photo, cropped to its content (832 x 815; rows 220 to 1035 of his original). In the photo's own pixels: the top
-  // of the top cherry at y 80 (his 300), the second row of cherries from the base at y 582 (his 802), the top cherry's left side at
-  // x 356, y 145, the cherries' right side at that row at x 660. Two drawings of the same thing: wide (the cherry-on-top label on the
+  // of the top cherry at y 80 (his 300), just under the bottom of the top cherry at y 200 (his 420), the top cherry's left side at
+  // x 356, y 145, and its right side at about x 470, where both bracket leaders end. At 3:01pm (30 November 2026) Tim moved the foot of
+  // the range up: "the base range goes under the bottom of the top cherry, and the to the top remains where it is", so the bracket
+  // wraps the top cherry alone and every row below it sits under the range. Two drawings of the same thing: wide (the cherry-on-top label on the
   // left, for one option on a wide screen) and narrow (that label above the photo, for a phone and for several options side by side).
-  const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 582, tipX: 405, leadX: 356, leadY: 145, lowX: 660 };
+  const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 200, edgeX: 470, leadX: 356, leadY: 145 };
   function cherrySvg(r, wide) {
     const C = CHERRY, t = svgT, alt = rangeAlt(r);
     // wide: [image x, image y, label column's right edge, font sizes]; narrow: the label above the photo
@@ -150,11 +152,13 @@
       + '<image class="apv-cher-img" href="' + esc(C.src) + '" x="' + IX + '" y="' + IY + '" width="' + C.w + '" height="' + C.h + '"/>'
       + lab
       + '<path class="apv-cher-br" data-top="' + C.top + '" data-low="' + C.low + '" d="M' + (BX - 18) + ' ' + yTop + ' h18 V' + yLow + ' h-18"/>'
-      + '<path class="apv-cher-lead" d="M' + (IX + C.tipX + 20) + ' ' + yTop + ' H' + (BX - 18) + '"/>'
-      + '<path class="apv-cher-lead" d="M' + (IX + C.lowX) + ' ' + yLow + ' H' + (BX - 18) + '"/>'
-      + t(TX, yTop + Math.round(fs.s * 0.35), 'Top of range', 'apv-cher-s') + t(TX, yTop + Math.round(fs.s * 0.35) + fs.v + 4, dollars(r.high), 'apv-cher-v apv-cher-hi')
+      + '<path class="apv-cher-lead" d="M' + (IX + C.edgeX) + ' ' + yTop + ' H' + (BX - 18) + '"/>'
+      + '<path class="apv-cher-lead" d="M' + (IX + C.edgeX) + ' ' + yLow + ' H' + (BX - 18) + '"/>'
+      // the bracket is short, so (as in the mockup Tim approved) the top label sits above its line, the bottom label below its line, and
+      // "Appraisal range" between the two figures
+      + t(TX, yTop - Math.round(fs.v * 0.75), 'Top of range', 'apv-cher-s') + t(TX, yTop + Math.round(fs.v * 0.2), dollars(r.high), 'apv-cher-v apv-cher-hi')
       + t(TX, Math.round((yTop + yLow) / 2) + Math.round(fs.k * 0.35), 'Appraisal range', 'apv-cher-k')
-      + t(TX, yLow - fs.v - 4, 'Got to be better than', 'apv-cher-s') + t(TX, yLow + Math.round(fs.v * 0.35), dollars(r.low), 'apv-cher-v apv-cher-lo')
+      + t(TX, yLow + Math.round(fs.v * 0.4), dollars(r.low), 'apv-cher-v apv-cher-lo') + t(TX, yLow + Math.round(fs.v * 0.4) + Math.round(fs.s * 1.3), 'Got to be better than', 'apv-cher-s')
       + t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle')
       + '</svg>';
   }

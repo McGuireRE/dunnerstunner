@@ -33,7 +33,8 @@ const prop = (id, address) => ({ id, address, title_ref: null, legal_description
 const SEED = () => ({ properties: [prop('P1', '12 Sample Road, Liberton, Dunedin 9010'), prop('P2', '40 Rbcomp Road, Testville'), prop('P3', '44 Rbcomp Road, Testville')],
   property_people: [], agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [],
   appraisal_views: [JSON.parse(JSON.stringify(HAND)), JSON.parse(JSON.stringify(PHASEA)), JSON.parse(JSON.stringify(SENT))],
-  appraisal_comps: [{ id: 'CS1', appraisal_id: 'AVS', position: 1, shown: true, status: 'sold', address: '46 Rbcomp Road, Testville', suburb: 'Testville', price: 530000, sold_on: day(30), method: 'Deadline sale', compare_text: 'Sent wording.', compare_ticked: true, private_note: '', ring: 'suburb', source: 'tim', photo_hints: [], created_at: now, updated_at: now }],
+  appraisal_comps: [{ id: 'CS1', appraisal_id: 'AVS', position: 1, shown: true, status: 'sold', address: '46 Rbcomp Road, Testville', suburb: 'Testville', price: 530000, sold_on: day(30), method: 'Deadline sale', compare_text: 'Sent wording.', compare_ticked: true, private_note: '', ring: 'suburb', source: 'tim', photo_hints: [], created_at: now, updated_at: now },
+    { id: 'CS2', appraisal_id: 'AVS', position: 2, shown: false, status: 'sold', address: '50 Rbcomp Road, Testville', suburb: 'Testville', price: 540000, sold_on: day(40), method: 'Auction', compare_text: '', compare_ticked: false, private_note: '', ring: 'suburb', source: 'tim', photo_hints: [], created_at: now, updated_at: now }],
   appraisal_media: [], suburb_groups: [], market_months: [], market_sales: [] });
 
 // ── 0. The pure parts, in node: address rules, the comparables rule, the dots, the market report, photo matching ──
@@ -195,6 +196,31 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   await p.click('#cmpHide-' + r4.id); await wait(p, 600);
   out.hide = await note(p, 'cmpHide-' + r4.id); expect(/^Hidden\. It stays here, but not on the appraisal\.\|ok$/.test(out.hide || '') && (await byAddr(p, '38 Rbcomp Road, Testville')).shown === false, 'hidden: ' + out.hide);
   expect(await p.$eval(`[data-cmp="${r4.id}"]`, e => e.classList.contains('off') && /Hidden/.test(e.textContent)), 'a hidden comparable is marked on Tim\'s screen');
+  // Tim, 30 Nov 3:36pm: "i cannot unhide a comparable readily". A hidden card has a strip at its top with "Show it again", and a
+  // line above the list names every hidden comparable with its own Show; only the card's content is faded, never its buttons
+  out.hiddenUi = await p.evaluate(id => { const card = document.querySelector(`[data-cmp="${id}"]`), strip = card.querySelector('.cmp-hidden-strip'), top = document.getElementById('cmpShowTop-' + id), sum = document.getElementById('cmpHiddenSum'), sb = document.getElementById('cmpShowSum-' + id), bot = document.getElementById('cmpHide-' + id);
+    const op = e => { let o = 1; for (let x = e; x; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; }, r = e => e.getBoundingClientRect();
+    return { strip: strip && strip.innerText.replace(/\s+/g, ' ').trim(), topBtn: top && top.textContent, primary: top && top.classList.contains('primary'),
+      stripAboveNext: strip && r(strip).top < r(card.querySelector('.cmp-src')).top, sum: sum && sum.innerText.replace(/\s+/g, ' ').trim(), sumFirst: sum && sum.compareDocumentPosition(document.getElementById('cmpList')) === Node.DOCUMENT_POSITION_FOLLOWING,
+      sumBtn: sb && [Math.round(r(sb).width), Math.round(r(sb).height)], topSize: top && [Math.round(r(top).width), Math.round(r(top).height)],
+      opTop: top && op(top), opBottom: op(bot), opSum: sb && op(sb), opWhat: op(card.querySelector('.cmp-what')), dashed: getComputedStyle(card).borderTopStyle,
+      wide: document.documentElement.scrollWidth > window.innerWidth + 1 }; }, r4.id);
+  expect(out.hiddenUi.strip === 'Hidden: not on the appraisal. Show it again' && out.hiddenUi.primary && out.hiddenUi.stripAboveNext, 'a hidden card has the strip at its top with a primary Show it again: ' + JSON.stringify(out.hiddenUi));
+  expect(out.hiddenUi.sum === 'Hidden from the appraisal: 38 Rbcomp Road, Testville Show' && out.hiddenUi.sumFirst, 'the line above the list names the hidden comparable: ' + out.hiddenUi.sum);
+  expect(out.hiddenUi.sumBtn[0] >= 44 && out.hiddenUi.sumBtn[1] >= 40 && out.hiddenUi.topSize[0] >= 44 && out.hiddenUi.topSize[1] >= 40, 'the Show buttons are big enough to tap: ' + JSON.stringify([out.hiddenUi.sumBtn, out.hiddenUi.topSize]));
+  expect(out.hiddenUi.opTop === 1 && out.hiddenUi.opBottom === 1 && out.hiddenUi.opSum === 1 && out.hiddenUi.opWhat < 1 && out.hiddenUi.dashed === 'dashed' && !out.hiddenUi.wide, 'only the content is faded, the buttons are full strength, no sideways scroll: ' + JSON.stringify(out.hiddenUi));
+  await p.evaluate(id => document.querySelector(`[data-cmp="${id}"]`).scrollIntoView(), r4.id); await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_comps_hidden_390_light.png') });
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('cmpHiddenSum').getBoundingClientRect().top + window.scrollY - 130)); await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_comps_hidden_line_390_light.png') });
+  await p.emulateMedia({ colorScheme: 'dark' }); await wait(p, 200);
+  out.hiddenDark = await p.evaluate(id => { const op = e => { let o = 1; for (let x = e; x; x = x.parentElement) o *= +getComputedStyle(x).opacity; return o; }; return [op(document.getElementById('cmpShowTop-' + id)), op(document.getElementById('cmpShowSum-' + id))]; }, r4.id);
+  expect(out.hiddenDark.every(o => o === 1), 'dark mode: the Show buttons are full strength too');
+  await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_comps_hidden_390_dark.png') }); await p.emulateMedia({ colorScheme: 'light' });
+  await p.click('#cmpShowTop-' + r4.id); await wait(p, 600);
+  expect((await byAddr(p, '38 Rbcomp Road, Testville')).shown === true && !(await p.$('#cmpShowTop-' + r4.id)) && !(await p.$('#cmpHiddenSum')), 'Show it again at the top shows it, and the strip and the line go');
+  await p.click('#cmpHide-' + r4.id); await wait(p, 600);
+  await p.click('#cmpShowSum-' + r4.id); await wait(p, 600);
+  expect((await byAddr(p, '38 Rbcomp Road, Testville')).shown === true && !(await p.$('#cmpShowTop-' + r4.id)) && !(await p.$('#cmpHiddenSum')), 'Show in the line above the list shows it, and the strip and the line go');
+  await p.click('#cmpHide-' + r4.id); await wait(p, 600);
   expect((await ruleItems(p)).some(x => x === 'info:Nothing on the market is shown. Add any homes that compete with this one: buyers will compare them.'), 'with the listing hidden, the rule says nothing on the market is shown');
   await p.click('#cmpHide-' + r4.id); await wait(p, 600);
   expect((await byAddr(p, '38 Rbcomp Road, Testville')).shown === true && /^Shown on the appraisal again/.test((await note(p, 'cmpHide-' + r4.id)) || ''), 'shown again');
@@ -356,8 +382,8 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   let dd = await db(p);
   expect(dd.appraisal_views.find(v => v.id === 'AVA').title === PHASEA.title && dd.appraisal_views.find(v => v.id === 'AVS').status === 'sent' && dd.appraisal_comps.find(c => c.id === 'CS1').compare_text === 'Sent wording.', 'nothing refused was saved');
   await p.goto(page('AVS')); await wait(p, 900);
-  out.sentPage = await p.evaluate(() => ({ warn: /has been sent/.test(document.querySelector('#cmpPage').innerText), add: !!document.querySelector('#cmpAdd'), edit: !!document.querySelector('[data-cmp-edit]'), pack: !!document.querySelector('#cmpPack'), market: document.querySelector('#cmpMarket').disabled }));
-  expect(out.sentPage.warn && !out.sentPage.add && !out.sentPage.edit && !out.sentPage.pack && out.sentPage.market, 'a sent appraisal\'s comparables: read only: ' + JSON.stringify(out.sentPage));
+  out.sentPage = await p.evaluate(() => ({ warn: /has been sent/.test(document.querySelector('#cmpPage').innerText), add: !!document.querySelector('#cmpAdd'), edit: !!document.querySelector('[data-cmp-edit]'), pack: !!document.querySelector('#cmpPack'), market: document.querySelector('#cmpMarket').disabled, hiddenUi: !!document.querySelector('#cmpHiddenSum, .cmp-hidden-strip, [id^=cmpShowTop-]'), off: !!document.querySelector('[data-cmp="CS2"].off') }));
+  expect(out.sentPage.warn && !out.sentPage.add && !out.sentPage.edit && !out.sentPage.pack && out.sentPage.market && !out.sentPage.hiddenUi && out.sentPage.off, 'a sent appraisal\'s comparables: read only: ' + JSON.stringify(out.sentPage));
   // the hand-loaded record: its own page as before (with the editor's save), and no comparables screen
   await p.goto(PB + 'appraisals/AV1'); await wait(p, 900);
   out.hand = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1').replace(/ apv-cher failed"/g, ' apv-cher"'); return { same: a === t.innerHTML, edit: !!document.querySelector('#apvEdit') }; }, (await db(p)).appraisal_views.find(v => v.id === 'AV1'));

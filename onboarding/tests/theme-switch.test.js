@@ -104,6 +104,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
     return { theme: document.documentElement.getAttribute('data-theme'), bg: getComputedStyle(document.body).backgroundColor, pressed: b ? b.getAttribute('aria-pressed') : null, label: b ? b.getAttribute('aria-label') : null,
       w: r ? Math.round(r.width) : 0, h: r ? Math.round(r.height) : 0, inHeader: !!(b && b.closest('header.top')), stored }; });
   const DARK = 'rgb(24, 23, 22)';
+  // the header on one row: every visible item (the logo, Journey, Sign out, the switch, Tim's picture) in the same row, none wrapping
+  const oneRow = p => p.evaluate(() => { const items = [document.querySelector('.brand > img:not([hidden])')].concat(Array.from(document.querySelectorAll('.brand-right > *'))).filter(e => e && e.getClientRects().length && getComputedStyle(e).display !== 'none' && e.getBoundingClientRect().width > 0);
+    const rs = items.map(e => { const r = e.getBoundingClientRect(); return { id: e.id || e.className, mid: Math.round(r.top + r.height / 2), w: Math.round(r.width), h: Math.round(r.height) }; });
+    const mids = rs.map(x => x.mid); return { rs, one: Math.max(...mids) - Math.min(...mids) <= 6, theme: rs.find(x => x.id === 'themeBtn'), av: rs.find(x => x.id === 'hdrAvatar'), jb: rs.find(x => x.id === 'journeyBtn') }; });
   const WRITE = () => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
     const w = window.APPR.writeStandard(r.setup, [{ key: 'A', option: 'Your home', low: 555000, high: 595000 }], { address: r.address, preparedOn: r.prepared_on, cat: { PACKAGES, ITEMS, CATALOGUE } });
     Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); };
@@ -115,6 +119,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   let s = await state(p); out.portal0 = s;
   expect(s.inHeader && s.pressed === 'false' && s.label === 'Dark mode' && s.theme === null && s.bg !== DARK && s.w >= 44 && s.h >= 40, 'portal, light device: the switch in the header, labelled, off, thumb-sized: ' + JSON.stringify(s));
   expect(!(await side(p)), 'the header with the switch: no sideways scroll at 390'); await shot(p, '390_light');
+  out.rowPortal = await oneRow(p);
+  expect(out.rowPortal.one && out.rowPortal.theme && out.rowPortal.theme.w >= 44 && out.rowPortal.theme.h >= 40, 'portal at 390: the header on one row, the switch still thumb-sized: ' + JSON.stringify(out.rowPortal.rs));
   await p.click('#themeBtn'); await wait(p, 300); s = await state(p); out.portal1 = s;
   out.apvDark = await p.evaluate(() => ({ doc: getComputedStyle(document.querySelector('#apvDoc .apv-doc') || document.body).color, cher: (() => { const t = document.querySelector('#apvDoc .apv-cher-a'); return t ? getComputedStyle(t).fill : null; })() }));
   expect(s.theme === 'dark' && s.pressed === 'true' && s.bg === DARK && s.stored === 'dark', 'switched on: dark, pressed, remembered on this device: ' + JSON.stringify(s));
@@ -153,6 +159,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   s = await state(p); out.vendor0 = s;
   expect(s.inHeader && s.pressed === 'true' && s.theme === null && s.bg === DARK, 'vendor\'s appraisal, dark device: the switch in the header, on by default: ' + JSON.stringify(s));
   expect(!(await side(p)), 'vendor\'s page with the switch: no sideways scroll at 390'); await shot(p, '390_vendor_dark');
+  out.rowVendor = await oneRow(p);
+  expect(out.rowVendor.one && out.rowVendor.av && out.rowVendor.jb && out.rowVendor.theme && out.rowVendor.theme.w >= 44 && out.rowVendor.theme.h >= 40 && out.rowVendor.jb.w >= 44 && out.rowVendor.jb.h >= 40 && out.rowVendor.av.w >= 40 && out.rowVendor.av.h >= 40,
+    'vendor at 390: Journey, Sign out, the switch and Tim\'s picture on one row, every tap target at least 44 by 40 (the picture 40): ' + JSON.stringify(out.rowVendor.rs));
+  await p.locator('header.top').screenshot({ path: path.join(__dirname, 'out', 'theme_switch_390_vendor_header.png') });
   await p.click('#themeBtn'); await wait(p, 300); s = await state(p);
   expect(s.theme === 'light' && s.pressed === 'false' && s.bg !== DARK && s.stored === 'light', 'the vendor switches it off: light on a dark device, remembered: ' + JSON.stringify(s));
   await p.reload(); await wait(p, 2000); s = await state(p);

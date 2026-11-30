@@ -1,7 +1,7 @@
 // The cherries edition of the price estimate graphic (Tim, 30 November 2026: "Can we make a cherries edition of the price estimate
 // graphic?"; 12:31pm: "what i really want to convey, is that the cherry on top is found within the estimate range"), against the mock
-// database with invented data and Tim's own photo (onboarding/assets/cherries.webp). The range bracket from the second row of cherries
-// from the base (his lower figure) to the top of the top cherry (his upper figure), the labels and the screen-reader text, one graphic
+// database with invented data and Tim's own photo (onboarding/assets/cherries.webp). The range bracket from just under the bottom of the top
+// cherry (his lower figure; Tim, 3:01pm) to its top (his upper figure), the labels and the screen-reader text, one graphic
 // per option, phone 390 px and wide 1280 px, light and dark, print, the coloured pyramid when the photo can't load, the live page and
 // the sealed copy drawing alike, and the downloaded sealed file carrying the photo itself. Screenshots: tests/out/cherries_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path'), crypto = require('crypto');
@@ -114,9 +114,13 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   const check = (c, label) => {
     const T = t => c.texts.find(x => x.t === t), hi = c.texts.find(x => /apv-cher-hi/.test(x.cls)), lo = c.texts.find(x => /apv-cher-lo/.test(x.cls));
     expect(c.role === 'img' && c.alt === ALT, label + ': the screen-reader text: ' + c.alt);
-    // in the photo's own pixels (his original less 220 rows): the top of the top cherry at 80 (300), the second row from the base at 582 (802)
-    expect(c.top === 80 && c.low === 582, label + ': the bracket from the second row of cherries from the base to the top of the top cherry: ' + JSON.stringify([c.top, c.low]));
-    expect(hi && hi.t === '$595,000' && Math.abs(hi.y - c.iy - 80) <= 120 && lo && lo.t === '$555,000' && Math.abs(lo.y - c.iy - 582) <= 50, label + ': the figures at the top and the foot of the bracket: ' + JSON.stringify([hi, lo]));
+    // in the photo's own pixels (his original less 220 rows): the top of the top cherry at 80 (300), just under its bottom at 200 (420)
+    // (Tim, 30 November 2026, 3:01pm: "the base range goes under the bottom of the top cherry, and the to the top remains where it is")
+    expect(c.top === 80 && c.low === 200, label + ': the bracket wraps the top cherry alone, from just under its bottom to its top: ' + JSON.stringify([c.top, c.low]));
+    expect(hi && hi.t === '$595,000' && Math.abs(hi.y - c.iy - 80) <= 40 && lo && lo.t === '$555,000' && Math.abs(lo.y - c.iy - 200) <= 50, label + ': the figures at the top and the foot of the bracket: ' + JSON.stringify([hi, lo]));
+    // the short bracket: the top label above its line, the bottom label below its line, "Appraisal range" between the figures
+    const TL = T('Top of range'), BL = T('Got to be better than'), AR = T('Appraisal range');
+    expect(TL && BL && AR && TL.y < c.iy + 80 && BL.y > lo.y && AR.y > hi.y && AR.y < lo.y, label + ': top label above, bottom label below, "Appraisal range" between: ' + JSON.stringify([TL && TL.y, hi && hi.y, AR && AR.y, lo && lo.y, BL && BL.y]));
     expect(!c.texts.some(x => /\$/.test(x.t) && x.y < c.iy + 80 - 1), label + ': the cherry on top carries no number of its own');
     const words = c.texts.map(x => x.t).join(' | ');
     expect(T('Top of range') && T('Got to be better than') && T('Appraisal range') && T('Cherry on top') && T('Widest base: the most buyers') && /within the range/.test(words) && /set by competition/.test(words) && !/my range/i.test(words), label + ': the labels, in Tim\'s words ("within the range", never "my range"): ' + words);

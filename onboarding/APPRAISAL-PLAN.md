@@ -46,6 +46,9 @@ collecting comparables, is done for him. D moves earlier if a bespoke reappraisa
   ticked wording reaches a vendor; AI drafting comes later and arrives unticked); Tim's private note (never on the vendor page or in
   print); ring (same suburb, 750 m, 1.5 km, further) and distance; source, link and the date gathered; shown or hidden; order.
   Tim adds, edits, hides, shows, moves up and down, and removes. Every button says what happened under it.
+  Showing a hidden one again is easy (Tim, 30 November 2026: "i notice that i cannot unhide a comparable readily"): a hidden card has
+  a strip at its top, "Hidden: not on the appraisal." with a "Show it again" button, and a line above the list names every hidden
+  comparable with its own Show. Only the card's content is faded; its buttons stay full strength. None of this shows once sent.
 - **Import box**: paste a comparables pack (below). A match keeps Tim's address, order, hidden or shown, private note, "for context
   only" and Sold by Tim, and never overwrites ticked wording. A wrong comparable is skipped with the reason; the rest import.
 - **Photos** per comparable in the private bucket `appraisal-media` (agent-only policies, 15 MB, JPEG, PNG, WebP): Tim's uploads, or a
@@ -486,16 +489,19 @@ convey, is that the cherry on top is found within the estimate range". At 12:35p
 top is within it (this replaces 28 November's "top of range halfway up the red peak"); the wording is "within the range" ("it is the
 market evidence, not my feelings"), never "my range"; the cherries replace the coloured pyramid; the photo is his own. He approved the
 mockups ("looks good", then "great").
-- A bracket on the right, "Appraisal range", from the second row of cherries from the base ("Got to be better than", his lower figure)
-  to the top of the top cherry ("Top of range", his upper figure), with dashed leaders to the cherries. On the left a leader to the top
+- A bracket on the right, "Appraisal range", wrapping the top cherry alone: from just under its bottom ("Got to be better than", his
+  lower figure) to its top ("Top of range", his upper figure), with dashed leaders from both ends to the top cherry's edge. Tim, 3:01pm,
+  confirming the mockup with "yes": "the base range goes under the bottom of the top cherry, and the to the top remains where it is".
+  Every row below the top cherry sits under the range. The bracket is short, so the top label sits above its line, the bottom label
+  below its line, and "Appraisal range" between the two figures. On the left a leader to the top
   cherry: "Cherry on top" (accent colour) and "set by competition between buyers, within the range". The top cherry never carries a
   number of its own. Under the plate: "Widest base: the most buyers". Screen readers hear "Appraisal range $X to $Y. The cherry on top,
   set by competition between buyers, is within the range."
 - Two drawings of the same graphic: wide (the cherry label on the left; one option on a wide screen, and print on a full page) and
   narrow (the cherry label above the photo; a phone, and several options side by side or stacked). Labels are drawn large enough to read
   at 390 px (at least 12 px) and in print, light and dark (the photo's background is transparent).
-- If the photo can't load, the coloured pyramid shows instead, on the new rule: its bracket runs to the tip of the red peak, with the
-  same "within the range" wording. The approved price wording is unchanged ("The range above" stays true).
+- If the photo can't load, the coloured pyramid shows instead, on the same rule: its bracket wraps the red peak alone (its base to
+  its tip), with the same "within the range" wording. The approved price wording is unchanged ("The range above" stays true).
 - The downloaded sealed file carries the photo itself (embedded like the other photos), so it stands alone. No database change.
 
 - **A. The "Yours" column.** Each comparable shows This home and Yours side by side, a row only when both homes have the figure, and
