@@ -113,6 +113,20 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     const h = x => [...window.APPR.render(x, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]);
     return { live: h(r), old: h(Object.assign({}, r, { look: 1 })) }; });
   expect(out.core.live.slice(0, 2).join('|') === NEW.join('|') && out.core.old.slice(0, 2).join('|') === OLD.join('|'), 'the shared drawing: new words live, old words for a copy sealed before: ' + JSON.stringify(out.core));
+  // the price dots' key and its text alternative (the review of 64b8c24): the old words for a copy sealed at look 1, the new ones live
+  // and from look 2 on. The appraisal itself never gives the dots a range, so the key is checked with one as well as with none.
+  out.key = await p.evaluate(() => { const M = window.MKT, A = window.APPR, real = M.dots, seen = [];
+    const pts = [{ n: 1, price: 520000, status: 'sold', label: 'RB 1' }, { n: 2, price: 540000, status: 'sold', label: 'RB 2' }], rg = [{ key: 'A', low: 510000, high: 560000 }];
+    const words = h => ({ key: ((/<span><i class="mk-key range"><\/i>([^<]*)<\/span>/.exec(h) || [])[1]) || '', aria: (/aria-label="([^"]*)"/.exec(h) || [])[1] || '' });
+    const r = look => { const rec = { address: 'RB', setup: { v: 1 }, look, fields: {}, sections: [{ type: 'para', text: 'RB.' }] };
+      M.dots = (a, b, o) => { seen.push({ look, oldWords: !!(o && o.oldWords) }); return words(real(a, rg, o)).key + '|' + words(real(a, rg, o)).aria; };
+      try { A.render(rec, { comps: [{ id: 'c1', position: 1, status: 'sold', address: 'RB 1', price: 520000, sold_on: '2026-10-01' }], photos: {} }); } finally { M.dots = real; } };
+    [1, 2, 3, undefined].forEach(r);
+    return { seen, old: words(real(pts, rg, { oldWords: true })), oldTwo: words(real(pts, rg.concat([{ key: 'B', low: 560000, high: 600000 }]), { oldWords: true })), now: words(real(pts, rg)), none: words(real(pts, [], { oldWords: true })) }; });
+  expect(JSON.stringify(out.key.seen) === JSON.stringify([{ look: 1, oldWords: true }, { look: 2, oldWords: false }, { look: 3, oldWords: false }, { oldWords: false }]), 'the drawing tells the dots the look: old words only for a look 1 copy: ' + JSON.stringify(out.key.seen));
+  expect(out.key.old.key === 'My range, shaded' && /, with my range shaded$/.test(out.key.old.aria) && out.key.oldTwo.key === 'My ranges, shaded', 'a look 1 copy: "My range, shaded" and "with my range shaded", as sealed: ' + JSON.stringify([out.key.old, out.key.oldTwo]));
+  expect(out.key.now.key === 'The range' && /, with the range shaded$/.test(out.key.now.aria), 'live and look 3: "The range" and "with the range shaded": ' + JSON.stringify(out.key.now));
+  expect(out.key.none.key === '' && !/shaded/.test(out.key.none.aria), 'no range: no key and nothing about shading, in either look');
   await X.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

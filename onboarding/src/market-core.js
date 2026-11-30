@@ -35,7 +35,9 @@
   /* ───────── price evidence at a glance ───────── */
   // points: [{ n, price, status: sold|listed|context, label, when }]; ranges: [{ option, low, high }]
   const STATUS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };   // the same words as the cards
-  function dots(points, ranges) {
+  // o.oldWords: a copy sealed before 043 (look 1) keeps the key's old words, "My range, shaded" (the review of 64b8c24)
+  function dots(points, ranges, o) {
+    const old = !!(o && o.oldWords);
     const pts = (points || []).filter(p => p && +p.price > 0), rs = (ranges || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
     if (!pts.length) return '';
     const vals = pts.map(p => +p.price).concat(...rs.map(r => [+r.low, +r.high]));
@@ -61,8 +63,8 @@
     return '<svg class="mk-v ' + cls + '" viewBox="0 0 ' + Wd + ' ' + H + '" width="100%" preserveAspectRatio="xMidYMid meet">' + bands + axis + marks + '</svg>';
     };
     const used = ['sold', 'listed', 'context'].filter(s => pts.some(p => (STATUS[p.status] ? p.status : 'sold') === s));
-    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + '"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
-    return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
+    const legend = '<p class="mk-legend">' + used.map(s => '<span><i class="mk-key ' + s + '"></i>' + esc(STATUS[s]) + '</span>').join('') + (rs.length ? '<span><i class="mk-key range"></i>' + (old ? (rs.length > 1 ? 'My ranges, shaded' : 'My range, shaded') : rs.length > 1 ? 'The ranges' : 'The range') + '</span>' : '') + '</p>';
+    return '<figure class="mk-fig mk-dots" role="img" aria-label="Each comparable\'s price as a numbered dot' + (rs.length ? (old ? ', with my range shaded' : rs.length > 1 ? ', with the ranges shaded' : ', with the range shaded') : '') + '">'
       + draw(W, 'n') + draw(760, 'w') + legend
       + table(['No.', 'Comparable', 'Price', 'Status'], pts.map(p => [String(p.n), p.label || '', dollars(p.price), STATUS[STATUS[p.status] ? p.status : 'sold']])) + '</figure>';
   }
