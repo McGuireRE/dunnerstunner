@@ -166,7 +166,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);
   const S = ((await db(p)).appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 4 && S.content.fields.ranges.length === 1, 'sealed at look 4, with the range: ' + JSON.stringify(S && [S.content.look, S.content.fields]));
+  expect(S && S.content.look === 5 && S.content.fields.ranges.length === 1, 'sealed at look 5 (046; 045 brought look 4), with the range: ' + JSON.stringify(S && [S.content.look, S.content.fields]));
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);
   const copy = await drawn(p); out.same = copy === live;
   if (!out.same) { let i = 0; while (i < copy.length && copy[i] === live[i]) i++; out.firstDiff = { at: i, live: live.slice(Math.max(0, i - 120), i + 200), copy: copy.slice(Math.max(0, i - 120), i + 200) }; }
@@ -207,11 +207,12 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
     const listedAt = (/data-n="2"[^>]*data-date="([^"]*)"/.exec(h4) || [])[1];
     // the old drawing, as 5fef8ee drew it: MKT.dots with no range
     const oldExpected = M.dots([{ n: 1, price: 500000, status: 'sold', label: 'RB core 1', when: '1 June 2026' }, { n: 2, price: 520000, status: 'listed', label: 'RB core 2', when: '' }], [], { oldWords: false });
-    return { live4: hLive === h4, scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
+    // from look 5 (046) the wording changed too, so live is compared with a look 5 copy; look 4 still draws the scatter
+    return { live4: hLive === A.render(rec(5), { comps, photos: {} }) && /mk-scatter/.test(hLive), scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
       empty: M.scatter([], [{ low: 1, high: 2 }]), noDate: M.scatter([{ n: 1, price: 5, status: 'sold' }], []), bad: M.scatter([{ n: 1, price: 500000, date: '2026-01-01' }], [{ low: 600000, high: 590000 }]).includes('mk-range'), sealed: A.sealedLook({ look: 4 }) };
   });
   expect(out.core.live4 && out.core.scatter4 && !out.core.hidden && out.core.listedAt === '2026-11-20' && out.core.old3 && out.core.empty === '' && out.core.noDate === '' && !out.core.bad && out.core.sealed === 4,
-    'the shared drawing: live is look 4, the hidden one never drawn, a listing with no date at the appraisal\'s date, look 3 exactly the old dots, nothing to plot draws nothing, a back-to-front range is not drawn: ' + JSON.stringify(out.core));
+    'the shared drawing: live draws as look 5, look 4 the scatter, the hidden one never drawn, a listing with no date at the appraisal\'s date, look 3 exactly the old dots, nothing to plot draws nothing, a back-to-front range is not drawn: ' + JSON.stringify(out.core));
   await X.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

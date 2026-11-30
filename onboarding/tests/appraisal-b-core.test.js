@@ -28,7 +28,11 @@ const ctx = { address: 'RB 3 Core Road, Rbvale', preparedOn: '2026-11-28', cat }
 const wNew = NEW.writeStandard(SETUP_A, ranges, ctx), wOld = OLD.writeStandard(SETUP_A, ranges, ctx);
 // the one addition: the opinion of price carries Tim's price wording (setup.priceWording, the agreed default when not set)
 // and (Tim, 30 November 2026) the campaign heading is about the recommendation: "Recommended marketing method", not "How I would sell it"
-const noWords = w => JSON.stringify(Object.assign({}, w, { sections: w.sections.map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : x) }));
+// and (Tim, 1 December 2026, look 5) the stored wording is about the seller: each new phrase the set-up writes is put back to its old words
+const OLD_OF = [['The price opinion', 'My opinion of price'], ['The recommended method is marked.', 'My recommendation is marked.'], ['Offers any time: every one is brought to you', 'Offers any time: I bring every one to you'],
+  ['to show how your home could be presented.', 'to show you how I would present your home.']].concat(NEW.METHODS.map(m => [NEW.methodSentence(SETUP_A.campaign, m.key), OLD.methodSentence(SETUP_A.campaign, m.key)]));
+const unWord = j => OLD_OF.reduce((t, [n, o]) => t.split(n).join(o), j);
+const noWords = w => unWord(JSON.stringify(Object.assign({}, w, { sections: w.sections.map(x => x.type === 'opinion' ? { type: 'opinion' } : x.type === 'heading' && x.text === 'Recommended marketing method' ? { type: 'heading', text: 'How I would sell it' } : x) })));
 const opN = wNew.sections.find(x => x.type === 'opinion');
 expect(noWords(wNew) === JSON.stringify(wOld) && opN.wording === NEW.PRICE_WORDING, 'a phase A set-up is written exactly as before, plus the price wording');
 expect(/^How buyers set the price\. /.test(NEW.PRICE_WORDING) && /It is a guide, not a ceiling, and nothing pleases me more than proving it wrong\.$/.test(NEW.PRICE_WORDING) && !/cherr|How I think about price/i.test(NEW.PRICE_WORDING), 'the default price wording is the one Tim approved on 28 November 2026 (8:00pm), with no cherry wording');
@@ -102,7 +106,7 @@ const draw = (s, ev) => { const w = NEW.writeStandard(s, ranges, ctx); return { 
 const EMPTY = Object.assign({}, SETUP_A, { headerOpt: { url: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1 }, heard: { lines: [{ id: 'l1', text: 'You want to move by March.', ticked: false }] },
   home: { on: true, photos: [], details: [['Rooms', '3 bedrooms']], ad: { title: 'To wake up to the sun', body: 'Draft.', ticked: false } }, buyers: { text: 'Families.', tags: ['Gardeners'], ticked: false }, intro: {}, reviews: { on: true } });
 let r = draw(EMPTY, { reviews: [{ ticked: false, rating: 5, body: 'Great', reviewer: 'Sam', reviewed_on: '2026-10-01' }] });
-['apv-hero', 'apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'apv-reviews', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'A short video from me', 'Mockup'].forEach(t => expect(!r.h.includes(t), 'nothing uploaded or ticked: no ' + t + ' on the page'));
+['apv-hero', 'apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'apv-reviews', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'A short video from me', 'What clients say', 'A short video from Tim', 'Mockup'].forEach(t => expect(!r.h.includes(t), 'nothing uploaded or ticked: no ' + t + ' on the page'));
 expect(!r.w.sections.some(x => ['header', 'intro', 'heard', 'home', 'buyers'].includes(x.type)), 'nothing ticked or uploaded is written as a section');
 expect(r.w.sections.some(x => x.type === 'reviews'), 'reviews switched on is written (drawn only when a ticked review exists)');
 // each one appears once it has content
@@ -119,16 +123,16 @@ const ev = { homePhotos: { d1: { url: 'https://img.example.test/d1.jpg', room: '
 r = draw(FULL, ev); out.full = r.w.sections.map(x => x.type + (x.stage ? ':' + x.stage : '')).join(',');
 expect(/class="apv-hero[ "]/.test(r.h) && /Photo: DunedinNZ/.test(r.h) && /object-position:30% 70%/.test(r.h) && /scale\(1\.4\)/.test(r.h) && /brightness\(1\.2\)/.test(r.h), 'a library photo: drawn with the framing, credited DunedinNZ');
 expect(r.h.indexOf('apv-hero') < r.h.indexOf('<h1>'), 'the header sits above the title');
-expect(/A short video from me/.test(r.h) && /<video controls/.test(r.h) && /intro\.jpg/.test(r.h) && !/<video controls[^>]*autoplay/.test(r.h), 'the video introduction: the vendor plays it, its still frame for print');
+expect(/A short video from Tim/.test(r.h) && /<video controls/.test(r.h) && /intro\.jpg/.test(r.h) && !/<video controls[^>]*autoplay/.test(r.h), 'the video introduction: the vendor plays it, its still frame for print');
 expect(/What I heard from you/.test(r.h) && /quiet/.test(r.h) && !/move by March/.test(r.h), 'What I heard: the ticked line only');
 expect(/Your home, as buyers would see it/.test(r.h) && /<span class="apv-tag mock">Mockup<\/span>/.test(r.h) && r.h.includes(NEW.MOCK_LINE) && /Nothing here is advertised or live/.test(r.h), 'the mockup is labelled as the sample labels it: Mockup, a draft only, nothing advertised or live');
 expect(r.h.indexOf('d2.jpg') < r.h.indexOf('d1.jpg') && !/dGone/.test(r.h), 'photos in Tim\'s order; one that can\'t be shown is left out');
 expect(/3 bedrooms plus study/.test(r.h) && /Heat pump/.test(r.h) && !/<dt>Land area<\/dt>/.test(r.h), 'a blank key detail is left out, never shown empty');
 expect(/To wake up to the sun/.test(r.h) && /call me, Tim/.test(r.h), 'the ticked advertisement is shown');
 expect(/Which buyers would be attracted to your property/.test(r.h) && /Gardeners/.test(r.h), 'the ticked ideal buyers are shown');
-expect(/What my clients say/.test(r.h) && /Sam, October 2026/.test(r.h) && /&lt;b&gt;wonderful/.test(r.h) && !/UNTICKED REVIEW|GONE REVIEW/.test(r.h) && !/No fees/.test(r.h), 'reviews: ticked, still on Google, escaped, and none a vendor may not read');
+expect(/What clients say/.test(r.h) && /From Tim's Google reviews\./.test(r.h) && /Sam, October 2026/.test(r.h) && /&lt;b&gt;wonderful/.test(r.h) && !/UNTICKED REVIEW|GONE REVIEW/.test(r.h) && !/No fees/.test(r.h), 'reviews: ticked, still on Google, escaped, and none a vendor may not read');
 expect(/aria-label="5 out of 5 stars"/.test(r.h), 'stars are labelled for screen readers');
-const order = ['apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'My opinion of price', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
+const order = ['apv-intro', 'apv-heard', 'apv-home', 'apv-buyers', 'The price opinion', 'Tim is not like other agents', 'apv-reviews'].map(t => r.h.indexOf(t));
 expect(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), 'the agreed order: video, heard, mockup, buyers, then price, the panel, reviews: ' + order.join(','));
 const st = Object.fromEntries(r.w.sections.filter(x => ['header', 'intro', 'heard', 'home', 'buyers', 'reviews'].includes(x.type)).map(x => [x.type, x.stage]));
 expect(JSON.stringify(st) === JSON.stringify({ header: 1, intro: 1, heard: 1, home: 2, buyers: 2, reviews: 3 }), 'every new section carries its stage: ' + JSON.stringify(st));
@@ -139,7 +143,7 @@ expect(!/Your home, as buyers would see it/.test(draw(onlyPh, {}).h), 'photos ch
 const homeOff = JSON.parse(JSON.stringify(FULL)); homeOff.home.on = false;
 expect(!/Your home, as buyers would see it/.test(draw(homeOff, ev).h), 'the mockup switched off: not shown');
 // the intro's asset missing (removed): nothing
-expect(!/A short video from me/.test(draw(FULL, Object.assign({}, ev, { assets: {} })).h), 'the video introduction missing from storage: not shown');
+expect(!/A short video from/.test(draw(FULL, Object.assign({}, ev, { assets: {} })).h), 'the video introduction missing from storage: not shown');
 // Tim's own header: a video, muted and looped, with its still; and a photo with his credit
 const OWNV = Object.assign(JSON.parse(JSON.stringify(EMPTY)), { header: 'own', headerOpt: { asset: 'h1', kind: 'video', credit: 'Filmed by Tim', focus: { x: 10, y: 90 }, zoom: 2, bright: 0.8, speed: 0.75 } });
 let hv = draw(OWNV, { assets: { h1: { url: 'https://img.example.test/h.webm', still: 'https://img.example.test/h.jpg', mime: 'video/webm' } } }).h;
@@ -184,12 +188,12 @@ feeLine.heard.lines[0].text = 'You asked how I work.'; expect(NEW.checkSections(
 // even if one got through, heard and buyers draw as plain text: never a live link or markup
 const sneak = JSON.parse(JSON.stringify(EMPTY)); sneak.heard.lines = [{ text: 'See [my page](https://x.example.test) and https://y.example.test **now** <b>x</b>', ticked: true }]; sneak.buyers = { text: '[my page](https://x.example.test)', tags: [], ticked: true };
 const hs = draw(sneak, {}).h;
-expect(!/<a /.test(hs.slice(hs.indexOf('apv-heard'), hs.indexOf('My opinion of price'))) && /\[my page\]\(https:\/\/x\.example\.test\)/.test(hs) && /&lt;b&gt;/.test(hs) && !/<strong>now/.test(hs), 'heard and buyers are escaped plain text: no anchor, no bold, no markup');
+expect(!/<a /.test(hs.slice(hs.indexOf('apv-heard'), hs.indexOf('The price opinion'))) && /\[my page\]\(https:\/\/x\.example\.test\)/.test(hs) && /&lt;b&gt;/.test(hs) && !/<strong>now/.test(hs), 'heard and buyers are escaped plain text: no anchor, no bold, no markup');
 // parking once, preferring the count
 const pk = NEW.homeFacts([{ key: 'pPark', value: 'Off-street', value_id: 'p1', source: 'tim' }, { key: 'parking_spaces', value: '2', value_id: 'p2', source: 'tim' }], null).map(x => x.key);
 expect(pk.includes('parking_spaces') && !pk.includes('pPark'), 'parking shows once, the count preferred: ' + pk);
 expect(NEW.homeFacts([{ key: 'pPark', value: 'Off-street', value_id: 'p1', source: 'tim' }], null).some(x => x.key === 'pPark'), 'with no count, the parking description shows');
-expect(/alt="A still from my video introduction"/.test(r.h), 'the introduction\'s still is described in Tim\'s voice');
+expect(/alt="A still from Tim's video introduction"/.test(r.h), 'the introduction\'s still is described about Tim (Tim, 1 December 2026)');
 expect(!/web version|plays on the web/i.test(r.h), 'no "plays on the web version" note under the video (Tim, 28 Nov)');
 
 console.log(JSON.stringify({ out, errs }, null, 1));

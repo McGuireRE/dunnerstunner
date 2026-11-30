@@ -101,7 +101,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   // ── 1. nothing uploaded or ticked: the appraisal shows no phase B section ──
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
   let h = await doc(p);
-  ['apv-hero', 'A short video from me', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'Mockup'].forEach(t => expect(!h.includes(t), 'before anything is added: no ' + t));
+  ['apv-hero', 'A short video from me', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'What clients say', 'A short video from Tim', 'Mockup'].forEach(t => expect(!h.includes(t), 'before anything is added: no ' + t));
   expect(!!(await p.$('#apvTools a[data-plink="appraisals/AVB/sections"]')), 'the appraisal\'s tools open the sections screen');
   await p.goto(sections()); await wait(p, 900); await shot(p, '1_empty');
   expect(!(await side(p)), 'the sections screen: no sideways scroll at 390 px');
@@ -110,7 +110,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   // switch everything on with nothing in it, and save: still nothing shows
   await tick(p, '#absHomeOn'); await tick(p, '#absRevOn'); expect(/Saved/.test(await saveSections(p) || ''), 'saved with sections on but empty');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
-  ['Your home, as buyers would see it', 'What my clients say', 'apv-hero'].forEach(t => expect(!h.includes(t), 'switched on but empty: no ' + t + ' when presenting'));
+  ['Your home, as buyers would see it', 'What my clients say', 'What clients say', 'apv-hero'].forEach(t => expect(!h.includes(t), 'switched on but empty: no ' + t + ' when presenting'));
 
   // ── 2. the header: Leave it to Claude, from the header library (041, Tim 30 November 2026) ──
   await p.goto(sections()); await wait(p, 900);
@@ -218,7 +218,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.setInputFiles('#absIntroFile', [WEBM]); await wait(p, 3500);
   d = await db(p); expect(d.appraisal_assets.filter(a => a.role === 'intro').length === 1 && (await av(p)).setup.intro.asset, 'the introduction filed and used');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
-  expect(/A short video from me/.test(h) && /<video controls/.test(h) && !/<video controls[^>]*autoplay/.test(h), 'presenting: the introduction, which they play themselves');
+  expect(/A short video from Tim/.test(h) && /<video controls/.test(h) && !/<video controls[^>]*autoplay/.test(h), 'presenting: the introduction, which they play themselves');
 
   // ── 6. What I heard from you ──
   await p.goto(sections()); await wait(p, 900);
@@ -288,13 +288,13 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   expect(out.feeTick === "This review mentions a fee or 'as is', so it can't be shown on an appraisal|err" && !(await p.isChecked(`[data-rvt="${id2}"]`)) && !(await db(p)).tim_reviews.find(r => r.id === id2).ticked, 'a review mentioning a fee can\'t be ticked, said under its tick box: ' + out.feeTick);
   await tick(p, `[data-rvt="${id1}"]`); await wait(p, 400); expect((await db(p)).tim_reviews.find(r => r.id === id1).ticked, 'a review ticked');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
-  expect(/What my clients say/.test(h) && /Sam/.test(h) && /&lt;b&gt;brilliant/.test(h) && !/Ari/.test(h) && !/No fees/.test(h), 'presenting: only the ticked review, escaped');
+  expect(/What clients say/.test(h) && /Sam/.test(h) && /&lt;b&gt;brilliant/.test(h) && !/Ari/.test(h) && !/No fees/.test(h), 'presenting: only the ticked review, escaped');
   // the same review changed on Google: updated and unticked, so it leaves the page until Tim ticks it again
   await p.goto(PB + 'appraisals/reviews'); await wait(p, 800);
   const P2 = PACK(); P2.reviews[0].text = 'Tim was brilliant. Edited later.'; P2.complete = true; P2.reviews.splice(2, 1);
   await p.fill('#rvwPack', JSON.stringify(P2)); await p.click('#rvwImport'); await wait(p, 700); out.import2 = await note(p, 'rvwImport');
   d = await db(p); expect(/1 changed/.test(out.import2 || '') && !d.tim_reviews.find(r => r.id === id1).ticked, 'a changed review is unticked again: ' + out.import2);
-  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); expect(!/What my clients say/.test(await doc(p)), 'no ticked review: the reviews section disappears');
+  await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); expect(!/What (my )?clients say/.test(await doc(p)), 'no ticked review: the reviews section disappears');
 
   // ── 10. what never shows, and removing ──
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);

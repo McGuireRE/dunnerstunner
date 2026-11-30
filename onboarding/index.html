@@ -7922,8 +7922,8 @@ window.JOURNEY_MEDIA_HINTS = {
     // the sample's note card: a line in small capitals, then the range in large display type; a part not named "Your home" keeps its name
     const yours = rs.length === 1 && /^\s*your (home|property)\s*$/i.test(String(rs[0].option || ''));
     const body = rs.length === 1 && !sec.table
-      ? '<p class="apv-kick">' + esc('In today\'s market I would expect ' + (yours ? 'your home' : 'it') + ' to sell between') + '</p><p class="apv-opin">' + (yours ? '' : '<span class="apv-opin-part">' + inline(rs[0].option || '', f) + '</span>') + '<span class="apv-fig apv-opin-fig" data-range="' + esc(rs[0].key) + '">' + esc(fmtRange(rs[0])) + '</span></p>'
-      : (rs.length ? '<p class="apv-kick">In today\'s market I would expect buyers to land between</p>' : '') + table(sec.head || ['Part', 'Where I would expect buyers to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
+      ? '<p class="apv-kick">' + esc(OLD_LOOK < 5 ? 'In today\'s market I would expect ' + (yours ? 'your home' : 'it') + ' to sell between' : 'In today\'s market, buyers are expected to pay between') + '</p><p class="apv-opin">' + (yours ? '' : '<span class="apv-opin-part">' + inline(rs[0].option || '', f) + '</span>') + '<span class="apv-fig apv-opin-fig" data-range="' + esc(rs[0].key) + '">' + esc(fmtRange(rs[0])) + '</span></p>'
+      : (rs.length ? '<p class="apv-kick">' + (OLD_LOOK < 5 ? 'In today\'s market I would expect buyers to land between' : 'In today\'s market, buyers are expected to land between') + '</p>' : '') + table(sec.head || ['Part', OLD_LOOK < 5 ? 'Where I would expect buyers to land' : 'Where buyers are expected to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
     // the cherries (the pyramid if the photo can't load): one for each part Tim appraised, each labelled when there is more than one; then
     // his price wording
     const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => cherries(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
@@ -8006,18 +8006,18 @@ window.JOURNEY_MEDIA_HINTS = {
       tender: ['Tenders close ' + when, 'You choose the tender that suits you best, or none'],
       auction: ['Buyers arrange their finance and reports before the day', 'Auction day ' + when + ': once bidding passes your reserve, the highest bid buys'],
       eoi: ['Expressions of interest close ' + when, 'We firm up the price and terms with the buyer, or buyers, who suit you best'],
-      negotiation: ['Offers any time: I bring every one to you', 'You accept, counter or decline each offer'],
+      negotiation: ['Offers any time: every one is brought to you', 'You accept, counter or decline each offer'],
     }[m.key];
     return { type: 'list', ordered: true, items: first.concat(end) };
   }
   function methodSentence(c, methodKey) {
     const cp = campaignOf(c), when = closeWords(cp);
     return {
-      deadline: 'I\'d recommend a deadline sale, with offers due ' + when + ', once the first wave of buyers has been through.',
-      tender: 'I\'d recommend a tender, closing ' + when + ', once the first wave of buyers has been through.',
-      auction: 'I\'d recommend an auction ' + when + ', while the first wave of buyers is at its strongest.',
-      eoi: 'I\'d recommend expressions of interest, closing ' + when + ', so we can work with the best of the buyers on the terms.',
-      negotiation: 'I\'d recommend selling by negotiation, so buyers can make offers as soon as they are ready.',
+      deadline: 'A deadline sale is recommended, with offers due ' + when + ', once the first wave of buyers has been through.',
+      tender: 'A tender is recommended, closing ' + when + ', once the first wave of buyers has been through.',
+      auction: 'An auction is recommended ' + when + ', while the first wave of buyers is at its strongest.',
+      eoi: 'Expressions of interest are recommended, closing ' + when + ', so we can work with the best of the buyers on the terms.',
+      negotiation: 'Selling by negotiation is recommended, so buyers can make offers as soon as they are ready.',
     }[methodOf(methodKey).key];
   }
   // where Tim lives is mentioned only on Pine Hill, Liberton and Dalmore appraisals (Tim, 24 November 2026)
@@ -8038,13 +8038,48 @@ window.JOURNEY_MEDIA_HINTS = {
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  // the look being drawn: LOOK (4) for a live appraisal and a copy sealed from 045 on; a copy sealed before is drawn as it was sealed:
-  // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header) or 3 (044: clips as supplied, and the
+  // the look being drawn: LOOK (5) for a live appraisal and a copy sealed from 046 on; a copy sealed before is drawn as it was sealed:
+  // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header), 3 (044: clips as supplied, and the
   // price evidence as numbered dots along one price line, with no range)
-  const LOOK = 4;
+  // or 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS)
+  const LOOK = 5;
   let OLD_LOOK = LOOK;
-  const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property';
+  const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
+  // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
+  // 'My job is...'"). From look 5 (046) the set-up writes the new words. An appraisal written before keeps the old words in its sections
+  // and fields: while it is live and unsent it is drawn with the new words (REWORDED, REMETHOD), and Send seals the new words (046
+  // appraisal_snapshot_build maps exactly the same text and marks the copy look 5). A copy sealed at look 4 or earlier draws every old
+  // phrase exactly as sealed, and so does a hand-loaded appraisal's own stored wording (no set-up: Tim's own words).
+  // REWORDED: stored text the set-up wrote, matched with spaces round it and case ignored, by section type (heading text, para text,
+  // list item, the mockup's stored label)
+  const REWORDED = {
+    heading: { 'my opinion of price': PRICE_HEADING },
+    para: { 'whichever way you choose, you should know how each one works. my recommendation is marked.': 'Whichever way you choose, you should know how each one works. The recommended method is marked.' },
+    item: { 'offers any time: i bring every one to you': 'Offers any time: every one is brought to you' },
+    label: { 'a mockup of how your listing could look, to show you how i would present your home. it is not live, and nothing has been advertised.': 'A mockup of how your listing could look, to show how your home could be presented. It is not live, and nothing has been advertised.' },
+  };
+  // REMETHOD: the recommended method's sentence exactly as the set-up wrote it (methodSentence), the rest of the sentence kept. Tim's own
+  // sentence is never changed. 046 uses the same patterns.
+  const WHEN = '(?:after the [a-z]+ open home|in (?:week|month) [0-9]+)';
+  const REMETHOD = [
+    [new RegExp('^I\'d recommend a deadline sale, (with offers due ' + WHEN + ', once the first wave of buyers has been through\\.)$'), 'A deadline sale is recommended, '],
+    [new RegExp('^I\'d recommend a tender, (closing ' + WHEN + ', once the first wave of buyers has been through\\.)$'), 'A tender is recommended, '],
+    [new RegExp('^I\'d recommend an auction (' + WHEN + ', while the first wave of buyers is at its strongest\\.)$'), 'An auction is recommended '],
+    [new RegExp('^I\'d recommend expressions of interest, (closing ' + WHEN + ', so we can work with the best of the buyers on the terms\\.)$'), 'Expressions of interest are recommended, '],
+    [/^I'd recommend selling by negotiation, (so buyers can make offers as soon as they are ready\.)$/, 'Selling by negotiation is recommended, '],
+  ];
+  const remethod = t => { const x = String(t == null ? '' : t).trim(); for (const [re, to] of REMETHOD) { const m = re.exec(x); if (m) return to + m[1]; } return t; };
+  const reKey = t => String(t || '').trim().toLowerCase();
+  // the stored words a live (or look 5) appraisal written from its set-up draws, as 046 seals them
+  function reword(s) {
+    if (!s || typeof s !== 'object') return s;
+    if (s.type === 'heading' && REWORDED.heading[reKey(s.text)]) return Object.assign({}, s, { text: REWORDED.heading[reKey(s.text)] });
+    if (s.type === 'para' && REWORDED.para[reKey(s.text)]) return Object.assign({}, s, { text: REWORDED.para[reKey(s.text)] });
+    if (s.type === 'list' && Array.isArray(s.items) && s.items.some(x => typeof x === 'string' && REWORDED.item[reKey(x)])) return Object.assign({}, s, { items: s.items.map(x => typeof x === 'string' && REWORDED.item[reKey(x)] ? REWORDED.item[reKey(x)] : x) });
+    if (s.type === 'home' && typeof s.label === 'string' && REWORDED.label[reKey(s.label)]) return Object.assign({}, s, { label: REWORDED.label[reKey(s.label)] });
+    return s;
+  }
   const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
   // the marketing plans from the shared catalogue (catalogue.js: PACKAGES and ITEMS), Tim's pick first and marked
   function plansFor(pick, cat) {
@@ -8093,21 +8128,21 @@ window.JOURNEY_MEDIA_HINTS = {
     const sections = [
       { type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) },
     ].concat(note.length ? [{ type: 'heading', text: 'A note from Tim' }] : [], note.map((t, i) => i === 0 ? { type: 'para', cls: 'lede', text: t } : { type: 'para', text: t }), [
-      { type: 'heading', text: 'My opinion of price' },
+      { type: 'heading', text: PRICE_HEADING },
       Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {}),
       { type: 'heading', text: SELL_HEADING },
       { type: 'method' },
       waveFor(s.campaign, m.key),
       stepsFor(s.campaign, m.key),
       { type: 'heading', text: 'Every way to sell, explained' },
-      { type: 'para', text: 'Whichever way you choose, you should know how each one works. My recommendation is marked.' },
+      { type: 'para', text: 'Whichever way you choose, you should know how each one works. The recommended method is marked.' },
       { type: 'methodcards', rec: m.key, items: METHODS.map(x => ({ key: x.key, name: x.name, how: x.how, suits: x.suits, know: x.know })) },
       { type: 'heading', text: 'Marketing plans' },
       { type: 'plans', items: plansFor(s.plan, c.cat), included: inc },
       { type: 'panel', title: 'Tim is not like other agents', items: panel },
     ]);
     // LW3 phase B (036): only what Tim has ticked or uploaded is written; with none of it, the sections are exactly as phase A wrote them
-    const b = phaseB(s), at = sections.findIndex(x => x.type === 'heading' && x.text === 'My opinion of price');
+    const b = phaseB(s), at = sections.findIndex(x => x.type === 'heading' && x.text === PRICE_HEADING);
     if (b.header) sections.unshift(b.header);
     if (b.pvideo) sections.splice(sections.findIndex(x => x.type === 'byline') + 1, 0, b.pvideo);
     sections.splice(at + (b.header ? 1 : 0), 0, ...b.before);
@@ -8119,7 +8154,7 @@ window.JOURNEY_MEDIA_HINTS = {
      ideal buyers and Google reviews. Each section carries the stage of the presentation it belongs to (LW4), draws its own heading,
      and draws nothing at all when it has nothing to show (Tim, 28 November 2026). ───────── */
   const STAGES = { header: 1, intro: 1, heard: 1, home: 2, buyers: 2, reviews: 3 };
-  const MOCKUP_LABEL = 'A mockup of how your listing could look, to show you how I would present your home. It is not live, and nothing has been advertised.';
+  const MOCKUP_LABEL = 'A mockup of how your listing could look, to show how your home could be presented. It is not live, and nothing has been advertised.';
   const LIBRARY_CREDIT = 'DunedinNZ';
   const VIDEO_URL = /\.(mp4|webm|mov)(?:[?#]|$)/i;
   const CLIP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -8291,8 +8326,8 @@ window.JOURNEY_MEDIA_HINTS = {
   // Tim's video introduction: played by the vendor (not on its own), with its still frame in print
   function intro(sec, ev) {
     const a = ((ev && ev.assets) || {})[sec.asset]; if (!a || !a.url) return '';
-    return '<section class="apv-intro' + (a.still ? '' : ' nostill') + '" data-stage="' + esc(sec.stage) + '"><h2>A short video from me</h2><div class="apv-intro-box"><video controls playsinline preload="metadata"' + (a.still ? ' poster="' + esc(a.still) + '"' : '') + '><source src="' + esc(a.url) + '"' + (a.mime ? ' type="' + esc(a.mime) + '"' : '') + '></video>'
-      + (a.still ? '<img class="apv-intro-still" src="' + esc(a.still) + '" alt="A still from my video introduction">' : '') + '</div></section>';
+    return '<section class="apv-intro' + (a.still ? '' : ' nostill') + '" data-stage="' + esc(sec.stage) + '"><h2>' + (OLD_LOOK < 5 ? 'A short video from me' : 'A short video from Tim') + '</h2><div class="apv-intro-box"><video controls playsinline preload="metadata"' + (a.still ? ' poster="' + esc(a.still) + '"' : '') + '><source src="' + esc(a.url) + '"' + (a.mime ? ' type="' + esc(a.mime) + '"' : '') + '></video>'
+      + (a.still ? '<img class="apv-intro-still" src="' + esc(a.still) + '" alt="' + (OLD_LOOK < 5 ? 'A still from my video introduction' : 'A still from Tim\'s video introduction') + '">' : '') + '</div></section>';
   }
   function heard(sec, f) {
     const items = (sec.items || []).map(x => reachPlain(x)).filter(x => String(x || '').trim()); if (!items.length) return '';
@@ -8330,10 +8365,10 @@ window.JOURNEY_MEDIA_HINTS = {
     .sort((a, b) => (a.reviewed_on < b.reviewed_on ? 1 : a.reviewed_on > b.reviewed_on ? -1 : 0)).slice(0, max || 6);
   function reviews(sec, ev) {
     const rs = reviewsShown(ev && ev.reviews, sec.max); if (!rs.length) return '';
-    return '<section class="apv-reviews" data-stage="' + esc(sec.stage) + '"><h2>What my clients say</h2><div class="apv-revs">' + rs.map(r => '<figure class="apv-rev"><p class="apv-stars" aria-label="' + esc(r.rating + ' out of 5 stars') + '">' + '★'.repeat(r.rating) + '<span class="off">' + '★'.repeat(5 - r.rating) + '</span></p>'
+    return '<section class="apv-reviews" data-stage="' + esc(sec.stage) + '"><h2>' + (OLD_LOOK < 5 ? 'What my clients say' : 'What clients say') + '</h2><div class="apv-revs">' + rs.map(r => '<figure class="apv-rev"><p class="apv-stars" aria-label="' + esc(r.rating + ' out of 5 stars') + '">' + '★'.repeat(r.rating) + '<span class="off">' + '★'.repeat(5 - r.rating) + '</span></p>'
       + (String(r.body || '').trim() ? '<blockquote><p>' + quote(r.body) + '</p></blockquote>' : '') + '<figcaption>' + esc(r.reviewer) + (monthYear(r.reviewed_on) ? ', ' + esc(monthYear(r.reviewed_on)) : '')
       + (httpsUrl(r.url) ? ' <a class="no-print" href="' + esc(r.url) + '" target="_blank" rel="noopener">Read it on Google</a>' : '') + '</figcaption></figure>').join('') + '</div>'
-      + '<p class="apv-note">From my Google reviews. Reviewers are named by first name or initial only.</p></section>';
+      + '<p class="apv-note">' + (OLD_LOOK < 5 ? 'From my Google reviews.' : 'From Tim\'s Google reviews.') + ' Reviewers are named by first name or initial only.</p></section>';
   }
   // anything in what was written that a vendor would read and must never see
   function sectionsProblem(sections) { const out = []; const walk = v => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); }; walk(sections); return wordingProblem(out.join(' ')); }
@@ -8411,9 +8446,9 @@ window.JOURNEY_MEDIA_HINTS = {
   // the mockup's label, as in the sample (the section still stores its longer label, MOCKUP_LABEL, for the record)
   const MOCK_LINE = 'A draft only. Nothing here is advertised or live.';
   // the chips' short names for the headings the appraisal writes; any other heading keeps its own words
-  const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from me$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
+  const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
-    [/^my opinion of price$/i, 'My opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what my clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
+    [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
     [/^every home sold in .+ in the past year$/i, 'The past year\'s sales']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
@@ -8423,9 +8458,10 @@ window.JOURNEY_MEDIA_HINTS = {
     try { return draw(rec, ev); } finally { OLD_LOOK = was; }
   }
   function draw(rec, ev) {
-    const f = (rec && rec.fields) || {};
-    const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object');
-    const written = !!(rec && rec.setup && rec.setup.v);
+    const written = !!(rec && rec.setup && rec.setup.v), now = written && OLD_LOOK >= 5;
+    const f0 = (rec && rec.fields) || {};
+    const f = now && f0.method && typeof f0.method === 'object' && remethod(f0.method.text) !== f0.method.text ? Object.assign({}, f0, { method: Object.assign({}, f0.method, { text: remethod(f0.method.text) }) }) : f0;
+    const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object').map(s => now ? reword(s) : s);
     // the kicker and the title: an appraisal written from its set-up is headed by its address, as in the sample
     const title = written && String(rec.address || '').trim() ? rec.address : (rec && rec.title) || 'Market appraisal';
     const date = rec && rec.prepared_on ? longDate(rec.prepared_on) : '';
@@ -8453,17 +8489,17 @@ window.JOURNEY_MEDIA_HINTS = {
       if (s.type === 'heading' && nx.type === 'plans' && !(nx.items || []).length) { i++; continue; }
       if (s.type === 'heading' && mAt) { parts.push('<div class="apv-card apv-mcard"><h3 class="apv-h3">' + inline(s.text, f) + '</h3>' + (mAt === 2 ? '<p class="apv-note">' + inline(nx.text, f) + '</p>' : '') + section(mAt === 2 ? nx2 : nx, f, ev) + '<p class="apv-note">' + esc(METHODS_NOTE) + '</p></div>'); i += mAt; continue; }
       // the marketing plans sit inside the campaign under a smaller heading, as in the sample's "Choose your marketing"
-      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> The one I recommend for your home is shown first.</p>' + section(nx, f, ev)); i++; continue; }
+      if (s.type === 'heading' && nx.type === 'plans') { parts.push('<h3 class="apv-h3 apv-plans-h">' + inline(s.text, f) + '</h3><p class="apv-note no-print"><span class="apv-narrow">Swipe to compare the plans.</span><span class="apv-wide">Use the arrows to compare the plans.</span> ' + (OLD_LOOK < 5 ? 'The one I recommend for your home is shown first.' : 'The recommended plan is shown first.') + '</p>' + section(nx, f, ev)); i++; continue; }
       parts.push(section(s, f, ev));
     }
     const extra = written && ev ? evidence(ev, f, rec) : '';
     if (extra) {
       // the evidence goes in before the opinion of price: find where that heading landed among the parts
-      let at = parts.findIndex(p => /^<h2>my opinion of price<\/h2>$/i.test(p));
+      let at = parts.findIndex(p => /^<h2>(my opinion of price|the price opinion)<\/h2>$/i.test(p));
       if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
     }
-    // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready")
-    if (written && CF.phone) parts.push('<section class="apv-close"><h2 class="apv-close-h">When you\'re ready, I\'m ready</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
+    // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
+    if (written && CF.phone) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
     // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
     const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-close">/.test(p);
     const kept = parts.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
@@ -8627,7 +8663,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const cut = !old && rows.length > SUB_SCREEN;
     // homes only since 040 (Tim, 30 November 2026: "Agreed, res homes only"), so the heading and source say homes
     return '<section class="apv-suburb"><h2>' + esc(old ? 'Everything that sold in ' + area + ' last month' : 'Every home sold in ' + area + ' in the past year') + '</h2>'
-      + '<p class="apv-lede">' + esc('Every home sold in ' + area + (old ? ' in ' + month : ' in the 12 months to ' + to) + ', not only the ones I picked above, so you can see the whole picture.') + '</p>'
+      + '<p class="apv-lede">' + esc('Every home sold in ' + area + (old ? ' in ' + month : ' in the 12 months to ' + to) + (OLD_LOOK < 5 ? ', not only the ones I picked above,' : ', not only the comparables above,') + ' so you can see the whole picture.') + '</p>'
       + '<div class="mk-tiles apv-sub-tiles">' + totals.map(([k, v]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(old ? month : 'Past 12 months') + '</div></div>').join('') + '</div>'
       + '<table class="apv-tbl apv-sub-tbl"><thead><tr>' + head.map(h => '<th scope="col">' + esc(h) + '</th>').join('') + '</tr></thead><tbody>'
       + rows.map((r, i) => { const ci = compOf(r), cls = [ci >= 0 ? 'apv-sub-comp' : '', cut && i >= SUB_SCREEN ? 'apv-sub-more' : ''].filter(Boolean).join(' ');
@@ -8837,7 +8873,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
-    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
+    METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     shownComps, compsInOrder, isShown, phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();

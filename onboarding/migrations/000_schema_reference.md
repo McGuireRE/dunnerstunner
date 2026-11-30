@@ -833,3 +833,19 @@ Builds on 044. Additive only: one function replaced with only what must change; 
   range shaded across the full width ("The range"; two: "The ranges" in the key, each band by its name). An on-the-market home with
   no listing date sits at prepared_on. A copy with look 1 to 3 (sealed before 045) keeps the old numbered dots, with no range.
 Tests: tests/scatter-look-rollback.js/.sql on the stand-in chain (with 041 to 044 applied); browser test tests/appraisal-scatter.test.js.
+
+## 046 The wording about the seller, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep 'My job is...'"; tested in a rollback block on a local PostgreSQL stand-in built to 045, NOT yet on the live project)
+Builds on 045. Additive only: one function replaced with only what must change; no sealed copy changes.
+- `appraisal_snapshot_build` (045's text): for an appraisal written from its set-up, the words the set-up wrote before 1 December are
+  sealed with the new words, each matched whole (spaces round it and case ignored), as the live page draws them (appraisal-core.js
+  REWORDED, REMETHOD): heading "My opinion of price" as "The price opinion"; the paragraph "... My recommendation is marked." as "...
+  The recommended method is marked."; the step "Offers any time: I bring every one to you" as "Offers any time: every one is brought
+  to you"; the home section's stored label ("to show how your home could be presented"); and fields.method.text exactly as
+  methodSentence wrote it ("I'd recommend a deadline sale, ..." as "A deadline sale is recommended, ...", likewise tender, auction,
+  expressions of interest and negotiation, the rest kept). Tim's own sentence and a hand-loaded appraisal's words never change. The
+  content carries `look` 5.
+- The page draws the rest from its own words, gated on the look: the price card's line and table head, the plans line, the suburb
+  lede, the reviews heading and note, the video introduction's heading and alt text, the closing heading and the "Price opinion" chip.
+  A copy with look 1 to 4 (sealed before 046) draws every old phrase, exactly as sealed. Kept everywhere: the price wording ("My job
+  is..."), the letter, the contact line, "What I heard from you" and the valuation label.
+Tests: tests/wording-look-rollback.js/.sql on the stand-in chain (with 041 to 045 applied); browser test tests/appraisal-wording.test.js.

@@ -303,7 +303,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
     charts: Array.from(d.querySelectorAll('[data-chart]')).map(x => x.dataset.chart), bandOn: Array.from(d.querySelectorAll('.mk-band.on .mk-band-lab')).map(x => x.textContent),
     script: !!d.querySelector('script') }; });
   let s = await docInfo(); out.doc = { h2: s.h2, dots: s.dots, range: s.range, cards: s.cards, charts: s.charts, bandOn: s.bandOn };
-  expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|The Dunedin market|My opinion of price|Recommended marketing method|When you\'re ready, I\'m ready', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
+  expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|The Dunedin market|The price opinion|Recommended marketing method|When you\'re ready, so is Tim', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
   expect(s.dots.length === 6 && s.dots.map(x => x[0]).sort().join() === '1,2,3,4,5,6' && s.dots.find(x => x[0] === '4')[1] === 'context' && s.dots.find(x => x[0] === '5')[1] === 'listed' && s.dots.find(x => x[0] === '2')[2] === 545000, 'a numbered dot for every shown comparable: ' + JSON.stringify(s.dots));
   // the price evidence (Tim, 30 November 2026, superseding the 28th): a scatter with the range shaded across it, "The range", never
   // "my range"; the range is also the opinion's pyramid. The market charts still never show it (below).
@@ -331,7 +331,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   // present and print
   await p.goto(PB + 'appraisals/AVA/present'); await wait(p, 1200);
   out.present = await p.evaluate(() => ({ text: document.querySelector('#main').innerText, tools: !!document.querySelector('#apvTools'), h2: Array.from(document.querySelectorAll('#apvDoc h2')).map(x => x.textContent).slice(0, 4).join('|') }));
-  expect(!/Tim only|Weak point|in a hurry/.test(out.present.text) && !out.present.tools && out.present.h2 === 'The price evidence at a glance|Sales and current listings|The Dunedin market|My opinion of price', 'presentation: the evidence, and no private notes: ' + out.present.h2);
+  expect(!/Tim only|Weak point|in a hurry/.test(out.present.text) && !out.present.tools && out.present.h2 === 'The price evidence at a glance|Sales and current listings|The Dunedin market|The price opinion', 'presentation: the evidence, and no private notes: ' + out.present.h2);
   expect(!(await side(p)), 'presentation: no sideways scroll at 390 light'); await shot(p, 'present_390_light');
   await p.emulateMedia({ media: 'print' });
   out.print = await p.evaluate(id => { const imgs = Array.from(document.querySelectorAll('.apv-comp[data-comp="' + id + '"] .apv-car img')); const ctl = document.querySelector('.apv-comp[data-comp="' + id + '"] .apv-car-ctl');

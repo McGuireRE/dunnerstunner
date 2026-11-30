@@ -140,16 +140,16 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   out.fontReq = { google: GREQ.slice(), own: FREQ.length };
   expect(!out.fontReq.google.length && out.fontReq.own >= 2 && out.fonts.barlow && out.fonts.cormorant, 'the appraisal\'s fonts come from the site itself, never from Google: ' + JSON.stringify([out.fontReq, out.fonts]));
   let s = await info(p); out.phone = Object.assign({}, s, { text: undefined });
-  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Sales and listings|Dunedin market|My opinion|Campaign|Reviews', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
+  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Sales and listings|Dunedin market|Price opinion|Campaign|Reviews', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
   expect(/^Appraisal · /.test(s.kick) && s.h1 === 'RB 7 Look Road, Rbvale', 'the kicker and the address over the header: ' + JSON.stringify([s.kick, s.h1]));
   expect(s.heard === 4 && s.facts === 8 && s.homeCar === 3 && s.adTitle === 'To wake up to the hills' && s.mockPill === 'Mockup', 'What I heard as cards; the mockup with its carousel, advertisement and facts grid: ' + JSON.stringify([s.heard, s.facts, s.homeCar, s.adTitle, s.mockPill]));
   expect(s.dots === 6 && s.dotsShown === 'mk-v n' && s.cards.length === 6 && s.cards.filter(c => c.car).length === 5 && s.cards.every(c => c.rows === 5 && c.pills.length >= 2 && c.price) && s.cards.find(c => c.n === '2').pills.includes('Sold by Tim') && s.cards.find(c => c.n === '3').price === 'Asking $579,000',
     'the comparables: a card each, with carousel, pills, price in large type and the figures table: ' + JSON.stringify(s.cards));
   expect(s.filters.join('|') === 'All|Sold|On the market', 'All, Sold and On the market, as in the sample: ' + s.filters);
   expect(s.tiles === 4 && s.charts.join() === 'median,days_to_sell,sales,bands', 'the market tiles and charts: ' + JSON.stringify([s.tiles, s.charts]));
-  expect(s.opinion === '$555,000 to $595,000' && /would expect your home to sell between/i.test(s.opinKick), 'the opinion of price card: ' + JSON.stringify([s.opinion, s.opinKick]));
+  expect(s.opinion === '$555,000 to $595,000' && /^In today's market, buyers are expected to pay between$/.test(s.opinKick), 'the opinion of price card: ' + JSON.stringify([s.opinion, s.opinKick]));
   expect(s.brack === '80% of buyers' && s.steps === 4 && s.methods === 5, 'the buyer wave with its bracket, the steps and the ways to sell: ' + JSON.stringify([s.brack, s.steps, s.methods]));
-  expect(s.plans.length >= 3 && s.plans[0][0] === 'premium' && s.plans[0][1] && s.pdots === s.plans.length && s.panel && s.close === 'When you\'re ready, I\'m ready', 'the plans (recommended first, a dot each), the panel and the closing line: ' + JSON.stringify([s.plans, s.pdots, s.close]));
+  expect(s.plans.length >= 3 && s.plans[0][0] === 'premium' && s.plans[0][1] && s.pdots === s.plans.length && s.panel && s.close === 'When you\'re ready, so is Tim', 'the plans (recommended first, a dot each), the panel and the closing line: ' + JSON.stringify([s.plans, s.pdots, s.close]));
   expect(s.planPrice >= 30, 'each plan\'s price in large display type, as in the sample: ' + s.planPrice);
   expect(s.reviews === 3 && s.buyers === 3, 'reviews and the ideal buyers drawn: ' + JSON.stringify([s.reviews, s.buyers]));
   expect(s.homeImgs.length === 3 && s.homeImgs.every(x => x.blob) && s.homeImgs[0].ok && s.homeImgs[0].w > 200, 'phone: the mockup\'s own photos have loaded, with real size: ' + JSON.stringify(s.homeImgs));
@@ -163,7 +163,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   expect(!/TIM-ONLY-LOOK/.test(s.text) && !banned(s.text.replace(/Fees/g, '')), 'no private note, no "as is", fee or commission');
   expect(!(await side(p)), 'phone, light: no sideways scroll'); await shot(p, '390_light');
   // the controls: a jump chip, the filters, a price dot, the plans' arrows and dots
-  out.jump = await p.evaluate(async () => { const c = Array.from(document.querySelectorAll('.apv-jump .apv-chip')).find(x => x.textContent === 'My opinion'); c.click(); await new Promise(r => setTimeout(r, 1800)); const h = document.getElementById(c.dataset.apvGo).getBoundingClientRect().top; return { top: Math.round(h), path: location.pathname }; });
+  out.jump = await p.evaluate(async () => { const c = Array.from(document.querySelectorAll('.apv-jump .apv-chip')).find(x => x.textContent === 'Price opinion'); c.click(); await new Promise(r => setTimeout(r, 1800)); const h = document.getElementById(c.dataset.apvGo).getBoundingClientRect().top; return { top: Math.round(h), path: location.pathname }; });
   expect(out.jump.top >= -2 && out.jump.top < 200 && out.jump.path === '/portal/appraisals/AVL', 'a jump chip scrolls to its section and stays on the page: ' + JSON.stringify(out.jump));
   // from the keyboard: Enter on a chip moves focus to its section
   await p.evaluate(() => Array.from(document.querySelectorAll('.apv-jump .apv-chip')).find(x => x.textContent === 'Campaign').focus()); await p.keyboard.press('Enter'); await wait(p, 1200);

@@ -14,7 +14,7 @@ for (const c of all) {
   expect(before === after, c.name + ': draws differently after cleaning');
   if (c.rec.fields.ranges.length === 2) {
     two++;
-    if (c.rec.sections.some(s => s.type === 'opinion' && !s.head)) expect(/<th[^>]*>Part<\/th>/.test(after) && /Where I would expect buyers to land/.test(after), c.name + ': the price table keeps its column headings');
+    if (c.rec.sections.some(s => s.type === 'opinion' && !s.head)) expect(/<th[^>]*>Part<\/th>/.test(after) && /Where buyers are expected to land/.test(after), c.name + ': the price table keeps its column headings');
   }
 }
 expect(all.length >= 50 && two >= 25, 'enough cases: ' + all.length);

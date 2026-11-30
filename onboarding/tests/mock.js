@@ -833,10 +833,23 @@ function apBuild(r){
   let secs=(r.sections||[]).map(apSecClean).filter(Boolean); const f=r.fields||{};
   // 043: a set-up appraisal's "How I would sell it" is sealed as "Recommended marketing method", as its live page draws it
   if(r.setup&&r.setup.v) secs=secs.map(s=>s.type==='heading'&&String(s.text||'').replace(/^\s+|\s+$/g,'').toLowerCase()==='how i would sell it'?Object.assign({},s,{text:'Recommended marketing method'}):s);
+  // 046: the words a set-up wrote before 1 December 2026 are sealed with the new words, as the live page draws them
+  if(r.setup&&r.setup.v){ const k=t=>String(t==null?'':t).replace(/^\s+|\s+$/g,'').toLowerCase();
+    const H={'my opinion of price':'The price opinion'}, PA={'whichever way you choose, you should know how each one works. my recommendation is marked.':'Whichever way you choose, you should know how each one works. The recommended method is marked.'},
+      IT={'offers any time: i bring every one to you':'Offers any time: every one is brought to you'}, LB={'a mockup of how your listing could look, to show you how i would present your home. it is not live, and nothing has been advertised.':'A mockup of how your listing could look, to show how your home could be presented. It is not live, and nothing has been advertised.'};
+    secs=secs.map(s=>s.type==='heading'&&H[k(s.text)]?Object.assign({},s,{text:H[k(s.text)]}):s.type==='para'&&PA[k(s.text)]?Object.assign({},s,{text:PA[k(s.text)]}):s.type==='list'&&Array.isArray(s.items)&&s.items.length?Object.assign({},s,{items:s.items.map(x=>typeof x==='string'&&IT[k(x)]?IT[k(x)]:x)}):s.type==='home'&&typeof s.label==='string'&&LB[k(s.label)]?Object.assign({},s,{label:LB[k(s.label)]}):s); }
   // 041: no header of its own (and not "Use my own"): the library's default, as the live page draws it
   { const dc=(DB.header_clips||[]).find(c=>c.is_default&&!c.archived_at);
     if(dc&&r.setup&&r.setup.v&&r.setup.header!=='own'&&!secs.some(s=>s.type==='header')) secs=[{type:'header',stage:1,src:'clip',clip:dc.id,kind:'video',credit:'DunedinNZ',focus:{x:50,y:50},zoom:1,bright:1,speed:0.6}].concat(secs); }
   const flds={}; if(Array.isArray(f.ranges)) flds.ranges=f.ranges.filter(q=>q&&typeof q==='object').map(q=>{ const o={}; ['key','option','involves','low','high'].forEach(k=>{ if(q[k]!=null) o[k]=q[k]; }); return o; }); if(typeof f.bedrooms==='string') flds.bedrooms=f.bedrooms; if(f.method&&typeof f.method==='object'){ flds.method={}; ['name','key','text'].forEach(k=>{ if(f.method[k]!=null) flds.method[k]=f.method[k]; }); }
+  // 046: the recommended method's sentence exactly as the set-up wrote it, with the new words and the rest kept
+  if(r.setup&&r.setup.v&&flds.method&&typeof flds.method.text==='string'){ const x=flds.method.text.trim(), W='(after the [a-z]+ open home|in (week|month) [0-9]+)';
+    const R=[['^I\'d recommend a deadline sale, with offers due '+W+', once the first wave of buyers has been through\\.$','I\'d recommend a deadline sale, ','A deadline sale is recommended, '],
+      ['^I\'d recommend a tender, closing '+W+', once the first wave of buyers has been through\\.$','I\'d recommend a tender, ','A tender is recommended, '],
+      ['^I\'d recommend an auction '+W+', while the first wave of buyers is at its strongest\\.$','I\'d recommend an auction ','An auction is recommended '],
+      ['^I\'d recommend expressions of interest, closing '+W+', so we can work with the best of the buyers on the terms\\.$','I\'d recommend expressions of interest, ','Expressions of interest are recommended, '],
+      ['^I\'d recommend selling by negotiation, so buyers can make offers as soon as they are ready\\.$','I\'d recommend selling by negotiation, ','Selling by negotiation is recommended, ']];
+    const m=R.find(q=>new RegExp(q[0]).test(x)); if(m) flds.method=Object.assign({},flds.method,{text:m[2]+x.slice(m[1].length)}); }
   let w=apprWording([secs,flds,r.title,r.prepared_for,r.address]); if(w) throw new Error(w);
   const chk=apStrings([secs.map(s=>{ const o=Object.assign({},s); delete o.url; delete o.asset; delete o.photos; delete o.clip; return o; }),Object.assign({},flds,{ranges:(flds.ranges||[]).map(q=>({option:q.option,involves:q.involves}))}),r.title,r.prepared_for]).find(apContact);
   if(chk) throw new Error('This wording holds a link, a phone number or an email, which don\'t belong on an appraisal: "'+chk.slice(0,80)+'". Change it on the set-up or sections screen, then send.');
@@ -865,7 +878,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:4,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:5,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
