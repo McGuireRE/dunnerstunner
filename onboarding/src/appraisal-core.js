@@ -89,37 +89,80 @@
   // the opinion of price: one row per part Tim appraised, always labelled as an appraisal, not a registered valuation
   const VALUATION_LABEL = 'This is an appraisal, not a registered valuation: my opinion of the range buyers are likely to pay, from recent sales and the market today.';
   // The price pyramid (Tim, 28 November 2026, from his "price range presentation illustration" chat): buyers stacked in four bands,
-  // widest at the base, green, yellow, orange and a red peak. His range runs from the top of the green band ("Got to be better than",
-  // his lower figure) to halfway up the red peak ("Top of range", his upper figure: at 6:29pm he moved it there from the orange, "so
-  // that it doesn't suggest that I am underselling their property"). The tip of the peak carries no number: the cherry on top is set
-  // by competition. The red peak is drawn large enough that its lower half sits visibly inside the bracket. Every band is named by
-  // position and label as well as colour; one text alternative for screen readers.
+  // widest at the base, green, yellow, orange and a red peak. Every band is named by position and label as well as colour.
+  // The cherries edition (Tim, 30 November 2026): "Can we make a cherries edition of the price estimate graphic?", with his own photo of
+  // cherries stacked in a pyramid on a plate (onboarding/assets/cherries.webp, his to publish). At 12:31pm: "what i really want to
+  // convey, is that the cherry on top is found within the estimate range". So the range runs from the second row of cherries from the
+  // base ("Got to be better than", his lower figure) to the top of the top cherry ("Top of range", his upper figure), and the cherry on
+  // top is "set by competition between buyers, within the range" ("it is the market evidence, not my feelings": never "my range"). The
+  // cherry on top never carries a number of its own. The cherries replace the coloured pyramid; the pyramid stays as the fallback if
+  // the photo can't load, on the same rule: its range runs to the tip of the red peak (replacing 28 November's "halfway up").
+  // One text alternative for screen readers.
   // Tim's price wording (approved 8:00pm, 28 November 2026; it replaced the cherry wording): how the market behaves, not about him.
-  // It follows the pyramid and the range figures, so "the range above" is true.
+  // It follows the graphic and the range figures, so "the range above" is true.
   const PRICE_WORDING = 'How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.';
-  function pyramid(r, label) {
-    const AX = 110, TOP = 46, H = 236, HALF = 104;   // apex x, apex y, height, half the base
+  const rangeAlt = r => 'Appraisal range ' + dollars(r.low) + ' to ' + dollars(r.high) + '. The cherry on top, set by competition between buyers, is within the range.';
+  const svgT = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
+  // the coloured pyramid (the fallback): the bracket from the top of the green band to the tip of the red peak
+  function pyramidSvg(r) {
+    const AX = 150, TOP = 76, H = 236, HALF = 104;   // apex x, apex y, height, half the base
     const at = d => [AX - HALF * d / H, AX + HALF * d / H];   // the pyramid's edges, d below the apex
-    // bands from the apex down: red (large, so its lower half sits clearly inside the bracket), orange, yellow, green (widest)
+    // bands from the apex down: red, orange, yellow, green (widest)
     const B = [['red', 0, 84], ['orange', 84, 136], ['yellow', 136, 184], ['green', 184, 236]];
     const poly = ([k, a, b]) => { const [l1, r1] = at(a), [l2, r2] = at(b); return '<polygon class="apv-pyr-' + k + '" points="' + [[l1, TOP + a], [r1, TOP + a], [r2, TOP + b], [l2, TOP + b]].map(p => p.map(n => Math.round(n * 10) / 10).join(',')).join(' ') + '"/>'; };
-    const yTop = TOP + 42, yLow = TOP + 184, BX = 232, TX = 244;   // top of range: halfway up the red; bottom: the top of the green
-    const lo = dollars(r.low), hi = dollars(r.high);
-    const alt = 'Appraisal range ' + lo + ' to ' + hi + '. Above it, the top price is set by competition between buyers.';
-    const t = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
+    const yTop = TOP, yLow = TOP + 184, BX = AX + 122, TX = BX + 12;   // top of range: the tip of the red; bottom: the top of the green
+    const alt = rangeAlt(r), t = svgT;
     const lead = y => { const [, re] = at(y - TOP); return '<line class="apv-pyr-lead" x1="' + Math.round(re + 3) + '" y1="' + y + '" x2="' + BX + '" y2="' + y + '"/>'; };
-    return '<figure class="apv-pyr"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '')
-      + '<svg viewBox="0 0 400 320" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
+    return '<svg viewBox="0 0 440 350" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
       + B.map(poly).join('')
-      + t(AX + 14, 20, 'Cherry on top:', 'apv-pyr-k') + t(AX + 14, 36, 'set by competition between buyers', 'apv-pyr-s')
-      + '<line class="apv-pyr-lead" x1="' + (AX + 10) + '" y1="40" x2="' + (AX + 4) + '" y2="' + (TOP + 14) + '"/>'
+      + t(AX - 16, 22, 'Cherry on top', 'apv-pyr-k apv-cher-a', 'end') + t(AX - 16, 40, 'set by competition', 'apv-pyr-s', 'end') + t(AX - 16, 56, 'between buyers,', 'apv-pyr-s', 'end') + t(AX - 16, 72, 'within the range', 'apv-pyr-s', 'end')
+      + '<line class="apv-pyr-lead" x1="' + (AX - 12) + '" y1="18" x2="' + (AX - 2) + '" y2="' + (TOP - 2) + '"/>'
       + lead(yTop) + lead(yLow)
       + '<path class="apv-pyr-br" d="M' + BX + ',' + yTop + ' h8 V' + yLow + ' h-8"/>'
-      + t(TX + 6, yTop - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, yTop + 15, hi, 'apv-pyr-v')
+      + t(TX + 6, yTop - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, yTop + 17, dollars(r.high), 'apv-pyr-v apv-cher-hi')
       + t(TX + 6, Math.round((yTop + yLow) / 2) + 5, 'Appraisal range', 'apv-pyr-k')
-      + t(TX + 6, yLow - 4, 'Got to be better than', 'apv-pyr-s') + t(TX + 6, yLow + 15, lo, 'apv-pyr-v')
-      + t(AX, TOP + H + 24, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
-      + '</svg></figure>';
+      + t(TX + 6, yLow - 4, 'Got to be better than', 'apv-pyr-s') + t(TX + 6, yLow + 17, dollars(r.low), 'apv-pyr-v apv-cher-lo')
+      + t(AX, TOP + H + 26, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
+      + '</svg>';
+  }
+  function pyramid(r, label) {
+    return '<figure class="apv-pyr"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '') + pyramidSvg(r) + '</figure>';
+  }
+  // the cherries: Tim's photo, cropped to its content (832 x 815; rows 220 to 1035 of his original). In the photo's own pixels: the top
+  // of the top cherry at y 80 (his 300), the second row of cherries from the base at y 582 (his 802), the top cherry's left side at
+  // x 356, y 145, the cherries' right side at that row at x 660. Two drawings of the same thing: wide (the cherry-on-top label on the
+  // left, for one option on a wide screen) and narrow (that label above the photo, for a phone and for several options side by side).
+  const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 582, tipX: 405, leadX: 356, leadY: 145, lowX: 660 };
+  function cherrySvg(r, wide) {
+    const C = CHERRY, t = svgT, alt = rangeAlt(r);
+    // wide: [image x, image y, label column's right edge, font sizes]; narrow: the label above the photo
+    const IX = wide ? 330 : 0, IY = wide ? 10 : 210, BX = IX + C.w + 26, TX = BX + 40;
+    const fs = wide ? { s: 30, k: 32, v: 56 } : { s: 52, k: 56, v: 84 };
+    const W = wide ? TX + 440 : TX + 600, Hh = IY + C.h + (wide ? 60 : 100);
+    const yTop = IY + C.top, yLow = IY + C.low;
+    const lab = wide
+      ? t(IX - 30, IY + C.leadY - 14, 'Cherry on top', 'apv-cher-k apv-cher-a', 'end') + t(IX - 30, IY + C.leadY + 22, 'set by competition', 'apv-cher-s', 'end')
+        + t(IX - 30, IY + C.leadY + 54, 'between buyers,', 'apv-cher-s', 'end') + t(IX - 30, IY + C.leadY + 86, 'within the range', 'apv-cher-s', 'end')
+        + '<path class="apv-cher-lead" d="M' + (IX - 20) + ' ' + (IY + C.leadY) + ' H' + (IX + C.leadX - 6) + '"/>'
+      : t(0, 62, 'Cherry on top', 'apv-cher-k apv-cher-a') + t(0, 132, 'set by competition between buyers, within the range', 'apv-cher-s')
+        + '<path class="apv-cher-lead" d="M' + (IX + 330) + ' 156 L' + (IX + C.leadX - 6) + ' ' + (IY + C.leadY) + '"/>';
+    return '<svg class="apv-cher-svg ' + (wide ? 'cv-w' : 'cv-n') + '" viewBox="0 0 ' + W + ' ' + Hh + '" role="img" aria-label="' + esc(alt) + '"><title>' + esc(alt) + '</title>'
+      + '<image class="apv-cher-img" href="' + esc(C.src) + '" x="' + IX + '" y="' + IY + '" width="' + C.w + '" height="' + C.h + '"/>'
+      + lab
+      + '<path class="apv-cher-br" data-top="' + C.top + '" data-low="' + C.low + '" d="M' + (BX - 18) + ' ' + yTop + ' h18 V' + yLow + ' h-18"/>'
+      + '<path class="apv-cher-lead" d="M' + (IX + C.tipX + 20) + ' ' + yTop + ' H' + (BX - 18) + '"/>'
+      + '<path class="apv-cher-lead" d="M' + (IX + C.lowX) + ' ' + yLow + ' H' + (BX - 18) + '"/>'
+      + t(TX, yTop + Math.round(fs.s * 0.35), 'Top of range', 'apv-cher-s') + t(TX, yTop + Math.round(fs.s * 0.35) + fs.v + 4, dollars(r.high), 'apv-cher-v apv-cher-hi')
+      + t(TX, Math.round((yTop + yLow) / 2) + Math.round(fs.k * 0.35), 'Appraisal range', 'apv-cher-k')
+      + t(TX, yLow - fs.v - 4, 'Got to be better than', 'apv-cher-s') + t(TX, yLow + Math.round(fs.v * 0.35), dollars(r.low), 'apv-cher-v apv-cher-lo')
+      + t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle')
+      + '</svg>';
+  }
+  // the cherries for one option: both drawings and the coloured pyramid as the fallback (shown only if the photo fails to load: the page
+  // marks the figure "failed"). Font sizes are set in each drawing's own units, so the labels stay readable on a phone and in print.
+  function cherries(r, label) {
+    return '<figure class="apv-pyr apv-cher"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + (label ? '<figcaption class="apv-pyr-cap">' + esc(label) + '</figcaption>' : '')
+      + '<div class="apv-cher-art">' + cherrySvg(r, true) + cherrySvg(r, false) + '</div><div class="apv-cher-fb">' + pyramidSvg(r) + '</div></figure>';
   }
   function opinion(sec, f) {
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
@@ -128,8 +171,9 @@
     const body = rs.length === 1 && !sec.table
       ? '<p class="apv-kick">' + esc('In today\'s market I would expect ' + (yours ? 'your home' : 'it') + ' to sell between') + '</p><p class="apv-opin">' + (yours ? '' : '<span class="apv-opin-part">' + inline(rs[0].option || '', f) + '</span>') + '<span class="apv-fig apv-opin-fig" data-range="' + esc(rs[0].key) + '">' + esc(fmtRange(rs[0])) + '</span></p>'
       : (rs.length ? '<p class="apv-kick">In today\'s market I would expect buyers to land between</p>' : '') + table(sec.head || ['Part', 'Where I would expect buyers to land'], rs.map(r => [r.option || '', fmtRange(r)]), { f, cls: 'apv-ranges', rowAttr: (r, i) => ' data-range-row="' + esc((rs[i] || {}).key || '') + '"' });
-    // the pyramid: one for each part Tim appraised, each with its own label when there is more than one; then his price wording
-    const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => pyramid(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
+    // the cherries (the pyramid if the photo can't load): one for each part Tim appraised, each labelled when there is more than one; then
+    // his price wording
+    const pyr = rs.length ? '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => cherries(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>' : '';
     const words = parasNl(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
     const pw = words.length ? '<div class="apv-pw">' + words.map((x, i) => { const m = i === 0 && /^(How buyers set the price\.)\s*(.*)$/.exec(x); return '<p>' + (m ? '<strong>' + esc(m[1]) + '</strong> ' + esc(m[2]) : esc(x)) + '</p>'; }).join('') + '</div>' : '';
     return '<div class="apv-opinion"><div class="apv-opin-card">' + body + '</div>' + pyr + pw + '<p class="apv-valn">' + esc(VALUATION_LABEL) + '</p></div>';
@@ -975,7 +1019,7 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

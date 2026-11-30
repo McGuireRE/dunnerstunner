@@ -479,6 +479,25 @@ still in the running. My job is to keep every genuine buyer in contention, so co
 expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong. (It sits after the
 range figures and the pyramid, so "above" is true.) The pyramid keeps its "Cherry on top" label.
 
+**The cherries edition (Tim, 30 November 2026; it replaces the coloured pyramid on appraisals).** Tim: "Can we make a cherries edition of
+the price estimate graphic?", with his own photo of cherries stacked in a pyramid on a white gold-rimmed plate (he generated it, so it is
+his to publish: `onboarding/assets/cherries.webp`, cropped to its content, transparent, about 54 KB). At 12:31pm: "what i really want to
+convey, is that the cherry on top is found within the estimate range". At 12:35pm he decided: the range runs to the top, so the cherry on
+top is within it (this replaces 28 November's "top of range halfway up the red peak"); the wording is "within the range" ("it is the
+market evidence, not my feelings"), never "my range"; the cherries replace the coloured pyramid; the photo is his own. He approved the
+mockups ("looks good", then "great").
+- A bracket on the right, "Appraisal range", from the second row of cherries from the base ("Got to be better than", his lower figure)
+  to the top of the top cherry ("Top of range", his upper figure), with dashed leaders to the cherries. On the left a leader to the top
+  cherry: "Cherry on top" (accent colour) and "set by competition between buyers, within the range". The top cherry never carries a
+  number of its own. Under the plate: "Widest base: the most buyers". Screen readers hear "Appraisal range $X to $Y. The cherry on top,
+  set by competition between buyers, is within the range."
+- Two drawings of the same graphic: wide (the cherry label on the left; one option on a wide screen, and print on a full page) and
+  narrow (the cherry label above the photo; a phone, and several options side by side or stacked). Labels are drawn large enough to read
+  at 390 px (at least 12 px) and in print, light and dark (the photo's background is transparent).
+- If the photo can't load, the coloured pyramid shows instead, on the new rule: its bracket runs to the tip of the red peak, with the
+  same "within the range" wording. The approved price wording is unchanged ("The range above" stays true).
+- The downloaded sealed file carries the photo itself (embedded like the other photos), so it stands alone. No database change.
+
 - **A. The "Yours" column.** Each comparable shows This home and Yours side by side, a row only when both homes have the figure, and
   tags for the differences ("Yours has 1 more bedroom", "This one has 38 m² more land"). Their figures come from the property profile:
   bedrooms only from Tim's room calls (FVC), bathrooms, floor, land, garaging or parking, year built; never a value from Relab; the

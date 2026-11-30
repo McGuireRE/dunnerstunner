@@ -10236,6 +10236,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     for (const img of $$('img', doc)) { try { if (img.src && !/^data:/.test(img.src)) img.src = await toData(img.src); }
       catch (_) { const nm = decodeURIComponent(String(img.getAttribute('src') || '').split('?')[0].replace(/^.*\//, '')) || 'a photo'; missed.push(nm);
         img.replaceWith(Object.assign(document.createElement('p'), { className: 'small apv-missed', textContent: `(A photo that couldn't be included in this file: ${nm}.)` })); } }
+    // the cherries photo (an SVG image): embedded too; if it can't be fetched, the file shows the coloured pyramid instead
+    for (const im of $$('image', doc)) { const u = im.getAttribute('href'); if (!u || /^data:/.test(u)) continue;
+      try { im.setAttribute('href', await toData(u)); } catch (_) { const f = im.closest('.apv-cher'); if (f) f.classList.add('failed'); im.remove(); } }
     $$('video', doc).forEach(v => { const p = v.getAttribute('poster'); v.replaceWith(Object.assign(document.createElement('p'), { className: 'small', textContent: p ? '(A video. Its still frame is shown below.)' : '(A video, not included in this file.)' })); });
     $$('.apv-suburb', doc).forEach(x => x.classList.add('all'));   // the file keeps every sale on show: it has no "Show all" button
     $$('.no-print, button', doc).forEach(x => x.remove());
@@ -10917,6 +10920,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const c = $('.apv-comp[data-n="' + t.dataset.n + '"]', doc); if (c) c.scrollIntoView({ behavior: smooth, block: 'center' });
     }
   });
+
+  // the cherries photo couldn't load (offline, or the file missing): that figure shows the coloured pyramid instead (Tim, 30 November 2026)
+  document.addEventListener('error', e => { const t = e.target; if (t && t.classList && t.classList.contains('apv-cher-img')) { const f = t.closest('.apv-cher'); if (f) f.classList.add('failed'); } }, true);
 
   // the comparables screen: Tim adds, edits, hides, reorders and removes comparables; imports a gathered pack; adds photos (his own
   // uploads, or a drop from his bulk-download folder matched by file name); checks the comparables rule; switches the market report on;

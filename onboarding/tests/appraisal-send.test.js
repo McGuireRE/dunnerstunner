@@ -294,8 +294,10 @@ const dialogs = []; let dlgNo = false;
   expect(/Version 2\./.test(await p.textContent('.apv-seal')) && !(await p.$('#apvExpired')), 'the plain link opens the newest; current, so no bar');
   expect(await p.evaluate(() => { const s = document.querySelector('.apv-seal'); return !!s && !s.closest('.no-print') && !s.classList.contains('no-print'); }), 'the seal line prints');
   // the bar, worked out at view time: not at 2 months 29 days, then at 3 months and 1 day
-  await p.clock.setFixedTime(after(S2, 2, 29)); await p.goto(OB + '?appraisal=' + AV); await wait(p, 1500);
-  expect(!(await p.$('#apvExpired')) && !(await p.$('#apvAskUpdate')), 'at 2 months 29 days: no bar');
+  // (the day before three months, not "2 months and 29 days": sealed on the 29th to 31st, two months on is clamped to a short month's
+  // end, and 29 more days can pass the three-month mark; it failed on 30 November 2026)
+  await p.clock.setFixedTime(after(S2, 3, -1)); await p.goto(OB + '?appraisal=' + AV); await wait(p, 1500);
+  expect(!(await p.$('#apvExpired')) && !(await p.$('#apvAskUpdate')), 'the day before three months: no bar');
   await p.clock.setFixedTime(after(S2, 3, 1)); await p.goto(OB + '?appraisal=' + AV); await wait(p, 1500); await shot(p, '9_expired');
   out.bar = (await p.textContent('#apvExpired').catch(() => '')).replace(/\s+/g, ' ').trim();
   expect(/^This appraisal was prepared on \d{1,2} [A-Z][a-z]+ 20\d\d\. Its price estimate was for that date and is no longer current, as the market moves\. Ask for an updated appraisal\. ?Ask for an updated appraisal$/.test(out.bar), 'at 3 months and 1 day: the bar and its button: ' + out.bar);

@@ -127,7 +127,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   // ── 1. The phase A appraisal with no comparables draws exactly as before; Tim's tools add Comparables ──
   let X = await mk(390, 'light'), p = X.p;
   await signIn(p, 'agent-test@example.com'); await p.goto(PB + 'appraisals/AVA'); await wait(p, 900);
-  out.phaseA = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1'); return { same: a === t.innerHTML, ev: !!document.querySelector('.apv-evidence'), link: !!document.querySelector('#apvTools a[data-plink="appraisals/AVA/comps"]') }; }, PHASEA);
+  out.phaseA = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1').replace(/ apv-cher failed"/g, ' apv-cher"'); return { same: a === t.innerHTML, ev: !!document.querySelector('.apv-evidence'), link: !!document.querySelector('#apvTools a[data-plink="appraisals/AVA/comps"]') }; }, PHASEA);
   expect(out.phaseA.same && !out.phaseA.ev && out.phaseA.link, 'phase A appraisal with no comparables: unchanged, with a Comparables link: ' + JSON.stringify(out.phaseA));
 
   // ── 2. The comparables screen: empty, then Tim adds one ──
@@ -360,7 +360,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   expect(out.sentPage.warn && !out.sentPage.add && !out.sentPage.edit && !out.sentPage.pack && out.sentPage.market, 'a sent appraisal\'s comparables: read only: ' + JSON.stringify(out.sentPage));
   // the hand-loaded record: its own page as before (with the editor's save), and no comparables screen
   await p.goto(PB + 'appraisals/AV1'); await wait(p, 900);
-  out.hand = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1'); return { same: a === t.innerHTML, edit: !!document.querySelector('#apvEdit') }; }, (await db(p)).appraisal_views.find(v => v.id === 'AV1'));
+  out.hand = await p.evaluate(h => { const t = document.createElement('div'); t.innerHTML = window.APPR.render(h); const a = document.querySelector('#apvDoc').innerHTML.replace(/ tabindex="-1"/g, '').replace(/<span translate="no">([^<]*)<\/span>/g, '$1').replace(/ apv-cher failed"/g, ' apv-cher"'); return { same: a === t.innerHTML, edit: !!document.querySelector('#apvEdit') }; }, (await db(p)).appraisal_views.find(v => v.id === 'AV1'));
   expect(out.hand.same && out.hand.edit, 'the hand-loaded record draws as it did: ' + JSON.stringify(out.hand));
   await p.fill('#apvLo0', '420000'); await p.click('#apvSave'); await wait(p, 500);
   expect(/^Saved/.test((await note(p, 'apvSave')) || '') && (await db(p)).appraisal_views.find(v => v.id === 'AV1').fields.ranges[0].low === 420000, 'the hand-loaded editor saves through the guard');

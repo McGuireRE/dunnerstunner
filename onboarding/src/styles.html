@@ -1349,11 +1349,35 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-pyr-svg { display: block; width: 100%; height: auto; overflow: visible; font-family: var(--body); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 .apv-doc .apv-pyr-svg polygon { stroke: var(--ink); stroke-width: 1; stroke-opacity: .55; stroke-linejoin: round; }
 .apv-doc .apv-pyr-green { fill: #97C459; } .apv-doc .apv-pyr-yellow { fill: #FAC775; } .apv-doc .apv-pyr-orange { fill: #EF9F27; } .apv-doc .apv-pyr-red { fill: #E24B4A; }
-.apv-doc .apv-pyr-svg text { fill: var(--ink); font-size: 14px; }
+.apv-doc .apv-pyr-svg text { fill: var(--ink); font-size: 15px; }
 .apv-doc .apv-pyr-svg .apv-pyr-k { font-weight: 600; }
-.apv-doc .apv-pyr-svg .apv-pyr-s { fill: var(--muted); font-size: 13.5px; }
-.apv-doc .apv-pyr-svg .apv-pyr-v { font-family: var(--display); font-size: 21px; font-weight: 500; }
+.apv-doc .apv-pyr-svg .apv-pyr-s { fill: var(--muted); font-size: 15px; }
+.apv-doc .apv-pyr-svg .apv-pyr-v { font-family: var(--display); font-size: 23px; font-weight: 500; }
 .apv-doc .apv-pyr-lead { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+/* the cherries edition (Tim, 30 November 2026): his photo with the range bracket. Sizes are in each drawing's own units: the wide one
+   (one option on a wide screen) and the narrow one (a phone, several options side by side). The pyramid shows only if the photo fails. */
+.apv-doc .apv-pyr.apv-cher { max-width: 520px; }
+.apv-doc .apv-pyrs:not(.many) .apv-pyr.apv-cher { max-width: 880px; }
+.apv-doc .apv-cher-svg { display: block; width: 100%; height: auto; font-family: var(--body); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.apv-doc .apv-cher-svg.cv-w { display: none; }
+@media (min-width: 760px) { .apv-doc .apv-pyrs:not(.many) .apv-cher-svg.cv-w { display: block; } .apv-doc .apv-pyrs:not(.many) .apv-cher-svg.cv-n { display: none; } }
+@media print and (min-width: 600px) { .apv-doc .apv-pyrs:not(.many) .apv-cher-svg.cv-w { display: block; } .apv-doc .apv-pyrs:not(.many) .apv-cher-svg.cv-n { display: none; } }
+.apv-doc .apv-cher-svg text { fill: var(--ink); }
+.apv-doc .apv-cher-svg .apv-cher-s { fill: var(--muted); }
+.apv-doc .apv-cher-svg .apv-cher-k { font-weight: 600; }
+.apv-doc .apv-cher-svg .apv-cher-v { font-family: var(--display); font-weight: 500; }
+.apv-doc .apv-cher-svg .apv-cher-a, .apv-doc .apv-pyr-svg .apv-cher-a { fill: #8A5E14; }
+.apv-doc .cv-w .apv-cher-s { font-size: 30px; } .apv-doc .cv-w .apv-cher-k { font-size: 32px; } .apv-doc .cv-w .apv-cher-v { font-size: 56px; }
+.apv-doc .cv-n .apv-cher-s { font-size: 52px; } .apv-doc .cv-n .apv-cher-k { font-size: 56px; } .apv-doc .cv-n .apv-cher-v { font-size: 84px; }
+.apv-doc .apv-cher-br { fill: none; stroke: var(--ink); stroke-width: 3; }
+.apv-doc .cv-n .apv-cher-br { stroke-width: 5; }
+.apv-doc .apv-cher-lead { fill: none; stroke: var(--ink); stroke-opacity: .8; stroke-width: 2.5; stroke-dasharray: 6 8; }
+.apv-doc .cv-n .apv-cher-lead { stroke-width: 4; stroke-dasharray: 10 12; }
+.apv-doc .apv-cher-fb { display: none; }
+.apv-doc .apv-cher.failed .apv-cher-art { display: none; }
+.apv-doc .apv-cher.failed .apv-cher-fb { display: block; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .apv-doc .apv-cher-a { fill: #E2B663; } }
+:root[data-theme="dark"] .apv-doc .apv-cher-a { fill: #E2B663; }
 .apv-doc .apv-pyr-br { fill: none; stroke: var(--ink); stroke-width: 1.6; }
 .apv-doc .apv-pw { margin: 10px 0 8px; }
 .apv-doc .apv-pw p { margin: 0 0 8px; }

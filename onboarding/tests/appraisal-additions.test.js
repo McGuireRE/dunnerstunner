@@ -210,7 +210,7 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   expect(!out.rgSwitch, 'no switch for the range on the charts: it is the rule');
   await p.goto(PB + 'appraisals/AVX'); await wait(p, 1400);
   out.rgEarly = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), figs = Array.from(D.querySelectorAll('.mk-fig')).filter(f => !f.closest('.apv-opinion')), op = D.querySelector('.apv-opinion');
-    return { figs: figs.length, range: figs.some(f => f.querySelector('.mk-range, .mk-ref') || /My range|range is marked/i.test(f.textContent)), pyr: op ? op.querySelectorAll('.apv-pyr svg').length : 0, opinion: /\$555,000/.test(op ? op.innerText : '') }; });
+    return { figs: figs.length, range: figs.some(f => f.querySelector('.mk-range, .mk-ref') || /My range|range is marked/i.test(f.textContent)), pyr: op ? op.querySelectorAll('.apv-pyr').length : 0, opinion: /\$555,000/.test(op ? op.innerText : '') }; });
   expect(out.rgEarly.figs > 0 && !out.rgEarly.range && out.rgEarly.pyr === 1 && out.rgEarly.opinion, 'the price evidence shows the sales alone; the range first appears in the opinion, with the pyramid: ' + JSON.stringify(out.rgEarly));
   out.rgMarket = await p.evaluate(() => { const months = []; for (let i = 0; i < 6; i++) months.push({ area: 'Dunedin', month: '2026-0' + (i + 1) + '-01', median: 500000 + i * 5000, lower_quartile: 420000, upper_quartile: 600000, sales: 100 + i, days_to_sell: 30, bands: [{ from: 0, to: 500000, count: 40 }, { from: 500000, to: 700000, count: 50 }, { from: 700000, to: null, count: 20 }], source: 'reinz' });
     const rec = JSON.parse(localStorage.getItem('mockdb')).appraisal_views[0], x = document.createElement('div'); x.innerHTML = window.APPR.render(rec, { comps: [], months, market: true, area: 'Dunedin' });
@@ -372,9 +372,11 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   expect(!(await side(p)), 'wide dark: no sideways scroll'); await shot(p, 'tim_1280_dark');
   await X.ctx.close();
 
-  // ── the price pyramid in the opinion of price (Tim, 28 November 2026): one range, two ranges, phone, wide, dark and print ──
+  // ── the price pyramid in the opinion of price (Tim, 28 November 2026): one range, two ranges, phone, wide, dark and print. Since the
+  // cherries edition (30 November 2026) it is the fallback, drawn when the cherries photo can't load: here the test serves no assets, so
+  // every figure falls back, on the new rule (the range runs to the tip of the red peak; the cherry on top is within the range) ──
   const pyr = () => p.evaluate(() => { const op = document.querySelector('#apvDoc .apv-opinion'); if (!op) return null;
-    return Array.from(op.querySelectorAll('.apv-pyr')).map(f => { const svg = f.querySelector('svg'), poly = k => { const ys = svg.querySelector('.apv-pyr-' + k).getAttribute('points').split(' ').map(pt => +pt.split(',')[1]); return [Math.min(...ys), Math.max(...ys)]; };
+    return Array.from(op.querySelectorAll('.apv-pyr')).map(f => { const svg = f.querySelector('.apv-pyr-svg'), poly = k => { const ys = svg.querySelector('.apv-pyr-' + k).getAttribute('points').split(' ').map(pt => +pt.split(',')[1]); return [Math.min(...ys), Math.max(...ys)]; };
       const br = svg.querySelector('.apv-pyr-br').getAttribute('d'), m = /^M[\d.]+,([\d.]+) h8 V([\d.]+)/.exec(br), texts = Array.from(svg.querySelectorAll('text')).map(t => ({ t: t.textContent, y: +t.getAttribute('y'), h: Math.round(parseFloat(getComputedStyle(t).fontSize) * svg.getBoundingClientRect().width / svg.viewBox.baseVal.width * 10) / 10 }));
       const r = f.getBoundingClientRect(), bands = ['red', 'orange', 'yellow', 'green'].map(k => [k, poly(k)]), red = bands[0][1], green = bands[3][1];
       return { cap: (f.querySelector('.apv-pyr-cap') || {}).textContent || '', alt: svg.getAttribute('aria-label'), role: svg.getAttribute('role'), top: m ? +m[1] : null, bottom: m ? +m[2] : null, red, green,
@@ -385,11 +387,11 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   await p.goto(PB + 'appraisals/AVX'); await wait(p, 1400);
   let P = await pyr(); out.pyr1 = P;
   const p1 = P && P[0];
-  expect(P && P.length === 1 && p1.role === 'img' && p1.alt === 'Appraisal range $555,000 to $595,000. Above it, the top price is set by competition between buyers.', 'pyramid: one, with the text alternative: ' + JSON.stringify(P && P.map(x => x.alt)));
+  expect(P && P.length === 1 && p1.role === 'img' && p1.alt === 'Appraisal range $555,000 to $595,000. The cherry on top, set by competition between buyers, is within the range.' && P.length === 1 && (await p.evaluate(() => document.querySelector('#apvDoc .apv-cher').classList.contains('failed'))), 'pyramid: one (the photo failed, so the fallback), with the text alternative: ' + JSON.stringify(P && P.map(x => x.alt)));
   expect(p1 && p1.fills.join('|') === 'rgb(226, 75, 74)|rgb(239, 159, 39)|rgb(250, 199, 117)|rgb(151, 196, 89)', 'pyramid: Tim\'s colours, red, orange, yellow and green: ' + JSON.stringify(p1 && p1.fills));
-  expect(p1 && p1.bottom === p1.green[0] && Math.abs(p1.top - (p1.red[0] + p1.red[1]) / 2) < 1 && (p1.red[1] - p1.red[0]) >= 70, 'pyramid: the range runs from the top of the green to halfway up the (enlarged) red peak: ' + JSON.stringify(p1 && { top: p1.top, bottom: p1.bottom, red: p1.red, green: p1.green }));
+  expect(p1 && p1.bottom === p1.green[0] && p1.top === p1.red[0] && (p1.red[1] - p1.red[0]) >= 70, 'pyramid: the range runs from the top of the green to the tip of the red peak (Tim, 30 November 2026): ' + JSON.stringify(p1 && { top: p1.top, bottom: p1.bottom, red: p1.red, green: p1.green }));
   const T = t => p1 && p1.texts.find(x => x.t === t);
-  expect(p1 && T('$555,000') && T('$595,000') && T('Got to be better than') && T('Top of range') && T('Appraisal range') && T('Cherry on top:') && T('set by competition between buyers') && T('Widest base: the most buyers') && Math.abs(T('$595,000').y - p1.top) < 20 && Math.abs(T('$555,000').y - p1.bottom) < 20,
+  expect(p1 && T('$555,000') && T('$595,000') && T('Got to be better than') && T('Top of range') && T('Appraisal range') && T('Cherry on top') && T('set by competition') && T('between buyers,') && T('within the range') && T('Widest base: the most buyers') && Math.abs(T('$595,000').y - p1.top) < 20 && Math.abs(T('$555,000').y - p1.bottom) < 20,
     'pyramid: the bracket carries Tim\'s figures at "Got to be better than" and "Top of range"; the labels name every part: ' + JSON.stringify(p1 && p1.texts.map(x => x.t)));
   expect(p1 && !p1.texts.some(x => /\$/.test(x.t) && x.y < p1.top - 1), 'pyramid: nothing above the top of the range carries a number: ' + JSON.stringify(p1 && p1.texts.filter(x => /\$/.test(x.t))));
   expect(p1 && p1.smallest >= 12 && p1.w <= 390 && p1.w >= 330, 'pyramid: the full width of the card and readable at 390 (smallest label drawn at ' + (p1 && p1.smallest) + ' px, width ' + (p1 && p1.w) + '), within the screen');
@@ -400,7 +402,7 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   expect(!(await side(p)), 'pyramid: no sideways scroll at 390'); await p.locator('#apvDoc .apv-opinion').screenshot({ path: path.join(__dirname, 'out', 'appraisal_add_pyramid_390.png') });
   // print: drawn, in colour, inside the page
   await p.emulateMedia({ media: 'print' });
-  out.pyrPrint = await p.evaluate(() => { const f = document.querySelector('#apvDoc .apv-pyr'), r = f.getBoundingClientRect(); return { shown: getComputedStyle(f).display !== 'none' && r.height > 100, adjust: getComputedStyle(f.querySelector('svg')).printColorAdjust || getComputedStyle(f.querySelector('svg')).webkitPrintColorAdjust }; });
+  out.pyrPrint = await p.evaluate(() => { const f = document.querySelector('#apvDoc .apv-pyr'), r = f.getBoundingClientRect(); return { shown: getComputedStyle(f).display !== 'none' && r.height > 100, adjust: getComputedStyle(f.querySelector('.apv-pyr-svg')).printColorAdjust || getComputedStyle(f.querySelector('.apv-pyr-svg')).webkitPrintColorAdjust }; });
   expect(out.pyrPrint.shown && out.pyrPrint.adjust === 'exact', 'pyramid: printed, in its colours: ' + JSON.stringify(out.pyrPrint));
   await p.pdf({ path: path.join(__dirname, 'out', 'appraisal_add_pyramid_print.pdf') }).catch(() => {});
   await p.emulateMedia({ media: 'screen' });
