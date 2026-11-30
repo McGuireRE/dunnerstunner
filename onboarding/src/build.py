@@ -16,6 +16,10 @@ mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the marke
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
+# The light/dark switch (Tim, 30 November 2026, 1:53pm: "a sitewide light/darkmode switch please"): the choice remembered on this
+# device (localStorage mreTheme), applied before the first paint so there is no flash; no choice: the device's own setting. A blocked
+# store falls back to the device setting. app.js draws and wires the switch itself.
+theme_js = "<script>try{var mt=localStorage.getItem('mreTheme');if(mt==='dark'||mt==='light')document.documentElement.setAttribute('data-theme',mt)}catch(e){}</script>"
 html = f'''<!doctype html>
 <html lang="en">
 <head>
@@ -23,6 +27,7 @@ html = f'''<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Your agency agreement · McGuire Real Estate</title>
+{theme_js}
 {css}
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../catalogue.js"></script>
@@ -106,6 +111,7 @@ shell = '''<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <title>Page not found</title>
+__THEME_JS__
 <style>
   /* the fonts are the site's own (onboarding/assets/fonts), on every page, never Google's; these two cover this holding message, and
      the page's own styles bring the rest */
@@ -113,7 +119,10 @@ shell = '''<!doctype html>
   @font-face { font-family: 'Cormorant Garamond'; font-style: normal; font-weight: 500; font-display: swap; src: url('https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/cormorant-garamond-latin-500-normal.woff2') format('woff2'); }
   html { color-scheme: light dark; }
   body { margin: 0; font-family: Barlow, system-ui, sans-serif; background: #FAF8F5; color: #1A1A18; }
-  @media (prefers-color-scheme: dark) { body { background: #181716; color: #F2EEE9; } }
+  /* :where() keeps these as weak as a plain "body" rule, so the portal's own styles (print included) always win once loaded */
+  @media (prefers-color-scheme: dark) { :where(:root:not([data-theme="light"])) body { background: #181716; color: #F2EEE9; } }
+  :where(:root[data-theme="dark"]) body { background: #181716; color: #F2EEE9; }
+  :root[data-theme="dark"] { color-scheme: dark; } :root[data-theme="light"] { color-scheme: light; }
   .shell-msg { max-width: 440px; margin: 12vh auto 0; padding: 0 16px; font-size: 17px; line-height: 1.5; }
   .shell-msg h1 { font-family: "Cormorant Garamond", Georgia, serif; font-weight: 500; font-size: 34px; margin: 0 0 10px; }
   .shell-msg a { color: inherit; }
@@ -142,6 +151,7 @@ shell = '''<!doctype html>
 </body>
 </html>
 '''
+shell = shell.replace('__THEME_JS__', theme_js)
 os.makedirs(os.path.join(root, 'portal'), exist_ok=True)
 for f in [os.path.join(root, 'portal', 'index.html'), os.path.join(root, '404.html')]:
     open(f, 'w').write(shell)

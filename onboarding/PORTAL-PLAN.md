@@ -539,6 +539,20 @@ A small row of controls at the top of every page:
 - Full screen: an expand icon and a reduce icon that enter and leave the browser's full screen, where the browser allows it.
 Each choice is remembered per device. None of them changes any signed document or PDF.
 
+**Light and dark: built (Tim, 30 November 2026, 1:53pm: "a sitewide light/darkmode switch please"; branch `site-theme-switch`).**
+- One switch in the header bar of every page the portal build serves: Tim's portal pages, and the vendors' pages (sign-in, Questions
+  before we meet, the agency agreement and its signing, offers and their signing pages, the vendor's appraisal page, the selling
+  road), beside Tim's picture. The presentation hides the header, so it has its own switch in the bottom corner. Labelled "Dark mode"
+  with aria-pressed (on while dark); on a phone the moon icon alone (its label stays for screen readers), at least 44 by 40 px.
+- The device's setting until someone switches; the choice is remembered on that device (localStorage `mreTheme`) and applied in the
+  page's head before its styles, so there is no flash. A browser that blocks the store gets the device setting, and the switch still
+  works on the page.
+- Everything with light and dark styles follows it (the appraisal, its charts, the cherries graphic, the present view). Signature
+  pads stay white with dark ink in both. Print stays light, and the switch is not printed.
+- Left out (not built from the same files): the home page and packages page at the root of packages.dunnerstunner.co.nz
+  (`index.html`), the Quiet List (`quiet/`), the wellbeing app (`wellbeing/`), `music/` and `quantlet/`. They keep following the
+  device's setting.
+
 Greeting style for drafts (Tim's words, in summary): some New Zealanders are irked by te reo Maori words used in contrived
 settings, others are endeared by it. Tim is flexible and reads each person at the walk-through, so:
 - A slider when drafting any email or message to a party, also settable per person (on their People record, and on the

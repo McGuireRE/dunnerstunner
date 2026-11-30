@@ -2497,6 +2497,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   $('#navHome').addEventListener('click', () => navGo(viewAgentHome));
   $('#navDash').addEventListener('click', () => navGo(viewAgentDashboard));
   $('#navTr').addEventListener('click', () => { if (APP_TRANSLATION) navGo(viewTranslations); });
+  // the light/dark switch (Tim, 30 November 2026, 1:53pm: "a sitewide light/darkmode switch please"): on every page, in the header (and
+  // on the presentation, whose header gives way to the appraisal's own bar). The device's setting until someone switches; the choice is
+  // remembered on this device (mreTheme) and applied before the first paint by the page's head (build.py theme_js). Print stays light.
+  // the presentation's own switch (its header is hidden), bottom corner, screen only
+  function themeFloat() { return '<button class="mode-btn theme-btn theme-float no-print" type="button" data-theme-toggle aria-pressed="false" aria-label="Dark mode" data-no-tr><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg><span class="theme-t">Dark mode</span></button>'; }
+  const themeDark = () => { const t = document.documentElement.getAttribute('data-theme'); if (t === 'dark' || t === 'light') return t === 'dark'; try { return !!(window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches); } catch (_) { return false; } };
+  const themeShow = () => { const d = themeDark(); $$('[data-theme-toggle]').forEach(b => { b.setAttribute('aria-pressed', d ? 'true' : 'false'); b.title = d ? 'Dark mode is on: tap for light' : 'Dark mode is off: tap for dark'; }); };
+  document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('[data-theme-toggle]') : null; if (!b) return;
+    const next = themeDark() ? 'light' : 'dark'; document.documentElement.setAttribute('data-theme', next);
+    try { localStorage.setItem('mreTheme', next); } catch (_) { }   // a blocked store: this page only
+    themeShow(); });
+  try { if (window.matchMedia) { const mq = matchMedia('(prefers-color-scheme: dark)'); (mq.addEventListener ? mq.addEventListener('change', themeShow) : mq.addListener(themeShow)); } } catch (_) { }
+  themeShow(); new MutationObserver(themeShow).observe(document.getElementById('main') || document.body, { childList: true, subtree: false });
   $$('.brand img').forEach(i => i.addEventListener('click', () => { if (IS_AGENT) { if (PORTAL) { if (!portalInPerson() && !document.body.classList.contains('apv-present')) portalNav(''); } else navGo(viewAgentHome); } }));   // in person the logo does nothing: a vendor may be holding the tablet
 
   const TILE_BEGIN = `<button class="home-tile" type="button" id="homeBegin"><span class="kick">Before the presentation</span><span class="ttl">Questions before we meet</span><span class="txt">Send them a few questions with your summary, so you hear what matters to them before you meet. Their answers file to the person and the property.</span><span class="go">Set up their questions →</span></button>`;
@@ -9651,7 +9664,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div></details>
       <div class="toolbar no-print" id="apvTools">${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${editor}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>` : ''}</div>`;
+      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     draw();
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => window.print());
     const sv = $('#apvSave');
@@ -9889,7 +9902,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
-      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>` : ''}</div>`;
+      ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }

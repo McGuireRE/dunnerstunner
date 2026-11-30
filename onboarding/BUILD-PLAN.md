@@ -271,3 +271,9 @@ extended. Both phases reviewed READY on their own. Brought up to date with main 
 Same branch, later on 24 November 2026: Tim's decisions built (emails as drafts he sends, identity optional, link changes start off, he
 mediates every round) and the first review's six fixes; new tests `mail-core.test.js`, and the mail counts in `offers-nego.test.js`.
 
+
+## Added 30 November 2026: the light and dark switch
+
+Tim, 1:53pm: "a sitewide light/darkmode switch please". Built on branch `site-theme-switch`: one switch in the header of every page this
+build serves (and on the presentation), the device setting until someone switches, remembered per device and applied before the
+first paint. Details, and the pages left out, in PORTAL-PLAN.md, SW.

@@ -130,7 +130,7 @@ const SAMPLE = {
 
   // ── 5. Presentation mode ──
   await p.click('#apvTools a[data-plink="appraisals/AV1/present"]'); await wait(p);
-  const pr = await p.evaluate(() => ({ path: location.pathname, edit: !!document.querySelector('#apvEdit'), controls: document.querySelectorAll('#main input, #main select, #main textarea, #main button').length, flag: !!document.querySelector('#main .agent-flag'),
+  const pr = await p.evaluate(() => ({ path: location.pathname, edit: !!document.querySelector('#apvEdit'), controls: document.querySelectorAll('#main input, #main select, #main textarea, #main button:not([data-theme-toggle])').length, flag: !!document.querySelector('#main .agent-flag'),
     nav: (() => { const n = document.getElementById('pNav'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(), up: (() => { const n = document.getElementById('pUpRow'); return !!n && getComputedStyle(n).display !== 'none' && !n.hidden; })(),
     body: parseFloat(getComputedStyle(document.querySelector('.apv-doc')).fontSize), lede: document.querySelector('.apv-lede').textContent, exit: !!document.querySelector('.apv-exit a[data-plink="appraisals/AV1"]') }));
   out.present = pr;
