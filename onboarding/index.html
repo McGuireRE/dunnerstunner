@@ -8458,7 +8458,10 @@ window.JOURNEY_MEDIA_HINTS = {
     try { return draw(rec, ev); } finally { OLD_LOOK = was; }
   }
   function draw(rec, ev) {
-    const written = !!(rec && rec.setup && rec.setup.v), now = written && OLD_LOOK >= 5;
+    // only a live, unsent appraisal (no look) has its stored words mapped; a sealed copy draws exactly the words it was sealed with (the
+    // review of 3cd8cb3: a copy's set-up always reads as written, so a hand-loaded appraisal's copy would otherwise lose Tim's own words;
+    // a set-up copy sealed at look 2 or later already holds the new words, written at Send by 043 and 046)
+    const written = !!(rec && rec.setup && rec.setup.v), live = !(rec && rec.look), now = written && live && OLD_LOOK >= 5;
     const f0 = (rec && rec.fields) || {};
     const f = now && f0.method && typeof f0.method === 'object' && remethod(f0.method.text) !== f0.method.text ? Object.assign({}, f0, { method: Object.assign({}, f0.method, { text: remethod(f0.method.text) }) }) : f0;
     const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object').map(s => now ? reword(s) : s);
@@ -8474,7 +8477,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
     for (let i = 0; i < secs.length; i++) {
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && live && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
