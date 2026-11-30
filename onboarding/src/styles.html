@@ -1061,6 +1061,26 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .apv-car-btn { font: inherit; font-size: 20px; line-height: 1; width: 40px; height: 36px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; cursor: pointer; }
 .apv-car-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .apv-car-at { font-size: 14px; color: var(--muted); min-width: 52px; text-align: center; }
+.apv-doc .apv-car-strip img { cursor: zoom-in; }
+/* the shared photo viewer (lightbox-core.js): dark behind the photo in light and dark mode alike, white controls, never in print */
+.lbx { position: fixed; inset: 0; z-index: 1000; background: rgba(12, 11, 10, .97); color: #F2EEE9; display: flex; align-items: center; justify-content: center;
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 8px calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; touch-action: pan-y; overscroll-behavior: contain; }
+.lbx[hidden] { display: none; }
+.lbx-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; max-height: 100%; min-width: 0; }
+.lbx-stage { display: flex; align-items: center; justify-content: center; min-height: 0; max-width: 100%; }
+.lbx-img { display: block; max-width: min(100%, 1400px); max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); width: auto; height: auto; object-fit: contain; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
+.lbx-cap { font-size: 15px; line-height: 1.4; text-align: center; color: #F2EEE9; max-width: 60ch; padding: 0 8px; overflow-wrap: anywhere; }
+.lbx-top { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; }
+.lbx-at { font-size: 15px; color: #D8D2CB; }
+.lbx-btn { font: inherit; line-height: 1; color: #FFFFFF; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; width: 44px; height: 44px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.lbx-btn:hover { background: rgba(255, 255, 255, .24); }
+.lbx-btn:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 2px; }
+.lbx-btn[hidden] { display: none; }
+.lbx-x { font-size: 28px; }
+.lbx-prev, .lbx-next { position: absolute; top: 50%; transform: translateY(-50%); font-size: 30px; }
+.lbx-prev { left: 8px; } .lbx-next { right: 8px; }
+@media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
+@media print { .lbx { display: none !important; } }
 /* the charts (market-core.js): marks wear the page's colours, text wears text colours */
 .mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
 .mk-fig figcaption strong { display: block; font-size: 16.5px; }

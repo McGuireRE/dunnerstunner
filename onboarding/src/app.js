@@ -10698,6 +10698,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!s.classList.contains('apv-car-strip')) return;
     const car = s.closest('.apv-car'), t = car && car.querySelector('.apv-car-at'); if (t) t.textContent = (Math.round(s.scrollLeft / Math.max(1, s.clientWidth)) + 1) + ' of ' + car.dataset.n;
   }, true);
+  // a photo on an appraisal opens full screen (Tim, 30 November 2026), in the shared viewer (lightbox-core.js LBX): a comparable's photos,
+  // the home's photos in the mockup listing, starting at the one tapped, with the property named under it. From the keyboard, Enter on
+  // a photo strip opens the photo in view. On close, the strip shows the photo last seen. Behaviour only: nothing drawn or sealed changes.
+  if (window.LBX) LBX.attach('.apv-doc .apv-car-strip img, .apv-doc .apv-car-strip', el => {
+    const s = el.closest('.apv-car-strip'), imgs = $$('img', s).filter(i => i.getAttribute('src')); if (!imgs.length) return null;
+    const doc = s.closest('.apv-doc'), comp = s.closest('.apv-comp'), h1 = doc && $('h1', doc);
+    const name = comp ? ($('h3', comp) || {}).textContent || '' : 'Your home' + (h1 && h1.textContent.trim() ? ', ' + h1.textContent.trim() : '');
+    const at = el.tagName === 'IMG' ? imgs.indexOf(el) : Math.round(s.scrollLeft / Math.max(1, s.clientWidth));
+    return { items: imgs.map(i => ({ src: i.currentSrc || i.src, alt: i.alt, caption: name })), start: Math.max(0, at), label: 'Photos of ' + (comp ? name : 'your home'), opener: s,
+      onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
+  });
   // the appraisal's look (the approved sample of 24 November 2026): the logo files for its top bar, set once from the page's own logos
   function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } }
 

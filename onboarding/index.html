@@ -1069,6 +1069,26 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .apv-car-btn { font: inherit; font-size: 20px; line-height: 1; width: 40px; height: 36px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; cursor: pointer; }
 .apv-car-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .apv-car-at { font-size: 14px; color: var(--muted); min-width: 52px; text-align: center; }
+.apv-doc .apv-car-strip img { cursor: zoom-in; }
+/* the shared photo viewer (lightbox-core.js): dark behind the photo in light and dark mode alike, white controls, never in print */
+.lbx { position: fixed; inset: 0; z-index: 1000; background: rgba(12, 11, 10, .97); color: #F2EEE9; display: flex; align-items: center; justify-content: center;
+  padding: calc(56px + env(safe-area-inset-top, 0px)) 8px calc(16px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; touch-action: pan-y; overscroll-behavior: contain; }
+.lbx[hidden] { display: none; }
+.lbx-fig { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 100%; max-height: 100%; min-width: 0; }
+.lbx-stage { display: flex; align-items: center; justify-content: center; min-height: 0; max-width: 100%; }
+.lbx-img { display: block; max-width: min(100%, 1400px); max-height: calc(100vh - 150px); max-height: calc(100dvh - 150px); width: auto; height: auto; object-fit: contain; border-radius: 6px; user-select: none; -webkit-user-drag: none; }
+.lbx-cap { font-size: 15px; line-height: 1.4; text-align: center; color: #F2EEE9; max-width: 60ch; padding: 0 8px; overflow-wrap: anywhere; }
+.lbx-top { position: absolute; top: env(safe-area-inset-top, 0px); left: 0; right: 0; height: 56px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 16px; }
+.lbx-at { font-size: 15px; color: #D8D2CB; }
+.lbx-btn { font: inherit; line-height: 1; color: #FFFFFF; background: rgba(255, 255, 255, .14); border: 1px solid rgba(255, 255, 255, .35); border-radius: 999px; width: 44px; height: 44px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.lbx-btn:hover { background: rgba(255, 255, 255, .24); }
+.lbx-btn:focus-visible { outline: 3px solid #FFFFFF; outline-offset: 2px; }
+.lbx-btn[hidden] { display: none; }
+.lbx-x { font-size: 28px; }
+.lbx-prev, .lbx-next { position: absolute; top: 50%; transform: translateY(-50%); font-size: 30px; }
+.lbx-prev { left: 8px; } .lbx-next { right: 8px; }
+@media (max-width: 600px) { .lbx-prev, .lbx-next { top: auto; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); transform: none; } .lbx { padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)); } }
+@media print { .lbx { display: none !important; } }
 /* the charts (market-core.js): marks wear the page's colours, text wears text colours */
 .mk-fig { margin: 12px 0 18px; padding: 14px 14px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; break-inside: avoid; }
 .mk-fig figcaption strong { display: block; font-size: 16.5px; }
@@ -7406,6 +7426,95 @@ window.JOURNEY_MEDIA_HINTS = {
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = MAIL; root.MAIL = MAIL;
 })(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// A shared photo viewer (Tim, 30 November 2026: "click a photo to open a carousel overlay"), built once so any page can use it. Behaviour
+// only: it reads photos already on the page and never changes what is saved or sealed. Its look is in styles.html (.lbx).
+//
+//   LBX.open({ items, start, label, opener, onClose })   opens full screen over the page at items[start]
+//        items: [{ src, alt, caption }]; label: the dialog's name for a screen reader; opener: where focus goes back to on close;
+//        onClose(i): told the photo last shown
+//   LBX.close()                                          closes it (focus goes back to the opener)
+//   LBX.go(d)                                            moves d photos on (wraps round at either end)
+//   LBX.attach(selector, group)                          a click on an image matching selector (or Enter or Space on a focusable
+//        element matching it) opens the viewer with group(el, event), which returns the open() options, or null to leave it alone
+//
+// Inside: previous and next buttons, a count ("3 of 12"), a caption, and a close (X) button. Swipe left or right on a touch screen;
+// the left and right arrow keys; Esc closes, as does a click or tap outside the photo. Focus stays inside while it is open, and the
+// page behind does not scroll. In print it is never shown.
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  let box = null, st = null;
+  function build() {
+    box = document.createElement('div');
+    box.className = 'lbx'; box.hidden = true;
+    box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
+    box.innerHTML = '<div class="lbx-top"><span class="lbx-at" aria-live="polite"></span><button type="button" class="lbx-btn lbx-x" aria-label="Close">×</button></div>'
+      + '<figure class="lbx-fig"><div class="lbx-stage"><img class="lbx-img" alt=""></div><figcaption class="lbx-cap"></figcaption></figure>'
+      + '<button type="button" class="lbx-btn lbx-prev" aria-label="Previous photo">‹</button><button type="button" class="lbx-btn lbx-next" aria-label="Next photo">›</button>';
+    document.body.appendChild(box);
+    box.addEventListener('click', e => {
+      const t = e.target;
+      if (t.closest('.lbx-x')) return close();
+      if (t.closest('.lbx-prev')) return go(-1);
+      if (t.closest('.lbx-next')) return go(1);
+      // a click outside the photo (and outside its caption and controls) closes it
+      if (!t.closest('.lbx-img, .lbx-cap, .lbx-at')) close();
+    });
+    // swipe: a mostly sideways move of 40 px or more moves one photo; a tap is left to the click above
+    let x0 = null, y0 = null;
+    box.addEventListener('touchstart', e => { if (e.touches.length !== 1) { x0 = null; return; } x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
+    box.addEventListener('touchend', e => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null;
+      if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy) * 1.2) { e.preventDefault(); go(dx < 0 ? 1 : -1); } });
+    box.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); close(); return; }
+      if (e.key === 'ArrowLeft') { e.preventDefault(); go(-1); return; }
+      if (e.key === 'ArrowRight') { e.preventDefault(); go(1); return; }
+      if (e.key === 'Tab') {   // focus stays inside: the buttons that show, in order
+        const f = [...box.querySelectorAll('.lbx-btn')].filter(b => !b.hidden && b.offsetParent !== null);
+        if (!f.length) return; const i = f.indexOf(document.activeElement);
+        e.preventDefault(); f[(i + (e.shiftKey ? -1 : 1) + f.length) % f.length].focus();
+      }
+    });
+    // focus that somehow leaves the open viewer is brought back
+    document.addEventListener('focusin', e => { if (st && !box.contains(e.target)) box.querySelector('.lbx-x').focus(); });
+  }
+  function show() {
+    const it = st.items[st.i], n = st.items.length, img = box.querySelector('.lbx-img');
+    img.src = it.src; img.alt = it.alt || '';
+    box.querySelector('.lbx-cap').textContent = it.caption || '';
+    box.querySelector('.lbx-at').textContent = n > 1 ? (st.i + 1) + ' of ' + n : '';
+    box.querySelectorAll('.lbx-prev, .lbx-next').forEach(b => { b.hidden = n < 2; });
+    box.dataset.i = String(st.i);
+  }
+  function open(o) {
+    const items = ((o && o.items) || []).filter(x => x && x.src); if (!items.length) return false;
+    if (!box) build();
+    if (st) close(true);
+    st = { items, i: Math.max(0, Math.min(items.length - 1, +o.start || 0)), opener: o.opener || document.activeElement, onClose: o.onClose, overflow: document.documentElement.style.overflow };
+    box.setAttribute('aria-label', o.label || 'Photos');
+    show(); box.hidden = false;
+    document.documentElement.style.overflow = 'hidden';   // the page behind stays where it is
+    document.documentElement.classList.add('lbx-on');
+    box.querySelector('.lbx-x').focus();
+    return true;
+  }
+  function go(d) { if (!st) return; const n = st.items.length; st.i = ((st.i + d) % n + n) % n; show(); }
+  function close(quiet) {
+    if (!st) return; const s = st; st = null;
+    box.hidden = true; document.documentElement.style.overflow = s.overflow || ''; document.documentElement.classList.remove('lbx-on');
+    if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
+    if (typeof s.onClose === 'function') try { s.onClose(s.i); } catch (_) { }
+  }
+  function attach(selector, group) {
+    const run = (el, e) => { const o = group(el, e); if (o && open(o)) e.preventDefault(); };
+    document.addEventListener('click', e => { if (st) return; const el = e.target && e.target.closest ? e.target.closest(selector) : null; if (el) run(el, e); });
+    document.addEventListener('keydown', e => { if (st || (e.key !== 'Enter' && e.key !== ' ')) return; const el = e.target && e.target.matches && e.target.matches(selector) ? e.target : null; if (el) run(el, e); });
+  }
+  window.LBX = { open, close, go, attach, get index() { return st ? st.i : -1; }, get isOpen() { return !!st; } };
+})();
 
 </script>
 <script>
@@ -19587,6 +19696,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!s.classList.contains('apv-car-strip')) return;
     const car = s.closest('.apv-car'), t = car && car.querySelector('.apv-car-at'); if (t) t.textContent = (Math.round(s.scrollLeft / Math.max(1, s.clientWidth)) + 1) + ' of ' + car.dataset.n;
   }, true);
+  // a photo on an appraisal opens full screen (Tim, 30 November 2026), in the shared viewer (lightbox-core.js LBX): a comparable's photos,
+  // the home's photos in the mockup listing, starting at the one tapped, with the property named under it. From the keyboard, Enter on
+  // a photo strip opens the photo in view. On close, the strip shows the photo last seen. Behaviour only: nothing drawn or sealed changes.
+  if (window.LBX) LBX.attach('.apv-doc .apv-car-strip img, .apv-doc .apv-car-strip', el => {
+    const s = el.closest('.apv-car-strip'), imgs = $$('img', s).filter(i => i.getAttribute('src')); if (!imgs.length) return null;
+    const doc = s.closest('.apv-doc'), comp = s.closest('.apv-comp'), h1 = doc && $('h1', doc);
+    const name = comp ? ($('h3', comp) || {}).textContent || '' : 'Your home' + (h1 && h1.textContent.trim() ? ', ' + h1.textContent.trim() : '');
+    const at = el.tagName === 'IMG' ? imgs.indexOf(el) : Math.round(s.scrollLeft / Math.max(1, s.clientWidth));
+    return { items: imgs.map(i => ({ src: i.currentSrc || i.src, alt: i.alt, caption: name })), start: Math.max(0, at), label: 'Photos of ' + (comp ? name : 'your home'), opener: s,
+      onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
+  });
   // the appraisal's look (the approved sample of 24 November 2026): the logo files for its top bar, set once from the page's own logos
   function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } }
 
