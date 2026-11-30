@@ -149,7 +149,7 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
     avatar: !!D.querySelector('.apv-top .apv-avatar img'), aboutBtn: !!D.querySelector('.apv-panel [data-about-open]'), text: D.innerText }; });
   let s = await info(); out.tim = Object.assign({}, s, { text: undefined });
   const c1 = s.cards[0];
-  expect(c1.head.join('|') === 'Figure|This home|Yours' && c1.rows.join(';') === 'Bedrooms|3|3;Bathrooms|1|2;Land|640 m²|760 m²', 'A: Yours beside This home; a row only when both have it; bedrooms from Tim\'s room calls (3, not Relab\'s 7); no Relab floor area; no rating valuation until ticked: ' + JSON.stringify(c1));
+  expect(c1.head.join('|') === 'Figure|This home|Yours' && c1.rows.join(';') === 'Bedrooms|3|3;Bathrooms|1|2;Floor area|120 m²|-Not known;Land|640 m²|760 m²;Rating valuation|$520,000|-Not known', 'A: Yours beside This home; a row when either has it, a dash where one is not known (042, Tim 30 November 2026); bedrooms from Tim\'s room calls (3, not Relab\'s 7); no Relab floor area; no rating valuation until ticked: ' + JSON.stringify(c1));
   expect(c1.tags.join('|') === 'Yours has 1 more bathroom|Yours has 120 m² more land', 'A: the difference tags, from the figures: ' + JSON.stringify(c1.tags));
   expect(!/TIM-ONLY/.test(s.text), 'A: no private note on the page');
   expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|Every home sold in Rbvale in the past year|My opinion of price|How I would sell it|When you\'re ready, I\'m ready', 'B: the comparables, then everything sold in the past year, then the opinion: ' + s.h2.join('|'));

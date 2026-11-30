@@ -9894,7 +9894,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sub = ev.suburbSales, S0 = SITE || {}, aboutEmpty = !APPR.aboutTabs().length;
     const prompts = [sub && !sub.rows.length && ev.comps.length ? `No sales are loaded for ${esc(sub.area || sub.suburb)} in the past year, so "Everything that sold in ${esc(sub.area || sub.suburb)} in the past year" isn't shown. Load the year's sales on ${plink('appraisals/market', 'Market figures', 'btn link')}.` : '',
       aboutEmpty ? `Your About is empty, so the About button and overlay show only your contact details. Write about yourself and McGuire Real Estate on ${plink('settings/about', 'About and contact', 'btn link')}.` : '',
-      !S0.photo_url ? `No profile picture yet, so no circle shows in the top bar. Add one on ${plink('settings/about', 'About and contact', 'btn link')}.` : ''].filter(Boolean);
+      !S0.photo_url ? `No profile picture yet, so no circle shows in the top bar. Add one on ${plink('settings/about', 'About and contact', 'btn link')}.` : '',
+      // 042: the "Yours" column reads their home's figures from the property record, so a figure missing there shows as a dash
+      ...[['bedrooms', 'bedrooms', 'call each room on the first visit, or set Bedrooms'], ['living_areas', 'living areas', 'set "Living and dining areas"']].map(([k, w, how]) =>
+        ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : '')].filter(Boolean);
     const sent = rec.status === 'sent', sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did
     if (!$('#main .loading')) return;
     const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
@@ -10989,13 +10992,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const line = c => [c.price ? APPR.dollars(c.price) : '', c.status === 'listed' ? (c.listed_on ? 'listed ' + fmtDate(c.listed_on) : '') : (c.sold_on ? 'sold ' + fmtDate(c.sold_on) : ''), APPR.ringWords(c.ring)].filter(Boolean).join(', ');
     const srcName = k => (CMP_SRC.find(s => s[0] === k) || CMP_SRC[0])[1];
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
-      const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
+      const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
       return `<div class="card tight cmp-editor" id="cmpEditor"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
         ${inp('cfAddr', 'Address', v.address)}<div class="row2">${inp('cfSuburb', 'Suburb', v.suburb)}<div><label class="f" for="cfStatus">Status</label>${sel('cfStatus', CMP_ST, v.status || 'sold')}</div></div>
         <div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
         <div class="row2">${inp('cfSold', 'Date sold', v.sold_on, { type: 'date' })}${inp('cfListed', 'Date listed', v.listed_on, { type: 'date' })}</div>
         <div class="row2">${inp('cfDays', 'Days to sell', v.days_to_sell, { num: 1 })}${inp('cfAgency', 'Agency', v.agency)}</div>
         <div class="row2">${inp('cfBeds', 'Bedrooms', v.bedrooms, { num: 1 })}${inp('cfBaths', 'Bathrooms', v.bathrooms, { num: 1 })}</div>
+        <div class="row2">${inp('cfLiving', 'Living areas', v.living_areas, { whole: 1, ph: '0 to 9' })}<div></div></div>
         <div class="row2">${inp('cfFloor', 'Floor area (m²)', v.floor_m2, { num: 1 })}${inp('cfLand', 'Land (m²)', v.land_m2, { num: 1 })}</div>
         <div class="row2">${inp('cfCv', 'Capital value', v.cv, { num: 1, ph: '$' })}<div><label class="f" for="cfRing">How near</label>${sel('cfRing', [['', 'Not set yet']].concat(APPR.RINGS), v.ring || '')}</div></div>
         <div class="row2">${inp('cfDist', 'Distance (metres)', v.distance_m, { num: 1 })}<div></div></div>
@@ -11204,10 +11208,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const cs = $('#cfSave'); if (cs) cs.addEventListener('click', async () => {
       const v = s => $('#' + s).value.trim(), n = (s, int) => { const t = v(s).replace(/[$,\s]/g, ''); if (!t) return null; if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return NaN; return int ? Math.round(+t) : Math.round(+t * 10) / 10; };
       const row_ = { address: v('cfAddr').replace(/\s+/g, ' '), suburb: v('cfSuburb'), status: v('cfStatus'), price: n('cfPrice', 1), method: v('cfMethod'), sold_on: v('cfSold') || null, listed_on: v('cfListed') || null,
-        days_to_sell: n('cfDays', 1), agency: v('cfAgency'), bedrooms: n('cfBeds', 1), bathrooms: n('cfBaths'), floor_m2: n('cfFloor'), land_m2: n('cfLand'), cv: n('cfCv', 1), ring: v('cfRing') || null, distance_m: n('cfDist', 1),
+        days_to_sell: n('cfDays', 1), agency: v('cfAgency'), bedrooms: n('cfBeds', 1), bathrooms: n('cfBaths'), living_areas: v('cfLiving') === '' ? null : /^[0-9]$/.test(v('cfLiving')) ? +v('cfLiving') : NaN, floor_m2: n('cfFloor'), land_m2: n('cfLand'), cv: n('cfCv', 1), ring: v('cfRing') || null, distance_m: n('cfDist', 1),
         sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
         source: v('cfSrc') || 'tim', source_url: v('cfUrl') || null, gathered_at: v('cfGot') ? new Date(v('cfGot') + 'T12:00:00').toISOString() : null };
       if (row_.address.length < 3) return atBtn(cs, 'Add the address.', 'err');
+      if (Number.isNaN(row_.living_areas)) return atBtn(cs, 'Living areas: a whole number from 0 to 9, or leave it empty if you don\'t know.', 'err');
       const bad = ['price', 'days_to_sell', 'bedrooms', 'bathrooms', 'floor_m2', 'land_m2', 'cv', 'distance_m'].find(k => Number.isNaN(row_[k]));
       if (bad) return atBtn(cs, 'Use numbers only for the figures (' + { price: 'price', days_to_sell: 'days to sell', bedrooms: 'bedrooms', bathrooms: 'bathrooms', floor_m2: 'floor area', land_m2: 'land', cv: 'capital value', distance_m: 'distance' }[bad] + ').', 'err');
       if (row_.price === 0) row_.price = null;

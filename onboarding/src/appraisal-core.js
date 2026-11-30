@@ -704,7 +704,7 @@
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
-  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
+  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
   const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); return o; };
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
@@ -727,19 +727,24 @@
   const cmpShown = c => !!(c && c.compare_ticked && String(c.compare_text || '').trim());
   // one comparable, laid out as in the sample: the photos on the left (above, on a phone), and beside them its status, the address, the
   // price in large type, how and when it sold, its figures as a table, and how near it is; then the advertisement and how it compares.
-  // The "Yours" column (Tim, 28 November 2026): with the vendor's own figures (ev.subject, APPR.subjectOf), a row shows only when both
-  // homes have that figure, and the tags say where they differ. With no figures of theirs at all, the card shows this home's alone.
+  // The "Yours" column (Tim, 28 November 2026; 30 November 2026: "the properties are being compared on bathrooms, and little else. I would
+  // like to have bedrooms and living spaces included, at minimum"): with the vendor's own figures (ev.subject, APPR.subjectOf), the table
+  // has Bedrooms, Bathrooms, Living areas, Floor area, Land and Rating valuation, in that order. A row shows when either home has that
+  // figure; the one not known shows a dash, never 0. The tags say where they differ. With no figures of theirs at all, the card shows this
+  // home's alone. CMP_ROWS: [label, key]; the same key on both sides.
+  const CMP_ROWS = [['Bedrooms', 'bedrooms'], ['Bathrooms', 'bathrooms'], ['Living areas', 'living_areas'], ['Floor area', 'floor_m2'], ['Land', 'land_m2'], ['Rating valuation', 'cv']];
+  const NOT_KNOWN = '-';
   function compCard(c, i, photos, subject) {
     const st = STATUS_WORDS[c.status] ? c.status : 'sold';
     const price = c.price > 0 ? (st === 'listed' ? 'Asking ' : '') + dollars(c.price) : (st === 'listed' ? (c.method || 'Price on request') : '');
     const when = st === 'listed' ? (c.listed_on ? 'On the market since ' + longDate(c.listed_on) : '') : (c.sold_on ? 'Sold ' + longDate(c.sold_on) : '');
     const how = [when, st === 'listed' && !(c.price > 0) ? '' : c.method, c.days_to_sell != null && st !== 'listed' ? 'sold in ' + c.days_to_sell + ' days' : '', c.agency].filter(x => String(x || '').trim());
     const Y = subject && Object.keys(subject).length ? subject : null;
-    const fmt = { bedrooms: v => String(v), bathrooms: v => num1(v), floor_m2: v => num1(v) + ' m²', land_m2: v => num1(v) + ' m²', cv: v => dollars(v) };
-    const has = v => v != null && v !== '' && isFinite(+v) && (+v > 0 || v === 0);
-    const all = [['Bedrooms', 'bedrooms', 'bedrooms'], ['Bathrooms', 'bathrooms', 'bathrooms'], ['Floor area', 'floor_m2', 'floor_m2'], ['Land', 'land_m2', 'land_m2'], ['Rating valuation', 'cv', 'cv']]
-      .map(([label, ck, yk]) => [label, has(c[ck]) && (ck !== 'floor_m2' && ck !== 'land_m2' && ck !== 'cv' || +c[ck] > 0) ? fmt[ck](c[ck]) : '', Y && has(Y[yk]) && +Y[yk] >= 0 ? fmt[ck](Y[yk]) : '', ck, yk]);
-    const rows = Y ? all.filter(x => x[1] && x[2]) : all.filter(x => x[1]);
+    const fmt = { bedrooms: v => String(+v), bathrooms: v => num1(v), living_areas: v => String(+v), floor_m2: v => num1(v) + ' m²', land_m2: v => num1(v) + ' m²', cv: v => dollars(v) };
+    // a figure is known when it is a number: a count may be 0 (a studio has no bedroom), a size or a value must be above 0
+    const val = (o, k) => { const v = o && o[k]; if (v == null || v === '' || typeof v === 'boolean' || !isFinite(+v) || +v < 0) return ''; return COUNTS.includes(k) || +v > 0 ? fmt[k](v) : ''; };
+    const all = CMP_ROWS.map(([label, k]) => [label, val(c, k), Y ? val(Y, k) : '', k]);
+    const rows = (Y ? all.filter(x => x[1] || x[2]) : all.filter(x => x[1])).map(x => [x[0], x[1] || NOT_KNOWN, x[2] || NOT_KNOWN, x[3], !x[1], !x[2]]);
     const tags = Y ? diffTags(c, Y) : [];
     const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
     const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
@@ -748,7 +753,8 @@
       + '<h3>' + esc(c.address) + '</h3></header>'
       + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
       + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
-        + rows.map(r => '<tr><td>' + esc(r[0]) + '</td><td' + (Y ? '' : ' class="d"') + '>' + esc(r[1]) + '</td>' + (Y ? '<td class="d">' + esc(r[2]) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '')
+        + rows.map(r => '<tr data-row="' + esc(r[3]) + '"><td>' + esc(r[0]) + '</td><td' + (Y ? (r[4] ? ' class="na"' : '') : ' class="d"') + '>' + (r[4] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : esc(r[1])) + '</td>'
+          + (Y ? '<td class="d' + (r[5] ? ' na' : '') + '">' + (r[5] ? '<span aria-hidden="true">' + NOT_KNOWN + '</span><span class="apv-sr">Not known</span>' : esc(r[2])) + '</td>' : '') + '</tr>').join('') + '</tbody></table>' : '')
       + (tags.length ? '<p class="apv-dtags">' + tags.map(t => '<span class="apv-dtag' + (t[1] ? ' up' : '') + '">' + esc(t[0]) + '</span>').join('') + '</p>' : '')
       + '</div>';
     return '<article class="apv-comp' + (st === 'context' ? ' ctx' : '') + '" data-comp="' + esc(c.id) + '" data-n="' + (i + 1) + '" data-st="' + (st === 'listed' ? 'listed' : 'sold') + '">'
@@ -759,27 +765,35 @@
   // where the two homes differ, from the figures alone: "Yours has 1 more bedroom", "This one has 38 m² more land" (sizes within 8 m² and
   // values within $10,000 are left alone, as the sample does). [text, true when it is in favour of theirs]
   function diffTags(c, Y) {
-    const out = [], d = (k, unit, small, one, many) => { if (!(c[k] != null && Y[k] != null && isFinite(+c[k]) && isFinite(+Y[k]))) return; const x = Math.round((+Y[k] - +c[k]) * 10) / 10, a = Math.abs(x);
-      if (a < small || (k !== 'bedrooms' && k !== 'bathrooms' && !(+c[k] > 0))) return; const what = unit ? num1(a) + ' ' + unit + ' more ' + one : a + ' more ' + (a === 1 ? one : many);
+    const known = v => v != null && v !== '' && typeof v !== 'boolean' && isFinite(+v);
+    const out = [], d = (k, unit, small, one, many) => { if (!(known(c[k]) && known(Y[k]))) return; const x = Math.round((+Y[k] - +c[k]) * 10) / 10, a = Math.abs(x);
+      if (a < small || (!COUNTS.includes(k) && !(+c[k] > 0))) return; const what = unit ? num1(a) + ' ' + unit + ' more ' + one : a + ' more ' + (a === 1 ? one : many);
       out.push([(x > 0 ? 'Yours has ' : 'This one has ') + what, x > 0]); };
-    d('bedrooms', '', 1, 'bedroom', 'bedrooms'); d('bathrooms', '', 1, 'bathroom', 'bathrooms'); d('land_m2', 'm²', 8, 'land'); d('floor_m2', 'm²', 8, 'floor area');
+    d('bedrooms', '', 1, 'bedroom', 'bedrooms'); d('bathrooms', '', 1, 'bathroom', 'bathrooms'); d('living_areas', '', 1, 'living area', 'living areas'); d('land_m2', 'm²', 8, 'land'); d('floor_m2', 'm²', 8, 'floor area');
     return out;
   }
   // the vendor's own figures for the "Yours" column: bedrooms only from Tim's room calls (FVC.bedrooms), never a value from Relab, the
   // rating valuation only when Tim has said it may show (setup.showCv). fn/prefill_shared.ts yoursOf, case for case.
-  const YOURS_KEYS = { pBath: 'bathrooms', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv' };
+  // 042 (Tim, 30 November 2026): living areas from the property profile's living_dining count ("Living and dining areas", the one fact
+  // on the property record), and bedrooms, when Tim hasn't called the rooms, from the profile's chosen pBed (028: only ever his own
+  // entry is chosen; never Relab's), so the subject's facts are read from the one property record, as bathrooms are.
+  const YOURS_KEYS = { pBath: 'bathrooms', living_dining: 'living_areas', pFloor: 'floor_m2', pLand: 'land_m2', pYear: 'year_built', garaging: 'garaging', parking_spaces: 'parking', capital_value: 'cv' };
+  const COUNTS = ['bedrooms', 'bathrooms', 'living_areas'];
+  const YOURS_NUM = ['bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'year_built', 'parking'];
   const cleanV = (s, max) => String(s == null ? '' : s).replace(/\s*[\u2014\u2013]\s*/g, ', ').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, max);
   function subjectOf(facts, rooms, showCv) {
     const out = {};
     const L = (rooms || []).filter(r => r && !r.archived), n = L.filter(r => r.tim_class === 'bedroom').length;
     const beds = n > 0 ? n : L.some(r => r.base === 'bedroom' && !r.tim_class) ? null : L.some(r => r.base === 'bedroom' || r.tim_class) ? 0 : null;
     if (beds != null) out.bedrooms = beds;
+    else { const b = (facts || []).find(x => x && x.key === 'pBed' && x.value_id && x.source !== 'relab'), n0 = b ? Number(String(b.display || b.value).trim()) : NaN;
+      if (b && Number.isInteger(n0) && n0 >= 0 && n0 <= 50) out.bedrooms = n0; }
     Object.entries(YOURS_KEYS).forEach(([k, name]) => {
       if (k === 'capital_value' && !showCv) return;
       const f = (facts || []).find(x => x && x.key === k && x.value_id && x.source !== 'relab'); if (!f) return;
       const v = cleanV(f.display || (Array.isArray(f.value) ? f.value.join(', ') : f.value), 120); if (!v || /^(unknown|n\/?a|none|-)$/i.test(v)) return;
       const num = Number(String(v).replace(/[$,\s]|m²|m2/g, ''));
-      out[name] = ['bathrooms', 'floor_m2', 'land_m2', 'cv', 'year_built', 'parking'].includes(name) && isFinite(num) && num > 0 ? num : v;
+      out[name] = YOURS_NUM.includes(name) && isFinite(num) && (num > 0 || (COUNTS.includes(name) && num === 0)) ? num : v;
     });
     return out;
   }
@@ -942,7 +956,7 @@
   }
   // a report Tim uploaded (035): the packs for the existing import, from only the items he ticked. res: the reading ({ report, comps,
   // market }); comps, months: the ticked ids; now: an ISO time for when no report date is printed. The source is the report's own.
-  const PACK_KEYS = ['ref', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'floor_m2', 'land_m2', 'cv', 'agency', 'distance_m'];
+  const PACK_KEYS = ['ref', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'distance_m'];
   function reportPacks(res, comps, months, now) {
     const rep = (res && res.report) || {}, source = ['relab', 'reinz'].includes(rep.source) ? rep.source : 'other';
     const at = /^\d{4}-\d{2}-\d{2}$/.test(rep.date || '') ? rep.date + 'T12:00:00+13:00' : now;
@@ -953,7 +967,7 @@
   // what the reader found, in one line, for Tim's review list
   function reportLine(c) {
     return [c.suburb, c.status === 'listed' ? (c.price ? 'asking ' + dollars(c.price) : 'on the market') : (c.price ? dollars(c.price) : ''), c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? 'sold ' + longDate(c.sold_on) : ''),
-      c.method, c.bedrooms != null ? c.bedrooms + ' bed' : '', c.bathrooms != null ? num1(c.bathrooms) + ' bath' : '', c.floor_m2 ? num1(c.floor_m2) + ' m² floor' : '', c.land_m2 ? num1(c.land_m2) + ' m² land' : '',
+      c.method, c.bedrooms != null ? c.bedrooms + ' bed' : '', c.bathrooms != null ? num1(c.bathrooms) + ' bath' : '', c.living_areas != null ? c.living_areas + ' living' : '', c.floor_m2 ? num1(c.floor_m2) + ' m² floor' : '', c.land_m2 ? num1(c.land_m2) + ' m² land' : '',
       c.cv ? 'CV ' + dollars(c.cv) : '', c.agency, c.distance_m != null ? km(c.distance_m) + ' away' : '', c.ref ? 'ref ' + c.ref : ''].filter(x => String(x || '').trim()).join(', ');
   }
   const monthYear = d => { const x = /^(\d{4})-(\d{2})/.exec(String(d || '')); return x ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][+x[2] - 1] + ' ' + x[1] : ''; };
@@ -1032,7 +1046,7 @@
     if (!String(f.bedrooms || '').trim()) return 'Bedrooms can\'t be empty.';
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
-  window.APPR = { cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  window.APPR = { cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

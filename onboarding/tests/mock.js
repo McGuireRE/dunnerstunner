@@ -600,12 +600,14 @@ function lw3cTable(table,op,payload,rows,single){
   if(table==='suburb_groups'&&(op==='insert'||op==='update')) (op==='insert'?list:rows.map(r=>Object.assign({},r,payload))).forEach(n=>{ if(!String(n.name||'').trim()) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_name_check"'); if(!Array.isArray(n.suburbs)||!n.suburbs.length||n.suburbs.length>40) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_suburbs_check"'); if(n.mode!=null&&!['never_mix','case_by_case','one_suburb'].includes(n.mode)) throw new Error('new row for relation "suburb_groups" violates check constraint "suburb_groups_mode_check"'); if(op==='insert'){ n.kind=n.kind||'never_mix'; n.note=n.note||''; n.mode=n.mode||'never_mix'; } });
   if(op==='delete'){ DB[table]=(DB[table]||[]).filter(r=>!rows.includes(r)); save(); return {data:null,error:null}; }
   return null; }
-function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
+function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,living_areas:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
 // the checks on appraisal_comps (the table's own checks and guard_appraisal_comp's wording guard)
 function compCheck(n){ const ck=c=>{ throw new Error('new row for relation "appraisal_comps" violates check constraint "appraisal_comps_'+c+'_check"'); };
   if(String(n.address||'').trim().length<3||String(n.address).length>300) ck('address'); if(n.status!=null&&!['sold','listed','context'].includes(n.status)) ck('status');
   if(n.price!=null&&!(Number.isInteger(n.price)&&n.price>0)) ck('price'); if(n.ring!=null&&!['suburb','750m','1500m','further'].includes(n.ring)) ck('ring');
   if(n.source_url!=null&&!/^https:\/\//.test(n.source_url)) ck('source_url'); if(n.source!=null&&!['reinz','relab','listing','tim','other'].includes(n.source)) ck('source');
+  // 042: living areas 0 to 9, a whole number, or not known
+  if(n.living_areas!=null&&!(Number.isInteger(n.living_areas)&&n.living_areas>=0&&n.living_areas<=9)) ck('living_areas');
   if(String(n.compare_text||'').length>4000) ck('compare_text'); if(String(n.ad_text||'').length>8000) ck('ad_text'); if(String(n.private_note||'').length>4000) ck('private_note');
   const w=apprWording([n.compare_text||'',n.method||'']); if(w) throw new Error(w); }
 function apprBucket(){ return {
@@ -628,6 +630,8 @@ function apCopy(bucket,from,to){ logCall('copy:'+bucket+':'+to); if(offline()||l
 const pkText=(v,max)=>{ if(v==null) return null; if(!['string','number','boolean'].includes(typeof v)) return null; const s=String(v).replace(/\r\n/g,'\n').replace(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/g,'').trim().slice(0,max); return s||null; };
 const pkNum=(v,lo,hi,what)=>{ if(v==null) return null; let x; if(typeof v==='number') x=v; else if(typeof v==='string'){ const s=v.replace(/[$,\s]/g,''); if(!s) return null; if(!/^-?[0-9]+(\.[0-9]+)?$/.test(s)) throw new Error(what+' must be a number'); x=+s; } else throw new Error(what+' must be a number'); if(x<lo||x>hi) throw new Error(what+' is out of range'); return x; };
 const pkInt=(v,lo,hi,what)=>{ const x=pkNum(v,lo,hi,what); return x==null?null:Math.round(x); };
+// 042 appraisal_pack_int: a whole number, refused when it has a fraction
+const pkWhole=(v,lo,hi,what)=>{ const x=pkNum(v,lo,hi,what); if(x!=null&&x!==Math.trunc(x)) throw new Error(what+' must be a whole number'); return x; };
 const pkDec=(v,lo,hi,what)=>{ const x=pkNum(v,lo,hi,what); return x==null?null:Math.round(x*10)/10; };
 const pkDate=(v,what)=>{ let s=pkText(v,40); if(s==null) return null; if(/^\d{4}-\d{2}$/.test(s)) s+='-01'; if(!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new Error(what+' must be a date written YYYY-MM-DD'); const d=new Date(s+'T00:00:00Z'); if(isNaN(d)||d.toISOString().slice(0,10)!==s) throw new Error(what+' must be a real date'); return s; };
 const pkUrl=v=>{ const u=pkText(v,2000); return u&&/^https:\/\/\S+$/.test(u)&&u.length<=1000?u:null; };
@@ -698,7 +702,7 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       const src=(pkText(c.source,20)||dSrc).toLowerCase(); if(!SRCS.includes(src)) throw new Error('unknown source '+src);
       const ref=pkText(c.ref,200), ring=pkText(c.ring,20); if(ring!=null&&!['suburb','750m','1500m','further'].includes(ring)) throw new Error('ring must be suburb, 750m, 1500m or further');
       const x={suburb:pkText(c.suburb,100),price:pkInt(c.price,1,999999999,'price'),sold_on:pkDate(c.sold_on,'sold_on'),listed_on:pkDate(c.listed_on,'listed_on'),method:pkText(c.method,100),days_to_sell:pkInt(c.days_to_sell,0,3650,'days_to_sell'),
-        bedrooms:pkInt(c.bedrooms,0,50,'bedrooms'),bathrooms:pkDec(c.bathrooms,0,50,'bathrooms'),floor_m2:pkDec(c.floor_m2,0.1,99999,'floor_m2'),land_m2:pkDec(c.land_m2,0.1,99999999,'land_m2'),cv:pkInt(c.cv,1,999999999,'cv'),
+        bedrooms:pkInt(c.bedrooms,0,50,'bedrooms'),bathrooms:pkDec(c.bathrooms,0,50,'bathrooms'),living_areas:pkWhole(c.living_areas,0,9,'living_areas'),floor_m2:pkDec(c.floor_m2,0.1,99999,'floor_m2'),land_m2:pkDec(c.land_m2,0.1,99999999,'land_m2'),cv:pkInt(c.cv,1,999999999,'cv'),
         agency:pkText(c.agency,150),sold_by_tim:String(c.sold_by_tim).toLowerCase()==='true',ad_text:pkText(c.ad_text,8000),ring,distance_m:pkInt(c.distance_m,0,1000000,'distance_m'),url:pkUrl(c.url),gathered_at:pkTs(c.gathered_at)||dAt};
       let ctext=pkText(c.compare_text,4000); if(ctext!=null){ const w=apprWording(ctext); if(w){ notes.push({n:i,note:'How it compares was left out: '+w}); ctext=null; } }
       if(x.method!=null){ const w=apprWording(x.method); if(w){ notes.push({n:i,note:'The method was left out: '+w}); x.method=null; } }
@@ -706,11 +710,11 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       let ex=ref?CP().find(r=>r.appraisal_id===av.id&&r.source===src&&r.source_ref===ref):null;
       if(!ex) ex=CP().filter(r=>r.appraisal_id===av.id&&(r.source_ref==null||ref==null)&&(ws(r.address).toLowerCase()===addr.toLowerCase()||window.APPR.addrSame(r.address,addr))).sort((p,q)=>p.position-q.position)[0]||null;
       if(ex){ if(ex.compare_ticked&&ctext!=null&&ctext!==ex.compare_text) kept++;
-        const n=Object.assign({},ex,{status:ex.status==='context'?'context':st}); ['suburb','price','sold_on','listed_on','method','days_to_sell','bedrooms','bathrooms','floor_m2','land_m2','cv','agency','ad_text','ring','distance_m'].forEach(k=>{ if(x[k]!=null) n[k]=x[k]; });
+        const n=Object.assign({},ex,{status:ex.status==='context'?'context':st}); ['suburb','price','sold_on','listed_on','method','days_to_sell','bedrooms','bathrooms','living_areas','floor_m2','land_m2','cv','agency','ad_text','ring','distance_m'].forEach(k=>{ if(x[k]!=null) n[k]=x[k]; });
         n.sold_by_tim=ex.sold_by_tim||x.sold_by_tim; if(!ex.compare_ticked&&ctext!=null) n.compare_text=ctext; n.source=src; if(ref) n.source_ref=ref; if(x.url) n.source_url=x.url; n.gathered_at=x.gathered_at;
         const hs=(ex.photo_hints||[]).slice(); hints.forEach(h=>{ if(!hs.some(e=>same(e,h))) hs.push(h); }); n.photo_hints=hs;
         compCheck(n); Object.assign(ex,n,{updated_at:now()}); updated++; }
-      else { const n=Object.assign(compDefaults(),{id:uid(),appraisal_id:av.id,position:++nextpos,status:st,address:addr,suburb:x.suburb||'',price:x.price,sold_on:x.sold_on,listed_on:x.listed_on,method:x.method||'',days_to_sell:x.days_to_sell,bedrooms:x.bedrooms,bathrooms:x.bathrooms,floor_m2:x.floor_m2,land_m2:x.land_m2,cv:x.cv,agency:x.agency||'',sold_by_tim:x.sold_by_tim,ad_text:x.ad_text||'',compare_text:ctext||'',compare_ticked:false,ring:x.ring,distance_m:x.distance_m,source:src,source_ref:ref,source_url:x.url,gathered_at:x.gathered_at,photo_hints:hints,created_at:now(),updated_at:now()});
+      else { const n=Object.assign(compDefaults(),{id:uid(),appraisal_id:av.id,position:++nextpos,status:st,address:addr,suburb:x.suburb||'',price:x.price,sold_on:x.sold_on,listed_on:x.listed_on,method:x.method||'',days_to_sell:x.days_to_sell,bedrooms:x.bedrooms,bathrooms:x.bathrooms,living_areas:x.living_areas,floor_m2:x.floor_m2,land_m2:x.land_m2,cv:x.cv,agency:x.agency||'',sold_by_tim:x.sold_by_tim,ad_text:x.ad_text||'',compare_text:ctext||'',compare_ticked:false,ring:x.ring,distance_m:x.distance_m,source:src,source_ref:ref,source_url:x.url,gathered_at:x.gathered_at,photo_hints:hints,created_at:now(),updated_at:now()});
         compCheck(n); CP().push(n); added++; }
     }catch(e){ skipped.push({n:i,why:e.message}); } });
     save(); return ok({added,updated,kept_ticked:kept,skipped,notes}); }
@@ -787,7 +791,7 @@ function apSecClean(s){ if(!s||typeof s!=='object'||Array.isArray(s)) return nul
   else if(t==='buyers') o={stage:apN(s.stage),text:apS(s.text),tags:apLines(s.tags)}; else if(t==='reviews') o={stage:apN(s.stage),max:apN(s.max)}; else return null;
   return apStripU(Object.assign({type:t},o)); }
 // ap_subject: the "Yours" figures passed at Send, only these keys, a number or a short plain value; the rating valuation only with showCv
-const AP_SUBJ=['bedrooms','bathrooms','floor_m2','land_m2','year_built','garaging','parking','cv'];
+const AP_SUBJ=['bedrooms','bathrooms','living_areas','floor_m2','land_m2','year_built','garaging','parking','cv'];
 const apSubject=(p,cv)=>{ const o={}; if(p&&typeof p==='object'&&!Array.isArray(p)) Object.entries(p).forEach(([k,v])=>{ if(!AP_SUBJ.includes(k)||(k==='cv'&&!cv)) return;
   if((typeof v==='number'&&isFinite(v)&&v>=0&&v<1e10)||(typeof v==='string'&&v.length>=1&&v.length<=120&&!apContact(v))) o[k]=v; }); return o; };
 // ap_site_copy: the copy of Tim's picture made at Send in the appraisal's own folder (appraisals/<id>/site/<folder>-<file>); none: null
@@ -839,7 +843,7 @@ function apBuild(r){
     w=apprWording([c.address,c.suburb||'',c.method||'',c.agency||'']); if(w) throw new Error('The comparable at '+c.address+': '+w);
     let cmp=null; if(c.compare_ticked&&String(c.compare_text||'').trim()){ w=apprWording(c.compare_text); if(w) throw new Error('How '+c.address+' compares: '+w); if(apContact(c.compare_text)) throw new Error('How '+c.address+' compares holds a link, a phone number or an email. Change it on the Comparables screen, then send.'); cmp=c.compare_text; }
     let ad=null; if(String(c.ad_text||'').trim()){ if(apprWording(c.ad_text)) left_out.push({what:'advertisement',comp:c.address,why:apprWording(c.ad_text)}); else if(apContact(c.ad_text)) left_out.push({what:'advertisement',comp:c.address,why:'It holds a link, a phone number or an email.'}); else ad=c.ad_text; }
-    const o={id:c.id,position:c.position,status:c.status,address:c.address,suburb:c.suburb||undefined,price:c.price,sold_on:c.sold_on,listed_on:c.listed_on,method:c.method||undefined,days_to_sell:c.days_to_sell,bedrooms:c.bedrooms,bathrooms:c.bathrooms,floor_m2:c.floor_m2,land_m2:c.land_m2,cv:c.cv,agency:c.agency||undefined,sold_by_tim:!!c.sold_by_tim,ad_text:ad,compare_text:cmp,compare_ticked:cmp!=null,ring:c.ring,distance_m:c.distance_m,shown:true};
+    const o={id:c.id,position:c.position,status:c.status,address:c.address,suburb:c.suburb||undefined,price:c.price,sold_on:c.sold_on,listed_on:c.listed_on,method:c.method||undefined,days_to_sell:c.days_to_sell,bedrooms:c.bedrooms,bathrooms:c.bathrooms,living_areas:c.living_areas,floor_m2:c.floor_m2,land_m2:c.land_m2,cv:c.cv,agency:c.agency||undefined,sold_by_tim:!!c.sold_by_tim,ad_text:ad,compare_text:cmp,compare_ticked:cmp!=null,ring:c.ring,distance_m:c.distance_m,shown:true};
     Object.keys(o).forEach(k=>{ if(o[k]==null) delete o[k]; }); comps.push(o);
     (DB.appraisal_media||[]).filter(m=>m.comp_id===c.id).sort((a,b)=>(+!!b.cover-+!!a.cover)||((a.position||0)-(b.position||0))).forEach(m=>{ (photos[c.id]||=[]).push({path:m.path,cover:!!m.cover}); paths.push({bucket:AMB,path:m.path}); }); });
   // the market report: only the area and the twelve months it draws (market-core.js pickArea and lastYear)

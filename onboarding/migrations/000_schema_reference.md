@@ -586,7 +586,7 @@ Builds on 033 (live). Additive, plus `agent_appraisal_create` replaced with the 
 one `for all` policy each, `to authenticated`, `is_agent()` both ways; nothing for anon (revoked) or vendors; truncate, trigger and
 references revoked from authenticated.
 - `appraisal_comps`: appraisal_id (cascade), position, shown, status sold|listed|context, address (3 to 300), suburb, price, sold_on,
-  listed_on, method, days_to_sell, bedrooms, bathrooms (one decimal), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
+  listed_on, method, days_to_sell, bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
   words, up to 8,000), compare_text and compare_ticked (only ticked wording reaches a vendor), private_note (Tim only, never drawn),
   ring suburb|750m|1500m|further, distance_m, source reinz|relab|listing|tim|other, source_ref (unique per appraisal and source),
   source_url (https only), gathered_at, photo_hints (jsonb list of {file, url} from a pack), created_by, created_at, updated_at.
@@ -787,3 +787,19 @@ Builds on 036 and 037 to 040 (live). Additive only: a private bucket and its pol
   appraisal-media) and listed in `paths`, or left out and listed for Tim. Grants and settings unchanged.
 Tests: tests/header-library-rollback.js/.sql on the stand-in chain (037, 039 and 040 applied; ends with Send sealing the clip); browser
 tests tests/appraisal-header-library.test.js and tests/appraisal-b.test.js.
+
+## 042 Living areas on the comparables (Tim, 30 November 2026, high priority: "the properties are being compared on bathrooms, and little else. I would like to have bedrooms and living spaces included, at minimum"; tested in a rollback block on a local PostgreSQL stand-in built to live 041, NOT yet on the live project)
+Builds on 034 to 041. Additive only: one nullable column, one internal helper, and four functions replaced with only what must change.
+No existing row, policy, trigger or signed-record protection is changed; a sealed copy never changes.
+- `appraisal_comps.living_areas` smallint, check 0 to 9 (`appraisal_comps_living_areas_check`), null when not known. Written by Tim on
+  the comparable editor (the table's RLS and `guard_appraisal_comp` as for every figure).
+- `appraisal_pack_int(v, lo, hi, what)` (internal): a whole number from a pack or null; a fraction or one outside lo to hi is refused.
+- `agent_comps_import` (034): reads `living_areas` from an mre.comps/1 pack; a blank never clears what Tim typed.
+- `agent_appraisal_new_version` (037): copies `living_areas` into the updated version's comparables.
+- `appraisal_snapshot_build` (041's text): each sealed comparable carries `living_areas` (left out when null).
+- `ap_subject` (037): the vendor's own figures may hold `living_areas`.
+- The subject property's living areas are NOT a new column: the property record holds them once, as the profile fact `living_dining`
+  ("Living and dining areas", a count since 031). The portal reads it for the "Yours" column (APPR.subjectOf, fn yoursOf), as it reads
+  `pBath`; bedrooms come from Tim's room calls, else the profile's chosen `pBed` (only ever his own entry, 028).
+Tests: tests/living-areas-rollback.js/.sql on the stand-in chain (037, 039, 040 and 041 applied; ends with Send and an updated version);
+browser and Node test tests/appraisal-living-areas.test.js.

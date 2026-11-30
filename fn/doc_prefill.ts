@@ -42,7 +42,7 @@ Deno.serve(async (req) => {
         buyerInputs: async (aid) => {
           const { data: a } = await dbA.from("appraisal_views").select("id, property_id, status, setup, fields").eq("id", aid).maybeSingle();
           if (!a) return null;
-          const { data: comps } = await dbA.from("appraisal_comps").select("id, shown, status, address, suburb, price, bedrooms, bathrooms, floor_m2, land_m2, cv, days_to_sell, method, agency, ad_text").eq("appraisal_id", aid).order("position");
+          const { data: comps } = await dbA.from("appraisal_comps").select("id, shown, status, address, suburb, price, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, days_to_sell, method, agency, ad_text").eq("appraisal_id", aid).order("position");
           const { data: groups } = await dbA.from("suburb_groups").select("suburbs, mode");
           // the subject's facts from its profile (the first visit's facts are on it), read as Tim with his own token
           const prof = a.property_id ? await userClient.rpc("agent_property_profile", { p_property: a.property_id }) : { data: null };
@@ -54,7 +54,7 @@ Deno.serve(async (req) => {
           const { data: a } = await dbA.from("appraisal_views").select("id, property_id, status, setup").eq("id", aid).maybeSingle();
           if (!a) return null;
           // 038: the comparables, for drafting how one compares (their address and agency are read only to scrub them out of the advertisement)
-          const { data: comps } = await dbA.from("appraisal_comps").select("id, status, suburb, price, sold_on, listed_on, method, days_to_sell, bedrooms, bathrooms, floor_m2, land_m2, cv, ring, sold_by_tim, ad_text, address, agency").eq("appraisal_id", aid);
+          const { data: comps } = await dbA.from("appraisal_comps").select("id, status, suburb, price, sold_on, listed_on, method, days_to_sell, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, ring, sold_by_tim, ad_text, address, agency").eq("appraisal_id", aid);
           if (!a.property_id) return { appraisal: a, answers: [], questions: [], visitNotes: [], facts: [], rooms: [], comps: comps || [] };
           const { data: answers } = await userClient.from("qa_answers").select("question_key, value, by_vendor, source").eq("property_id", a.property_id).neq("question_key", "client_heart");
           const { data: questions } = await userClient.from("qa_questions").select("key, text");
