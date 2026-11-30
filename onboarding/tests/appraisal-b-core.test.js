@@ -143,7 +143,7 @@ expect(!/A short video from me/.test(draw(FULL, Object.assign({}, ev, { assets: 
 // Tim's own header: a video, muted and looped, with its still; and a photo with his credit
 const OWNV = Object.assign(JSON.parse(JSON.stringify(EMPTY)), { header: 'own', headerOpt: { asset: 'h1', kind: 'video', credit: 'Filmed by Tim', focus: { x: 10, y: 90 }, zoom: 2, bright: 0.8, speed: 0.75 } });
 let hv = draw(OWNV, { assets: { h1: { url: 'https://img.example.test/h.webm', still: 'https://img.example.test/h.jpg', mime: 'video/webm' } } }).h;
-expect(/<video class="apv-hero-m" autoplay muted loop playsinline/.test(hv) && /data-speed="0.75"/.test(hv) && /apv-hero-still/.test(hv) && /Filmed by Tim/.test(hv) && !/DunedinNZ/.test(hv), 'Tim\'s own clip: muted, looped, slowed to his speed, its still frame, his credit');
+expect(/<video class="apv-hero-m" autoplay muted loop playsinline/.test(hv) && /data-speed="1"/.test(hv) && /apv-hero-still/.test(hv) && /Filmed by Tim/.test(hv) && !/DunedinNZ/.test(hv), 'Tim\'s own clip: muted, looped, at its own speed (044), its still frame, his credit');
 expect(NEW.writeStandard(OWNV, ranges, ctx).sections[0].speed === 0.75, 'the speed is stored in the section');
 [[undefined, 0.6], [0.2, 0.5], [3, 1], ['0.55', 0.55], ['', 0.6]].forEach(([v, w]) => expect(NEW.clipSpeed(v) === w, 'speed ' + v + ' reads as ' + w + ', not ' + NEW.clipSpeed(v)));
 [[3.9, ''], [4, 4], [8, 8], [12, 12], [12.5, ''], ['', ''], ['x', '']].forEach(([v, w]) => expect(NEW.clipLen(v) === w, 'a segment of ' + v + ' seconds: ' + JSON.stringify(NEW.clipLen(v))));
@@ -153,7 +153,7 @@ expect(!/apv-hero/.test(draw(OWNV, {}).h), '"Use my own" with the file not to ha
 const noStill = draw(OWNV, { assets: { h1: { url: 'https://img.example.test/h.webm', mime: 'video/webm' } } }).h;
 expect(/apv-hero vid nostill/.test(noStill), 'a video without a still frame is marked, so print leaves it out');
 const libVid = Object.assign(JSON.parse(JSON.stringify(EMPTY)), { headerOpt: { url: 'https://library.example.test/rb-hill.mp4' } });
-expect(/<video class="apv-hero-m" autoplay muted loop[^>]*data-speed="0.6"/.test(draw(libVid).h), 'library footage plays muted and looped, slowly by default');
+expect(/<video class="apv-hero-m" autoplay muted loop[^>]*data-speed="1"/.test(draw(libVid).h), 'library footage plays muted and looped, at its own speed (044)');
 const badUrl = Object.assign(JSON.parse(JSON.stringify(EMPTY)), { headerOpt: { url: 'javascript:alert(1)' } });
 expect(!/apv-hero/.test(draw(badUrl).h) && /https:\/\//.test(NEW.checkSections(badUrl)), 'a header link that isn\'t https is never drawn, and Tim is told');
 

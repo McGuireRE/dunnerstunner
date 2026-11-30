@@ -94,7 +94,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await p.click('#apSendBtn'); await wait(p, 2500);
   let d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 2 && S.content.sections.some(s => s.type === 'heading' && s.text === 'Recommended marketing method') && !S.content.sections.some(s => s.text === 'How I would sell it'), 'sealed: look 2, with the new heading');
+  expect(S && S.content.look >= 2 && S.content.sections.some(s => s.type === 'heading' && s.text === 'Recommended marketing method') && !S.content.sections.some(s => s.text === 'How I would sell it'), 'sealed: look 2, with the new heading');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);
   out.same = (await drawn(p)) === live;
   expect(out.same, 'the copy sealed now draws exactly as the live page did');
@@ -111,7 +111,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   // and a live, unsent updated version draws the new words again
   out.core = await p.evaluate(() => { const r = { address: 'RB', setup: { v: 1 }, fields: {}, sections: [{ type: 'heading', text: 'How I would sell it' }, { type: 'para', text: 'RB.' }, { type: 'buyers', stage: 2, text: 'RB buyers.', tags: [] }] };
     const h = x => [...window.APPR.render(x, {}).matchAll(/<h2[^>]*>([^<]*)<\/h2>/g)].map(m => m[1]);
-    return { live: h(r), old: h(Object.assign({}, r, { oldLook: true })) }; });
+    return { live: h(r), old: h(Object.assign({}, r, { look: 1 })) }; });
   expect(out.core.live.slice(0, 2).join('|') === NEW.join('|') && out.core.old.slice(0, 2).join('|') === OLD.join('|'), 'the shared drawing: new words live, old words for a copy sealed before: ' + JSON.stringify(out.core));
   await X.ctx.close();
   await b.close();

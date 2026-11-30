@@ -10188,14 +10188,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const jobs = [apSealedSite(c, link).then(s => { if (s) ev.site = s; })];
     Object.entries(c.photos || {}).forEach(([cid, list]) => (list || []).forEach((p, i) => jobs.push(link('appraisal-media', p.path).then(u => { if (u) (ev.photos[cid] ||= [])[i] = { url: u, cover: !!p.cover }; }))));
     Object.entries(c.assets || {}).forEach(([aid, a]) => jobs.push(Promise.all([link(a.bucket, a.path), a.still_path ? link('appraisal-media', a.still_path) : Promise.resolve('')])
-      .then(([u, s]) => { if (u) ev.assets[aid] = { url: u, still: s || '', mime: a.mime || '', kind: a.kind, role: a.role }; })));
+      .then(([u, s]) => { if (u) ev.assets[aid] = Object.assign({ url: u, still: s || '', mime: a.mime || '', kind: a.kind, role: a.role }, a.bytes != null ? { bytes: +a.bytes } : {}); })));
     Object.entries(c.homePhotos || {}).forEach(([did, p]) => jobs.push(link('property-files', p.path).then(u => { if (u) ev.homePhotos[did] = { url: u, room: p.room || '' }; })));
     await Promise.all(jobs.map(j => j.catch(() => null)));
     Object.keys(ev.photos).forEach(k => { ev.photos[k] = ev.photos[k].filter(Boolean); });
     return ev;
   }
-  // a copy sealed before 043 (no look 2) is drawn with the headings it was sealed with (APPR.render's oldLook)
-  const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), oldLook: APPR.sealedLook(c) < 2 });
+  // a sealed copy is drawn in the look it was sealed with (APPR.render's look: 1 before 043, 2 from 043, 3 from 044)
+  const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), look: APPR.sealedLook(c) });
   // a vendor's link to one file of their copy: 600 seconds, from repo-link, only for files listed in that copy
   const apVendorLink = sid => async (bucket, path) => { try { const { data, error } = await sb.functions.invoke('repo-link', { body: { snapshot: sid, bucket, path } }); return !error && data && data.url ? data.url : null; } catch (_) { return null; } };
   const apAgentLink = async (bucket, path) => { try { const u = await sb.storage.from(bucket).createSignedUrl(path, 600); return u && !u.error && u.data ? u.data.signedUrl : null; } catch (_) { return null; } };
@@ -10446,7 +10446,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       for (const a of (data || []).filter(x => ids.includes(x.id))) {
         const u = await sb.storage.from(a.bucket).createSignedUrl(a.path, 3600); if (!u || u.error || !u.data) continue;
         let still = ''; if (a.still_path) { const s = await sb.storage.from(AMB).createSignedUrl(a.still_path, 3600); if (s && !s.error && s.data) still = s.data.signedUrl; }
-        out[a.id] = { url: u.data.signedUrl, still, mime: a.mime_type || '', kind: a.kind, role: a.role, file_name: a.file_name || '' };
+        out[a.id] = { url: u.data.signedUrl, still, mime: a.mime_type || '', kind: a.kind, role: a.role, file_name: a.file_name || '', bytes: a.size_bytes != null ? +a.size_bytes : null };
       }
     } catch (_) { }
     return out;
@@ -10583,7 +10583,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       for (const c of (data || []).filter(x => ids.includes(x.id))) {
         const u = await sb.storage.from(HLB).createSignedUrl(c.path, 3600); if (!u || u.error || !u.data) continue;
         let still = ''; if (c.still_path) { const s = await sb.storage.from(HLB).createSignedUrl(c.still_path, 3600); if (s && !s.error && s.data) still = s.data.signedUrl; }
-        out[c.id] = { url: u.data.signedUrl, still, mime: 'video/mp4', kind: 'video', role: 'header' };
+        out[c.id] = { url: u.data.signedUrl, still, mime: 'video/mp4', kind: 'video', role: 'header', bytes: c.size_bytes != null ? +c.size_bytes : null };
       }
     } catch (_) { }
     return out;
@@ -10617,13 +10617,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { }
     return out;
   }
-  // phase B: a header video starts where Tim set it, and stays still for anyone with reduced motion turned on
+  // phase B: a header video plays at the speed the drawing gives it (APPR.clipPlay: 1x, as supplied; a copy sealed before 044 at its
+  // own slow speed), a bulky one only its first seconds, looped; it stays still for anyone with reduced motion turned on
   function abWireVideos(root) {
     const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    $$('video.apv-hero-m', root).forEach(v => { const sp = APPR.clipSpeed(v.dataset.speed);
-      // a slow loop: the speed Tim set (0.5 to 1.0), applied again whenever the browser loads the clip afresh
+    $$('video.apv-hero-m', root).forEach(v => { const sp = +v.dataset.speed > 0 && +v.dataset.speed <= 1 ? +v.dataset.speed : 1, trim = +v.dataset.trim > 0 ? +v.dataset.trim : 0;
+      // the speed, applied again whenever the browser loads the clip afresh
       const go = () => { try { v.defaultPlaybackRate = sp; v.playbackRate = sp; } catch (_) { } };
       go(); v.addEventListener('loadedmetadata', go); v.addEventListener('play', go);
+      // a trimmed clip loops its first seconds: back to the start at the end of the segment (the media fragment stops it there)
+      if (trim) { const back = () => { if (v.currentTime >= trim - 0.05 && !v.dataset.held) { try { v.currentTime = 0; const pr = v.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (_) { } } };
+        v.addEventListener('timeupdate', back); v.addEventListener('pause', () => { if (v.currentTime >= trim - 0.05) back(); }); }
       if (still) { v.removeAttribute('autoplay'); try { v.pause(); } catch (_) { } } });
   }
   // the header clip (Tim, 28 November 2026, 9:22am): the segment Tim picked, re-encoded small in his browser (at most 1,280 px wide,
@@ -10928,7 +10932,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     if (t.dataset.apvVid != null && t.hasAttribute('data-apv-vid')) {
       const v = $('video', t.closest('.apv-hero')); if (!v) return;
-      if (v.paused) { v.play().catch(() => { }); t.textContent = 'Pause'; } else { v.pause(); t.textContent = 'Play'; } return;
+      // held: paused by the vendor, so a trimmed clip's loop doesn't start it again
+      if (v.paused) { delete v.dataset.held; v.play().catch(() => { }); t.textContent = 'Pause'; } else { v.dataset.held = '1'; v.pause(); t.textContent = 'Play'; } return;
     }
     if (t.classList.contains('mk-dot')) {
       // a dot opens its home: the list shows everything again, then scrolls to that card
@@ -11465,7 +11470,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const previewHTML = hp => `${hp ? `<p class="small" style="margin:10px 0 4px">Drag on the picture to choose what stays in view.</p><div class="abs-frame" id="absFrame">${hp}</div>
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
-          ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<label class="f" for="absSpeed">Playback speed <span class="opt">(<span id="absSpeedV">${esc(APPR.clipSpeed(S.headerOpt.speed))}</span> times: a slow loop)</span></label><input type="range" id="absSpeed" min="${APPR.CLIP.speedMin}" max="${APPR.CLIP.speedMax}" step="0.05" value="${esc(APPR.clipSpeed(S.headerOpt.speed))}"${dis}><p class="small" style="margin:4px 0 0">It plays muted, slowly and on a loop. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+          ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs" id="absPage"><span class="agent-flag">Only you see this</span><h1>Sections</h1>

@@ -160,7 +160,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800);
   let live = await drawn(p);
   out.liveHero = (/<figure class="apv-hero[\s\S]*?<\/figure>/.exec(live) || [''])[0].slice(0, 500);
-  expect(/class="apv-hero[ "]/.test(live) && /Video: DunedinNZ/.test(live) && /data-speed="0\.6"/.test(live) && /<video[^>]*\bmuted\b[^>]*\bloop\b/.test(live), 'no header of its own: the library default drawn, a muted slow loop, credited DunedinNZ');
+  expect(/class="apv-hero[ "]/.test(live) && /Video: DunedinNZ/.test(live) && /data-speed="1"/.test(live) && /<video[^>]*\bmuted\b[^>]*\bloop\b/.test(live), 'no header of its own: the library default drawn, a muted loop at its own speed (044), credited DunedinNZ');
   d = await db(p); expect(!d.appraisal_views[0].sections.some(s => s.type === 'header'), 'drawing the default saves nothing');
   out.delUsedDraft = null;
 

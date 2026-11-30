@@ -812,3 +812,14 @@ Builds on 042. Additive only: one function replaced with only what must change; 
   buyers I have in mind" over the ideal buyers (appraisal-core.js OLD_HEADINGS, `rec.oldLook`). A hand-loaded appraisal is never
   changed. Grants and settings unchanged. Apply 043 with the page that draws the new headings, so Send seals what the live page drew.
 Tests: tests/sealed-headings-rollback.js/.sql on the stand-in chain (with 042 applied); browser test tests/appraisal-sealed-headings.test.js.
+
+## 044 Header clips play as supplied (Tim, 30 November 2026: "the slowmo video is too jerky. the clips i have supplied are already slowed, so lets only slowmo and clip videos that are too bulky storage/loading wise"; tested in a rollback block on a local PostgreSQL stand-in built to 043, NOT yet on the live project)
+Builds on 043. Additive only: one function replaced with only what must change; no sealed copy changes.
+- `appraisal_snapshot_build` (043's text): each sealed header or video file in `assets` carries `bytes` (appraisal_assets.size_bytes, or
+  for a library clip header_clips.size_bytes, its copy being byte for byte); the content carries `look` 3.
+- The page (appraisal-core.js clipPlay) plays a header clip at 1x, whole, looped; a file over 12 MB plays only its first 8 seconds (a
+  media fragment #t=0,8, looped by the page), still at 1x. Files are never re-encoded or changed. A copy with look 1 or 2 (sealed
+  before 044) plays as it was sealed: its section's own slow speed (stored `speed`, 0.6 by default), whole. The Sections screen no
+  longer offers a speed.
+Tests: tests/header-clip-play-rollback.js/.sql on the stand-in chain (with 042 and 043 applied); browser and Node test
+tests/appraisal-clip-play.test.js.

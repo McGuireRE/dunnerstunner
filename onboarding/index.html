@@ -7853,7 +7853,10 @@ window.JOURNEY_MEDIA_HINTS = {
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  let OLD_LOOK = false;
+  // the look being drawn: LOOK (3) for a live appraisal and a copy sealed from 044 on; a copy sealed before is drawn as it was sealed:
+  // 1 (before 043: the old headings, the slow header) or 2 (043: the new headings, the slow header)
+  const LOOK = 3;
+  let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
   const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
@@ -7947,7 +7950,17 @@ window.JOURNEY_MEDIA_HINTS = {
   const num0 = (v, lo, hi, d) => { const n = +v; return isFinite(n) && v !== '' && v != null ? Math.max(lo, Math.min(hi, n)) : d; };
   // the header clip (Tim, 28 November 2026, 9:22am): a segment of 4 to 12 seconds (8 unless Tim sets it), played slowly (0.5 to 1.0,
   // 0.6 unless Tim sets it). A file the browser can't shorten is accepted only up to 12 seconds and 50 MB.
-  const CLIP = { min: 4, max: 12, len: 8, speedMin: 0.5, speedMax: 1, speed: 0.6, maxBytes: 50 * 1024 * 1024, width: 1280 };
+  const CLIP = { min: 4, max: 12, len: 8, speedMin: 0.5, speedMax: 1, speed: 0.6, maxBytes: 50 * 1024 * 1024, width: 1280, bulky: 12 * 1024 * 1024, trim: 8 };
+  // How a header clip plays (Tim, 30 November 2026: "the slowmo video is too jerky. the clips i have supplied are already slowed, so
+  // lets only slowmo and clip videos that are too bulky storage/loading wise"): at its normal speed (1x), whole, as supplied, and
+  // looped. Only a bulky file (over CLIP.bulky, 12 MB) is trimmed: the browser plays its first CLIP.trim (8) seconds and loops them
+  // (a media fragment, #t=0,8, so the rest need not load), still at 1x. The file itself is never re-encoded or changed (the library's
+  // licence): trimming and looping are playback only. A copy sealed before 044 (look under 3) plays as it was sealed: its segment's own
+  // slow speed, whole. Returns { speed, trim } (trim 0: the whole clip).
+  function clipPlay(sec, asset) {
+    if (OLD_LOOK < 3) return { speed: clipSpeed(sec && sec.speed), trim: 0 };
+    const b = +((asset || {}).bytes); return { speed: 1, trim: isFinite(b) && b > CLIP.bulky ? CLIP.trim : 0 };
+  }
   const clipSpeed = v => Math.round(num0(v, CLIP.speedMin, CLIP.speedMax, CLIP.speed) * 100) / 100;
   // a segment length Tim typed: the number, or '' when it is outside 4 to 12 seconds
   const clipLen = v => { const n = +v; return v !== '' && v != null && isFinite(n) && n >= CLIP.min && n <= CLIP.max ? n : ''; };
@@ -8038,10 +8051,11 @@ window.JOURNEY_MEDIA_HINTS = {
   function hero(sec, ev, head, preview) {
     let url = '', still = '', mime = '';
     if (sec.src === 'library') { if (!httpsUrl(sec.url)) return ''; url = sec.url; }
-    else { const a = ((ev && ev.assets) || {})[sec.src === 'clip' ? sec.clip : sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
-    const st = styleOf(sec), credit = String(sec.credit || '').trim();
+    let a = null;
+    if (sec.src !== 'library') { a = ((ev && ev.assets) || {})[sec.src === 'clip' ? sec.clip : sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
+    const st = styleOf(sec), credit = String(sec.credit || '').trim(), play = clipPlay(sec, a);
     const media = sec.kind === 'video'
-      ? '<video class="apv-hero-m" autoplay muted loop playsinline preload="metadata" data-speed="' + esc(clipSpeed(sec.speed)) + '"' + (still ? ' poster="' + esc(still) + '"' : '') + ' style="' + st + '" aria-hidden="true"><source src="' + esc(url) + '"' + (mime ? ' type="' + esc(mime) + '"' : '') + '></video>'
+      ? '<video class="apv-hero-m" autoplay muted loop playsinline preload="metadata" data-speed="' + esc(play.speed) + '"' + (play.trim ? ' data-trim="' + esc(play.trim) + '"' : '') + (still ? ' poster="' + esc(still) + '"' : '') + ' style="' + st + '" aria-hidden="true"><source src="' + esc(url + (play.trim ? '#t=0,' + play.trim : '')) + '"' + (mime ? ' type="' + esc(mime) + '"' : '') + '></video>'
         + (still ? '<img class="apv-hero-still" src="' + esc(still) + '" alt="" style="' + st + '">' : '')
       : '<img class="apv-hero-m" src="' + esc(url) + '" alt="" style="' + st + '">';
     // a video header has the sample's Pause and Play button (screen only; it stays still for reduced motion)
@@ -8122,7 +8136,7 @@ window.JOURNEY_MEDIA_HINTS = {
   function buyers(sec, f) {
     const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
     if (!text.length && !tags.length) return '';
-    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
+    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK < 2 ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
       + (tags.length ? '<p class="apv-tags">' + tags.map(t => '<span class="apv-tag">' + esc(t) + '</span>').join(' ') + '</p>' : '') + '</section>';
   }
   // which of Tim's reviews a vendor reads: ticked, still on Google, and words a vendor may read; newest first
@@ -8219,7 +8233,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
   function render(rec, ev) {
-    const was = OLD_LOOK; OLD_LOOK = !!(rec && rec.oldLook);
+    const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
     try { return draw(rec, ev); } finally { OLD_LOOK = was; }
   }
   function draw(rec, ev) {
@@ -8238,7 +8252,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
     for (let i = 0; i < secs.length; i++) {
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && !OLD_LOOK && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
@@ -8626,8 +8640,8 @@ window.JOURNEY_MEDIA_HINTS = {
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
   // a sealed copy's look: 2 from 043 (the headings about the seller), else 1 (drawn with the headings it was sealed with)
-  const sealedLook = c => (c && +c.look >= 2 ? 2 : 1);
-  window.APPR = { sealedLook, OLD_HEADINGS, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
+  window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
@@ -18978,14 +18992,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const jobs = [apSealedSite(c, link).then(s => { if (s) ev.site = s; })];
     Object.entries(c.photos || {}).forEach(([cid, list]) => (list || []).forEach((p, i) => jobs.push(link('appraisal-media', p.path).then(u => { if (u) (ev.photos[cid] ||= [])[i] = { url: u, cover: !!p.cover }; }))));
     Object.entries(c.assets || {}).forEach(([aid, a]) => jobs.push(Promise.all([link(a.bucket, a.path), a.still_path ? link('appraisal-media', a.still_path) : Promise.resolve('')])
-      .then(([u, s]) => { if (u) ev.assets[aid] = { url: u, still: s || '', mime: a.mime || '', kind: a.kind, role: a.role }; })));
+      .then(([u, s]) => { if (u) ev.assets[aid] = Object.assign({ url: u, still: s || '', mime: a.mime || '', kind: a.kind, role: a.role }, a.bytes != null ? { bytes: +a.bytes } : {}); })));
     Object.entries(c.homePhotos || {}).forEach(([did, p]) => jobs.push(link('property-files', p.path).then(u => { if (u) ev.homePhotos[did] = { url: u, room: p.room || '' }; })));
     await Promise.all(jobs.map(j => j.catch(() => null)));
     Object.keys(ev.photos).forEach(k => { ev.photos[k] = ev.photos[k].filter(Boolean); });
     return ev;
   }
-  // a copy sealed before 043 (no look 2) is drawn with the headings it was sealed with (APPR.render's oldLook)
-  const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), oldLook: APPR.sealedLook(c) < 2 });
+  // a sealed copy is drawn in the look it was sealed with (APPR.render's look: 1 before 043, 2 from 043, 3 from 044)
+  const apCopyRec = c => ({ title: c.title, address: c.address, prepared_on: c.prepared_on, sections: c.sections || [], fields: c.fields || {}, setup: Object.assign({}, c.setup || {}, { v: 1 }), look: APPR.sealedLook(c) });
   // a vendor's link to one file of their copy: 600 seconds, from repo-link, only for files listed in that copy
   const apVendorLink = sid => async (bucket, path) => { try { const { data, error } = await sb.functions.invoke('repo-link', { body: { snapshot: sid, bucket, path } }); return !error && data && data.url ? data.url : null; } catch (_) { return null; } };
   const apAgentLink = async (bucket, path) => { try { const u = await sb.storage.from(bucket).createSignedUrl(path, 600); return u && !u.error && u.data ? u.data.signedUrl : null; } catch (_) { return null; } };
@@ -19236,7 +19250,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       for (const a of (data || []).filter(x => ids.includes(x.id))) {
         const u = await sb.storage.from(a.bucket).createSignedUrl(a.path, 3600); if (!u || u.error || !u.data) continue;
         let still = ''; if (a.still_path) { const s = await sb.storage.from(AMB).createSignedUrl(a.still_path, 3600); if (s && !s.error && s.data) still = s.data.signedUrl; }
-        out[a.id] = { url: u.data.signedUrl, still, mime: a.mime_type || '', kind: a.kind, role: a.role, file_name: a.file_name || '' };
+        out[a.id] = { url: u.data.signedUrl, still, mime: a.mime_type || '', kind: a.kind, role: a.role, file_name: a.file_name || '', bytes: a.size_bytes != null ? +a.size_bytes : null };
       }
     } catch (_) { }
     return out;
@@ -19373,7 +19387,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       for (const c of (data || []).filter(x => ids.includes(x.id))) {
         const u = await sb.storage.from(HLB).createSignedUrl(c.path, 3600); if (!u || u.error || !u.data) continue;
         let still = ''; if (c.still_path) { const s = await sb.storage.from(HLB).createSignedUrl(c.still_path, 3600); if (s && !s.error && s.data) still = s.data.signedUrl; }
-        out[c.id] = { url: u.data.signedUrl, still, mime: 'video/mp4', kind: 'video', role: 'header' };
+        out[c.id] = { url: u.data.signedUrl, still, mime: 'video/mp4', kind: 'video', role: 'header', bytes: c.size_bytes != null ? +c.size_bytes : null };
       }
     } catch (_) { }
     return out;
@@ -19407,13 +19421,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { }
     return out;
   }
-  // phase B: a header video starts where Tim set it, and stays still for anyone with reduced motion turned on
+  // phase B: a header video plays at the speed the drawing gives it (APPR.clipPlay: 1x, as supplied; a copy sealed before 044 at its
+  // own slow speed), a bulky one only its first seconds, looped; it stays still for anyone with reduced motion turned on
   function abWireVideos(root) {
     const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    $$('video.apv-hero-m', root).forEach(v => { const sp = APPR.clipSpeed(v.dataset.speed);
-      // a slow loop: the speed Tim set (0.5 to 1.0), applied again whenever the browser loads the clip afresh
+    $$('video.apv-hero-m', root).forEach(v => { const sp = +v.dataset.speed > 0 && +v.dataset.speed <= 1 ? +v.dataset.speed : 1, trim = +v.dataset.trim > 0 ? +v.dataset.trim : 0;
+      // the speed, applied again whenever the browser loads the clip afresh
       const go = () => { try { v.defaultPlaybackRate = sp; v.playbackRate = sp; } catch (_) { } };
       go(); v.addEventListener('loadedmetadata', go); v.addEventListener('play', go);
+      // a trimmed clip loops its first seconds: back to the start at the end of the segment (the media fragment stops it there)
+      if (trim) { const back = () => { if (v.currentTime >= trim - 0.05 && !v.dataset.held) { try { v.currentTime = 0; const pr = v.play(); if (pr && pr.catch) pr.catch(() => { }); } catch (_) { } } };
+        v.addEventListener('timeupdate', back); v.addEventListener('pause', () => { if (v.currentTime >= trim - 0.05) back(); }); }
       if (still) { v.removeAttribute('autoplay'); try { v.pause(); } catch (_) { } } });
   }
   // the header clip (Tim, 28 November 2026, 9:22am): the segment Tim picked, re-encoded small in his browser (at most 1,280 px wide,
@@ -19718,7 +19736,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     if (t.dataset.apvVid != null && t.hasAttribute('data-apv-vid')) {
       const v = $('video', t.closest('.apv-hero')); if (!v) return;
-      if (v.paused) { v.play().catch(() => { }); t.textContent = 'Pause'; } else { v.pause(); t.textContent = 'Play'; } return;
+      // held: paused by the vendor, so a trimmed clip's loop doesn't start it again
+      if (v.paused) { delete v.dataset.held; v.play().catch(() => { }); t.textContent = 'Pause'; } else { v.dataset.held = '1'; v.pause(); t.textContent = 'Play'; } return;
     }
     if (t.classList.contains('mk-dot')) {
       // a dot opens its home: the list shows everything again, then scrolls to that card
@@ -20255,7 +20274,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const previewHTML = hp => `${hp ? `<p class="small" style="margin:10px 0 4px">Drag on the picture to choose what stays in view.</p><div class="abs-frame" id="absFrame">${hp}</div>
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
-          ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<label class="f" for="absSpeed">Playback speed <span class="opt">(<span id="absSpeedV">${esc(APPR.clipSpeed(S.headerOpt.speed))}</span> times: a slow loop)</span></label><input type="range" id="absSpeed" min="${APPR.CLIP.speedMin}" max="${APPR.CLIP.speedMax}" step="0.05" value="${esc(APPR.clipSpeed(S.headerOpt.speed))}"${dis}><p class="small" style="margin:4px 0 0">It plays muted, slowly and on a loop. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+          ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs" id="absPage"><span class="agent-flag">Only you see this</span><h1>Sections</h1>

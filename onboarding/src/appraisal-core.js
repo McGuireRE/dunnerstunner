@@ -289,7 +289,10 @@
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  let OLD_LOOK = false;
+  // the look being drawn: LOOK (3) for a live appraisal and a copy sealed from 044 on; a copy sealed before is drawn as it was sealed:
+  // 1 (before 043: the old headings, the slow header) or 2 (043: the new headings, the slow header)
+  const LOOK = 3;
+  let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
   const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
@@ -383,7 +386,17 @@
   const num0 = (v, lo, hi, d) => { const n = +v; return isFinite(n) && v !== '' && v != null ? Math.max(lo, Math.min(hi, n)) : d; };
   // the header clip (Tim, 28 November 2026, 9:22am): a segment of 4 to 12 seconds (8 unless Tim sets it), played slowly (0.5 to 1.0,
   // 0.6 unless Tim sets it). A file the browser can't shorten is accepted only up to 12 seconds and 50 MB.
-  const CLIP = { min: 4, max: 12, len: 8, speedMin: 0.5, speedMax: 1, speed: 0.6, maxBytes: 50 * 1024 * 1024, width: 1280 };
+  const CLIP = { min: 4, max: 12, len: 8, speedMin: 0.5, speedMax: 1, speed: 0.6, maxBytes: 50 * 1024 * 1024, width: 1280, bulky: 12 * 1024 * 1024, trim: 8 };
+  // How a header clip plays (Tim, 30 November 2026: "the slowmo video is too jerky. the clips i have supplied are already slowed, so
+  // lets only slowmo and clip videos that are too bulky storage/loading wise"): at its normal speed (1x), whole, as supplied, and
+  // looped. Only a bulky file (over CLIP.bulky, 12 MB) is trimmed: the browser plays its first CLIP.trim (8) seconds and loops them
+  // (a media fragment, #t=0,8, so the rest need not load), still at 1x. The file itself is never re-encoded or changed (the library's
+  // licence): trimming and looping are playback only. A copy sealed before 044 (look under 3) plays as it was sealed: its segment's own
+  // slow speed, whole. Returns { speed, trim } (trim 0: the whole clip).
+  function clipPlay(sec, asset) {
+    if (OLD_LOOK < 3) return { speed: clipSpeed(sec && sec.speed), trim: 0 };
+    const b = +((asset || {}).bytes); return { speed: 1, trim: isFinite(b) && b > CLIP.bulky ? CLIP.trim : 0 };
+  }
   const clipSpeed = v => Math.round(num0(v, CLIP.speedMin, CLIP.speedMax, CLIP.speed) * 100) / 100;
   // a segment length Tim typed: the number, or '' when it is outside 4 to 12 seconds
   const clipLen = v => { const n = +v; return v !== '' && v != null && isFinite(n) && n >= CLIP.min && n <= CLIP.max ? n : ''; };
@@ -474,10 +487,11 @@
   function hero(sec, ev, head, preview) {
     let url = '', still = '', mime = '';
     if (sec.src === 'library') { if (!httpsUrl(sec.url)) return ''; url = sec.url; }
-    else { const a = ((ev && ev.assets) || {})[sec.src === 'clip' ? sec.clip : sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
-    const st = styleOf(sec), credit = String(sec.credit || '').trim();
+    let a = null;
+    if (sec.src !== 'library') { a = ((ev && ev.assets) || {})[sec.src === 'clip' ? sec.clip : sec.asset]; if (!a || !a.url) return ''; url = a.url; still = a.still || ''; mime = a.mime || ''; }
+    const st = styleOf(sec), credit = String(sec.credit || '').trim(), play = clipPlay(sec, a);
     const media = sec.kind === 'video'
-      ? '<video class="apv-hero-m" autoplay muted loop playsinline preload="metadata" data-speed="' + esc(clipSpeed(sec.speed)) + '"' + (still ? ' poster="' + esc(still) + '"' : '') + ' style="' + st + '" aria-hidden="true"><source src="' + esc(url) + '"' + (mime ? ' type="' + esc(mime) + '"' : '') + '></video>'
+      ? '<video class="apv-hero-m" autoplay muted loop playsinline preload="metadata" data-speed="' + esc(play.speed) + '"' + (play.trim ? ' data-trim="' + esc(play.trim) + '"' : '') + (still ? ' poster="' + esc(still) + '"' : '') + ' style="' + st + '" aria-hidden="true"><source src="' + esc(url + (play.trim ? '#t=0,' + play.trim : '')) + '"' + (mime ? ' type="' + esc(mime) + '"' : '') + '></video>'
         + (still ? '<img class="apv-hero-still" src="' + esc(still) + '" alt="" style="' + st + '">' : '')
       : '<img class="apv-hero-m" src="' + esc(url) + '" alt="" style="' + st + '">';
     // a video header has the sample's Pause and Play button (screen only; it stays still for reduced motion)
@@ -558,7 +572,7 @@
   function buyers(sec, f) {
     const tags = (sec.tags || []).map(t => reachPlain(t)).filter(t => String(t || '').trim()), text = parasNl(sec.text).map(p => reachPlain(p)).filter(p => p.trim());
     if (!text.length && !tags.length) return '';
-    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
+    return '<section class="apv-buyers" data-stage="' + esc(sec.stage) + '"><h2>' + esc(OLD_LOOK < 2 ? OLD_HEADINGS.buyers : BUYERS_HEADING) + '</h2>' + text.map(p => '<p>' + quote(p) + '</p>').join('')
       + (tags.length ? '<p class="apv-tags">' + tags.map(t => '<span class="apv-tag">' + esc(t) + '</span>').join(' ') + '</p>' : '') + '</section>';
   }
   // which of Tim's reviews a vendor reads: ticked, still on Google, and words a vendor may read; newest first
@@ -655,7 +669,7 @@
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
   function render(rec, ev) {
-    const was = OLD_LOOK; OLD_LOOK = !!(rec && rec.oldLook);
+    const was = OLD_LOOK; OLD_LOOK = rec && rec.look >= 1 && rec.look < LOOK ? Math.floor(rec.look) : LOOK;
     try { return draw(rec, ev); } finally { OLD_LOOK = was; }
   }
   function draw(rec, ev) {
@@ -674,7 +688,7 @@
     const sig = sigLine.length ? '<p class="apv-sig">' + esc(sigLine.join(' · ')) + '</p>' : '';
     for (let i = 0; i < secs.length; i++) {
       const s0 = secs[i], nx = secs[i + 1] || {}, nx2 = secs[i + 2] || {};
-      const s = written && !OLD_LOOK && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
+      const s = written && OLD_LOOK >= 2 && s0.type === 'heading' && RENAMED[String(s0.text || '').trim().toLowerCase()] ? Object.assign({}, s0, { text: RENAMED[String(s0.text).trim().toLowerCase()] }) : s0;
       if (s.type === 'header') continue;
       // the note reads as the sample's letter: no heading over it, and the signature line after its last paragraph
       if (s.type === 'heading' && String(s.text || '').trim() === NOTE_HEADING) { letter = written; continue; }
@@ -1062,8 +1076,8 @@
     return wordingProblem(f.bedrooms) || wordingProblem((f.method || {}).name) || wordingProblem((f.method || {}).text);
   }
   // a sealed copy's look: 2 from 043 (the headings about the seller), else 1 (drawn with the headings it was sealed with)
-  const sealedLook = c => (c && +c.look >= 2 ? 2 : 1);
-  window.APPR = { sealedLook, OLD_HEADINGS, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
+  const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
+  window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,

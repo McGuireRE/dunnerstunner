@@ -125,12 +125,13 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   out.pick = await p.evaluate(() => Array.from(document.querySelectorAll('#absHeader .hl-thumb')).map(l => l.querySelector('.hl-t').textContent + (l.querySelector('input').checked ? '*' : '') + (l.querySelector('.hl-def') ? '(default)' : '')));
   expect(out.pick.join('|') === 'RB hill aerial*(default)' && !!(await p.$('#absFrame .apv-hero')) && /DunedinNZ/.test(await p.textContent('#absFrame')), 'the library as thumbnails, the default chosen and previewed: ' + JSON.stringify(out.pick));
   expect(!(await p.$('#absFrame h1, #absFrame .apv-kick, #absFrame .apv-vbtn')), 'the preview is the header alone: no hidden title, no Pause button');
-  expect(!(await p.$('#absCredit')) && !!(await p.$('#absSpeed')), 'a library clip\'s credit is always DunedinNZ (no credit box); its slow-loop speed can be set');
+  // 044 (Tim, 30 November 2026: "the slowmo video is too jerky"): no speed to set; the screen says how it plays
+  expect(!(await p.$('#absCredit')) && !(await p.$('#absSpeed')) && /at its own speed, as supplied, on a loop\. A clip over 12 MB plays only its first 8 seconds/.test(await p.textContent('#absPlayNote')), 'a library clip\'s credit is always DunedinNZ (no credit box); it plays as supplied (no speed to set)');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved');
   out.libSetup = (await av(p)).setup.headerOpt;
   expect(out.libSetup.clip === '0c0c0c0c-1111-4222-8333-000000000001' && !out.libSetup.url, 'saving keeps the chosen clip: ' + JSON.stringify(out.libSetup));
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p); out.libHero = h.slice(0, 600);
-  expect(/class="apv-hero[ "]/.test(h) && /Video: DunedinNZ/.test(h) && h.indexOf('apv-hero') >= 0 && h.indexOf('apv-hero') < h.indexOf('<h1') && /data-speed="0\.6"/.test(h), 'presenting: the library clip above the title, a slow loop, credited DunedinNZ');
+  expect(/class="apv-hero[ "]/.test(h) && /Video: DunedinNZ/.test(h) && h.indexOf('apv-hero') >= 0 && h.indexOf('apv-hero') < h.indexOf('<h1') && /data-speed="1"/.test(h), 'presenting: the library clip above the title, at its own speed, credited DunedinNZ');
   // a link typed before the library still draws, until a clip is picked
   await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), v = d.appraisal_views.find(x => x.id === 'AVB'); v.setup.headerOpt = Object.assign({}, v.setup.headerOpt, { clip: '', url: 'https://library.rbtest.invalid/rb-hill.jpg' });
     v.sections = v.sections.map(s => s.type === 'header' ? { type: 'header', stage: 1, src: 'library', url: 'https://library.rbtest.invalid/rb-hill.jpg', kind: 'image', credit: 'DunedinNZ' } : s); localStorage.setItem('mockdb', JSON.stringify(d)); });
@@ -181,15 +182,15 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   expect(/4 second clip is uploaded/.test(out.clipNote || ''), 'the button says the clip is uploaded and the original stays on the device');
   expect(!!ha[0].still_path && d.storage_objects[ha[0].still_path] && d.storage_objects[ha[0].still_path].bucket === 'appraisal-media', 'a still frame taken from the clip, kept in appraisal-media');
   expect(!Object.keys(d.storage_objects).some(k => /header\/.*\.jpg$/.test(k) && !/-still\.jpg$/.test(k)), 'the replaced photo is removed from storage too');
-  expect(await p.inputValue('#absSpeed') === '0.6', 'the playback speed: 0.6 unless Tim sets it');
-  await p.fill('#absSpeed', '0.8'); await p.dispatchEvent('#absSpeed', 'input'); expect(/Saved/.test(await saveSections(p) || ''), 'speed saved');
-  expect((await av(p)).setup.headerOpt.speed === 0.8 && (await av(p)).sections.find(s => s.type === 'header').speed === 0.8, 'the speed is stored in the section');
+  expect(!(await p.$('#absSpeed')) && !!(await p.$('#absPlayNote')), 'no playback speed to set: it plays as supplied');
+  expect(/Saved/.test(await saveSections(p) || ''), 'saved');
+  expect((await av(p)).sections.find(s => s.type === 'header').speed === 0.6, 'the section still stores its old speed (a copy sealed before 044 plays at it), unused now');
   await setLS(p, { mockVideoLimit: '100' }); await p.setInputFiles('#absHeaderFile', [WEBM]); await p.waitForFunction(() => { const n = document.getElementById('bn-absHeaderFile'); return n && n.dataset.kind === 'err'; }, null, { timeout: 30000 }).catch(() => {});
   expect((await note(p, 'absHeaderFile') || '').startsWith('Choose a short clip of up to 12 seconds, or use a photo.'), 'a clip the storage refuses: the plain message'); await setLS(p, { mockVideoLimit: null });
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 1200); h = await doc(p);
-  expect(/<video class="apv-hero-m" autoplay="" muted="" loop="" playsinline=""/.test(h) && /data-speed="0.8"/.test(h) && /apv-hero-still/.test(h), 'presenting: the clip plays muted and looped, at Tim\'s speed, with its still frame');
+  expect(/<video class="apv-hero-m" autoplay="" muted="" loop="" playsinline=""/.test(h) && /data-speed="1"/.test(h) && !/data-trim/.test(h) && /apv-hero-still/.test(h), 'presenting: the clip plays muted and looped, at its own speed, whole, with its still frame');
   out.rate = await p.evaluate(() => { const v = document.querySelector('video.apv-hero-m'); return v ? { muted: v.muted, rate: v.playbackRate, loop: v.loop } : null; });
-  expect(out.rate && out.rate.muted && out.rate.loop && Math.abs(out.rate.rate - 0.8) < 0.001, 'the speed is applied to the playing clip: ' + JSON.stringify(out.rate));
+  expect(out.rate && out.rate.muted && out.rate.loop && Math.abs(out.rate.rate - 1) < 0.001, 'the playing clip at 1x: ' + JSON.stringify(out.rate));
   await p.emulateMedia({ media: 'print' });
   out.print = await p.evaluate(() => ({ video: getComputedStyle(document.querySelector('.apv-hero video')).display, still: getComputedStyle(document.querySelector('.apv-hero-still')).display }));
   expect(out.print.video === 'none' && out.print.still === 'block', 'in print: the still frame, not the clip: ' + JSON.stringify(out.print));
