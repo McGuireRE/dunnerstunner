@@ -706,6 +706,15 @@
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
   const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
   const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); return o; };
+  // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
+  // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
+  // suburb's sales; the shown ones are numbered 1 to n. One rule, used by the live page, Tim's screens and the drawing of a sealed copy,
+  // in the order appraisal_snapshot_build seals them (position, then when added, then id).
+  const isShown = c => !!c && c.shown !== false && c.shown !== 'false';
+  const byOrder = (a, b) => ((+a.position || 0) - (+b.position || 0)) || (String(a.created_at || '') < String(b.created_at || '') ? -1 : String(a.created_at || '') > String(b.created_at || '') ? 1 : 0)
+    || (String(a.id || '') < String(b.id || '') ? -1 : String(a.id || '') > String(b.id || '') ? 1 : 0);
+  const shownComps = list => (list || []).filter(isShown);
+  const compsInOrder = list => (list || []).filter(Boolean).slice().sort(byOrder);
   const STATUS_WORDS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };
   const RINGS = [['suburb', 'Same suburb'], ['750m', 'Within 750 m'], ['1500m', 'Within 1.5 km'], ['further', 'Further afield']];
   const ringWords = k => (RINGS.find(r => r[0] === k) || [])[1] || '';
@@ -839,7 +848,7 @@
   // the range first appears in the opinion of price, as the pyramid
   function evidence(ev, f) {
     const chartRanges = [];
-    const comps = (ev.comps || []).filter(c => c && c.shown !== false).map(vendorComp);
+    const comps = shownComps(ev.comps).map(vendorComp);
     const dots = window.MKT && comps.length ? window.MKT.dots(comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : '') })), chartRanges) : '';
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
     const nPrice = comps.filter(c => !(c.price > 0)).length;
@@ -893,7 +902,7 @@
     const cbcOf = s => (o.groups || []).find(g => g.mode === 'case_by_case' && inG(g, s));
     const back = new Date(today + 'T12:00:00'); back.setMonth(back.getMonth() - 3); const cut = back.toISOString().slice(0, 10);
     const items = [], add = (kind, text) => items.push({ kind, text });
-    const shown = (comps || []).filter(c => c && c.shown !== false), sg = groupOf(o.suburb);
+    const shown = shownComps(comps), sg = groupOf(o.suburb);
     const mixed = c => { const g = groupOf(c.suburb); return (g || sg) && g !== sg; };
     shown.filter(c => mixed(c) && c.status !== 'context').forEach(c => { const g = groupOf(c.suburb) || sg;
       add('warn', c.address + ' is ' + (groupOf(c.suburb) ? 'in ' + c.suburb + ', in' : 'outside') + ' your never-mix group (' + g.name + '), so it isn\'t counted. Hide it, or mark it for context only.'); });
@@ -1027,5 +1036,5 @@
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
-    phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
+    shownComps, compsInOrder, isShown, phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();

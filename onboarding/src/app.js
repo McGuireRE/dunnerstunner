@@ -10395,7 +10395,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function apvEvidence(rec) {
     const ev = { comps: [], photos: {}, months: [], market: !!(rec.setup && rec.setup.market), area: String((rec.setup || {}).marketArea || '') };
     if (!(rec.setup && rec.setup.v)) return ev;
-    try { const { data, error } = await sb.from('appraisal_comps').select('*').eq('appraisal_id', rec.id).order('position'); if (!error) ev.comps = (data || []).filter(c => c && c.shown !== false && okId(c.id)).map(APPR.vendorComp); } catch (_) { ev.comps = []; }
+    try { const { data, error } = await sb.from('appraisal_comps').select('*').eq('appraisal_id', rec.id).order('position'); if (!error) ev.comps = APPR.shownComps(APPR.compsInOrder(data)).filter(c => okId(c.id)).map(APPR.vendorComp); } catch (_) { ev.comps = []; }
     if (ev.comps.length) ev.photos = await cmpPhotoUrls(rec.id, ev.comps.map(c => c.id));
     if (ev.market) { try { const { data, error } = await sb.from('market_months').select('*').order('month'); if (!error) ev.months = data || []; } catch (_) { ev.months = []; } }
     // LW3 phase B (036): only what the sections name: the header and video files, the mockup's photos, and Tim's ticked reviews.
@@ -10969,7 +10969,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       top(); return;
     }
     let comps = [], groups = [], photos = {}, failed = false;
-    try { comps = ((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || []).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
+    try { comps = APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || []).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
     if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id));
     // C2 (035): readings of uploaded reports still to be ticked, and the latest case-by-case check (Tim's alone)
     let reports = [], buyers = null;
@@ -11009,7 +11009,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${inp('cfUrl', 'Link to it <span class="opt">(optional)</span>', v.source_url, { ph: 'https://' })}
         <div class="toolbar"><button class="btn primary" type="button" id="cfSave">${isNew ? 'Add this comparable' : 'Save changes'}</button><button class="btn ghost" type="button" id="cfCancel">Cancel</button></div></div>`; };
     const row = (c, i) => { const ph = photos[c.id] || [];
-      return `<li class="card tight cmp-row${c.shown === false ? ' off' : ''}" data-cmp="${esc(c.id)}"><div class="cmp-top"><span class="apv-comp-n" aria-hidden="true">${i + 1}</span><div class="cmp-what"><strong translate="no">${esc(c.address)}</strong>
+      // numbered as the vendor sees them: the shown ones 1 to n, a hidden one no number (Tim, 30 November 2026: "Tables follow the comparables")
+      const n = APPR.isShown(c) ? APPR.shownComps(comps).indexOf(c) + 1 : 0;
+      return `<li class="card tight cmp-row${c.shown === false ? ' off' : ''}" data-cmp="${esc(c.id)}"${n ? ` data-n="${n}"` : ''}><div class="cmp-top">${n ? `<span class="apv-comp-n" aria-hidden="true">${n}</span>` : ''}<div class="cmp-what"><strong translate="no">${esc(c.address)}</strong>
         <span class="small">${esc(line(c) || 'No price or date yet')}</span>
         <span class="cmp-pills"><span class="pill">${esc(stName(c.status))}</span>${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span></div></div>
         ${c.shown === false && !ro ? `<div class="cmp-hidden-strip" id="cmpHiddenStrip-${esc(c.id)}"><span>Hidden: not on the appraisal.</span><button class="btn primary" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowTop-${esc(c.id)}">Show it again</button></div>` : ''}
