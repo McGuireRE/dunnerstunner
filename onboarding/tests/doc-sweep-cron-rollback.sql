@@ -77,6 +77,7 @@ begin
   select count(*) into n from net.calls;
   select body::text into x from net.calls order by id desc limit 1;
   if n = 1 and (x::jsonb)->>'type' = 'ap_doc_sweep' and (x::jsonb)->>'mode' = 'cron' and (x::jsonb)->>'secret' = s1 then out := out || 'a due batch makes one call to notify, with the secret; '; else out := out || 'CALL WRONG (' || n || '); '; end if;
+  if (select timeout_ms from net.calls order by id desc limit 1) = 30000 then out := out || 'with 30 seconds to answer; '; else out := out || 'TIMEOUT NOT 30 SECONDS; '; end if;
   -- the batch is still claimed once, whoever asks first
   j := public.appraisal_doc_opens_claim(sid, 'rb-owner@example.com');
   if j is not null and public.appraisal_doc_opens_claim(sid, 'rb-owner@example.com') is null then out := out || 'claimed once; '; else out := out || 'CLAIM WRONG; '; end if;

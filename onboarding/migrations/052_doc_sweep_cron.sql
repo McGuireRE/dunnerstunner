@@ -29,10 +29,12 @@ $$;
 revoke all on function public.appraisal_cron_secret() from public, anon, authenticated;
 grant execute on function public.appraisal_cron_secret() to service_role;
 
--- every 5 minutes; posts only when a batch is due, so a quiet day makes no calls
+-- every 5 minutes; posts only when a batch is due, so a quiet day makes no calls. 30 seconds to answer (pg_net's default of 5 could
+-- cut a sweep off after its batch was claimed)
 select cron.unschedule(jobid) from cron.job where jobname = 'appraisal-doc-sweep';
 select cron.schedule('appraisal-doc-sweep', '*/5 * * * *', $cron$select net.http_post(
   url := 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/notify',
   body := jsonb_build_object('type', 'ap_doc_sweep', 'mode', 'cron', 'secret', public.appraisal_cron_secret()),
-  headers := '{"content-type":"application/json","apikey":"sb_publishable_luFnpeEPhaXWotpQiwVcVw_Yhkii6-1"}'::jsonb)
+  headers := '{"content-type":"application/json","apikey":"sb_publishable_luFnpeEPhaXWotpQiwVcVw_Yhkii6-1"}'::jsonb,
+  timeout_milliseconds := 30000)
   where jsonb_array_length(public.appraisal_doc_opens_due()) > 0$cron$);

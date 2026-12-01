@@ -7,6 +7,6 @@ create or replace function cron.schedule(p_name text, p_schedule text, p_command
   insert into cron.job (jobname, schedule, command) values (p_name, p_schedule, p_command)
   on conflict (jobname) do update set schedule = excluded.schedule, command = excluded.command returning jobid $$;
 create or replace function cron.unschedule(p_id bigint) returns boolean language sql as $$ delete from cron.job where jobid = p_id returning true $$;
-create table if not exists net.calls (id bigserial primary key, url text, body jsonb, headers jsonb);
-create or replace function net.http_post(url text, body jsonb, headers jsonb) returns bigint language sql as $$
-  insert into net.calls (url, body, headers) values (url, body, headers) returning id $$;
+create table if not exists net.calls (id bigserial primary key, url text, body jsonb, headers jsonb, timeout_ms int);
+create or replace function net.http_post(url text, body jsonb, headers jsonb, timeout_milliseconds int default 5000) returns bigint language sql as $$
+  insert into net.calls (url, body, headers, timeout_ms) values (url, body, headers, timeout_milliseconds) returning id $$;
