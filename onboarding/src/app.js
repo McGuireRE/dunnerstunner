@@ -9405,6 +9405,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/headers', 'appraisalHeaders', () => viewHeaderLibrary()),   // 041: the header library (before appraisals/:id)
     R('appraisals/market', 'appraisalMarket', () => viewMarketFigures()),   // before appraisals/:id, which would take "market" as an id
     R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),     // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
+    // 048: appraisal templates, edited on the same set-up and sections screens as an appraisal (before appraisals/:id too)
+    R('appraisals/templates', 'appraisalTemplates', () => viewTemplates()),
+    R('appraisals/templates/:id', 'appraisalTemplate', t => viewAppraisalSetup(t, true)),
+    R('appraisals/templates/:id/sections', 'appraisalTemplate', t => viewAppraisalSections(t, false, true)),
     R('appraisals/:id/setup', 'appraisal', a => viewAppraisalSetup(a)),
     R('appraisals/:id/sections', 'appraisal', a => viewAppraisalSections(a)),
     R('appraisals/:id/comps', 'appraisal', a => viewAppraisalComps(a)),
@@ -9455,7 +9459,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (new RegExp(`^properties/${id}$`).test(path)) return ['properties', 'Properties'];
     if ((m = new RegExp(`^appraisals/new/${id}$`).exec(path))) return [`properties/${m[1]}`, 'Property file'];
     if (path === 'appraisals/new') return ['appraisals', 'Appraisals'];
-    if (path === 'appraisals/market' || path === 'appraisals/reviews') return ['appraisals', 'Appraisals'];
+    if (path === 'appraisals/market' || path === 'appraisals/reviews' || path === 'appraisals/templates') return ['appraisals', 'Appraisals'];
+    if ((m = new RegExp(`^appraisals/templates/${id}/sections$`).exec(path))) return [`appraisals/templates/${m[1]}`, 'Template'];
+    if (new RegExp(`^appraisals/templates/${id}$`).test(path)) return ['appraisals/templates', 'Templates'];
     if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
     if (new RegExp(`^appraisals/${id}$`).test(path)) return ['appraisals', 'Appraisals'];
     if (/^processes\/.+/.test(path)) return ['processes', 'Processes'];
@@ -9634,11 +9640,60 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;   // Tim has moved on
     rows = rows.filter(r => okId(r.id));
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag">Only you see this</span><h1>Appraisals</h1>
-      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
+      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
       ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || r.address || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(`appraisals/${r.id}`, 'Open', 'btn ghost')}${plink(`appraisals/${r.id}/present`, 'Present', 'btn primary')}</span></li>`).join('')}</ul></div>`
         : '<div class="card note tight"><p class="small" style="margin:0">No appraisals here yet.</p></div>'}
     </div>`;
     top();
+  }
+  // 048 (Tim, 1 December 2026): Appraisals > Templates. A few templates; Tim picks one when he starts an appraisal (suggested from the
+  // suburb). Here he makes one from blank defaults, duplicates, renames, sets the suburbs each suits, archives one (never deleted) or
+  // restores it, and marks the fallback used when no suburb matches. Editing opens the same set-up and sections screens as an appraisal.
+  async function viewTemplates(keep, showArchived) {
+    header('Templates', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
+    const list = await tplList(true);
+    if (!keep && !$('#main .loading')) return;
+    if (keep && !$('#tplPage')) return;
+    if (!list) { main().innerHTML = `<div class="view-pad" id="tplPage"><span class="agent-flag">Only you see this</span><h1>Templates</h1><div class="card warnc tight"><p class="small" style="margin:0">The templates didn't load. Check you have signal, then open this page again.</p></div></div>`; return; }
+    const live = list.filter(t => !t.archived_at), gone = list.filter(t => t.archived_at);
+    const card = t => `<div class="card tight tpl-card${t.archived_at ? ' gone' : ''}" data-tpl="${esc(t.id)}">
+        <div class="tpl-top"><strong class="tpl-name">${esc(t.name)}</strong>${t.is_default ? ' <span class="pill okp">Fallback</span>' : ''}${t.archived_at ? ' <span class="pill of-off">Archived</span>' : ''}</div>
+        <p class="small tpl-suits" style="margin:4px 0 8px">${esc(tplSuits(t))}</p>
+        ${t.archived_at ? `<div class="toolbar"><button class="btn ghost" type="button" data-tpl-restore="${esc(t.id)}">Restore</button>${plink(`appraisals/templates/${t.id}`, 'View', 'btn link')}</div>`
+        : `<div class="toolbar">${plink(`appraisals/templates/${t.id}`, 'Edit', 'btn primary')}<button class="btn ghost" type="button" data-tpl-dup="${esc(t.id)}">Duplicate</button>${t.is_default ? '' : `<button class="btn ghost" type="button" data-tpl-def="${esc(t.id)}">Make it the fallback</button><button class="btn link" type="button" data-tpl-arch="${esc(t.id)}">Archive</button>`}</div>
+        <details class="tpl-more"><summary>Rename or set its suburbs</summary>
+          <label class="f" for="tplName_${esc(t.id)}">Name</label><input type="text" id="tplName_${esc(t.id)}" maxlength="80" value="${esc(t.name)}">
+          <label class="f" for="tplSubs_${esc(t.id)}">Suburbs it suits <span class="opt">(separate with commas)</span></label><input type="text" id="tplSubs_${esc(t.id)}" value="${esc((t.suburbs || []).join(', '))}">
+          <div class="toolbar"><button class="btn primary" type="button" data-tpl-save="${esc(t.id)}">Save</button></div></details>`}
+        <p class="small tpl-msg" data-tpl-msg="${esc(t.id)}" role="status"></p></div>`;
+    main().innerHTML = `<div class="view-pad" id="tplPage"><span class="agent-flag">Only you see this</span><h1>Templates</h1>
+      <p class="lede">Each new appraisal starts as a copy of one of these: its wording, sections, plans and header. The one for the suburb is suggested, and you can pick another with one tap. Changing a template never changes an appraisal already started, and sent copies never change.</p>
+      <div id="tplList">${live.map(card).join('') || '<div class="card note tight"><p class="small" style="margin:0">No templates yet.</p></div>'}</div>
+      <h2>New template</h2>
+      <div class="card tight" id="tplNew"><p class="small" style="margin:0 0 6px">Starts from the standard wording and sections, the same as an appraisal with no template. Or duplicate one above.</p>
+        <label class="f" for="tplNewName" style="margin-top:0">Name</label><input type="text" id="tplNewName" maxlength="80" placeholder="Coastal homes">
+        <div class="toolbar"><button class="btn primary" type="button" id="tplNewBtn">Make the template</button></div></div>
+      ${gone.length ? `<details class="acc" id="tplGone"${showArchived ? ' open' : ''}><summary>Archived (${gone.length})</summary><div class="in">${gone.map(card).join('')}</div></details>` : ''}
+      <div class="toolbar no-print">${plink('appraisals', 'All appraisals', 'btn ghost')}${plink('appraisals/new', 'New appraisal', 'btn ghost')}</div></div>`;
+    if (!keep) top();
+    const say = (id, m, k) => { const e = $(`[data-tpl-msg="${id}"]`); if (e) { e.textContent = m; e.dataset.kind = k || ''; } };
+    const call = async (btn, id, fn, args, done) => { btn.disabled = true;
+      const { data, error } = await sb.rpc(fn, args); btn.disabled = false;
+      if (error || !data) { const m = netErr(error) ? 'Not saved. Check you have signal, then try again.' : (error && error.message) || 'Not saved. Try again.'; if (id) say(id, m, 'err'); else atBtn(btn, m, 'err'); return null; }
+      const open = !!($('#tplGone') || {}).open; await viewTemplates(true, open); if (done) done(data); return data; };
+    $$('[data-tpl-dup]').forEach(b => b.addEventListener('click', () => call(b, b.dataset.tplDup, 'agent_appraisal_template_duplicate', { p_id: b.dataset.tplDup }, d => say(d.id, 'A copy. Rename it and set its suburbs below, then edit it.', 'ok'))));
+    $$('[data-tpl-def]').forEach(b => b.addEventListener('click', () => call(b, b.dataset.tplDef, 'agent_appraisal_template_set_default', { p_id: b.dataset.tplDef }, d => say(d.id, 'This is now the fallback, used when no template suits the suburb.', 'ok'))));
+    $$('[data-tpl-arch]').forEach(b => b.addEventListener('click', () => { const t = list.find(x => x.id === b.dataset.tplArch);
+      if (!confirm('Archive ' + (t ? t.name : 'this template') + '? It stops being offered for new appraisals. Nothing is deleted, and appraisals started from it keep their own copy.')) return;
+      call(b, b.dataset.tplArch, 'agent_appraisal_template_archive', { p_id: b.dataset.tplArch, p_archive: true }); }));
+    $$('[data-tpl-restore]').forEach(b => b.addEventListener('click', () => call(b, b.dataset.tplRestore, 'agent_appraisal_template_archive', { p_id: b.dataset.tplRestore, p_archive: false }, d => say(d.id, 'Restored.', 'ok'))));
+    $$('[data-tpl-save]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.tplSave, name = $('#tplName_' + id).value.replace(/\s+/g, ' ').trim(), subs = $('#tplSubs_' + id).value.split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const bad = APPR.checkTemplate(name, subs, {}); if (bad) return say(id, bad, 'err');
+      call(b, id, 'agent_appraisal_template_save', { p_id: id, p_name: name, p_suburbs: subs, p_setup: null }, d => say(d.id, 'Saved.', 'ok')); }));
+    $('#tplNewBtn').addEventListener('click', e => { const b = e.currentTarget, name = $('#tplNewName').value.replace(/\s+/g, ' ').trim();
+      const bad = APPR.checkTemplate(name, [], {}); if (bad) return atBtn(b, bad, 'err');
+      call(b, null, 'agent_appraisal_template_save', { p_id: null, p_name: name, p_suburbs: [], p_setup: null }, d => say(d.id, 'Made, from the standard wording. Edit it to make it your own.', 'ok')); });
   }
   async function viewAppraisalView(id, present) {
     header(present ? '' : 'Appraisal', '', 0); actions(false);
@@ -9686,10 +9741,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // New appraisal: from a property on file (the property file's button opens appraisals/new/<property>) or from an address, with the
   // council lookup offered as on the disclosures check. Starting makes the appraisal (and a property file for a new address) and
   // opens its set-up page in place of this one.
-  async function apsStart(pid, addr, btn, different) {
+  async function apsStart(pid, addr, btn, different, tpl) {
     if (btn) { btn.disabled = true; atBtn(btn, 'Starting...', 'busy'); }
     // 034: "It's a different property" starts a new file even though the address looks like one on file (the database records it)
-    const { data, error } = await sb.rpc('agent_appraisal_create', Object.assign({ p_property: pid || null, p_address: addr || null, p_kind: 'standard' }, different ? { p_different: true } : {}));
+    // 048: with the template Tim picked (its set-up is copied into the new appraisal)
+    const { data, error } = await sb.rpc('agent_appraisal_create', Object.assign({ p_property: pid || null, p_address: addr || null, p_kind: 'standard' }, different ? { p_different: true } : {}, tpl ? { p_template: tpl } : {}));
     if (error || !data) { if (btn) { btn.disabled = false; atBtn(btn, netErr(error) ? 'No signal. Try again when you have signal; nothing was made.' : (error && error.message) || 'Not started. Try again.', 'err'); } return null; }
     return data;
   }
@@ -9699,10 +9755,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { history.replaceState({ portal: to }, '', PORTAL_BASE + to); } catch (_) { }
     return portalOpen(to);
   }
+  // 048: the templates a new appraisal can start from (the archived ones never), and the picker: the one suggested from the suburb is
+  // picked, marked "Suggested"; one tap picks another
+  async function tplList(archived) { const { data, error } = await sb.rpc('agent_appraisal_templates_list', { p_archived: !!archived }); return error || !Array.isArray(data) ? null : data; }
+  const tplSuits = t => (t.suburbs || []).length ? 'Suits ' + t.suburbs.join(', ') : t.is_default ? 'The fallback, used when no template suits the suburb' : 'Pick it yourself';
+  function tplPickerHTML(list, suburb, picked) {
+    if (!(list || []).length) return '';
+    const sug = APPR.suggestTemplate(list, suburb), on = picked && list.some(t => t.id === picked) ? picked : (sug || {}).id;
+    return `<h2 id="apsTplH">Template</h2><div class="card tight" id="apsTplCard"><div class="choices" role="radiogroup" aria-labelledby="apsTplH">${list.map(t => `<label class="choice"><input type="radio" name="apsTpl" value="${esc(t.id)}"${t.id === on ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${esc(t.name)}${sug && t.id === sug.id ? ' <span class="pill okp" data-tpl-sug>Suggested</span>' : ''}</span><span class="cd">${esc(tplSuits(t))}</span></span></label>`).join('')}</div>
+      <p class="small" style="margin:8px 0 0">The new appraisal starts as a copy of the template you pick${suburb ? `, suggested for <span translate="no">${esc(suburb)}</span>` : ''}. Changing a template later never changes an appraisal already started. ${plink('appraisals/templates', 'Templates', 'btn link')}</p></div>`;
+  }
+  const tplPicked = () => { const x = $('input[name="apsTpl"]:checked'); return x ? x.value : null; };
   async function viewAppraisalNew(pid) {
     header('New appraisal', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     let props = []; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { props = []; }
+    const tpls = (await tplList(false)) || [];
     if (!$('#main .loading')) return;
     const chosen = pid ? props.find(p => p.id === pid) : null;
     if (pid && !chosen) return viewPortalMissing();
@@ -9712,8 +9780,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag">Only you see this</span><h1>New appraisal report</h1>
         <p class="lede">For <strong translate="no">${esc(chosen.address || 'this property')}</strong>, from its property file. What is on the file is used; nothing is sent to anyone.</p>
         ${mine.length ? `<p class="small" style="margin:12px 0 6px">Already started for this property:</p><div class="card tight"><ul class="needs" id="apsMine">${mine.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(r.setup && r.setup.v ? `appraisals/${r.id}/setup` : `appraisals/${r.id}`, 'Carry on', 'btn ghost')}</span></li>`).join('')}</ul></div>` : ''}
+        ${tplPickerHTML(tpls, APPR.suburbOf(chosen.address), null)}
         <div class="toolbar"><button class="btn primary" type="button" id="apsStartProp">${mine.length ? 'Start another appraisal report' : 'Start the appraisal report'}</button></div></div>`;
-      $('#apsStartProp').addEventListener('click', async e => { const d = await apsStart(pid, null, e.currentTarget); if (d) apsOpenSetup(d.appraisal_id); });
+      $('#apsStartProp').addEventListener('click', async e => { const d = await apsStart(pid, null, e.currentTarget, false, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); });
       top(); return;
     }
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -9721,8 +9790,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="lede">Choose a property on file, or start one from its address. Nothing is sent to anyone.</p>
       <label class="f" for="apsAddr" style="margin-top:0">Address</label><input type="text" id="apsAddr" data-nodirty autocomplete="off" placeholder="Street, suburb, Dunedin">
       <div id="apsMatches"></div>
+      <div id="apsTplWrap">${tplPickerHTML(tpls, '', null)}</div>
       <div class="toolbar"><button class="btn primary" type="button" id="apsNewAddr">Start from this address</button></div>
       <div id="crAps"></div></div>`;
+    // the suggestion follows the suburb typed, until Tim picks one himself
+    let tplTapped = false, tplSub = '';
+    $('#apsTplWrap').addEventListener('change', e => { if (e.target && e.target.name === 'apsTpl') tplTapped = true; });
+    const tplFollow = () => { const sub = APPR.suburbOf($('#apsAddr').value); if (sub === tplSub) return; tplSub = sub; $('#apsTplWrap').innerHTML = tplPickerHTML(tpls, sub, tplTapped ? tplPicked() : null); };
     const draw = () => {
       const raw = $('#apsAddr').value, q = norm(raw); let m = [];
       // 034: the same property written another way ("Rd" for "Road", extra commas, "Flat 2, 14" for "2/14") counts as on file; one that
@@ -9735,23 +9809,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#apsMatches').innerHTML = m.length ? `<p class="small" style="margin:12px 0 6px">${exact || same ? 'Already on file. Choose it to keep one record of the property:' : 'Possibly on file. If it is the same property, choose it to keep one record:'}</p>${m.map(p => `<div class="card tight insp-match"><div><strong translate="no">${esc(p.address)}</strong><br>${stagePill(p.stage)}${kind(p) === 'maybe' ? ' <span class="small">possible match</span>' : ''}</div><button class="btn ${kind(p) === 'same' ? 'primary' : 'ghost'}" type="button" data-aps-prop="${esc(p.id)}">Appraise this one</button></div>`).join('')}`
         + (same ? `<div class="toolbar"><button class="btn ghost" type="button" id="apsDiffer">It's a different property</button></div>` : '') : '';
       const nb = $('#apsNewAddr'); nb.disabled = exact || same; atBtn(nb, exact ? 'This address is already on file. Choose it above.' : same ? 'This address looks like one on file. Choose it above, or say it\'s a different property.' : '', 'err');
-      $$('[data-aps-prop]').forEach(b => b.addEventListener('click', async () => { const d = await apsStart(b.dataset.apsProp, null, b); if (d) apsOpenSetup(d.appraisal_id); }));
+      $$('[data-aps-prop]').forEach(b => b.addEventListener('click', async () => { const d = await apsStart(b.dataset.apsProp, null, b, false, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); }));
       const df = $('#apsDiffer'); if (df) df.addEventListener('click', async () => { const a = $('#apsAddr').value.replace(/\s+/g, ' ').trim();
         if (!confirm('Start a new property file for ' + a + '? It will be kept apart from the one that looks the same, and your choice is recorded.')) return;
-        const d = await apsStart(null, a, df, true); if (d) apsOpenSetup(d.appraisal_id); });
+        const d = await apsStart(null, a, df, true, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); });
     };
-    $('#apsAddr').addEventListener('input', draw);
+    $('#apsAddr').addEventListener('input', draw); $('#apsAddr').addEventListener('input', tplFollow);
     $('#apsNewAddr').addEventListener('click', async e => {
       const b = e.currentTarget, a = $('#apsAddr').value.replace(/\s+/g, ' ').trim();
       if (a.length < 3) { atBtn(b, 'Add the address.', 'err'); return; }
-      const d = await apsStart(null, a, b); if (d) apsOpenSetup(d.appraisal_id);
+      const d = await apsStart(null, a, b, false, tplPicked()); if (d) apsOpenSetup(d.appraisal_id);
     });
     // the council lookup, once an address is entered: "Start the appraisal and use these" makes the appraisal and its property file,
     // uses the ticked values on the file, then opens the set-up. A retry uses the same appraisal, never a second.
     let made = null, madeFor = '';
     crAddressHook($('#apsAddr'), $('#crAps'), () => ({ pid: null, useLabel: 'Start the appraisal and use these',
       before: async () => { const a = $('#apsAddr').value.replace(/\s+/g, ' ').trim(); if (made && madeFor === a) return made.property_id;
-        const d = await apsStart(null, a, $('#apsNewAddr')); if (!d) return null; made = d; madeFor = a; return d.property_id; },
+        const d = await apsStart(null, a, $('#apsNewAddr'), false, tplPicked()); if (!d) return null; made = d; madeFor = a; return d.property_id; },
       onUsed: () => { if (made) apsOpenSetup(made.appraisal_id); } }));
     top(); $('#apsAddr').focus();
   }
@@ -9765,11 +9839,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['relab', 'Relab, signed in', 'Only for an ownership check or a valuation REINZ lacks.', false],
   ];
   const APS_CAMPAIGN = [['standard', 'Standard home', '3 to 4 weeks'], ['larger', 'Larger or high-end home', '6 to 8 weeks, a longer curve'], ['land', 'Section or bare land', 'About 6 months, charted by month'], ['weeks', 'A number of weeks', 'Any number from 1 to ' + APPR.MAX_WEEKS]];
-  async function viewAppraisalSetup(id) {
-    header('Appraisal set-up', '', 0); actions(false);
+  // 048: a template opened on the same screens as an appraisal: a set-up record that is never sent (no address, owners, range, comparables,
+  // or private notes). An archived one is read only, as a sent appraisal is.
+  async function tplRec(id) {
+    let t = null; try { const d = await must(sb.from('appraisal_templates').select('*').eq('id', id)); t = Array.isArray(d) ? d[0] : d; } catch (_) { t = null; }
+    return t ? { id: t.id, isTemplate: true, name: t.name, suburbs: t.suburbs || [], is_default: !!t.is_default, archived_at: t.archived_at || null, setup: Object.assign({}, t.setup || {}, { v: 1 }),
+      status: 'draft', address: '', title: t.name, fields: {}, private_notes: '' } : null;
+  }
+  async function viewAppraisalSetup(id, tpl) {
+    header(tpl ? 'Template set-up' : 'Appraisal set-up', '', 0); actions(false);
     document.body.classList.remove('apv-present');
     main().innerHTML = '<div class="loading">Loading...</div>';
-    let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    // 048: the templates, for "Switch template" on an appraisal that isn't sent
+    const tpls = tpl || !rec || rec.status === 'sent' ? [] : ((await tplList(false)) || []);
     await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
@@ -9786,7 +9869,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const firstName = x => String((x.pref_name || '').trim() || (x.legal_name || '').trim().split(/\s+/)[0] || '').trim();
     const ownerNames = owners.map(firstName).filter(Boolean);
     const S = Object.assign({ method: 'deadline', basis: 'comparables', header: 'claude', tabs: {} }, JSON.parse(JSON.stringify(rec.setup)));
-    if (S.suburb == null) S.suburb = APPR.suburbOf(rec.address);
+    if (tpl) S.header = 'claude';   // a template's header is a library clip (an upload belongs to one appraisal)
+    if (S.suburb == null && !tpl) S.suburb = APPR.suburbOf(rec.address);
     if (S.note == null) S.note = APPR.DEFAULT_NOTE;
     if (S.priceWording == null) S.priceWording = APPR.PRICE_WORDING;
     if (S.preparedFor == null) S.preparedFor = rec.prepared_for || (ownerNames.length > 1 ? ownerNames.slice(0, -1).join(', ') + ' and ' + ownerNames.slice(-1) : ownerNames[0] || '');
@@ -9794,7 +9878,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!parts.length) parts = [{ key: 'A', option: 'Your home', low: '', high: '' }];
     // 047: Before you sell, Tim's recommendations to improve or present the home, kept with the set-up and written above the price
     let preps = (Array.isArray(S.prep) ? S.prep : []).filter(x => x && typeof x === 'object').map(x => ({ what: x.what || '', why: x.why || '', cost: x.cost || '', who: x.who || '', tag: x.tag === 'plan' ? 'plan' : 'rec' }));
-    const sent = rec.status === 'sent';
+    const sent = tpl ? !!rec.archived_at : rec.status === 'sent';
+    // 048: the order of the sections, the ones switched off, the standard wording and the plans offered (a copy of the template's)
+    let order = APPR.orderOf(S); const offSet = new Set(APPR.offOf(S)), W = APPR.wordsOf(S);
+    const plansOff = new Set(Array.isArray(S.plansOff) ? S.plansOff.map(String) : []);
     const radio = (name, val, title, desc, on, off) => `<label class="choice${off ? ' off' : ''}"><input type="radio" name="${name}" value="${esc(val)}"${on ? ' checked' : ''}${off ? ' disabled' : ''}><span class="mark"></span><span><span class="ct">${title}</span>${desc ? `<span class="cd">${desc}</span>` : ''}</span></label>`;
     const PK = typeof PACKAGES !== 'undefined' ? PACKAGES : {};
     const partsHTML = () => parts.map((r, i) => `<div class="card tight aps-part" data-part="${i}"><label class="f" for="apsPart${i}" style="margin-top:0">Part</label><input type="text" id="apsPart${i}" value="${esc(r.option)}" placeholder="Your home">
@@ -9809,10 +9896,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="choices" role="radiogroup" aria-label="Whose idea it is">${radio('apsPrepTag' + i, 'plan', 'Your plan', 'They raised it', x.tag === 'plan')}${radio('apsPrepTag' + i, 'rec', 'Recommended', 'Your advice', x.tag !== 'plan')}</div>
         <div class="toolbar" style="margin-top:6px">${i ? `<button class="btn link" type="button" data-aps-prep-up="${i}">Move up</button>` : ''}${i < preps.length - 1 ? `<button class="btn link" type="button" data-aps-prep-down="${i}">Move down</button>` : ''}<button class="btn link" type="button" data-aps-prep-rm="${i}">Remove</button></div></div>`).join('')
       : '<p class="small" style="margin:0 0 6px" id="apsPrepNone">None yet, so the appraisal has no Before you sell section.</p>';
-    main().innerHTML = `<div class="view-pad aps" id="apsPage"><span class="agent-flag">Only you see this</span><h1>Appraisal set-up</h1>
-      <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
-      ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so it can\'t be changed. A sent copy never changes.</p></div>' : ''}
-      <h2 id="apsTabsH">Browser tabs to have open</h2>
+    const orderHTML = () => order.map((k, i) => `<li class="aps-ord" data-ord="${k}"><span class="aps-ord-n">${esc(APPR.TPL_BLOCKS[k])}</span><span class="aps-ord-b">${APPR.TPL_OFFABLE.includes(k)
+        ? `<label class="aps-show"><input type="checkbox" data-aps-show="${k}"${offSet.has(k) ? '' : ' checked'}> Show</label>` : `<span class="small">${k === 'price' ? 'Always shown' : 'Shows when it has something'}</span>`}
+        ${i ? `<button class="btn link" type="button" data-aps-ord-up="${i}" aria-label="Move ${esc(APPR.TPL_BLOCKS[k])} up">Up</button>` : ''}${i < order.length - 1 ? `<button class="btn link" type="button" data-aps-ord-down="${i}" aria-label="Move ${esc(APPR.TPL_BLOCKS[k])} down">Down</button>` : ''}</span></li>`).join('');
+    const wIn = (k, label, rows) => rows ? `<label class="f" for="apsW_${k}">${label}</label><textarea id="apsW_${k}" rows="${rows}">${esc(k === 'panel' ? W.panel.join('\n\n') : W[k])}</textarea>`
+      : `<label class="f" for="apsW_${k}">${label}</label><input type="text" id="apsW_${k}" maxlength="120" value="${esc(W[k])}">`;
+    const tplNow = !tpl && S.template && S.template.id ? S.template : null;
+    main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
+      <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
+      ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
+      ${tpl ? `<h2>The template</h2>
+      <div class="card tight" id="aptCard"><p class="small" style="margin:0 0 6px">A template is never sent. A new appraisal starts as a copy of it, so changing it here never changes an appraisal already started.</p>
+        <label class="f" for="aptName" style="margin-top:0">Name</label><input type="text" id="aptName" maxlength="80" value="${esc(rec.name)}">
+        <label class="f" for="aptSuburbs">Suburbs it suits <span class="opt">(separate with commas; suggested when an appraisal is in one of them)</span></label><input type="text" id="aptSuburbs" value="${esc((rec.suburbs || []).join(', '))}">
+        <p class="small" style="margin:6px 0 0">${rec.is_default ? 'This is the fallback, used when no template suits the suburb.' : 'Make it the fallback on Templates.'}</p></div>`
+      : tpls.length && !sent ? `<h2 id="apsTplH">Template</h2>
+      <div class="card tight" id="apsTplCard"><p class="small" style="margin:0 0 6px">${tplNow ? `Started from <strong>${esc(tplNow.name)}</strong>.` : 'Started without a template.'} Tap another to use its wording, sections, plans and header instead. Who it's for, the suburb, your range, your notes and anything you have uploaded stay.</p>
+        <div class="choices" role="radiogroup" aria-labelledby="apsTplH">${tpls.map(t => radio('apsTplSw', t.id, esc(t.name), esc(tplSuits(t)), tplNow && tplNow.id === t.id)).join('')}</div>
+        <p class="small aps-missing" id="apsTplMsg" role="status"></p></div>` : ''}
+      ${tpl ? '' : `<h2 id="apsTabsH">Browser tabs to have open</h2>
       <div class="card tight" id="apsTabs"><p class="small" style="margin:0 0 8px">Before anything is gathered for you, have these open in this browser. Tick each one that is open.</p>
         <div class="choices">${APS_TABS.map(([k, t, d]) => `<label class="choice cb"><input type="checkbox" data-aps-tab="${k}"${S.tabs[k] ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${esc(t)}</span><span class="cd">${esc(d)}</span></span></label>`).join('')}</div>
         <p class="small" style="margin:8px 0 0">Council records need nothing open.</p>
@@ -9823,15 +9925,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="apsSuburb">Suburb</label><input type="text" id="apsSuburb" value="${esc(S.suburb)}">
         <p class="small" id="apsHill" style="margin:6px 0 0"></p>
         <div id="apsLinkWrap"><label class="f" for="apsLink">Your link to this suburb <span class="opt">(optional: shown only if you write it)</span></label><input type="text" id="apsLink" value="${esc(S.suburbLink || '')}"></div>
-      </div>
+      </div>`}
       <h2>Your note to them</h2>
       <div class="card tight"><label class="f" for="apsNote" style="margin-top:0">Your note <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsNote" rows="6">${esc(S.note)}</textarea>
         <p class="small" style="margin:6px 0 0">{{reach}} becomes how to reach you, as your Call, Text and Email switches on ${plink('settings/about', 'About and contact', 'btn link')} allow. With them all off, the sentence holding it is left out.</p></div>
-      <h2>Your range</h2>
+      ${tpl ? '' : `<h2>Your range</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">One range for each part that sells. These are your figures: nothing is priced for you.</p>
         <div id="apsParts">${partsHTML()}</div>
         <button class="btn link" type="button" id="apsAddPart">Add a part</button>
-        <p class="small" style="margin:6px 0 0">For an "as it is" estimate beside one with the work done, use two parts: the first shows as a smaller pile of cherries beside the second.</p></div>
+        <p class="small" style="margin:6px 0 0">For an "as it is" estimate beside one with the work done, use two parts: the first shows as a smaller pile of cherries beside the second.</p></div>`}
       <h2>Before you sell</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">What would improve or present the home, shown just above the price. With two parts, a line says the range assumes this work is done.</p>
         <div id="apsPreps">${prepHTML()}</div>
@@ -9839,32 +9941,66 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Your price wording</h2>
       <div class="card tight"><label class="f" for="apsPriceWords" style="margin-top:0">Beside the price pyramid in your opinion of price <span class="opt">(a blank line starts a new paragraph; clear it and none shows)</span></label><textarea id="apsPriceWords" rows="6">${esc(S.priceWording)}</textarea>
         <p class="small" style="margin:6px 0 0">The pyramid shows your range from "got to be better than" to the top of your range, halfway up the red peak. The tip of the peak never carries a number.</p></div>
-      <h2>How long the campaign should be</h2>
+      ${tpl ? '' : `<h2>How long the campaign should be</h2>
       <div class="card tight"><div class="choices" id="apsCamp">${APS_CAMPAIGN.map(([k, t, d]) => radio('apsCamp', k, esc(t), esc(d), (S.campaign || {}).kind === k)).join('')}</div>
-        <div id="apsWeeksWrap"><label class="f" for="apsWeeks">Number of weeks</label><input type="number" id="apsWeeks" min="1" max="${APPR.MAX_WEEKS}" inputmode="numeric" value="${esc((S.campaign || {}).weeks || '')}"></div></div>
+        <div id="apsWeeksWrap"><label class="f" for="apsWeeks">Number of weeks</label><input type="number" id="apsWeeks" min="1" max="${APPR.MAX_WEEKS}" inputmode="numeric" value="${esc((S.campaign || {}).weeks || '')}"></div></div>`}
       <h2>Sale method</h2>
       <div class="card tight"><div class="choices" id="apsMethod">${APPR.METHODS.map(m => radio('apsMethod', m.key, esc(m.name), '', S.method === m.key)).join('')}</div>
-        <label class="f" for="apsMethodText">How you'd sell it, in your words <span class="opt">(optional)</span></label><textarea id="apsMethodText" rows="3">${esc(S.methodText || '')}</textarea></div>
+        ${tpl ? '<p class="small" style="margin:8px 0 0">The campaign length, and your own sentence on how you\'d sell it, are asked on each appraisal.</p>' : `<label class="f" for="apsMethodText">How you'd sell it, in your words <span class="opt">(optional)</span></label><textarea id="apsMethodText" rows="3">${esc(S.methodText || '')}</textarea>`}</div>
       <h2>Pricing basis</h2>
       <div class="card tight"><div class="choices" id="apsBasis">${radio('apsBasis', 'comparables', 'Comparable sales', 'The standard appraisal', true)}${radio('apsBasis', 'nocomps', 'No comparables', 'Coming later', false, true)}${radio('apsBasis', 'yield', 'Net yield', 'Coming later', false, true)}</div></div>
       <h2>Marketing plan</h2>
-      <div class="card tight"><p class="small" style="margin:0 0 6px">The one you pick shows first, marked as recommended.</p><div class="choices" id="apsPlan">${Object.keys(PK).map(k => radio('apsPlan', k, esc(PK[k].name), esc(APPR.dollars(PK[k].price)) + ' incl. GST', S.plan === k)).join('')}${radio('apsPlan', 'custom', 'Build your own', 'Chosen item by item', S.plan === 'custom')}</div></div>
+      <div class="card tight"><p class="small" style="margin:0 0 6px">The one you pick shows first, marked as recommended.</p><div class="choices" id="apsPlan">${Object.keys(PK).map(k => radio('apsPlan', k, esc(PK[k].name), esc(APPR.dollars(PK[k].price)) + ' incl. GST', S.plan === k)).join('')}${radio('apsPlan', 'custom', 'Build your own', 'Chosen item by item', S.plan === 'custom')}</div>
+        <p class="small" style="margin:10px 0 4px"><strong>Plans offered</strong> (the recommended one always is; prices come from the shared price list)</p>
+        <div class="aps-offer" id="apsOffer">${Object.keys(PK).concat('custom').map(k => `<label class="aps-show"><input type="checkbox" data-aps-offer="${esc(k)}"${plansOff.has(k) ? '' : ' checked'}> ${esc(k === 'custom' ? 'Build your own' : PK[k].name)}</label>`).join('')}</div></div>
       <h2>Header image or video</h2>
-      <div class="card tight"><div class="choices" id="apsHeader">${radio('apsHeader', 'claude', 'Leave it to Claude', 'Footage from your Dunedin NZ Visual Library clips, credited DunedinNZ', S.header !== 'own')}${radio('apsHeader', 'own', 'Use my own', 'A photo or video you upload', S.header === 'own')}</div>
+      <div class="card tight"><div class="choices" id="apsHeader">${radio('apsHeader', 'claude', 'Leave it to Claude', 'Footage from your Dunedin NZ Visual Library clips, credited DunedinNZ', S.header !== 'own')}${tpl ? '' : radio('apsHeader', 'own', 'Use my own', 'A photo or video you upload', S.header === 'own')}</div>
         <div id="apsClipWrap"${S.header === 'own' ? ' hidden' : ''}>${hlPickerHTML(hlLib, hlUrls, (() => { const ho = Object.assign({}, S.headerOpt || {}); if (!ho.clip && !String(ho.url || '').trim()) ho.clip = (hlLib.find(c => c.is_default && !c.archived_at) || {}).id || ''; return ho; })(), 'apsClip', '')}</div>
-        <p class="small" style="margin:8px 0 0">Frame it, and set how slowly it plays, on the ${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn link')} screen. Your own photo or video is uploaded there too.</p></div>
-      <h2>Private notes</h2>
-      <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>
-      ${sent ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="apsSave">Save and write the appraisal</button></div>'}
-      <div class="toolbar no-print" id="apsAfter">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div>
+        <p class="small" style="margin:8px 0 0">${tpl ? `Frame it on the ${plink(`appraisals/templates/${rec.id}/sections`, 'Sections', 'btn link')} screen. With no clip chosen, the library's default is used.` : `Frame it, and set how slowly it plays, on the ${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn link')} screen. Your own photo or video is uploaded there too.`}</p></div>
+      <h2>Headings and standard wording</h2>
+      <div class="card tight" id="apsWords"><p class="small" style="margin:0 0 6px">The words every appraisal ${tpl ? 'from this template' : 'here'} is written with. Clear a heading and the standard one is used.</p>
+        ${wIn('price', 'The price heading')}${wIn('sell', 'The campaign heading')}${wIn('methods', 'The sale methods heading')}${wIn('methodsBlurb', 'The line under it <span class="opt">(clear it and none shows)</span>', 2)}
+        ${wIn('plans', 'The marketing plans heading')}${wIn('panelTitle', 'The heading of the panel about you')}${wIn('panel', 'The panel about you <span class="opt">(a blank line starts a new paragraph)</span>', 4)}
+        <label class="aps-show" style="margin-top:10px"><input type="checkbox" id="apsDalmore"${S.dalmore === false ? '' : ' checked'}> Mention where you live <span class="small">(only ever on Pine Hill, Liberton and Dalmore appraisals)</span></label>
+        ${wIn('closing', 'A closing paragraph <span class="opt">(optional: after everything else; a blank line starts a new paragraph)</span>', 3)}</div>
+      <h2>Sections and their order</h2>
+      <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
+      ${tpl ? '' : `<h2>Private notes</h2>
+      <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>`}
+      ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="apsSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
+      <div class="toolbar no-print" id="apsAfter">${tpl ? plink('appraisals/templates', 'All templates', 'btn ghost') + plink(`appraisals/templates/${rec.id}/sections`, 'Sections', 'btn ghost')
+        : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div>
     </div>`;
+    // 048: the order: up and down, the order kept on screen (and what is ticked) until saved
+    const readShow = () => { $$('[data-aps-show]').forEach(c => { if (c.checked) offSet.delete(c.dataset.apsShow); else offSet.add(c.dataset.apsShow); }); };
+    const wireOrder = () => { $$('[data-aps-ord-up], [data-aps-ord-down]').forEach(b => b.addEventListener('click', () => { readShow();
+      const i = +(b.dataset.apsOrdUp || b.dataset.apsOrdDown), to = b.dataset.apsOrdUp ? i - 1 : i + 1; order.splice(to, 0, order.splice(i, 1)[0]); JDIRTY = true;
+      $('#apsOrder').innerHTML = orderHTML(); wireOrder(); const n = $(`#apsOrder [data-ord="${order[to]}"] button`); if (n) n.focus(); })); };
+    wireOrder();
+    // the set-up's own parts this screen writes, for an appraisal and a template alike
+    const readCommon = () => { readShow(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
+      w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();
+      w.panel = $('#apsW_panel').value.split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      return { order: order.slice(), off: Object.fromEntries([...offSet].map(k => [k, true])), words: w, dalmore: !!$('#apsDalmore').checked,
+        plansOff: $$('[data-aps-offer]').filter(c => !c.checked).map(c => c.dataset.apsOffer) }; };
+    // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
+    $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
+      const t = tpls.find(x => x.id === r.value), msg = $('#apsTplMsg'); if (!t) return;
+      if (!confirm('Use the ' + t.name + ' template? Its wording, sections, plans and header replace this appraisal\'s. Who it\'s for, the suburb, your range and your notes stay.')) { $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
+      const next = APPR.applyTemplate(rec.setup, t), ranges = ((rec.fields || {}).ranges || []);
+      const w = ranges.length && !APPR.checkSetup(next, ranges) ? APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
+      msg.textContent = 'Switching...'; msg.dataset.kind = '';
+      const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: null, p_status: null });
+      if (error || !data) { msg.textContent = netErr(error) ? 'Not switched. Check you have signal, then try again.' : 'Not switched: ' + ((error && error.message) || 'try again.'); msg.dataset.kind = 'err'; return; }
+      JDIRTY = false; return viewAppraisalSetup(rec.id);
+    }));
     const val = n => { const x = $(`input[name="${n}"]:checked`); return x ? x.value : ''; };
     const readParts = () => { parts = parts.map((r, i) => ({ key: r.key, option: ($('#apsPart' + i) || {}).value || '', low: ($('#apsLo' + i) || {}).value || '', high: ($('#apsHi' + i) || {}).value || '' })); };
     const redrawParts = () => { $('#apsParts').innerHTML = partsHTML(); wireParts(); };
     const wireParts = () => $$('[data-aps-rm]').forEach(b => b.addEventListener('click', () => { readParts(); parts.splice(+b.dataset.apsRm, 1); JDIRTY = true; redrawParts(); }));
     wireParts();
     // 047: a second part is the estimate with the work done, and the first becomes "as it is" unless Tim has named it
-    $('#apsAddPart').addEventListener('click', () => { readParts(); const used = parts.map(r => r.key); let k = 65; while (used.includes(String.fromCharCode(k))) k++;
+    if ($('#apsAddPart')) $('#apsAddPart').addEventListener('click', () => { readParts(); const used = parts.map(r => r.key); let k = 65; while (used.includes(String.fromCharCode(k))) k++;
       if (parts.length === 1 && /^\s*(your home|your property)?\s*$/i.test(parts[0].option)) parts[0].option = APPR.PAIR_NAMES[0];
       parts.push({ key: String.fromCharCode(k), option: parts.length === 1 ? APPR.PAIR_NAMES[1] : '', low: '', high: '' }); JDIRTY = true; redrawParts(); const n = $('#apsLo' + (parts.length - 1)); if (n) n.focus(); });
     const readPreps = () => { preps = preps.map((x, i) => ({ what: ($('#apsPrepWhat' + i) || {}).value || '', why: ($('#apsPrepWhy' + i) || {}).value || '', cost: ($('#apsPrepCost' + i) || {}).value || '',
@@ -9880,11 +10016,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#apsAddPrep').addEventListener('click', () => { readPreps(); if (preps.length >= APPR.PREP_MAX) { atBtn($('#apsAddPrep'), 'Up to ' + APPR.PREP_MAX + ' recommendations.', 'err'); return; } preps.push({ what: '', why: '', cost: '', who: '', tag: 'rec' }); JDIRTY = true; redrawPreps(); const n = $('#apsPrepWhat' + (preps.length - 1)); if (n) n.focus(); });
     // what follows the choices on screen: the tabs still to open, the Dalmore line or the suburb link, the weeks box, the sentence's default
     const follow = () => {
+      if (!tpl) {
       const miss = APS_TABS.filter(([k, , , need]) => need && !$(`[data-aps-tab="${k}"]`).checked).map(x => x[1].replace(/, signed in$/, ''));
       const ms = $('#apsTabsMissing'); ms.textContent = miss.length ? 'Still to open: ' + miss.join(', ') + '.' : 'REINZ is open. Open the others only if you need them.'; ms.dataset.kind = miss.length ? 'err' : 'ok';
-      const hill = APPR.isHill($('#apsSuburb').value);
-      $('#apsHill').textContent = hill ? 'The line about where you live shows on this appraisal: ' + APPR.DALMORE_LINE : 'Where you live is not mentioned outside Pine Hill, Liberton and Dalmore. You can add your own link to this suburb below.';
+      const hill = APPR.isHill($('#apsSuburb').value), keep = $('#apsDalmore').checked;
+      // 048: the line also needs its template (or this set-up) to keep it
+      $('#apsHill').textContent = hill && keep ? 'The line about where you live shows on this appraisal: ' + APPR.DALMORE_LINE : hill ? 'Where you live is left out of this appraisal (see Headings and standard wording).' : 'Where you live is not mentioned outside Pine Hill, Liberton and Dalmore. You can add your own link to this suburb below.';
       $('#apsLinkWrap').hidden = hill;
+      }
+      if (tpl) { $('#apsClipWrap').hidden = false; $$('#apsClipWrap .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked)); return; }
       $('#apsWeeksWrap').hidden = val('apsCamp') !== 'weeks';
       $('#apsClipWrap').hidden = val('apsHeader') === 'own';
       $$('#apsClipWrap .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked));
@@ -9893,7 +10033,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     $('#apsPage').addEventListener('input', follow); $('#apsPage').addEventListener('change', follow); follow();
     const sv = $('#apsSave');
-    if (sv) sv.addEventListener('click', async () => {
+    // 048: a template saves its name, its suburbs and its set-up (set-up only: the database keeps nothing else)
+    if (sv && tpl) sv.addEventListener('click', async () => {
+      readPreps();
+      const name = $('#aptName').value.replace(/\s+/g, ' ').trim(), subs = $('#aptSuburbs').value.split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      const next = Object.assign({}, S, { v: 1, note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500), method: val('apsMethod') || 'deadline',
+        basis: val('apsBasis') || 'comparables', plan: val('apsPlan') || '', header: 'claude',
+        prep: preps.map(x => ({ what: x.what.replace(/\s+/g, ' ').trim(), why: x.why.replace(/\s+/g, ' ').trim(), cost: x.cost.replace(/\s+/g, ' ').trim(), who: x.who.replace(/\s+/g, ' ').trim(), tag: x.tag })).filter(x => x.what || x.why || x.cost || x.who) }, readCommon());
+      if (APPR.CLIP_ID.test(val('apsClip'))) next.headerOpt = Object.assign({}, S.headerOpt || {}, { clip: val('apsClip') });
+      const bad = APPR.checkTemplate(name, subs, next) || ((next.prep || []).some(x => !x.what) ? 'Each recommendation in Before you sell needs what to do.' : '');
+      if (bad) { atBtn(sv, bad, 'err'); return; }
+      sv.disabled = true; atBtn(sv, 'Saving...', 'busy');
+      const { data, error } = await sb.rpc('agent_appraisal_template_save', { p_id: rec.id, p_name: name, p_suburbs: subs, p_setup: next });
+      sv.disabled = false;
+      if (error || !data) { atBtn(sv, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return; }
+      Object.assign(S, data.setup || next); rec.name = data.name; rec.suburbs = data.suburbs; JDIRTY = false;
+      atBtn(sv, 'Saved. New appraisals from this template start with these choices; appraisals already started keep their own.', 'ok');
+    });
+    else if (sv) sv.addEventListener('click', async () => {
       readParts(); readPreps();
       const ranges = parts.map(r => ({ key: r.key, option: String(r.option).replace(/\s+/g, ' ').trim(), low: Math.round(num(r.low)), high: Math.round(num(r.high)) }));
       const tabs = {}; APS_TABS.forEach(([k]) => { tabs[k] = !!$(`[data-aps-tab="${k}"]`).checked; });
@@ -9901,7 +10058,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         suburbLink: APPR.isHill($('#apsSuburb').value) ? '' : $('#apsLink').value.replace(/\s+/g, ' ').trim(), note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500),
         campaign: camp === 'weeks' ? { kind: camp, weeks: Math.round(+$('#apsWeeks').value) || 0 } : { kind: camp }, method: val('apsMethod'), methodText: $('#apsMethodText').value.trim(),
         basis: val('apsBasis') || 'comparables', plan: val('apsPlan'), header: val('apsHeader') || 'claude',
-        prep: preps.map(x => ({ what: x.what.replace(/\s+/g, ' ').trim(), why: x.why.replace(/\s+/g, ' ').trim(), cost: x.cost.replace(/\s+/g, ' ').trim(), who: x.who.replace(/\s+/g, ' ').trim(), tag: x.tag })).filter(x => x.what || x.why || x.cost || x.who) });
+        prep: preps.map(x => ({ what: x.what.replace(/\s+/g, ' ').trim(), why: x.why.replace(/\s+/g, ' ').trim(), cost: x.cost.replace(/\s+/g, ' ').trim(), who: x.who.replace(/\s+/g, ' ').trim(), tag: x.tag })).filter(x => x.what || x.why || x.cost || x.who) }, readCommon());
       // 041: the library clip chosen under "Leave it to Claude" (a clip replaces a link typed before the library)
       if (next.header !== 'own' && APPR.CLIP_ID.test(val('apsClip'))) next.headerOpt = Object.assign({}, S.headerOpt || {}, { clip: val('apsClip'), url: '' });
       const bad = APPR.checkSetup(next, ranges); if (bad) { atBtn(sv, bad, 'err'); return; }
@@ -11453,10 +11610,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
   }
   const abSizeErr = e => /maximum allowed size|exceeded|too large|payload/i.test(String((e && e.message) || ''));
-  async function viewAppraisalSections(id, keep) {
+  // tpl (048): a template's sections: the header clip, the mockup listing switched on or off, and the reviews; nothing belonging to one
+  // appraisal (uploads, a video address, the lines heard, photos, the advertisement, the ideal buyers or private notes)
+  async function viewAppraisalSections(id, keep, tpl) {
     header('Sections', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
-    let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!keep && !$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
@@ -11464,14 +11623,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
       top(); return;
     }
-    const pid = okId(rec.property_id) ? rec.property_id : null, sent = rec.status === 'sent';
+    const pid = !tpl && okId(rec.property_id) ? rec.property_id : null, sent = tpl ? !!rec.archived_at : rec.status === 'sent';
     let photos = [], facts = [], rooms = [], assets = [], nTicked = 0;
     if (pid) {
       try { photos = ((await must(sb.from('property_documents').select('id,kind,path,bucket,room,caption,mime_type,archived_at,created_at').eq('property_id', pid))) || []).filter(d => d.kind === 'Photo' && !d.archived_at && /^image\//.test(d.mime_type || '') && okId(d.id)); } catch (_) { photos = []; }
       facts = await profileLoad(pid);
       try { rooms = ((await must(sb.from('property_rooms').select('id,base,label,position,tim_class,archived_at').eq('property_id', pid))) || []).map(r => ({ base: r.base, tim_class: r.tim_class || '', position: r.position, archived: !!r.archived_at })); } catch (_) { rooms = []; }
     }
-    try { assets = ((await must(sb.from('appraisal_assets').select('*').eq('appraisal_id', rec.id))) || []).filter(a => okId(a.id)); } catch (_) { assets = []; }
+    if (!tpl) try { assets = ((await must(sb.from('appraisal_assets').select('*').eq('appraisal_id', rec.id))) || []).filter(a => okId(a.id)); } catch (_) { assets = []; }
     try { nTicked = ((await must(sb.from('tim_reviews').select('id').eq('ticked', true))) || []).length; } catch (_) { nTicked = 0; }
     const urls = assets.length ? await abAssetUrls(rec.id, assets.map(a => a.id)) : {};
     const phUrls = photos.length ? await abHomePhotoUrls(pid, photos.map(d => d.id)) : {};
@@ -11485,7 +11644,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the personal video kept as provider, id and hash (an older set-up's typed link is read once and not kept)
     { const pv0 = APPR.pvOf(S.pvideo); S.pvideo = pv0 ? Object.assign({ provider: pv0.provider, id: pv0.id }, pv0.hash ? { hash: pv0.hash } : {}) : null; }
     let pvTyped = null; const pvShown = () => pvTyped != null ? pvTyped : APPR.videoUrl(APPR.pvOf(S.pvideo));
-    S.header = S.header === 'own' ? 'own' : 'claude';
+    S.header = S.header === 'own' && !tpl ? 'own' : 'claude';
     S.headerOpt = Object.assign({ url: '', asset: '', clip: '', kind: 'image', credit: '', focus: { x: 50, y: 50 }, zoom: 1, bright: 1, speed: APPR.CLIP.speed }, S.headerOpt || {});
     // "Leave it to Claude" with nothing chosen yet: the library's default is shown chosen, and saving here keeps it (until then the page
     // draws the default anyway)
@@ -11515,19 +11674,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
-      main().innerHTML = `<div class="view-pad abs" id="absPage"><span class="agent-flag">Only you see this</span><h1>Sections</h1>
-      <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
-      <p class="small">Each section shows on their appraisal only once it has something in it: a photo or video chosen, or a line you have ticked. Nothing here is sent to anyone.</p>
-      ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so it can\'t be changed. A sent copy never changes.</p></div>' : ''}
+      main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
+      <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
+      <p class="small">${tpl ? 'What every appraisal from this template starts with. The photos, the advertisement, the lines you heard and the ideal buyers belong to each appraisal, so they are chosen there.' : 'Each section shows on their appraisal only once it has something in it: a photo or video chosen, or a line you have ticked. Nothing here is sent to anyone.'}</p>
+      ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
       <h2>Header photo or video</h2>
-      <div class="card tight" id="absHeader"><div class="choices">${['claude', 'own'].map(k => `<label class="choice"><input type="radio" name="absHeader" value="${k}"${S.header === k ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${k === 'claude' ? 'Leave it to Claude' : 'Use my own'}</span><span class="cd">${k === 'claude' ? 'A photo or footage from the Dunedin NZ Visual Library, credited DunedinNZ' : 'A photo or video you upload'}</span></span></label>`).join('')}</div>
+      <div class="card tight" id="absHeader"><div class="choices">${(tpl ? ['claude'] : ['claude', 'own']).map(k => `<label class="choice"><input type="radio" name="absHeader" value="${k}"${S.header === k ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${k === 'claude' ? 'Leave it to Claude' : 'Use my own'}</span><span class="cd">${k === 'claude' ? 'A photo or footage from the Dunedin NZ Visual Library, credited DunedinNZ' : 'A photo or video you upload'}</span></span></label>`).join('')}</div>
         ${S.header === 'claude' ? hlPickerHTML(lib, urls, S.headerOpt, 'absClip', dis)
         : `<p class="small" style="margin:8px 0 6px">For a video, choose the part to use first: a short clip of ${APPR.CLIP.min} to ${APPR.CLIP.max} seconds is made from it on this device and played as a slow loop. Only the clip is uploaded.</p>
           <div class="row2"><div><label class="f" for="absSegStart" style="margin-top:0">Clip starts at (seconds)</label><input type="number" id="absSegStart" min="0" step="1" inputmode="numeric" value="${esc(seg.start)}"${dis}></div><div><label class="f" for="absSegLen" style="margin-top:0">Clip length (${APPR.CLIP.min} to ${APPR.CLIP.max} seconds)</label><input type="number" id="absSegLen" min="${APPR.CLIP.min}" max="${APPR.CLIP.max}" step="1" inputmode="numeric" value="${esc(seg.len)}"${dis}></div></div>
           <label class="f" for="absHeaderFile">Your photo or video <span class="opt">(JPEG, PNG or WebP photo; MP4, WebM or MOV video)</span></label><input type="file" id="absHeaderFile" accept="${AB_PHOTO_TYPES.concat(AB_VIDEO_TYPES).join(',')}"${dis}>
           ${hA ? `<p class="small" style="margin:6px 0 0">Using ${esc(hA.file_name || (hA.kind === 'video' ? 'your video' : 'your photo'))}${hA.kind === 'video' && !hA.still_path ? '. No still frame could be taken from it, so paper copies show no header' : ''}.</p><button class="btn link" type="button" id="absHeaderRm"${dis}>Remove it</button>` : '<p class="small" style="margin:6px 0 0">Nothing uploaded yet, so no header is shown.</p>'}`}
         <div id="absPrev">${previewHTML(hp)}</div></div>
-      <h2>Video introduction</h2>
+      ${tpl ? '' : `<h2>Video introduction</h2>
       <div class="card tight" id="absPv"><p class="small" style="margin:0 0 6px">A personal message on YouTube or Vimeo: paste its link and it sits above your letter. They press play to watch it; nothing loads from YouTube or Vimeo until they do. Without a link, nothing shows.${S.intro.asset ? ' With a link here, it shows in place of the video you uploaded below.' : ''}</p>
         <label class="f" for="absPvUrl" style="margin-top:0">YouTube or Vimeo link <span class="opt">(youtube.com, youtu.be or vimeo.com)</span></label><input type="url" id="absPvUrl" inputmode="url" value="${esc(pvShown())}" placeholder="https://youtu.be/..."${dis}>
         <p class="small" id="absPvNote" style="margin:6px 0 0">${pvShown() ? (APPR.videoEmbed(pvShown()) ? 'This link works. Save to use it.' : 'That isn\'t a YouTube or Vimeo video link, so nothing will show.') : ''}</p></div>
@@ -11539,9 +11698,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${drafted('heard', S.heard.lines.length ? 'Draft again with AI' : 'Draft with AI')}${probs('heard')}
         <div id="absLines">${S.heard.lines.map((l, i) => `<div class="abs-line" data-abline="${i}"><label class="f" for="absL${i}" style="margin-top:0">Line ${i + 1}</label><textarea id="absL${i}" data-abl="${i}" rows="2"${dis}>${esc(l.text || '')}</textarea>
           <div class="choices"><label class="choice cb"><input type="checkbox" data-abt="${i}"${l.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show this line</span></span></label></div><button class="btn link" type="button" data-abr="${i}"${dis}>Remove this line</button></div>`).join('') || '<p class="small" style="margin:8px 0 0">No lines yet.</p>'}</div>
-        <button class="btn link" type="button" id="absHeardAdd"${dis}>Add a line</button>${privBox('heard')}</div>
+        <button class="btn link" type="button" id="absHeardAdd"${dis}>Add a line</button>${privBox('heard')}</div>`}
       <h2>Their home as a mockup listing</h2>
       <div class="card tight" id="absHome"><div class="choices"><label class="choice cb"><input type="checkbox" id="absHomeOn"${S.home.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show the mockup listing</span><span class="cd">Labelled on their page as a mockup, not live. It shows once it has a photo or a ticked advertisement.</span></span></label></div>
+        ${tpl ? '</div>' : `
         <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(phUrls[d.id].url)}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
           : '<p class="small" style="margin:0">No photos on the property file yet. Photos taken at the first visit, filed by room, appear here.</p>'}
         ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order:</p><ol class="apv-list" id="absOrder">${chosen().map((x, i) => { const d = photos.find(p => p.id === x); return `<li>${esc((d && d.room) || 'Photo')}${d && d.caption ? ', ' + esc(d.caption) : ''} <button class="btn link" type="button" data-abup="${i}"${i ? '' : ' disabled'}${dis}>Up</button> <button class="btn link" type="button" data-abdn="${i}"${i < chosen().length - 1 ? '' : ' disabled'}${dis}>Down</button></li>`; }).join('')}</ol>` : ''}
@@ -11552,20 +11712,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${drafted('ad', S.home.ad.title || S.home.ad.body ? 'Draft again with AI' : 'Draft with AI')}${probs('ad')}
         <label class="f" for="absAdTitle">Title</label><input type="text" id="absAdTitle" maxlength="120" value="${esc(S.home.ad.title || '')}" placeholder="To ..."${dis}>
         <label class="f" for="absAdBody">Wording <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="absAdBody" rows="7"${dis}>${esc(S.home.ad.body || '')}</textarea>
-        <div class="choices"><label class="choice cb"><input type="checkbox" id="absAdTick"${S.home.ad.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('ad')}</div>
-      <h2>The ideal buyers</h2>
+        <div class="choices"><label class="choice cb"><input type="checkbox" id="absAdTick"${S.home.ad.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('ad')}</div>`}
+      ${tpl ? '' : `<h2>The ideal buyers</h2>
       <div class="card tight" id="absBuyers"><p class="small" style="margin:0 0 6px">A short summary, in your voice, of their story and the ideal buyers you brainstormed at the first visit.</p>
         ${drafted('buyers', S.buyers.text ? 'Draft again with AI' : 'Draft with AI')}${probs('buyers')}
         <label class="f" for="absBuyText">Summary</label><textarea id="absBuyText" rows="4"${dis}>${esc(S.buyers.text || '')}</textarea>
         <label class="f" for="absBuyTags">Ideal for <span class="opt">(separate with commas)</span></label><input type="text" id="absBuyTags" value="${esc((S.buyers.tags || []).join(', '))}"${dis}>
-        <div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyTick"${S.buyers.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('buyers')}</div>
+        <div class="choices"><label class="choice cb"><input type="checkbox" id="absBuyTick"${S.buyers.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('buyers')}</div>`}
       <h2>Google reviews</h2>
       <div class="card tight" id="absReviews"><div class="choices"><label class="choice cb"><input type="checkbox" id="absRevOn"${S.reviews.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show my ticked Google reviews</span><span class="cd">${nTicked ? nTicked + ' ticked to show, the newest six on the page' : 'None ticked yet, so none would show'}</span></span></label></div>
         <div class="toolbar">${plink('appraisals/reviews', 'Choose which reviews show', 'btn link')}</div></div>
-      <h2>Private notes</h2>
-      <div class="card tight"><label class="f" for="absPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="absPrivate" rows="4"${dis}>${esc(rec.private_notes || '')}</textarea></div>
-      ${sent ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="absSave">Save and write the appraisal</button></div>'}
-      <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div></div>`;
+      ${tpl ? '' : `<h2>Private notes</h2>
+      <div class="card tight"><label class="f" for="absPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="absPrivate" rows="4"${dis}>${esc(rec.private_notes || '')}</textarea></div>`}
+      ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="absSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
+      <div class="toolbar no-print">${tpl ? plink(`appraisals/templates/${rec.id}`, 'Template set-up', 'btn ghost') + plink('appraisals/templates', 'All templates', 'btn ghost')
+        : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div></div>`;
       wire();
     };
     // what is on screen, into S (before any redraw and before saving)
@@ -11592,6 +11753,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // saves the set-up and, once the set-up is complete, writes the sections (only ticked and uploaded things reach them)
     const save = async (btn, okMsg) => {
       read();
+      if (tpl) {   // 048: the template's set-up (the database keeps set-up only)
+        btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
+        const { data, error } = await sb.rpc('agent_appraisal_template_save', { p_id: rec.id, p_name: null, p_suburbs: null, p_setup: S });
+        btn.disabled = false;
+        if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
+        rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
+      }
       const bad = APPR.checkSections(S); if (bad) { atBtn(btn, bad, 'err'); return false; }
       if (pvTyped && !APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
       S.home.details =offer.filter(x => factOn(x.key)).map(x => [x.label, x.value]);
@@ -11713,7 +11881,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const hr = $('#absHeaderRm'); if (hr) hr.addEventListener('click', () => remove('header', hr));
       const ir = $('#absIntroRm'); if (ir) ir.addEventListener('click', () => remove('intro', ir));
       ['heard', 'ad', 'buyers'].forEach(p => { const b = $('#abs' + p + 'Draft'); if (b) b.addEventListener('click', () => draft(p, b)); });
-      $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
+      if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       $$('[data-abp]').forEach(c => c.addEventListener('change', () => { read(); const x = c.dataset.abp; S.home.photos = c.checked ? S.home.photos.filter(p => p !== x).concat([x]) : S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
       const mv = (i, d) => { read(); const L = chosen(), j = i + d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; S.home.photos = L; JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); };

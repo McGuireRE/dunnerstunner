@@ -865,3 +865,29 @@ Builds on 046. Additive only: two functions replaced with only what must change;
   same size) beside the second ("With the work done" when unnamed), each captioned with its name and figures, one screen-reader
   description of both. A copy with look 1 to 5 draws no Before you sell, and two ranges as two piles of the same size.
 Tests: tests/before-you-sell-rollback.js/.sql on the stand-in chain (with 041 to 046 applied); browser test tests/appraisal-before-you-sell.test.js.
+
+## 048 Appraisal templates (Tim, 1 December 2026; tested in a rollback block on a local PostgreSQL stand-in built to 047, NOT yet on the live project)
+Builds on 047. Additive only: one new table, six new functions, `agent_appraisal_create` replaced with one more argument. No existing
+column, row, policy or trigger changes; no sealed copy changes and no new look (a sealed copy takes only v, market and marketArea from
+the set-up, and the seeded templates write exactly the sections written before templates).
+- `appraisal_templates`: id, name (1 to 80 characters), suburbs text[] (up to 40), setup jsonb (set-up only), is_default (at most one,
+  never an archived one), archived_at (archived, never deleted), created_at, updated_at (touch_updated). RLS on: Tim (is_agent) reads;
+  signed-in users may only select; only the functions write; anon nothing.
+- What a template holds (`appraisal_template_clean`, the same as the portal's `APPR.templateClean`): v, note, priceWording, method, plan,
+  plansOff (plans not offered), basis, prep (default Before you sell items), order (the blocks: letter, intro, heard, home, buyers, prep,
+  price, sell, methods, plans, panel, reviews, closing), off (sell, methods, plans or panel switched off), words (price, sell, methods,
+  methodsBlurb, plans, panelTitle, panel lines, closing), dalmore (false leaves out where Tim lives; the line still only ever shows in
+  Pine Hill, Liberton and Dalmore), header ('claude' only), headerOpt (clip and framing only, never an upload), home {on}, reviews {on}.
+  Never the suburb, who it is for, the range, comparables, photos, the lines heard, the vendor's details or private notes. The campaign
+  length and Tim's own method sentence are asked on every appraisal, so a template never holds them.
+- Functions (security definer, is_agent, search_path set, never anon): `agent_appraisal_templates_list(p_archived default false)`,
+  `agent_appraisal_template_save(p_id, p_name, p_suburbs, p_setup)` (p_id null makes one; null arguments keep that part; the wording
+  guard; an archived one refused), `agent_appraisal_template_duplicate(p_id)` ("Copy of ...", no suburbs),
+  `agent_appraisal_template_archive(p_id, p_archive default true)` (archive or restore; the fallback can't be archived),
+  `agent_appraisal_template_set_default(p_id)`.
+- `agent_appraisal_create(p_property, p_address, p_kind, p_different, p_template default null)`: the 034 body; with a template, the new
+  appraisal's setup is a copy of the template's (cleaned) plus `template: {id, name}`. An archived or missing template is refused and
+  nothing is made. A later change to the template never reaches it.
+- Seeded: "Pine Hill suburbs" (Pine Hill, Liberton, Dalmore; dalmore true), "Rest of Dunedin" (the fallback; dalmore false), "Bespoke"
+  (home and reviews on), each from the built-in defaults in onboarding/src/appraisal-core.js (`APPR.TEMPLATE_SEEDS`).
+Tests: tests/appraisal-templates-rollback.js/.sql on the stand-in chain (033 to 047 applied); browser test tests/appraisal-templates.test.js.

@@ -365,6 +365,9 @@ function q(table){ logCall('from:'+table);
     // on any update of title, sections, fields or setup) and the five new agent-only tables with their guards
     if(table==='appraisal_views'&&(op==='insert'||op==='update')) avGuard(op,payload,op==='update'?(DB.appraisal_views||[]).filter(r=>filters.every(f=>f(r))):[]);
     if(['site_profile','contact_messages'].includes(table)){ const r0=siteTable(table,op,single); if(r0) return r0; }
+    // 048: appraisal templates: Tim reads them; only the functions write; seeded as the migration seeds them
+    if(table==='appraisal_templates'){ tplSeed(); if(!isAgentMe()){ if(op==='select') return {data:single?undefined:[],error:single?{message:'not found'}:null}; throw new Error('permission denied for table appraisal_templates'); }
+      if(op!=='select') throw new Error('permission denied for table appraisal_templates'); }
     if(LW3C_TABLES.includes(table)){ const r0=lw3cTable(table,op,payload,(DB[table]||=[]).filter(r=>filters.every(f=>f(r))),single); if(r0) return r0; }
     const T=LIVE_VIEWS[table]?LIVE_VIEWS[table]():(DB[table]||=[]);
     // photos and documents (migration 016): vendors see none of it; guard_property_document() on every write
@@ -486,6 +489,37 @@ if(['agent_repo_add','agent_repo_set','agent_repo_share','agent_repo_archive','v
 // its high; a sent appraisal never changes; 'sent' is never set here). localStorage mockApprCalls: every call, for the tests.
 function apprWording(v){ const out=[]; const walk=x=>{ if(typeof x==='string') out.push(x); else if(x&&typeof x==='object') Object.values(x).forEach(walk); }; walk(v); const t=out.join(' ');
   if(/\bas[\s-]+is\b/i.test(t)) return 'Please write "current condition" rather than "as is".'; if(/\b(fees?|commissions?)\b/i.test(t)) return 'Fees and commission are never shown on an appraisal.'; return ''; }
+// ── migration 048: appraisal templates, with the same rules as the database functions (agent only; set-up only, as
+// appraisal_template_clean keeps it; the wording guard; one fallback default; archived, never deleted). Seeded, the first time the table
+// is read, with the three templates the migration seeds (APPR.TEMPLATE_SEEDS). localStorage mockTplCalls: every call, for the tests.
+function tplSeed(){ if(Array.isArray(DB.appraisal_templates)||!(window.APPR&&window.APPR.TEMPLATE_SEEDS)) return;
+  DB.appraisal_templates=window.APPR.TEMPLATE_SEEDS.map(t=>({id:uid(),name:t.name,suburbs:t.suburbs.slice(),setup:JSON.parse(JSON.stringify(t.setup)),is_default:t.is_default,archived_at:null,created_at:now(),updated_at:now()})); save(); }
+function tplRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
+  try{ const l=JSON.parse(localStorage.getItem('mockTplCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockTplCalls',JSON.stringify(l)); }catch(_){}
+  if(!isAgentMe()) return bad('Agent only'); tplSeed();
+  const TT=()=>(DB.appraisal_templates||=[]), c=v=>JSON.parse(JSON.stringify(v)), sq=x=>String(x==null?'':x).replace(/\s+/g,' ').trim();
+  const order=l=>l.slice().sort((x,y)=>(!!x.archived_at-!!y.archived_at)||(y.is_default-x.is_default)||(x.name.toLowerCase()<y.name.toLowerCase()?-1:x.name.toLowerCase()>y.name.toLowerCase()?1:0)||(x.created_at<y.created_at?-1:1));
+  const find=id=>TT().find(x=>x.id===id);
+  if(name==='agent_appraisal_templates_list') return ok(c(order(TT().filter(t=>a.p_archived||!t.archived_at))));
+  if(name==='agent_appraisal_template_save'){
+    if(a.p_setup!=null&&(typeof a.p_setup!=='object'||Array.isArray(a.p_setup))) return bad('The set-up must be a set of choices');
+    if(JSON.stringify(a.p_setup||'').length>200000) return bad('Too much to save at once');
+    let subs=null; if(a.p_suburbs!=null){ const seen=new Set(); subs=[]; a.p_suburbs.map(sq).forEach(x=>{ if(x&&!seen.has(x.toLowerCase())){ seen.add(x.toLowerCase()); subs.push(x); } });
+      if(subs.length>40) return bad('A template can suit up to 40 suburbs'); if(subs.some(x=>x.length>60)) return bad('A suburb name is too long'); }
+    const st=a.p_setup==null?null:window.APPR.templateClean(a.p_setup), nm=sq(a.p_name);
+    if(!a.p_id&&!nm) return bad('Give the template a name'); if(a.p_id&&a.p_name!=null&&!nm) return bad('Give the template a name'); if(nm.length>80) return bad('Keep the name under 80 characters');
+    const w=apprWording([nm,subs||[],st]); if(w) return bad(w);
+    let t; if(!a.p_id){ t={id:uid(),name:nm,suburbs:subs||[],setup:st||{v:1},is_default:false,archived_at:null,created_at:now(),updated_at:now()}; TT().push(t); }
+    else { t=find(a.p_id); if(!t) return bad('Template not found'); if(t.archived_at) return bad('This template is archived. Restore it to change it');
+      if(a.p_name!=null) t.name=nm; if(subs) t.suburbs=subs; if(st) t.setup=st; t.updated_at=now(); }
+    save(); return ok(c(t)); }
+  if(name==='agent_appraisal_template_duplicate'){ const t=find(a.p_id); if(!t) return bad('Template not found');
+    const n={id:uid(),name:('Copy of '+t.name).slice(0,80),suburbs:[],setup:window.APPR.templateClean(t.setup),is_default:false,archived_at:null,created_at:now(),updated_at:now()}; TT().push(n); save(); return ok(c(n)); }
+  if(name==='agent_appraisal_template_archive'){ const t=find(a.p_id); if(!t) return bad('Template not found'); const arch=a.p_archive!==false;
+    if(arch&&t.is_default) return bad('This is the fallback template. Choose another as the fallback first'); t.archived_at=arch?(t.archived_at||now()):null; t.updated_at=now(); save(); return ok(c(t)); }
+  if(name==='agent_appraisal_template_set_default'){ const t=find(a.p_id); if(!t) return bad('Template not found'); if(t.archived_at) return bad('This template is archived. Restore it first');
+    TT().forEach(x=>{ if(x.is_default&&x.id!==t.id){ x.is_default=false; x.updated_at=now(); } }); t.is_default=true; t.updated_at=now(); save(); return ok(c(t)); }
+  return bad('Unknown function '+name); }
 function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   try{ const l=JSON.parse(localStorage.getItem('mockApprCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockApprCalls',JSON.stringify(l)); }catch(_){}
   if(!isAgentMe()) return bad('Agent only');
@@ -494,12 +528,14 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   if(name==='agent_appraisal_suburb_sales'){ const r=AV().find(v=>v.id===a.p_id); if(!r) return bad('Appraisal not found'); return ok(JSON.parse(JSON.stringify(apSuburbSales((r.setup||{}).suburb)))); }
   if(name==='agent_appraisal_create'){ let pid=a.p_property||null, addr=norm(a.p_address), made=false, likes=[]; const k=norm(a.p_kind)||'standard';
     if(!['standard','bespoke'].includes(k)) return bad('Unknown kind of appraisal');
+    /* 048: with a template, the new appraisal's set-up is a copy of the template's (set-up only), with which one it began from */
+    let tset={v:1}; if(a.p_template){ tplSeed(); const t=(DB.appraisal_templates||[]).find(x=>x.id===a.p_template&&!x.archived_at); if(!t) return bad("That template isn't available. Choose another"); tset=Object.assign(window.APPR.templateClean(t.setup),{template:{id:t.id,name:t.name}}); }
     if(!pid){ if(addr.length<3) return bad('Add the address'); if(addr.length>300) return bad('That address is too long'); if(PT().some(p=>norm(p.address).toLowerCase()===addr.toLowerCase())) return bad('That address is already on file. Choose it from the list');
       /* 034: a near-duplicate ('same') is refused, naming the property on file, unless Tim says it's a different property (p_different), which is recorded */ likes=PT().slice().sort((x,y)=>(x.created_at<y.created_at?-1:1)).filter(p=>window.APPR.addrSame(p.address,addr)).map(p=>({id:p.id,address:p.address})); if(likes.length&&!a.p_different) return bad('That address is already on file as "'+likes[0].address+'". Choose it from the list, or choose "It\'s a different property"'); }
     else { const p=PT().find(x=>x.id===pid); if(!p) return bad('Property not found'); addr=norm(p.address); }
     const w=apprWording(addr); if(w) return bad(w);
     if(!pid){ pid=newProp(addr).id; made=true; }
-    const r={id:uid(),property_id:pid,title:addr?addr+': Market Appraisal':'Market appraisal',address:addr,prepared_for:'',prepared_on:null,status:'draft',sections:[],fields:{},setup:{v:1},kind:k,private_notes:'',created_by:me.email,created_at:now(),updated_at:now()};
+    const r={id:uid(),property_id:pid,title:addr?addr+': Market Appraisal':'Market appraisal',address:addr,prepared_for:'',prepared_on:null,status:'draft',sections:[],fields:{},setup:JSON.parse(JSON.stringify(tset)),kind:k,private_notes:'',created_by:me.email,created_at:now(),updated_at:now()};
     AV().push(r); if(made&&likes.length) (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:pid,agreement_id:null,at:now(),actor:me.email,kind:'filed_as_different',detail:{address:addr,like:likes,appraisal_id:r.id}});
     save(); return ok({appraisal_id:r.id,property_id:pid,created_property:made}); }
   const r=AV().find(x=>x.id===a.p_id); if(!r) return bad('Appraisal not found');
@@ -1002,6 +1038,7 @@ function rpcInner(name,a){
   if(['agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
   if(name.startsWith('agent_fv_')||name==='agent_tap_extra') return fvRpc(name,a,me);
   if(name.startsWith('agent_council_')) return councilRpc(name,a,me);
+  if(name.startsWith('agent_appraisal_template')) return tplRpc(name,a,me);   // 048: appraisal templates
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
   if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);

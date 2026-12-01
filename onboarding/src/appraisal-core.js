@@ -377,12 +377,14 @@
   }
   const DEFAULT_NOTE = 'Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.';
   // the marketing plans from the shared catalogue (catalogue.js: PACKAGES and ITEMS), Tim's pick first and marked
-  function plansFor(pick, cat) {
-    const P = (cat && cat.PACKAGES) || {}, I = (cat && cat.ITEMS) || {};
+  // off (048, a template's choice): the plans not offered on this appraisal; the recommended one is always offered
+  function plansFor(pick, cat, off) {
+    const P = (cat && cat.PACKAGES) || {}, I = (cat && cat.ITEMS) || {}, hide = Array.isArray(off) ? off.map(String) : [];
     const itemName = (k, q) => { const i = k === 'TM' ? { name: 'Trade Me Platinum listing' } : I[k]; return i ? i.name + (q > 1 ? ' × ' + q : '') : ''; };
     const list = Object.keys(P).map(k => ({ key: k, name: P[k].name, price: P[k].price, tagline: P[k].tagline, items: Object.entries(P[k].items || {}).map(([i, q]) => itemName(i, q)).filter(Boolean), rec: k === pick }));
     list.push({ key: 'custom', name: 'Build your own', price: 0, tagline: 'We choose each part of the campaign together, item by item, from the same price list, so you pay only for what suits your home.', items: [], rec: pick === 'custom' });
-    const rec = list.filter(x => x.rec), rest = list.filter(x => !x.rec);
+    const shown = list.filter(x => x.rec || !hide.includes(x.key));
+    const rec = shown.filter(x => x.rec), rest = shown.filter(x => !x.rec);
     return rec.concat(rest);
   }
   const longDate = d => { const x = d ? new Date(String(d).length === 10 ? d + 'T12:00:00' : d) : new Date(); return x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
@@ -412,46 +414,146 @@
     const long = pl.find(x => Object.keys(PREP_LEN).some(k => oneLine(x[k]).length > PREP_LEN[k]));
     if (long) return 'A recommendation in Before you sell is too long (' + oneLine(long.what).slice(0, 40) + '). Keep what to do under 200 characters, why under 600, the cost under 80 and who under 120.';
     if (pl.some(x => ['what', 'why', 'cost', 'who'].some(k => /\{\{reach\}\}/.test(String(x[k] || ''))))) return 'Before you sell can\'t hold {{reach}}. Write it out in words.';
-    for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording].concat(rs.map(r => r.option), ...pl.map(x => [x.what, x.why, x.cost, x.who]))) { const w = wordingProblem(t); if (w) return w; }
+    // 048: the headings and standard wording (a copy of the template's): {{reach}} never in a heading; the same wording rules
+    const W = wordsOf(s), wp = wordsProblem(W); if (wp) return wp;
+    for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording, W.methodsBlurb, W.closing].concat(rs.map(r => r.option), ...pl.map(x => [x.what, x.why, x.cost, x.who]), W.panel, ['price', 'sell', 'methods', 'plans', 'panelTitle'].map(k => W[k]))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
+  const WORD_HEADS = ['price', 'sell', 'methods', 'plans', 'panelTitle'];
+  function wordsProblem(W) {
+    if (WORD_HEADS.some(k => /\{\{reach\}\}/.test(W[k]))) return REACH_HEADING;
+    if (WORD_HEADS.some(k => W[k].length > WORD_LEN[k])) return 'A heading is too long. Keep each heading under 120 characters.';
+    if (W.methodsBlurb.length > WORD_LEN.methodsBlurb || W.closing.length > WORD_LEN.closing || W.panel.some(x => x.length > WORD_LEN.panelLine) || W.panel.length > 6) return 'Some of the standard wording is too long. Keep each line under 600 characters, the closing under 1,500, and the panel to six paragraphs.';
+    return '';
+  }
+  /* ───────── Appraisal templates (048, Tim, 1 December 2026) ─────────
+     A template is a set-up record that is never sent: the sections and their order, the standard wording (the letter, headings,
+     blurbs, price explanation, closing and the default "Before you sell" items), the marketing plans offered and the one recommended
+     first, the header clip and whether the reviews show. A new appraisal's set-up starts as a copy of one; property facts, comparables,
+     the price and the vendor's details never live in a template. The same set-up screens edit both. */
+  // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
+  const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing'];
+  const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
+    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Closing paragraph' };
+  // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
+  const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
+  // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
+  const METHODS_HEADING = 'Every way to sell, explained', METHODS_BLURB = 'Whichever way you choose, you should know how each one works. The recommended method is marked.';
+  const PLANS_HEADING = 'Marketing plans', PANEL_TITLE = 'Tim is not like other agents';
+  const DEFAULT_WORDS = () => ({ price: PRICE_HEADING, sell: SELL_HEADING, methods: METHODS_HEADING, methodsBlurb: METHODS_BLURB, plans: PLANS_HEADING, panelTitle: PANEL_TITLE, panel: [HEAD_AND_SHOULDERS], closing: '' });
+  const WORD_LEN = { price: 120, sell: 120, methods: 120, methodsBlurb: 600, plans: 120, panelTitle: 120, panelLine: 600, closing: 1500 };
+  const oneStr = (v, d) => typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : d;
+  // the wording an appraisal is written with: the set-up's own, anything blank or missing as the standard wording
+  function wordsOf(s) {
+    const w = (s && s.words && typeof s.words === 'object' && !Array.isArray(s.words)) ? s.words : {}, d = DEFAULT_WORDS(), o = {};
+    ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { o[k] = oneStr(w[k], '') || d[k]; });
+    // the blurb and the closing may be cleared on purpose (then none is written); the panel's lines likewise
+    o.methodsBlurb = typeof w.methodsBlurb === 'string' ? oneStr(w.methodsBlurb) : d.methodsBlurb;
+    o.closing = typeof w.closing === 'string' ? String(w.closing).trim() : d.closing;
+    o.panel = Array.isArray(w.panel) ? w.panel.map(x => oneStr(x, '')).filter(Boolean) : d.panel;
+    return o;
+  }
+  // the order: every known block once, in the set-up's order; a block it leaves out goes back where it is written today
+  function orderOf(s) {
+    const want = (s && Array.isArray(s.order) ? s.order : []).map(String).filter((k, i, a) => TPL_ORDER.includes(k) && a.indexOf(k) === i);
+    const out = want.slice();
+    TPL_ORDER.forEach((k, i) => { if (out.includes(k)) return; const prev = TPL_ORDER.slice(0, i).reverse().find(x => out.includes(x)); out.splice(prev ? out.indexOf(prev) + 1 : 0, 0, k); });
+    return out;
+  }
+  const offOf = s => { const o = (s && s.off && typeof s.off === 'object' && !Array.isArray(s.off)) ? s.off : {}; return TPL_OFFABLE.filter(k => o[k] === true); };
+  // where Tim lives: only ever on a Pine Hill, Liberton or Dalmore appraisal, and only when its template keeps the line (dalmore not false)
+  const hillLine = s => isHill(s && s.suburb) && !(s && s.dalmore === false);
+  // what a template may hold: set-up only (never the suburb, who it is for, the range, the comparables, the vendor's details, their
+  // photos, the lines Tim heard or a private note). The campaign length and Tim's own sentence on how he'd sell it are asked on every
+  // appraisal, so a template never answers them. The database keeps the same keys (048 appraisal_template_clean).
+  const TPL_KEYS = ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore'];
+  const HEADER_KEYS = ['clip', 'focus', 'zoom', 'bright', 'speed'];
+  function templateClean(s0) {
+    const s = s0 && typeof s0 === 'object' && !Array.isArray(s0) ? s0 : {}, o = { v: 1 };
+    TPL_KEYS.forEach(k => { if (k !== 'v' && k in s && s[k] !== undefined) o[k] = JSON.parse(JSON.stringify(s[k])); });
+    if (o.headerOpt && typeof o.headerOpt === 'object') { const h = {}; HEADER_KEYS.forEach(k => { if (k in o.headerOpt) h[k] = o.headerOpt[k]; }); o.headerOpt = h; } else delete o.headerOpt;
+    if (o.header !== undefined) o.header = 'claude';   // a template can't hold an upload: its header is a library clip (or the default)
+    if (o.reviews !== undefined) o.reviews = { on: !!(o.reviews && o.reviews.on) };
+    if (o.home !== undefined) o.home = { on: !!(o.home && o.home.on) };
+    return o;
+  }
+  // a template's set-up from today's built-in defaults: the Pine Hill suburbs keep the Dalmore line, the rest of Dunedin leaves out where
+  // Tim lives, and bespoke switches the optional extra sections on (the mockup listing and the reviews)
+  function templateDefaults(kind) {
+    return { v: 1, note: DEFAULT_NOTE, priceWording: PRICE_WORDING, method: 'deadline', basis: 'comparables', header: 'claude',
+      reviews: { on: kind === 'bespoke' }, home: { on: kind === 'bespoke' }, prep: [], order: TPL_ORDER.slice(), off: {}, plansOff: [], words: DEFAULT_WORDS(), dalmore: kind !== 'rest' };
+  }
+  const TEMPLATE_SEEDS = [
+    { name: 'Pine Hill suburbs', suburbs: ['Pine Hill', 'Liberton', 'Dalmore'], is_default: false, setup: templateDefaults('hill') },
+    { name: 'Rest of Dunedin', suburbs: [], is_default: true, setup: templateDefaults('rest') },
+    { name: 'Bespoke', suburbs: [], is_default: false, setup: templateDefaults('bespoke') },
+  ];
+  const subKey = x => String(x || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  // the template suggested for a suburb: one that lists it, else the fallback default, else the first (archived ones never)
+  function suggestTemplate(list, suburb) {
+    const live = (list || []).filter(t => t && !t.archived_at), k = subKey(suburb);
+    return (k && live.find(t => (t.suburbs || []).some(x => subKey(x) === k))) || live.find(t => t.is_default) || live[0] || null;
+  }
+  // an appraisal's set-up with a template applied: the template's parts replaced, the appraisal's own kept (who it is for, the suburb,
+  // the tabs, the lines heard, the mockup's photos and advertisement, an uploaded header or video, the ideal buyers)
+  function applyTemplate(setup, tpl) {
+    const a = JSON.parse(JSON.stringify(setup && typeof setup === 'object' ? setup : {})), t = templateClean(tpl && tpl.setup);
+    // (the recommended plan and the sale method stay as chosen here unless the template picks one: they have no standard answer)
+    TPL_KEYS.forEach(k => { if (k !== 'v' && !['home', 'reviews', 'headerOpt', 'header'].includes(k) && !(['plan', 'method'].includes(k) && !t[k])) delete a[k]; });
+    Object.keys(t).forEach(k => { if (!['home', 'reviews', 'headerOpt', 'header'].includes(k)) a[k] = t[k]; });
+    // the header: the template's library clip (or the library's default), unless this appraisal already uses its own upload
+    if (a.header !== 'own') { a.header = 'claude'; const h = Object.assign({}, a.headerOpt || {}, t.headerOpt || {}); delete h.url; if (!(t.headerOpt || {}).clip) delete h.clip; if (Object.keys(h).length) a.headerOpt = h; else delete a.headerOpt; }
+    a.home = Object.assign({}, a.home || {}, { on: !!(t.home && t.home.on) });
+    a.reviews = Object.assign({}, a.reviews || {}, { on: !!(t.reviews && t.reviews.on) });
+    a.v = 1; if (tpl && tpl.id) a.template = { id: String(tpl.id), name: String(tpl.name || '') };
+    return a;
+  }
+  // a new appraisal's set-up from its template, exactly as 048's agent_appraisal_create makes it
+  const setupFromTemplate = tpl => Object.assign(templateClean(tpl && tpl.setup), tpl && tpl.id ? { template: { id: String(tpl.id), name: String(tpl.name || '') } } : {});
+  // checks a template before saving (the same wording rules as an appraisal; a name; set-up only); returns a problem or ''
+  function checkTemplate(name, suburbs, s) {
+    const n = String(name || '').replace(/\s+/g, ' ').trim();
+    if (!n) return 'Give the template a name.';
+    if (n.length > 80) return 'Keep the name under 80 characters.';
+    if ((suburbs || []).length > 40) return 'A template can suit up to 40 suburbs.';
+    const wp = wordsProblem(wordsOf(s)); if (wp) return wp;
+    if ((Array.isArray(s.prep) ? s.prep : []).filter(x => x && oneLine(x.what)).length > PREP_MAX) return 'Before you sell holds up to ' + PREP_MAX + ' recommendations.';
+    for (const t of [n].concat(suburbs || [], JSON.stringify(s || {}))) { const p = wordingProblem(t); if (p) return p; }
+    return '';
+  }
+
   // writes the standard sections, in the agreed order, from the set-up. ctx: { address, preparedOn, cat: { PACKAGES, ITEMS, CATALOGUE } }
   // Returns { title, sections, fields }. Nothing is priced here: every figure is one Tim typed.
+  // 048: the order, the blocks switched off and the wording come from the set-up (a copy of its template's); with none of them set,
+  // exactly the sections written before templates.
   function writeStandard(s, ranges, ctx) {
-    const c = ctx || {}, m = methodOf(s.method), who = String(s.preparedFor || '').trim();
+    const c = ctx || {}, m = methodOf(s.method), who = String(s.preparedFor || '').trim(), W = wordsOf(s), off = offOf(s);
     const fields = { ranges: (ranges || []).map((r, i) => ({ key: r.key || String.fromCharCode(65 + i), option: String(r.option || '').trim(), involves: '', low: Math.round(+r.low), high: Math.round(+r.high) })),
       method: { name: m.short || m.name, key: m.key, text: String(s.methodText || '').trim() || methodSentence(s.campaign, m.key) } };
     const priceWording = String(s.priceWording == null ? PRICE_WORDING : s.priceWording).trim().slice(0, 1500);
     const note = String(s.note == null ? DEFAULT_NOTE : s.note).split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
-    const panel = [HEAD_AND_SHOULDERS];
-    if (isHill(s.suburb)) panel.push(DALMORE_LINE);
-    else if (String(s.suburbLink || '').trim()) panel.push(String(s.suburbLink).trim());
+    const panel = W.panel.slice();
+    if (hillLine(s)) panel.push(DALMORE_LINE);
+    else if (!isHill(s.suburb) && String(s.suburbLink || '').trim()) panel.push(String(s.suburbLink).trim());
     const inc = c.cat && c.cat.CATALOGUE && c.cat.CATALOGUE[0] ? 'Every plan includes: ' + c.cat.CATALOGUE[0].items.map(i => i.name).join(', ') + '.' : '';
-    const sections = [
-      { type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) },
-    ].concat(note.length ? [{ type: 'heading', text: 'A note from Tim' }] : [], note.map((t, i) => i === 0 ? { type: 'para', cls: 'lede', text: t } : { type: 'para', text: t }), [
-      { type: 'heading', text: PRICE_HEADING },
-      Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {}),
-      { type: 'heading', text: SELL_HEADING },
-      { type: 'method' },
-      waveFor(s.campaign, m.key),
-      stepsFor(s.campaign, m.key),
-      { type: 'heading', text: 'Every way to sell, explained' },
-      { type: 'para', text: 'Whichever way you choose, you should know how each one works. The recommended method is marked.' },
-      { type: 'methodcards', rec: m.key, items: METHODS.map(x => ({ key: x.key, name: x.name, how: x.how, suits: x.suits, know: x.know })) },
-      { type: 'heading', text: 'Marketing plans' },
-      { type: 'plans', items: plansFor(s.plan, c.cat), included: inc },
-      { type: 'panel', title: 'Tim is not like other agents', items: panel },
-    ]);
     // LW3 phase B (036): only what Tim has ticked or uploaded is written; with none of it, the sections are exactly as phase A wrote them
-    const b = phaseB(s), at = sections.findIndex(x => x.type === 'heading' && x.text === PRICE_HEADING);
+    const b = phaseB(s), pi = prepItems(s.prep), closing = paras(W.closing);
+    const blocks = {
+      letter: note.length ? [{ type: 'heading', text: NOTE_HEADING }].concat(note.map((t, i) => i === 0 ? { type: 'para', cls: 'lede', text: t } : { type: 'para', text: t })) : [],
+      intro: b.before.filter(x => x.type === 'intro'), heard: b.before.filter(x => x.type === 'heard'), home: b.before.filter(x => x.type === 'home'), buyers: b.before.filter(x => x.type === 'buyers'),
+      // 047: "Before you sell", directly above the price, only when Tim has written at least one recommendation
+      prep: pi.length ? [{ type: 'prep', items: pi }] : [],
+      price: [{ type: 'heading', text: W.price }, Object.assign({ type: 'opinion' }, priceWording ? { wording: priceWording } : {})],
+      sell: [{ type: 'heading', text: W.sell }, { type: 'method' }, waveFor(s.campaign, m.key), stepsFor(s.campaign, m.key)],
+      methods: [{ type: 'heading', text: W.methods }].concat(W.methodsBlurb ? [{ type: 'para', text: W.methodsBlurb }] : [], [{ type: 'methodcards', rec: m.key, items: METHODS.map(x => ({ key: x.key, name: x.name, how: x.how, suits: x.suits, know: x.know })) }]),
+      plans: [{ type: 'heading', text: W.plans }, { type: 'plans', items: plansFor(s.plan, c.cat, s.plansOff), included: inc }],
+      panel: [{ type: 'panel', title: W.panelTitle, items: panel }],
+      reviews: b.reviews ? [b.reviews] : [],
+      closing: closing.map(t => ({ type: 'para', text: t })),
+    };
+    const sections = [{ type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) }]
+      .concat(b.pvideo ? [b.pvideo] : [], ...orderOf(s).filter(k => !off.includes(k)).map(k => blocks[k]));
     if (b.header) sections.unshift(b.header);
-    if (b.pvideo) sections.splice(sections.findIndex(x => x.type === 'byline') + 1, 0, b.pvideo);
-    sections.splice(at + (b.header ? 1 : 0), 0, ...b.before);
-    if (b.reviews) sections.push(b.reviews);
-    // 047: "Before you sell", directly above the price, only when Tim has written at least one recommendation
-    const pi = prepItems(s.prep);
-    if (pi.length) sections.splice(sections.findIndex(x => x.type === 'heading' && x.text === PRICE_HEADING), 0, { type: 'prep', items: pi });
     return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', sections, fields };
   }
 
@@ -820,6 +922,8 @@
       let at = parts.findIndex(p => /^<h2>(my opinion of price|the price opinion)<\/h2>$/i.test(p));
       // 047: "Before you sell" stays directly above the price, so the evidence goes in above it
       if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--;
+      // 048: a price heading a template renamed: the heading just above the opinion (the evidence goes above it, as above the standard one)
+      if (at < 0) { const o = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); at = o > 0 && /^<h2>[\s\S]*<\/h2>$/.test(parts[o - 1]) ? o - 1 : o; if (at > 0 && /^<section class="apv-prep">/.test(parts[at - 1])) at--; }
       if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
     }
     // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
@@ -1199,5 +1303,6 @@
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
+    TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();

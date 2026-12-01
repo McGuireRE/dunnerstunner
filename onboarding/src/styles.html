@@ -1449,6 +1449,19 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 :root[data-theme="dark"] .apv-doc .apv-cher-keyk { color: #E2B663; }
 @media (min-width: 760px) { .apv-doc .apv-cher-key, .apv-doc .apv-cher-base { text-align: center; } }
 .apv-doc .apv-pyr-fig { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
+/* 048: appraisal templates: the Templates screen, and the order and wording cards on the set-up screen (an appraisal's and a template's) */
+.tpl-card .tpl-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; overflow-wrap: anywhere; }
+.tpl-card .tpl-name { font-size: 17px; }
+.tpl-card.gone { opacity: .85; }
+.tpl-card .tpl-more summary { cursor: pointer; font-size: 14px; color: var(--muted); margin-top: 6px; }
+.aps-ords { list-style: none; padding: 0; margin: 0; }
+.aps-ord { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px 10px; padding: 8px 0; border-top: 1px solid var(--line); min-width: 0; }
+.aps-ord:first-child { border-top: 0; }
+.aps-ord-n { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.aps-ord-b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.aps-show { display: inline-flex; align-items: center; gap: 6px; font-size: 15px; margin: 2px 12px 2px 0; }
+.aps-show input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.aps-offer { display: flex; flex-wrap: wrap; }
 /* 047: Before you sell: a card for each recommendation, its tag, what to do, why, and the rough cost and who can do it */
 .apv-doc .apv-prep-list { list-style: none; padding: 0; margin: 14px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 @media (min-width: 760px) { .apv-doc .apv-prep-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
