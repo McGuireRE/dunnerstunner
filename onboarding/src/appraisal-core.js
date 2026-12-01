@@ -344,8 +344,8 @@
   // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header), 3 (044: clips as supplied, and the
   // price evidence as numbered dots along one price line, with no range)
   // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
-  // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel)
-  const LOOK = 8;
+  // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel) or 8 (050: no library documents)
+  const LOOK = 9;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -394,6 +394,8 @@
       let one = null;
       if (it.kind === 'std' && typeof it.std === 'string' && DOC_STD[it.std]) one = { id: it.std, kind: 'std', std: it.std, title: ttl || DOC_STD[it.std].title };
       else if (it.kind === 'file' && DOC_UUID.test(String(it.doc || '')) && ttl) one = { id: 'd-' + it.doc, kind: 'file', doc: it.doc, title: ttl };
+      // 051: a document from Tim's standard documents library
+      else if (it.kind === 'lib' && DOC_UUID.test(String(it.lib || '')) && ttl) one = { id: 'g-' + it.lib, kind: 'lib', lib: it.lib, title: ttl };
       else if (it.kind === 'link' && typeof it.url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(it.url) && it.url.length <= 1000 && /^l-[a-z0-9]{4,20}$/.test(String(it.id || '')) && ttl) one = { id: it.id, kind: 'link', url: it.url, title: ttl };
       if (!one || ids.includes(one.id)) continue;
       ids.push(one.id); o.push(one);
@@ -948,6 +950,8 @@
         href = assetBase() + f; kind = 'PDF' + (DOC_STD[it.std].locked ? ', from the Real Estate Authority' : '') + (v ? ', ' + v : '');
       } else if (it.kind === 'link') { href = String(it.url || ''); kind = 'Website'; try { kind = 'Website: ' + new URL(href).hostname.replace(/^www\./, ''); } catch (_) { } }
       else if (it.kind === 'file') { if (DRAW_LIVE ? !(e.docFiles && e.docFiles[it.doc]) : !it.path) return ''; file = true; kind = 'PDF'; }
+      // 051 (look 9): a library document, live while it is in the library (ev.libFiles), sealed as the copy of one version
+      else if (it.kind === 'lib') { if (OLD_LOOK < 9 || (DRAW_LIVE ? !(e.libFiles && e.libFiles[it.lib]) : !it.path)) return ''; file = true; kind = 'PDF'; }
       else return '';
       if (!file && !httpsUrl(href)) return '';
       const op = opens && opens[it.id] ? '<p class="apv-doc-opened no-print">' + esc(opens[it.id]) + '</p>' : '';

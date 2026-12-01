@@ -672,3 +672,13 @@ from what they've told you" (doc-prefill, Haiku, logged) drafts from only their 
 Tim ticks each to show; the vendor sees "From what you've told Tim so far: ... Is that still right?" and confirms or changes it. Tim's
 card (agent only): each answer, when and whether it was a confirmed suggestion; the triangle (the portal suggests from "counts toward",
 Tim ticks); the plain line; who else decides, the preferred agent, other properties; a Needs you item when they finish.
+
+## Standard documents and document-open emails (Tim, 1 December 2026, 6:43pm; migration 051, not applied; look 9)
+
+Appraisals > Standard documents: Tim's own PDFs not tied to a property (his selling guide). Upload (checked by its own bytes, with its
+fingerprint), rename, replace with a new version, archive and bring back; nothing is deleted. Templates and appraisals add them in Key
+documents ("From your standard documents"); a new appraisal copies the template's list. At Send the newest version is copied into the
+property's own docs folder and sealed, so a later replace never changes a sent copy. When a vendor opens or downloads documents, Tim gets
+one email per batch (every open within ten minutes): "Robin opened REA Agency Agreement Guide and 1 more", with the address, each time in
+New Zealand time and the portal link. Sent by the notify function from the vendor's page (after each open, ten minutes on, and when they
+come back) and from Tim's Home when a batch is due, so it goes even if they leave. Tim's own opens are never recorded or emailed.

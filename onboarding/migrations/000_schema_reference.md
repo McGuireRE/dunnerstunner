@@ -946,3 +946,21 @@ Tests: tests/key-documents-rollback.js/.sql on the stand-in chain (to 048); brow
   ones kept).
 Tests: tests/priorities-rollback.js/.sql on the stand-in chain to 049 plus tests/priorities-standin.sql; browser test
 tests/appraisal-priorities.test.js; fn test tests/priorities-fn.test.js.
+
+## 051_standard_documents (Tim's standard documents and batched document-open emails, look 9; written and tested on the local stand-in chain only, not applied)
+- `std_documents` (id made on Tim's device, title, created_at/by, updated_at, archived_at) and `std_document_versions` (doc_id, version,
+  path library/<doc>/v<n>-<name>.pdf in the private property-files bucket, file_name, size_bytes, sha256). Tim reads; only the functions
+  write; a document is never deleted (`guard_std_doc_kept`), a version never changes. Storage policy `std_docs_agent_add`: Tim may upload
+  into property-files/library/.
+- `agent_std_doc_add(p_id, p_title, p_file)`, `agent_std_doc_version(p_id, p_file)` (version n+1; not while archived),
+  `agent_std_doc_rename(p_id, p_title)`, `agent_std_doc_archive(p_id, p_archive)`; each file checked in storage (PDF, the size stated, in
+  its own folder with its number); titles pass the wording and contact checks.
+- Key documents item kind `lib` {id g-<doc>, lib, title} (`ap_docs_items`, replaced). At Send the page copies the newest version to
+  properties/<property>/docs/lib-<doc>-v<n>.pdf; `ap_docs_seal` (replaced) seals that copy (version, path, bytes; in paths), never the
+  library file, so a later replace never changes a sent copy; archived or not copied: left out and listed. Snapshots carry look 9.
+- `appraisal_doc_mail` (snapshot_id, actor, open_ids, claimed_at; kept): which opens each email covered. `appraisal_doc_opens_claim(p_snapshot,
+  p_actor)` and `appraisal_doc_opens_due()` (service role only): a person's unemailed opens of a copy are claimed together once the first is
+  ten minutes old. `vendor_doc_opens_mine(p_snapshot)` (signed in: a vendor of that copy, never Tim). The notify function sends Tim one
+  email per batch (types ap_doc_open from the vendor's page, ap_doc_sweep from Tim's Home).
+Tests: tests/standard-documents-rollback.js/.sql on the stand-in chain to 050; browser test tests/appraisal-standard-documents.test.js;
+fn test tests/doc-open-notify-fn.test.js.

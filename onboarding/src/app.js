@@ -2578,6 +2578,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (AP_EV[e.kind] || e.kind) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', apEvent: e.id,
         go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); });
     // 050: a vendor finished Your priorities (until Tim ticks it Done); the portal takes no action toward them
+    // 051: any batch of vendors' document opens now due goes to Tim by email (asked only when there is one; fire and forget)
+    { const due = await quiet(sb.from('appraisal_doc_opens').select('id').lt('at', new Date(Date.now() - 10 * 60 * 1000).toISOString()));
+      const mailed = due.length ? new Set([].concat(...(await quiet(sb.from('appraisal_doc_mail').select('open_ids'))).map(m => m.open_ids || []))) : new Set();
+      if (due.some(o => !mailed.has(o.id))) { try { const p = sb.functions.invoke('notify', { body: { type: 'ap_doc_sweep' } }); if (p && p.catch) p.catch(() => null); } catch (_) { } } }
     const apri = (await quiet(sb.from('appraisal_priorities').select('id,chain_id,property_id,email,finished_at,seen_at').is('seen_at', null))).filter(r => r.finished_at);
     const apriSnaps = apri.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients').in('chain_id', [...new Set(apri.map(r => r.chain_id))])) : [];
     apri.forEach(r => { const pr = props.find(p => p.id === r.property_id), sn = apriSnaps.filter(x => x.chain_id === r.chain_id).sort((a, b) => b.version - a.version)[0];
@@ -9409,6 +9413,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/new', 'appraisalNew', () => viewAppraisalNew(null)),
     R('appraisals/new/:id', 'appraisalNew', p => viewAppraisalNew(p)),
     R('appraisals/headers', 'appraisalHeaders', () => viewHeaderLibrary()),   // 041: the header library (before appraisals/:id)
+    R('appraisals/documents', 'appraisalDocuments', () => viewStdDocs()),   // 051: Tim's standard documents (before appraisals/:id)
     R('appraisals/market', 'appraisalMarket', () => viewMarketFigures()),   // before appraisals/:id, which would take "market" as an id
     R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),     // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
     // 048: appraisal templates, edited on the same set-up and sections screens as an appraisal (before appraisals/:id too)
@@ -9465,7 +9470,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (new RegExp(`^properties/${id}$`).test(path)) return ['properties', 'Properties'];
     if ((m = new RegExp(`^appraisals/new/${id}$`).exec(path))) return [`properties/${m[1]}`, 'Property file'];
     if (path === 'appraisals/new') return ['appraisals', 'Appraisals'];
-    if (path === 'appraisals/market' || path === 'appraisals/reviews' || path === 'appraisals/templates') return ['appraisals', 'Appraisals'];
+    if (path === 'appraisals/market' || path === 'appraisals/reviews' || path === 'appraisals/templates' || path === 'appraisals/documents') return ['appraisals', 'Appraisals'];
     if ((m = new RegExp(`^appraisals/templates/${id}/sections$`).exec(path))) return [`appraisals/templates/${m[1]}`, 'Template'];
     if (new RegExp(`^appraisals/templates/${id}$`).test(path)) return ['appraisals/templates', 'Templates'];
     if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
@@ -9646,7 +9651,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;   // Tim has moved on
     rows = rows.filter(r => okId(r.id));
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag">Only you see this</span><h1>Appraisals</h1>
-      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
+      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
       ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || r.address || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(`appraisals/${r.id}`, 'Open', 'btn ghost')}${plink(`appraisals/${r.id}/present`, 'Present', 'btn primary')}</span></li>`).join('')}</ul></div>`
         : '<div class="card note tight"><p class="small" style="margin:0">No appraisals here yet.</p></div>'}
     </div>`;
@@ -9921,16 +9926,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 049: Key documents: the list (the standard four when none is kept yet), and the PDFs on the property file that may be offered
     let docs = APPR.docsOf(S).map(x => Object.assign({}, x));
     let pdfs = !tpl && okId(rec.property_id) ? await apDocFiles(rec.property_id, null) : {};
+    const libs = await sdCurrent();   // 051: Tim's standard documents (not archived)
     if (!$('#main .loading')) return;
     const docKind = d => d.kind === 'std' ? (APPR.DOC_STD[d.std].locked ? 'Real Estate Authority guide (PDF)' : d.std === 'packages' ? 'Link: ' + APPR.DOC_STD.packages.url : 'Your sample agency agreement (PDF)')
-      : d.kind === 'link' ? 'Link: ' + d.url : 'PDF from the property file' + (pdfs[d.doc] ? ': ' + (pdfs[d.doc].title || '') : ': no longer on the file or not one to share, so it won\'t show');
+      : d.kind === 'link' ? 'Link: ' + d.url : d.kind === 'lib' ? 'From your standard documents' + (libs[d.lib] ? ' (version ' + libs[d.lib].version + ' now)' : ': archived, so it won\'t show') : 'PDF from the property file' + (pdfs[d.doc] ? ': ' + (pdfs[d.doc].title || '') : ': no longer on the file or not one to share, so it won\'t show');
     const docsHTML = () => docs.map((d, i) => { const locked = d.kind === 'std' && APPR.DOC_STD[d.std].locked;
       return `<div class="card tight aps-doc" data-doc-i="${i}" data-doc-id="${esc(d.id)}"><label class="f" for="apsDocT${i}" style="margin-top:0">Title</label><input type="text" id="apsDocT${i}" maxlength="${APPR.DOC_TITLE_MAX}" value="${esc(d.title)}">
         <p class="aps-doc-k" translate="no">${esc(docKind(d))}</p>
         <div class="toolbar" style="margin-top:2px">${i ? `<button class="btn link" type="button" data-aps-doc-up="${i}" aria-label="Move ${esc(d.title)} up">Up</button>` : ''}${i < docs.length - 1 ? `<button class="btn link" type="button" data-aps-doc-down="${i}" aria-label="Move ${esc(d.title)} down">Down</button>` : ''}
           ${locked ? '<span class="small">Can\'t be removed</span>' : `<button class="btn link" type="button" data-aps-doc-rm="${i}">Remove</button>`}</div></div>`; }).join('');
-    const docsAddHTML = () => { const missing = APPR.DOC_STD_ORDER.filter(k => !docs.some(d => d.id === k)), free = Object.entries(pdfs).filter(([id]) => !docs.some(d => d.doc === id));
+    const docsAddHTML = () => { const missing = APPR.DOC_STD_ORDER.filter(k => !docs.some(d => d.id === k)), free = Object.entries(pdfs).filter(([id]) => !docs.some(d => d.doc === id)), freeLib = Object.entries(libs).filter(([id]) => !docs.some(d => d.lib === id));
       return `${missing.length ? `<div><label class="f" for="apsDocStd">Add back a standard one</label><div class="row2"><select id="apsDocStd">${missing.map(k => `<option value="${k}">${esc(APPR.DOC_STD[k].title)}</option>`).join('')}</select><button class="btn ghost" type="button" id="apsDocStdAdd">Add it back</button></div></div>` : ''}
+        <div><label class="f" for="apsDocLib">From your standard documents</label>${freeLib.length ? `<div class="row2"><select id="apsDocLib">${freeLib.map(([id, d]) => `<option value="${esc(id)}">${esc(d.title)}</option>`).join('')}</select><button class="btn ghost" type="button" id="apsDocLibAdd">Add it</button></div>` : '<p class="small" style="margin:0">None to add.</p>'}
+          <p class="small" style="margin:4px 0 0">${plink('appraisals/documents', 'Standard documents', 'btn link')}</p></div>
         ${tpl ? '<p class="small" style="margin:0">A PDF belongs to one property\'s file, so add those on each appraisal. A template can hold links.</p>' : `<div><label class="f" for="apsDocPdf">From the property file <span class="opt">(PDFs that can be shared)</span></label>${free.length ? `<div class="row2"><select id="apsDocPdf">${free.map(([id, d]) => `<option value="${esc(id)}">${esc(d.title || 'PDF')}</option>`).join('')}</select><button class="btn ghost" type="button" id="apsDocPdfAdd">Add it</button></div>` : '<p class="small" style="margin:0">None yet that can be shared.</p>'}
           <label class="btn ghost" style="display:inline-block;margin-top:8px" for="apsDocUp">Upload a PDF</label><input type="file" id="apsDocUp" accept="application/pdf,.pdf" hidden data-nodirty>
           <div data-rq="${esc(rec.property_id || '')}"></div></div>`}
@@ -10061,6 +10069,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-aps-doc-rm]').forEach(b => b.addEventListener('click', () => { readDocs(); const d = docs[+b.dataset.apsDocRm]; if (!d || (d.kind === 'std' && APPR.DOC_STD[d.std].locked)) return;
         docs.splice(+b.dataset.apsDocRm, 1); JDIRTY = true; docMsg('Removed. Save to keep the change.', 'ok'); redrawDocs(); }));
       const sa = $('#apsDocStdAdd'); if (sa) sa.addEventListener('click', () => { const k = $('#apsDocStd').value; addDoc({ id: k, kind: 'std', std: k, title: APPR.DOC_STD[k].title }); });
+      const ga = $('#apsDocLibAdd'); if (ga) ga.addEventListener('click', () => { const id = $('#apsDocLib').value, d = libs[id]; if (!d) return; addDoc({ id: 'g-' + id, kind: 'lib', lib: id, title: String(d.title).slice(0, APPR.DOC_TITLE_MAX) }); });
       const pa = $('#apsDocPdfAdd'); if (pa) pa.addEventListener('click', () => { const id = $('#apsDocPdf').value, d = pdfs[id]; if (!d) return; addDoc({ id: 'd-' + id, kind: 'file', doc: id, title: String(d.title || 'Document').slice(0, APPR.DOC_TITLE_MAX) }); });
       const la = $('#apsDocLinkAdd'); if (la) la.addEventListener('click', () => { const u = $('#apsDocUrl').value.trim(), t = $('#apsDocUrlT').value.replace(/\s+/g, ' ').trim();
         if (!APPR.httpsUrl(u)) { docMsg('A link must start with https://, such as https://example.co.nz/guide.', 'err'); return; }
@@ -10108,7 +10117,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();
       w.panel = $('#apsW_panel').value.split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
       return { order: order.slice(), off: Object.fromEntries([...offSet].map(k => [k, true])), words: w, dalmore: !!$('#apsDalmore').checked,
-        docs: docs.map(d => Object.assign({ id: d.id, kind: d.kind, title: d.title }, d.kind === 'std' ? { std: d.std } : d.kind === 'file' ? { doc: d.doc } : { url: d.url })),
+        docs: docs.map(d => Object.assign({ id: d.id, kind: d.kind, title: d.title }, d.kind === 'std' ? { std: d.std } : d.kind === 'file' ? { doc: d.doc } : d.kind === 'lib' ? { lib: d.lib } : { url: d.url })),
         closer: readCloser(), priorities: JSON.parse(JSON.stringify(pri)), ...(tpl ? {} : { startDate: $('#apsStart').value || '' }),
         plansOff: $$('[data-aps-offer]').filter(c => !c.checked).map(c => c.dataset.apsOffer) }; };
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
@@ -10225,7 +10234,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
-    AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path])) };
+    AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
     $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
@@ -10457,6 +10466,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       extras.stdDocs = await apStdDocs();   // 049: the very REA guide files the live page offered
       await apCopySiteImages(rec);
       await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
+      await apLibCopyForSend(rec);   // 051: each standard document's newest version, copied into the property's own docs folder
       const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
       if (error || !data) { sb_.disabled = false; atBtn(sb_, netErr(error) ? 'Not sent: no signal. Nothing has changed. Try again when you have signal.' : 'Not sent: ' + ((error && error.message) || 'try again.'), 'err'); return; }
       JDIRTY = false;
@@ -10498,7 +10508,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the same (AP_SEALED_SITE, set while a sealed copy is on screen)
   let AP_SEALED_SITE = null;
   // 049: the PDFs from the property file a sealed copy offers, by item: { id: path }
-  const apSealedFiles = c => { const o = {}; ((c && c.sections) || []).filter(s => s && s.type === 'docs').forEach(s => (s.items || []).forEach(i => { if (i && i.kind === 'file' && i.path) o[i.id] = i.path; })); return o; };
+  const apSealedFiles = c => { const o = {}; ((c && c.sections) || []).filter(s => s && s.type === 'docs').forEach(s => (s.items || []).forEach(i => { if (i && (i.kind === 'file' || i.kind === 'lib') && i.path) o[i.id] = i.path; })); return o; };
   function apRenderSealed(c, ev) {
     apvBrand();   // the logo in the appraisal's own top bar, as on the live page
     const prev = APPR.brand.site; if (ev.site) APPR.brand.site = ev.site;
@@ -10709,6 +10719,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad apv apv-vendor" id="apvVendor">${x.top}<div id="apvDoc"></div>${x.bottom}</div>`;
     AP_DOCS = { mode: 'vendor', sid: d.snapshot_id, files: apSealedFiles(c) };
     AP_PRI = { mode: 'vendor', sid: d.snapshot_id };   // 050: their own answers, saved as they go
+    apDocMail(d.snapshot_id);   // 051: anything of theirs still to tell Tim
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
@@ -10756,6 +10767,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ev.stdDocs = await apStdDocs();
     const fileIds = [].concat(...secs.filter(s => s.type === 'docs').map(s => (s.items || []).filter(i => i && i.kind === 'file' && okId(i.doc)).map(i => i.doc)));
     if (fileIds.length && okId(rec.property_id)) ev.docFiles = await apDocFiles(rec.property_id, fileIds);
+    // 051: library documents the list names, while they are in the library (not archived): their newest version, for Tim's own link
+    if (secs.some(s => s.type === 'docs' && (s.items || []).some(i => i && i.kind === 'lib'))) ev.libFiles = await sdCurrent();
     return ev;
   }
   /* ── 050: Your priorities. The closing panel's button opens the questions (qa-core.js QA.open): on the vendor's page their own answers,
@@ -10828,6 +10841,87 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // only where repo-link serves a vendor's file from (fn/repo_link_handler.ts PATH_RE, and 049 ap_docs_seal)
   const AP_DOC_PATH = /^properties\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(docs|photos)\/[A-Za-z0-9._-]{1,200}$/;
+  /* ── 051: Tim's standard documents: his own PDFs not tied to a property (his selling guide, say). Each has numbered versions in the
+     private property-files bucket under library/<document>/v<n>-<name>.pdf, checked on this device with the property file's own file
+     checks and fingerprint (repo-core.js REPO.sniff and REPO.sha256). Replacing adds a version; archiving hides it; nothing is deleted.
+     At Send the newest version is copied into the property's own docs folder (properties/<property>/docs/lib-<document>-v<n>.pdf), and
+     that copy is what the sent appraisal offers, so replacing it later never changes a sent copy. ── */
+  async function sdList() {
+    try { const [d, v] = await Promise.all([must(sb.from('std_documents').select('*').order('created_at')), must(sb.from('std_document_versions').select('*').order('version'))]);
+      return (d || []).map(x => Object.assign({}, x, { versions: (v || []).filter(y => y.doc_id === x.id) })); } catch (_) { return null; }
+  }
+  // { document id: { path, version, title } } for the documents not archived (their newest version)
+  async function sdCurrent() { const L = (await sdList()) || [], o = {}; L.filter(x => !x.archived_at && x.versions.length).forEach(x => { const v = x.versions[x.versions.length - 1]; o[x.id] = { path: v.path, version: v.version, title: x.title }; }); return o; }
+  // checks a PDF by its own bytes (the uploader's checks) and puts it in the library folder; returns the file for the database or throws
+  async function sdUpload(id, ver, file) {
+    if (!file || !file.size) throw new Error('This file is empty.');
+    if (file.size > REPO.MAX_BYTES) throw new Error('Files can be up to 25 MB.');
+    const head = new Uint8Array(await file.slice(0, 65536).arrayBuffer()), tail = file.size > 65536 ? new Uint8Array(await file.slice(Math.max(65536, file.size - 65536)).arrayBuffer()) : new Uint8Array(0);
+    const sn = REPO.sniff(head, tail, file.name); if (sn.error) throw new Error(sn.error);
+    if (sn.mime !== 'application/pdf') throw new Error('Only a PDF can be a standard document.');
+    const sha = await REPO.sha256(await file.arrayBuffer()), name = (REPO.safeName(file.name || 'document').replace(/\.[^.]*$/, '') || 'document').slice(0, 100) + '.pdf';
+    const path = `library/${id}/v${ver}-${name}`;
+    const { error } = await sb.storage.from(RBUCKET).upload(path, file, { contentType: 'application/pdf', upsert: false });
+    if (error && !/already exists|duplicate/i.test(String(error.message || ''))) throw error;
+    return { path, name: file.name || name, size: file.size, sha256: sha };
+  }
+  async function viewStdDocs() {
+    header('Standard documents', '', 0); actions(false); document.body.classList.remove('apv-present');
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    const all = await sdList();
+    if (!$('#main .loading')) return;
+    const live = (all || []).filter(x => !x.archived_at), gone = (all || []).filter(x => x.archived_at);
+    const card = x => { const v = x.versions[x.versions.length - 1] || {}, id = esc(x.id);
+      return `<li class="card tight sd-item${x.archived_at ? ' off' : ''}" data-sd="${id}"><label class="f" for="sdTitle-${id}" style="margin-top:0">Title</label><input type="text" id="sdTitle-${id}" maxlength="120" value="${esc(x.title)}" data-nodirty>
+        <p class="small" style="margin:4px 0 0">Version ${esc(v.version || 1)}, ${esc(REPO.sizeText(v.size_bytes))}, added ${esc(fmtDT(v.created_at || x.created_at))}${x.versions.length > 1 ? `. ${x.versions.length - 1} earlier version${x.versions.length > 2 ? 's' : ''} kept for appraisals already sent` : ''}.</p>
+        <div class="toolbar">${x.archived_at ? `<button class="btn ghost" type="button" data-sd-arch="${id}" data-on="0">Bring back</button>`
+          : `<button class="btn ghost" type="button" data-sd-title="${id}">Save title</button><button class="btn ghost" type="button" data-sd-open="${id}">Open</button>
+            <label class="btn ghost" for="sdRep-${id}">Replace with a new version</label><input type="file" id="sdRep-${id}" accept="application/pdf,.pdf" hidden data-nodirty data-sd-rep="${id}">
+            <button class="btn link" type="button" data-sd-arch="${id}" data-on="1">Archive</button>`}</div><p class="small sd-msg" role="status" id="sdMsg-${id}"></p></li>`; };
+    main().innerHTML = `<div class="view-pad" id="sdPage"><span class="agent-flag">Only you see this</span><h1>Standard documents</h1>
+      <p class="lede">Your own PDFs, such as your selling guide. Add them to any appraisal's or template's Key documents. When you replace one, appraisals already sent keep the version they were sent with.</p>
+      <h2>Add a document</h2><div class="card tight" id="sdAdd"><label class="f" for="sdNewTitle" style="margin-top:0">Title</label><input type="text" id="sdNewTitle" maxlength="120" data-nodirty>
+        <label class="btn primary" for="sdNewFile" style="display:inline-block;margin-top:10px">Choose a PDF and add it</label><input type="file" id="sdNewFile" accept="application/pdf,.pdf" hidden data-nodirty>
+        <p class="small sd-msg" role="status" id="sdAddMsg"></p></div>
+      <h2>Your documents</h2>${all == null ? '<p class="small">Your documents couldn\'t be loaded. Check you have signal, then reload.</p>' : live.length ? `<ul class="sd-list" id="sdList">${live.map(card).join('')}</ul>` : '<p class="small" id="sdNone">None yet.</p>'}
+      ${gone.length ? `<details class="acc" id="sdGone"><summary>Archived (${gone.length})</summary><div class="in"><ul class="sd-list">${gone.map(card).join('')}</ul></div></details>` : ''}
+      <div class="toolbar">${plink('appraisals', 'Back to appraisals', 'btn ghost')}</div></div>`;
+    const say = (el, t, k) => { el.textContent = t; el.dataset.kind = k || ''; };
+    const fail = e => netErr(e) ? 'Not saved: no signal. Try again when you have signal.' : String((e && e.message) || 'Not saved. Try again.');
+    $('#sdNewFile').addEventListener('change', async () => { const f = $('#sdNewFile').files[0], m = $('#sdAddMsg'); $('#sdNewFile').value = ''; if (!f) return;
+      const t = $('#sdNewTitle').value.replace(/\s+/g, ' ').trim() || REPO.titleFrom(f.name); const bad = APPR.docsProblem([{ kind: 'std', title: t }]); if (bad) return say(m, bad, 'err');
+      say(m, 'Adding...', ''); const id = crypto.randomUUID();
+      try { const file = await sdUpload(id, 1, f); const { error } = await sb.rpc('agent_std_doc_add', { p_id: id, p_title: t, p_file: file }); if (error) throw error; } catch (e) { return say(m, fail(e), 'err'); }
+      viewStdDocs(); });
+    $$('[data-sd-title]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.sdTitle, m = $('#sdMsg-' + id);
+      const { error } = await sb.rpc('agent_std_doc_rename', { p_id: id, p_title: $('#sdTitle-' + id).value }); say(m, error ? fail(error) : 'Saved. Appraisals you add it to from now on use this title.', error ? 'err' : 'ok'); }));
+    $$('[data-sd-rep]').forEach(i => i.addEventListener('change', async () => { const id = i.dataset.sdRep, f = i.files[0], m = $('#sdMsg-' + id); i.value = ''; if (!f) return;
+      const x = (all || []).find(y => y.id === id); const v = x.versions.reduce((n, y) => Math.max(n, y.version), 0) + 1; say(m, 'Uploading the new version...', '');
+      try { const file = await sdUpload(id, v, f); const { error } = await sb.rpc('agent_std_doc_version', { p_id: id, p_file: file }); if (error) throw error; } catch (e) { return say(m, fail(e), 'err'); }
+      viewStdDocs(); }));
+    $$('[data-sd-arch]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.sdArch, on = b.dataset.on === '1';
+      if (on && !confirm('Archive it? It leaves the list you add from and isn\'t offered on appraisals you send from now on. Appraisals already sent keep their copy.')) return;
+      const { error } = await sb.rpc('agent_std_doc_archive', { p_id: id, p_archive: on }); if (error) return say($('#sdMsg-' + id), fail(error), 'err'); viewStdDocs(); }));
+    $$('[data-sd-open]').forEach(b => b.addEventListener('click', async () => { const x = (all || []).find(y => y.id === b.dataset.sdOpen), v = x && x.versions[x.versions.length - 1]; if (!v) return;
+      const w = window.open('', '_blank'); const u = await apAgentLink(RBUCKET, v.path); if (!u) { if (w) w.close(); return toast('It didn\'t open. Try again.', 'err'); } if (w) w.location.href = u; else location.href = u; }));
+    top();
+  }
+  // at Send: the newest version of each library document on the list, copied into this property's own docs folder (the sealed copy offers
+  // that copy). Already there: nothing to do. One that can't be copied is left out of the sent copy and listed for Tim.
+  async function apLibCopyForSend(rec) {
+    try {
+      const secs = rec.sections || [], ids = [...new Set([].concat(...secs.filter(s => s && s.type === 'docs').map(s => (s.items || []).filter(i => i && i.kind === 'lib' && okId(i.lib)).map(i => i.lib))))];
+      if (!ids.length || !okId(rec.property_id)) return; const cur = await sdCurrent();
+      for (const id of ids) { const c = cur[id]; if (!c) continue;
+        const { error } = await sb.storage.from(RBUCKET).copy(c.path, `properties/${rec.property_id}/docs/lib-${id}-v${c.version}.pdf`);
+        if (error && !/already exists|409/.test(String(error.message || error.statusCode || ''))) continue; }
+    } catch (_) { }
+  }
+  // 051: a vendor's opens, told to Tim by email in batches (the notify function sends only what is due: every open of theirs not yet
+  // emailed, once the first is ten minutes old). Asked after each open, again ten minutes on while the page is open, and when they come
+  // back; Tim's Home sweeps the rest, so a batch goes even if they have left.
+  const apDocMail = sid => { try { const p = sb.functions.invoke('notify', { body: { type: 'ap_doc_open', snapshot_id: sid } }); if (p && p.catch) p.catch(() => null); } catch (_) { } };
+  let AP_DOC_TIMER = null;
   // the PDFs on the property file that Key documents may offer: this property's, not removed, a PDF, a kind that may be shared
   async function apDocFiles(pid, ids) {
     try { const { data, error } = await sb.from('property_documents').select('id,kind,source,path,bucket,mime_type,archived_at,title,name').eq('property_id', pid);
@@ -10846,7 +10940,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   document.addEventListener('click', async e => {
     const t = e.target && e.target.closest ? e.target.closest('.apv-doc [data-apv-doc]') : null; if (!t || !AP_DOCS) return;
     const id = t.dataset.apvDoc, ctx = AP_DOCS;
-    const logOpen = () => { if (ctx.mode === 'vendor' && ctx.sid) { try { const p = sb.rpc('vendor_appraisal_doc_open', { p_snapshot: ctx.sid, p_item: id }); if (p && p.catch) p.catch(() => null); } catch (_) { } } };
+    const logOpen = () => { if (ctx.mode === 'vendor' && ctx.sid) { try { const p = sb.rpc('vendor_appraisal_doc_open', { p_snapshot: ctx.sid, p_item: id });
+      if (p && p.then) p.then(r => { if (r && !r.error && r.data && r.data.logged) { apDocMail(ctx.sid); if (!AP_DOC_TIMER) AP_DOC_TIMER = setTimeout(() => { AP_DOC_TIMER = null; apDocMail(ctx.sid); }, 10.5 * 60 * 1000); } }).catch(() => null); } catch (_) { } } };
     if (t.dataset.apvFile === undefined) { logOpen(); return; }   // a public file or a link: the browser opens it
     e.preventDefault();
     const path = (ctx.files || {})[id]; if (!path) return toast('That document isn\'t available. Reload the page and try again.', 'err');

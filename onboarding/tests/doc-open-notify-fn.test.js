@@ -1,0 +1,50 @@
+// Tests of the notify function's document-open emails (051): fn/appraisal_notify_handler.ts types ap_doc_open and ap_doc_sweep, with
+// fakes for the database and the mail server (nothing is sent anywhere; every address is invented). Covers: only a vendor who may read
+// the copy (their own token) can ask, never anyone else; nothing goes before the batch is due; one email to Tim listing every open in the
+// batch, subject "<first name> opened <title>" ("and N more" for several), the address, each time in New Zealand time and the portal link;
+// never to the vendor; a claim is taken once (a second call sends nothing); the sweep is Tim's alone and sends each due batch once.
+const path = require('path');
+(async () => {
+  const errs = [], out = {};
+  const expect = (ok, msg) => { if (!ok) errs.push(msg); };
+  require(path.join(__dirname, '..', 'src', 'mail-core.js'));
+  const H = await import(path.join(__dirname, '..', '..', 'fn', 'appraisal_notify_handler.ts'));
+  const SID = 'bbbbbbbb-2222-4222-8222-000000000051', AID = 'cccccccc-3333-4333-8333-000000000051', SID2 = 'bbbbbbbb-2222-4222-8222-000000000052';
+  const sent = []; let due = false;
+  const batch = { opens: [{ item: 'rea_agency', title: 'REA Agency Agreement Guide', at: '2026-12-02T02:10:00Z' }, { item: 'g-x', title: 'RB Selling guide', at: '2026-12-02T02:14:00Z' }],
+    address: 'RB 6 Library Lane, Rbvale', appraisal_id: AID, version: 1, who: 'Robin Rbowner', email: 'rb-owner@example.com' };
+  const claimed = new Set();
+  const deps = {
+    json: (b, s) => new Response(JSON.stringify(b), { status: s || 200, headers: { 'Content-Type': 'application/json' } }),
+    appUrl: 'https://packages.dunnerstunner.co.nz/onboarding/', portalUrl: 'https://portal.dunnerstunner.co.nz/', timEmail: 'tim-test@example.com', MAIL: globalThis.MAIL,
+    isAgent: async a => a === 'Bearer tim', eventMine: async () => false,
+    takeMail: async () => null, finishMail: async () => false, snapshot: async () => null, takeEvent: async () => null,
+    send: async (kind, msg) => { sent.push(Object.assign({ kind }, msg)); },
+    callerEmail: async a => a === 'Bearer owner' ? 'RB-Owner@example.com' : a === 'Bearer tim' ? 'tim-test@example.com' : '',
+    docMine: async (a, sid) => a === 'Bearer owner' && (sid === SID || sid === SID2),
+    claimDocOpens: async (sid, em) => { const k = sid + em; if (!due || claimed.has(k) || em !== 'rb-owner@example.com') return null; claimed.add(k); return sid === SID ? batch : Object.assign({}, batch, { opens: [batch.opens[0]] }); },
+    dueDocOpens: async () => due ? [{ snapshot_id: SID2, actor: 'rb-owner@example.com' }] : [],
+  };
+  const h = H.makeAppraisalNotify(deps);
+  const call = async (body, auth) => { const r = await h(new Request('https://x/notify', { method: 'POST', headers: auth ? { Authorization: auth } : {} }), body); return { status: r.status, body: await r.json() }; };
+  let r = await call({ type: 'ap_doc_open', snapshot_id: 'x' }, 'Bearer owner'); expect(r.status === 400, 'a bad id refused');
+  r = await call({ type: 'ap_doc_open', snapshot_id: SID }, 'Bearer stranger'); expect(r.status === 403 && !sent.length, 'someone who may not read the copy is refused');
+  r = await call({ type: 'ap_doc_open', snapshot_id: SID }, 'Bearer tim'); expect(r.status === 403 && !sent.length, 'Tim\'s own token never sends (his opens are never emailed)');
+  r = await call({ type: 'ap_doc_open', snapshot_id: SID }, 'Bearer owner'); expect(r.body.ok && /nothing due/.test(r.body.note) && !sent.length, 'nothing goes before the batch is ten minutes old');
+  due = true;
+  r = await call({ type: 'ap_doc_open', snapshot_id: SID }, 'Bearer owner');
+  expect(r.body.ok && r.body.sent === 2 && sent.length === 1, 'one email for the batch: ' + JSON.stringify(r.body));
+  const m = sent[0] || {};
+  out.subject = m.subject; out.html = String(m.html || '').slice(0, 600);
+  expect(m.to === 'tim-test@example.com' && m.kind === 'appraisal_doc_open', 'to Tim only');
+  expect(m.subject === 'Robin opened REA Agency Agreement Guide and 1 more', 'the subject names them and the document: ' + m.subject);
+  expect(/RB 6 Library Lane, Rbvale/.test(m.html) && /REA Agency Agreement Guide, 2 Dec, 3:10pm \(New Zealand time\)/.test(m.html) && /RB Selling guide, 2 Dec, 3:14pm/.test(m.html) && m.html.includes('https://portal.dunnerstunner.co.nz/appraisals/' + AID),
+    'the address, each document with its time in New Zealand time, and the portal link: ' + out.html);
+  r = await call({ type: 'ap_doc_open', snapshot_id: SID }, 'Bearer owner'); expect(sent.length === 1, 'a batch is emailed once');
+  r = await call({ type: 'ap_doc_sweep' }, 'Bearer owner'); expect(r.status === 403 && sent.length === 1, 'the sweep is Tim\'s alone');
+  r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim');
+  expect(r.body.sent === 1 && sent.length === 2 && sent[1].subject === 'Robin opened REA Agency Agreement Guide' && sent[1].to === 'tim-test@example.com', 'the sweep sends each due batch once, one document named alone: ' + JSON.stringify(sent[1] && sent[1].subject));
+  r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim'); expect(r.body.sent === 0 && sent.length === 2, 'and never twice');
+  expect(sent.every(x => x.to === 'tim-test@example.com' && !x.bcc), 'never to the vendor');
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] })); });

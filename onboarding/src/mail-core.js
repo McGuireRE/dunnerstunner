@@ -511,8 +511,22 @@
     return { subject: t[0], body: [t[1], i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
   }
 
+  // 051: Tim's note when a vendor opens or downloads documents on their appraisal, one email per batch (opens within ten minutes).
+  // i: { who (their name or email), address, docs: [{ title, at }], portalUrl }. Subject "<first name> opened <title>"; with more than
+  // one, "... and N more". Times in New Zealand time.
+  function appraisalDocNotice(i) {
+    const who = s_(i.who) || 'A vendor', first = who.includes('@') ? who.split('@')[0] : who.split(/\s+/)[0], addr = s_(i.address) || 'their appraisal';
+    const docs = (i.docs || []).filter(d => d && s_(d.title));
+    const when = t => { const d = new Date(t); if (isNaN(d)) return ''; return d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' }) + ', '
+      + d.toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').replace(/\./g, '').toLowerCase(); };
+    const t0 = docs.length ? s_(docs[0].title) : 'a document', more = docs.length - 1;
+    const subject = `${first} opened ${t0}${more > 0 ? ` and ${more} more` : ''}`;
+    const lines = docs.map(d => `- ${s_(d.title)}, ${when(d.at)} (New Zealand time)`);
+    return { subject, body: [`${who} opened ${docs.length > 1 ? 'these documents' : 'this document'} on their appraisal for ${addr}:`, lines.join('\n'),
+      i.portalUrl ? `Open the appraisal: ${s_(i.portalUrl)}` : ''].filter(Boolean).join('\n\n') };
+  }
   const MAIL = { LINK, BLANK_RE, get TIM_PHONE() { return TIM_PHONE; }, setAgent, allChanges, stillNeeded, signLinkDraft, reopenedDraft, finishAgainDraft, roundNotice, agreedDrafts, agreedPrice, agreedDates, agreedNotice, PRICE_BLANK, DEPOSIT_HOLDERS, depositRecommended, withdrawDrafts, requestNotice, firstWorkingDay, parseDate, longDate, toHtml, P_ACTION,
-    APPRAISAL_LINK, appraisalDraft, appraisalEventNotice };
+    APPRAISAL_LINK, appraisalDraft, appraisalEventNotice, appraisalDocNotice };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
   if (typeof module !== 'undefined' && module.exports) module.exports = MAIL; root.MAIL = MAIL;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -25,6 +25,17 @@ const appraisalNotify = makeAppraisalNotify({
   snapshot: async (id) => (await admin().from("appraisal_snapshots").select("id,appraisal_id,chain_id,version,recipients,content").eq("id", id).maybeSingle()).data || null,
   takeEvent: async (id) => ((await admin().from("appraisal_events").update({ notified_at: new Date().toISOString() }).eq("id", id).is("notified_at", null).select("*")).data || [])[0] || null,
   send: async (kind, msg) => { await sendMail(admin(), null, kind, msg); },
+  // 051: the vendor's own token for their opens; the service role claims a due batch
+  callerEmail: async (authorization) => {
+    const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });
+    const { data } = await uc.auth.getUser(); return String(data?.user?.email || "");
+  },
+  docMine: async (authorization, sid) => {
+    const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } } });
+    const { data, error } = await uc.rpc("vendor_doc_opens_mine", { p_snapshot: sid }); return !error && data === true;
+  },
+  claimDocOpens: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_doc_opens_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
+  dueDocOpens: async () => { const { data, error } = await admin().rpc("appraisal_doc_opens_due"); return error || !Array.isArray(data) ? [] : data; },
 });
 
 // Called by the app after a vendor sends to their lawyer, or after signing.

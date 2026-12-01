@@ -193,7 +193,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
-  expect(S && S.content.look === 8 && S.content.sections.some(s => s.type === 'closer' && s.start === '2027-02-15') && !JSON.stringify(S.content).includes('RB What\'s prompting') && !JSON.stringify(S.content).includes('feePreamble'), 'sealed at look 8 with the panel; the questions are not part of the sealed copy');
+  expect(S && S.content.look >= 8 && S.content.sections.some(s => s.type === 'closer' && s.start === '2027-02-15') && !JSON.stringify(S.content).includes('RB What\'s prompting') && !JSON.stringify(S.content).includes('feePreamble'), 'sealed (look 8 from 050, 9 from 051) with the panel; the questions are not part of the sealed copy');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
   out.same = (await drawn(p)) === live;
   expect(out.same, 'the copy sealed now draws exactly as the live page did');

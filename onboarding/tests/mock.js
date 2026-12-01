@@ -555,7 +555,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
 const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
-  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities'];   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
+  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail'];   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
@@ -583,7 +583,7 @@ function lw3cTable(table,op,payload,rows,single){
   // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
   // market_sales gives back at most that many rows, with no error, as PostgREST does
   if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
-  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
+  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
   if(table==='appraisal_assets'){
@@ -783,7 +783,7 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockApCalls: every call, for the tests. Decided (Tim, 28 November 2026, open question 7): someone Tim sets aside (former)
 // loses access at once, even with an open Questions before we meet, as appraisal_vendor_ok does.
 const AP_RPCS=['agent_appraisal_send','agent_appraisal_new_version','agent_appraisal_events_seen','agent_appraisal_mail_unstick','vendor_appraisals_mine','vendor_appraisal_read','appraisal_vendor_can_read','vendor_appraisal_proceed','vendor_appraisal_plan_save','appraisal_event_mine',
-  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open','vendor_priorities_read','vendor_priorities_save','vendor_priorities_finish','agent_priorities_corner','agent_priorities_show','agent_priorities_seen'];
+  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open','vendor_priorities_read','vendor_priorities_save','vendor_priorities_finish','agent_priorities_corner','agent_priorities_show','agent_priorities_seen','agent_std_doc_add','agent_std_doc_version','agent_std_doc_rename','agent_std_doc_archive'];
 // the seal (appraisal_seal_of): the mock's own canonical text (sorted keys) and its SHA-256; the same idea as the database's jsonb text
 const apCanon=v=>Array.isArray(v)?'['+v.map(apCanon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+apCanon(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
 const apSealText=(ver,at,content,files,recipients,sent_by)=>apCanon({format:'mre.appraisal-seal/1',version:ver,sealed_at:at,content,files,recipients,sent_by});
@@ -841,6 +841,7 @@ function apDocsItems(list){ if(!Array.isArray(list)) return ['rea_agency','rea_s
   const o=[], ids=[]; for(const it of list){ if(o.length>=20) break; if(!it||typeof it!=='object'||Array.isArray(it)) continue; const ttl=typeof it.title==='string'?it.title.replace(/\s+/g,' ').trim():''; if(ttl.length>120) continue; let one=null;
     if(it.kind==='std'&&typeof it.std==='string'&&AP_DOC_STD[it.std]) one={id:it.std,kind:'std',std:it.std,title:ttl||AP_DOC_STD[it.std]};
     else if(it.kind==='file'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(it.doc||''))&&ttl) one={id:'d-'+it.doc,kind:'file',doc:it.doc,title:ttl};
+    else if(it.kind==='lib'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(it.lib||''))&&ttl) one={id:'g-'+it.lib,kind:'lib',lib:it.lib,title:ttl};   // 051
     else if(it.kind==='link'&&typeof it.url==='string'&&/^https:\/\/[^\s"'<>]+$/.test(it.url)&&it.url.length<=1000&&/^l-[a-z0-9]{4,20}$/.test(String(it.id||''))&&ttl) one={id:it.id,kind:'link',url:it.url,title:ttl};
     if(!one||ids.includes(one.id)) continue; ids.push(one.id); o.push(one); }
   if(!ids.includes('rea_sale')) o.unshift({id:'rea_sale',kind:'std',std:'rea_sale',title:AP_DOC_STD.rea_sale}); if(!ids.includes('rea_agency')) o.unshift({id:'rea_agency',kind:'std',std:'rea_agency',title:AP_DOC_STD.rea_agency}); return o; }
@@ -921,6 +922,11 @@ function apBuild(r){
       if(!fl){ fl=it.std==='rea_agency'?'guides/rea-agency-agreement-guide-2022-en.pdf':it.std==='rea_sale'?'guides/rea-sale-purchase-guide-2022-en.pdf':'agreement-v3.15-26102026.pdf'; v=['rea_agency','rea_sale'].includes(it.std)?'August 2022':null; }
       items.push(Object.assign({},it,{file:fl},v?{version:v}:{})); }
     else if(it.kind==='link') items.push(it);
+    // 051: a library document, as the copy of its newest version made at Send in this property's docs folder
+    else if(it.kind==='lib'){ const sd=(DB.std_documents||[]).find(x=>x.id===it.lib&&!x.archived_at), vs=(DB.std_document_versions||[]).filter(x=>x.doc_id===it.lib).sort((x,y)=>y.version-x.version)[0];
+      const lp='properties/'+r.property_id+'/docs/lib-'+it.lib+'-v'+(vs&&vs.version)+'.pdf';
+      if(sd&&vs&&SO()[lp]){ items.push(Object.assign({},it,{version:vs.version,path:lp,bytes:vs.size_bytes})); paths.push({bucket:'property-files',path:lp}); }
+      else left_out.push({what:'document',title:it.title,why:sd&&vs?'It couldn\'t be copied into the appraisal.':'It is archived in your standard documents.'}); }
     else if(it.kind==='file'){ const d=(DB.property_documents||[]).find(x=>x.id===it.doc&&x.property_id===r.property_id&&!x.archived_at&&x.bucket==='property-files'&&x.mime_type==='application/pdf'&&(typeof window!=='undefined'&&window.REPO?window.REPO.shareable(x.kind,x.source):true)&&/^properties\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(docs|photos)\/[A-Za-z0-9._-]{1,200}$/.test(String(x.path||'')));
       if(d){ items.push(Object.assign({},it,{path:d.path},d.size_bytes!=null?{bytes:d.size_bytes}:{})); paths.push({bucket:'property-files',path:d.path}); }
       else left_out.push({what:'document',title:it.title,why:'It isn\'t a PDF on the property file that can be shared any more.'}); } });
@@ -949,7 +955,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:8,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:9,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
@@ -1049,6 +1055,22 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     if(name==='agent_priorities_corner'){ if(!['time','motivation','price'].includes(a.p_corner)) return bad('Choose Time, Motivation or Price'); r.corners=Object.assign({},r.corners,{[a.p_corner]:{on:!!a.p_on,at:now(),by:me.email}}); save(); return ok(c(r.corners)); }
     if(name==='agent_priorities_show'){ if(!(r.suggestions||{})[a.p_key]) return bad('Not found'); r.suggestions[a.p_key].shown=!!a.p_on; save(); return ok(c(r.suggestions[a.p_key])); }
     r.seen_at=r.seen_at||now(); r.seen_by=r.seen_by||me.email; save(); return ok(true); }
+  // ── 051: Tim's standard documents (the database's rules: Tim only; a version's file in its own folder with its number, a PDF in storage
+  // of the size stated; never deleted) ──
+  if(['agent_std_doc_add','agent_std_doc_version','agent_std_doc_rename','agent_std_doc_archive'].includes(name)){ if(!isAgentMe()) return bad('Agent only');
+    const SD=()=>(DB.std_documents||=[]), SV=()=>(DB.std_document_versions||=[]), tt=x=>String(x==null?'':x).replace(/\s+/g,' ').trim();
+    const tProb=t=>!t||t.length>120?'Give it a title (up to 120 characters)':apprWording(t)||(apContact(t)?'A title can\'t hold a link, a phone number or an email':'');
+    const fProb=(id,v,f)=>{ if(!f||typeof f!=='object') return 'Choose a PDF'; if(!new RegExp('^library/'+id+'/v'+v+'-[A-Za-z0-9._-]{1,120}\\.pdf$').test(String(f.path||''))) return 'That file isn\'t where this document\'s files go';
+      if(!/^[0-9a-f]{64}$/.test(String(f.sha256||''))) return 'The file\'s fingerprint is missing'; const o=SO()[f.path]; if(!o) return 'The file hasn\'t arrived yet. Try again in a moment';
+      if(o.mime!=='application/pdf') return 'Only a PDF can be a standard document'; if(+o.size!==+f.size) return 'The file isn\'t the size it should be. Upload it again'; return ''; };
+    const d=SD().find(x=>x.id===a.p_id);
+    if(name==='agent_std_doc_add'){ if(!a.p_id||d) return bad('That document is already filed'); const t=tt(a.p_title), tp=tProb(t); if(tp) return bad(tp); const fp=fProb(a.p_id,1,a.p_file); if(fp) return bad(fp);
+      const n={id:a.p_id,title:t,created_at:now(),created_by:me.email,updated_at:now(),archived_at:null}; SD().push(n); SV().push({id:uid(),doc_id:a.p_id,version:1,path:a.p_file.path,file_name:String(a.p_file.name||'document.pdf').slice(0,200),size_bytes:+a.p_file.size,sha256:a.p_file.sha256,created_at:now(),created_by:me.email}); save(); return ok(c(n)); }
+    if(!d) return bad('Not found');
+    if(name==='agent_std_doc_version'){ if(d.archived_at) return bad('Bring it back before replacing it'); const v=SV().filter(x=>x.doc_id===d.id).reduce((m,x)=>Math.max(m,x.version),0)+1; const fp=fProb(d.id,v,a.p_file); if(fp) return bad(fp);
+      SV().push({id:uid(),doc_id:d.id,version:v,path:a.p_file.path,file_name:String(a.p_file.name||'document.pdf').slice(0,200),size_bytes:+a.p_file.size,sha256:a.p_file.sha256,created_at:now(),created_by:me.email}); d.updated_at=now(); save(); return ok({id:d.id,version:v}); }
+    if(name==='agent_std_doc_rename'){ const t=tt(a.p_title), tp=tProb(t); if(tp) return bad(tp); d.title=t; d.updated_at=now(); save(); return ok(c(d)); }
+    d.archived_at=a.p_archive===false?null:(d.archived_at||now()); d.updated_at=now(); save(); return ok(c(d)); }
   // 049 vendor_appraisal_doc_open: one open by a person who may read that copy, of an item in it; Tim's own never; 60 an hour at most
   if(name==='vendor_appraisal_doc_open'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!em||!apVendorOk(s)) return bad('Not found'); if(isAgentMe()) return ok({logged:false});
     const it=[].concat(...(s.content.sections||[]).filter(x=>x.type==='docs').map(x=>x.items||[])).find(i=>i.id===a.p_item); if(!it) return bad('Not found');
@@ -1095,6 +1117,18 @@ function apNotifyInvoke(b){ const me=S&&S.user, res=(d,st)=>st&&st>=400?Promise.
   if(b.type==='ap_event'){ const e=APE().find(x=>x.id===b.event_id); if(!me||!e||e.kind==='sent'||e.notified_at||e.actor!==apEmail()) return res({error:'Not allowed'},403);
     e.notified_at=now(); const s=APS().find(x=>x.id===e.snapshot_id); const n=window.MAIL.appraisalEventNotice({kind:e.kind,who:((s.recipients||[]).find(r=>r.email===e.actor)||{}).name||e.actor,address:s.content.address,version:s.version,total:(e.detail||{}).total});
     log({kind:'appraisal_'+e.kind,to:'tim',subject:n.subject}); save(); return ok({ok:true}); }
+  // 051: one email to Tim per batch of a vendor's document opens (appraisal_doc_opens_claim: every open of that person's copy not yet
+  // emailed, once the first is ten minutes old); never to the vendor; the sweep is Tim's (his Home)
+  const claim=(sid,em)=>{ const s=APS().find(x=>x.id===sid); if(!s) return null; const M=(DB.appraisal_doc_mail||=[]), done=new Set([].concat(...M.filter(x=>x.snapshot_id===sid&&x.actor===em).map(x=>x.open_ids)));
+    const L=(DB.appraisal_doc_opens||[]).filter(o=>o.snapshot_id===sid&&o.actor===em&&!done.has(o.id)).sort((x,y)=>x.at<y.at?-1:1); if(!L.length||Date.now()-new Date(L[0].at).getTime()<600e3) return null;
+    M.push({id:M.length+1,snapshot_id:sid,actor:em,open_ids:L.map(o=>o.id),claimed_at:now()});
+    return {opens:L.map(o=>({item:o.item,title:o.title,at:o.at})),address:s.content.address,appraisal_id:s.appraisal_id,version:s.version,who:((s.recipients||[]).find(r=>r.email===em)||{}).name||null,email:em}; };
+  const mailBatch=bt=>{ const n=window.MAIL.appraisalDocNotice({who:bt.who||bt.email,address:bt.address,docs:bt.opens,portalUrl:'https://portal.dunnerstunner.co.nz/appraisals/'+bt.appraisal_id}); log({kind:'appraisal_doc_open',to:'tim',subject:n.subject,body:n.body}); };
+  if(b.type==='ap_doc_open'){ const s=APS().find(x=>x.id===b.snapshot_id); if(!me||!s||!apVendorOk(s)||isAgentMe()) return res({error:'Not allowed'},403);
+    const bt=claim(s.id,apEmail()); if(!bt){ save(); return ok({ok:true,note:'nothing due yet'}); } mailBatch(bt); save(); return ok({ok:true,sent:bt.opens.length}); }
+  if(b.type==='ap_doc_sweep'){ if(!isAgentMe()) return res({error:'Not allowed'},403); const M=(DB.appraisal_doc_mail||=[]); let n=0;
+    const pairs=[...new Set((DB.appraisal_doc_opens||[]).map(o=>o.snapshot_id+'|'+o.actor))].map(k=>k.split('|'));
+    pairs.forEach(([sid,em])=>{ const bt=claim(sid,em); if(bt){ mailBatch(bt); n++; } }); save(); return ok({ok:true,sent:n}); }
   return res({error:'Unknown type'},400); }
 function rpcInner(name,a){
   const me=S&&S.user; const ag=a&&a.a?DB.agreements.find(x=>x.id===a.a):null;
@@ -1529,11 +1563,15 @@ function repoLinkInvoke(o){ if(offline()) return Promise.resolve({data:null,erro
   const bl=(window.__repoBlobs||{})[path]; return ok({url:bl?URL.createObjectURL(bl):PNG1,expires_in:600}); }
 function repoBucket(){ return {
   upload:(p,blob,o)=>{ logCall('up:'+p); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy');
-    const f=String(p).split('/'); if(f[0]!=='properties'||!['docs','photos'].includes(f[2])) return bad('new row violates row-level security policy');
+    const f=String(p).split('/'); if(!(f[0]==='library'||(f[0]==='properties'&&['docs','photos'].includes(f[2])))) return bad('new row violates row-level security policy');   // 051: Tim's library folder too
     if(SO()[p]) return Promise.resolve({data:null,error:{message:'The resource already exists',statusCode:'409'}});
     const mime=(o&&o.contentType)||blob.type; if(!STORED_MIME.includes(mime)) return bad('mime type '+mime+' is not supported');
     if(blob.size>26214400) return bad('The object exceeded the maximum allowed size');
     SO()[p]={size:blob.size,mime}; (window.__repoBlobs||={})[p]=blob; save(); return (mime==='application/pdf'?blobKeep(p,blob):Promise.resolve()).then(()=>({data:{path:p},error:null})); },
+  // 051: a library version copied at Send into the property's own docs folder (Tim only)
+  copy:(from,to)=>{ logCall('copy:property-files:'+to); if(offline()) return netFail(); if(!isAgentMe()) return bad('new row violates row-level security policy'); const f=String(to).split('/');
+    if(!SO()[from]) return bad('Object not found'); if(f[0]!=='properties'||!['docs','photos'].includes(f[2])) return bad('new row violates row-level security policy');
+    if(SO()[to]) return Promise.resolve({data:null,error:{message:'The resource already exists',statusCode:'409'}}); SO()[to]=Object.assign({},SO()[from]); const bl=(window.__repoBlobs||{})[from]; if(bl) window.__repoBlobs[to]=bl; save(); return ok({path:to}); },
   createSignedUrl:(p)=>{ if(offline()) return netFail(); if(!isAgentMe()) return bad('Object not found');   // vendors have no storage policy: they use repo-link if(!SO()[p]) return bad('Object not found');
     const bl=(window.__repoBlobs||{})[p]; return ok({signedUrl:bl?URL.createObjectURL(bl):PNG1}); },
   // 036: several at once, as the mockup listing's photos are read (Tim only; a missing one comes back with its error)

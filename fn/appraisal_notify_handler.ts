@@ -5,6 +5,10 @@
 //             exactly its subject and words, to exactly its people, with [the appraisal link] made into their button to
 //             packages.dunnerstunner.co.nz/onboarding/?appraisal=<the appraisal> (they sign in with the email code). Taken once
 //             (queued or failed to sending); the outcome recorded (sent, or failed with the reason). A copy to Tim.
+//   ap_doc_open   051: a vendor asks, with their own token, for their opens of a copy to be told: when the first of them not yet emailed is
+//             ten minutes old, all of them are claimed together and Tim gets ONE email listing them (subject "<first name> opened
+//             <title>"). Never to the vendor; Tim's own opens are never recorded, so never emailed.
+//   ap_doc_sweep  051: Tim's Home asks (his token) for every batch that is due, so a batch goes even after the vendor has left the page.
 //   ap_event  A vendor's own event (opened, proceeded, plan_built), asked with their own token (appraisal_event_mine): Tim is
 //             emailed once (notified_at is taken first, so a second call sends nothing). Only ever to Tim.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -23,6 +27,11 @@ export type ApDeps = {
   snapshot: (id: string) => Promise<any | null>;
   takeEvent: (id: number) => Promise<any | null>;                       // notified_at set where it was null, returning the row
   send: (kind: string, msg: { to: string | string[]; bcc?: string; subject: string; html: string }) => Promise<void>;
+  // 051: whose token this is; may they ask about this copy's opens (vendor_doc_opens_mine); claim a due batch (service role); every due batch
+  callerEmail?: (authorization: string) => Promise<string>;
+  docMine?: (authorization: string, snapshotId: string) => Promise<boolean>;
+  claimDocOpens?: (snapshotId: string, email: string) => Promise<any | null>;
+  dueDocOpens?: () => Promise<{ snapshot_id: string; actor: string }[]>;
 };
 
 export function makeAppraisalNotify(d: ApDeps) {
@@ -43,6 +52,32 @@ export function makeAppraisalNotify(d: ApDeps) {
       const done = await d.finishMail(id, true, null).catch(() => false);
       if (!done) return d.json({ ok: false, maybe_sent: true, error: "It went, but that couldn't be recorded. Check your sent mail before sending again." });
       return d.json({ ok: true });
+    }
+    // 051: one email to Tim per batch of a vendor's document opens
+    const sendDocBatch = async (b: any) => {
+      const n = d.MAIL.appraisalDocNotice({ who: b.who || b.email, address: b.address || "", docs: b.opens || [], portalUrl: d.portalUrl + "appraisals/" + (b.appraisal_id || "") });
+      await d.send("appraisal_doc_open", { to: d.timEmail, subject: n.subject, html: d.MAIL.toHtml(n.body) });
+    };
+    if (body.type === "ap_doc_open") {
+      const sid = String(body.snapshot_id || "");
+      if (!UUID_RE.test(sid) || !d.docMine || !d.callerEmail || !d.claimDocOpens) return d.json({ error: "Bad request" }, 400);
+      if (!(await d.docMine(auth, sid).catch(() => false))) return d.json({ error: "Not allowed" }, 403);
+      const em = String(await d.callerEmail(auth).catch(() => "")).toLowerCase();
+      if (!em) return d.json({ error: "Not allowed" }, 403);
+      const b = await d.claimDocOpens(sid, em);
+      if (!b) return d.json({ ok: true, note: "nothing due yet" });
+      try { await sendDocBatch(b); } catch (_) { return d.json({ ok: false, note: "Tim wasn't emailed" }); }
+      return d.json({ ok: true, sent: (b.opens || []).length });
+    }
+    if (body.type === "ap_doc_sweep") {
+      if (!(await d.isAgent(auth).catch(() => false))) return d.json({ error: "Not allowed" }, 403);
+      if (!d.dueDocOpens || !d.claimDocOpens) return d.json({ error: "Bad request" }, 400);
+      let sent = 0;
+      for (const x of (await d.dueDocOpens().catch(() => [])).slice(0, 50)) {
+        const b = await d.claimDocOpens(x.snapshot_id, x.actor).catch(() => null); if (!b) continue;
+        try { await sendDocBatch(b); sent++; } catch (_) { }
+      }
+      return d.json({ ok: true, sent });
     }
     if (body.type === "ap_event") {
       const id = Number(body.event_id);
