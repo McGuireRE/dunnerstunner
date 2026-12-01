@@ -906,7 +906,7 @@ Tests: tests/appraisal-templates-rollback.js/.sql on the stand-in chain (033 to 
 - `ap_docs_seal(items, property, extras)` (helper): at Send, a standard PDF frozen by its versioned file under onboarding/assets
   (`file`, `version`; the page passes the files it served as `p_extras.stdDocs`, checked by pattern, else today's), the packages by
   their address, a PDF on the property file by its `path` and `bytes` (this property's, not removed, PDF, a shareable kind; listed in
-  `paths`, so it is sealed by size and eTag and opened through repo-link), a link as typed. Anything else is left out (`left_out` what
+  `paths`, so it is sealed by size and eTag and opened through repo-link; only at a path repo-link serves, properties/<id>/docs or photos/<name>), a link as typed. Anything else is left out (`left_out` what
   `document`).
 - Replaced with only the 049 blocks: `appraisal_section_clean` (+ docs), `appraisal_snapshot_build` (+ the standard list when an
   appraisal written from its set-up has none; the contact check reads a docs section's titles only; the list frozen; look 7),

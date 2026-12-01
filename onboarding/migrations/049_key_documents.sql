@@ -18,7 +18,8 @@
 --                        served, p_extras.stdDocs, checked by pattern; otherwise today's files), the packages by their address, a PDF on
 --                        the property file by its path (only this property's, not removed, a PDF, a kind that may be shared; listed in
 --                        paths so it is sealed by size and eTag and the vendor's short-lived link comes through repo-link exactly as for
---                        the photos), a link as typed. Anything else is left out and listed for Tim.
+--                        the photos; so only at a path repo-link serves, properties/<id>/docs or photos/<name>), a link as typed.
+--                        Anything else is left out and listed for Tim.
 --   appraisal_section_clean  (047's text) replaced with only: a "docs" section keeps its cleaned items.
 --   appraisal_snapshot_build (047's text) replaced with only: an appraisal written from its set-up with no docs section gets the
 --                        standard list at the end (as the live page draws it); the contact check reads a docs section's titles only (its
@@ -87,7 +88,9 @@ begin
       items := items || jsonb_build_array(it);
     elsif it->>'kind' = 'file' then
       select pd.* into d from public.property_documents pd where pd.id = (it->>'doc')::uuid and pd.property_id = p_property and pd.archived_at is null
-         and pd.bucket = 'property-files' and pd.mime_type = 'application/pdf' and public.repo_shareable(pd.kind, pd.source);
+         and pd.bucket = 'property-files' and pd.mime_type = 'application/pdf' and public.repo_shareable(pd.kind, pd.source)
+         -- only where repo-link serves a vendor's file from (fn/repo_link_handler.ts PATH_RE), so their Download always works
+         and pd.path ~ '^properties/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/(docs|photos)/[A-Za-z0-9._-]{1,200}$';
       if found then
         items := items || jsonb_build_array(jsonb_strip_nulls(it || jsonb_build_object('path', d.path, 'bytes', d.size_bytes)));
         paths := paths || jsonb_build_array(jsonb_build_object('bucket', 'property-files', 'path', d.path));

@@ -79,6 +79,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Docs Road, Rbvale', 
   const listed = p => p.evaluate(() => [...document.querySelectorAll('#apvDoc .apv-doc-i')].map(li => ({ id: li.dataset.docId, title: li.querySelector('h3').textContent, kind: li.querySelector('.apv-doc-k').textContent,
     btn: (li.querySelector('.apv-doc-btn') || {}).textContent, href: (li.querySelector('a.apv-doc-btn') || {}).href || '', opened: (li.querySelector('.apv-doc-opened') || {}).textContent || '' })));
   const setupDocs = p => p.evaluate(() => [...document.querySelectorAll('#apsDocList .aps-doc')].map(x => ({ id: x.dataset.docId, title: x.querySelector('input').value, rm: !!x.querySelector('[data-aps-doc-rm]'), locked: /Can't be removed/.test(x.textContent) })));
+  // WCAG contrast of a button's text on its fill
+  const contrast = p => p.evaluate(() => { const b = document.querySelector('#apvDoc .apv-doc-btn'), cs = getComputedStyle(b);
+    const rgb = c => (c.match(/\d+(\.\d+)?/g) || []).slice(0, 3).map(Number), lum = c => { const [r, g, bl] = rgb(c).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }); return 0.2126 * r + 0.7152 * g + 0.0722 * bl; };
+    const a = lum(cs.color), z = lum(cs.backgroundColor); return Math.round((Math.max(a, z) + 0.05) / (Math.min(a, z) + 0.05) * 100) / 100; });
   const click = (p, sel) => p.evaluate(s => document.querySelector(s).click(), sel);
 
   const X = await mk(390); const p = X.p;
@@ -142,6 +146,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Docs Road, Rbvale', 
   d = await db(p);
   expect(!(d.appraisal_doc_opens || []).length, 'Tim\'s own open is not recorded');
   expect(!(await side(p)), '390 px light: no sideways scroll');
+  out.contrastLight = await contrast(p);
+  expect(out.contrastLight >= 4.5, 'the Download and Open buttons reach 4.5:1 in light mode: ' + out.contrastLight);
   await p.locator('#apvDoc .apv-docs').screenshot({ path: path.join(__dirname, 'out', 'appraisal_key_docs_390_light.png') });
 
   // ── Send: frozen at look 7, drawn exactly as live ──
@@ -165,6 +171,13 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Docs Road, Rbvale', 
   await V.p.goto(OB + '?appraisal=' + AV); await wait(V.p, 2500);
   out.vendor = await listed(V.p);
   expect(out.vendor.length === 6 && out.vendor.every(x => !x.opened), 'the vendor sees the list as sealed, with nothing of Tim\'s: ' + JSON.stringify(out.vendor.map(x => x.title)));
+  // a download whose link doesn't come back (no signal) is never recorded as an open
+  await V.p.evaluate(() => localStorage.setItem('mockOffline', '1'));
+  await click(V.p, `[data-apv-doc="d-${D1}"]`); await wait(V.p, 1200);
+  await V.p.evaluate(() => localStorage.removeItem('mockOffline'));
+  out.failedLogged = ((await db(V.p)).appraisal_doc_opens || []).length;
+  expect(out.failedLogged === 0, 'a failed download is not recorded as an open');
+  for (const pg of V.ctx.pages()) if (pg !== V.p) await pg.close();
   const [pop2] = await Promise.all([V.ctx.waitForEvent('page', { timeout: 5000 }).catch(() => null), click(V.p, `[data-apv-doc="d-${D1}"]`)]); await wait(V.p, 1200);
   expect(!!pop2, 'the vendor opens the PDF from the file'); if (pop2) await pop2.close();
   out.vLinks = await V.p.evaluate(() => JSON.parse(localStorage.getItem('apLinks') || '[]'));
@@ -199,6 +212,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Docs Road, Rbvale', 
   const Dk = await mk(390, 'dark'); await signIn(Dk.p, TIM, await db(p));
   await Dk.p.goto(PB + 'appraisals/' + AV); await wait(Dk.p, 2000);
   expect(!(await side(Dk.p)), '390 px dark: no sideways scroll');
+  out.contrastDark = await contrast(Dk.p);
+  expect(out.contrastDark >= 4.5, 'the Download and Open buttons reach 4.5:1 in dark mode: ' + out.contrastDark);
   out.dark = await Dk.p.evaluate(() => { const li = document.querySelector('#apvDoc .apv-doc-i'), c = getComputedStyle(li); return { bg: c.backgroundColor, ink: getComputedStyle(li.querySelector('h3')).color }; });
   expect(out.dark.bg !== 'rgb(255, 255, 255)' && out.dark.ink !== 'rgb(0, 0, 0)', 'dark mode follows the theme: ' + JSON.stringify(out.dark));
   await Dk.p.locator('#apvDoc .apv-docs').screenshot({ path: path.join(__dirname, 'out', 'appraisal_key_docs_390_dark.png') });

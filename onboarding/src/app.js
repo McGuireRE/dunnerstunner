@@ -10694,10 +10694,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     [['rea_agency', 'agency'], ['rea_sale', 'sale_purchase']].forEach(([k, g]) => { const x = GUIDES[g]; if (x && /^[A-Za-z0-9._-]+\.pdf$/.test(x.file)) o[k] = { file: 'guides/' + x.file, version: x.version }; });
     return o;
   }
+  // only where repo-link serves a vendor's file from (fn/repo_link_handler.ts PATH_RE, and 049 ap_docs_seal)
+  const AP_DOC_PATH = /^properties\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(docs|photos)\/[A-Za-z0-9._-]{1,200}$/;
   // the PDFs on the property file that Key documents may offer: this property's, not removed, a PDF, a kind that may be shared
   async function apDocFiles(pid, ids) {
     try { const { data, error } = await sb.from('property_documents').select('id,kind,source,path,bucket,mime_type,archived_at,title,name').eq('property_id', pid);
-      if (error) return {}; const o = {}; (data || []).filter(d => (!ids || ids.includes(d.id)) && !d.archived_at && d.bucket === RBUCKET && d.mime_type === 'application/pdf' && REPO.shareable(d.kind, d.source)).forEach(d => { o[d.id] = { path: d.path, title: d.title || d.name || '' }; }); return o; } catch (_) { return {}; }
+      if (error) return {}; const o = {}; (data || []).filter(d => (!ids || ids.includes(d.id)) && !d.archived_at && d.bucket === RBUCKET && d.mime_type === 'application/pdf' && REPO.shareable(d.kind, d.source) && AP_DOC_PATH.test(String(d.path || ''))).forEach(d => { o[d.id] = { path: d.path, title: d.title || d.name || '' }; }); return o; } catch (_) { return {}; }
   }
   // 049: when each document was last opened by a vendor (Tim's views only): { item: "Opened 2 Dec, 3:10pm" }, with who when it went to more than one
   async function apDocOpens(chain, snaps) {
@@ -10712,13 +10714,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   document.addEventListener('click', async e => {
     const t = e.target && e.target.closest ? e.target.closest('.apv-doc [data-apv-doc]') : null; if (!t || !AP_DOCS) return;
     const id = t.dataset.apvDoc, ctx = AP_DOCS;
-    if (ctx.mode === 'vendor' && ctx.sid) { try { const p = sb.rpc('vendor_appraisal_doc_open', { p_snapshot: ctx.sid, p_item: id }); if (p && p.catch) p.catch(() => null); } catch (_) { } }
-    if (t.dataset.apvFile === undefined) return;   // a public file or a link: the browser opens it
+    const logOpen = () => { if (ctx.mode === 'vendor' && ctx.sid) { try { const p = sb.rpc('vendor_appraisal_doc_open', { p_snapshot: ctx.sid, p_item: id }); if (p && p.catch) p.catch(() => null); } catch (_) { } } };
+    if (t.dataset.apvFile === undefined) { logOpen(); return; }   // a public file or a link: the browser opens it
     e.preventDefault();
     const path = (ctx.files || {})[id]; if (!path) return toast('That document isn\'t available. Reload the page and try again.', 'err');
     const w = window.open('', '_blank');
     const url = ctx.mode === 'vendor' ? await apVendorLink(ctx.sid)(RBUCKET, path) : await apAgentLink(RBUCKET, path);
     if (!url) { if (w) w.close(); return toast('That document didn\'t open. Check you have signal, then try again.', 'err'); }
+    logOpen();   // recorded only once the link came back, so a download that failed is never counted as an open
     if (w) w.location.href = url; else location.href = url;
   });
   // the vendor's own figures for the "Yours" column (also what Send passes, so their sealed copy shows exactly what this page showed)

@@ -915,7 +915,7 @@ function apBuild(r){
       if(!fl){ fl=it.std==='rea_agency'?'guides/rea-agency-agreement-guide-2022-en.pdf':it.std==='rea_sale'?'guides/rea-sale-purchase-guide-2022-en.pdf':'agreement-v3.15-26102026.pdf'; v=['rea_agency','rea_sale'].includes(it.std)?'August 2022':null; }
       items.push(Object.assign({},it,{file:fl},v?{version:v}:{})); }
     else if(it.kind==='link') items.push(it);
-    else if(it.kind==='file'){ const d=(DB.property_documents||[]).find(x=>x.id===it.doc&&x.property_id===r.property_id&&!x.archived_at&&x.bucket==='property-files'&&x.mime_type==='application/pdf'&&(typeof window!=='undefined'&&window.REPO?window.REPO.shareable(x.kind,x.source):true));
+    else if(it.kind==='file'){ const d=(DB.property_documents||[]).find(x=>x.id===it.doc&&x.property_id===r.property_id&&!x.archived_at&&x.bucket==='property-files'&&x.mime_type==='application/pdf'&&(typeof window!=='undefined'&&window.REPO?window.REPO.shareable(x.kind,x.source):true)&&/^properties\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/(docs|photos)\/[A-Za-z0-9._-]{1,200}$/.test(String(x.path||'')));
       if(d){ items.push(Object.assign({},it,{path:d.path},d.size_bytes!=null?{bytes:d.size_bytes}:{})); paths.push({bucket:'property-files',path:d.path}); }
       else left_out.push({what:'document',title:it.title,why:'It isn\'t a PDF on the property file that can be shared any more.'}); } });
     return Object.assign({},s,{items}); });

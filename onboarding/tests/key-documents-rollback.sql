@@ -15,16 +15,16 @@ begin
   insert into public.properties (address) values ('RB 11 Other Street, Rbvale') returning id into pid2;
   insert into public.property_people (property_id, position, legal_name, email, role) values (pid, 1, 'Robin Rbowner', 'rb-owner@example.com', 'owner');
   insert into public.property_documents (property_id, kind, name, path, source, bucket, mime_type, size_bytes, title) values
-    (pid, 'LIM report', 'lim.pdf', 'properties/' || pid || '/council/lim.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB LIM') returning id into d_ok;
+    (pid, 'LIM report', 'lim.pdf', 'properties/' || pid || '/docs/lim.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB LIM') returning id into d_ok;
   insert into public.property_documents (property_id, kind, name, path, source, bucket, mime_type, size_bytes, title) values
-    (pid2, 'LIM report', 'lim2.pdf', 'properties/' || pid2 || '/council/lim2.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB OTHER') returning id into d_other;
+    (pid2, 'LIM report', 'lim2.pdf', 'properties/' || pid2 || '/docs/lim2.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB OTHER') returning id into d_other;
   insert into public.property_documents (property_id, kind, name, path, source, bucket, mime_type, size_bytes, title) values
-    (pid, 'LIM report', 'old.pdf', 'properties/' || pid || '/council/old.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB OLD') returning id into d_arch;
+    (pid, 'LIM report', 'old.pdf', 'properties/' || pid || '/docs/old.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB OLD') returning id into d_arch;
   update public.property_documents set archived_at = now() where id = d_arch;
   insert into public.property_documents (property_id, kind, name, path, source, bucket, mime_type, size_bytes, title) values
-    (pid, 'Appraisal', 'appr.pdf', 'properties/' || pid || '/agency/appr.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB PRIVATE') returning id into d_kind;
+    (pid, 'Appraisal', 'appr.pdf', 'properties/' || pid || '/docs/appr.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB PRIVATE') returning id into d_kind;
   insert into public.property_documents (property_id, kind, name, path, source, bucket, mime_type, size_bytes, title) values
-    (pid, 'Floor plan', 'plan.jpg', 'properties/' || pid || '/plans/plan.jpg', 'uploaded', 'property-files', 'image/jpeg', 1000, 'RB JPG') returning id into d_jpg;
+    (pid, 'Floor plan', 'plan.jpg', 'properties/' || pid || '/docs/plan.jpg', 'uploaded', 'property-files', 'image/jpeg', 1000, 'RB JPG') returning id into d_jpg;
   -- one appraisal written from its set-up with no list (the standard four), one hand-loaded (none)
   insert into public.appraisal_views (property_id, title, address, status, prepared_on, setup, fields, sections) values
     (pid, 'RB docs', 'RB 9 Docs Street, Rbvale', 'draft', '2026-11-20', '{"v":1,"header":"own"}',
@@ -111,10 +111,17 @@ begin
   j := public.appraisal_snapshot_build(aid, null);
   select s into p from jsonb_array_elements(j->'content'->'sections') s where s->>'type' = 'docs';
   select count(*) into n from jsonb_array_elements(j->'left_out') l where l->>'what' = 'document';
-  if n = 4 and jsonb_array_length(p->'items') = 3 and p->'items'->2->>'path' = 'properties/' || pid || '/council/lim.pdf' and (p->'items'->2->>'bytes') = '1000'
-     and j->'paths' @> jsonb_build_array(jsonb_build_object('bucket', 'property-files', 'path', 'properties/' || pid || '/council/lim.pdf'))
+  if n = 4 and jsonb_array_length(p->'items') = 3 and p->'items'->2->>'path' = 'properties/' || pid || '/docs/lim.pdf' and (p->'items'->2->>'bytes') = '1000'
+     and j->'paths' @> jsonb_build_array(jsonb_build_object('bucket', 'property-files', 'path', 'properties/' || pid || '/docs/lim.pdf'))
      and position('RB OTHER' in j::text) = 0 and position('appr.pdf' in j::text) = 0 and position('RB-TIM-ONLY' in j::text) = 0
     then out := out || 'a shareable PDF of this property sealed by path and listed in the files; the other four left out and listed; nothing private sealed; '; else out := out || 'FILES WRONG: ' || j->'left_out'::text || ' ' || p::text || '; '; end if;
+  -- a shareable PDF of this property at a path repo-link doesn't serve (an older dropped-in place) is left out and listed, never sealed
+  insert into public.property_documents (property_id, kind, name, path, source, bucket, mime_type, size_bytes, title) values
+    (pid, 'LIM report', 'lim3.pdf', 'properties/' || pid || '/council/lim3.pdf', 'uploaded', 'property-files', 'application/pdf', 1000, 'RB ODD PLACE') returning id into d_jpg;
+  update public.appraisal_views set sections = jsonb_build_array(jsonb_build_object('type', 'docs', 'items', jsonb_build_array(jsonb_build_object('kind', 'file', 'doc', d_jpg, 'title', 'RB odd place')))) where id = aid;
+  j := public.appraisal_snapshot_build(aid, null);
+  if (select count(*) from jsonb_array_elements(j->'left_out') l where l->>'what' = 'document' and l->>'title' = 'RB odd place') = 1 and position('/council/' in (j->'content')::text) = 0 and position('/council/' in (j->'paths')::text) = 0
+    then out := out || 'a PDF outside the folders repo-link serves left out and listed; '; else out := out || 'AN UNSERVABLE PATH WAS SEALED: ' || j::text || '; '; end if;
   -- the contact check reads titles only (a link is a reference), but a phone number in a title is refused
   update public.appraisal_views set sections = jsonb_build_array(jsonb_build_object('type', 'docs', 'items', jsonb_build_array(jsonb_build_object('kind', 'link', 'id', 'l-ab12cd', 'url', 'https://example.com/a', 'title', 'RB call 021 555 1234')))) where id = aid;
   begin perform public.appraisal_snapshot_build(aid, null); out := out || 'A PHONE NUMBER IN A TITLE WAS SEALED; ';
