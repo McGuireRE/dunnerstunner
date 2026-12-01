@@ -84,6 +84,7 @@
       case 'reviews': return reviews(sec, ev);
       case 'prep': return prep(sec, f);
       case 'pvideo': return pvideo(sec);
+      case 'docs': return docsSection(sec, ev);
       default: return '';
     }
   }
@@ -328,8 +329,8 @@
   // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header), 3 (044: clips as supplied, and the
   // price evidence as numbered dots along one price line, with no range)
   // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
-  // piles of the same size)
-  const LOOK = 6;
+  // piles of the same size) or 6 (047: no Key documents)
+  const LOOK = 7;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -347,6 +348,69 @@
   const PREP_LEN = { what: 200, why: 600, cost: 80, who: 120 };
   const prepItems = list => (Array.isArray(list) ? list : []).filter(x => x && typeof x === 'object' && !Array.isArray(x) && oneLine(x.what))
     .map(x => ({ what: oneLine(x.what), why: oneLine(x.why), cost: oneLine(x.cost), who: oneLine(x.who), tag: x.tag === 'plan' ? 'plan' : 'rec' }));
+  /* ───────── Key documents (049, Tim, 1 December 2026: "highly important from a compliance standpoint") ─────────
+     A list of documents for the vendor, each with a title Tim can rename and a Download or Open button: the two Real Estate Authority
+     guides (the same versioned files the agreement flow serves, assets/guides, listed in guides.json), Tim's sample agency agreement
+     (the same file the agreement PDFs are built on), the marketing packages as a link, and any PDF from the property file or https link
+     Tim adds. The REA guides can be moved, never removed. Kept with the set-up (setup.docs; none: the standard four) and written as one
+     "docs" section; at Send each is frozen (049 ap_docs_seal): a standard PDF by its versioned file, a PDF on the file by its path. */
+  const DOCS_HEADING = 'Key documents', DOCS_LEDE = 'Worth reading before you choose who sells your home. They open in a new tab, and they are yours to keep.';
+  const DOC_STD = {
+    rea_agency: { title: 'REA Agency Agreement Guide', file: 'guides/rea-agency-agreement-guide-2022-en.pdf', version: 'August 2022', guide: 'agency', locked: true },
+    rea_sale: { title: 'REA Sale and Purchase Agreement Guide', file: 'guides/rea-sale-purchase-guide-2022-en.pdf', version: 'August 2022', guide: 'sale_purchase', locked: true },
+    sample_agreement: { title: 'Sample agency agreement', file: 'agreement-v3.15-26102026.pdf' },
+    packages: { title: 'Marketing packages', url: 'https://packages.dunnerstunner.co.nz' },
+  };
+  const DOC_STD_ORDER = ['rea_agency', 'rea_sale', 'sample_agreement', 'packages'];
+  const DOCS_MAX = 20, DOC_TITLE_MAX = 120;
+  const DOCS_LOCKED_NOTE = 'The two Real Estate Authority guides stay on every appraisal, because every seller must be given them. They can be moved, not removed.';
+  const DOC_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+  const docsDefault = () => DOC_STD_ORDER.map(k => ({ id: k, kind: 'std', std: k, title: DOC_STD[k].title }));
+  // a list cleaned exactly as 049's ap_docs_items cleans it: each item's id, kind, title (1 to 120 characters; a standard document's own
+  // title when blank) and what it points to; at most 20; no repeats; no list at all is the standard four; the REA guides put back on top
+  function docsItems(list) {
+    if (!Array.isArray(list)) return docsDefault();
+    const o = [], ids = [];
+    for (const it of list) {
+      if (o.length >= DOCS_MAX) break;
+      if (!it || typeof it !== 'object' || Array.isArray(it)) continue;
+      const ttl = typeof it.title === 'string' ? it.title.replace(/\s+/g, ' ').trim() : '';
+      if (ttl.length > DOC_TITLE_MAX) continue;
+      let one = null;
+      if (it.kind === 'std' && typeof it.std === 'string' && DOC_STD[it.std]) one = { id: it.std, kind: 'std', std: it.std, title: ttl || DOC_STD[it.std].title };
+      else if (it.kind === 'file' && DOC_UUID.test(String(it.doc || '')) && ttl) one = { id: 'd-' + it.doc, kind: 'file', doc: it.doc, title: ttl };
+      else if (it.kind === 'link' && typeof it.url === 'string' && /^https:\/\/[^\s"'<>]+$/.test(it.url) && it.url.length <= 1000 && /^l-[a-z0-9]{4,20}$/.test(String(it.id || '')) && ttl) one = { id: it.id, kind: 'link', url: it.url, title: ttl };
+      if (!one || ids.includes(one.id)) continue;
+      ids.push(one.id); o.push(one);
+    }
+    if (!ids.includes('rea_sale')) o.unshift({ id: 'rea_sale', kind: 'std', std: 'rea_sale', title: DOC_STD.rea_sale.title });
+    if (!ids.includes('rea_agency')) o.unshift({ id: 'rea_agency', kind: 'std', std: 'rea_agency', title: DOC_STD.rea_agency.title });
+    return o;
+  }
+  const docsOf = s => docsItems(s && s.docs);
+  const docLinkId = () => 'l-' + Math.random().toString(36).slice(2, 10).replace(/[^a-z0-9]/g, 'x').padEnd(8, 'x');
+  // checks Tim's list before saving; returns a problem in plain words, or ''
+  function docsProblem(list) {
+    const L = Array.isArray(list) ? list : [];
+    if (L.length > DOCS_MAX) return 'Key documents holds up to ' + DOCS_MAX + ' documents.';
+    for (const it of L) {
+      const t = String((it && it.title) || '').replace(/\s+/g, ' ').trim();
+      if (!t && it && it.kind !== 'std') return 'Give each document a title.';
+      if (t.length > DOC_TITLE_MAX) return 'Keep each document\'s title under ' + DOC_TITLE_MAX + ' characters (' + t.slice(0, 30) + '...).';
+      if (it && it.kind === 'link' && !/^https:\/\/[^\s"'<>]+$/.test(String(it.url || ''))) return 'A link must start with https:// (' + String(it.url || '').slice(0, 40) + ').';
+      const w = wordingProblem(t); if (w) return w;
+      if (/\{\{reach\}\}/.test(t)) return 'A document\'s title can\'t hold {{reach}}.';
+      if (contactProblem(t)) return 'A document\'s title can\'t hold a link, a phone number or an email (' + t.slice(0, 40) + ').';
+    }
+    return '';
+  }
+  // the date and time a vendor opened a document, as Tim reads it: "2 Dec, 3:10pm"
+  function openedAt(t) {
+    const d = new Date(t); if (isNaN(d)) return '';
+    const day = d.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' });
+    const tm = d.toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').replace(/\./g, '').toLowerCase();
+    return day + ', ' + tm;
+  }
   // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
   // 'My job is...'"). From look 5 (046) the set-up writes the new words. An appraisal written before keeps the old words in its sections
   // and fields: while it is live and unsent it is drawn with the new words (REWORDED, REMETHOD), and Send seals the new words (046
@@ -422,6 +486,7 @@
     if (pl.some(x => ['what', 'why', 'cost', 'who'].some(k => /\{\{reach\}\}/.test(String(x[k] || ''))))) return 'Before you sell can\'t hold {{reach}}. Write it out in words.';
     // 048: the headings and standard wording (a copy of the template's): {{reach}} never in a heading; the same wording rules
     const W = wordsOf(s), wp = wordsProblem(W); if (wp) return wp;
+    const dp = docsProblem(s.docs); if (dp) return dp;
     for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording, W.methodsBlurb, W.closing].concat(rs.map(r => r.option), ...pl.map(x => [x.what, x.why, x.cost, x.who]), W.panel, ['price', 'sell', 'methods', 'plans', 'panelTitle'].map(k => W[k]))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
@@ -438,9 +503,9 @@
      first, the header clip and whether the reviews show. A new appraisal's set-up starts as a copy of one; property facts, comparables,
      the price and the vendor's details never live in a template. The same set-up screens edit both. */
   // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
-  const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing'];
+  const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing', 'docs'];
   const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
-    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Closing paragraph' };
+    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Closing paragraph', docs: 'Key documents' };
   // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
   const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
   // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
@@ -472,7 +537,7 @@
   // what a template may hold: set-up only (never the suburb, who it is for, the range, the comparables, the vendor's details, their
   // photos, the lines Tim heard or a private note). The campaign length and Tim's own sentence on how he'd sell it are asked on every
   // appraisal, so a template never answers them. The database keeps the same keys (048 appraisal_template_clean).
-  const TPL_KEYS = ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore'];
+  const TPL_KEYS = ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore', 'docs'];
   const HEADER_KEYS = ['clip', 'focus', 'zoom', 'bright', 'speed'];
   // inside them, only these survive (the review of dd83f29): a recommendation's fields, the wording's keys, the known blocks
   const PREP_KEYS = ['what', 'why', 'cost', 'who', 'tag'], WORD_KEYS = ['price', 'sell', 'methods', 'methodsBlurb', 'plans', 'panelTitle', 'panel', 'closing'];
@@ -485,6 +550,8 @@
     if ('words' in o) { if (isObj(o.words)) o.words = pick(o.words, WORD_KEYS); else delete o.words; }
     if ('order' in o) { if (Array.isArray(o.order)) o.order = o.order.filter(x => typeof x === 'string' && TPL_ORDER.includes(x)); else delete o.order; }
     if ('off' in o) { if (isObj(o.off)) o.off = pick(o.off, TPL_OFFABLE); else delete o.off; }
+    // 049: a template holds the standard documents and links only (a PDF belongs to one property's file)
+    if ('docs' in o) { if (Array.isArray(o.docs)) o.docs = docsItems(o.docs).filter(x => x.kind !== 'file'); else delete o.docs; }
     if (o.headerOpt && typeof o.headerOpt === 'object') { const h = {}; HEADER_KEYS.forEach(k => { if (k in o.headerOpt) h[k] = o.headerOpt[k]; }); o.headerOpt = h; } else delete o.headerOpt;
     if (o.header !== undefined) o.header = 'claude';   // a template can't hold an upload: its header is a library clip (or the default)
     if (o.reviews !== undefined) o.reviews = { on: !!(o.reviews && o.reviews.on) };
@@ -496,7 +563,7 @@
   // the review of dd83f29), and bespoke switches the optional extra sections on (the mockup listing and the reviews)
   function templateDefaults(kind) {
     return { v: 1, note: DEFAULT_NOTE, priceWording: PRICE_WORDING, method: 'deadline', basis: 'comparables', header: 'claude',
-      reviews: { on: kind === 'bespoke' }, home: { on: kind === 'bespoke' }, prep: [], order: TPL_ORDER.slice(), off: {}, plansOff: [], words: DEFAULT_WORDS(), dalmore: true };
+      reviews: { on: kind === 'bespoke' }, home: { on: kind === 'bespoke' }, prep: [], order: TPL_ORDER.filter(k => k !== 'docs'), off: {}, plansOff: [], words: DEFAULT_WORDS(), dalmore: true };
   }
   const TEMPLATE_SEEDS = [
     { name: 'Pine Hill suburbs', suburbs: ['Pine Hill', 'Liberton', 'Dalmore'], is_default: false, setup: templateDefaults('hill') },
@@ -551,6 +618,7 @@
     if (n.length > 80) return 'Keep the name under 80 characters.';
     if ((suburbs || []).length > 40) return 'A template can suit up to 40 suburbs.';
     const wp = wordsProblem(wordsOf(s)); if (wp) return wp;
+    const dp = docsProblem(s.docs); if (dp) return dp;
     if ((Array.isArray(s.prep) ? s.prep : []).filter(x => x && oneLine(x.what)).length > PREP_MAX) return 'Before you sell holds up to ' + PREP_MAX + ' recommendations.';
     for (const t of [n].concat(suburbs || [], JSON.stringify(s || {}))) { const p = wordingProblem(t); if (p) return p; }
     return '';
@@ -584,6 +652,8 @@
       panel: [{ type: 'panel', title: W.panelTitle, items: panel }],
       reviews: b.reviews ? [b.reviews] : [],
       closing: closing.map(t => ({ type: 'para', text: t })),
+      // 049: Key documents, always there (the REA guides can't be removed)
+      docs: [{ type: 'docs', items: docsOf(s) }],
     };
     const sections = [{ type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) }]
       .concat(b.pvideo ? [b.pvideo] : [], ...orderOf(s).filter(k => !off.includes(k)).map(k => blocks[k]));
@@ -784,6 +854,34 @@
         + '</li>').join('') + '</ol>'
       + (two ? '<p class="apv-prep-tie">' + esc(PREP_TIE) + '</p>' : '') + '</section>';
   }
+  // Key documents (049): drawn from look 7. Live, a standard document is the file the page serves today (ev.stdDocs, from guides.json,
+  // or the files above) and a PDF on the property file shows only while it can be shared (ev.docFiles); a sealed copy draws what was
+  // frozen. ev.docOpens (Tim's own views only): when each was last opened by a vendor.
+  let DRAW_LIVE = true;
+  const assetBase = () => brand.assets || 'https://packages.dunnerstunner.co.nz/onboarding/assets/';
+  function docsSection(sec, ev) {
+    if (OLD_LOOK < 7) return '';
+    const e = ev || {}, std = e.stdDocs || {}, opens = e.docOpens || null;
+    const rows = (Array.isArray(sec.items) ? sec.items : []).filter(it => it && typeof it === 'object' && typeof it.id === 'string' && String(it.title || '').trim()).map(it => {
+      let href = '', kind = '', file = false;
+      if (it.kind === 'std' && it.std === 'packages') { href = DRAW_LIVE ? DOC_STD.packages.url : String(it.url || ''); kind = 'Website'; }
+      else if (it.kind === 'std' && DOC_STD[it.std]) {
+        const f = DRAW_LIVE ? ((std[it.std] && std[it.std].file) || DOC_STD[it.std].file) : it.file, v = DRAW_LIVE ? ((std[it.std] && std[it.std].file) ? std[it.std].version : DOC_STD[it.std].version) : it.version;
+        if (!/^(guides\/)?[A-Za-z0-9_-][A-Za-z0-9._-]*\.pdf$/.test(String(f || ''))) return '';
+        href = assetBase() + f; kind = 'PDF' + (DOC_STD[it.std].locked ? ', from the Real Estate Authority' : '') + (v ? ', ' + v : '');
+      } else if (it.kind === 'link') { href = String(it.url || ''); kind = 'Website'; try { kind = 'Website: ' + new URL(href).hostname.replace(/^www\./, ''); } catch (_) { } }
+      else if (it.kind === 'file') { if (DRAW_LIVE ? !(e.docFiles && e.docFiles[it.doc]) : !it.path) return ''; file = true; kind = 'PDF'; }
+      else return '';
+      if (!file && !httpsUrl(href)) return '';
+      const op = opens && opens[it.id] ? '<p class="apv-doc-opened no-print">' + esc(opens[it.id]) + '</p>' : '';
+      const btn = file ? '<button type="button" class="apv-doc-btn no-print" data-apv-doc="' + esc(it.id) + '" data-apv-file>Download</button>'
+        : '<a class="apv-doc-btn no-print" href="' + esc(href) + '" target="_blank" rel="noopener" data-apv-doc="' + esc(it.id) + '">' + (kind === 'Website' || /^Website/.test(kind) ? 'Open' : 'Download') + '</a>';
+      return '<li class="apv-doc-i" data-doc-id="' + esc(it.id) + '"><div class="apv-doc-t"><h3>' + esc(String(it.title).trim()) + '</h3><p class="apv-doc-k">' + esc(kind) + '</p>' + op
+        + (file ? '<p class="apv-print-only apv-doc-where">On your appraisal page</p>' : '<p class="apv-print-only apv-doc-where" translate="no">' + esc(href) + '</p>') + '</div>' + btn + '</li>';
+    }).filter(Boolean);
+    if (!rows.length) return '';
+    return '<section class="apv-docs"><h2>' + esc(DOCS_HEADING) + '</h2><p class="apv-lede">' + esc(DOCS_LEDE) + '</p><ul class="apv-doc-list">' + rows.join('') + '</ul></section>';
+  }
   function heard(sec, f) {
     const items = (sec.items || []).map(x => reachPlain(x)).filter(x => String(x || '').trim()); if (!items.length) return '';
     // plain text only: escaped, never a link or markup (the review of 5b248b9)
@@ -904,7 +1002,7 @@
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
     [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
-    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell']];
+    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
@@ -920,6 +1018,9 @@
     const f0 = (rec && rec.fields) || {};
     const f = now && f0.method && typeof f0.method === 'object' && remethod(f0.method.text) !== f0.method.text ? Object.assign({}, f0, { method: Object.assign({}, f0.method, { text: remethod(f0.method.text) }) }) : f0;
     const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object').map(s => now ? reword(s) : s);
+    // 049: a live appraisal written from its set-up with no list of its own draws the standard list at the end, as Send seals it
+    if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
+    DRAW_LIVE = live;
     // the kicker and the title: an appraisal written from its set-up is headed by its address, as in the sample
     const title = written && String(rec.address || '').trim() ? rec.address : (rec && rec.title) || 'Market appraisal';
     const date = rec && rec.prepared_on ? longDate(rec.prepared_on) : '';
@@ -963,7 +1064,8 @@
     // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
     if (written && CF.phone) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
     // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
-    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-close">/.test(p);
+    // (a section that draws its own heading, such as Key documents, leaves the heading before it with nothing under it too)
+    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-close">/.test(p) || /^<section class="apv-docs">/.test(p);
     const kept = parts.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
     // each section heading gets an anchor, and a chip in the jump bar
     const nav = []; let k = 0;
@@ -1336,6 +1438,7 @@
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
+    DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };

@@ -140,7 +140,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   out.fontReq = { google: GREQ.slice(), own: FREQ.length };
   expect(!out.fontReq.google.length && out.fontReq.own >= 2 && out.fonts.barlow && out.fonts.cormorant, 'the appraisal\'s fonts come from the site itself, never from Google: ' + JSON.stringify([out.fontReq, out.fonts]));
   let s = await info(p); out.phone = Object.assign({}, s, { text: undefined });
-  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Sales and listings|Dunedin market|Price opinion|Campaign|Reviews', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
+  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Sales and listings|Dunedin market|Price opinion|Campaign|Reviews|Documents', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
   expect(/^Appraisal · /.test(s.kick) && s.h1 === 'RB 7 Look Road, Rbvale', 'the kicker and the address over the header: ' + JSON.stringify([s.kick, s.h1]));
   expect(s.heard === 4 && s.facts === 8 && s.homeCar === 3 && s.adTitle === 'To wake up to the hills' && s.mockPill === 'Mockup', 'What I heard as cards; the mockup with its carousel, advertisement and facts grid: ' + JSON.stringify([s.heard, s.facts, s.homeCar, s.adTitle, s.mockPill]));
   expect(s.dots === 6 && s.dotsShown === 'mk-v n' && s.cards.length === 6 && s.cards.filter(c => c.car).length === 5 && s.cards.every(c => c.rows === 5 && c.pills.length >= 2 && c.price) && s.cards.find(c => c.n === '2').pills.includes('Sold by Tim') && s.cards.find(c => c.n === '3').price === 'Asking $579,000',

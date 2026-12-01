@@ -9912,6 +9912,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const wIn = (k, label, rows) => rows ? `<label class="f" for="apsW_${k}">${label}</label><textarea id="apsW_${k}" rows="${rows}">${esc(k === 'panel' ? W.panel.join('\n\n') : W[k])}</textarea>`
       : `<label class="f" for="apsW_${k}">${label}</label><input type="text" id="apsW_${k}" maxlength="120" value="${esc(W[k])}">`;
     const tplNow = !tpl && S.template && S.template.id ? S.template : null;
+    // 049: Key documents: the list (the standard four when none is kept yet), and the PDFs on the property file that may be offered
+    let docs = APPR.docsOf(S).map(x => Object.assign({}, x));
+    let pdfs = !tpl && okId(rec.property_id) ? await apDocFiles(rec.property_id, null) : {};
+    if (!$('#main .loading')) return;
+    const docKind = d => d.kind === 'std' ? (APPR.DOC_STD[d.std].locked ? 'Real Estate Authority guide (PDF)' : d.std === 'packages' ? 'Link: ' + APPR.DOC_STD.packages.url : 'Your sample agency agreement (PDF)')
+      : d.kind === 'link' ? 'Link: ' + d.url : 'PDF from the property file' + (pdfs[d.doc] ? ': ' + (pdfs[d.doc].title || '') : ': no longer on the file or not one to share, so it won\'t show');
+    const docsHTML = () => docs.map((d, i) => { const locked = d.kind === 'std' && APPR.DOC_STD[d.std].locked;
+      return `<div class="card tight aps-doc" data-doc-i="${i}" data-doc-id="${esc(d.id)}"><label class="f" for="apsDocT${i}" style="margin-top:0">Title</label><input type="text" id="apsDocT${i}" maxlength="${APPR.DOC_TITLE_MAX}" value="${esc(d.title)}">
+        <p class="aps-doc-k" translate="no">${esc(docKind(d))}</p>
+        <div class="toolbar" style="margin-top:2px">${i ? `<button class="btn link" type="button" data-aps-doc-up="${i}" aria-label="Move ${esc(d.title)} up">Up</button>` : ''}${i < docs.length - 1 ? `<button class="btn link" type="button" data-aps-doc-down="${i}" aria-label="Move ${esc(d.title)} down">Down</button>` : ''}
+          ${locked ? '<span class="small">Can\'t be removed</span>' : `<button class="btn link" type="button" data-aps-doc-rm="${i}">Remove</button>`}</div></div>`; }).join('');
+    const docsAddHTML = () => { const missing = APPR.DOC_STD_ORDER.filter(k => !docs.some(d => d.id === k)), free = Object.entries(pdfs).filter(([id]) => !docs.some(d => d.doc === id));
+      return `${missing.length ? `<div><label class="f" for="apsDocStd">Add back a standard one</label><div class="row2"><select id="apsDocStd">${missing.map(k => `<option value="${k}">${esc(APPR.DOC_STD[k].title)}</option>`).join('')}</select><button class="btn ghost" type="button" id="apsDocStdAdd">Add it back</button></div></div>` : ''}
+        ${tpl ? '<p class="small" style="margin:0">A PDF belongs to one property\'s file, so add those on each appraisal. A template can hold links.</p>' : `<div><label class="f" for="apsDocPdf">From the property file <span class="opt">(PDFs that can be shared)</span></label>${free.length ? `<div class="row2"><select id="apsDocPdf">${free.map(([id, d]) => `<option value="${esc(id)}">${esc(d.title || 'PDF')}</option>`).join('')}</select><button class="btn ghost" type="button" id="apsDocPdfAdd">Add it</button></div>` : '<p class="small" style="margin:0">None yet that can be shared.</p>'}
+          <label class="btn ghost" style="display:inline-block;margin-top:8px" for="apsDocUp">Upload a PDF</label><input type="file" id="apsDocUp" accept="application/pdf,.pdf" hidden data-nodirty>
+          <div data-rq="${esc(rec.property_id || '')}"></div></div>`}
+        <div><label class="f" for="apsDocUrl">A link <span class="opt">(https only)</span></label><input type="url" id="apsDocUrl" placeholder="https://" data-nodirty>
+          <label class="f" for="apsDocUrlT">Its title</label><input type="text" id="apsDocUrlT" maxlength="${APPR.DOC_TITLE_MAX}" data-nodirty><div class="toolbar"><button class="btn ghost" type="button" id="apsDocLinkAdd">Add the link</button></div></div>`; };
     main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
@@ -9973,6 +9991,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${wIn('plans', 'The marketing plans heading')}${wIn('panelTitle', 'The heading of the panel about you')}${wIn('panel', 'The panel about you <span class="opt">(a blank line starts a new paragraph)</span>', 4)}
         <label class="aps-show" style="margin-top:10px"><input type="checkbox" id="apsDalmore"${S.dalmore === false ? '' : ' checked'}> Mention where you live <span class="small">(only ever on Pine Hill, Liberton and Dalmore appraisals)</span></label>
         ${wIn('closing', 'A closing paragraph <span class="opt">(optional: after everything else; a blank line starts a new paragraph)</span>', 3)}</div>
+      <h2 id="apsDocsH">Key documents</h2>
+      <div class="card tight" id="apsDocs"><p class="small" style="margin:0 0 6px">What the seller can open or download from their appraisal${tpl ? ' (each appraisal from this template starts with this list)' : ''}. Rename any of them; the title is what they see.</p>
+        <div id="apsDocList">${docsHTML()}</div>
+        <p class="small" id="apsDocsNote" style="margin:6px 0 0">${esc(APPR.DOCS_LOCKED_NOTE)}</p>
+        <div class="aps-doc-add" id="apsDocAdd">${docsAddHTML()}</div>
+        <p class="small aps-missing" id="apsDocMsg" role="status"></p></div>
       <h2>Sections and their order</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
       ${tpl ? '' : `<h2>Private notes</h2>
@@ -9987,11 +10011,40 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const i = +(b.dataset.apsOrdUp || b.dataset.apsOrdDown), to = b.dataset.apsOrdUp ? i - 1 : i + 1; order.splice(to, 0, order.splice(i, 1)[0]); JDIRTY = true;
       $('#apsOrder').innerHTML = orderHTML(); wireOrder(); const n = $(`#apsOrder [data-ord="${order[to]}"] button`); if (n) n.focus(); })); };
     wireOrder();
+    // 049: Key documents: rename, move, remove (never the REA guides), add back, add a PDF from the file, upload one, add a link
+    const readDocs = () => { docs = docs.map((d, i) => Object.assign({}, d, { title: (($('#apsDocT' + i) || {}).value || d.title).replace(/\s+/g, ' ').trim() })); };
+    const docMsg = (t, k) => { const m = $('#apsDocMsg'); m.textContent = t; m.dataset.kind = k || ''; };
+    const redrawDocs = focusSel => { $('#apsDocList').innerHTML = docsHTML(); $('#apsDocAdd').innerHTML = docsAddHTML(); wireDocs(); rqPaint(); if (focusSel) { const n = $(focusSel); if (n) n.focus(); } };
+    const addDoc = d => { readDocs(); if (docs.length >= APPR.DOCS_MAX) { docMsg('Key documents holds up to ' + APPR.DOCS_MAX + ' documents.', 'err'); return false; } docs.push(d); JDIRTY = true; docMsg('Added. Save to keep it.', 'ok'); redrawDocs('#apsDocT' + (docs.length - 1)); return true; };
+    const wireDocs = () => {
+      $$('[data-aps-doc-up], [data-aps-doc-down]').forEach(b => b.addEventListener('click', () => { readDocs(); const i = +(b.dataset.apsDocUp || b.dataset.apsDocDown), to = b.dataset.apsDocUp ? i - 1 : i + 1;
+        docs.splice(to, 0, docs.splice(i, 1)[0]); JDIRTY = true; redrawDocs(`[data-doc-i="${to}"] ${b.dataset.apsDocUp ? '[data-aps-doc-up]' : '[data-aps-doc-down]'}`) || null; }));
+      $$('[data-aps-doc-rm]').forEach(b => b.addEventListener('click', () => { readDocs(); const d = docs[+b.dataset.apsDocRm]; if (!d || (d.kind === 'std' && APPR.DOC_STD[d.std].locked)) return;
+        docs.splice(+b.dataset.apsDocRm, 1); JDIRTY = true; docMsg('Removed. Save to keep the change.', 'ok'); redrawDocs(); }));
+      const sa = $('#apsDocStdAdd'); if (sa) sa.addEventListener('click', () => { const k = $('#apsDocStd').value; addDoc({ id: k, kind: 'std', std: k, title: APPR.DOC_STD[k].title }); });
+      const pa = $('#apsDocPdfAdd'); if (pa) pa.addEventListener('click', () => { const id = $('#apsDocPdf').value, d = pdfs[id]; if (!d) return; addDoc({ id: 'd-' + id, kind: 'file', doc: id, title: String(d.title || 'Document').slice(0, APPR.DOC_TITLE_MAX) }); });
+      const la = $('#apsDocLinkAdd'); if (la) la.addEventListener('click', () => { const u = $('#apsDocUrl').value.trim(), t = $('#apsDocUrlT').value.replace(/\s+/g, ' ').trim();
+        if (!APPR.httpsUrl(u)) { docMsg('A link must start with https://, such as https://example.co.nz/guide.', 'err'); return; }
+        if (!t) { docMsg('Give the link a title: it is what the seller sees.', 'err'); return; }
+        const bad = APPR.docsProblem([{ kind: 'link', url: u, title: t }]); if (bad) { docMsg(bad, 'err'); return; }
+        addDoc({ id: APPR.docLinkId(), kind: 'link', url: u, title: t }); });
+      const up = $('#apsDocUp'); if (up) up.addEventListener('change', async () => { const f = up.files && up.files[0]; up.value = ''; if (!f) return;
+        if (!/\.pdf$/i.test(f.name || '') && f.type !== 'application/pdf') { docMsg('Choose a PDF.', 'err'); return; }
+        docMsg('Uploading to the property file...', ''); const r = await rqAdd([f], { pid: rec.property_id, kind: '' }); const key = r.keys[0];
+        if (!key) { docMsg(r.refused[0] || 'That file couldn\'t be added.', 'err'); return; }
+        for (let n = 0; n < 120; n++) { const it = RQ.items.get(key); if (!it || it.state === 'failed') break; if (it.state === 'saved' && it.doc_id) { pdfs = await apDocFiles(rec.property_id, null);
+            if (!pdfs[it.doc_id]) { docMsg('Saved to the property file, but as a kind that is never shared, so it can\'t go on the appraisal.', 'err'); redrawDocs(); return; }
+            addDoc({ id: 'd-' + it.doc_id, kind: 'file', doc: it.doc_id, title: String(it.title || REPO.titleFrom(f.name) || 'Document').slice(0, APPR.DOC_TITLE_MAX) }); return; }
+          await new Promise(res => setTimeout(res, 500)); }
+        docMsg('It is waiting to upload. It sends when there is signal; then add it from the property file.', 'err'); });
+    };
+    wireDocs();
     // the set-up's own parts this screen writes, for an appraisal and a template alike
-    const readCommon = () => { readShow(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
+    const readCommon = () => { readShow(); readDocs(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
       w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();
       w.panel = $('#apsW_panel').value.split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
       return { order: order.slice(), off: Object.fromEntries([...offSet].map(k => [k, true])), words: w, dalmore: !!$('#apsDalmore').checked,
+        docs: docs.map(d => Object.assign({ id: d.id, kind: d.kind, title: d.title }, d.kind === 'std' ? { std: d.std } : d.kind === 'file' ? { doc: d.doc } : { url: d.url })),
         plansOff: $$('[data-aps-offer]').filter(c => !c.checked).map(c => c.dataset.apsOffer) }; };
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
@@ -10105,6 +10158,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
+    if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
+    AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path])) };
     $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
@@ -10143,7 +10198,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
-  const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : 'the advertisement wording for ' + (x.comp || 'a comparable');
+  const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : x.what === 'document' ? 'the document "' + (x.title || '') + '"' : 'the advertisement wording for ' + (x.comp || 'a comparable');
   const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal' };
   const AP_MAIL = { queued: 'Waiting to go', sending: 'May have gone: not confirmed', sent: 'Email sent', failed: 'The email didn\'t go' };
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
@@ -10330,6 +10385,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // copies of Tim's picture and About images in the appraisal's own folder (the database adds the suburb's sales and his About and
       // contact as they are now, and seals the lot)
       const extras = {}; try { if (okId(rec.property_id)) extras.subject = await apvSubject(rec); } catch (_) { }
+      extras.stdDocs = await apStdDocs();   // 049: the very REA guide files the live page offered
       await apCopySiteImages(rec);
       await hlCopyForSend(rec);   // 041: the header library clip, copied byte for byte into the appraisal's own header folder
       const { data, error } = await sb.rpc('agent_appraisal_send', { p_id: rec.id, p_recipients: to, p_subject: sub, p_body: body, p_extras: extras });
@@ -10372,6 +10428,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a sealed copy is drawn with its own About and contact (the renderer reads APPR.brand.site), and the About overlay on that page uses
   // the same (AP_SEALED_SITE, set while a sealed copy is on screen)
   let AP_SEALED_SITE = null;
+  // 049: the PDFs from the property file a sealed copy offers, by item: { id: path }
+  const apSealedFiles = c => { const o = {}; ((c && c.sections) || []).filter(s => s && s.type === 'docs').forEach(s => (s.items || []).forEach(i => { if (i && i.kind === 'file' && i.path) o[i.id] = i.path; })); return o; };
   function apRenderSealed(c, ev) {
     apvBrand();   // the logo in the appraisal's own top bar, as on the live page
     const prev = APPR.brand.site; if (ev.site) APPR.brand.site = ev.site;
@@ -10418,6 +10476,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ev = await apCopyEv(s.content, apAgentLink);
     if (!$('#main .loading')) return;
     const link = apVersionUrl(s.chain_id, s.version);
+    ev.docOpens = await apDocOpens(s.chain_id, [s]);
+    if (!$('#main .loading')) return;
+    AP_DOCS = { mode: 'agent', files: apSealedFiles(s.content) };
     main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. This is exactly what they see, frozen when it was sent.</p>
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
@@ -10575,6 +10636,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;
     const x = apVendorExtras(d, ps, c, rsite);
     main().innerHTML = `<div class="view-pad apv apv-vendor" id="apvVendor">${x.top}<div id="apvDoc"></div>${x.bottom}</div>`;
+    AP_DOCS = { mode: 'vendor', sid: d.snapshot_id, files: apSealedFiles(c) };
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
@@ -10617,8 +10679,48 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // valuation only when he has ticked it), and everything that sold in their suburb last month (full street addresses)
     if (ev.comps.length && okId(rec.property_id)) ev.subject = await apvSubject(rec);
     ev.suburbSales = await apvSuburbSales(rec);
+    // 049: Key documents: the REA guides the site serves today (guides.json, as the agreement flow), and the PDFs on the property file
+    // the list names that can still be shared (only those are drawn, as Send seals only those)
+    ev.stdDocs = await apStdDocs();
+    const fileIds = [].concat(...secs.filter(s => s.type === 'docs').map(s => (s.items || []).filter(i => i && i.kind === 'file' && okId(i.doc)).map(i => i.doc)));
+    if (fileIds.length && okId(rec.property_id)) ev.docFiles = await apDocFiles(rec.property_id, fileIds);
     return ev;
   }
+  // 049: the standard documents as the site serves them now: the REA guides from guides.json (the same files the agreement flow gives),
+  // the sample agreement from the shared drawing. Passed at Send, so the sealed copy names the very files the live page offered.
+  async function apStdDocs() {
+    if (!Object.keys(GUIDES).length && !apStdDocs.tried) { apStdDocs.tried = true; await Promise.race([loadGuides(), new Promise(r => setTimeout(r, 4000))]); }
+    const o = { sample_agreement: { file: APPR.DOC_STD.sample_agreement.file } };
+    [['rea_agency', 'agency'], ['rea_sale', 'sale_purchase']].forEach(([k, g]) => { const x = GUIDES[g]; if (x && /^[A-Za-z0-9._-]+\.pdf$/.test(x.file)) o[k] = { file: 'guides/' + x.file, version: x.version }; });
+    return o;
+  }
+  // the PDFs on the property file that Key documents may offer: this property's, not removed, a PDF, a kind that may be shared
+  async function apDocFiles(pid, ids) {
+    try { const { data, error } = await sb.from('property_documents').select('id,kind,source,path,bucket,mime_type,archived_at,title,name').eq('property_id', pid);
+      if (error) return {}; const o = {}; (data || []).filter(d => (!ids || ids.includes(d.id)) && !d.archived_at && d.bucket === RBUCKET && d.mime_type === 'application/pdf' && REPO.shareable(d.kind, d.source)).forEach(d => { o[d.id] = { path: d.path, title: d.title || d.name || '' }; }); return o; } catch (_) { return {}; }
+  }
+  // 049: when each document was last opened by a vendor (Tim's views only): { item: "Opened 2 Dec, 3:10pm" }, with who when it went to more than one
+  async function apDocOpens(chain, snaps) {
+    try { const { data, error } = await sb.from('appraisal_doc_opens').select('item,actor,at,snapshot_id').eq('chain_id', chain).order('at', { ascending: false }); if (error) return null;
+      const o = {}, many = (snaps || []).some(x => (x.recipients || []).length > 1);
+      (data || []).forEach(r => { if (o[r.item]) return; const sn = (snaps || []).find(x => x.id === r.snapshot_id); o[r.item] = 'Opened ' + APPR.openedAt(r.at) + (many ? ' by ' + apWho(sn, r.actor) : ''); });
+      return o; } catch (_) { return null; }
+  }
+  // a Download or Open press on Key documents. Tim's own pages: a link of his own, nothing recorded. The vendor's page: a 600-second link
+  // from repo-link for a PDF from the property file, and every open recorded for Tim (vendor_appraisal_doc_open).
+  let AP_DOCS = null;   // { mode: 'agent' | 'vendor' | 'preview', sid, files: { id: path } }
+  document.addEventListener('click', async e => {
+    const t = e.target && e.target.closest ? e.target.closest('.apv-doc [data-apv-doc]') : null; if (!t || !AP_DOCS) return;
+    const id = t.dataset.apvDoc, ctx = AP_DOCS;
+    if (ctx.mode === 'vendor' && ctx.sid) { try { const p = sb.rpc('vendor_appraisal_doc_open', { p_snapshot: ctx.sid, p_item: id }); if (p && p.catch) p.catch(() => null); } catch (_) { } }
+    if (t.dataset.apvFile === undefined) return;   // a public file or a link: the browser opens it
+    e.preventDefault();
+    const path = (ctx.files || {})[id]; if (!path) return toast('That document isn\'t available. Reload the page and try again.', 'err');
+    const w = window.open('', '_blank');
+    const url = ctx.mode === 'vendor' ? await apVendorLink(ctx.sid)(RBUCKET, path) : await apAgentLink(RBUCKET, path);
+    if (!url) { if (w) w.close(); return toast('That document didn\'t open. Check you have signal, then try again.', 'err'); }
+    if (w) w.location.href = url; else location.href = url;
+  });
   // the vendor's own figures for the "Yours" column (also what Send passes, so their sealed copy shows exactly what this page showed)
   async function apvSubject(rec) {
     const facts = await profileLoad(rec.property_id); let rooms = [];
@@ -10909,7 +11011,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
   });
   // the appraisal's look (the approved sample of 24 November 2026): the logo files for its top bar, set once from the page's own logos
-  function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } }
+  function apvBrand() { if (!APPR.brand.light) { APPR.brand.light = ($('.logo-light') || {}).src || ''; APPR.brand.dark = ($('.logo-dark') || {}).src || ''; } APPR.brand.assets = ONBOARDING_URL + 'assets/'; }
 
   /* ───────── 038: Tim's About and contact, on every page (Tim, 28 November 2026) ─────────
      One site-wide settings row (site_profile, read by anyone through site_profile_public). His picture sits in a circle in the header

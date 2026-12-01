@@ -553,7 +553,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
 const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
-  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans'];   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
+  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens'];   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
@@ -581,7 +581,7 @@ function lw3cTable(table,op,payload,rows,single){
   // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
   // market_sales gives back at most that many rows, with no error, as PostgREST does
   if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
-  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
+  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
   if(table==='appraisal_assets'){
@@ -781,7 +781,7 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockApCalls: every call, for the tests. Decided (Tim, 28 November 2026, open question 7): someone Tim sets aside (former)
 // loses access at once, even with an open Questions before we meet, as appraisal_vendor_ok does.
 const AP_RPCS=['agent_appraisal_send','agent_appraisal_new_version','agent_appraisal_events_seen','agent_appraisal_mail_unstick','vendor_appraisals_mine','vendor_appraisal_read','appraisal_vendor_can_read','vendor_appraisal_proceed','vendor_appraisal_plan_save','appraisal_event_mine',
-  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done'];
+  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open'];
 // the seal (appraisal_seal_of): the mock's own canonical text (sorted keys) and its SHA-256; the same idea as the database's jsonb text
 const apCanon=v=>Array.isArray(v)?'['+v.map(apCanon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+apCanon(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
 const apSealText=(ver,at,content,files,recipients,sent_by)=>apCanon({format:'mre.appraisal-seal/1',version:ver,sealed_at:at,content,files,recipients,sent_by});
@@ -826,8 +826,20 @@ function apSecClean(s){ if(!s||typeof s!=='object'||Array.isArray(s)) return nul
     ad:s.ad&&typeof s.ad==='object'&&!Array.isArray(s.ad)&&(s.ad.ticked===undefined||s.ad.ticked===true)?{title:apS(s.ad.title),paras:apLines(s.ad.paras)}:undefined};
   else if(t==='buyers') o={stage:apN(s.stage),text:apS(s.text),tags:apLines(s.tags)}; else if(t==='reviews') o={stage:apN(s.stage),max:apN(s.max)};
   // 047: Before you sell: each item's vendor fields only; an item without what to do is left out
-  else if(t==='prep') o={items:(Array.isArray(s.items)?s.items:[]).filter(q=>q&&typeof q==='object'&&!Array.isArray(q)&&typeof q.what==='string'&&q.what.trim()).map(q=>{ const r={what:q.what}; ['why','cost','who'].forEach(k=>{ if(typeof q[k]==='string') r[k]=q[k]; }); r.tag=q.tag==='plan'?'plan':'rec'; return r; })}; else return null;
+  else if(t==='prep') o={items:(Array.isArray(s.items)?s.items:[]).filter(q=>q&&typeof q==='object'&&!Array.isArray(q)&&typeof q.what==='string'&&q.what.trim()).map(q=>{ const r={what:q.what}; ['why','cost','who'].forEach(k=>{ if(typeof q[k]==='string') r[k]=q[k]; }); r.tag=q.tag==='plan'?'plan':'rec'; return r; })};
+  // 049 ap_docs_items: the database's rule (APPR.docsItems is the shared drawing's copy; a test compares them)
+  else if(t==='docs') o={items:apDocsItems(s.items)}; else return null;
   return apStripU(Object.assign({type:t},o)); }
+// 049 ap_docs_items: each item's id, kind, title (1 to 120, a standard one's own when blank) and what it points to; 20 at most; no
+// repeats; none: the standard four; the REA guides put back on top
+const AP_DOC_STD={rea_agency:'REA Agency Agreement Guide',rea_sale:'REA Sale and Purchase Agreement Guide',sample_agreement:'Sample agency agreement',packages:'Marketing packages'};
+function apDocsItems(list){ if(!Array.isArray(list)) return ['rea_agency','rea_sale','sample_agreement','packages'].map(k=>({id:k,kind:'std',std:k,title:AP_DOC_STD[k]}));
+  const o=[], ids=[]; for(const it of list){ if(o.length>=20) break; if(!it||typeof it!=='object'||Array.isArray(it)) continue; const ttl=typeof it.title==='string'?it.title.replace(/\s+/g,' ').trim():''; if(ttl.length>120) continue; let one=null;
+    if(it.kind==='std'&&typeof it.std==='string'&&AP_DOC_STD[it.std]) one={id:it.std,kind:'std',std:it.std,title:ttl||AP_DOC_STD[it.std]};
+    else if(it.kind==='file'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(String(it.doc||''))&&ttl) one={id:'d-'+it.doc,kind:'file',doc:it.doc,title:ttl};
+    else if(it.kind==='link'&&typeof it.url==='string'&&/^https:\/\/[^\s"'<>]+$/.test(it.url)&&it.url.length<=1000&&/^l-[a-z0-9]{4,20}$/.test(String(it.id||''))&&ttl) one={id:it.id,kind:'link',url:it.url,title:ttl};
+    if(!one||ids.includes(one.id)) continue; ids.push(one.id); o.push(one); }
+  if(!ids.includes('rea_sale')) o.unshift({id:'rea_sale',kind:'std',std:'rea_sale',title:AP_DOC_STD.rea_sale}); if(!ids.includes('rea_agency')) o.unshift({id:'rea_agency',kind:'std',std:'rea_agency',title:AP_DOC_STD.rea_agency}); return o; }
 // ap_subject: the "Yours" figures passed at Send, only these keys, a number or a short plain value; the rating valuation only with showCv
 const AP_SUBJ=['bedrooms','bathrooms','living_areas','floor_m2','land_m2','year_built','garaging','parking','cv'];
 const apSubject=(p,cv)=>{ const o={}; if(p&&typeof p==='object'&&!Array.isArray(p)) Object.entries(p).forEach(([k,v])=>{ if(!AP_SUBJ.includes(k)||(k==='cv'&&!cv)) return;
@@ -879,6 +891,8 @@ function apBuild(r){
   // 041: no header of its own (and not "Use my own"): the library's default, as the live page draws it
   { const dc=(DB.header_clips||[]).find(c=>c.is_default&&!c.archived_at);
     if(dc&&r.setup&&r.setup.v&&r.setup.header!=='own'&&!secs.some(s=>s.type==='header')) secs=[{type:'header',stage:1,src:'clip',clip:dc.id,kind:'video',credit:'DunedinNZ',focus:{x:50,y:50},zoom:1,bright:1,speed:0.6}].concat(secs); }
+  // 049: no list of its own: the standard list at the end, as the live page draws it
+  if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='docs')) secs=secs.concat([apSecClean({type:'docs'})]);
   const flds={}; if(Array.isArray(f.ranges)) flds.ranges=f.ranges.filter(q=>q&&typeof q==='object').map(q=>{ const o={}; ['key','option','involves','low','high'].forEach(k=>{ if(q[k]!=null) o[k]=q[k]; }); return o; }); if(typeof f.bedrooms==='string') flds.bedrooms=f.bedrooms; if(f.method&&typeof f.method==='object'){ flds.method={}; ['name','key','text'].forEach(k=>{ if(f.method[k]!=null) flds.method[k]=f.method[k]; }); }
   // 046: the recommended method's sentence exactly as the set-up wrote it, with the new words and the rest kept
   if(r.setup&&r.setup.v&&flds.method&&typeof flds.method.text==='string'){ const x=flds.method.text.trim(), W='(after the [a-z]+ open home|in (week|month) [0-9]+)';
@@ -889,9 +903,22 @@ function apBuild(r){
       ['^I\'d recommend selling by negotiation, so buyers can make offers as soon as they are ready\\.$','I\'d recommend selling by negotiation, ','Selling by negotiation is recommended, ']];
     const m=R.find(q=>new RegExp(q[0]).test(x)); if(m) flds.method=Object.assign({},flds.method,{text:m[2]+x.slice(m[1].length)}); }
   let w=apprWording([secs,flds,r.title,r.prepared_for,r.address]); if(w) throw new Error(w);
-  const chk=apStrings([secs.map(s=>{ const o=Object.assign({},s); delete o.url; delete o.asset; delete o.photos; delete o.clip; return o; }),Object.assign({},flds,{ranges:(flds.ranges||[]).map(q=>({option:q.option,involves:q.involves}))}),r.title,r.prepared_for]).find(apContact);
+  const chk=apStrings([secs.map(s=>{ if(s.type==='docs') return {type:'docs',titles:(s.items||[]).map(i=>i.title)}; const o=Object.assign({},s); delete o.url; delete o.asset; delete o.photos; delete o.clip; return o; }),Object.assign({},flds,{ranges:(flds.ranges||[]).map(q=>({option:q.option,involves:q.involves}))}),r.title,r.prepared_for]).find(apContact);
   if(chk) throw new Error('This wording holds a link, a phone number or an email, which don\'t belong on an appraisal: "'+chk.slice(0,80)+'". Change it on the set-up or sections screen, then send.');
   const comps=[], photos={}, paths=[], left_out=[];
+  // 049 ap_docs_seal: each document frozen (a standard PDF by its versioned file, the packages by their address, a PDF on the file by its
+  // path, listed with the files); anything else left out and listed
+  secs=secs.map(s=>{ if(s.type!=='docs') return s; const items=[]; (s.items||[]).forEach(it=>{
+    if(it.kind==='std'&&it.std==='packages') items.push(Object.assign({},it,{url:'https://packages.dunnerstunner.co.nz'}));
+    else if(it.kind==='std'){ const sd=r._extras&&r._extras.stdDocs&&r._extras.stdDocs[it.std]; let fl=sd&&typeof sd.file==='string'&&/^(guides\/)?[A-Za-z0-9_-][A-Za-z0-9._-]{0,119}\.pdf$/.test(sd.file)&&!sd.file.includes('..')&&(['rea_agency','rea_sale'].includes(it.std)===sd.file.startsWith('guides/'))?sd.file:null;
+      let v=fl&&typeof sd.version==='string'&&sd.version.trim().length>=1&&sd.version.trim().length<=40?sd.version.trim():null;
+      if(!fl){ fl=it.std==='rea_agency'?'guides/rea-agency-agreement-guide-2022-en.pdf':it.std==='rea_sale'?'guides/rea-sale-purchase-guide-2022-en.pdf':'agreement-v3.15-26102026.pdf'; v=['rea_agency','rea_sale'].includes(it.std)?'August 2022':null; }
+      items.push(Object.assign({},it,{file:fl},v?{version:v}:{})); }
+    else if(it.kind==='link') items.push(it);
+    else if(it.kind==='file'){ const d=(DB.property_documents||[]).find(x=>x.id===it.doc&&x.property_id===r.property_id&&!x.archived_at&&x.bucket==='property-files'&&x.mime_type==='application/pdf'&&(typeof window!=='undefined'&&window.REPO?window.REPO.shareable(x.kind,x.source):true));
+      if(d){ items.push(Object.assign({},it,{path:d.path},d.size_bytes!=null?{bytes:d.size_bytes}:{})); paths.push({bucket:'property-files',path:d.path}); }
+      else left_out.push({what:'document',title:it.title,why:'It isn\'t a PDF on the property file that can be shared any more.'}); } });
+    return Object.assign({},s,{items}); });
   (DB.appraisal_comps||[]).filter(c=>c.appraisal_id===r.id&&c.shown!==false).sort((a,b)=>((a.position||0)-(b.position||0))||(String(a.created_at||'')<String(b.created_at||'')?-1:String(a.created_at||'')>String(b.created_at||'')?1:0)||(String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0)).forEach(c=>{
     w=apprWording([c.address,c.suburb||'',c.method||'',c.agency||'']); if(w) throw new Error('The comparable at '+c.address+': '+w);
     let cmp=null; if(c.compare_ticked&&String(c.compare_text||'').trim()){ w=apprWording(c.compare_text); if(w) throw new Error('How '+c.address+' compares: '+w); if(apContact(c.compare_text)) throw new Error('How '+c.address+' compares holds a link, a phone number or an email. Change it on the Comparables screen, then send.'); cmp=c.compare_text; }
@@ -916,7 +943,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:6,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:7,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
@@ -942,7 +969,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       if(!rec.length) return bad('Choose who it goes to'); if(!String(a.p_subject||'').trim()) return bad('Add a subject');
       if(!String(a.p_body||'').includes('[the appraisal link]')) return bad('Keep [the appraisal link] in the email: it becomes their link when it goes');
       const w=apprWording([a.p_subject,a.p_body]); if(w) return bad('The email: '+w); if(/\[Tim to [^\]]*\]/.test(a.p_body)) return bad('Fill or delete the marked blanks in the email first');
-      let b; try{ b=apBuildExtras(r,apBuild(r),a.p_extras); }catch(e){ return bad(e.message); }
+      let b; try{ b=apBuildExtras(r,apBuild(Object.assign({},r,{_extras:a.p_extras})),a.p_extras); }catch(e){ return bad(e.message); }
       // 037 appraisal_reach_off: {{reach}} in the sealed sections, figures, comparables (ticked comparison text) or set-up while the
       // sealed contact has no way to reach Tim
       if(apReachOff(b.content.site)&&JSON.stringify([b.content.sections,b.content.fields,b.content.comps,r.setup]).includes('{{reach}}')) return bad(AP_REACH_OFF);
@@ -990,6 +1017,11 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     save(); return ok({snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at,sealed_at:s.sealed_at,seal_sha256:s.seal_sha256,expires_at:apPlus3(s.sealed_at).toISOString(),content:c(s.content),plan:plan?c(plan.plan):null,prelisting_id:pl?pl.id:null,event_id:ev,
       asked:APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em),newest:{snapshot_id:nw.id,version:nw.version,sent_at:nw.sent_at,expires_at:apPlus3(nw.sealed_at).toISOString()}}); }
   if(name==='appraisal_vendor_can_read'){ const s=APS().find(x=>x.id===a.p_snapshot); return ok(!!s&&['appraisal-media','appraisal-video','property-files'].includes(a.p_bucket)&&!String(a.p_path||'').includes('..')&&apVendorOk(s)&&s.paths.some(p=>p.bucket===a.p_bucket&&p.path===a.p_path)); }
+  // 049 vendor_appraisal_doc_open: one open by a person who may read that copy, of an item in it; Tim's own never; 60 an hour at most
+  if(name==='vendor_appraisal_doc_open'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!em||!apVendorOk(s)) return bad('Not found'); if(isAgentMe()) return ok({logged:false});
+    const it=[].concat(...(s.content.sections||[]).filter(x=>x.type==='docs').map(x=>x.items||[])).find(i=>i.id===a.p_item); if(!it) return bad('Not found');
+    const L=(DB.appraisal_doc_opens||=[]); if(L.filter(o=>o.snapshot_id===s.id&&o.actor===em&&Date.now()-new Date(o.at).getTime()<3600e3).length>=60) return ok({logged:false});
+    L.push({id:L.length+1,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,item:a.p_item,title:String(it.title).slice(0,200),actor:em,at:now()}); save(); return ok({logged:true}); }
   if(name==='vendor_appraisal_ask_update'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!apVendorOk(s)) return bad('Not found'); if(Date.now()<apPlus3(s.sealed_at).getTime()) return bad('This appraisal is still current');
     const nw=apNewest(s.chain_id); if(nw&&nw.version>s.version&&Date.now()<apPlus3(nw.sealed_at).getTime()) return bad('There\'s a newer version of this appraisal, which is still current');
     let ev=null; if(!APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'update_asked',actor:em,at:now(),detail:{version:s.version},notified_at:null,seen_at:null}); }

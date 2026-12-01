@@ -897,3 +897,21 @@ the set-up, and the seeded templates write exactly the sections written before t
   reads a property's suburb from Tim's latest appraisal of it before the address, and an address with no commas still names a Pine Hill
   suburb at its end.
 Tests: tests/appraisal-templates-rollback.js/.sql on the stand-in chain (033 to 047 applied); browser test tests/appraisal-templates.test.js.
+
+## 049_key_documents (Key documents, look 7; written and tested on the local stand-in chain only, not applied)
+- `setup.docs` (an appraisal's or a template's): the list, each item {id, kind std|file|link, title, std|doc|url}. None kept: the standard
+  four (REA Agency Agreement Guide, REA Sale and Purchase Agreement Guide, Sample agency agreement, Marketing packages). Written into the
+  sections as one section of type `docs`, last. The two REA guides are always put back (moved, never removed).
+- `ap_docs_items(jsonb)` (helper, nobody may call): the cleaning rule, the same as `APPR.docsItems` and the mock's `apDocsItems`.
+- `ap_docs_seal(items, property, extras)` (helper): at Send, a standard PDF frozen by its versioned file under onboarding/assets
+  (`file`, `version`; the page passes the files it served as `p_extras.stdDocs`, checked by pattern, else today's), the packages by
+  their address, a PDF on the property file by its `path` and `bytes` (this property's, not removed, PDF, a shareable kind; listed in
+  `paths`, so it is sealed by size and eTag and opened through repo-link), a link as typed. Anything else is left out (`left_out` what
+  `document`).
+- Replaced with only the 049 blocks: `appraisal_section_clean` (+ docs), `appraisal_snapshot_build` (+ the standard list when an
+  appraisal written from its set-up has none; the contact check reads a docs section's titles only; the list frozen; look 7),
+  `appraisal_template_clean` (+ docs, standard documents and links only; `docs` an orderable block).
+- `appraisal_doc_opens` (id, snapshot_id, chain_id, property_id, item, title, actor, at): Tim reads; rows never change or go
+  (`guard_appraisal_kept`). Written only by `vendor_appraisal_doc_open(p_snapshot, p_item)` (signed-in, `appraisal_vendor_ok`, an item in
+  that copy; Tim's own opens never recorded; 60 an hour per person per copy).
+Tests: tests/key-documents-rollback.js/.sql on the stand-in chain (to 048); browser test tests/appraisal-key-documents.test.js.

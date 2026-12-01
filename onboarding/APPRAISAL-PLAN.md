@@ -641,3 +641,15 @@ Dunedin NZ Visual Library clips (720p preview MP4s, 13 to 20 seconds, royalty fr
 5. Phase E: the vendor keeps the copy they were sent until Tim taps "Send updated version". DEFAULT TAKEN (built in phase E, 28 November
    2026): an updated version is a new draft copied from the newest sent one; sending it makes the next numbered copy; each person sees
    the newest copy sent to them; older copies stay for Tim.
+
+## Key documents (Tim, 1 December 2026, migration 049, not applied; look 7)
+
+Tim: "highly important from a compliance standpoint". A section near the end of every appraisal (and in every template) listing
+documents, each with a title Tim can rename and a Download (PDF) or Open (link) button. By default: the REA Agency Agreement Guide and the
+REA Sale and Purchase Agreement Guide (the same versioned files the agreement flow serves, from guides.json), Tim's sample agency agreement
+(onboarding/assets/agreement-v3.15-26102026.pdf, the file the agreement PDFs are built on) and the marketing packages as a link. On the
+set-up screen Tim renames, moves (Up and Down), removes (never the REA guides; a note says why), adds a standard one back, adds a PDF from
+the property file (shareable kinds only), uploads a PDF (into the property file through the one uploader) or adds an https link. A
+template holds standard documents and links only. At Send each is frozen (049); a sent copy offers the documents as they were. Each open
+or download by a vendor is recorded (`appraisal_doc_opens`) and Tim sees "Opened 2 Dec, 3:10pm" beside it on his views; his own opens
+are not recorded. A copy sealed before (look 6 or earlier) has no Key documents.

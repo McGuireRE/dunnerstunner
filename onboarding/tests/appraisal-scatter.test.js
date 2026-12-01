@@ -208,7 +208,9 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
     // the old drawing, as 5fef8ee drew it: MKT.dots with no range
     const oldExpected = M.dots([{ n: 1, price: 500000, status: 'sold', label: 'RB core 1', when: '1 June 2026' }, { n: 2, price: 520000, status: 'listed', label: 'RB core 2', when: '' }], [], { oldWords: false });
     // from look 5 (046) the wording changed too, so live is compared with a look 5 copy; look 4 still draws the scatter
-    return { live4: hLive === A.render(rec(5), { comps, photos: {} }) && /mk-scatter/.test(hLive), scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
+    // 049 (look 7): live also draws Key documents, so live is compared with a look 7 copy sealed with the standard list
+    const r7 = rec(7); r7.sections = r7.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }]);
+    return { live4: hLive === A.render(r7, { comps, photos: {} }) && /mk-scatter/.test(hLive), scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
       empty: M.scatter([], [{ low: 1, high: 2 }]), noDate: M.scatter([{ n: 1, price: 5, status: 'sold' }], []), bad: M.scatter([{ n: 1, price: 500000, date: '2026-01-01' }], [{ low: 600000, high: 590000 }]).includes('mk-range'), sealed: A.sealedLook({ look: 4 }) };
   });
   expect(out.core.live4 && out.core.scatter4 && !out.core.hidden && out.core.listedAt === '2026-11-20' && out.core.old3 && out.core.empty === '' && out.core.noDate === '' && !out.core.bad && out.core.sealed === 4,
