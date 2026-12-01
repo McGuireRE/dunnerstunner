@@ -9,6 +9,8 @@
 //             ten minutes old, all of them are claimed together and Tim gets ONE email listing them (subject "<first name> opened
 //             <title>"). Never to the vendor; Tim's own opens are never recorded, so never emailed.
 //   ap_doc_sweep  051: Tim's Home asks (his token) for every batch that is due, so a batch goes even after the vendor has left the page.
+//             052: or the database's five-minute cron job asks, with mode "cron" and the secret only the database and this function know
+//             (compared in constant time). Either way each batch is claimed once, so it can never go twice.
 //   ap_event  A vendor's own event (opened, proceeded, plan_built), asked with their own token (appraisal_event_mine): Tim is
 //             emailed once (notified_at is taken first, so a second call sends nothing). Only ever to Tim.
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -32,7 +34,20 @@ export type ApDeps = {
   docMine?: (authorization: string, snapshotId: string) => Promise<boolean>;
   claimDocOpens?: (snapshotId: string, email: string) => Promise<any | null>;
   dueDocOpens?: () => Promise<{ snapshot_id: string; actor: string }[]>;
+  // 052: the cron job's secret (appraisal_cron_secret, service role only); "" if it can't be read
+  cronSecret?: () => Promise<string>;
 };
+
+// 052: equal in constant time: both sides are hashed first, so the comparison always walks 32 bytes whatever was sent
+async function sameSecret(given: string, kept: string): Promise<boolean> {
+  if (!kept || kept.length < 32 || typeof given !== "string" || !given) return false;
+  const enc = new TextEncoder();
+  const [a, b] = await Promise.all([crypto.subtle.digest("SHA-256", enc.encode(given)), crypto.subtle.digest("SHA-256", enc.encode(kept))]);
+  const x = new Uint8Array(a), y = new Uint8Array(b);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
+  return diff === 0;
+}
 
 export function makeAppraisalNotify(d: ApDeps) {
   return async (req: Request, body: any): Promise<Response> => {
@@ -70,7 +85,10 @@ export function makeAppraisalNotify(d: ApDeps) {
       return d.json({ ok: true, sent: (b.opens || []).length });
     }
     if (body.type === "ap_doc_sweep") {
-      if (!(await d.isAgent(auth).catch(() => false))) return d.json({ error: "Not allowed" }, 403);
+      const allowed = body.mode === "cron"
+        ? (!!d.cronSecret && await sameSecret(String(body.secret || ""), String(await d.cronSecret().catch(() => "")) || ""))
+        : await d.isAgent(auth).catch(() => false);
+      if (!allowed) return d.json({ error: "Not allowed" }, 403);
       if (!d.dueDocOpens || !d.claimDocOpens) return d.json({ error: "Bad request" }, 400);
       let sent = 0;
       for (const x of (await d.dueDocOpens().catch(() => [])).slice(0, 50)) {

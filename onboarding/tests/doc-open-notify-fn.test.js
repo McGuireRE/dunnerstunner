@@ -3,6 +3,8 @@
 // the copy (their own token) can ask, never anyone else; nothing goes before the batch is due; one email to Tim listing every open in the
 // batch, subject "<first name> opened <title>" ("and N more" for several), the address, each time in New Zealand time and the portal link;
 // never to the vendor; a claim is taken once (a second call sends nothing); the sweep is Tim's alone and sends each due batch once.
+// 052: the five-minute cron job's call (mode cron) needs the secret; a wrong, missing or unreadable secret is refused, and a vendor's
+// token with mode cron is refused too. The secret here is a fake made for the test.
 const path = require('path');
 (async () => {
   const errs = [], out = {};
@@ -10,7 +12,7 @@ const path = require('path');
   require(path.join(__dirname, '..', 'src', 'mail-core.js'));
   const H = await import(path.join(__dirname, '..', '..', 'fn', 'appraisal_notify_handler.ts'));
   const SID = 'bbbbbbbb-2222-4222-8222-000000000051', AID = 'cccccccc-3333-4333-8333-000000000051', SID2 = 'bbbbbbbb-2222-4222-8222-000000000052';
-  const sent = []; let due = false;
+  const sent = []; let due = false; let kept = 'fake-test-secret-' + 'f'.repeat(48);
   const batch = { opens: [{ item: 'rea_agency', title: 'REA Agency Agreement Guide', at: '2026-12-02T02:10:00Z' }, { item: 'g-x', title: 'RB Selling guide', at: '2026-12-02T02:14:00Z' }],
     address: 'RB 6 Library Lane, Rbvale', appraisal_id: AID, version: 1, who: 'Robin Rbowner', email: 'rb-owner@example.com' };
   const claimed = new Set();
@@ -24,6 +26,7 @@ const path = require('path');
     docMine: async (a, sid) => a === 'Bearer owner' && (sid === SID || sid === SID2),
     claimDocOpens: async (sid, em) => { const k = sid + em; if (!due || claimed.has(k) || em !== 'rb-owner@example.com') return null; claimed.add(k); return sid === SID ? batch : Object.assign({}, batch, { opens: [batch.opens[0]] }); },
     dueDocOpens: async () => due ? [{ snapshot_id: SID2, actor: 'rb-owner@example.com' }] : [],
+    cronSecret: async () => kept,
   };
   const h = H.makeAppraisalNotify(deps);
   const call = async (body, auth) => { const r = await h(new Request('https://x/notify', { method: 'POST', headers: auth ? { Authorization: auth } : {} }), body); return { status: r.status, body: await r.json() }; };
@@ -45,6 +48,23 @@ const path = require('path');
   r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim');
   expect(r.body.sent === 1 && sent.length === 2 && sent[1].subject === 'Robin opened REA Agency Agreement Guide' && sent[1].to === 'tim-test@example.com', 'the sweep sends each due batch once, one document named alone: ' + JSON.stringify(sent[1] && sent[1].subject));
   r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim'); expect(r.body.sent === 0 && sent.length === 2, 'and never twice');
+  // 052: the cron job's path (a fresh due batch for it)
+  const SID3 = 'bbbbbbbb-2222-4222-8222-000000000053';
+  deps.dueDocOpens = async () => due ? [{ snapshot_id: SID3, actor: 'rb-owner@example.com' }] : [];
+  const before = sent.length;
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron' }); expect(r.status === 403 && sent.length === before, 'cron with no secret refused');
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: 'fake-test-secret-' + 'f'.repeat(47) + 'e' }); expect(r.status === 403 && sent.length === before, 'cron with a wrong secret refused');
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: 'fake-test-secret' }); expect(r.status === 403 && sent.length === before, 'cron with a shorter secret refused');
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: 'x' }, 'Bearer tim'); expect(r.status === 403 && sent.length === before, 'mode cron never falls back to Tim\'s token');
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }, 'Bearer owner');
+  expect(r.status === 200 && r.body.sent === 1 && sent.length === before + 1 && sent[before].to === 'tim-test@example.com', 'cron with the secret sends the due batch to Tim: ' + JSON.stringify(r.body));
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.body.sent === 0 && sent.length === before + 1, 'cron never sends a batch twice');
+  r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim'); expect(r.body.sent === 0 && sent.length === before + 1, 'nor does Tim\'s Home after the cron job sent it');
+  const k0 = kept; kept = '';
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: '' }); expect(r.status === 403, 'an unreadable secret refuses everything, even an empty one');
+  kept = 'short'; r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: 'short' }); expect(r.status === 403, 'a stored secret under 32 characters is never accepted');
+  kept = k0; deps.cronSecret = async () => { throw new Error('db down'); };
+  r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.status === 403, 'a failed secret read refuses');
   expect(sent.every(x => x.to === 'tim-test@example.com' && !x.bcc), 'never to the vendor');
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] })); });

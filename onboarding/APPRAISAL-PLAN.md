@@ -682,3 +682,11 @@ property's own docs folder and sealed, so a later replace never changes a sent c
 one email per batch (every open within ten minutes): "Robin opened REA Agency Agreement Guide and 1 more", with the address, each time in
 New Zealand time and the portal link. Sent by the notify function from the vendor's page (after each open, ten minutes on, and when they
 come back) and from Tim's Home when a batch is due, so it goes even if they leave. Tim's own opens are never recorded or emailed.
+
+## Document-open emails on time (coordinator, 2 December 2026; migration 052, not applied)
+
+A cron job in the database checks every five minutes and asks the notify function to send any batch that is due, so Tim's email arrives
+about ten minutes after the vendor's first open even when nobody visits a page. The job carries a secret the database makes for itself
+(never in the repo); notify checks it. The vendor's page and Tim's Home still send as a fallback; each batch goes once, whoever asks first.
+Deploy: apply 052, then deploy notify at the commit holding it. If notify is deployed with JWT checking on, the cron call (which carries no
+user token) is refused at the gateway: notify does its own checks on every type, so it can be deployed without JWT checking (check how ql-nudge is deployed, as its cron call has the same need).

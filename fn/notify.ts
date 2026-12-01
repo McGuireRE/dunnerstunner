@@ -36,6 +36,8 @@ const appraisalNotify = makeAppraisalNotify({
   },
   claimDocOpens: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_doc_opens_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
   dueDocOpens: async () => { const { data, error } = await admin().rpc("appraisal_doc_opens_due"); return error || !Array.isArray(data) ? [] : data; },
+  // 052: the five-minute cron job's secret, read by the service role only
+  cronSecret: async () => { const { data, error } = await admin().rpc("appraisal_cron_secret"); return error ? "" : String(data || ""); },
 });
 
 // Called by the app after a vendor sends to their lawyer, or after signing.

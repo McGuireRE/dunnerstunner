@@ -964,3 +964,15 @@ tests/appraisal-priorities.test.js; fn test tests/priorities-fn.test.js.
   email per batch (types ap_doc_open from the vendor's page, ap_doc_sweep from Tim's Home).
 Tests: tests/standard-documents-rollback.js/.sql on the stand-in chain to 050; browser test tests/appraisal-standard-documents.test.js;
 fn test tests/doc-open-notify-fn.test.js.
+
+## 052_doc_sweep_cron (a five-minute cron job for document-open emails; written and tested on the local stand-in chain only, not applied)
+- `app_secrets` (name, value, created_at): Row Level Security on, no policies, nothing granted to anon, authenticated or the service role.
+  Holds `appraisal_doc_sweep_cron`, 64 hex characters made by the migration itself the first time it runs (kept if already there); it is
+  never in the repo or a test.
+- `appraisal_cron_secret()` (security definer; the service role only): the notify function reads the secret to check the cron job's call.
+- pg_cron job `appraisal-doc-sweep`, every 5 minutes: when `appraisal_doc_opens_due()` has a batch, posts {type ap_doc_sweep, mode cron,
+  secret} to the notify function (pg_net), which compares the secret in constant time and sends each due batch once. The page-triggered
+  sweep stays as a fallback; `appraisal_doc_opens_claim` still takes each batch once, so nothing goes twice. Uses the existing pg_cron and
+  pg_net (as the ql-owner-updates job does); the migration does not create them.
+Tests: tests/doc-sweep-cron-rollback.js/.sql on the stand-in chain to 051 plus tests/cron-standin.sql (local stand-ins for pg_cron and pg_net);
+fn test tests/doc-open-notify-fn.test.js (cron path, fake secret, nothing sent).
