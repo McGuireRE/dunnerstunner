@@ -114,7 +114,7 @@ const dialogs = []; let dlgNo = false;
   await p.click('#apSendBtn'); await wait(p, 400);
   expect(/Tick that you've read/.test(await note(p, 'apSendBtn') || ''), 'nothing goes until Tim ticks that he has read it');
   await p.fill('#apBody', body + '\n\nMy fee is the lowest.'); await tickRead(p); await p.click('#apSendBtn'); await wait(p, 400);
-  expect(/Fees and commission/.test(await note(p, 'apSendBtn') || '') && !(await db(p)).appraisal_snapshots, 'fee wording in the email: refused at the button, nothing sent');
+  expect(/fees and commission aren't mentioned in the appraisal email/.test(await note(p, 'apSendBtn') || '') && !(await db(p)).appraisal_snapshots, 'fee wording in the email: refused at the button, nothing sent');
   // over the 2 MB limit (the mock's limit lowered for the test): a plain message at the button, nothing sent
   await p.fill('#apBody', body); await p.evaluate(() => localStorage.setItem('mockApMaxContent', '100')); await p.click('#apSendBtn'); await wait(p, 800);
   out.tooLong = await note(p, 'apSendBtn');

@@ -99,7 +99,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 6 Library Lane, Rbvale
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = d.appraisal_snapshots[0], V1 = `properties/${P1}/docs/lib-${LID}-v1.pdf`;
   const it = S && S.content.sections.find(s => s.type === 'docs').items.find(i => i.kind === 'lib');
-  expect(S && S.content.look === 9 && it && it.path === V1 && it.version === 1 && S.paths.some(x => x.path === V1) && d.storage_objects[V1] && !JSON.stringify(S.content).includes('library/'),
+  expect(S && S.content.look === 10 && it && it.path === V1 && it.version === 1 && S.paths.some(x => x.path === V1) && d.storage_objects[V1] && !JSON.stringify(S.content).includes('library/'),
     'sealed at look 9 as the copy of version 1 in the property\'s own folder (never the library file): ' + JSON.stringify(it));
   // replace: version 2; the sent copy still offers version 1
   await p.goto(PB + 'appraisals/documents'); await wait(p, 1200);

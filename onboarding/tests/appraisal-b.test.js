@@ -231,7 +231,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   expect((await p.$$('[data-abline]')).length === 2 && !(await p.$$eval('[data-abt]', l => l.some(x => x.checked))), 'the lines arrive unticked');
   expect(/Fees and commission/.test(await p.textContent('#absHeard')) && /RB-AI-PRIVATE/.test(await p.textContent('#absHeard')), 'the AI\'s flag and its private note show to Tim');
   await p.click('[data-abnote="heard"]'); expect(/RB-AI-PRIVATE/.test(await p.inputValue('#absPrivate')), 'the private note goes into Tim\'s private notes');
-  await tick(p, '[data-abt="1"]'); expect(/Line 2 of What I heard: fees and commission/.test(await saveSections(p) || ''), 'a ticked line about the fee is refused at the button, naming the line');
+  await tick(p, '[data-abt="1"]'); expect(/Line 2 of What I heard: fees can only be mentioned in the closing panel's blurb/.test(await saveSections(p) || ''), 'a ticked line about the fee is refused at the button, naming the line');
   await tick(p, '[data-abt="1"]', false); expect(/Line 2 of What I heard/.test(await saveSections(p) || ''), 'unticked, it still can\'t be kept: change it or take it out');
   // a link, phone number or email can't be kept in a line, ticked or not (the review of 5b248b9)
   for (const t of ['Call me on 021 555 1234.', 'Write to rb@example.test.', 'See [my page](https://x.example.test).']) {

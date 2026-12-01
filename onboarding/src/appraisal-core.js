@@ -16,7 +16,10 @@
   const rangeOf = (f, k) => ((f && f.ranges) || []).find(r => r && String(r.key) === String(k));
   // the wording rules for anything a vendor sees: condition is "current condition", never "as is"; no fee or commission
   const BANNED = [/\bas[\s-]+is\b/i, /\bfees?\b/i, /\bcommissions?\b/i];
-  const wordingProblem = t => { const s = String(t || ''); if (BANNED[0].test(s)) return 'Please write "current condition" rather than "as is".'; if (BANNED[1].test(s) || BANNED[2].test(s)) return 'Fees and commission are never shown on an appraisal.'; return ''; };
+  // 053 (Tim, 2 December 2026): the fee message says where fee wording can go
+  const FEE_WHERE = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel) or the Your priorities opening line. Please move these words there.';
+  const feeWords = t => BANNED[1].test(String(t || '')) || BANNED[2].test(String(t || ''));
+  const wordingProblem = t => { const s = String(t || ''); if (BANNED[0].test(s)) return 'Please write "current condition" rather than "as is".'; if (feeWords(s)) return FEE_WHERE; return ''; };
   // 050 (Tim, 1 December 2026): the closing panel's blurb and the Your priorities opening line may talk about the fee in words, but never
   // a figure. Only text kept under these two keys; everything else keeps the rule above. The database's appraisal_wording_problem is the same.
   const FEE_KEYS = ['feeBlurb', 'feePreamble'];
@@ -345,7 +348,7 @@
   // price evidence as numbered dots along one price line, with no range)
   // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
   // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel) or 8 (050: no library documents)
-  const LOOK = 9;
+  const LOOK = 10;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -435,15 +438,24 @@
      writes them into one "closer" section, last. A copy sealed before (look 7 or earlier) keeps its closing line. */
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
-    feeBlurb: 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.',
+    feeBlurb: 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.',
     button: 'You\'re my preferred agent, let\'s talk',
     signoff: 'Looking forward to working with you',
   };
+  // 053 (Tim, 2 December 2026): the softer standard blurb above is look 10. A copy sealed at look 8 or 9 draws the earlier standard blurb
+  // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
+  // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
+  const CLOSER_BLURB_OLD = 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.';
+  const oneSp = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const CLOSER_LEN = { heading: 120, feeBlurb: 1500, button: 60, signoff: 120 };
   // the words to write: Tim's own, anything blank or too long as the standard words
   function closerOf(s) {
     const c = s && s.closer && typeof s.closer === 'object' && !Array.isArray(s.closer) ? s.closer : {}, o = {};
     Object.keys(CLOSER).forEach(k => { const t = typeof c[k] === 'string' ? (k === 'feeBlurb' ? c[k].trim() : c[k].replace(/\s+/g, ' ').trim()) : ''; o[k] = t && t.length <= CLOSER_LEN[k] ? t : CLOSER[k]; });
+    // 053: the standard blurb as it was at the look being drawn: a sealed look 8 or 9 copy keeps the earlier one; anything newer takes the
+    // softer one in place of the earlier standard words
+    if (OLD_LOOK < 10) { if (!(typeof c.feeBlurb === 'string' && c.feeBlurb.trim() && c.feeBlurb.trim().length <= CLOSER_LEN.feeBlurb)) o.feeBlurb = CLOSER_BLURB_OLD; }
+    else if (oneSp(o.feeBlurb) === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER.feeBlurb;
     return o;
   }
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -577,7 +589,7 @@
   // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
   const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing', 'docs'];
   const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
-    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Closing paragraph', docs: 'Key documents' };
+    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
   // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
   const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
   // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
@@ -1521,7 +1533,7 @@
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
-    CLOSER, CLOSER_LEN, closerOf, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
+    CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,

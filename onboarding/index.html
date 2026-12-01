@@ -1004,6 +1004,10 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .aps-missing { margin: 6px 0 0; font-weight: 600; }
 .aps-missing[data-kind="err"] { color: var(--warn); }
 .aps-missing[data-kind="ok"] { color: var(--ok-text, var(--ok)); }
+.aps-fee-err { margin: 4px 0 0; font-weight: 600; color: var(--warn); }
+.aps [aria-invalid="true"] { border-color: var(--warn); box-shadow: 0 0 0 2px var(--warn-soft); }
+.aps-jumps { margin: -4px 0 12px; line-height: 2; }
+.aps-jumps .btn.link { padding: 0; min-height: 0; }
 .aps-part { margin: 8px 0; }
 .apv-opinion { margin: 10px 0 18px; }
 .apv-opin { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0 0 8px; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
@@ -1548,6 +1552,14 @@ html.qa-on { overflow: hidden; }
 .qa-msg { margin: 8px 0 0; font-size: 14.5px; }
 .qa-msg[data-kind="err"] { color: var(--warn); }
 .qa-preview { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--ink); font-size: 14px; }
+/* 053: presenting mode: who is answering with Tim */
+.qa-who { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 10px 0 4px; }
+@media (min-width: 640px) { .qa-who { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.qa-who-b { font: inherit; font-size: 17px; font-weight: 600; text-align: left; display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 52px; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; overflow-wrap: anywhere; }
+.qa-who-b:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.qa-who-b:last-child { border-color: var(--accent-fill); }
+.qa-who-s { font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.qa-whonow { margin: 0 0 8px; padding: 6px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: 14px; }
 @media print { .qa-ov { display: none !important; } }
 /* Tim's Your priorities card: the triangle (Time, Motivation, Price), his ticks and the portal's suggestions */
 .ap-tri { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
@@ -7795,7 +7807,10 @@ window.JOURNEY_MEDIA_HINTS = {
 
   /* ── the overlay: one question at a time, Back and Next, "3 of 9", a close button; Esc closes; focus stays inside and goes back to
      the button that opened it (the shared pattern of lightbox-core.js). o: { set, load: async () => ({ answers, suggestions }),
-     save: async (key, value) => ({ ok, message }), finish: async () => ({ ok }), preview: bool, opener } ── */
+     save: async (key, value) => ({ ok, message }), finish: async () => ({ ok }), preview: bool, opener }
+     053: presenting mode adds who: { load: async () => ({ people: [{ id, name, started }], together_started }), pick: async (id) => ({ set,
+     answers, finished }) }. The overlay first asks "Who's answering?" (each owner, or "All of us together"); save and finish then get the
+     chosen id as a last argument, every screen says who is answering with Tim, and the thank-you offers "Someone else's turn". ── */
   let box = null, st = null;
   function build() {
     box = document.createElement('div'); box.className = 'qa-ov'; box.hidden = true;
@@ -7812,14 +7827,35 @@ window.JOURNEY_MEDIA_HINTS = {
     document.addEventListener('focusin', e => { if (st && !box.contains(e.target)) { const x = box.querySelector('.qa-x'); if (x) x.focus(); } });
   }
   const say = (t, k) => { const m = box.querySelector('.qa-msg'); if (m) { m.textContent = t || ''; m.dataset.kind = k || ''; } };
+  const TOGETHER = 'together', TOGETHER_NAME = 'All of us together';
+  const whoName = id => id === TOGETHER ? TOGETHER_NAME : ((st.people || []).find(p => p.id === id) || {}).name || '';
+  function paintWho() {
+    const body = box.querySelector('#qaBody'), ps = st.people || [];
+    box.querySelector('.qa-title').textContent = st.set.title;
+    const opt = (id, name, started) => '<button type="button" class="qa-who-b" data-who="' + esc(id) + '"><span>' + esc(name) + '</span>' + (started ? '<span class="qa-who-s">Carry on</span>' : '') + '</button>';
+    body.innerHTML = '<h3 class="qa-q" id="qaWhoH" tabindex="-1">Who\'s answering?</h3><p class="qa-help">Answers are saved for the person you choose, as answered with Tim in person.</p>'
+      + '<div class="qa-who" role="group" aria-labelledby="qaWhoH">' + ps.map(p => opt(p.id, p.name, p.started)).join('') + opt(TOGETHER, TOGETHER_NAME, st.togetherStarted) + '</div>'
+      + (ps.length ? '' : '<p class="qa-help">No owner on the property file has an email yet, so only "All of us together" can be chosen.</p>') + '<p class="qa-msg" role="status"></p>';
+    body.querySelectorAll('[data-who]').forEach(b => b.addEventListener('click', () => pickWho(b.dataset.who)));
+    const f = body.querySelector('#qaWhoH'); if (f) f.focus();
+  }
+  async function pickWho(id) {
+    const s0 = st; say('Opening...', '');
+    let r = null; try { r = await st.who.pick(id); } catch (e) { if (st === s0) say((e && e.message) || 'This didn\'t open. Check you have signal, then try again.', 'err'); return; }
+    if (st !== s0) return;
+    st.whoId = id; st.answers = (r && r.answers) || {}; st.suggestions = {}; st.draft = {}; st.editing = {}; if (r && r.set) st.set = priSet(r.set);
+    st.i = r && r.finished && shownQs(st.set).every(q => st.answers[q.key]) ? shownQs(st.set).length : -1; paint();
+  }
   function paint() {
+    if (st.who && !st.whoId) return paintWho();
     const qs = shownQs(st.set), body = box.querySelector('#qaBody');
     box.querySelector('.qa-title').textContent = st.set.title;
-    const pv = st.preview ? '<p class="qa-preview">Preview: this is how the seller sees it. Nothing you enter here is saved.</p>' : '';
+    const pv = (st.preview ? '<p class="qa-preview">Preview: this is how the seller sees it. Nothing you enter here is saved.</p>' : '')
+      + (st.whoId ? '<p class="qa-whonow">Answering: <strong>' + esc(whoName(st.whoId)) + '</strong>, with Tim in person</p>' : '');
     if (st.i < 0) {
       body.innerHTML = pv + '<p class="qa-pre">' + esc(st.set.feePreamble) + '</p><div class="qa-nav"><span></span><button type="button" class="qa-btn primary" data-qa="start">' + (Object.keys(st.answers).length ? 'Carry on' : 'Start') + '</button></div><p class="qa-msg" role="status"></p>';
     } else if (st.i >= qs.length) {
-      body.innerHTML = pv + '<p class="qa-thanks" tabindex="-1">' + esc(st.set.thanks) + '</p><div class="qa-nav"><span></span><button type="button" class="qa-btn primary" data-qa="close">Close</button></div>';
+      body.innerHTML = pv + '<p class="qa-thanks" tabindex="-1">' + esc(st.set.thanks) + '</p><div class="qa-nav">' + (st.who ? '<button type="button" class="qa-btn" data-qa="other">Someone else\'s turn</button>' : '<span></span>') + '<button type="button" class="qa-btn primary" data-qa="close">Close</button></div>';
     } else {
       const q = qs[st.i], a = st.answers[q.key] || {}, sug = !st.answers[q.key] && !st.editing[q.key] ? (st.suggestions || {})[q.key] : null, d = st.draft[q.key] || a;
       const ch = q.type === 'choice' ? '<div class="qa-choices" role="radiogroup" aria-labelledby="qaQ">' + q.choices.map(c => '<button type="button" class="qa-chip" role="radio" aria-checked="' + (d.choice === c) + '" data-choice="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' : '';
@@ -7845,12 +7881,13 @@ window.JOURNEY_MEDIA_HINTS = {
   async function keep(q, v) {
     const val = answerOf(q, v); if (!val) return true;
     const prev = st.answers[q.key]; if (prev && JSON.stringify(prev) === JSON.stringify(val)) return true;
-    if (!st.preview) { const r = await st.save(q.key, val); if (!r || !r.ok) { say((r && r.message) || 'That didn\'t save. Check you have signal, then try again.', 'err'); return false; } }
+    if (!st.preview) { const r = await st.save(q.key, val, st.whoId); if (!r || !r.ok) { say((r && r.message) || 'That didn\'t save. Check you have signal, then try again.', 'err'); return false; } }
     st.answers[q.key] = val; delete st.draft[q.key]; return true;
   }
   async function act(k) {
     const qs = shownQs(st.set), q = qs[st.i];
     if (k === 'close') return close();
+    if (k === 'other') { st.whoId = ''; st.i = -1; try { const w = await st.who.load(); if (st) { st.people = w.people || []; st.togetherStarted = !!w.together_started; } } catch (_) { } return st && paint(); }
     if (k === 'start') { st.i = Math.max(0, qs.findIndex(x => !st.answers[x.key])); if (st.i < 0 || !qs.length) st.i = 0; return paint(); }
     if (k === 'change') { const s = (st.suggestions || {})[q.key] || {}; st.editing[q.key] = true; st.draft[q.key] = Object.assign({ from_suggestion: true }, s); return paint(); }
     if (k === 'yes') { const s = (st.suggestions || {})[q.key] || {}; if (!(await keep(q, Object.assign({}, s, { confirmed: true })))) return; st.i++; return st.i >= qs.length ? done() : paint(); }
@@ -7861,15 +7898,17 @@ window.JOURNEY_MEDIA_HINTS = {
       if (dr && !(await keep(q, dr))) return; st.i++; return st.i >= qs.length ? done() : paint();
     }
   }
-  async function done() { if (!st.preview && st.finish) { try { await st.finish(); } catch (_) { } } st.i = shownQs(st.set).length; paint(); }
+  async function done() { if (!st.preview && st.finish) { try { await st.finish(st.whoId); } catch (_) { } } st.i = shownQs(st.set).length; paint(); }
   async function open(o) {
     if (typeof document === 'undefined') return false;
     if (!box) build();
     if (st) close(true);
-    st = { set: priSet(o.set), preview: !!o.preview, save: o.save, finish: o.finish, opener: o.opener || document.activeElement, answers: {}, suggestions: {}, draft: {}, editing: {}, i: -1, overflow: document.documentElement.style.overflow };
+    st = { set: priSet(o.set), preview: !!o.preview, save: o.save, finish: o.finish, who: o.who || null, whoId: '', people: [], togetherStarted: false, opener: o.opener || document.activeElement, answers: {}, suggestions: {}, draft: {}, editing: {}, i: -1, overflow: document.documentElement.style.overflow };
     box.hidden = false; document.documentElement.style.overflow = 'hidden'; document.documentElement.classList.add('qa-on');
     box.querySelector('#qaBody').innerHTML = '<p class="qa-pre">Loading...</p>'; box.querySelector('.qa-title').textContent = st.set.title; box.querySelector('.qa-x').focus();
-    if (o.load) { try { const r = await o.load(); if (!st) return false; if (r && r.set) st.set = priSet(r.set); st.answers = (r && r.answers) || {}; st.suggestions = (r && r.suggestions) || {}; if (r && r.finished && shownQs(st.set).every(q => st.answers[q.key])) st.i = shownQs(st.set).length; }
+    if (o.who) { try { const w = await o.who.load(); if (!st) return false; st.people = (w && w.people) || []; st.togetherStarted = !!(w && w.together_started); }
+      catch (e) { if (!st) return false; box.querySelector('#qaBody').innerHTML = '<p class="qa-msg" data-kind="err">' + esc((e && e.message) || 'This didn\'t open. Check you have signal, then try again.') + '</p>'; return true; } }
+    else if (o.load) { try { const r = await o.load(); if (!st) return false; if (r && r.set) st.set = priSet(r.set); st.answers = (r && r.answers) || {}; st.suggestions = (r && r.suggestions) || {}; if (r && r.finished && shownQs(st.set).every(q => st.answers[q.key])) st.i = shownQs(st.set).length; }
       catch (e) { if (!st) return false; box.querySelector('#qaBody').innerHTML = '<p class="qa-msg" data-kind="err">' + esc((e && e.message) || 'This didn\'t open. Check you have signal, then try again.') + '</p>'; return true; } }
     paint(); return true;
   }
@@ -7878,7 +7917,7 @@ window.JOURNEY_MEDIA_HINTS = {
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
   }
   window.QA = { STANDARD, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,
-    keyOk, newKey, priSet, shownQs, answerOf, answerWords, longDay, triangle, triangleLine, triangleSvg, money, open, close, get isOpen() { return !!st; } };
+    TOGETHER, TOGETHER_NAME, keyOk, newKey, priSet, shownQs, answerOf, answerWords, longDay, triangle, triangleLine, triangleSvg, money, open, close, get isOpen() { return !!st; } };
 })();
 
 </script>
@@ -8130,7 +8169,10 @@ window.JOURNEY_MEDIA_HINTS = {
   const rangeOf = (f, k) => ((f && f.ranges) || []).find(r => r && String(r.key) === String(k));
   // the wording rules for anything a vendor sees: condition is "current condition", never "as is"; no fee or commission
   const BANNED = [/\bas[\s-]+is\b/i, /\bfees?\b/i, /\bcommissions?\b/i];
-  const wordingProblem = t => { const s = String(t || ''); if (BANNED[0].test(s)) return 'Please write "current condition" rather than "as is".'; if (BANNED[1].test(s) || BANNED[2].test(s)) return 'Fees and commission are never shown on an appraisal.'; return ''; };
+  // 053 (Tim, 2 December 2026): the fee message says where fee wording can go
+  const FEE_WHERE = 'Fees can only be mentioned in the closing panel\'s blurb (under Closing panel) or the Your priorities opening line. Please move these words there.';
+  const feeWords = t => BANNED[1].test(String(t || '')) || BANNED[2].test(String(t || ''));
+  const wordingProblem = t => { const s = String(t || ''); if (BANNED[0].test(s)) return 'Please write "current condition" rather than "as is".'; if (feeWords(s)) return FEE_WHERE; return ''; };
   // 050 (Tim, 1 December 2026): the closing panel's blurb and the Your priorities opening line may talk about the fee in words, but never
   // a figure. Only text kept under these two keys; everything else keeps the rule above. The database's appraisal_wording_problem is the same.
   const FEE_KEYS = ['feeBlurb', 'feePreamble'];
@@ -8459,7 +8501,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // price evidence as numbered dots along one price line, with no range)
   // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
   // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel) or 8 (050: no library documents)
-  const LOOK = 9;
+  const LOOK = 10;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -8549,15 +8591,24 @@ window.JOURNEY_MEDIA_HINTS = {
      writes them into one "closer" section, last. A copy sealed before (look 7 or earlier) keeps its closing line. */
   const CLOSER = {
     heading: 'When you\'re ready, so is Tim',
-    feeBlurb: 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.',
+    feeBlurb: 'Until you\'ve decided who you\'d like to represent you, the fee can wait. The right agent is the one you trust to get you the best result, and that matters far more than who quotes the lowest number. When you\'re ready to list, we\'ll sit down together and talk it through properly. It\'s an important decision, so it\'s made with all owners present and confirmed in writing.',
     button: 'You\'re my preferred agent, let\'s talk',
     signoff: 'Looking forward to working with you',
   };
+  // 053 (Tim, 2 December 2026): the softer standard blurb above is look 10. A copy sealed at look 8 or 9 draws the earlier standard blurb
+  // where it holds none, and keeps whatever words it holds. A live set-up holding the earlier standard blurb word for word draws (and
+  // seals, 053 appraisal_snapshot_build) the new one; Tim's own words are always kept. The database's ap_blurb_old/ap_blurb_new match.
+  const CLOSER_BLURB_OLD = 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.';
+  const oneSp = t => String(t == null ? '' : t).replace(/\s+/g, ' ').trim();
   const CLOSER_LEN = { heading: 120, feeBlurb: 1500, button: 60, signoff: 120 };
   // the words to write: Tim's own, anything blank or too long as the standard words
   function closerOf(s) {
     const c = s && s.closer && typeof s.closer === 'object' && !Array.isArray(s.closer) ? s.closer : {}, o = {};
     Object.keys(CLOSER).forEach(k => { const t = typeof c[k] === 'string' ? (k === 'feeBlurb' ? c[k].trim() : c[k].replace(/\s+/g, ' ').trim()) : ''; o[k] = t && t.length <= CLOSER_LEN[k] ? t : CLOSER[k]; });
+    // 053: the standard blurb as it was at the look being drawn: a sealed look 8 or 9 copy keeps the earlier one; anything newer takes the
+    // softer one in place of the earlier standard words
+    if (OLD_LOOK < 10) { if (!(typeof c.feeBlurb === 'string' && c.feeBlurb.trim() && c.feeBlurb.trim().length <= CLOSER_LEN.feeBlurb)) o.feeBlurb = CLOSER_BLURB_OLD; }
+    else if (oneSp(o.feeBlurb) === CLOSER_BLURB_OLD) o.feeBlurb = CLOSER.feeBlurb;
     return o;
   }
   const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -8691,7 +8742,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // the blocks of an appraisal, in the order they are written today (the byline, the video address and the header are always first)
   const TPL_ORDER = ['letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing', 'docs'];
   const TPL_BLOCKS = { letter: 'Your note to them', intro: 'Your video introduction', heard: 'What I heard from you', home: 'Their home as a mockup listing', buyers: 'The ideal buyers',
-    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Closing paragraph', docs: 'Key documents' };
+    prep: 'Before you sell', price: 'The price opinion', sell: 'Recommended marketing method', methods: 'Every way to sell, explained', plans: 'Marketing plans', panel: 'Why Tim', reviews: 'Google reviews', closing: 'Extra paragraph before the closing panel (optional)', docs: 'Key documents' };
   // the blocks a template can switch off (the price is always there; the rest show only when they have something in them)
   const TPL_OFFABLE = ['sell', 'methods', 'plans', 'panel'];
   // the standard wording, as written before templates (each one Tim can change in a template or an appraisal's set-up)
@@ -9635,7 +9686,7 @@ window.JOURNEY_MEDIA_HINTS = {
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
-    CLOSER, CLOSER_LEN, closerOf, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
+    CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
@@ -19761,6 +19812,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : '<p class="small" style="margin:0 0 6px">No questions, so they go straight from the opening line to the thank-you.</p>';
     main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
+      <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsPriH" class="btn link" data-aps-jump="apsPriPre">Your priorities</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
       ${tpl ? `<h2>The template</h2>
       <div class="card tight" id="aptCard"><p class="small" style="margin:0 0 6px">A template is never sent. A new appraisal starts as a copy of it, so changing it here never changes an appraisal already started.</p>
@@ -19819,11 +19871,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${wIn('price', 'The price heading')}${wIn('sell', 'The campaign heading')}${wIn('methods', 'The sale methods heading')}${wIn('methodsBlurb', 'The line under it <span class="opt">(clear it and none shows)</span>', 2)}
         ${wIn('plans', 'The marketing plans heading')}${wIn('panelTitle', 'The heading of the panel about you')}${wIn('panel', 'The panel about you <span class="opt">(a blank line starts a new paragraph)</span>', 4)}
         <label class="aps-show" style="margin-top:10px"><input type="checkbox" id="apsDalmore"${S.dalmore === false ? '' : ' checked'}> Mention where you live <span class="small">(only ever on Pine Hill, Liberton and Dalmore appraisals)</span></label>
-        ${wIn('closing', 'A closing paragraph <span class="opt">(optional: after everything else; a blank line starts a new paragraph)</span>', 3)}</div>
+        ${wIn('closing', 'Extra paragraph before the closing panel <span class="opt">(optional; a blank line starts a new paragraph)</span>', 3)}
+        <p class="small" style="margin:4px 0 0">No fees here. To talk about fees, use the <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">closing panel's blurb</a>.</p></div>
+      <h2 id="apsDocsH">Key documents</h2>
+      <div class="card tight" id="apsDocs"><p class="small" style="margin:0 0 6px">What the seller can open or download from their appraisal${tpl ? ' (each appraisal from this template starts with this list)' : ''}. Rename any of them; the title is what they see.</p>
+        <div id="apsDocList">${docsHTML()}</div>
+        <p class="small" id="apsDocsNote" style="margin:6px 0 0">${esc(APPR.DOCS_LOCKED_NOTE)}</p>
+        <div class="aps-doc-add" id="apsDocAdd">${docsAddHTML()}</div>
+        <p class="small aps-missing" id="apsDocMsg" role="status"></p></div>
+      <h2 id="apsOrdH">Sections and their order</h2>
+      <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
       <h2 id="apsCloseH">The closing panel</h2>
       <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, their price range, the sale method, the proposed start and the marketing, then the button that opens Your priorities. The blurb can talk about fees in words, never a figure.</p>
         <label class="f" for="apsCloseHeading" style="margin-top:0">Heading</label><input type="text" id="apsCloseHeading" maxlength="120" value="${esc(CW.heading)}">
-        <label class="f" for="apsCloseBlurb">Blurb <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsCloseBlurb" rows="6" maxlength="1500">${esc(CW.feeBlurb)}</textarea>
+        <label class="f" for="apsCloseBlurb">Blurb <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsCloseBlurb" rows="6" maxlength="1500" aria-describedby="apsCloseBlurbHint">${esc(CW.feeBlurb)}</textarea>
+        <p class="small" id="apsCloseBlurbHint" style="margin:4px 0 0">This is the blurb above your price and the button. Fees can be mentioned here in words.</p>
         <label class="f" for="apsCloseButton">Button</label><input type="text" id="apsCloseButton" maxlength="60" value="${esc(CW.button)}">
         <label class="f" for="apsCloseSignoff">Sign-off line</label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
         ${tpl ? '' : `<label class="f" for="apsStart">Proposed start date <span class="opt">(optional: shown as a tile when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}">`}
@@ -19836,14 +19898,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div id="apsPriList" style="margin-top:10px">${priHTML()}</div>
         <div class="toolbar"><button class="btn ghost" type="button" id="apsPriAdd">Add a question</button><button class="btn ghost" type="button" id="apsPriPreview">Preview as the seller</button><button class="btn link" type="button" id="apsPriReset">Reset to the standard questions</button></div>
         <p class="small aps-missing" id="apsPriMsg" role="status"></p></div>
-      <h2 id="apsDocsH">Key documents</h2>
-      <div class="card tight" id="apsDocs"><p class="small" style="margin:0 0 6px">What the seller can open or download from their appraisal${tpl ? ' (each appraisal from this template starts with this list)' : ''}. Rename any of them; the title is what they see.</p>
-        <div id="apsDocList">${docsHTML()}</div>
-        <p class="small" id="apsDocsNote" style="margin:6px 0 0">${esc(APPR.DOCS_LOCKED_NOTE)}</p>
-        <div class="aps-doc-add" id="apsDocAdd">${docsAddHTML()}</div>
-        <p class="small aps-missing" id="apsDocMsg" role="status"></p></div>
-      <h2>Sections and their order</h2>
-      <div class="card tight"><p class="small" style="margin:0 0 6px">The header, the "Prepared for" line and a video address always come first.</p><ol class="aps-ords" id="apsOrder">${orderHTML()}</ol></div>
       ${tpl ? '' : `<h2>Private notes</h2>
       <div class="card tight"><label class="f" for="apsPrivate" style="margin-top:0">Only you see these <span class="opt">(weak points of the home go here, never on their page)</span></label><textarea id="apsPrivate" rows="4">${esc(rec.private_notes || '')}</textarea></div>`}
       ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="apsSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
@@ -19968,9 +20022,30 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#apsMethodText').placeholder = APPR.methodSentence(camp, val('apsMethod') || 'deadline');
     };
     $('#apsPage').addEventListener('input', follow); $('#apsPage').addEventListener('change', follow); follow();
+    // 053: the jump links, and fee wording typed outside the two places it may go: the field is named and marked, the message says where
+    // it can go, and nothing on the screen is lost (the save simply waits until the words are moved)
+    $$('[data-aps-jump]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); const h = $(a.getAttribute('href')), f = $('#' + a.dataset.apsJump);
+      if (h) h.scrollIntoView({ block: 'start' }); if (f && f.focus) f.focus({ preventScroll: true }); }));
+    const FEE_OK = ['apsCloseBlurb', 'apsPriPre'];
+    const fieldName = el => { const lab = $(`label[for="${el.id}"]`), t = lab ? [...lab.childNodes].filter(n => !(n.classList && n.classList.contains('opt'))).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim() : 'this field';
+      const card = [...document.querySelectorAll('#apsPage > .card')].find(c => c.contains(el)), h = card && card.previousElementSibling && /^H2$/.test(card.previousElementSibling.tagName) ? card.previousElementSibling.textContent.trim() : '';
+      const q = el.closest('[data-pri-i]'), d = el.closest('[data-doc-i]'), pr = el.closest('[data-prep]');
+      const sub = q ? 'question ' + (+q.dataset.priI + 1) + ', ' : d ? 'document ' + (+d.dataset.docI + 1) + ', ' : pr ? 'recommendation ' + (+pr.dataset.prep + 1) + ', ' : '';
+      return (h ? h + ': ' : '') + sub + t.charAt(0).toLowerCase() + t.slice(1); };
+    const clearFee = () => { $$('#apsPage .aps-fee-err').forEach(x => x.remove()); $$('#apsPage [aria-invalid="true"]').forEach(x => { x.removeAttribute('aria-invalid'); }); };
+    const feeField = () => { clearFee();
+      const el = $$('#apsPage input[type="text"], #apsPage textarea').find(x => !FEE_OK.includes(x.id) && x.id !== 'apsPrivate' && !x.hasAttribute('data-nodirty') && !x.closest('[hidden]') && APPR.feeWords(x.value));
+      if (!el) return '';
+      const name = fieldName(el), msg = APPR.FEE_WHERE;
+      el.setAttribute('aria-invalid', 'true'); const n = document.createElement('p'); n.className = 'small aps-fee-err'; n.id = el.id + 'FeeErr'; n.dataset.kind = 'err'; n.setAttribute('role', 'alert');
+      n.textContent = msg; el.insertAdjacentElement('afterend', n); el.setAttribute('aria-describedby', n.id);
+      el.addEventListener('input', () => { if (!APPR.feeWords(el.value)) { n.remove(); el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); } });
+      el.scrollIntoView({ block: 'center' }); el.focus({ preventScroll: true });
+      return 'Not saved yet: "' + name + '" mentions fees. ' + msg + ' Everything else you changed is still here.'; };
     const sv = $('#apsSave');
     // 048: a template saves its name, its suburbs and its set-up (set-up only: the database keeps nothing else)
     if (sv && tpl) sv.addEventListener('click', async () => {
+      { const fe = feeField(); if (fe) { atBtn(sv, fe, 'err'); return; } }
       readPreps();
       const name = $('#aptName').value.replace(/\s+/g, ' ').trim(), subs = $('#aptSuburbs').value.split(',').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
       const next = Object.assign({}, S, { v: 1, note: $('#apsNote').value.trim(), priceWording: $('#apsPriceWords').value.trim().slice(0, 1500), method: val('apsMethod') || 'deadline',
@@ -19987,6 +20062,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       atBtn(sv, 'Saved. New appraisals from this template start with these choices; appraisals already started keep their own.', 'ok');
     });
     else if (sv) sv.addEventListener('click', async () => {
+      { const fe = feeField(); if (fe) { atBtn(sv, fe, 'err'); return; } }
       readParts(); readPreps();
       const ranges = parts.map(r => ({ key: r.key, option: String(r.option).replace(/\s+/g, ' ').trim(), low: Math.round(num(r.low)), high: Math.round(num(r.high)) }));
       const tabs = {}; APS_TABS.forEach(([k]) => { tabs[k] = !!$(`[data-aps-tab="${k}"]`).checked; });
@@ -20036,8 +20112,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
-    // 050: the closing panel's button: on Tim's own pages (presenting too) it opens Your priorities as a preview that saves nothing
-    AP_PRI = { mode: 'preview', set: (rec.setup || {}).priorities };
+    // 050: the closing panel's button: on Tim's own page it opens Your priorities as a preview that saves nothing. 053: presenting, it
+    // asks who is answering and saves their answers as answered with Tim in person
+    AP_PRI = present ? { mode: 'present', aid: rec.id, set: (rec.setup || {}).priorities } : { mode: 'preview', set: (rec.setup || {}).priorities };
     if (!present) apPriCard(rec, sd);
     top();
   }
@@ -20246,7 +20323,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!sub) return atBtn(sb_, 'Add a subject.', 'err');
       if (!body.includes(AP_LINK)) return atBtn(sb_, `Keep ${AP_LINK} in the email: it becomes their link when it goes.`, 'err');
       if ((body.match(MAIL.BLANK_RE) || []).length) return atBtn(sb_, 'Fill or delete the marked blanks first.', 'err');
-      const w = APPR.wordingProblem(sub + '\n' + body); if (w) return atBtn(sb_, 'The email: ' + w, 'err');
+      const w = APPR.wordingProblem(sub + '\n' + body); if (w) return atBtn(sb_, 'The email: ' + (w === APPR.FEE_WHERE ? 'fees and commission aren\'t mentioned in the appraisal email. Talk about them in person, or in the closing panel\'s blurb.' : w), 'err');
       if (!$('#apRead').checked) return atBtn(sb_, 'Tick that you\'ve read the appraisal and the email first.', 'err');
       // {{reach}} in the wording with Call, Text and Email all off: the contact line would come out as nothing (the database checks again
       // against the contact it seals, so a page loaded before a switch went off can't get round it). The shown comparables' wording a
@@ -20576,6 +20653,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let AP_PRI = null;   // { mode: 'vendor' | 'preview', sid, set }
   document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('.apv-doc [data-pri-open]') : null; if (!b || !AP_PRI) return; e.preventDefault(); apPriOpen(b, AP_PRI); });
   function apPriOpen(opener, c) {
+    if (c.mode === 'present') return apPriPresent(opener, c);
     if (c.mode !== 'vendor') return QA.open({ set: c.set, preview: true, opener });
     return QA.open({ opener, set: null,
       load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw new Error(netErr(error) ? 'This didn\'t open: there\'s no signal. Try again when you have signal.' : 'This didn\'t open. Please try again.'); return data; },
@@ -20583,16 +20661,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. Your answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
       finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
   }
+  // 053: presenting mode: "Who's answering?" (each owner on the property file with an email, or all of them together), then each answer is
+  // saved for that person as answered with Tim in person (agent_priorities_in_person_save: Tim only)
+  function apPriPresent(opener, c) {
+    const fail = (e, what) => new Error(netErr(e) ? 'This didn\'t ' + what + ': there\'s no signal. Try again when you have signal.' : 'This didn\'t ' + what + '. Please try again.');
+    return QA.open({ opener, set: c.set,
+      who: { load: async () => { const { data, error } = await sb.rpc('agent_priorities_people', { p_appraisal: c.aid }); if (error || !data) throw fail(error, 'open');
+          return { people: (data.people || []).map(p => ({ id: p.email, name: p.name, started: !!p.started })), together_started: !!data.together_started }; },
+        pick: async w => { const { data, error } = await sb.rpc('agent_priorities_together_read', { p_appraisal: c.aid, p_who: w }); if (error || !data) throw fail(error, 'open'); return data; } },
+      save: async (k, v, w) => { let e = null; try { const r = await sb.rpc('agent_priorities_in_person_save', { p_appraisal: c.aid, p_who: w, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; }
+        return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. The answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
+      finish: async w => { try { await sb.rpc('agent_priorities_in_person_finish', { p_appraisal: c.aid, p_who: w }); } catch (_) { } return { ok: true }; } });
+  }
   const PRI_QUIET = [['pri_met_all', 'Met everyone they planned to'], ['pri_deciders', 'Anyone else deciding'], ['pri_preferred', 'Who they\'d most like to work with'], ['pri_other_props', 'Other properties to sell']];
-  const PRI_SRC = { questionnaire: 'Their answer before you met', appointment_confirmation: 'Their appointment confirmation', quiet_list_seller_form: 'Their Quiet List form', heard: 'What I heard from you (ticked)' };
+  const PRI_SRC = { questionnaire: 'Their answer before you met', appointment_confirmation: 'Their appointment confirmation', quiet_list_seller_form: 'Their Quiet List form', heard: 'What I heard from you (ticked)', in_person: 'What they told you in person' };
   async function apPriCard(rec, sd) {
     const box = $('#apPri'); if (!box) return;
     const chain = (sd && sd.chain) || await apChainOf(rec.id);
     let rows = [], ans = [];
     try { rows = (await must(sb.from('appraisal_priorities').select('*').eq('chain_id', chain))) || []; } catch (_) { rows = []; }
     if (rows.length) { try { ans = (await must(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').in('source_ref', rows.map(r => r.id)))) || []; } catch (_) { ans = []; } }
+    // 053: the owners' names from the property file, for answers given in person before anything was sent
+    let pp = []; if (rows.length && okId(rec.property_id)) { try { pp = (await must(sb.from('property_people').select('email,legal_name,pref_name,role').eq('property_id', rec.property_id))) || []; } catch (_) { pp = []; } }
     if (!$('#apPri')) return;
-    const snaps = (sd && sd.snaps) || [], who = em => apWho(snaps.find(x => (x.recipients || []).some(r => String(r.email).toLowerCase() === em)) || snaps[0], em);
+    const snaps = (sd && sd.snaps) || [], ppName = em => { const x = pp.find(y => String(y.email || '').toLowerCase() === em); return x ? (String(x.pref_name || '').trim() || String(x.legal_name || '').trim()) : ''; };
+    const who0 = em => { const w = apWho(snaps.find(x => (x.recipients || []).some(r => String(r.email).toLowerCase() === em)) || snaps[0], em); return w === em ? ppName(em) || em : w; };
+    const who = (em, r) => r && r.together ? 'All of you together' + ((r.members || []).length ? ' (' + (r.members || []).map(who0).join(', ') + ')' : '') : who0(em);
     const ranges = (rec.fields || {}).ranges || [];
     const person = r => {
       const set = QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
@@ -20602,18 +20696,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const qtext = k => (set.qs.find(q => q.key === k) || {}).text || k;
       const answered = set.qs.map(q => q.key).concat(mine.map(a => a.question_key).filter(k => !set.qs.some(q => q.key === k))).map(k => mine.find(a => a.question_key === k)).filter(Boolean);
       const sugs = Object.entries(r.suggestions || {});
-      return `<div class="ap-pri-p" data-pri-row="${esc(r.id)}"><h3 style="margin:10px 0 2px" translate="no">${esc(who(r.email))}</h3><p class="small" style="margin:0 0 8px">${esc(status)}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>
+      return `<div class="ap-pri-p" data-pri-row="${esc(r.id)}"${r.together ? ' data-pri-together' : ''}><h3 style="margin:10px 0 2px" translate="no">${esc(who(r.email, r))}</h3><p class="small" style="margin:0 0 8px">${esc(status)}${r.with_tim_at ? ' · <span class="pill" data-pri-inperson>Answered with you in person</span>' : ''}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>
         <div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
           <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
           <p class="ap-tri-line" data-pri-line>${esc(QA.triangleLine(n))}</p><p class="small" style="margin:0">You decide the next step. Nothing is sent to them from here.</p></div></div>
         ${PRI_QUIET.some(([k]) => A[k]) ? `<ul class="ap-pri-quiet small">${PRI_QUIET.filter(([k]) => A[k]).map(([k, l]) => `<li><strong>${esc(l)}:</strong> ${esc(QA.answerWords(A[k]))}</li>`).join('')}</ul>` : ''}
         ${answered.length ? `<details class="acc"><summary>Their answers (${answered.length})</summary><div class="in"><ol class="ap-pri-ans">${answered.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value && a.value.q) || qtext(a.question_key))}</strong></p>
-          <p style="margin:2px 0">${esc(QA.answerWords(Object.assign({}, a.value, { tickLabel: (set.qs.find(q => q.key === a.question_key) || {}).tick })))}</p><p class="small" style="margin:0">${esc(fmtDT(a.answered_at))}${a.value && a.value.confirmed ? ' · Confirmed your suggestion' : a.value && a.value.from_suggestion ? ' · Changed your suggestion' : ''}</p></li>`).join('')}</ol></div></details>` : ''}
+          <p style="margin:2px 0">${esc(QA.answerWords(Object.assign({}, a.value, { tickLabel: (set.qs.find(q => q.key === a.question_key) || {}).tick })))}</p><p class="small" style="margin:0">${esc(fmtDT(a.answered_at))}${a.value && a.value.with_tim ? ' · <span data-pri-withtim>Answered with Tim in person</span>' : ''}${a.value && a.value.confirmed ? ' · Confirmed your suggestion' : a.value && a.value.from_suggestion ? ' · Changed your suggestion' : ''}</p></li>`).join('')}</ol></div></details>` : ''}
         ${sugs.length ? `<details class="acc"${sugs.some(([, x]) => !x.shown) ? ' open' : ''}><summary>Suggestions from what they've told you (${sugs.length})</summary><div class="in"><p class="small" style="margin:0 0 6px">Tick the ones they should see. They show as "From what you've told Tim so far: ... Is that still right?", and count as an answer only once they confirm or change it.</p>
           ${sugs.map(([k, x]) => `<div class="ap-pri-sug"><label class="aps-show"><input type="checkbox" data-pri-show="${esc(k)}" data-pri-id="${esc(r.id)}"${x.shown ? ' checked' : ''}> Show them: <strong>${esc(qtext(k))}</strong></label>
             <p style="margin:2px 0 2px 26px">${esc(QA.answerWords(x.answer))}</p><p class="small" style="margin:0 0 6px 26px">From: ${(x.sources || []).map(sx => esc(PRI_SRC[sx.kind] || sx.kind) + (sx.text ? ': "' + esc(String(sx.text).slice(0, 160)) + '"' : '')).join('; ')}</p></div>`).join('')}</div></details>` : ''}</div>`;
     };
-    box.innerHTML = `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw.</p>
+    box.innerHTML = `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw, and anyone who answered with you while you presented.</p>
       ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
       <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
     $$('[data-pri-corner]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;

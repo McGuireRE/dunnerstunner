@@ -690,3 +690,16 @@ about ten minutes after the vendor's first open even when nobody visits a page. 
 (never in the repo); notify checks it. The vendor's page and Tim's Home still send as a fallback; each batch goes once, whoever asks first.
 Deploy: apply 052, then deploy notify at the commit holding it. If notify is deployed with JWT checking on, the cron call (which carries no
 user token) is refused at the gateway: notify does its own checks on every type, so it can be deployed without JWT checking (check how ql-nudge is deployed, as its cron call has the same need).
+
+## Item 2B (Tim, 2 December 2026, 6:41am; migration 053, not applied; look 10)
+
+1. The closing panel's standard blurb is softer. Only the standard words change: Tim's own blurb and every sent copy keep theirs.
+   Templates and unsent appraisals still holding the earlier standard words take the new ones.
+2. Presenting: the closing panel's button asks "Who's answering?" (each owner on the property file with an email, or "All of us
+   together"). Answers are saved for that person, marked as answered with Tim in person; Tim's card shows the label. A shared set is
+   linked to every owner. Each owner reads only their own answers, or a shared set they are in. In-person answers feed that person's
+   suggestions. The thank-you is the same, and offers "Someone else's turn".
+3. The closing-paragraph fix (Tim hit it on live): the box is now "Extra paragraph before the closing panel (optional)". The blurb has
+   a hint saying fees can be mentioned there. The closing panel sits right after "Sections and their order", with a "Jump to" line at
+   the top. Fee wording anywhere else names the field, marks and focuses it, says where fees can go, and loses none of Tim's other edits.
+Deploy: apply 053; doc-prefill at the commit holding it (the AI drafts' fee message now matches the page, and the suggestions accept in-person sources).

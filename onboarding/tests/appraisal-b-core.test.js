@@ -176,7 +176,7 @@ expect(NEW.homeFacts(facts, null)[0].key !== 'rooms', 'no room calls yet: no roo
 const asIs = JSON.parse(JSON.stringify(FULL)); asIs.home.ad.body = 'Sold as is, where is.';
 expect(/current condition/.test(NEW.checkSections(asIs)), 'a ticked advertisement saying "as is" is refused');
 const feeLine = JSON.parse(JSON.stringify(EMPTY)); feeLine.heard.lines = [{ text: 'You asked about my fee.', ticked: false }];
-expect(/^Line 1 of What I heard: fees and commission/.test(NEW.checkSections(feeLine)), 'an unticked line about the fee is refused too (the database keeps no such draft), naming the line: ' + NEW.checkSections(feeLine));
+expect(/^Line 1 of What I heard: fees can only be mentioned in the closing panel's blurb/.test(NEW.checkSections(feeLine)), 'an unticked line about the fee is refused too (the database keeps no such draft), naming the line: ' + NEW.checkSections(feeLine));
 feeLine.heard.lines[0].text = 'You asked how I work.'; expect(NEW.checkSections(feeLine) === '', 'changed: fine');
 
 // ── links, phone numbers and emails never reach a vendor (the review of 5b248b9) ──

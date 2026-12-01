@@ -124,7 +124,7 @@ const SAMPLE = {
   await p.fill('#apvLo1', '430000'); await p.fill('#apvBeds', '3 bedrooms, sold as is'); await p.click('#apvSave'); await wait(p, 300);
   out.asIs = await p.textContent('#bn-apvSave'); expect(/current condition/.test(out.asIs), '"as is" refused: ' + out.asIs);
   await p.fill('#apvBeds', '3 bedrooms'); await p.fill('#apvMethodText', 'Tender, and my fee is low'); await p.click('#apvSave'); await wait(p, 300);
-  out.fee = await p.textContent('#bn-apvSave'); expect(/never shown/.test(out.fee), 'a fee refused: ' + out.fee);
+  out.fee = await p.textContent('#bn-apvSave'); expect(/^Fees can only be mentioned in the closing panel's blurb \(under Closing panel\)/.test(out.fee), 'a fee refused, saying where fees can go (053): ' + out.fee);
   r = await db(p); expect(r.fields.ranges[1].low === 430000 && r.fields.bedrooms === '3 bedrooms' && !/fee/.test(r.fields.method.text), 'nothing refused was saved');
   await p.fill('#apvMethodText', 'I\'d recommend a tender closing after the third open home.'); await p.click('#apvSave'); await wait(p);   // back to saved, so leaving asks nothing
 

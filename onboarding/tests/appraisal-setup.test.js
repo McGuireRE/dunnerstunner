@@ -143,7 +143,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.fill('#apsLo0', '520000'); await p.fill('#apsNote', 'It will sell as is, quickly.'); await p.click('#apsSave'); await wait(p, 300);
   out.asIs = await note(p, 'apsSave'); expect(/current condition/.test(out.asIs || ''), '"as is" refused: ' + out.asIs);
   await p.fill('#apsNote', 'Thank you.'); await p.fill('#apsMethodText', 'A deadline sale, and my fee is fair.'); await p.click('#apsSave'); await wait(p, 300);
-  out.fee = await note(p, 'apsSave'); expect(/never shown/.test(out.fee || ''), 'a fee refused: ' + out.fee);
+  out.fee = await note(p, 'apsSave'); expect(/^Not saved yet: "Sale method: how you'd sell it, in your words" mentions fees\. Fees can only be mentioned in the closing panel's blurb \(under Closing panel\) or the Your priorities opening line\./.test(out.fee || ''), 'a fee refused, naming the field and where fees can go (053): ' + out.fee);
   await p.fill('#apsMethodText', '');
   // a second part, then a good save, with Tim's private notes
   await p.click('#apsAddPart'); await wait(p, 100);

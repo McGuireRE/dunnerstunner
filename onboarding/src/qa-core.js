@@ -131,7 +131,10 @@
 
   /* ── the overlay: one question at a time, Back and Next, "3 of 9", a close button; Esc closes; focus stays inside and goes back to
      the button that opened it (the shared pattern of lightbox-core.js). o: { set, load: async () => ({ answers, suggestions }),
-     save: async (key, value) => ({ ok, message }), finish: async () => ({ ok }), preview: bool, opener } ── */
+     save: async (key, value) => ({ ok, message }), finish: async () => ({ ok }), preview: bool, opener }
+     053: presenting mode adds who: { load: async () => ({ people: [{ id, name, started }], together_started }), pick: async (id) => ({ set,
+     answers, finished }) }. The overlay first asks "Who's answering?" (each owner, or "All of us together"); save and finish then get the
+     chosen id as a last argument, every screen says who is answering with Tim, and the thank-you offers "Someone else's turn". ── */
   let box = null, st = null;
   function build() {
     box = document.createElement('div'); box.className = 'qa-ov'; box.hidden = true;
@@ -148,14 +151,35 @@
     document.addEventListener('focusin', e => { if (st && !box.contains(e.target)) { const x = box.querySelector('.qa-x'); if (x) x.focus(); } });
   }
   const say = (t, k) => { const m = box.querySelector('.qa-msg'); if (m) { m.textContent = t || ''; m.dataset.kind = k || ''; } };
+  const TOGETHER = 'together', TOGETHER_NAME = 'All of us together';
+  const whoName = id => id === TOGETHER ? TOGETHER_NAME : ((st.people || []).find(p => p.id === id) || {}).name || '';
+  function paintWho() {
+    const body = box.querySelector('#qaBody'), ps = st.people || [];
+    box.querySelector('.qa-title').textContent = st.set.title;
+    const opt = (id, name, started) => '<button type="button" class="qa-who-b" data-who="' + esc(id) + '"><span>' + esc(name) + '</span>' + (started ? '<span class="qa-who-s">Carry on</span>' : '') + '</button>';
+    body.innerHTML = '<h3 class="qa-q" id="qaWhoH" tabindex="-1">Who\'s answering?</h3><p class="qa-help">Answers are saved for the person you choose, as answered with Tim in person.</p>'
+      + '<div class="qa-who" role="group" aria-labelledby="qaWhoH">' + ps.map(p => opt(p.id, p.name, p.started)).join('') + opt(TOGETHER, TOGETHER_NAME, st.togetherStarted) + '</div>'
+      + (ps.length ? '' : '<p class="qa-help">No owner on the property file has an email yet, so only "All of us together" can be chosen.</p>') + '<p class="qa-msg" role="status"></p>';
+    body.querySelectorAll('[data-who]').forEach(b => b.addEventListener('click', () => pickWho(b.dataset.who)));
+    const f = body.querySelector('#qaWhoH'); if (f) f.focus();
+  }
+  async function pickWho(id) {
+    const s0 = st; say('Opening...', '');
+    let r = null; try { r = await st.who.pick(id); } catch (e) { if (st === s0) say((e && e.message) || 'This didn\'t open. Check you have signal, then try again.', 'err'); return; }
+    if (st !== s0) return;
+    st.whoId = id; st.answers = (r && r.answers) || {}; st.suggestions = {}; st.draft = {}; st.editing = {}; if (r && r.set) st.set = priSet(r.set);
+    st.i = r && r.finished && shownQs(st.set).every(q => st.answers[q.key]) ? shownQs(st.set).length : -1; paint();
+  }
   function paint() {
+    if (st.who && !st.whoId) return paintWho();
     const qs = shownQs(st.set), body = box.querySelector('#qaBody');
     box.querySelector('.qa-title').textContent = st.set.title;
-    const pv = st.preview ? '<p class="qa-preview">Preview: this is how the seller sees it. Nothing you enter here is saved.</p>' : '';
+    const pv = (st.preview ? '<p class="qa-preview">Preview: this is how the seller sees it. Nothing you enter here is saved.</p>' : '')
+      + (st.whoId ? '<p class="qa-whonow">Answering: <strong>' + esc(whoName(st.whoId)) + '</strong>, with Tim in person</p>' : '');
     if (st.i < 0) {
       body.innerHTML = pv + '<p class="qa-pre">' + esc(st.set.feePreamble) + '</p><div class="qa-nav"><span></span><button type="button" class="qa-btn primary" data-qa="start">' + (Object.keys(st.answers).length ? 'Carry on' : 'Start') + '</button></div><p class="qa-msg" role="status"></p>';
     } else if (st.i >= qs.length) {
-      body.innerHTML = pv + '<p class="qa-thanks" tabindex="-1">' + esc(st.set.thanks) + '</p><div class="qa-nav"><span></span><button type="button" class="qa-btn primary" data-qa="close">Close</button></div>';
+      body.innerHTML = pv + '<p class="qa-thanks" tabindex="-1">' + esc(st.set.thanks) + '</p><div class="qa-nav">' + (st.who ? '<button type="button" class="qa-btn" data-qa="other">Someone else\'s turn</button>' : '<span></span>') + '<button type="button" class="qa-btn primary" data-qa="close">Close</button></div>';
     } else {
       const q = qs[st.i], a = st.answers[q.key] || {}, sug = !st.answers[q.key] && !st.editing[q.key] ? (st.suggestions || {})[q.key] : null, d = st.draft[q.key] || a;
       const ch = q.type === 'choice' ? '<div class="qa-choices" role="radiogroup" aria-labelledby="qaQ">' + q.choices.map(c => '<button type="button" class="qa-chip" role="radio" aria-checked="' + (d.choice === c) + '" data-choice="' + esc(c) + '">' + esc(c) + '</button>').join('') + '</div>' : '';
@@ -181,12 +205,13 @@
   async function keep(q, v) {
     const val = answerOf(q, v); if (!val) return true;
     const prev = st.answers[q.key]; if (prev && JSON.stringify(prev) === JSON.stringify(val)) return true;
-    if (!st.preview) { const r = await st.save(q.key, val); if (!r || !r.ok) { say((r && r.message) || 'That didn\'t save. Check you have signal, then try again.', 'err'); return false; } }
+    if (!st.preview) { const r = await st.save(q.key, val, st.whoId); if (!r || !r.ok) { say((r && r.message) || 'That didn\'t save. Check you have signal, then try again.', 'err'); return false; } }
     st.answers[q.key] = val; delete st.draft[q.key]; return true;
   }
   async function act(k) {
     const qs = shownQs(st.set), q = qs[st.i];
     if (k === 'close') return close();
+    if (k === 'other') { st.whoId = ''; st.i = -1; try { const w = await st.who.load(); if (st) { st.people = w.people || []; st.togetherStarted = !!w.together_started; } } catch (_) { } return st && paint(); }
     if (k === 'start') { st.i = Math.max(0, qs.findIndex(x => !st.answers[x.key])); if (st.i < 0 || !qs.length) st.i = 0; return paint(); }
     if (k === 'change') { const s = (st.suggestions || {})[q.key] || {}; st.editing[q.key] = true; st.draft[q.key] = Object.assign({ from_suggestion: true }, s); return paint(); }
     if (k === 'yes') { const s = (st.suggestions || {})[q.key] || {}; if (!(await keep(q, Object.assign({}, s, { confirmed: true })))) return; st.i++; return st.i >= qs.length ? done() : paint(); }
@@ -197,15 +222,17 @@
       if (dr && !(await keep(q, dr))) return; st.i++; return st.i >= qs.length ? done() : paint();
     }
   }
-  async function done() { if (!st.preview && st.finish) { try { await st.finish(); } catch (_) { } } st.i = shownQs(st.set).length; paint(); }
+  async function done() { if (!st.preview && st.finish) { try { await st.finish(st.whoId); } catch (_) { } } st.i = shownQs(st.set).length; paint(); }
   async function open(o) {
     if (typeof document === 'undefined') return false;
     if (!box) build();
     if (st) close(true);
-    st = { set: priSet(o.set), preview: !!o.preview, save: o.save, finish: o.finish, opener: o.opener || document.activeElement, answers: {}, suggestions: {}, draft: {}, editing: {}, i: -1, overflow: document.documentElement.style.overflow };
+    st = { set: priSet(o.set), preview: !!o.preview, save: o.save, finish: o.finish, who: o.who || null, whoId: '', people: [], togetherStarted: false, opener: o.opener || document.activeElement, answers: {}, suggestions: {}, draft: {}, editing: {}, i: -1, overflow: document.documentElement.style.overflow };
     box.hidden = false; document.documentElement.style.overflow = 'hidden'; document.documentElement.classList.add('qa-on');
     box.querySelector('#qaBody').innerHTML = '<p class="qa-pre">Loading...</p>'; box.querySelector('.qa-title').textContent = st.set.title; box.querySelector('.qa-x').focus();
-    if (o.load) { try { const r = await o.load(); if (!st) return false; if (r && r.set) st.set = priSet(r.set); st.answers = (r && r.answers) || {}; st.suggestions = (r && r.suggestions) || {}; if (r && r.finished && shownQs(st.set).every(q => st.answers[q.key])) st.i = shownQs(st.set).length; }
+    if (o.who) { try { const w = await o.who.load(); if (!st) return false; st.people = (w && w.people) || []; st.togetherStarted = !!(w && w.together_started); }
+      catch (e) { if (!st) return false; box.querySelector('#qaBody').innerHTML = '<p class="qa-msg" data-kind="err">' + esc((e && e.message) || 'This didn\'t open. Check you have signal, then try again.') + '</p>'; return true; } }
+    else if (o.load) { try { const r = await o.load(); if (!st) return false; if (r && r.set) st.set = priSet(r.set); st.answers = (r && r.answers) || {}; st.suggestions = (r && r.suggestions) || {}; if (r && r.finished && shownQs(st.set).every(q => st.answers[q.key])) st.i = shownQs(st.set).length; }
       catch (e) { if (!st) return false; box.querySelector('#qaBody').innerHTML = '<p class="qa-msg" data-kind="err">' + esc((e && e.message) || 'This didn\'t open. Check you have signal, then try again.') + '</p>'; return true; } }
     paint(); return true;
   }
@@ -214,5 +241,5 @@
     if (!quiet && s.opener && s.opener.focus && document.contains(s.opener)) s.opener.focus({ preventScroll: true });
   }
   window.QA = { STANDARD, STD_KEYS, TYPES, TYPE_NAMES, COUNTS, COUNT_NAMES, LEN, MAX_QS, MIN_CH, MAX_CH, DEFAULT_TITLE, DEFAULT_PREAMBLE, DEFAULT_THANKS, DEFAULT_TICK, OTHER_AGENTS_NOTE, LOCKED_TEXT,
-    keyOk, newKey, priSet, shownQs, answerOf, answerWords, longDay, triangle, triangleLine, triangleSvg, money, open, close, get isOpen() { return !!st; } };
+    TOGETHER, TOGETHER_NAME, keyOk, newKey, priSet, shownQs, answerOf, answerWords, longDay, triangle, triangleLine, triangleSvg, money, open, close, get isOpen() { return !!st; } };
 })();

@@ -976,3 +976,21 @@ fn test tests/doc-open-notify-fn.test.js.
   pg_net (as the ql-owner-updates job does); the migration does not create them.
 Tests: tests/doc-sweep-cron-rollback.js/.sql on the stand-in chain to 051 plus tests/cron-standin.sql (local stand-ins for pg_cron and pg_net);
 fn test tests/doc-open-notify-fn.test.js (cron path, fake secret, nothing sent).
+
+## 053_softer_blurb_in_person (item 2B: the softer standard blurb, look 10, and Your priorities answered with Tim in person; written and tested on the local stand-in chain only, not applied)
+- `ap_blurb_old()`, `ap_blurb_new()`: the earlier and the softer standard closing-panel blurbs (the page's appraisal-core.js holds the same two).
+  `appraisal_snapshot_build` (replaced): look 10; a closing panel holding the earlier standard blurb word for word is sealed with the new one.
+  Data: templates, and appraisals not yet sent, whose set-up (and written panel) hold the earlier standard blurb word for word take the
+  new one; edited blurbs, sent appraisals and sealed copies are untouched. A look 8 or 9 copy with no words draws the earlier blurb.
+- `appraisal_priorities` gains `together` (the shared set, email 'together'), `members` (the owners' emails it is linked to), `with_tim_at`,
+  `with_tim_by`; a check keeps a person's row and the shared set apart.
+- Tim only (is_agent): `agent_priorities_people(p_appraisal)` (owners on the property file with an email: name and email),
+  `agent_priorities_together_read(p_appraisal, p_who)`, `agent_priorities_in_person_save(p_appraisal, p_who, p_key, p_value)` (the answer
+  marked `with_tim`, recorded_by Tim, by_vendor true, on the person's contact), `agent_priorities_in_person_finish(p_appraisal, p_who)`
+  (finished and seen). p_who: an owner's email or 'together'. Helpers (no grants): `ap_pri_words`, `ap_pri_owners`, `ap_pri_view`,
+  `ap_pri_chain`, `ap_pri_who`, `ap_pri_row_tim`.
+- Privacy: `qa_priorities_mine` (replaced) also lets an owner in a shared set read it; new permissive policy `qa_answers_priorities_shared`
+  (a shared set has no contact record). 050's restrictive policy still stops a co-owner reading another owner's answers.
+- `appraisal_priorities_inputs` and `appraisal_priorities_suggest_save` (replaced): a person's own in-person answers are an allowed source
+  (kind `in_person`); never a shared set's.
+Tests: tests/in-person-rollback.js/.sql on the stand-in chain to 052; browser test tests/appraisal-in-person.test.js.

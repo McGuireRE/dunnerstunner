@@ -783,7 +783,7 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockApCalls: every call, for the tests. Decided (Tim, 28 November 2026, open question 7): someone Tim sets aside (former)
 // loses access at once, even with an open Questions before we meet, as appraisal_vendor_ok does.
 const AP_RPCS=['agent_appraisal_send','agent_appraisal_new_version','agent_appraisal_events_seen','agent_appraisal_mail_unstick','vendor_appraisals_mine','vendor_appraisal_read','appraisal_vendor_can_read','vendor_appraisal_proceed','vendor_appraisal_plan_save','appraisal_event_mine',
-  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open','vendor_priorities_read','vendor_priorities_save','vendor_priorities_finish','agent_priorities_corner','agent_priorities_show','agent_priorities_seen','agent_std_doc_add','agent_std_doc_version','agent_std_doc_rename','agent_std_doc_archive'];
+  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open','vendor_priorities_read','vendor_priorities_save','vendor_priorities_finish','agent_priorities_corner','agent_priorities_show','agent_priorities_seen','agent_priorities_people','agent_priorities_together_read','agent_priorities_in_person_save','agent_priorities_in_person_finish','agent_std_doc_add','agent_std_doc_version','agent_std_doc_rename','agent_std_doc_archive'];
 // the seal (appraisal_seal_of): the mock's own canonical text (sorted keys) and its SHA-256; the same idea as the database's jsonb text
 const apCanon=v=>Array.isArray(v)?'['+v.map(apCanon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+apCanon(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
 const apSealText=(ver,at,content,files,recipients,sent_by)=>apCanon({format:'mre.appraisal-seal/1',version:ver,sealed_at:at,content,files,recipients,sent_by});
@@ -900,6 +900,8 @@ function apBuild(r){
   if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='docs')) secs=secs.concat([apSecClean({type:'docs'})]);
   // 050: no closing panel of its own: the standard one, last
   if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='closer')) secs=secs.concat([{type:'closer'}]);
+  // 053: a closing panel still holding the earlier standard blurb word for word is sealed with the softer one (Tim's own words kept)
+  secs=secs.map(s=>s.type==='closer'&&typeof s.feeBlurb==='string'&&s.feeBlurb.replace(/\s+/g,' ').trim()===window.APPR.CLOSER_BLURB_OLD?Object.assign({},s,{feeBlurb:window.APPR.CLOSER.feeBlurb}):s);
   const flds={}; if(Array.isArray(f.ranges)) flds.ranges=f.ranges.filter(q=>q&&typeof q==='object').map(q=>{ const o={}; ['key','option','involves','low','high'].forEach(k=>{ if(q[k]!=null) o[k]=q[k]; }); return o; }); if(typeof f.bedrooms==='string') flds.bedrooms=f.bedrooms; if(f.method&&typeof f.method==='object'){ flds.method={}; ['name','key','text'].forEach(k=>{ if(f.method[k]!=null) flds.method[k]=f.method[k]; }); }
   // 046: the recommended method's sentence exactly as the set-up wrote it, with the new words and the rest kept
   if(r.setup&&r.setup.v&&flds.method&&typeof flds.method.text==='string'){ const x=flds.method.text.trim(), W='(after the [a-z]+ open home|in (week|month) [0-9]+)';
@@ -955,7 +957,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:9,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:10,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
@@ -1051,6 +1053,28 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       if(ex) Object.assign(ex,{value:v,answered_at:now(),recorded_by:em}); else QA().push({id:uid(),question_key:a.p_key,property_id:s.property_id,contact_id:r.contact_id,value:v,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),recorded_by:em});
       save(); return ok({saved:true,at:now()}); }
     const r=priRow(s,st); r.finished_at=r.finished_at||now(); save(); return ok({finished:true}); }
+  // ── 053: answered with Tim in person (presenting mode): Tim only; the owners on the property file with an email, or 'together' (one shared
+  // set linked to every owner then on file); each answer marked with_tim, recorded by Tim; finishing marks it seen (Tim was there) ──
+  if(['agent_priorities_people','agent_priorities_together_read','agent_priorities_in_person_save','agent_priorities_in_person_finish'].includes(name)){
+    try{ const l=JSON.parse(localStorage.getItem('mockPriCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockPriCalls',JSON.stringify(l)); }catch(_){}
+    if(!isAgentMe()) return bad('Agent only'); const v=(DB.appraisal_views||[]).find(x=>x.id===a.p_appraisal); if(!v||!v.property_id) return bad('Not found');
+    const chain=apChain(v.id), owners=[]; PP().filter(x=>x.property_id===v.property_id&&(x.role||'owner')==='owner'&&/.@./.test(String(x.email||''))).sort((x,y)=>(x.position||0)-(y.position||0)).forEach(x=>{ const em2=String(x.email).trim().toLowerCase(); if(owners.some(o=>o.email===em2)) return;
+      const pl=PLK().find(l=>l.source==='property_people'&&l.source_id===x.id); owners.push({email:em2,name:String(x.pref_name||'').trim()||String(x.legal_name||'').trim()||em2,contact_id:x.contact_id||(pl?pl.contact_id:null)}); });
+    if(name==='agent_priorities_people') return ok({people:owners.map(o=>({email:o.email,name:o.name,started:PRI().some(r=>r.chain_id===chain&&r.email===o.email&&r.started_at)})),together_started:PRI().some(r=>r.chain_id===chain&&r.together&&r.started_at)});
+    const w=String(a.p_who||'').trim().toLowerCase(); if(!(w==='together'||owners.some(o=>o.email===w))) return bad('Choose who is answering');
+    const st=priFor(v.id), r0=PRI().find(x=>x.chain_id===chain&&x.email===w);
+    if(name==='agent_priorities_together_read'){ const ans={}; if(r0) QA().filter(x=>x.source==='appraisal_priorities'&&x.source_ref===r0.id).forEach(x=>{ ans[x.question_key]=c(x.value); });
+      return ok({set:Object.assign({},st,{qs:st.qs.map(q=>{ const o=Object.assign({},q); delete o.counts; return o; })}),answers:ans,finished:!!(r0&&r0.finished_at)}); }
+    const row=()=>{ let r=r0; const mem=w==='together'?owners.map(o=>o.email).sort():[], cid=w==='together'?null:(owners.find(o=>o.email===w)||{}).contact_id||null, sn=APS().find(x=>x.appraisal_id===v.id);
+      if(!r){ r={id:uid(),chain_id:chain,property_id:v.property_id,snapshot_id:sn?sn.id:null,email:w,contact_id:cid,qset:st,started_at:now(),updated_at:now(),finished_at:null,seen_at:null,seen_by:null,corners:{},suggestions:{},suggested_at:null,suggest_model:null,together:w==='together',members:mem,with_tim_at:now(),with_tim_by:me.email}; PRI().push(r); }
+      else Object.assign(r,{qset:st,contact_id:r.contact_id||cid,members:[...new Set((r.members||[]).concat(mem))].sort(),started_at:r.started_at||now(),updated_at:now(),with_tim_at:now(),with_tim_by:me.email}); return r; };
+    if(name==='agent_priorities_in_person_save'){ const q=st.qs.find(x=>x.key===a.p_key&&!x.off); if(!q) return bad('That question isn\'t on this appraisal');
+      const pv=Object.assign({},a.p_value||{}); delete pv.confirmed; delete pv.from_suggestion; let v2; try{ v2=priAns(q,pv); }catch(e){ return bad(e.message); } if(!v2) return bad('Add an answer first');
+      v2=Object.assign({},v2,{with_tim:true}); const r=row(); if(!(DB.qa_questions||=[]).some(x=>x.key===a.p_key)) DB.qa_questions.push({key:a.p_key,text:q.text.slice(0,300),kind:q.type==='choice'?'choice':'text',grp:'priorities',position:700,vendor_visible:true,active:true});
+      const ex=QA().find(x=>x.question_key===a.p_key&&x.source==='appraisal_priorities'&&x.source_ref===r.id);
+      if(ex) Object.assign(ex,{value:v2,answered_at:now(),recorded_by:me.email}); else QA().push({id:uid(),question_key:a.p_key,property_id:v.property_id,contact_id:r.contact_id,value:v2,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),recorded_by:me.email});
+      save(); return ok({saved:true,at:now()}); }
+    const r=row(); r.finished_at=r.finished_at||now(); r.seen_at=r.seen_at||now(); r.seen_by=r.seen_by||me.email; save(); return ok({finished:true}); }
   if(['agent_priorities_corner','agent_priorities_show','agent_priorities_seen'].includes(name)){ if(!isAgentMe()) return bad('Agent only'); const r=PRI().find(x=>x.id===a.p_id); if(!r) return bad('Not found');
     if(name==='agent_priorities_corner'){ if(!['time','motivation','price'].includes(a.p_corner)) return bad('Choose Time, Motivation or Price'); r.corners=Object.assign({},r.corners,{[a.p_corner]:{on:!!a.p_on,at:now(),by:me.email}}); save(); return ok(c(r.corners)); }
     if(name==='agent_priorities_show'){ if(!(r.suggestions||{})[a.p_key]) return bad('Not found'); r.suggestions[a.p_key].shown=!!a.p_on; save(); return ok(c(r.suggestions[a.p_key])); }
@@ -2526,7 +2550,11 @@ function priPrefillInvoke(o){ const b=(o&&o.body)||{};
   const QQ=DB.qa_questions||[], sent=[]; let n=0;
   ems.forEach(em=>{ const src=(DB.qa_answers||[]).filter(a=>a.property_id===v.property_id&&a.by_vendor&&['questionnaire','appointment_confirmation','quiet_list_seller_form'].includes(a.source)&&(QQ.find(q=>q.key===a.question_key)||{vendor_visible:true}).vendor_visible!==false
       &&((a.source==='questionnaire'&&(DB.prelistings||[]).some(l=>l.id===a.source_ref&&String(l.contact_email||'').toLowerCase()===em))||(a.source!=='questionnaire'&&String(a.recorded_by||'').toLowerCase()===em)))   // per person, never per shared contact
-      .map(a=>({kind:a.source,key:a.question_key,question:(QQ.find(q=>q.key===a.question_key)||{}).text||a.question_key,text:typeof a.value==='string'?a.value:JSON.stringify(a.value)})).concat(heard.map(h=>({kind:'heard',question:'What I heard from you',text:h})));
+      .map(a=>({kind:a.source,key:a.question_key,question:(QQ.find(q=>q.key===a.question_key)||{}).text||a.question_key,text:typeof a.value==='string'?a.value:JSON.stringify(a.value)}))
+      // 053: what this person answered with Tim in person (their own row, never a shared set)
+      .concat((DB.qa_answers||[]).filter(a=>a.source==='appraisal_priorities'&&a.value&&a.value.with_tim===true&&PRI().some(r=>r.id===a.source_ref&&r.chain_id===chain&&r.email===em&&!r.together))
+        .map(a=>({kind:'in_person',key:a.question_key,question:a.value.q||a.question_key,text:[a.value.choice,a.value.date,a.value.ticked?'Ticked':'',a.value.text].filter(Boolean).join('. ')})))
+      .concat(heard.map(h=>({kind:'heard',question:'What I heard from you',text:h})));
     sent.push({email:em,sources:src}); if(!src.length) return;
     (DB.ai_calls||=[]).push({id:uid(),purpose:'appraisal priorities prefill',model:'claude-haiku-4-5',ok:true,error:null,input_tokens:10,output_tokens:10,files:0,appraisal_id:chain,agent:'agent',created_at:now()});
     const first=c=>setOf.qs.find(q=>q.counts===c&&!q.off), sug={}, put=(q,ans,s0)=>{ if(!q) return; const a=Q.answerOf(q,ans); if(!a) return; delete a.q; delete a.type; sug[q.key]={answer:a,sources:[s0].map(x=>({kind:x.kind,question:x.question,text:x.text.slice(0,500)})),shown:false,at:now()}; };

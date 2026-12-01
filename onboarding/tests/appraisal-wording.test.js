@@ -152,7 +152,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     const hand = A.render({ address: 'RB', setup: {}, fields: { method: { text: "I'd recommend an auction in week 4, while the first wave of buyers is at its strongest." } }, sections: [{ type: 'heading', text: 'My opinion of price' }, { type: 'para', text: 'RB.' }, { type: 'method' }] }, {});
     // a copy sealed from look 5 holds the new words, written at Send (046); the drawing never maps a copy's words
     const sealed = look => { const r = Object.assign(rec(look), { sections: rec(look).sections.map(A.reword) }); r.fields.method = Object.assign({}, r.fields.method, { text: A.remethod(r.fields.method.text) }); return r; };
-    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer' }]) }))(sealed(8)), ev), old: A.render(rec(4), ev), hand,
+    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer' }]) }))(sealed(10)), ev), old: A.render(rec(4), ev), hand,
       label: A.MOCKUP_LABEL, reword: A.reword({ type: 'home', label: 'A mockup of how your listing could look, to show you how I would present your home. It is not live, and nothing has been advertised.' }).label,
       methods: ['deadline', 'tender', 'auction', 'eoi', 'negotiation'].map(k => A.methodSentence({ kind: 'weeks', weeks: 4 }, k)) }; });
   const C = out.core;
@@ -161,7 +161,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     expect(C.live.includes(n) && !C.live.includes(o) && C.five.includes(n) && !C.five.includes(o), 'live and look 5: "' + n + '"');
     expect(C.old.includes(o) && !C.old.includes(n), 'look 4: "' + o + '", as sealed'); });
   // 049 (look 7): a copy sealed now also carries Key documents
-  expect(C.live === C.seven, 'live and a copy sealed now (look 7, the new words and Key documents sealed) draw alike');
+  expect(C.live === C.seven, 'live and a copy sealed now (look 10: the new words, Key documents and the closing panel sealed) draw alike');
   expect(C.five0.includes('My opinion of price') && C.five0.includes("I'd recommend a tender"), 'a look 5 copy draws its stored words as sealed, never mapped');
   expect(/My opinion of price/.test(C.hand) && /I'd recommend an auction/.test(C.hand), 'a hand-loaded appraisal keeps Tim\'s own stored words');
   expect(C.label === 'A mockup of how your listing could look, to show how your home could be presented. It is not live, and nothing has been advertised.' && C.reword === C.label, 'the stored mockup label: new words, and an old one reworded alike');
