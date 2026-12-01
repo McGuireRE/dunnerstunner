@@ -31,6 +31,9 @@
 --                        anyone else's answer); a save is checked against the question it answers.
 --   agent_priorities_corner, agent_priorities_show, agent_priorities_seen (new, Tim only).
 --   appraisal_priorities_inputs, appraisal_priorities_suggest_save (new, the service role only: the doc-prefill function).
+--   qa_answers_priorities_own (new RESTRICTIVE select policy on qa_answers, with qa_priorities_mine): an answer to Your priorities is read
+--                        only by Tim or by the person who gave it (their own row), never by someone who merely shares their contact
+--                        record; every other source reads exactly as before.
 
 alter table public.qa_answers drop constraint qa_answers_source_check;
 alter table public.qa_answers add constraint qa_answers_source_check check (source in ('appointment_confirmation', 'first_visit', 'questionnaire', 'quiet_list_seller_form', 'quiet_list_listing', 'seller_profile', 'tim', 'appraisal_priorities'));
@@ -522,6 +525,18 @@ begin
 end $$;
 revoke all on function public.ap_pri_answer(jsonb, jsonb) from public, anon, authenticated;
 
+-- only the person who gave a Your priorities answer (or Tim) reads it directly, even when two owners share one contact record (qa_vendor,
+-- 028, lets anyone whose email is on the contact read its answers); answers from every other source are untouched by this policy
+create function public.qa_priorities_mine(p_ref uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select p_ref is not null and coalesce(auth.jwt()->>'email', '') <> ''
+     and exists (select 1 from public.appraisal_priorities r where r.id = p_ref and r.email = lower(auth.jwt()->>'email'))
+$$;
+revoke all on function public.qa_priorities_mine(uuid) from public, anon;
+grant execute on function public.qa_priorities_mine(uuid) to authenticated;
+create policy qa_answers_priorities_own on public.qa_answers as restrictive for select to authenticated
+  using (public.is_agent() or source <> 'appraisal_priorities' or public.qa_priorities_mine(source_ref));
+
 -- ═══════════════ the vendor's functions ═══════════════
 -- the set for this copy, the person's own answers, and the words of the suggestions Tim ticked to show (never their sources), only for
 -- questions they haven't answered. Returns {set, answers, suggestions, finished}.
@@ -573,6 +588,11 @@ begin
   if q is null then raise exception 'That question isn''t on this appraisal'; end if;
   v := public.ap_pri_answer(q, p_value);
   if v is null then raise exception 'Add an answer first'; end if;
+  -- "confirmed" or "changed from a suggestion" only where Tim ticked a suggestion for this question for this person
+  if (v ? 'confirmed' or v ? 'from_suggestion') and not exists (select 1 from public.appraisal_priorities r where r.chain_id = s.chain_id and r.email = em
+       and r.suggestions->p_key->'shown' = 'true'::jsonb) then
+    raise exception 'There''s no suggestion to confirm for this question';
+  end if;
   rid := public.ap_pri_row(s, em, st);
   select contact_id into cid from public.appraisal_priorities where id = rid;
   -- a question of Tim's own joins the bank the first time it is answered (its wording then; each answer keeps the wording its person saw)
@@ -644,7 +664,9 @@ grant execute on function public.agent_priorities_seen(uuid) to authenticated;
 -- ═══════════════ for the doc-prefill function (the service role only) ═══════════════
 -- who the suggestions are for (the people the newest copy went to; before sending, the owners and contacts with an email) and, for each,
 -- ONLY what that person has told Tim in writing (their answers to the questions before we meet, the appointment confirmation and the
--- Quiet List seller form: vendor-visible questions, the vendor's own words) and the What I heard lines Tim ticked for them to see. Never
+-- Quiet List seller form: vendor-visible questions, the vendor's own words). Per person, never per contact record: their own Questions
+-- before we meet (its contact email is theirs), or an answer they wrote themselves (recorded_by is their email), so a co-owner who shares
+-- the contact record never feeds the other's suggestions and the What I heard lines Tim ticked for them to see. Never
 -- Tim's notes, the client heart, Relab, a first-visit note or anything agent-only. Returns [{email, set, sources: [{n, kind, question, text}]}].
 create function public.appraisal_priorities_inputs(p_chain uuid) returns jsonb
 language plpgsql stable security definer set search_path = public as $$
@@ -668,7 +690,7 @@ begin
       from public.qa_answers a join public.qa_questions q on q.key = a.question_key
      where a.property_id = v.property_id and a.by_vendor and q.vendor_visible and a.source in ('questionnaire', 'appointment_confirmation', 'quiet_list_seller_form')
        and ((a.source = 'questionnaire' and exists (select 1 from public.prelistings pl where pl.id = a.source_ref and lower(pl.contact_email) = em))
-         or (a.contact_id is not null and exists (select 1 from public.crm_contact_methods m where m.contact_id = a.contact_id and m.kind = 'email' and m.value_norm = em)));
+         or (a.source <> 'questionnaire' and lower(coalesce(a.recorded_by, '')) = em));
     src := src || (select coalesce(jsonb_agg(jsonb_build_object('kind', 'heard', 'question', 'What I heard from you', 'text', left(h #>> '{}', 1500))), '[]'::jsonb) from jsonb_array_elements(heard) h);
     out := out || jsonb_build_array(jsonb_build_object('email', em, 'set', st, 'sources', (select coalesce(jsonb_agg(x || jsonb_build_object('n', i) order by i), '[]'::jsonb) from jsonb_array_elements(src) with ordinality as e(x, i))));
   end loop;

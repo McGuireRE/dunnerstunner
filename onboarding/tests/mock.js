@@ -1038,6 +1038,8 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     if(name==='vendor_priorities_read'){ const ans={}; if(r0) QA().filter(x=>x.source==='appraisal_priorities'&&x.source_ref===r0.id).forEach(x=>{ ans[x.question_key]=c(x.value); });
       const sug={}; if(r0) Object.entries(r0.suggestions||{}).forEach(([k,v])=>{ if(v&&v.shown===true&&v.answer&&!ans[k]) sug[k]=c(v.answer); }); return ok({set:Object.assign({},st,{qs:st.qs.map(q=>{ const o=Object.assign({},q); delete o.counts; return o; })}),answers:ans,suggestions:sug,finished:!!(r0&&r0.finished_at)}); }
     if(name==='vendor_priorities_save'){ const q=st.qs.find(x=>x.key===a.p_key&&!x.off); if(!q) return bad('That question isn\'t on this appraisal'); let v; try{ v=priAns(q,a.p_value); }catch(e){ return bad(e.message); } if(!v) return bad('Add an answer first');
+      // "confirmed" or "changed from a suggestion" only where Tim ticked a suggestion for this question for this person
+      if((v.confirmed||v.from_suggestion)&&!(r0&&r0.suggestions&&r0.suggestions[a.p_key]&&r0.suggestions[a.p_key].shown===true)) return bad('There\'s no suggestion to confirm for this question');
       const r=priRow(s,st); if(!(DB.qa_questions||=[]).some(x=>x.key===a.p_key)) DB.qa_questions.push({key:a.p_key,text:q.text.slice(0,300),kind:q.type==='choice'?'choice':'text',grp:'priorities',position:700,vendor_visible:true,active:true});
       const ex=QA().find(x=>x.question_key===a.p_key&&x.source==='appraisal_priorities'&&x.source_ref===r.id);
       if(ex) Object.assign(ex,{value:v,answered_at:now(),recorded_by:em}); else QA().push({id:uid(),question_key:a.p_key,property_id:s.property_id,contact_id:r.contact_id,value:v,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),recorded_by:em});
@@ -2485,7 +2487,7 @@ function priPrefillInvoke(o){ const b=(o&&o.body)||{};
   const setOf=Q.priSet(((DB.appraisal_views||[]).find(x=>x.id===(sn?sn.appraisal_id:base.id))||{}).setup?.priorities);
   const QQ=DB.qa_questions||[], sent=[]; let n=0;
   ems.forEach(em=>{ const src=(DB.qa_answers||[]).filter(a=>a.property_id===v.property_id&&a.by_vendor&&['questionnaire','appointment_confirmation','quiet_list_seller_form'].includes(a.source)&&(QQ.find(q=>q.key===a.question_key)||{vendor_visible:true}).vendor_visible!==false
-      &&((a.source==='questionnaire'&&(DB.prelistings||[]).some(l=>l.id===a.source_ref&&String(l.contact_email||'').toLowerCase()===em))||(a.contact_id&&CM().some(m=>m.contact_id===a.contact_id&&m.kind==='email'&&m.value_norm===em))))
+      &&((a.source==='questionnaire'&&(DB.prelistings||[]).some(l=>l.id===a.source_ref&&String(l.contact_email||'').toLowerCase()===em))||(a.source!=='questionnaire'&&String(a.recorded_by||'').toLowerCase()===em)))   // per person, never per shared contact
       .map(a=>({kind:a.source,key:a.question_key,question:(QQ.find(q=>q.key===a.question_key)||{}).text||a.question_key,text:typeof a.value==='string'?a.value:JSON.stringify(a.value)})).concat(heard.map(h=>({kind:'heard',question:'What I heard from you',text:h})));
     sent.push({email:em,sources:src}); if(!src.length) return;
     (DB.ai_calls||=[]).push({id:uid(),purpose:'appraisal priorities prefill',model:'claude-haiku-4-5',ok:true,error:null,input_tokens:10,output_tokens:10,files:0,appraisal_id:chain,agent:'agent',created_at:now()});

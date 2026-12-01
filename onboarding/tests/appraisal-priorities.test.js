@@ -37,7 +37,10 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
     { key: 'tim_notes', text: 'Tim\'s notes', kind: 'text', grp: 'tim', position: 930, vendor_visible: false, active: true }],
   qa_answers: [{ id: 'QA1', question_key: 'reason_selling', property_id: P1, contact_id: null, value: 'RB we need to be closer to the grandchildren in Christchurch', source: 'questionnaire', source_ref: PL1, by_vendor: true, answered_at: now },
     { id: 'QA2', question_key: 'client_heart', property_id: P1, contact_id: null, value: 'RB-HEART private worry', source: 'first_visit', source_ref: null, by_vendor: false, answered_at: now },
-    { id: 'QA3', question_key: 'tim_notes', property_id: P1, contact_id: null, value: 'RB-TIM-NOTE', source: 'tim', source_ref: null, by_vendor: false, answered_at: now }],
+    { id: 'QA3', question_key: 'tim_notes', property_id: P1, contact_id: null, value: 'RB-TIM-NOTE', source: 'tim', source_ref: null, by_vendor: false, answered_at: now },
+    // the two owners share one contact record; the co-owner wrote this one
+    { id: 'QA4', question_key: 'reason_selling', property_id: P1, contact_id: 'CT1', value: 'RB-CO-WORDS from the co-owner', source: 'appointment_confirmation', source_ref: null, by_vendor: true, recorded_by: CO, answered_at: now }],
+  crm_contacts: [{ id: 'CT1', display_name: 'RB Robin and Casey' }], crm_contact_methods: [{ id: 'CM1', contact_id: 'CT1', kind: 'email', value_norm: OWNER }, { id: 'CM2', contact_id: 'CT1', kind: 'email', value_norm: CO }],
   appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: 'RB 8 Panel Road, Rbvale', prepared_for: 'Robin and Casey', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] }],
   appraisal_comps: [], appraisal_media: [], storage_objects: {},
   site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], updated_at: now }],
@@ -199,6 +202,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   out.priAi = JSON.parse(await p.evaluate(() => localStorage.getItem('mockPriAi') || '[]'));
   const sentText = JSON.stringify(out.priAi);
   expect(/grandchildren/.test(sentText) && !/RB-HEART|RB-TIM-NOTE/.test(sentText), 'the AI is given only what they told Tim in writing: ' + sentText.slice(0, 300));
+  const forOwner = JSON.stringify((out.priAi.find(x => x.email === OWNER) || {}).sources || []), forCo = JSON.stringify((out.priAi.find(x => x.email === CO) || {}).sources || []);
+  expect(!/RB-CO-WORDS/.test(forOwner) && /RB-CO-WORDS/.test(forCo) && !/grandchildren/.test(forCo), 'per person, never per shared contact: the co-owner\'s words never feed the owner\'s suggestions (nor the other way)');
   d = await db(p);
   const rowO = (d.appraisal_priorities || []).find(r => r.email === OWNER);
   expect(rowO && rowO.suggestions.pri_prompt && rowO.suggestions.pri_prompt.shown === false && rowO.suggestions.pri_prompt.sources[0].kind === 'questionnaire' && (d.ai_calls || []).some(c => c.purpose === 'appraisal priorities prefill'), 'a suggestion with its source, unticked, the call logged');
@@ -212,6 +217,9 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   expect(o && !o.preview && o.title === 'RB Your priorities' && o.pre === Q.DEFAULT_PREAMBLE && o.focusIn, 'the vendor sees the title and opening line, focus inside: ' + JSON.stringify(o));
   await qa(V.p, 'start'); await wait(V.p, 300); o = await ov(V.p);
   expect(o.at === '1 of 8' && o.q === 'RB What\'s prompting the move?' && !o.sug, 'one question at a time, "1 of 8"; an unticked suggestion never shows: ' + JSON.stringify(o));
+  // a confirmation with no suggestion behind it is refused
+  out.badConfirm = await V.p.evaluate(async () => { const sid = JSON.parse(localStorage.getItem('mockdb')).appraisal_snapshots[0].id; const r = await window.supabase.createClient('x', 'y').rpc('vendor_priorities_save', { p_snapshot: sid, p_key: 'pri_ready', p_value: { choice: 'Yes', confirmed: true } }); return r.error ? r.error.message : 'saved'; });
+  expect(/no suggestion to confirm/.test(out.badConfirm), 'a confirmation with no suggestion is refused: ' + out.badConfirm);
   // keyboard: Tab stays inside; Esc closes and focus goes back to the button
   for (let i = 0; i < 8; i++) await V.p.keyboard.press('Tab');
   expect((await ov(V.p)).focusIn, 'Tab stays inside the overlay');
@@ -273,6 +281,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 8 Panel Road, Rbvale',
   await C2.p.goto(OB + '?appraisal=' + AV); await wait(C2.p, 2500);
   await C2.p.click('#apvDoc [data-pri-open]'); await wait(C2.p, 600); await qa(C2.p, 'start'); await wait(C2.p, 300);
   o = await ov(C2.p); expect(!o.sug && !(await C2.p.evaluate(() => document.querySelector('#qaText').value)), 'another owner sees neither the first owner\'s answers nor their suggestion');
+  out.coRead = await C2.p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); const a = await sb.from('qa_answers').select('*'); const r = await sb.rpc('vendor_priorities_read', { p_snapshot: JSON.parse(localStorage.getItem('mockdb')).appraisal_snapshots[0].id }); return { bank: (a.data || []).length, read: JSON.stringify(r.data || {}) }; });
+  expect(out.coRead.bank === 0 && !/grandchildren|RB someone we trust/.test(out.coRead.read), 'the co-owner reads none of the owner\'s answers, directly or through any function: ' + JSON.stringify(out.coRead).slice(0, 200));
   await C2.p.fill('#qaText', 'change of scene'); await qa(C2.p, 'next'); await wait(C2.p, 300);
   for (let i = 0; i < 7; i++) { await qa(C2.p, 'next'); await wait(C2.p, 250); }
   o = await ov(C2.p);

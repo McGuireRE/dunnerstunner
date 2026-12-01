@@ -39,7 +39,7 @@ begin
   if x is distinct from snaps_before then out := out || 'A SEALED COPY CHANGED; '; else out := out || 'sealed copies unchanged; '; end if;
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
     and p.proname not in ('appraisal_snapshot_build', 'appraisal_section_clean', 'appraisal_template_clean', 'appraisal_wording_problem', 'ap_one', 'ap_pri_set', 'ap_pri_for', 'ap_pri_answer', 'ap_pri_row',
-      'vendor_priorities_read', 'vendor_priorities_save', 'vendor_priorities_finish', 'agent_priorities_corner', 'agent_priorities_show', 'agent_priorities_seen', 'appraisal_priorities_inputs', 'appraisal_priorities_suggest_save');
+      'vendor_priorities_read', 'vendor_priorities_save', 'vendor_priorities_finish', 'qa_priorities_mine', 'agent_priorities_corner', 'agent_priorities_show', 'agent_priorities_seen', 'appraisal_priorities_inputs', 'appraisal_priorities_suggest_save');
   if x is distinct from others_before then out := out || 'ANOTHER FUNCTION CHANGED; '; else out := out || 'every other function unchanged; '; end if;
   select string_agg(tgrelid::regclass::text || '.' || tgname || '.' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal;
   if x is distinct from trg_before then out := out || 'A TRIGGER CHANGED; '; else out := out || 'every trigger unchanged; '; end if;
@@ -107,22 +107,26 @@ begin
   insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, paths, recipients, sent_by, seal_sha256)
     values (aid, aid, pid, 1, j->'content', j->'paths', '[{"email":"rb-owner@example.com"},{"email":"rb-co-owner@example.com"}]', 'rb-agent@example.com', repeat('c', 64)) returning id into sid;
   insert into public.crm_contacts (display_name) values ('RB Robin') returning id into cid;
-  insert into public.person_links (contact_id, source, source_id, property_id) select cid, 'property_people', pp.id, pid from public.property_people pp where pp.email = 'rb-owner@example.com';
-  insert into public.crm_contact_methods (contact_id, kind, value_norm) values (cid, 'email', 'rb-owner@example.com');
+  -- the two owners share one contact record (as a couple often does), with both emails on it
+  insert into public.person_links (contact_id, source, source_id, property_id) select cid, 'property_people', pp.id, pid from public.property_people pp where pp.email in ('rb-owner@example.com', 'rb-co-owner@example.com');
+  insert into public.crm_contact_methods (contact_id, kind, value_norm) values (cid, 'email', 'rb-owner@example.com'), (cid, 'email', 'rb-co-owner@example.com');
+  insert into public.qa_answers (question_key, property_id, contact_id, value, source, source_ref, by_vendor, recorded_by) values ('timing_when', pid, cid, '"RB-OWN-QUESTIONNAIRE-WORDS"', 'questionnaire', gen_random_uuid(), true, 'rb-owner@example.com');
   perform set_config('request.jwt.claims', vendor, true);
   execute 'set local role authenticated';
   j := public.vendor_priorities_read(sid);
   if (select string_agg(q->>'key', ',' order by i) from jsonb_array_elements(j->'set'->'qs') with ordinality as e(q, i)) = 'pri_prompt,pri_ready,pri_c_extra1,pri_met_all' and j->'answers' = '{}'::jsonb and (j->>'finished') = 'false' and position('counts' in j::text) = 0
     then out := out || 'the set read from the sent appraisal (without what counts toward Tim''s triangle), a question with a phone number left out; '; else out := out || 'READ WRONG: ' || j::text || '; '; end if;
   j := public.vendor_priorities_save(sid, 'pri_prompt', '{"text":"  RB we need room for the grandchildren  ","choice":"x","secret":"y"}');
-  j := public.vendor_priorities_save(sid, 'pri_ready', '{"choice":"Yes","confirmed":true}');
+  begin perform public.vendor_priorities_save(sid, 'pri_ready', '{"choice":"Yes","confirmed":true}'); out := out || 'A CONFIRMATION WITH NO SUGGESTION SAVED; ';
+  exception when others then if sqlerrm like '%no suggestion to confirm%' then out := out || 'a confirmation with no suggestion refused; '; else out := out || 'CONFIRM ERROR: ' || sqlerrm || '; '; end if; end;
+  j := public.vendor_priorities_save(sid, 'pri_ready', '{"choice":"Yes"}');
   j := public.vendor_priorities_save(sid, 'pri_c_extra1', '{"date":"2027-03-01","text":"RB settlement"}');
   begin perform public.vendor_priorities_save(sid, 'pri_met_all', '{"choice":"Yes"}'); out := out || 'A SWITCHED-OFF QUESTION SAVED; '; exception when others then out := out || 'a question switched off refused; '; end;
   begin perform public.vendor_priorities_save(sid, 'pri_ready', '{"choice":"Maybe"}'); out := out || 'A CHOICE NOT OFFERED SAVED; '; exception when others then out := out || 'a choice not offered refused; '; end;
   begin perform public.vendor_priorities_save(sid, 'pri_nope', '{"text":"x"}'); out := out || 'AN UNKNOWN QUESTION SAVED; '; exception when others then out := out || 'an unknown question refused; '; end;
   begin perform public.vendor_priorities_save(sid, 'pri_prompt', jsonb_build_object('text', repeat('x', 2001))); out := out || 'A LONG ANSWER SAVED; '; exception when others then out := out || 'a long answer refused; '; end;
   j := public.vendor_priorities_read(sid);
-  if j->'answers'->'pri_prompt' = '{"q":"RB why move?","type":"text","text":"RB we need room for the grandchildren"}'::jsonb and j->'answers'->'pri_ready' = '{"q":"RB ready?","type":"choice","choice":"Yes","confirmed":true}'::jsonb
+  if j->'answers'->'pri_prompt' = '{"q":"RB why move?","type":"text","text":"RB we need room for the grandchildren"}'::jsonb and j->'answers'->'pri_ready' = '{"q":"RB ready?","type":"choice","choice":"Yes"}'::jsonb
      and j->'answers'->'pri_c_extra1' = '{"q":"RB your own question","type":"date","date":"2027-03-01","text":"RB settlement"}'::jsonb
     then out := out || 'answers saved as they go, each with the wording they saw and only what its type allows; '; else out := out || 'ANSWERS WRONG: ' || (j->'answers')::text || '; '; end if;
   begin perform 1 from public.appraisal_priorities; select count(*) into n from public.appraisal_priorities; if n = 0 then out := out || 'a vendor reads none of Tim''s rows (the triangle, ticks, suggestions); '; else out := out || 'A VENDOR READ TIM''S ROWS; '; end if;
@@ -136,7 +140,19 @@ begin
   j := public.vendor_priorities_read(sid);
   if j->'answers' = '{}'::jsonb then out := out || 'another owner never sees the first owner''s answers; '; else out := out || 'ANOTHER OWNER SAW ANSWERS; '; end if;
   select count(*) into n from public.qa_answers where source = 'appraisal_priorities';
-  if n = 0 then out := out || 'nor reads them in the bank; '; else out := out || 'ANOTHER OWNER READ ' || n || ' ANSWERS; '; end if;
+  if n = 0 then out := out || 'nor reads them in the bank, though they share a contact record; '; else out := out || 'ANOTHER OWNER READ ' || n || ' ANSWERS THROUGH THE SHARED CONTACT; '; end if;
+  -- the policy leaves every other source as it was: through the shared contact, 028's qa_vendor still shows the questionnaire answer
+  select count(*) into n from public.qa_answers where source = 'questionnaire' and question_key = 'timing_when';
+  if n = 1 then out := out || 'other sources read as before; '; else out := out || 'OTHER SOURCES CHANGED (' || n || '); '; end if;
+  perform set_config('request.jwt.claims', vendor, true);
+  select count(*) into n from public.qa_answers where source = 'appraisal_priorities';
+  if n = 3 then out := out || 'the owner reads their own three; '; else out := out || 'OWNER READS ' || n || '; '; end if;
+  perform set_config('request.jwt.claims', other, true);
+  j := public.vendor_priorities_save(sid, 'pri_prompt', '{"text":"RB-CO-PRIORITY-WORDS"}');
+  perform set_config('request.jwt.claims', vendor, true);
+  select count(*) into n from public.qa_answers where source = 'appraisal_priorities' and value::text like '%RB-CO-PRIORITY%';
+  if n = 0 then out := out || 'and the owner never reads the co-owner''s; '; else out := out || 'THE OWNER READ THE CO-OWNER''S; '; end if;
+  perform set_config('request.jwt.claims', other, true);
   perform set_config('request.jwt.claims', stranger, true);
   begin perform public.vendor_priorities_read(sid); out := out || 'A STRANGER READ; '; exception when others then out := out || 'a stranger refused; '; end;
   begin perform public.vendor_priorities_save(sid, 'pri_prompt', '{"text":"x"}'); out := out || 'A STRANGER SAVED; '; exception when others then out := out || 'a stranger can''t save; '; end;
@@ -154,6 +170,7 @@ begin
   insert into public.qa_answers (question_key, property_id, contact_id, value, source, source_ref, by_vendor) values
     ('reason_selling', pid, null, '"RB we are moving to be near family"', 'questionnaire', plid, true),
     ('price_thoughts', pid, cid, '"RB about 520k"', 'appointment_confirmation', null, true),
+    ('reason_selling', pid, cid, '"RB-CO-OWNER-WORDS on the shared contact"', 'appointment_confirmation', null, true),
     ('tim_notes', pid, cid, '"RB-TIM-NOTE"', 'tim', null, false),
     ('client_heart', pid, cid, '"RB-HEART"', 'first_visit', null, false),
     ('timing_when', pid, cid, '"RB-FIRST-VISIT-WORDS"', 'first_visit', null, true),
@@ -162,11 +179,14 @@ begin
     select property_id, title, address, 'draft', prepared_on, setup, fields, sections from public.appraisal_views where id = aid returning id into aid2;
   insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, paths, recipients, sent_by, seal_sha256)
     select aid2, aid, pid, 2, jsonb_set(content, '{sections}', (content->'sections') || '[{"type":"heard","items":["RB you want a quiet sale"]}]'::jsonb), paths, recipients, sent_by, repeat('d', 64) from public.appraisal_snapshots where id = sid returning id into sid2;
+ update public.qa_answers set recorded_by = 'rb-owner@example.com' where value = '"RB about 520k"'::jsonb;
+  update public.qa_answers set recorded_by = 'rb-co-owner@example.com' where value::text like '%RB-CO-OWNER-WORDS%';
   j := public.appraisal_priorities_inputs(aid);
   x := (select string_agg(p->>'email' || '=' || (select string_agg(s->>'kind' || ':' || (s->>'text'), ';' order by (s->>'n')::int) from jsonb_array_elements(p->'sources') s), '|' order by p->>'email') from jsonb_array_elements(j) p);
-  if x = 'rb-co-owner@example.com=heard:RB you want a quiet sale|rb-owner@example.com=questionnaire:RB we are moving to be near family;appointment_confirmation:RB about 520k;heard:RB you want a quiet sale'
+  if x = 'rb-co-owner@example.com=appointment_confirmation:RB-CO-OWNER-WORDS on the shared contact;heard:RB you want a quiet sale|rb-owner@example.com=questionnaire:RB we are moving to be near family;appointment_confirmation:RB about 520k;heard:RB you want a quiet sale'
+     and position('RB-CO-PRIORITY' in j::text) = 0
      and position('RB-TIM-NOTE' in j::text) = 0 and position('RB-HEART' in j::text) = 0 and position('RB-FIRST-VISIT' in j::text) = 0 and position('RB-OTHER-PERSON' in j::text) = 0
-    then out := out || 'the AI reads only each person''s own written answers and the ticked What I heard lines (never Tim''s notes, the client heart, a first-visit note or someone else''s); '; else out := out || 'INPUTS WRONG: ' || coalesce(x, 'none') || '; '; end if;
+    then out := out || 'per person, never per contact: the co-owner''s words never reach the owner''s suggestions; the AI reads only each person''s own written answers and the ticked What I heard lines (never Tim''s notes, the client heart, a first-visit note or someone else''s); '; else out := out || 'INPUTS WRONG: ' || coalesce(x, 'none') || '; '; end if;
   n := public.appraisal_priorities_suggest_save(aid, 'rb-owner@example.com', '{"pri_prompt":{"answer":{"text":"RB to be near family"},"sources":[{"kind":"questionnaire","question":"q","text":"RB we are moving"}]},
     "pri_ready":{"answer":{"choice":"Yes"},"sources":[{"kind":"tim","text":"RB-TIM-NOTE"}]},"pri_met_all":{"answer":{"choice":"Yes"},"sources":[{"kind":"heard","text":"x"}]},"pri_nope":{"answer":{"text":"x"},"sources":[{"kind":"heard","text":"x"}]}}', 'claude-haiku');
   select suggestions into j from public.appraisal_priorities where id = rid;
@@ -189,7 +209,8 @@ begin
   delete from public.qa_answers where source = 'appraisal_priorities' and question_key = 'pri_prompt';
   perform set_config('request.jwt.claims', vendor, true); execute 'set local role authenticated';
   j := public.vendor_priorities_read(sid2);
-  if j->'suggestions' = '{"pri_prompt":{"text":"RB to be near family"}}'::jsonb then out := out || 'a ticked suggestion offered as its words only; '; else out := out || 'TICKED SUGGESTION WRONG: ' || (j->'suggestions')::text || '; '; end if;
+  j0 := public.vendor_priorities_save(sid2, 'pri_prompt', '{"text":"RB to be near family","confirmed":true}');
+  if j->'suggestions' = '{"pri_prompt":{"text":"RB to be near family"}}'::jsonb and (j0->>'saved') = 'true' then out := out || 'a ticked suggestion offered as its words only, and confirmed; '; else out := out || 'TICKED SUGGESTION WRONG: ' || (j->'suggestions')::text || '; '; end if;
   execute 'reset role';
   select * into j from (select to_jsonb(a) from public.appraisal_priorities a where id = rid) z;
   if (j->'corners'->'motivation'->>'on') = 'true' and j->>'seen_at' is not null then out := out || 'Tim''s tick and Needs you done recorded; '; else out := out || 'AGENT FUNCTIONS WRONG; '; end if;

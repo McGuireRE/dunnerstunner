@@ -934,6 +934,11 @@ Tests: tests/key-documents-rollback.js/.sql on the stand-in chain (to 048); brow
   suggest_model). Tim reads; nobody writes directly; vendors nothing.
 - Vendor functions (signed in, `appraisal_vendor_ok`): `vendor_priorities_read(p_snapshot)` (the set, their own answers, the words of the
   suggestions Tim ticked for unanswered questions), `vendor_priorities_save(p_snapshot, p_key, p_value)`, `vendor_priorities_finish`.
+- `qa_answers_priorities_own` (RESTRICTIVE select policy on qa_answers, with `qa_priorities_mine(source_ref)`): a Your priorities answer is
+  read only by Tim or by the person whose row it is, never through a shared contact record; other sources read exactly as before.
+  `vendor_priorities_save` refuses "confirmed" or "changed from a suggestion" unless Tim ticked a suggestion for that question for that
+  person. `appraisal_priorities_inputs` is per person: their own Questions before we meet (contact email theirs) or answers they wrote
+  themselves (recorded_by), never everything on a shared contact.
 - Tim: `agent_priorities_corner(p_id, p_corner, p_on)`, `agent_priorities_show(p_id, p_key, p_on)`, `agent_priorities_seen(p_id)`.
 - Service role (doc-prefill only): `appraisal_priorities_inputs(p_chain)` (per person: only their own written answers from the
   questions before we meet, the appointment confirmation and the Quiet List seller form, and the ticked What I heard lines),
