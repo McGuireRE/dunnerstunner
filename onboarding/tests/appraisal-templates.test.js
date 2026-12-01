@@ -19,11 +19,15 @@ const expect = (c, m) => { if (!c) errs.push(m); };
 const now = new Date().toISOString();
 const TIM = 'agent-test@example.com';
 const P1 = '22222222-bbbb-4bbb-8bbb-0000000000t1', AV = '11111111-aaaa-4aaa-8aaa-0000000000t1';
+// a property whose address names no suburb, appraised before with Liberton as its suburb (the property record's suburb)
+const P2 = '22222222-bbbb-4bbb-8bbb-0000000000t2', AV2 = '11111111-aaaa-4aaa-8aaa-0000000000t2';
+const dialogs = [];
 // a draft started before templates (its set-up has no template, its sections already written)
 const DRAFT_SETUP = { v: 1, suburb: 'Rbvale', preparedFor: 'Robin', campaign: { kind: 'standard' }, method: 'deadline', plan: 'custom', note: 'RB-DRAFT note.' };
-const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Draft Road, Rbvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
+const SEED = () => ({ properties: [{ id: P2, address: 'RB 6 Quiet Lane Dunedin', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }, { id: P1, address: 'RB 4 Draft Road, Rbvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
   property_people: [], agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [],
-  appraisal_views: [{ id: AV, property_id: P1, title: 'RB 4 Draft Road, Rbvale: Market Appraisal', address: 'RB 4 Draft Road, Rbvale', prepared_for: 'Robin', prepared_on: '2026-11-30', status: 'draft', created_by: TIM, created_at: now, updated_at: now,
+  appraisal_views: [{ id: AV2, property_id: P2, title: 'RB 6 Quiet Lane Dunedin: Market Appraisal', address: 'RB 6 Quiet Lane Dunedin', prepared_for: '', prepared_on: '2026-10-01', status: 'draft', created_by: TIM, created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
+    setup: { v: 1, suburb: 'Liberton' }, kind: 'standard', private_notes: '', fields: {}, sections: [] }, { id: AV, property_id: P1, title: 'RB 4 Draft Road, Rbvale: Market Appraisal', address: 'RB 4 Draft Road, Rbvale', prepared_for: 'Robin', prepared_on: '2026-11-30', status: 'draft', created_by: TIM, created_at: now, updated_at: now,
     setup: DRAFT_SETUP, kind: 'standard', private_notes: '', fields: { ranges: [{ key: 'A', option: 'Your home', involves: '', low: 500000, high: 540000 }] }, sections: [{ type: 'byline', text: 'RB draft byline' }, { type: 'heading', text: 'The price opinion' }, { type: 'opinion' }] }],
   site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }, { key: 'email', on: true }], updated_at: now }],
   appraisal_comps: [], appraisal_media: [], storage_objects: {}, suburb_groups: [], market_months: [], market_sales: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], header_clips: [] });
@@ -47,7 +51,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });
-    p.on('dialog', d => d.accept());
+    p.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
     return { ctx, p };
   };
   const wait = (p, ms) => p.waitForTimeout(ms || 600);
@@ -79,7 +83,15 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
     const hill = A.TEMPLATE_SEEDS[0], rest = A.TEMPLATE_SEEDS[1], besp = A.TEMPLATE_SEEDS[2];
     const unchanged = ['Dalmore', 'Liberton', 'Pine Hill', 'Roslyn'].every(sub => w(withT(hill, mine(sub))) === w(mine(sub))) && ['Roslyn', 'Saint Clair'].every(sub => w(withT(rest, mine(sub))) === w(mine(sub)));
     const dal = s => JSON.parse(w(s)).sections.some(x => x.type === 'panel' && x.items.includes(A.DALMORE_LINE));
-    return { seedsMatch, cleanOk, clean, unchanged, hillDal: dal(withT(hill, mine('Dalmore'))), restDal: dal(withT(rest, mine('Dalmore'))), hillRoslyn: dal(withT(hill, mine('Roslyn'))),
+    // inside prep, words, order and off only known keys survive: the same input and answer as the rollback test gives the database
+    const nested = A.templateClean({ v: 1, prep: [{ what: 'RB a', why: 'RB b', cost: 'c', who: 'd', tag: 'plan', secret: 'RB-X', private: 'RB-Y' }, 'RB not an item', 5, { what: 'RB e', nested: { x: 1 } }], words: { price: 'RB p', panel: ['RB l'], evil: 'RB-Z', closing: 'RB c' }, order: ['price', 'nope', 3, 'panel', { k: 1 }], off: { panel: true, price: true, zz: 1 }, dalmore: true });
+    const canon = v => JSON.stringify(v, (k, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.keys(x).sort().reduce((o, k2) => (o[k2] = x[k2], o), {}) : x);
+    const nestedOk = canon(nested) === canon({ v: 1, prep: [{ what: 'RB a', why: 'RB b', cost: 'c', who: 'd', tag: 'plan' }, { what: 'RB e' }], words: { price: 'RB p', panel: ['RB l'], closing: 'RB c' }, order: ['price', 'panel'], off: { panel: true }, dalmore: true })
+      && JSON.stringify(A.templateClean({ prep: 'RB', words: [1], order: { a: 1 }, off: [1] })) === '{"v":1}';
+    const unchangedRest = ['Dalmore', 'Liberton'].every(sub => w(withT(rest, mine(sub))) === w(mine(sub)));
+    // an address with no commas still names a Pine Hill suburb (never a street)
+    const noComma = [A.suburbOf('RB 9 Hilltop Road Dalmore Dunedin 9010'), A.suburbOf('RB 2 Ridge Road Pine Hill'), A.suburbOf('12 Pine Hill Road Dunedin'), A.suburbOf('RB 1 Liberton Dunedin'), A.suburbOf('Dalmore')];
+    return { seedsMatch, cleanOk, clean, unchanged, unchangedRest, nestedOk, nested, noComma, hillDal: dal(withT(hill, mine('Dalmore'))), restDal: dal(withT(rest, mine('Dalmore'))), restRoslyn: dal(withT(rest, mine('Roslyn'))), hillRoslyn: dal(withT(hill, mine('Roslyn'))),
       bespoke: besp.setup.home.on && besp.setup.reviews.on && !hill.setup.home.on && !rest.setup.reviews.on, noCampaign: A.TEMPLATE_SEEDS.every(t => !('campaign' in t.setup) && !('methodText' in t.setup)),
       noVendor: !/RB|@|Rbvale/.test(JSON.stringify(A.TEMPLATE_SEEDS.map(t => t.setup))) && A.TEMPLATE_SEEDS.every(t => Object.keys(t.setup).every(k => A.TPL_KEYS.includes(k))) };
   }, SQL_SEEDS);
@@ -87,7 +99,10 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect(K.seedsMatch, 'the migration seeds exactly APPR.TEMPLATE_SEEDS: ' + JSON.stringify(SQL_SEEDS.map(s => s.name)));
   expect(K.cleanOk, 'a template keeps set-up only, as the database does: ' + JSON.stringify(K.clean));
   expect(K.unchanged, 'each seeded template writes exactly the sections written before templates');
-  expect(K.hillDal && !K.restDal && !K.hillRoslyn, 'the Dalmore line: with Pine Hill suburbs in Dalmore, never with Rest of Dunedin, and never outside the Pine Hill suburbs');
+  expect(K.hillDal && K.restDal && !K.restRoslyn && !K.hillRoslyn, 'the Dalmore line: in Dalmore from either template, never in the rest of Dunedin (Roslyn) from either');
+  expect(K.unchangedRest, 'Rest of Dunedin writes exactly as before in the Pine Hill suburbs too');
+  expect(K.nestedOk, 'a nested unknown key is dropped by the client cleaner (the rollback test checks the database): ' + JSON.stringify(K.nested));
+  expect(JSON.stringify(K.noComma) === '["Dalmore","Pine Hill","","Liberton",""]', 'a Pine Hill suburb found in an address with no commas, never a street: ' + JSON.stringify(K.noComma));
   expect(K.bespoke, 'Bespoke has the optional extras on (the mockup listing and the reviews), the others off');
   expect(K.noCampaign, 'no template answers the campaign length (asked every time) or Tim\'s own sentence');
   expect(K.noVendor, 'the seeds hold set-up only, no vendor data');
@@ -236,14 +251,35 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await go(p, 'appraisals/' + nA.id, 2000);
   out.page = await p.evaluate(() => ({ heads: [...document.querySelectorAll('#apvDoc h2')].map(h => h.textContent), panel: (document.querySelector('#apvDoc .apv-panel') || {}).textContent || '' }));
   expect(out.page.heads.includes('RB What buyers will pay') && /lives in Dalmore/.test(out.page.panel), 'drawn with the template\'s heading and the Dalmore line: ' + out.page.heads.join('|'));
-  // Rest of Dunedin leaves out where Tim lives, even in Dalmore
+  // the first switch (Bespoke, unedited, to Pine Hill suburbs) said what it replaced: the letter, as it hadn't been changed
+  out.confirm1 = dialogs.find(m => /^Use the Pine Hill suburbs template\?/.test(m)) || '';
+  expect(/Replaced with the template's: the headings and standard wording, the sections and their order, the plans offered, the header clip, whether the mockup listing and the reviews show, your letter, the Before you sell items and the recommended plan\./.test(out.confirm1)
+    && /Kept as they are: who it's for, the suburb, your range, the campaign length, the sale method and your sentence on how you'd sell it and your private notes, photos, uploads and anything you have ticked\./.test(out.confirm1), 'the confirm box says what is replaced and what stays: ' + out.confirm1);
+  // Tim's own choices for this property: an auction with his own sentence, his own Before you sell item and his own letter
   await go(p, 'appraisals/' + nA.id + '/setup', 1800);
+  await p.evaluate(() => document.querySelector('input[name="apsMethod"][value="auction"]').click());
+  await p.fill('#apsMethodText', 'RB-MINE an auction on the third Saturday, my own words.');
+  await p.fill('#apsNote', 'RB-OWN letter for this family.\n\nAny questions, {{reach}}.');
+  await p.fill('#apsPrepWhat0', 'RB-OWN fix the side gate');
+  const plan0 = await p.evaluate(() => (document.querySelector('input[name="apsPlan"]:checked') || {}).value);
+  await click(p, '#apsSave'); await wait(p, 1200);
+  // switch to Rest of Dunedin: the template's wording, order and plans offered; Tim's method, sentence, plan, recommendation and letter stay
+  dialogs.length = 0;
   await p.evaluate(id => document.querySelector(`input[name="apsTplSw"][value="${id}"]`).click(), rest0.id); await wait(p, 1800);
+  out.confirm2 = dialogs[0] || '';
+  expect(/Kept as they are: .*the sale method and your sentence on how you'd sell it, the recommended plan, your Before you sell items, your letter, as you changed it and /.test(out.confirm2) && !/Replaced with[^.]*(your letter|Before you sell|sale method|recommended plan)/.test(out.confirm2),
+    'the confirm box: the method, plan, recommendations and changed letter kept: ' + out.confirm2);
   d = await db(p); nC = d.appraisal_views.find(v => v.id === nA.id);
-  expect(nC.setup.template.id === rest0.id && nC.setup.dalmore === false && !hasDal(nC) && nC.fields.ranges[0].low === 610000, 'switched to Rest of Dunedin: written again without the Dalmore line, the range kept');
-  expect(await p.evaluate(() => /left out of this appraisal/.test(document.querySelector('#apsHill').textContent)), 'the set-up says where Tim lives is left out');
-  await go(p, 'appraisals/' + nA.id, 2000);
-  expect(!/lives in Dalmore/.test(await p.evaluate(() => (document.querySelector('#apvDoc') || {}).textContent || '')), 'and the page doesn\'t mention it');
+  const mt = nC.sections.find(x => x.type === 'methodcards'), heads2 = nC.sections.filter(x => x.type === 'heading').map(x => x.text);
+  out.afterSwitch = { method: nC.setup.method, text: nC.setup.methodText, plan: nC.setup.plan, prep: (nC.setup.prep || []).map(x => x.what), note: nC.setup.note, fm: nC.fields.method };
+  expect(nC.setup.template.id === rest0.id && nC.setup.method === 'auction' && nC.setup.methodText === 'RB-MINE an auction on the third Saturday, my own words.' && nC.fields.method.key === 'auction' && nC.fields.method.text === nC.setup.methodText && mt && mt.rec === 'auction',
+    'an auction and Tim\'s own sentence survive the switch, so the page agrees with itself: ' + JSON.stringify(out.afterSwitch));
+  expect(nC.setup.plan === plan0 && JSON.stringify(out.afterSwitch.prep) === '["RB-OWN fix the side gate"]' && nC.sections.some(x => x.type === 'prep' && x.items[0].what === 'RB-OWN fix the side gate'), 'the recommended plan and his own Before you sell item survive');
+  expect(/^RB-OWN letter/.test(nC.setup.note) && nC.sections.some(x => x.type === 'para' && /^RB-OWN letter/.test(x.text)), 'a letter Tim changed survives');
+  expect(heads2.includes('The price opinion') && !heads2.includes('RB What buyers will pay') && nC.fields.ranges[0].low === 610000, 'the template\'s wording replaced Pine Hill\'s, the range kept');
+  // Rest of Dunedin keeps the line too: it only ever shows in the Pine Hill suburbs, and this home is in Dalmore
+  expect(nC.setup.dalmore === true && hasDal(nC), 'Rest of Dunedin in Dalmore: the Dalmore line still shows');
+  expect(await p.evaluate(() => /The line about where you live shows/.test(document.querySelector('#apsHill').textContent)), 'and the set-up says so');
 
   // ── a copy: later template edits never reach an appraisal already started ──
   const before = JSON.stringify(nC.setup), sBefore = JSON.stringify(nC.sections);
@@ -259,6 +295,27 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   await click(p, '#apsStartProp'); await wait(p, 1800);
   d = await db(p); const nD = d.appraisal_views.filter(v => v.property_id === P1 && v.id !== AV)[0];
   expect(nD && nD.setup.note === 'RB-LATER a later letter.' && nD.setup.template.id === rest0.id, 'a new appraisal takes the template as it is now');
+  // written in Rbvale (the rest of Dunedin): no mention of where Tim lives
+  await p.fill('#apsLo0', '500000'); await p.fill('#apsHi0', '540000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"]').click(); });
+  await click(p, '#apsSave'); await wait(p, 1200);
+  d = await db(p); const nD2 = d.appraisal_views.find(v => v.id === nD.id);
+  expect(nD2.sections.length && !hasDal(nD2), 'Rest of Dunedin in Rbvale: written without the Dalmore line');
+  // the property record's suburb (Liberton, from its earlier appraisal; its address names none) picks Pine Hill suburbs
+  await go(p, 'appraisals/new/' + P2, 1500);
+  expect((await picker()).on === hill0.id, 'from the property record\'s suburb: Pine Hill suburbs suggested for a Liberton home whose address has no suburb');
+  await click(p, '#apsStartProp'); await wait(p, 1800);
+  expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Liberton', 'and the new set-up takes the property\'s suburb');
+  // a Dalmore address typed with no commas: Pine Hill suburbs suggested; started from the fallback anyway, it still gets the line
+  await go(p, 'appraisals/new', 1200);
+  await p.fill('#apsAddr', 'RB 9 Hilltop Road Dalmore Dunedin'); await wait(p, 300);
+  expect((await picker()).on === hill0.id, 'no commas: Dalmore still suggests Pine Hill suburbs');
+  await p.evaluate(id => document.querySelector(`input[name="apsTpl"][value="${id}"]`).click(), rest0.id);
+  await click(p, '#apsNewAddr'); await wait(p, 1800);
+  expect(await p.evaluate(() => document.querySelector('#apsSuburb').value) === 'Dalmore', 'the set-up reads Dalmore from the address');
+  await p.fill('#apsLo0', '700000'); await p.fill('#apsHi0', '760000'); await p.evaluate(() => { document.querySelector('input[name="apsCamp"][value="standard"]').click(); document.querySelector('input[name="apsPlan"]').click(); });
+  await click(p, '#apsSave'); await wait(p, 1200);
+  d = await db(p); const nE = d.appraisal_views.find(v => v.address === 'RB 9 Hilltop Road Dalmore Dunedin');
+  expect(nE && nE.setup.template.id === rest0.id && hasDal(nE), 'a Dalmore address with no commas, from Rest of Dunedin: the Dalmore line on the appraisal');
   // an archived template can't be used, and is never offered
   await go(p, 'appraisals/templates', 1200);
   await click(p, `[data-tpl-arch="${besp.id}"]`); await wait(p, 900);

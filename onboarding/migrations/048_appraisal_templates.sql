@@ -12,9 +12,10 @@
 -- (appraisal_snapshot_build, unchanged), and the seeded templates write exactly the sections written before templates, so no new look.
 --
 -- Seeded with three templates, each from today's built-in defaults (the constants in onboarding/src/appraisal-core.js, generic wording
--- only, no vendor data): "Pine Hill suburbs" (Pine Hill, Liberton, Dalmore; keeps the line about where Tim lives), "Rest of Dunedin"
--- (the fallback default; leaves out where Tim lives) and "Bespoke" (unusual or lifestyle properties; the mockup listing and the reviews
--- switched on).
+-- only, no vendor data): "Pine Hill suburbs" (Pine Hill, Liberton, Dalmore), "Rest of Dunedin" (the fallback default) and "Bespoke"
+-- (unusual or lifestyle properties; the mockup listing and the reviews switched on). Each keeps the line about where Tim lives, which
+-- only ever shows on a Pine Hill, Liberton or Dalmore appraisal, so the rest of Dunedin never mentions it, and a Dalmore home started
+-- from the fallback still does.
 --
 -- Row Level Security on; Tim reads the table; only the functions below write it. Every function checks is_agent(), sets its
 -- search_path, and is executable by signed-in users only (never public or anon).
@@ -41,15 +42,35 @@ grant all on table public.appraisal_templates to service_role;
 
 -- a template's set-up, set-up only: the keys a template may hold (the same as APPR.TPL_KEYS), a header from the library only (never an
 -- upload, which belongs to one appraisal), and the mockup listing and reviews as switches only (never photos, facts or wording). The
--- campaign length and Tim's own sentence on how he'd sell it are asked on every appraisal, so a template never holds them.
+-- campaign length and Tim's own sentence on how he'd sell it are asked on every appraisal, so a template never holds them. Inside
+-- prep, words, order and off only the known keys survive (a recommendation's what, why, cost, who and tag; the wording's keys; the
+-- known blocks; the blocks that can be switched off), the same as APPR.templateClean.
 create function public.appraisal_template_clean(p jsonb) returns jsonb
 language plpgsql immutable set search_path = public as $$
 declare o jsonb := jsonb_build_object('v', 1); k text; h jsonb;
 begin
   if p is null or jsonb_typeof(p) <> 'object' then return o; end if;
-  foreach k in array array['note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'prep', 'order', 'off', 'words', 'dalmore'] loop
+  foreach k in array array['note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'dalmore'] loop
     if p ? k then o := o || jsonb_build_object(k, p->k); end if;
   end loop;
+  if jsonb_typeof(p->'prep') = 'array' then
+    select coalesce(jsonb_agg((select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) from jsonb_each(a.v) e where e.key in ('what', 'why', 'cost', 'who', 'tag')) order by a.n), '[]'::jsonb)
+      into h from jsonb_array_elements(p->'prep') with ordinality as a(v, n) where jsonb_typeof(a.v) = 'object';
+    o := o || jsonb_build_object('prep', h);
+  end if;
+  if jsonb_typeof(p->'words') = 'object' then
+    select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into h from jsonb_each(p->'words') e where e.key in ('price', 'sell', 'methods', 'methodsBlurb', 'plans', 'panelTitle', 'panel', 'closing');
+    o := o || jsonb_build_object('words', h);
+  end if;
+  if jsonb_typeof(p->'order') = 'array' then
+    select coalesce(jsonb_agg(a.v order by a.n), '[]'::jsonb) into h from jsonb_array_elements(p->'order') with ordinality as a(v, n)
+     where jsonb_typeof(a.v) = 'string' and a.v #>> '{}' in ('letter', 'intro', 'heard', 'home', 'buyers', 'prep', 'price', 'sell', 'methods', 'plans', 'panel', 'reviews', 'closing');
+    o := o || jsonb_build_object('order', h);
+  end if;
+  if jsonb_typeof(p->'off') = 'object' then
+    select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into h from jsonb_each(p->'off') e where e.key in ('sell', 'methods', 'plans', 'panel');
+    o := o || jsonb_build_object('off', h);
+  end if;
   if p ? 'header' then o := o || jsonb_build_object('header', 'claude'); end if;
   if jsonb_typeof(p->'headerOpt') = 'object' then
     select coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) into h from jsonb_each(p->'headerOpt') e where e.key in ('clip', 'focus', 'zoom', 'bright', 'speed');
@@ -212,5 +233,5 @@ grant execute on function public.agent_appraisal_create(uuid, text, text, boolea
 -- the three templates, from today's built-in defaults (onboarding/src/appraisal-core.js, APPR.TEMPLATE_SEEDS: generic wording only)
 insert into public.appraisal_templates (name, suburbs, setup, is_default) values
   ('Pine Hill suburbs', array['Pine Hill', 'Liberton', 'Dalmore'], '{"v":1,"note":"Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.","priceWording":"How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.","method":"deadline","basis":"comparables","header":"claude","reviews":{"on":false},"home":{"on":false},"prep":[],"order":["letter","intro","heard","home","buyers","prep","price","sell","methods","plans","panel","reviews","closing"],"off":{},"plansOff":[],"words":{"price":"The price opinion","sell":"Recommended marketing method","methods":"Every way to sell, explained","methodsBlurb":"Whichever way you choose, you should know how each one works. The recommended method is marked.","plans":"Marketing plans","panelTitle":"Tim is not like other agents","panel":["Interview as many agents as you like: Tim stands head and shoulders above the rest for his personal service, his strength as a negotiator, and his knack for winning almost anyone over."],"closing":""},"dalmore":true}'::jsonb, false),
-  ('Rest of Dunedin', '{}'::text[], '{"v":1,"note":"Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.","priceWording":"How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.","method":"deadline","basis":"comparables","header":"claude","reviews":{"on":false},"home":{"on":false},"prep":[],"order":["letter","intro","heard","home","buyers","prep","price","sell","methods","plans","panel","reviews","closing"],"off":{},"plansOff":[],"words":{"price":"The price opinion","sell":"Recommended marketing method","methods":"Every way to sell, explained","methodsBlurb":"Whichever way you choose, you should know how each one works. The recommended method is marked.","plans":"Marketing plans","panelTitle":"Tim is not like other agents","panel":["Interview as many agents as you like: Tim stands head and shoulders above the rest for his personal service, his strength as a negotiator, and his knack for winning almost anyone over."],"closing":""},"dalmore":false}'::jsonb, true),
+  ('Rest of Dunedin', '{}'::text[], '{"v":1,"note":"Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.","priceWording":"How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.","method":"deadline","basis":"comparables","header":"claude","reviews":{"on":false},"home":{"on":false},"prep":[],"order":["letter","intro","heard","home","buyers","prep","price","sell","methods","plans","panel","reviews","closing"],"off":{},"plansOff":[],"words":{"price":"The price opinion","sell":"Recommended marketing method","methods":"Every way to sell, explained","methodsBlurb":"Whichever way you choose, you should know how each one works. The recommended method is marked.","plans":"Marketing plans","panelTitle":"Tim is not like other agents","panel":["Interview as many agents as you like: Tim stands head and shoulders above the rest for his personal service, his strength as a negotiator, and his knack for winning almost anyone over."],"closing":""},"dalmore":true}'::jsonb, true),
   ('Bespoke', '{}'::text[], '{"v":1,"note":"Thank you for having me through your home, and for telling me what matters to you. This is my appraisal: where I think buyers will land, how I would sell it, and the marketing I would suggest.\n\nAny questions at all, {{reach}}.","priceWording":"How buyers set the price. Buyers stack up like a pyramid: many at the base, fewer at each level, and at the top the one buyer who wants your home more than anyone else. That buyer only reaches their best price while the buyers beneath them are still in the running. My job is to keep every genuine buyer in contention, so competition does the lifting. The range above is where I expect the market to land today. It is a guide, not a ceiling, and nothing pleases me more than proving it wrong.","method":"deadline","basis":"comparables","header":"claude","reviews":{"on":true},"home":{"on":true},"prep":[],"order":["letter","intro","heard","home","buyers","prep","price","sell","methods","plans","panel","reviews","closing"],"off":{},"plansOff":[],"words":{"price":"The price opinion","sell":"Recommended marketing method","methods":"Every way to sell, explained","methodsBlurb":"Whichever way you choose, you should know how each one works. The recommended method is marked.","plans":"Marketing plans","panelTitle":"Tim is not like other agents","panel":["Interview as many agents as you like: Tim stands head and shoulders above the rest for his personal service, his strength as a negotiator, and his knack for winning almost anyone over."],"closing":""},"dalmore":true}'::jsonb, false);

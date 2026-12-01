@@ -49,12 +49,18 @@ begin
   select id into rest from public.appraisal_templates where name = 'Rest of Dunedin';
   if n = 3 and (select suburbs from public.appraisal_templates where id = hill) = array['Pine Hill', 'Liberton', 'Dalmore'] and (select is_default from public.appraisal_templates where id = rest)
      and (select count(*) from public.appraisal_templates where is_default) = 1
-     and (select setup->>'dalmore' from public.appraisal_templates where id = hill) = 'true' and (select setup->>'dalmore' from public.appraisal_templates where id = rest) = 'false'
+     and (select setup->>'dalmore' from public.appraisal_templates where id = hill) = 'true' and (select setup->>'dalmore' from public.appraisal_templates where id = rest) = 'true'
      and (select setup->'home'->>'on' = 'true' and setup->'reviews'->>'on' = 'true' from public.appraisal_templates where name = 'Bespoke')
      and (select bool_and(setup = public.appraisal_template_clean(setup)) from public.appraisal_templates)
-    then out := out || 'three seeds: Pine Hill with the Dalmore line, Rest of Dunedin the fallback without it, Bespoke with the extras on, set-up only; ';
+    then out := out || 'three seeds: Pine Hill suburbs, Rest of Dunedin the fallback, Bespoke with the extras on, each keeping the Dalmore line (shown only in the Pine Hill suburbs), set-up only; ';
     else out := out || 'SEEDS WRONG; '; end if;
   if exists (select 1 from public.appraisal_templates where (setup::text) ~* '\m(fees?|commissions?)\M' or setup::text ~* '\mas[[:space:]-]+is\M' or setup::text ~ '\mRB\M' or setup::text ~* 'rbvale|@') then out := out || 'SEED WORDING WRONG; '; end if;
+
+  -- inside prep, words, order and off only the known keys survive (the review of dd83f29); the client's APPR.templateClean gives the same
+  j := public.appraisal_template_clean('{"v":1,"prep":[{"what":"RB a","why":"RB b","cost":"c","who":"d","tag":"plan","secret":"RB-X","private":"RB-Y"},"RB not an item",5,{"what":"RB e","nested":{"x":1}}],"words":{"price":"RB p","panel":["RB l"],"evil":"RB-Z","closing":"RB c"},"order":["price","nope",3,"panel",{"k":1}],"off":{"panel":true,"price":true,"zz":1},"dalmore":true}'::jsonb);
+  if j = '{"v":1,"prep":[{"what":"RB a","why":"RB b","cost":"c","who":"d","tag":"plan"},{"what":"RB e"}],"words":{"price":"RB p","panel":["RB l"],"closing":"RB c"},"order":["price","panel"],"off":{"panel":true},"dalmore":true}'::jsonb
+     and public.appraisal_template_clean('{"prep":"RB","words":[1],"order":{"a":1},"off":[1]}'::jsonb) = '{"v":1}'::jsonb
+    then out := out || 'nested unknown keys dropped, wrong shapes left out; '; else out := out || 'NESTED CLEAN WRONG: ' || j::text || '; '; end if;
 
   -- as someone who isn't Tim: refused everywhere, and the table reads empty
   perform set_config('request.jwt.claims', '{"email":"rb-someone@example.test","sub":"00000000-0000-4000-8000-000000000099"}', true);

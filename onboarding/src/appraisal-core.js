@@ -309,8 +309,14 @@
   function suburbOf(address) {
     const parts = String(address || '').split(',').map(s => s.replace(/\b\d{4}\b/g, '').replace(/\s+/g, ' ').trim()).filter(Boolean);
     const rest = parts.slice(1).filter(s => !/^(dunedin|new zealand|nz|otago)$/i.test(s));
-    return rest[0] || '';
+    if (rest[0]) return rest[0];
+    // 048 (the review of dd83f29): an address typed without commas ("9 Hilltop Road Dalmore Dunedin") still names its suburb when it
+    // ends in one of the Pine Hill suburbs (never a street: "12 Pine Hill Road" ends in Road)
+    const tail = String(address || '').replace(/\b\d{4}\b/g, ' ').replace(/[,\s]+/g, ' ').trim().replace(/(\s+(dunedin|new zealand|nz|otago))+$/i, '').trim();
+    const m = /(?:^|\s)(pine hill|liberton|dalmore)$/i.exec(tail);
+    return m && tail.length > m[0].length ? HILL_NAMES[m[1].toLowerCase()] : '';
   }
+  const HILL_NAMES = { 'pine hill': 'Pine Hill', liberton: 'Liberton', dalmore: 'Dalmore' };
   // the headings about the seller and the recommendation, not about Tim (Tim, 30 November 2026). An appraisal written before keeps
   // "How I would sell it" in its sections; while it is a live, unsent appraisal it is drawn with the new words (RENAMED), and Send
   // seals the new words (043 appraisal_snapshot_build maps the same heading and marks the copy look 2). A copy sealed before 043 (no
@@ -468,20 +474,29 @@
   // appraisal, so a template never answers them. The database keeps the same keys (048 appraisal_template_clean).
   const TPL_KEYS = ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore'];
   const HEADER_KEYS = ['clip', 'focus', 'zoom', 'bright', 'speed'];
+  // inside them, only these survive (the review of dd83f29): a recommendation's fields, the wording's keys, the known blocks
+  const PREP_KEYS = ['what', 'why', 'cost', 'who', 'tag'], WORD_KEYS = ['price', 'sell', 'methods', 'methodsBlurb', 'plans', 'panelTitle', 'panel', 'closing'];
+  const isObj = x => !!x && typeof x === 'object' && !Array.isArray(x);
+  const pick = (x, keys) => { const o = {}; keys.forEach(k => { if (k in x && x[k] !== undefined) o[k] = x[k]; }); return o; };
   function templateClean(s0) {
     const s = s0 && typeof s0 === 'object' && !Array.isArray(s0) ? s0 : {}, o = { v: 1 };
     TPL_KEYS.forEach(k => { if (k !== 'v' && k in s && s[k] !== undefined) o[k] = JSON.parse(JSON.stringify(s[k])); });
+    if ('prep' in o) { if (Array.isArray(o.prep)) o.prep = o.prep.filter(isObj).map(x => pick(x, PREP_KEYS)); else delete o.prep; }
+    if ('words' in o) { if (isObj(o.words)) o.words = pick(o.words, WORD_KEYS); else delete o.words; }
+    if ('order' in o) { if (Array.isArray(o.order)) o.order = o.order.filter(x => typeof x === 'string' && TPL_ORDER.includes(x)); else delete o.order; }
+    if ('off' in o) { if (isObj(o.off)) o.off = pick(o.off, TPL_OFFABLE); else delete o.off; }
     if (o.headerOpt && typeof o.headerOpt === 'object') { const h = {}; HEADER_KEYS.forEach(k => { if (k in o.headerOpt) h[k] = o.headerOpt[k]; }); o.headerOpt = h; } else delete o.headerOpt;
     if (o.header !== undefined) o.header = 'claude';   // a template can't hold an upload: its header is a library clip (or the default)
     if (o.reviews !== undefined) o.reviews = { on: !!(o.reviews && o.reviews.on) };
     if (o.home !== undefined) o.home = { on: !!(o.home && o.home.on) };
     return o;
   }
-  // a template's set-up from today's built-in defaults: the Pine Hill suburbs keep the Dalmore line, the rest of Dunedin leaves out where
-  // Tim lives, and bespoke switches the optional extra sections on (the mockup listing and the reviews)
+  // a template's set-up from today's built-in defaults: each keeps the Dalmore line, which only ever shows on a Pine Hill, Liberton or
+  // Dalmore appraisal (so the rest of Dunedin never mentions where Tim lives, and a Dalmore home started from the fallback still does;
+  // the review of dd83f29), and bespoke switches the optional extra sections on (the mockup listing and the reviews)
   function templateDefaults(kind) {
     return { v: 1, note: DEFAULT_NOTE, priceWording: PRICE_WORDING, method: 'deadline', basis: 'comparables', header: 'claude',
-      reviews: { on: kind === 'bespoke' }, home: { on: kind === 'bespoke' }, prep: [], order: TPL_ORDER.slice(), off: {}, plansOff: [], words: DEFAULT_WORDS(), dalmore: kind !== 'rest' };
+      reviews: { on: kind === 'bespoke' }, home: { on: kind === 'bespoke' }, prep: [], order: TPL_ORDER.slice(), off: {}, plansOff: [], words: DEFAULT_WORDS(), dalmore: true };
   }
   const TEMPLATE_SEEDS = [
     { name: 'Pine Hill suburbs', suburbs: ['Pine Hill', 'Liberton', 'Dalmore'], is_default: false, setup: templateDefaults('hill') },
@@ -494,19 +509,38 @@
     const live = (list || []).filter(t => t && !t.archived_at), k = subKey(suburb);
     return (k && live.find(t => (t.suburbs || []).some(x => subKey(x) === k))) || live.find(t => t.is_default) || live[0] || null;
   }
-  // an appraisal's set-up with a template applied: the template's parts replaced, the appraisal's own kept (who it is for, the suburb,
-  // the tabs, the lines heard, the mockup's photos and advertisement, an uploaded header or video, the ideal buyers)
-  function applyTemplate(setup, tpl) {
-    const a = JSON.parse(JSON.stringify(setup && typeof setup === 'object' ? setup : {})), t = templateClean(tpl && tpl.setup);
-    // (the recommended plan and the sale method stay as chosen here unless the template picks one: they have no standard answer)
-    TPL_KEYS.forEach(k => { if (k !== 'v' && !['home', 'reviews', 'headerOpt', 'header'].includes(k) && !(['plan', 'method'].includes(k) && !t[k])) delete a[k]; });
-    Object.keys(t).forEach(k => { if (!['home', 'reviews', 'headerOpt', 'header'].includes(k)) a[k] = t[k]; });
+  // an appraisal's set-up with a template applied (switching): the template's wording, sections, plans offered, header clip and switches
+  // replace this appraisal's. Kept (the review of dd83f29): everything belonging to this property (who it is for, the suburb, the range,
+  // the tabs, the lines heard, the mockup's photos and advertisement, an uploaded header or video, the ideal buyers), the sale method,
+  // Tim's own sentence on how he'd sell it and the recommended plan (set per property), its own Before you sell items if it has any, and
+  // Tim's letter if he has changed it from the one it started with (from: the template it started from, or none).
+  const sameText = (a, b) => String(a == null ? '' : a).replace(/\s+/g, ' ').trim() === String(b == null ? '' : b).replace(/\s+/g, ' ').trim();
+  function switchKeeps(setup, from) {
+    const a = setup && typeof setup === 'object' ? setup : {}, f = templateClean(from && from.setup);
+    const startNote = 'note' in f ? f.note : DEFAULT_NOTE;
+    return { method: !!a.method, plan: !!a.plan, prep: prepItems(a.prep).length > 0, note: a.note != null && !sameText(a.note, DEFAULT_NOTE) && !sameText(a.note, startNote) };
+  }
+  function applyTemplate(setup, tpl, from) {
+    const a = JSON.parse(JSON.stringify(setup && typeof setup === 'object' ? setup : {})), t = templateClean(tpl && tpl.setup), keep = switchKeeps(a, from);
+    const mine = k => ['home', 'reviews', 'headerOpt', 'header'].includes(k) || keep[k];
+    TPL_KEYS.forEach(k => { if (k !== 'v' && !mine(k)) delete a[k]; });
+    Object.keys(t).forEach(k => { if (!mine(k)) a[k] = t[k]; });
     // the header: the template's library clip (or the library's default), unless this appraisal already uses its own upload
     if (a.header !== 'own') { a.header = 'claude'; const h = Object.assign({}, a.headerOpt || {}, t.headerOpt || {}); delete h.url; if (!(t.headerOpt || {}).clip) delete h.clip; if (Object.keys(h).length) a.headerOpt = h; else delete a.headerOpt; }
     a.home = Object.assign({}, a.home || {}, { on: !!(t.home && t.home.on) });
     a.reviews = Object.assign({}, a.reviews || {}, { on: !!(t.reviews && t.reviews.on) });
     a.v = 1; if (tpl && tpl.id) a.template = { id: String(tpl.id), name: String(tpl.name || '') };
     return a;
+  }
+  // what a switch replaces and what stays, in plain words, for the confirm box
+  function switchSummary(setup, tpl, from) {
+    const k = switchKeeps(setup, from), name = String((tpl && tpl.name) || 'this');
+    const replaced = ['the headings and standard wording', 'the sections and their order', 'the plans offered', 'the header clip', 'whether the mockup listing and the reviews show']
+      .concat(k.note ? [] : ['your letter'], k.prep ? [] : ['the Before you sell items'], k.method ? [] : ['the sale method'], k.plan ? [] : ['the recommended plan']);
+    const kept = ['who it\'s for', 'the suburb', 'your range', 'the campaign length'].concat(k.method ? ['the sale method and your sentence on how you\'d sell it'] : ['your sentence on how you\'d sell it'],
+      k.plan ? ['the recommended plan'] : [], k.prep ? ['your Before you sell items'] : [], k.note ? ['your letter, as you changed it'] : [], ['your private notes, photos, uploads and anything you have ticked']);
+    const list = l => l.length > 1 ? l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1] : l[0];
+    return { replaced, kept, text: 'Use the ' + name + ' template?\n\nReplaced with the template\'s: ' + list(replaced) + '.\n\nKept as they are: ' + list(kept) + '.' };
   }
   // a new appraisal's set-up from its template, exactly as 048's agent_appraisal_create makes it
   const setupFromTemplate = tpl => Object.assign(templateClean(tpl && tpl.setup), tpl && tpl.id ? { template: { id: String(tpl.id), name: String(tpl.name || '') } } : {});
@@ -1303,6 +1337,6 @@
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
-    TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, setupFromTemplate, checkTemplate,
+    TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
     shownComps, compsInOrder, isShown, phaseB, checkSections, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();

@@ -9771,6 +9771,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     let props = []; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { props = []; }
     const tpls = (await tplList(false)) || [];
+    // a property's suburb for the suggestion: Tim's choice on its latest appraisal, else the one in its address (the review of dd83f29)
+    let subs = []; try { subs = (await must(sb.from('appraisal_views').select('property_id,setup,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { subs = []; }
+    const propSub = p => (subs.find(r => r.property_id === p.id && String((r.setup || {}).suburb || '').trim()) || { setup: {} }).setup.suburb || APPR.suburbOf(p.address);
     if (!$('#main .loading')) return;
     const chosen = pid ? props.find(p => p.id === pid) : null;
     if (pid && !chosen) return viewPortalMissing();
@@ -9780,7 +9783,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag">Only you see this</span><h1>New appraisal report</h1>
         <p class="lede">For <strong translate="no">${esc(chosen.address || 'this property')}</strong>, from its property file. What is on the file is used; nothing is sent to anyone.</p>
         ${mine.length ? `<p class="small" style="margin:12px 0 6px">Already started for this property:</p><div class="card tight"><ul class="needs" id="apsMine">${mine.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(r.setup && r.setup.v ? `appraisals/${r.id}/setup` : `appraisals/${r.id}`, 'Carry on', 'btn ghost')}</span></li>`).join('')}</ul></div>` : ''}
-        ${tplPickerHTML(tpls, APPR.suburbOf(chosen.address), null)}
+        ${tplPickerHTML(tpls, String(propSub(chosen)).trim(), null)}
         <div class="toolbar"><button class="btn primary" type="button" id="apsStartProp">${mine.length ? 'Start another appraisal report' : 'Start the appraisal report'}</button></div></div>`;
       $('#apsStartProp').addEventListener('click', async e => { const d = await apsStart(pid, null, e.currentTarget, false, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); });
       top(); return;
@@ -9796,7 +9799,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the suggestion follows the suburb typed, until Tim picks one himself
     let tplTapped = false, tplSub = '';
     $('#apsTplWrap').addEventListener('change', e => { if (e.target && e.target.name === 'apsTpl') tplTapped = true; });
-    const tplFollow = () => { const sub = APPR.suburbOf($('#apsAddr').value); if (sub === tplSub) return; tplSub = sub; $('#apsTplWrap').innerHTML = tplPickerHTML(tpls, sub, tplTapped ? tplPicked() : null); };
+    const tplFollow = () => { const raw = $('#apsAddr').value, same = props.find(x => norm(x.address) === norm(raw) || APPR.addrMatch(x.address, raw) === 'same');
+      const sub = String(same ? propSub(same) : APPR.suburbOf(raw)).trim(); if (sub === tplSub) return; tplSub = sub; $('#apsTplWrap').innerHTML = tplPickerHTML(tpls, sub, tplTapped ? tplPicked() : null); };
     const draw = () => {
       const raw = $('#apsAddr').value, q = norm(raw); let m = [];
       // 034: the same property written another way ("Rd" for "Road", extra commas, "Flat 2, 14" for "2/14") counts as on file; one that
@@ -9809,7 +9813,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#apsMatches').innerHTML = m.length ? `<p class="small" style="margin:12px 0 6px">${exact || same ? 'Already on file. Choose it to keep one record of the property:' : 'Possibly on file. If it is the same property, choose it to keep one record:'}</p>${m.map(p => `<div class="card tight insp-match"><div><strong translate="no">${esc(p.address)}</strong><br>${stagePill(p.stage)}${kind(p) === 'maybe' ? ' <span class="small">possible match</span>' : ''}</div><button class="btn ${kind(p) === 'same' ? 'primary' : 'ghost'}" type="button" data-aps-prop="${esc(p.id)}">Appraise this one</button></div>`).join('')}`
         + (same ? `<div class="toolbar"><button class="btn ghost" type="button" id="apsDiffer">It's a different property</button></div>` : '') : '';
       const nb = $('#apsNewAddr'); nb.disabled = exact || same; atBtn(nb, exact ? 'This address is already on file. Choose it above.' : same ? 'This address looks like one on file. Choose it above, or say it\'s a different property.' : '', 'err');
-      $$('[data-aps-prop]').forEach(b => b.addEventListener('click', async () => { const d = await apsStart(b.dataset.apsProp, null, b, false, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); }));
+      // a property on file: its own suburb picks the template, unless Tim has picked one himself
+      $$('[data-aps-prop]').forEach(b => b.addEventListener('click', async () => { const pr = props.find(x => x.id === b.dataset.apsProp), sg = pr && !tplTapped ? APPR.suggestTemplate(tpls, propSub(pr)) : null;
+        const d = await apsStart(b.dataset.apsProp, null, b, false, sg ? sg.id : tplPicked()); if (d) apsOpenSetup(d.appraisal_id); }));
       const df = $('#apsDiffer'); if (df) df.addEventListener('click', async () => { const a = $('#apsAddr').value.replace(/\s+/g, ' ').trim();
         if (!confirm('Start a new property file for ' + a + '? It will be kept apart from the one that looks the same, and your choice is recorded.')) return;
         const d = await apsStart(null, a, df, true, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); });
@@ -9852,7 +9858,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = '<div class="loading">Loading...</div>';
     let rec = null; if (tpl) rec = await tplRec(id); else try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     // 048: the templates, for "Switch template" on an appraisal that isn't sent
-    const tpls = tpl || !rec || rec.status === 'sent' ? [] : ((await tplList(false)) || []);
+    // (archived ones too, only to know which letter this appraisal started with; never offered)
+    const tplsAll = tpl || !rec || rec.status === 'sent' ? [] : ((await tplList(true)) || []), tpls = tplsAll.filter(t => !t.archived_at);
+    // the suburb: Tim's choice on an earlier appraisal of the same property, else the one in the address (the review of dd83f29)
+    let propSub = '';
+    if (!tpl && rec && !(rec.setup || {}).suburb && okId(rec.property_id)) { try { propSub = ((await must(sb.from('appraisal_views').select('id,setup,updated_at').eq('property_id', rec.property_id).order('updated_at', { ascending: false }))) || []).filter(r => r.id !== rec.id).map(r => String((r.setup || {}).suburb || '').trim()).find(Boolean) || ''; } catch (_) { propSub = ''; } }
     await siteReady();   // the contact switches, for the {{reach}} check on save
     if (!$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
@@ -9870,7 +9880,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ownerNames = owners.map(firstName).filter(Boolean);
     const S = Object.assign({ method: 'deadline', basis: 'comparables', header: 'claude', tabs: {} }, JSON.parse(JSON.stringify(rec.setup)));
     if (tpl) S.header = 'claude';   // a template's header is a library clip (an upload belongs to one appraisal)
-    if (S.suburb == null && !tpl) S.suburb = APPR.suburbOf(rec.address);
+    if (S.suburb == null && !tpl) S.suburb = propSub || APPR.suburbOf(rec.address);
     if (S.note == null) S.note = APPR.DEFAULT_NOTE;
     if (S.priceWording == null) S.priceWording = APPR.PRICE_WORDING;
     if (S.preparedFor == null) S.preparedFor = rec.prepared_for || (ownerNames.length > 1 ? ownerNames.slice(0, -1).join(', ') + ' and ' + ownerNames.slice(-1) : ownerNames[0] || '');
@@ -9911,7 +9921,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="aptSuburbs">Suburbs it suits <span class="opt">(separate with commas; suggested when an appraisal is in one of them)</span></label><input type="text" id="aptSuburbs" value="${esc((rec.suburbs || []).join(', '))}">
         <p class="small" style="margin:6px 0 0">${rec.is_default ? 'This is the fallback, used when no template suits the suburb.' : 'Make it the fallback on Templates.'}</p></div>`
       : tpls.length && !sent ? `<h2 id="apsTplH">Template</h2>
-      <div class="card tight" id="apsTplCard"><p class="small" style="margin:0 0 6px">${tplNow ? `Started from <strong>${esc(tplNow.name)}</strong>.` : 'Started without a template.'} Tap another to use its wording, sections, plans and header instead. Who it's for, the suburb, your range, your notes and anything you have uploaded stay.</p>
+      <div class="card tight" id="apsTplCard"><p class="small" style="margin:0 0 6px">${tplNow ? `Started from <strong>${esc(tplNow.name)}</strong>.` : 'Started without a template.'} Tap another to use its wording, sections, plans offered and header instead. Who it's for, the suburb, your range, the sale method, your recommended plan, your own Before you sell items, a letter you have changed, your notes and uploads stay.</p>
         <div class="choices" role="radiogroup" aria-labelledby="apsTplH">${tpls.map(t => radio('apsTplSw', t.id, esc(t.name), esc(tplSuits(t)), tplNow && tplNow.id === t.id)).join('')}</div>
         <p class="small aps-missing" id="apsTplMsg" role="status"></p></div>` : ''}
       ${tpl ? '' : `<h2 id="apsTabsH">Browser tabs to have open</h2>
@@ -9986,8 +9996,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
       const t = tpls.find(x => x.id === r.value), msg = $('#apsTplMsg'); if (!t) return;
-      if (!confirm('Use the ' + t.name + ' template? Its wording, sections, plans and header replace this appraisal\'s. Who it\'s for, the suburb, your range and your notes stay.')) { $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
-      const next = APPR.applyTemplate(rec.setup, t), ranges = ((rec.fields || {}).ranges || []);
+      const from = tplNow ? tplsAll.find(x => x.id === tplNow.id) : null;
+      if (!confirm(APPR.switchSummary(rec.setup, t, from).text)) { $$('input[name="apsTplSw"]').forEach(x => { x.checked = !!(tplNow && x.value === tplNow.id); }); return; }
+      const next = APPR.applyTemplate(rec.setup, t, from), ranges = ((rec.fields || {}).ranges || []);
       const w = ranges.length && !APPR.checkSetup(next, ranges) ? APPR.writeStandard(next, ranges, { address: rec.address, preparedOn: rec.prepared_on, cat: { PACKAGES: typeof PACKAGES !== 'undefined' ? PACKAGES : {}, ITEMS: typeof ITEMS !== 'undefined' ? ITEMS : {}, CATALOGUE: typeof CATALOGUE !== 'undefined' ? CATALOGUE : [] } }) : null;
       msg.textContent = 'Switching...'; msg.dataset.kind = '';
       const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: w ? w.fields : null, p_sections: w ? w.sections : null, p_title: w ? w.title : null, p_prepared_for: null, p_private_notes: null, p_status: null });

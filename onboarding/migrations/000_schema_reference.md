@@ -876,10 +876,12 @@ the set-up, and the seeded templates write exactly the sections written before t
 - What a template holds (`appraisal_template_clean`, the same as the portal's `APPR.templateClean`): v, note, priceWording, method, plan,
   plansOff (plans not offered), basis, prep (default Before you sell items), order (the blocks: letter, intro, heard, home, buyers, prep,
   price, sell, methods, plans, panel, reviews, closing), off (sell, methods, plans or panel switched off), words (price, sell, methods,
-  methodsBlurb, plans, panelTitle, panel lines, closing), dalmore (false leaves out where Tim lives; the line still only ever shows in
+  methodsBlurb, plans, panelTitle, panel lines, closing), dalmore (false leaves out where Tim lives; the line only ever shows in
   Pine Hill, Liberton and Dalmore), header ('claude' only), headerOpt (clip and framing only, never an upload), home {on}, reviews {on}.
   Never the suburb, who it is for, the range, comparables, photos, the lines heard, the vendor's details or private notes. The campaign
-  length and Tim's own method sentence are asked on every appraisal, so a template never holds them.
+  length and Tim's own method sentence are asked on every appraisal, so a template never holds them. Inside prep, words, order and off
+  only the known keys survive (a recommendation's what, why, cost, who, tag; the wording keys; the known blocks; sell, methods, plans,
+  panel), and a wrong shape is left out.
 - Functions (security definer, is_agent, search_path set, never anon): `agent_appraisal_templates_list(p_archived default false)`,
   `agent_appraisal_template_save(p_id, p_name, p_suburbs, p_setup)` (p_id null makes one; null arguments keep that part; the wording
   guard; an archived one refused), `agent_appraisal_template_duplicate(p_id)` ("Copy of ...", no suburbs),
@@ -888,6 +890,10 @@ the set-up, and the seeded templates write exactly the sections written before t
 - `agent_appraisal_create(p_property, p_address, p_kind, p_different, p_template default null)`: the 034 body; with a template, the new
   appraisal's setup is a copy of the template's (cleaned) plus `template: {id, name}`. An archived or missing template is refused and
   nothing is made. A later change to the template never reaches it.
-- Seeded: "Pine Hill suburbs" (Pine Hill, Liberton, Dalmore; dalmore true), "Rest of Dunedin" (the fallback; dalmore false), "Bespoke"
-  (home and reviews on), each from the built-in defaults in onboarding/src/appraisal-core.js (`APPR.TEMPLATE_SEEDS`).
+- Seeded: "Pine Hill suburbs" (Pine Hill, Liberton, Dalmore), "Rest of Dunedin" (the fallback), "Bespoke" (home and reviews on), all
+  dalmore true (the line shows only in the Pine Hill suburbs, so a Dalmore home started from the fallback still gets it), each from the built-in defaults in onboarding/src/appraisal-core.js (`APPR.TEMPLATE_SEEDS`).
+- In the portal (no database part): switching an appraisal's template keeps its sale method, Tim's own method sentence, the recommended
+  plan, its own Before you sell items and a letter Tim has changed; the confirm box lists what is replaced and what stays. The suggestion
+  reads a property's suburb from Tim's latest appraisal of it before the address, and an address with no commas still names a Pine Hill
+  suburb at its end.
 Tests: tests/appraisal-templates-rollback.js/.sql on the stand-in chain (033 to 047 applied); browser test tests/appraisal-templates.test.js.
