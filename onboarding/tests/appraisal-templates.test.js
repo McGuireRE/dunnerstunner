@@ -190,7 +190,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect(hill1.setup.note === 'RB-TPL letter.\n\nAny questions, {{reach}}.' && hill1.setup.words.price === 'RB What buyers will pay' && hill1.setup.words.closing === 'RB-TPL closing words.' && hill1.setup.words.sell === '' && hill1.setup.prep[0].what === 'RB-TPL tidy the garden',
     'the template saved its wording and default recommendation: ' + JSON.stringify(out.hill1.words));
   expect(/panel,plans/.test(out.hill1.order) && hill1.setup.off.methods === true && JSON.stringify(hill1.setup.plansOff) === '["custom"]' && hill1.setup.plan === planKeys[0], 'and its order, the block switched off, the plans offered and the recommended plan: ' + JSON.stringify(out.hill1));
-  expect(Object.keys(hill1.setup).every(k => ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore', 'docs'].includes(k)) && !('suburb' in hill1.setup) && !('preparedFor' in hill1.setup) && !('tabs' in hill1.setup),
+  expect(Object.keys(hill1.setup).every(k => ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'].includes(k)) && !('suburb' in hill1.setup) && !('preparedFor' in hill1.setup) && !('tabs' in hill1.setup),
     'set-up only: ' + out.hill1.keys);
   // the template's sections screen: the header, the mockup listing switch and the reviews; nothing of one appraisal's
   await go(p, 'appraisals/templates/' + hill0.id + '/sections', 1800);
@@ -244,7 +244,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   out.secs = types(nC);
   const hasDal = r => r.sections.some(x => x.type === 'panel' && (x.items || []).some(t => /lives in Dalmore/.test(t)));
   expect(hasDal(nC), 'Pine Hill suburbs in Dalmore: the Dalmore line on the appraisal');
-  expect(out.secs.includes('h:RB What buyers will pay') && !out.secs.includes('methodcards') && out.secs.indexOf('panel') < out.secs.indexOf('plans') && out.secs[out.secs.length - 2] === 'para' && nC.sections[nC.sections.length - 2].text === 'RB-TPL closing words.' && out.secs[out.secs.length - 1] === 'docs' && out.secs.indexOf('prep') === out.secs.indexOf('h:RB What buyers will pay') - 1,
+  expect(out.secs.includes('h:RB What buyers will pay') && !out.secs.includes('methodcards') && out.secs.indexOf('panel') < out.secs.indexOf('plans') && out.secs[out.secs.length - 3] === 'para' && nC.sections[nC.sections.length - 3].text === 'RB-TPL closing words.' && out.secs[out.secs.length - 2] === 'docs' && out.secs[out.secs.length - 1] === 'closer' && out.secs.indexOf('prep') === out.secs.indexOf('h:RB What buyers will pay') - 1,
     'the template\'s heading, order, block off, closing and default recommendation reach the appraisal: ' + out.secs.join(' | '));
   expect(nC.sections.find(x => x.type === 'plans').items[0].key === planKeys[0] && !nC.sections.find(x => x.type === 'plans').items.some(x => x.key === 'custom'), 'the recommended plan first, and a plan not offered left out');
   // the page draws it: the evidence and the letter in place, the Dalmore line in the panel

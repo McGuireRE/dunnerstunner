@@ -915,3 +915,29 @@ Tests: tests/appraisal-templates-rollback.js/.sql on the stand-in chain (033 to 
   (`guard_appraisal_kept`). Written only by `vendor_appraisal_doc_open(p_snapshot, p_item)` (signed-in, `appraisal_vendor_ok`, an item in
   that copy; Tim's own opens never recorded; 60 an hour per person per copy).
 Tests: tests/key-documents-rollback.js/.sql on the stand-in chain (to 048); browser test tests/appraisal-key-documents.test.js.
+
+## 050_your_priorities (the closing panel and Your priorities, look 8; written and tested on the local stand-in chain only, not applied)
+- `appraisal_wording_problem` (replaced): text under the keys `feeBlurb` (the closing panel's blurb) and `feePreamble` (Your priorities'
+  opening line) may name the fee in words and is refused instead for any figure (a digit, $, %, "per cent"); "as is" refused everywhere;
+  everything else exactly as before. Every caller (the set-up guard trigger, saving, templates, Send) reads it.
+- `setup.closer` {heading, feeBlurb, button, signoff}; `setup.startDate` (an appraisal's, YYYY-MM-DD); `setup.priorities` {title,
+  feePreamble, thanks, qs: [{key (stable: the nine standard pri_* keys or pri_c_xxxxxxxx), text, type text|choice|date|tick, choices,
+  tick, help, off, counts time|motivation|price|none}]}, cleaned by `ap_pri_set` (the same as qa-core.js `QA.priSet`).
+- Sections: one `closer` section, last (its four words and `start`), sealed at Send (`appraisal_section_clean`). The question set is never
+  sealed; a vendor reads it from the sent appraisal's own set-up (`ap_pri_for`, contact-checked), without `counts`.
+- `qa_answers.source` gains `appraisal_priorities`; `qa_questions` gains the nine standard `pri_*` keys (grp priorities); Tim's own
+  questions join the bank on their first answer. Each answer: question_key, property_id, contact_id (from person_links when known),
+  source_ref = the person's `appraisal_priorities` row, value {q (the wording they saw), type, text, choice, date, ticked, confirmed |
+  from_suggestion}.
+- `appraisal_priorities` (one row per person per chain: email, qset (the set they saw), started_at, finished_at, seen_at/seen_by (Needs
+  you done), corners (Tim's ticks), suggestions {key: {answer, sources [{kind, question, text}], shown, at}}, suggested_at,
+  suggest_model). Tim reads; nobody writes directly; vendors nothing.
+- Vendor functions (signed in, `appraisal_vendor_ok`): `vendor_priorities_read(p_snapshot)` (the set, their own answers, the words of the
+  suggestions Tim ticked for unanswered questions), `vendor_priorities_save(p_snapshot, p_key, p_value)`, `vendor_priorities_finish`.
+- Tim: `agent_priorities_corner(p_id, p_corner, p_on)`, `agent_priorities_show(p_id, p_key, p_on)`, `agent_priorities_seen(p_id)`.
+- Service role (doc-prefill only): `appraisal_priorities_inputs(p_chain)` (per person: only their own written answers from the
+  questions before we meet, the appointment confirmation and the Quiet List seller form, and the ticked What I heard lines),
+  `appraisal_priorities_suggest_save(p_chain, p_email, p_suggestions, p_model)` (a suggestion kept only with an allowed source; ticked
+  ones kept).
+Tests: tests/priorities-rollback.js/.sql on the stand-in chain to 049 plus tests/priorities-standin.sql; browser test
+tests/appraisal-priorities.test.js; fn test tests/priorities-fn.test.js.

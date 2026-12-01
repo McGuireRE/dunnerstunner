@@ -17,6 +17,20 @@
   // the wording rules for anything a vendor sees: condition is "current condition", never "as is"; no fee or commission
   const BANNED = [/\bas[\s-]+is\b/i, /\bfees?\b/i, /\bcommissions?\b/i];
   const wordingProblem = t => { const s = String(t || ''); if (BANNED[0].test(s)) return 'Please write "current condition" rather than "as is".'; if (BANNED[1].test(s) || BANNED[2].test(s)) return 'Fees and commission are never shown on an appraisal.'; return ''; };
+  // 050 (Tim, 1 December 2026): the closing panel's blurb and the Your priorities opening line may talk about the fee in words, but never
+  // a figure. Only text kept under these two keys; everything else keeps the rule above. The database's appraisal_wording_problem is the same.
+  const FEE_KEYS = ['feeBlurb', 'feePreamble'];
+  const FIGURE_PROBLEM = 'The closing words and the opening line of Your priorities can mention fees, but never a figure. Take out any numbers, dollar signs or percentages.';
+  const figureProblem = t => /[0-9$%]|\bper ?cent\b|\bpercent\b/i.test(String(t || '')) ? FIGURE_PROBLEM : '';
+  function wordingOf(v) {
+    const plain = [], fee = [];
+    const walk = (x, inFee) => { if (typeof x === 'string') (inFee ? fee : plain).push(x); else if (Array.isArray(x)) x.forEach(y => walk(y, inFee)); else if (x && typeof x === 'object') Object.keys(x).forEach(k => walk(x[k], inFee || FEE_KEYS.includes(k))); };
+    walk(v, false);
+    const f = fee.join(' ');
+    const t = plain.join(' ');
+    if (BANNED[0].test(t) || BANNED[0].test(f)) return wordingProblem('as is');
+    return wordingProblem(t) || figureProblem(f);
+  }
 
   // one line of text: escaped first, then tokens, bold and links
   function inline(text, f) {
@@ -85,6 +99,7 @@
       case 'prep': return prep(sec, f);
       case 'pvideo': return pvideo(sec);
       case 'docs': return docsSection(sec, ev);
+      case 'closer': return closerSection(sec, f, DRAW_SECS);
       default: return '';
     }
   }
@@ -325,12 +340,12 @@
   // its old headings included (the review of 64b8c24), and so is a hand-loaded appraisal (no set-up: Tim's own wording).
   // OLD_HEADINGS: the headings the drawing itself wrote before, kept for those copies.
   const OLD_HEADINGS = { buyers: 'The buyers I have in mind' };
-  // the look being drawn: LOOK (6) for a live appraisal and a copy sealed from 047 on; a copy sealed before is drawn as it was sealed:
+  // the look being drawn: LOOK (8) for a live appraisal and a copy sealed from 047 on; a copy sealed before is drawn as it was sealed:
   // 1 (before 043: the old headings, the slow header), 2 (043: the new headings, the slow header), 3 (044: clips as supplied, and the
   // price evidence as numbered dots along one price line, with no range)
   // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
-  // piles of the same size) or 6 (047: no Key documents)
-  const LOOK = 7;
+  // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel)
+  const LOOK = 8;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -411,6 +426,60 @@
     const tm = d.toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').replace(/\./g, '').toLowerCase();
     return day + ', ' + tm;
   }
+  /* ───────── The closing panel (050, Tim, 1 December 2026): his "When you're ready" page, at the end of the appraisal ─────────
+     The heading, a blurb, the price range (both, named, when there are two), three tiles (sale method, proposed start, marketing
+     expenses; one with nothing in it is left out), the button that opens Your priorities, and a sign-off. No fee, rate or commission figure
+     ever appears: the blurb may talk about the fee in words only. Tim edits the words (set-up and templates: setup.closer); the set-up
+     writes them into one "closer" section, last. A copy sealed before (look 7 or earlier) keeps its closing line. */
+  const CLOSER = {
+    heading: 'When you\'re ready, so is Tim',
+    feeBlurb: 'Until you\'ve decided who you want representing you, the fee can wait. The right agent is the one you feel confident will get you the best result, and that matters far more than who quotes the lowest number. The way an agent negotiates their own fee says a lot about how they\'ll negotiate your price. When you\'ve made your choice, we\'ll sit down together and agree on a fee that suits your situation. Because this is an important decision, it\'s made with all owners present and confirmed in writing.',
+    button: 'You\'re my preferred agent, let\'s talk',
+    signoff: 'Looking forward to working with you',
+  };
+  const CLOSER_LEN = { heading: 120, feeBlurb: 1500, button: 60, signoff: 120 };
+  // the words to write: Tim's own, anything blank or too long as the standard words
+  function closerOf(s) {
+    const c = s && s.closer && typeof s.closer === 'object' && !Array.isArray(s.closer) ? s.closer : {}, o = {};
+    Object.keys(CLOSER).forEach(k => { const t = typeof c[k] === 'string' ? (k === 'feeBlurb' ? c[k].trim() : c[k].replace(/\s+/g, ' ').trim()) : ''; o[k] = t && t.length <= CLOSER_LEN[k] ? t : CLOSER[k]; });
+    return o;
+  }
+  const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+  function closerProblem(s) {
+    const c = s && s.closer && typeof s.closer === 'object' ? s.closer : {};
+    for (const k of Object.keys(CLOSER)) { const t = String(c[k] == null ? '' : c[k]).trim(); if (t.length > CLOSER_LEN[k]) return 'Some of the closing panel\'s words are too long. Keep the heading under 120 characters, the button under 60, the sign-off under 120 and the blurb under 1,500.';
+      if (/\{\{reach\}\}/.test(t)) return 'The closing panel can\'t hold {{reach}}.'; if (contactProblem(t)) return 'The closing panel\'s words can\'t hold a link, a phone number or an email.';
+      const w = k === 'feeBlurb' ? (BANNED[0].test(t) ? wordingProblem(t) : '') || figureProblem(t) : wordingProblem(t); if (w) return w; }
+    if (s && s.startDate != null && s.startDate !== '' && !ISO_DAY.test(String(s.startDate))) return 'Choose the proposed start date from the calendar, or leave it blank.';
+    const P = s && s.priorities; if (P && typeof P === 'object') {
+      const texts = [P.title, P.thanks].concat(...(Array.isArray(P.qs) ? P.qs : []).map(q => q && typeof q === 'object' ? [q.text, q.help, q.tick].concat(Array.isArray(q.choices) ? q.choices : []) : []));
+      for (const t of texts) { const w = wordingProblem(t); if (w) return 'Your priorities: ' + w; if (contactProblem(t)) return 'Your priorities can\'t hold a link, a phone number or an email (' + String(t).slice(0, 40) + ').'; }
+      if (contactProblem(P.feePreamble)) return 'Your priorities can\'t hold a link, a phone number or an email.';
+      const fp = (BANNED[0].test(String(P.feePreamble || '')) ? wordingProblem(P.feePreamble) : '') || figureProblem(P.feePreamble); if (fp) return fp;
+      if (Array.isArray(P.qs) && P.qs.some(q => q && typeof q === 'object' && !String(q.text || '').trim())) return 'Each question in Your priorities needs its wording.';
+      if (Array.isArray(P.qs) && P.qs.some(q => q && q.type === 'choice' && (q.choices || []).filter(c => String(c || '').trim()).length < 2)) return 'A question with tap choices needs at least two choices.';
+    }
+    return '';
+  }
+  // the panel, drawn from look 8. The tiles read what the appraisal already holds: the recommended method, the proposed start date if Tim
+  // set one, and the recommended plan's price. The button opens Your priorities (the page wires it: the vendor's answers are never part
+  // of the sealed copy).
+  const dayWords = d => { const x = new Date(String(d) + 'T12:00:00'); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
+  function closerSection(sec, f, all) {
+    if (OLD_LOOK < 8) return '';
+    const w = closerOf({ closer: sec });
+    const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
+    const range = rs.length ? '<div class="apv-cp-range">' + rs.map(r => '<p class="apv-cp-r">' + (rs.length > 1 ? '<span class="apv-cp-rn">' + esc(r.option || '') + '</span>' : '<span class="apv-cp-rn">The appraisal range</span>') + '<strong translate="no">' + esc(fmtRange(r)) + '</strong></p>').join('') + '</div>' : '';
+    const m = (f && f.method && f.method.name) ? String(f.method.name) : '';
+    const pl = (all || []).filter(x => x && x.type === 'plans').map(x => (x.items || []).find(i => i && i.rec)).find(Boolean);
+    const tiles = [m ? ['Sale method', m, ''] : null, sec.start && ISO_DAY.test(sec.start) && dayWords(sec.start) ? ['Proposed start', dayWords(sec.start), ''] : null,
+      pl && +pl.price > 0 ? ['Marketing expenses', dollars(pl.price), (pl.name ? pl.name + ', ' : '') + 'incl. GST'] : null].filter(Boolean);
+    const blurb = String(w.feeBlurb || '').split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
+    return '<section class="apv-cp"><h2>' + esc(w.heading) + '</h2>' + blurb.map(x => '<p class="apv-cp-blurb">' + esc(x) + '</p>').join('') + range
+      + (tiles.length ? '<ul class="apv-cp-tiles">' + tiles.map(t => '<li class="apv-cp-tile"><span class="apv-cp-tl">' + esc(t[0]) + '</span><strong>' + esc(t[1]) + '</strong>' + (t[2] ? '<span class="apv-cp-ts">' + esc(t[2]) + '</span>' : '') + '</li>').join('') + '</ul>' : '')
+      + '<p class="apv-cp-act no-print"><button type="button" class="apv-cp-btn" data-apv-nav data-pri-open>' + esc(w.button) + '</button></p>'
+      + '<p class="apv-cp-sign">' + esc(w.signoff) + '</p></section>';
+  }
   // the wording about the seller and the recommendation, not about Tim (Tim, 1 December 2026: "1-11 suggestions are good. 12, keep
   // 'My job is...'"). From look 5 (046) the set-up writes the new words. An appraisal written before keeps the old words in its sections
   // and fields: while it is live and unsent it is drawn with the new words (REWORDED, REMETHOD), and Send seals the new words (046
@@ -487,6 +556,7 @@
     // 048: the headings and standard wording (a copy of the template's): {{reach}} never in a heading; the same wording rules
     const W = wordsOf(s), wp = wordsProblem(W); if (wp) return wp;
     const dp = docsProblem(s.docs); if (dp) return dp;
+    const cp = closerProblem(s); if (cp) return cp;
     for (const t of [s.note, s.methodText, s.suburbLink, s.preparedFor, s.priceWording, W.methodsBlurb, W.closing].concat(rs.map(r => r.option), ...pl.map(x => [x.what, x.why, x.cost, x.who]), W.panel, ['price', 'sell', 'methods', 'plans', 'panelTitle'].map(k => W[k]))) { const w = wordingProblem(t); if (w) return w; }
     return '';
   }
@@ -537,7 +607,7 @@
   // what a template may hold: set-up only (never the suburb, who it is for, the range, the comparables, the vendor's details, their
   // photos, the lines Tim heard or a private note). The campaign length and Tim's own sentence on how he'd sell it are asked on every
   // appraisal, so a template never answers them. The database keeps the same keys (048 appraisal_template_clean).
-  const TPL_KEYS = ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore', 'docs'];
+  const TPL_KEYS = ['v', 'note', 'priceWording', 'method', 'plan', 'plansOff', 'basis', 'header', 'headerOpt', 'reviews', 'home', 'prep', 'order', 'off', 'words', 'dalmore', 'docs', 'closer', 'priorities'];
   const HEADER_KEYS = ['clip', 'focus', 'zoom', 'bright', 'speed'];
   // inside them, only these survive (the review of dd83f29): a recommendation's fields, the wording's keys, the known blocks
   const PREP_KEYS = ['what', 'why', 'cost', 'who', 'tag'], WORD_KEYS = ['price', 'sell', 'methods', 'methodsBlurb', 'plans', 'panelTitle', 'panel', 'closing'];
@@ -552,6 +622,9 @@
     if ('off' in o) { if (isObj(o.off)) o.off = pick(o.off, TPL_OFFABLE); else delete o.off; }
     // 049: a template holds the standard documents and links only (a PDF belongs to one property's file)
     if ('docs' in o) { if (Array.isArray(o.docs)) o.docs = docsItems(o.docs).filter(x => x.kind !== 'file'); else delete o.docs; }
+    // 050: the closing panel's words (the four known keys, text only) and the Your priorities set, cleaned as the vendor will be shown it
+    if ('closer' in o) { if (isObj(o.closer)) { const c = {}; Object.keys(CLOSER).forEach(k => { if (typeof o.closer[k] === 'string') c[k] = o.closer[k]; }); o.closer = c; } else delete o.closer; }
+    if ('priorities' in o) { if (isObj(o.priorities) && typeof window !== 'undefined' && window.QA) o.priorities = window.QA.priSet(o.priorities); else delete o.priorities; }
     if (o.headerOpt && typeof o.headerOpt === 'object') { const h = {}; HEADER_KEYS.forEach(k => { if (k in o.headerOpt) h[k] = o.headerOpt[k]; }); o.headerOpt = h; } else delete o.headerOpt;
     if (o.header !== undefined) o.header = 'claude';   // a template can't hold an upload: its header is a library clip (or the default)
     if (o.reviews !== undefined) o.reviews = { on: !!(o.reviews && o.reviews.on) };
@@ -620,7 +693,9 @@
     const wp = wordsProblem(wordsOf(s)); if (wp) return wp;
     const dp = docsProblem(s.docs); if (dp) return dp;
     if ((Array.isArray(s.prep) ? s.prep : []).filter(x => x && oneLine(x.what)).length > PREP_MAX) return 'Before you sell holds up to ' + PREP_MAX + ' recommendations.';
-    for (const t of [n].concat(suburbs || [], JSON.stringify(s || {}))) { const p = wordingProblem(t); if (p) return p; }
+    const cp = closerProblem(s); if (cp) return cp;
+    for (const t of [n].concat(suburbs || [])) { const p = wordingProblem(t); if (p) return p; }
+    { const p = wordingOf(s || {}); if (p) return p; }
     return '';
   }
 
@@ -657,6 +732,8 @@
     };
     const sections = [{ type: 'byline', text: (who ? 'Prepared for ' + who + ' by Tim McGuire' : 'Prepared by Tim McGuire') + ', McGuire Real Estate, ' + longDate(c.preparedOn) }]
       .concat(b.pvideo ? [b.pvideo] : [], ...orderOf(s).filter(k => !off.includes(k)).map(k => blocks[k]));
+    // 050: the closing panel, always last (its words; the start date Tim proposed, if any)
+    { const w = closerOf(s); sections.push(Object.assign({ type: 'closer' }, w, ISO_DAY.test(String(s.startDate || '')) ? { start: s.startDate } : {})); }
     if (b.header) sections.unshift(b.header);
     return { title: (c.address ? c.address + ': ' : '') + 'Market Appraisal', sections, fields };
   }
@@ -857,7 +934,7 @@
   // Key documents (049): drawn from look 7. Live, a standard document is the file the page serves today (ev.stdDocs, from guides.json,
   // or the files above) and a PDF on the property file shows only while it can be shared (ev.docFiles); a sealed copy draws what was
   // frozen. ev.docOpens (Tim's own views only): when each was last opened by a vendor.
-  let DRAW_LIVE = true;
+  let DRAW_LIVE = true, DRAW_SECS = [];
   const assetBase = () => brand.assets || 'https://packages.dunnerstunner.co.nz/onboarding/assets/';
   function docsSection(sec, ev) {
     if (OLD_LOOK < 7) return '';
@@ -924,7 +1001,7 @@
       + '<p class="apv-note">' + (OLD_LOOK < 5 ? 'From my Google reviews.' : 'From Tim\'s Google reviews.') + ' Reviewers are named by first name or initial only.</p></section>';
   }
   // anything in what was written that a vendor would read and must never see
-  function sectionsProblem(sections) { const out = []; const walk = v => { if (typeof v === 'string') out.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); }; walk(sections); return wordingProblem(out.join(' ')); }
+  function sectionsProblem(sections) { return wordingOf(sections); }
   // ev (LW3 phase C, 034): the evidence drawn live from the database, for an appraisal written from its set-up:
   // { comps: the shown comparables in order (vendor fields only), photos: { compId: [{ url, alt }] }, months: market_months rows,
   //   market: show the Dunedin market report }. It goes in before the opinion of price. With no ev, or nothing in it, the page is
@@ -1002,7 +1079,7 @@
   const NAV = [[/^what i heard/i, 'What I heard'], [/^a short video from (me|tim)$/i, 'Video'], [/^your home, as buyers would see it$/i, 'Your home'], [/^(the buyers i have in mind|which buyers would be attracted to your property)$/i, 'Your buyers'],
     [/^the price evidence at a glance$/i, 'Price evidence'], [/^sales and current listings$/i, 'Sales and listings'], [/^the (.+) market$/i, m => m[1] + ' market'],
     [/^(my opinion of price|the price opinion)$/i, () => OLD_LOOK < 5 ? 'My opinion' : 'Price opinion'], [/^(how i would sell it|recommended marketing method)$/i, 'Campaign'], [/^what (my )?clients say$/i, 'Reviews'], [/^everything that sold in (.+) last month$/i, m => m[1] + ' last month'],
-    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents']];
+    [/^every home sold in .+ in the past year$/i, 'The past year\'s sales'], [/^before you sell$/i, 'Before you sell'], [/^key documents$/i, 'Documents'], [/^when you're ready, so is tim$/i, 'Next step']];
   const navLabel = t => { for (const [re, l] of NAV) { const m = re.exec(t); if (m) return typeof l === 'function' ? l(m) : l; } return t; };
   const NOTE_HEADING = 'A note from Tim';
   const METHODS_NOTE = 'A general summary. The Real Estate Authority\'s guides at settled.govt.nz explain each method in full.';
@@ -1020,7 +1097,9 @@
     const secs = ((rec && rec.sections) || []).filter(s => s && typeof s === 'object').map(s => now ? reword(s) : s);
     // 049: a live appraisal written from its set-up with no list of its own draws the standard list at the end, as Send seals it
     if (written && live && OLD_LOOK >= 7 && !secs.some(s => s.type === 'docs')) secs.push({ type: 'docs', items: docsDefault() });
-    DRAW_LIVE = live;
+    // 050: likewise the closing panel with the standard words, as Send seals it
+    if (written && live && OLD_LOOK >= 8 && !secs.some(s => s.type === 'closer')) secs.push({ type: 'closer' });
+    DRAW_LIVE = live; DRAW_SECS = secs;
     // the kicker and the title: an appraisal written from its set-up is headed by its address, as in the sample
     const title = written && String(rec.address || '').trim() ? rec.address : (rec && rec.title) || 'Market appraisal';
     const date = rec && rec.prepared_on ? longDate(rec.prepared_on) : '';
@@ -1062,10 +1141,10 @@
       if (at < 0) at = parts.findIndex(p => p.indexOf('class="apv-opinion"') >= 0); if (at < 0) at = parts.length; parts.splice(at, 0, extra);
     }
     // the closing line, on an appraisal written from its set-up (the sample's "When you're ready, I'm ready"; from look 5, "so is Tim")
-    if (written && CF.phone) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
+    if (written && CF.phone && OLD_LOOK < 8) parts.push('<section class="apv-close"><h2 class="apv-close-h">' + (OLD_LOOK < 5 ? 'When you\'re ready, I\'m ready' : 'When you\'re ready, so is Tim') + '</h2><p>Questions at any stage? ' + esc(reachVerb(CF)) + ' ' + esc(String(S.name || '').split(' ')[0] || 'me') + ' on <strong>' + esc(CF.phone) + '</strong>.</p></section>');
     // a heading with nothing under it is not drawn, so it gets no chip either (Tim, 28 November 2026: no empty headings)
     // (a section that draws its own heading, such as Key documents, leaves the heading before it with nothing under it too)
-    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-close">/.test(p) || /^<section class="apv-docs">/.test(p);
+    const bare = p => /^<h2>[\s\S]*<\/h2>$/.test(p) || /^<section class="apv-(close|docs|cp)">/.test(p);
     const kept = parts.filter(p => p).filter((p, j, a) => !(/^<h2>[\s\S]*<\/h2>$/.test(p) && (j === a.length - 1 || bare(a[j + 1]))));
     // each section heading gets an anchor, and a chip in the jump bar
     const nav = []; let k = 0;
@@ -1438,6 +1517,7 @@
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
     vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
+    CLOSER, CLOSER_LEN, closerOf, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,

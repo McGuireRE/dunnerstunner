@@ -1489,6 +1489,74 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-doc-btn:focus-visible { outline: 3px solid var(--accent-soft, #9cf); outline-offset: 2px; }
 @media (max-width: 480px) { .apv-doc .apv-doc-i { flex-direction: column; align-items: stretch; } .apv-doc .apv-doc-btn { text-align: center; } }
 @media print { .apv-doc .apv-doc-i { break-inside: avoid; } .apv-doc .apv-doc-where { font-size: 12px; margin: 2px 0 0; } }
+/* The closing panel (050): heading, blurb, the range, three tiles, the button that opens Your priorities, the sign-off */
+.apv-doc .apv-cp { margin: 34px 0 10px; padding: 24px 20px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--accent-fill); overflow-wrap: anywhere; }
+.apv-doc .apv-cp h2 { margin-top: 0; }
+.apv-doc .apv-cp-blurb { margin: 0 0 12px; line-height: 1.6; }
+.apv-doc .apv-cp-range { display: grid; gap: 8px; margin: 16px 0; }
+.apv-doc .apv-cp-r { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.apv-doc .apv-cp-rn { font-size: 14px; color: var(--muted); }
+.apv-doc .apv-cp-r strong { font-size: 22px; }
+.apv-doc .apv-cp-tiles { list-style: none; padding: 0; margin: 0 0 18px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.apv-doc .apv-cp-tile { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); min-width: 0; }
+.apv-doc .apv-cp-tl { font-size: 13px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.apv-doc .apv-cp-tile strong { font-size: 17px; }
+.apv-doc .apv-cp-ts { font-size: 13.5px; color: var(--muted); }
+.apv-doc .apv-cp-act { margin: 0 0 12px; }
+.apv-doc .apv-cp-btn { width: 100%; font: inherit; font-size: 17px; font-weight: 700; padding: 14px 18px; border-radius: 10px; border: 0; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
+.apv-doc .apv-cp-btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.apv-doc .apv-cp-sign { margin: 0; font-style: italic; color: var(--muted); text-align: center; }
+@media print { .apv-doc .apv-cp { break-inside: avoid; } }
+/* Your priorities, the overlay (qa-core.js): one question at a time, over the page, never printed */
+html.qa-on { overflow: hidden; }
+.qa-ov { position: fixed; inset: 0; z-index: 60; background: rgba(20, 18, 16, .55); display: flex; align-items: flex-end; justify-content: center; padding: 0; }
+.qa-ov[hidden] { display: none; }
+.qa-card { width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; background: var(--surface); color: var(--ink); border-radius: 16px 16px 0 0; padding: 18px 18px calc(18px + env(safe-area-inset-bottom, 0px)); box-shadow: 0 -6px 30px rgba(0,0,0,.25); }
+@media (min-width: 640px) { .qa-ov { align-items: center; padding: 20px; } .qa-card { border-radius: 16px; } }
+.qa-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; }
+.qa-title { margin: 0; font-size: 20px; }
+.qa-x { font: inherit; font-size: 26px; line-height: 1; width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+.qa-pre, .qa-thanks { line-height: 1.6; margin: 6px 0 14px; }
+.qa-thanks { font-size: 18px; }
+.qa-at { margin: 0 0 4px; font-size: 13.5px; font-weight: 600; color: var(--muted); }
+.qa-q { margin: 0 0 6px; font-size: 19px; line-height: 1.35; }
+.qa-help { margin: 0 0 8px; font-size: 14.5px; color: var(--muted); }
+.qa-f { display: block; font-size: 14.5px; font-weight: 600; margin: 12px 0 4px; }
+.qa-opt { font-weight: 400; color: var(--muted); }
+.qa-card textarea, .qa-card input[type=date] { width: 100%; box-sizing: border-box; font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); }
+.qa-choices { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 4px; }
+.qa-chip { font: inherit; font-size: 15.5px; padding: 10px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; }
+.qa-chip[aria-checked="true"] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); font-weight: 600; }
+.qa-tick { display: flex; align-items: center; gap: 10px; margin: 10px 0 2px; font-size: 16px; }
+.qa-tick input { width: 22px; height: 22px; accent-color: var(--accent-fill); }
+.qa-nav { display: flex; justify-content: space-between; gap: 10px; margin-top: 16px; }
+.qa-btn { font: inherit; font-size: 16px; font-weight: 600; padding: 12px 18px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; min-width: 96px; }
+.qa-btn.primary { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.qa-btn:focus-visible, .qa-chip:focus-visible, .qa-x:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.qa-sug { margin: 8px 0; padding: 12px 14px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
+.qa-sug-h { margin: 0; font-size: 14px; color: var(--muted); }
+.qa-sug-t { margin: 4px 0; font-size: 17px; font-weight: 600; }
+.qa-sug-q { margin: 0; }
+.qa-msg { margin: 8px 0 0; font-size: 14.5px; }
+.qa-msg[data-kind="err"] { color: var(--warn); }
+.qa-preview { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--warn-soft); color: var(--ink); font-size: 14px; }
+@media print { .qa-ov { display: none !important; } }
+/* Tim's Your priorities card: the triangle (Time, Motivation, Price), his ticks and the portal's suggestions */
+.ap-tri { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+@media (min-width: 620px) { .ap-tri { grid-template-columns: 220px minmax(0, 1fr); } }
+.qa-tri { width: 100%; max-width: 240px; height: auto; display: block; margin: 0 auto; }
+.qa-tri-edge { fill: none; stroke: var(--line); stroke-width: 3; }
+.qa-tri-dot { fill: var(--surface); stroke: var(--muted); stroke-width: 3; }
+.qa-tri-dot.on { fill: var(--accent-fill); stroke: var(--accent-fill); }
+.qa-tri-tick { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.qa-tri-l { fill: var(--ink); font-size: 14px; font-weight: 600; }
+.ap-tri-k { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; }
+.ap-tri-k input { width: 20px; height: 20px; accent-color: var(--accent-fill); }
+.ap-tri-s { margin: 2px 0 0 28px; }
+.ap-tri-line { font-weight: 700; margin: 12px 0 4px; }
+.ap-pri-quiet { margin: 10px 0; padding-left: 18px; }
+.ap-pri-ans { padding-left: 20px; margin: 0; } .ap-pri-ans li { margin: 0 0 10px; overflow-wrap: anywhere; }
+.aps-pri.off { opacity: .75; }
 /* the Key documents editor on the set-up screens */
 .aps-doc { display: grid; gap: 6px; }
 .aps-doc .aps-doc-k { font-size: 13.5px; color: var(--muted); margin: 0; overflow-wrap: anywhere; }

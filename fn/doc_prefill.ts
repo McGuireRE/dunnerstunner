@@ -7,7 +7,7 @@ import { unzipSync, strFromU8 } from "npm:fflate@0.8.2";
 import * as XLSX from "npm:xlsx@0.18.5";
 
 import { FIELD_KEYS, MAX_TOTAL, MODEL, NO_TOOL_ERROR, NO_TOOL_MESSAGE, SYSTEM, TOOL, TRANSLATE_KINDS, answerByTool, buildTranslateRequest, callAnthropic, logAiCall, readTranslateResult, toolUseOf } from "./prefill_shared.ts";
-import { type AiDeps, buyerCheck, draftPart, readReport } from "./appraisal_ai_handler.ts";
+import { type AiDeps, buyerCheck, draftPart, prioritiesPrefill, readReport } from "./appraisal_ai_handler.ts";
 
 function b64(bytes: Uint8Array) { let s = ""; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); }
 export function docxText(bytes: Uint8Array) {
@@ -32,7 +32,8 @@ Deno.serve(async (req) => {
 
     // LW3 phase C2 (appraisal_ai_handler.ts): reading a comparables or market report, and who a sale appealed to in suburbs Tim checks
     // case by case. Same agent-only check above, same key, every call logged in ai_calls with the appraisal's id.
-    if (body.mode === "appraisal_report" || body.mode === "buyer_check" || body.mode === "appraisal_draft") {
+    // 050: "priorities_prefill": suggested answers for Your priorities (the inputs come from the database, the service role)
+    if (body.mode === "appraisal_report" || body.mode === "buyer_check" || body.mode === "appraisal_draft" || body.mode === "priorities_prefill") {
       const { data: who } = await userClient.auth.getUser();
       const agent = String(who?.user?.email || "agent");
       const dbA = admin();
@@ -68,7 +69,7 @@ Deno.serve(async (req) => {
         callModel: (request, ms) => callAnthropic(key, request, ms),
         logAi: (row, who_) => logAiCall(dbA, row, who_),
       };
-      const out = body.mode === "appraisal_report" ? await readReport(deps, body, agent) : body.mode === "appraisal_draft" ? await draftPart(deps, body, agent) : await buyerCheck(deps, body, agent);
+      const out = body.mode === "appraisal_report" ? await readReport(deps, body, agent) : body.mode === "appraisal_draft" ? await draftPart(deps, body, agent) : body.mode === "priorities_prefill" ? await prioritiesPrefill(deps, body, agent) : await buyerCheck(deps, body, agent);
       return json(out.body, out.status);
     }
 

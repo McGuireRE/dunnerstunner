@@ -184,7 +184,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   await p.click('#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   const sp = S && S.content.sections.find(s => s.type === 'prep');
-  expect(S && S.content.look === 7 && sp && sp.items.length === 3 && sp.items.every(x => Object.keys(x).every(k => ['what', 'why', 'cost', 'who', 'tag'].includes(k))), 'sealed at the current look (7, from 049) with the recommendations, their vendor fields only: ' + JSON.stringify(S && [S.content.look, sp]));
+  expect(S && S.content.look === 8 && sp && sp.items.length === 3 && sp.items.every(x => Object.keys(x).every(k => ['what', 'why', 'cost', 'who', 'tag'].includes(k))), 'sealed at the current look (8, from 050) with the recommendations, their vendor fields only: ' + JSON.stringify(S && [S.content.look, sp]));
   expect(S && !JSON.stringify(S.content).includes('TIM-ONLY') && !('prep' in (S.content.setup || {})), 'nothing private or from the set-up sealed');
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 2000);
   out.same = (await drawn(p)) === live;

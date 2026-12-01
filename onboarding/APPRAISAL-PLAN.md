@@ -653,3 +653,22 @@ the property file (shareable kinds only), uploads a PDF (into the property file 
 template holds standard documents and links only. At Send each is frozen (049); a sent copy offers the documents as they were. Each open
 or download by a vendor is recorded (`appraisal_doc_opens`) and Tim sees "Opened 2 Dec, 3:10pm" beside it on his views; his own opens
 are not recorded. A copy sealed before (look 6 or earlier) has no Key documents.
+
+## The closing panel and Your priorities (Tim, 1 December 2026, with his changes of 4:22pm; migration 050, not applied; look 8)
+
+The closing line gives way to a closing panel at the end of every appraisal: Tim's heading ("When you're ready, so is Tim"), his blurb
+(the fee can wait; agreed with all owners present and in writing; fee in words only, never a figure), the price range (both, named, when
+there are two), three tiles (sale method, proposed start date when Tim sets one on the set-up, the recommended plan's price), the button
+("You're my preferred agent, let's talk") and a sign-off. All editable on the set-up screens and in templates. A copy sealed before (look
+7 or earlier) keeps its closing line.
+The button opens "Your priorities" (qa-core.js, the one question engine for later sets too): an opening line (default: "You'll be well
+looked after. We'll talk about fees when you're ready to list, and these few questions help Tim understand where you're at. There are no
+wrong answers, and nothing here commits you to anything."), one question at a time with Back, Next and "3 of 9", saved as they go into
+the question bank, resumed where they left off, and the same thank-you for everyone. Tim edits the set on the set-up screens (appraisal
+and template): title, opening line, thank-you; each question's wording, answer type, tap choices, tick words, helper line, "counts toward"
+(Time, Motivation, Price or None) and on or off; add, remove, Up and Down, reset, and "Preview as the seller" (saves nothing). The
+preferred-agent question is always open text. Keys are stable, so answers keep the wording the vendor saw. Suggestions: "Suggest answers
+from what they've told you" (doc-prefill, Haiku, logged) drafts from only their own written answers and the ticked What I heard lines;
+Tim ticks each to show; the vendor sees "From what you've told Tim so far: ... Is that still right?" and confirms or changes it. Tim's
+card (agent only): each answer, when and whether it was a confirmed suggestion; the triangle (the portal suggests from "counts toward",
+Tim ticks); the plain line; who else decides, the preferred agent, other properties; a Needs you item when they finish.

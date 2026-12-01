@@ -487,8 +487,10 @@ if(['agent_repo_add','agent_repo_set','agent_repo_share','agent_repo_archive','v
 // migration 033: a new appraisal report and saving its set-up, with the same rules as the database functions (agent only; an
 // address already on file is chosen, not filed twice; the wording guard over every string a vendor can read; each range's low below
 // its high; a sent appraisal never changes; 'sent' is never set here). localStorage mockApprCalls: every call, for the tests.
-function apprWording(v){ const out=[]; const walk=x=>{ if(typeof x==='string') out.push(x); else if(x&&typeof x==='object') Object.values(x).forEach(walk); }; walk(v); const t=out.join(' ');
-  if(/\bas[\s-]+is\b/i.test(t)) return 'Please write "current condition" rather than "as is".'; if(/\b(fees?|commissions?)\b/i.test(t)) return 'Fees and commission are never shown on an appraisal.'; return ''; }
+// 050: text under feeBlurb or feePreamble may name the fee in words, never a figure; "as is" is refused everywhere
+function apprWording(v){ const out=[], fee=[]; const walk=(x,f)=>{ if(typeof x==='string') (f?fee:out).push(x); else if(Array.isArray(x)) x.forEach(y=>walk(y,f)); else if(x&&typeof x==='object') Object.keys(x).forEach(k=>walk(x[k],f||k==='feeBlurb'||k==='feePreamble')); }; walk(v,false); const t=out.join(' '), F=fee.join(' ');
+  if(/\bas[\s-]+is\b/i.test(t)||/\bas[\s-]+is\b/i.test(F)) return 'Please write "current condition" rather than "as is".'; if(/\b(fees?|commissions?)\b/i.test(t)) return 'Fees and commission are never shown on an appraisal.';
+  if(/[0-9$%]|\bper ?cent\b|\bpercent\b/i.test(F)) return 'The closing words and the opening line of Your priorities can mention fees, but never a figure. Take out any numbers, dollar signs or percentages.'; return ''; }
 // ── migration 048: appraisal templates, with the same rules as the database functions (agent only; set-up only, as
 // appraisal_template_clean keeps it; the wording guard; one fallback default; archived, never deleted). Seeded, the first time the table
 // is read, with the three templates the migration seeds (APPR.TEMPLATE_SEEDS). localStorage mockTplCalls: every call, for the tests.
@@ -553,7 +555,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
 const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
-  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens'];   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
+  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities'];   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
@@ -581,7 +583,7 @@ function lw3cTable(table,op,payload,rows,single){
   // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
   // market_sales gives back at most that many rows, with no error, as PostgREST does
   if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
-  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
+  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
   if(table==='appraisal_assets'){
@@ -781,7 +783,7 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockApCalls: every call, for the tests. Decided (Tim, 28 November 2026, open question 7): someone Tim sets aside (former)
 // loses access at once, even with an open Questions before we meet, as appraisal_vendor_ok does.
 const AP_RPCS=['agent_appraisal_send','agent_appraisal_new_version','agent_appraisal_events_seen','agent_appraisal_mail_unstick','vendor_appraisals_mine','vendor_appraisal_read','appraisal_vendor_can_read','vendor_appraisal_proceed','vendor_appraisal_plan_save','appraisal_event_mine',
-  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open'];
+  'vendor_appraisal_ask_update','agent_appraisal_seal_check','agent_appraisal_expiry_done','vendor_appraisal_doc_open','vendor_priorities_read','vendor_priorities_save','vendor_priorities_finish','agent_priorities_corner','agent_priorities_show','agent_priorities_seen'];
 // the seal (appraisal_seal_of): the mock's own canonical text (sorted keys) and its SHA-256; the same idea as the database's jsonb text
 const apCanon=v=>Array.isArray(v)?'['+v.map(apCanon).join(',')+']':v&&typeof v==='object'?'{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+apCanon(v[k])).join(',')+'}':JSON.stringify(v===undefined?null:v);
 const apSealText=(ver,at,content,files,recipients,sent_by)=>apCanon({format:'mre.appraisal-seal/1',version:ver,sealed_at:at,content,files,recipients,sent_by});
@@ -828,7 +830,9 @@ function apSecClean(s){ if(!s||typeof s!=='object'||Array.isArray(s)) return nul
   // 047: Before you sell: each item's vendor fields only; an item without what to do is left out
   else if(t==='prep') o={items:(Array.isArray(s.items)?s.items:[]).filter(q=>q&&typeof q==='object'&&!Array.isArray(q)&&typeof q.what==='string'&&q.what.trim()).map(q=>{ const r={what:q.what}; ['why','cost','who'].forEach(k=>{ if(typeof q[k]==='string') r[k]=q[k]; }); r.tag=q.tag==='plan'?'plan':'rec'; return r; })};
   // 049 ap_docs_items: the database's rule (APPR.docsItems is the shared drawing's copy; a test compares them)
-  else if(t==='docs') o={items:apDocsItems(s.items)}; else return null;
+  else if(t==='docs') o={items:apDocsItems(s.items)};
+  // 050: the closing panel's four words and its start date
+  else if(t==='closer') o={heading:apS(s.heading),feeBlurb:apS(s.feeBlurb),button:apS(s.button),signoff:apS(s.signoff),start:typeof s.start==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(s.start)?s.start:undefined}; else return null;
   return apStripU(Object.assign({type:t},o)); }
 // 049 ap_docs_items: each item's id, kind, title (1 to 120, a standard one's own when blank) and what it points to; 20 at most; no
 // repeats; none: the standard four; the REA guides put back on top
@@ -893,6 +897,8 @@ function apBuild(r){
     if(dc&&r.setup&&r.setup.v&&r.setup.header!=='own'&&!secs.some(s=>s.type==='header')) secs=[{type:'header',stage:1,src:'clip',clip:dc.id,kind:'video',credit:'DunedinNZ',focus:{x:50,y:50},zoom:1,bright:1,speed:0.6}].concat(secs); }
   // 049: no list of its own: the standard list at the end, as the live page draws it
   if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='docs')) secs=secs.concat([apSecClean({type:'docs'})]);
+  // 050: no closing panel of its own: the standard one, last
+  if(r.setup&&r.setup.v&&!secs.some(s=>s.type==='closer')) secs=secs.concat([{type:'closer'}]);
   const flds={}; if(Array.isArray(f.ranges)) flds.ranges=f.ranges.filter(q=>q&&typeof q==='object').map(q=>{ const o={}; ['key','option','involves','low','high'].forEach(k=>{ if(q[k]!=null) o[k]=q[k]; }); return o; }); if(typeof f.bedrooms==='string') flds.bedrooms=f.bedrooms; if(f.method&&typeof f.method==='object'){ flds.method={}; ['name','key','text'].forEach(k=>{ if(f.method[k]!=null) flds.method[k]=f.method[k]; }); }
   // 046: the recommended method's sentence exactly as the set-up wrote it, with the new words and the rest kept
   if(r.setup&&r.setup.v&&flds.method&&typeof flds.method.text==='string'){ const x=flds.method.text.trim(), W='(after the [a-z]+ open home|in (week|month) [0-9]+)';
@@ -943,7 +949,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:7,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:8,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
@@ -1017,6 +1023,30 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     save(); return ok({snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at,sealed_at:s.sealed_at,seal_sha256:s.seal_sha256,expires_at:apPlus3(s.sealed_at).toISOString(),content:c(s.content),plan:plan?c(plan.plan):null,prelisting_id:pl?pl.id:null,event_id:ev,
       asked:APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em),newest:{snapshot_id:nw.id,version:nw.version,sent_at:nw.sent_at,expires_at:apPlus3(nw.sealed_at).toISOString()}}); }
   if(name==='appraisal_vendor_can_read'){ const s=APS().find(x=>x.id===a.p_snapshot); return ok(!!s&&['appraisal-media','appraisal-video','property-files'].includes(a.p_bucket)&&!String(a.p_path||'').includes('..')&&apVendorOk(s)&&s.paths.some(p=>p.bucket===a.p_bucket&&p.path===a.p_path)); }
+  // ── 050 Your priorities (the same rules as the database's functions): the set from the sent appraisal's own set-up (QA.priSet, a question
+  // holding a link, phone number or email left out), answers in the question bank for the person and property, the person's row with the
+  // set they saw; Tim's corners, suggestions shown and Needs you done. localStorage mockPriCalls: every call. ──
+  const Q=window.QA;
+  const priFor=aid=>{ const v=(DB.appraisal_views||[]).find(x=>x.id===aid)||{}, st=Q.priSet((v.setup||{}).priorities);
+    return Q.priSet({title:apContact(st.title)?'':st.title,feePreamble:apContact(st.feePreamble)?'':st.feePreamble,thanks:apContact(st.thanks)?'':st.thanks,qs:st.qs.filter(q=>![q.text,q.help,q.tick].concat(q.choices).some(apContact))}); };
+  const priAns=(q,v)=>{ if(!q||!v||typeof v!=='object') return null; if(typeof v.text==='string'&&v.text.trim().length>2000) throw new Error('Keep each answer under 2,000 characters'); const a=Q.answerOf(q,v); return a; };
+  const priRow=(s,st)=>{ let r=PRI().find(x=>x.chain_id===s.chain_id&&x.email===em); const pp=PP().find(x=>x.property_id===s.property_id&&x.email&&x.email.toLowerCase()===em), pl=pp&&PLK().find(l=>l.source==='property_people'&&l.source_id===pp.id);
+    if(!r){ r={id:uid(),chain_id:s.chain_id,property_id:s.property_id,snapshot_id:s.id,email:em,contact_id:pl?pl.contact_id:null,qset:st,started_at:now(),updated_at:now(),finished_at:null,seen_at:null,seen_by:null,corners:{},suggestions:{},suggested_at:null,suggest_model:null}; PRI().push(r); }
+    else Object.assign(r,{snapshot_id:s.id,qset:st,updated_at:now(),started_at:r.started_at||now(),contact_id:r.contact_id||(pl?pl.contact_id:null)}); return r; };
+  if(['vendor_priorities_read','vendor_priorities_save','vendor_priorities_finish'].includes(name)){ try{ const l=JSON.parse(localStorage.getItem('mockPriCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockPriCalls',JSON.stringify(l)); }catch(_){}
+    const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!em||!apVendorOk(s)) return bad('Not found'); const st=priFor(s.appraisal_id), r0=PRI().find(x=>x.chain_id===s.chain_id&&x.email===em);
+    if(name==='vendor_priorities_read'){ const ans={}; if(r0) QA().filter(x=>x.source==='appraisal_priorities'&&x.source_ref===r0.id).forEach(x=>{ ans[x.question_key]=c(x.value); });
+      const sug={}; if(r0) Object.entries(r0.suggestions||{}).forEach(([k,v])=>{ if(v&&v.shown===true&&v.answer&&!ans[k]) sug[k]=c(v.answer); }); return ok({set:Object.assign({},st,{qs:st.qs.map(q=>{ const o=Object.assign({},q); delete o.counts; return o; })}),answers:ans,suggestions:sug,finished:!!(r0&&r0.finished_at)}); }
+    if(name==='vendor_priorities_save'){ const q=st.qs.find(x=>x.key===a.p_key&&!x.off); if(!q) return bad('That question isn\'t on this appraisal'); let v; try{ v=priAns(q,a.p_value); }catch(e){ return bad(e.message); } if(!v) return bad('Add an answer first');
+      const r=priRow(s,st); if(!(DB.qa_questions||=[]).some(x=>x.key===a.p_key)) DB.qa_questions.push({key:a.p_key,text:q.text.slice(0,300),kind:q.type==='choice'?'choice':'text',grp:'priorities',position:700,vendor_visible:true,active:true});
+      const ex=QA().find(x=>x.question_key===a.p_key&&x.source==='appraisal_priorities'&&x.source_ref===r.id);
+      if(ex) Object.assign(ex,{value:v,answered_at:now(),recorded_by:em}); else QA().push({id:uid(),question_key:a.p_key,property_id:s.property_id,contact_id:r.contact_id,value:v,source:'appraisal_priorities',source_ref:r.id,by_vendor:true,answered_at:now(),recorded_by:em});
+      save(); return ok({saved:true,at:now()}); }
+    const r=priRow(s,st); r.finished_at=r.finished_at||now(); save(); return ok({finished:true}); }
+  if(['agent_priorities_corner','agent_priorities_show','agent_priorities_seen'].includes(name)){ if(!isAgentMe()) return bad('Agent only'); const r=PRI().find(x=>x.id===a.p_id); if(!r) return bad('Not found');
+    if(name==='agent_priorities_corner'){ if(!['time','motivation','price'].includes(a.p_corner)) return bad('Choose Time, Motivation or Price'); r.corners=Object.assign({},r.corners,{[a.p_corner]:{on:!!a.p_on,at:now(),by:me.email}}); save(); return ok(c(r.corners)); }
+    if(name==='agent_priorities_show'){ if(!(r.suggestions||{})[a.p_key]) return bad('Not found'); r.suggestions[a.p_key].shown=!!a.p_on; save(); return ok(c(r.suggestions[a.p_key])); }
+    r.seen_at=r.seen_at||now(); r.seen_by=r.seen_by||me.email; save(); return ok(true); }
   // 049 vendor_appraisal_doc_open: one open by a person who may read that copy, of an item in it; Tim's own never; 60 an hour at most
   if(name==='vendor_appraisal_doc_open'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!em||!apVendorOk(s)) return bad('Not found'); if(isAgentMe()) return ok({logged:false});
     const it=[].concat(...(s.content.sections||[]).filter(x=>x.type==='docs').map(x=>x.items||[])).find(i=>i.id===a.p_item); if(!it) return bad('Not found');
@@ -2440,6 +2470,34 @@ function sitePublicBucket(){ return {
   // nothing, with no error; mockSiteRemoveFail plays that, so the page must check what came back
   remove:(ps)=>{ logCall('rm:'+SPB+':'+(ps||[]).join(',')); if(offline()) return netFail(); if(!isAgentMe()||localStorage.getItem('mockSiteRemoveFail')) return ok([]);
     const gone=[]; (ps||[]).forEach(p=>{ if(SO()[p]&&SO()[p].bucket===SPB){ delete SO()[p]; gone.push({name:p}); } }); save(); return ok(gone); } }; }
+// 050: doc-prefill's priorities_prefill (fn/appraisal_ai_handler.ts prioritiesPrefill): Tim only; the inputs exactly as the database's
+// appraisal_priorities_inputs gathers them (only each person's own written answers and the ticked What I heard lines), a stand-in for
+// Haiku that suggests from them (reason_selling to the first motivation question, price_thoughts to the first price question, a heard
+// line about a date to the first time question), saved as appraisal_priorities_suggest_save saves them, one ai_calls row per person.
+// localStorage mockPriAi: what was sent to the model, for the tests.
+function priPrefillInvoke(o){ const b=(o&&o.body)||{};
+  if(offline()) return Promise.resolve({data:null,error:{message:'Failed to fetch'}});
+  if(!isAgentMe()) return fnErr(403,{error:'Not allowed'});
+  const v=(DB.appraisal_views||[]).find(x=>x.id===b.appraisal_id); if(!v) return fnErr(404,{ok:false,error:'Appraisal not found'});
+  const chain=apChain(v.id), sn=APS().filter(x=>x.chain_id===chain).sort((x,y)=>y.version-x.version)[0]||null, Q=window.QA, base=(DB.appraisal_views||[]).find(x=>x.id===chain)||v;
+  const ems=sn?sn.recipients.map(r=>String(r.email).toLowerCase()):[...new Set(PP().filter(x=>x.property_id===v.property_id&&['owner','contact'].includes(x.role||'owner')&&x.email).map(x=>x.email.toLowerCase()))];
+  const heard=sn?[].concat(...sn.content.sections.filter(x=>x.type==='heard').map(x=>(x.items||[]).filter(i=>typeof i==='string'))):[].concat(...(base.sections||[]).filter(x=>x.type==='heard').map(x=>apLines(x.items)));
+  const setOf=Q.priSet(((DB.appraisal_views||[]).find(x=>x.id===(sn?sn.appraisal_id:base.id))||{}).setup?.priorities);
+  const QQ=DB.qa_questions||[], sent=[]; let n=0;
+  ems.forEach(em=>{ const src=(DB.qa_answers||[]).filter(a=>a.property_id===v.property_id&&a.by_vendor&&['questionnaire','appointment_confirmation','quiet_list_seller_form'].includes(a.source)&&(QQ.find(q=>q.key===a.question_key)||{vendor_visible:true}).vendor_visible!==false
+      &&((a.source==='questionnaire'&&(DB.prelistings||[]).some(l=>l.id===a.source_ref&&String(l.contact_email||'').toLowerCase()===em))||(a.contact_id&&CM().some(m=>m.contact_id===a.contact_id&&m.kind==='email'&&m.value_norm===em))))
+      .map(a=>({kind:a.source,key:a.question_key,question:(QQ.find(q=>q.key===a.question_key)||{}).text||a.question_key,text:typeof a.value==='string'?a.value:JSON.stringify(a.value)})).concat(heard.map(h=>({kind:'heard',question:'What I heard from you',text:h})));
+    sent.push({email:em,sources:src}); if(!src.length) return;
+    (DB.ai_calls||=[]).push({id:uid(),purpose:'appraisal priorities prefill',model:'claude-haiku-4-5',ok:true,error:null,input_tokens:10,output_tokens:10,files:0,appraisal_id:chain,agent:'agent',created_at:now()});
+    const first=c=>setOf.qs.find(q=>q.counts===c&&!q.off), sug={}, put=(q,ans,s0)=>{ if(!q) return; const a=Q.answerOf(q,ans); if(!a) return; delete a.q; delete a.type; sug[q.key]={answer:a,sources:[s0].map(x=>({kind:x.kind,question:x.question,text:x.text.slice(0,500)})),shown:false,at:now()}; };
+    src.forEach(x=>{ if(x.key==='reason_selling') put(first('motivation'),{text:x.text},x); if(x.key==='price_thoughts') { const q=first('price'); put(q,{text:x.text},x); } if(x.kind==='heard'&&/\b(by|before)\b/i.test(x.text)) put(first('time'),{text:x.text},x); });
+    let r=PRI().find(x=>x.chain_id===chain&&x.email===em); const keep={}; if(r) Object.entries(r.suggestions||{}).forEach(([k,x])=>{ if(x.shown) keep[k]=x; });
+    Object.entries(sug).forEach(([k,x])=>{ if(!keep[k]){ keep[k]=x; n++; } });
+    if(!r){ r={id:uid(),chain_id:chain,property_id:v.property_id,snapshot_id:sn?sn.id:null,email:em,contact_id:null,qset:setOf,started_at:null,updated_at:now(),finished_at:null,seen_at:null,seen_by:null,corners:{},suggestions:{},suggested_at:null,suggest_model:null}; PRI().push(r); }
+    r.suggestions=keep; r.suggested_at=now(); r.suggest_model='claude-haiku-4-5'; });
+  localStorage.setItem('mockPriAi',JSON.stringify(sent)); save();
+  return ok({ok:true,people:sent.filter(x=>x.sources.length).length,suggested:n}); }
+const PRI=()=>(DB.appraisal_priorities||=[]);
 function apprAiInvoke(o){ const b=(o&&o.body)||{}; c2Log(Object.assign({fn:'doc-prefill'},b));
   if(offline()) return Promise.resolve({data:null,error:{message:'Failed to fetch'}});
   if(!isAgentMe()) return fnErr(403,{error:'Not allowed'});
@@ -2491,7 +2549,7 @@ function apprAiInvoke(o){ const b=(o&&o.body)||{}; c2Log(Object.assign({fn:'doc-
     return ok({ok:true,draft_id:row.id,part,result}); }
   return fnErr(400,{error:'Bad request'}); }
 window.supabase={createClient(){ return {
-  from:q, rpc, functions:{invoke:(n,o)=>{ logCall('fn:'+n+(o&&o.body&&o.body.mode?':'+o.body.mode:'')); if(n==='property-lookup') return councilInvoke(o); if(n==='appraisal-fetch') return fetchInvoke(o); if(n==='doc-prefill'&&o&&o.body&&['appraisal_report','buyer_check','appraisal_draft'].includes(o.body.mode)) return apprAiInvoke(o); if(n==='offer-public') return offerInvoke(o); if(n==='offer-draft') return draftInvoke(o); if(n==='offer-sign') return signInvoke(o); if(n==='repo-link') return repoLinkInvoke(o); if(n==='doc-prefill'&&o.body&&o.body.mode==='translate'){ const reqs=JSON.parse(localStorage.getItem('trReqs')||'[]'); reqs.push(o.body); localStorage.setItem('trReqs',JSON.stringify(reqs)); const m=localStorage.getItem('translateMode'); if(m==='off') return Promise.resolve({data:null,error:{message:'503',context:{json:async()=>({error:'not_set_up'})}}}); if(m==='noTool') return ok({ok:false,reason:'no_tool',message:"The AI didn't give a usable answer. Try again."}); const src=o.body.sources; const rej=m==='rejectFirst'?[src[0]]:[]; let cutL=[]; let use=src.filter(x=>!rej.includes(x)); if(m==='cutOff'){ const h=src.length>1?Math.floor(src.length/2):0; cutL=src.slice(h); use=src.slice(0,h); } const resp={ok:true,model:o.body.kind==='screens'||o.body.kind==='guide'?'claude-sonnet-5-5':'claude-haiku-5-5',cut_off:m==='cutOff',translations:use.map(x=>({source:x,text:'<'+o.body.lang+'> '+x})),rejected:rej.map(x=>({source:x,reason:'number changed'})).concat(cutL.map(x=>({source:x,reason:'cut off'}))),usage:{input:10,output:10}}; const D=+localStorage.getItem('translateDelay')||0; return D?new Promise(r=>setTimeout(()=>r({data:resp,error:null}),D)):ok(resp); }
+  from:q, rpc, functions:{invoke:(n,o)=>{ logCall('fn:'+n+(o&&o.body&&o.body.mode?':'+o.body.mode:'')); if(n==='property-lookup') return councilInvoke(o); if(n==='appraisal-fetch') return fetchInvoke(o); if(n==='doc-prefill'&&o&&o.body&&o.body.mode==='priorities_prefill') return priPrefillInvoke(o); if(n==='doc-prefill'&&o&&o.body&&['appraisal_report','buyer_check','appraisal_draft'].includes(o.body.mode)) return apprAiInvoke(o); if(n==='offer-public') return offerInvoke(o); if(n==='offer-draft') return draftInvoke(o); if(n==='offer-sign') return signInvoke(o); if(n==='repo-link') return repoLinkInvoke(o); if(n==='doc-prefill'&&o.body&&o.body.mode==='translate'){ const reqs=JSON.parse(localStorage.getItem('trReqs')||'[]'); reqs.push(o.body); localStorage.setItem('trReqs',JSON.stringify(reqs)); const m=localStorage.getItem('translateMode'); if(m==='off') return Promise.resolve({data:null,error:{message:'503',context:{json:async()=>({error:'not_set_up'})}}}); if(m==='noTool') return ok({ok:false,reason:'no_tool',message:"The AI didn't give a usable answer. Try again."}); const src=o.body.sources; const rej=m==='rejectFirst'?[src[0]]:[]; let cutL=[]; let use=src.filter(x=>!rej.includes(x)); if(m==='cutOff'){ const h=src.length>1?Math.floor(src.length/2):0; cutL=src.slice(h); use=src.slice(0,h); } const resp={ok:true,model:o.body.kind==='screens'||o.body.kind==='guide'?'claude-sonnet-5-5':'claude-haiku-5-5',cut_off:m==='cutOff',translations:use.map(x=>({source:x,text:'<'+o.body.lang+'> '+x})),rejected:rej.map(x=>({source:x,reason:'number changed'})).concat(cutL.map(x=>({source:x,reason:'cut off'}))),usage:{input:10,output:10}}; const D=+localStorage.getItem('translateDelay')||0; return D?new Promise(r=>setTimeout(()=>r({data:resp,error:null}),D)):ok(resp); }
     if(n==='notify'&&o&&o.body&&/^ap_/.test(String(o.body.type||''))){ const a=JSON.parse(localStorage.getItem('inv')||'[]');a.push(n+':'+o.body.type);localStorage.setItem('inv',JSON.stringify(a)); return apNotifyInvoke(o.body); }
     if(n==='doc-prefill'){ const mode=localStorage.getItem('prefillMode'); if(mode==='off') return Promise.resolve({data:null,error:{message:'503',context:{json:async()=>({error:'not_set_up'})}}}); return ok({ok:true,skipped:[],result:JSON.parse(localStorage.getItem('prefillResult'))}); }const a=JSON.parse(localStorage.getItem('inv')||'[]');a.push(n+':'+o.body.type);localStorage.setItem('inv',JSON.stringify(a));
     if(n==='notify'&&o.body.type==='form_signed'){ const fm=(DB.property_forms||[]).find(x=>x.id===o.body.form_id); if(fm&&fm.status==='signed'&&(fm.kind==='healthy_homes'||fm.countersigned_at)&&!fm.document_id&&fm.agreement_id===o.body.agreement_id){ const d={id:uid(),property_id:fm.property_id,kind:fm.kind==='healthy_homes'?'Healthy Homes checklist and statement':'Vendor Declaration',name:(fm.kind==='healthy_homes'?'Healthy-Homes-Checklist-and-Statement':'Vendor-Declaration')+'.pdf',path:'properties/'+fm.property_id+'/generated/'+fm.id+'.pdf',source:'generated',created_by:'system',created_at:now(),bucket:'private',folder:'agency'}; (DB.property_documents||=[]).push(d); fm.document_id=d.id; save(); } }

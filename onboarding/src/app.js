@@ -2577,6 +2577,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const cur = e.kind === 'plan_built' ? aplans.find(p => p.chain_id === e.chain_id && p.email === e.actor) : null;
       needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (AP_EV[e.kind] || e.kind) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', apEvent: e.id,
         go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); });
+    // 050: a vendor finished Your priorities (until Tim ticks it Done); the portal takes no action toward them
+    const apri = (await quiet(sb.from('appraisal_priorities').select('id,chain_id,property_id,email,finished_at,seen_at').is('seen_at', null))).filter(r => r.finished_at);
+    const apriSnaps = apri.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,recipients').in('chain_id', [...new Set(apri.map(r => r.chain_id))])) : [];
+    apri.forEach(r => { const pr = props.find(p => p.id === r.property_id), sn = apriSnaps.filter(x => x.chain_id === r.chain_id).sort((a, b) => b.version - a.version)[0];
+      needs.push({ what: (apWho(sn, r.email) || 'A vendor') + ' finished Your priorities', where: (pr && pr.address) || 'Appraisal', sub: 'Their answers and your triangle are on the appraisal',
+        go: apOpenPage(sn ? sn.appraisal_id : r.chain_id), done: async () => { await must(sb.rpc('agent_priorities_seen', { p_id: r.id })); } }); });
     // an appraisal two weeks from its three-month validity, for a property not yet listed: the newest version of each appraisal sent
     const allSnaps = await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,property_id,version,sealed_at'));
     // ticked Done (agent_appraisal_expiry_done): that version's item stays away; a newer version brings its own
@@ -9930,6 +9936,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div data-rq="${esc(rec.property_id || '')}"></div></div>`}
         <div><label class="f" for="apsDocUrl">A link <span class="opt">(https only)</span></label><input type="url" id="apsDocUrl" placeholder="https://" data-nodirty>
           <label class="f" for="apsDocUrlT">Its title</label><input type="text" id="apsDocUrlT" maxlength="${APPR.DOC_TITLE_MAX}" data-nodirty><div class="toolbar"><button class="btn ghost" type="button" id="apsDocLinkAdd">Add the link</button></div></div>`; };
+    // 050: the closing panel's words, and the Your priorities editor (the question set, as the seller will see it)
+    const CW = APPR.closerOf(S);
+    let pri = JSON.parse(JSON.stringify(QA.priSet(S.priorities)));
+    const priOpt = (v, list, names) => list.map(k => `<option value="${k}"${v === k ? ' selected' : ''}>${esc(names[k])}</option>`).join('');
+    const priHTML = () => pri.qs.length ? pri.qs.map((q, i) => { const locked = QA.LOCKED_TEXT.includes(q.key);
+      return `<div class="card tight aps-pri${q.off ? ' off' : ''}" data-pri-i="${i}" data-pri-key="${esc(q.key)}"><p class="small" style="margin:0 0 4px"><strong>Question ${i + 1}</strong>${q.off ? ' <span class="pill">Switched off</span>' : ''}</p>
+        <label class="f" for="apsPriQ${i}" style="margin-top:0">Wording</label><textarea id="apsPriQ${i}" rows="2" maxlength="${QA.LEN.text}">${esc(q.text)}</textarea>
+        <div class="row2"><div><label class="f" for="apsPriT${i}">Answer type</label><select id="apsPriT${i}"${locked ? ' disabled' : ''}>${priOpt(q.type, QA.TYPES, QA.TYPE_NAMES)}</select></div>
+          <div><label class="f" for="apsPriN${i}">Counts toward</label><select id="apsPriN${i}">${priOpt(q.counts, QA.COUNTS, QA.COUNT_NAMES)}</select></div></div>
+        ${locked ? '<p class="small" style="margin:4px 0 0">Open text only: never offer names of agents or agencies.</p>' : ''}
+        <div data-pri-choices${q.type === 'choice' ? '' : ' hidden'}><label class="f" for="apsPriC${i}">Tap choices <span class="opt">(one a line, two to six; the first is the one that meets the corner it counts toward)</span></label><textarea id="apsPriC${i}" rows="3">${esc((q.choices || []).join('\n'))}</textarea>
+          <p class="small aps-pri-note" style="margin:4px 0 0">${esc(QA.OTHER_AGENTS_NOTE)}</p></div>
+        <div data-pri-tick${q.type === 'tick' ? '' : ' hidden'}><label class="f" for="apsPriK${i}">The tick's words</label><input type="text" id="apsPriK${i}" maxlength="${QA.LEN.tick}" value="${esc(q.tick || QA.DEFAULT_TICK)}"></div>
+        <label class="f" for="apsPriH${i}">Helper line <span class="opt">(optional, under the question)</span></label><input type="text" id="apsPriH${i}" maxlength="${QA.LEN.help}" value="${esc(q.help || '')}">
+        <label class="aps-show" style="margin-top:8px"><input type="checkbox" id="apsPriOn${i}"${q.off ? '' : ' checked'}> Ask this question</label>
+        <div class="toolbar" style="margin-top:4px">${i ? `<button class="btn link" type="button" data-aps-pri-up="${i}" aria-label="Move question ${i + 1} up">Up</button>` : ''}${i < pri.qs.length - 1 ? `<button class="btn link" type="button" data-aps-pri-down="${i}" aria-label="Move question ${i + 1} down">Down</button>` : ''}<button class="btn link" type="button" data-aps-pri-rm="${i}">Remove</button></div></div>`; }).join('')
+      : '<p class="small" style="margin:0 0 6px">No questions, so they go straight from the opening line to the thank-you.</p>';
     main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
@@ -9991,6 +10014,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${wIn('plans', 'The marketing plans heading')}${wIn('panelTitle', 'The heading of the panel about you')}${wIn('panel', 'The panel about you <span class="opt">(a blank line starts a new paragraph)</span>', 4)}
         <label class="aps-show" style="margin-top:10px"><input type="checkbox" id="apsDalmore"${S.dalmore === false ? '' : ' checked'}> Mention where you live <span class="small">(only ever on Pine Hill, Liberton and Dalmore appraisals)</span></label>
         ${wIn('closing', 'A closing paragraph <span class="opt">(optional: after everything else; a blank line starts a new paragraph)</span>', 3)}</div>
+      <h2 id="apsCloseH">The closing panel</h2>
+      <div class="card tight" id="apsClose"><p class="small" style="margin:0 0 6px">The end of the appraisal: your heading and blurb, their price range, the sale method, the proposed start and the marketing, then the button that opens Your priorities. The blurb can talk about fees in words, never a figure.</p>
+        <label class="f" for="apsCloseHeading" style="margin-top:0">Heading</label><input type="text" id="apsCloseHeading" maxlength="120" value="${esc(CW.heading)}">
+        <label class="f" for="apsCloseBlurb">Blurb <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="apsCloseBlurb" rows="6" maxlength="1500">${esc(CW.feeBlurb)}</textarea>
+        <label class="f" for="apsCloseButton">Button</label><input type="text" id="apsCloseButton" maxlength="60" value="${esc(CW.button)}">
+        <label class="f" for="apsCloseSignoff">Sign-off line</label><input type="text" id="apsCloseSignoff" maxlength="120" value="${esc(CW.signoff)}">
+        ${tpl ? '' : `<label class="f" for="apsStart">Proposed start date <span class="opt">(optional: shown as a tile when set)</span></label><input type="date" id="apsStart" value="${esc(/^\d{4}-\d{2}-\d{2}$/.test(String(S.startDate || '')) ? S.startDate : '')}">`}
+        <p class="small" style="margin:8px 0 0">Clear a line and the standard words are used.</p></div>
+      <h2 id="apsPriH">Your priorities</h2>
+      <div class="card tight" id="apsPri"><p class="small" style="margin:0 0 6px">The questions the button opens, one at a time. ${tpl ? 'Each appraisal from this template starts with a copy; changing it later never changes one already started.' : 'Answers stay with each question even if you change its wording, and you see the wording they saw.'} Every seller sees the same thank-you, whatever they answer.</p>
+        <label class="f" for="apsPriTitle" style="margin-top:0">Title</label><input type="text" id="apsPriTitle" maxlength="${QA.LEN.title}" value="${esc(pri.title)}">
+        <label class="f" for="apsPriPre">Opening line</label><textarea id="apsPriPre" rows="4" maxlength="${QA.LEN.feePreamble}">${esc(pri.feePreamble)}</textarea>
+        <label class="f" for="apsPriThanks">Thank-you</label><textarea id="apsPriThanks" rows="2" maxlength="${QA.LEN.thanks}">${esc(pri.thanks)}</textarea>
+        <div id="apsPriList" style="margin-top:10px">${priHTML()}</div>
+        <div class="toolbar"><button class="btn ghost" type="button" id="apsPriAdd">Add a question</button><button class="btn ghost" type="button" id="apsPriPreview">Preview as the seller</button><button class="btn link" type="button" id="apsPriReset">Reset to the standard questions</button></div>
+        <p class="small aps-missing" id="apsPriMsg" role="status"></p></div>
       <h2 id="apsDocsH">Key documents</h2>
       <div class="card tight" id="apsDocs"><p class="small" style="margin:0 0 6px">What the seller can open or download from their appraisal${tpl ? ' (each appraisal from this template starts with this list)' : ''}. Rename any of them; the title is what they see.</p>
         <div id="apsDocList">${docsHTML()}</div>
@@ -10039,12 +10078,38 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         docMsg('It is waiting to upload. It sends when there is signal; then add it from the property file.', 'err'); });
     };
     wireDocs();
+    // 050: the Your priorities editor: wording, answer type, choices, tick, helper line, counts toward, on or off; add, remove, move, reset
+    const readPri = () => {
+      pri.title = $('#apsPriTitle').value.replace(/\s+/g, ' ').trim(); pri.feePreamble = $('#apsPriPre').value.replace(/\s+/g, ' ').trim(); pri.thanks = $('#apsPriThanks').value.replace(/\s+/g, ' ').trim();
+      pri.qs = pri.qs.map((q, i) => { const type = QA.LOCKED_TEXT.includes(q.key) ? 'text' : ($('#apsPriT' + i) || {}).value || q.type;
+        return { key: q.key, text: ($('#apsPriQ' + i).value || '').replace(/\s+/g, ' ').trim(), type, counts: ($('#apsPriN' + i) || {}).value || 'none',
+          choices: type === 'choice' ? $('#apsPriC' + i).value.split('\n').map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean) : [],
+          tick: type === 'tick' ? ($('#apsPriK' + i).value || '').replace(/\s+/g, ' ').trim() : '', help: ($('#apsPriH' + i).value || '').replace(/\s+/g, ' ').trim(), off: !$('#apsPriOn' + i).checked }; });
+    };
+    const priMsg = (t, k) => { const m = $('#apsPriMsg'); m.textContent = t; m.dataset.kind = k || ''; };
+    const redrawPri = sel => { $('#apsPriList').innerHTML = priHTML(); wirePri(); if (sel) { const n = $(sel); if (n) n.focus(); } };
+    const wirePri = () => {
+      $$('select[id^="apsPriT"]').forEach(x => x.addEventListener('change', () => { const box = x.closest('.aps-pri'); $('[data-pri-choices]', box).hidden = x.value !== 'choice'; $('[data-pri-tick]', box).hidden = x.value !== 'tick'; }));
+      $$('[data-aps-pri-up], [data-aps-pri-down]').forEach(b => b.addEventListener('click', () => { readPri(); const i = +(b.dataset.apsPriUp || b.dataset.apsPriDown), to = b.dataset.apsPriUp ? i - 1 : i + 1;
+        pri.qs.splice(to, 0, pri.qs.splice(i, 1)[0]); JDIRTY = true; redrawPri(`[data-pri-i="${to}"] ${b.dataset.apsPriUp ? '[data-aps-pri-up]' : '[data-aps-pri-down]'}`); }));
+      $$('[data-aps-pri-rm]').forEach(b => b.addEventListener('click', () => { readPri(); const q = pri.qs[+b.dataset.apsPriRm];
+        if (!confirm('Remove "' + (q.text || 'this question') + '"? Answers already given stay on file. To keep it for later, untick "Ask this question" instead.')) return;
+        pri.qs.splice(+b.dataset.apsPriRm, 1); JDIRTY = true; priMsg('Removed. Save to keep the change.', 'ok'); redrawPri(); }));
+    };
+    wirePri();
+    $('#apsPriAdd').addEventListener('click', () => { readPri(); if (pri.qs.length >= QA.MAX_QS) { priMsg('Up to ' + QA.MAX_QS + ' questions.', 'err'); return; }
+      pri.qs.push({ key: QA.newKey(), text: '', type: 'text', choices: [], tick: '', help: '', off: false, counts: 'none' }); JDIRTY = true; redrawPri('#apsPriQ' + (pri.qs.length - 1)); });
+    $('#apsPriReset').addEventListener('click', () => { if (!confirm('Reset to the standard questions? Your own questions and wording here are replaced (answers already given stay on file). The title, opening line and thank-you are kept.')) return;
+      readPri(); pri.qs = QA.STANDARD(); JDIRTY = true; priMsg('The standard questions are back. Save to keep them.', 'ok'); redrawPri(); });
+    $('#apsPriPreview').addEventListener('click', e => { readPri(); const bad = APPR.closerProblem({ priorities: pri }); if (bad) { priMsg(bad, 'err'); return; } QA.open({ set: pri, preview: true, opener: e.currentTarget }); });
+    const readCloser = () => ({ heading: $('#apsCloseHeading').value.replace(/\s+/g, ' ').trim(), feeBlurb: $('#apsCloseBlurb').value.trim(), button: $('#apsCloseButton').value.replace(/\s+/g, ' ').trim(), signoff: $('#apsCloseSignoff').value.replace(/\s+/g, ' ').trim() });
     // the set-up's own parts this screen writes, for an appraisal and a template alike
-    const readCommon = () => { readShow(); readDocs(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
+    const readCommon = () => { readShow(); readDocs(); readPri(); const w = {}; ['price', 'sell', 'methods', 'plans', 'panelTitle'].forEach(k => { w[k] = $('#apsW_' + k).value.replace(/\s+/g, ' ').trim(); });
       w.methodsBlurb = $('#apsW_methodsBlurb').value.replace(/\s+/g, ' ').trim(); w.closing = $('#apsW_closing').value.trim();
       w.panel = $('#apsW_panel').value.split(/\n\s*\n/).map(x => x.replace(/\s+/g, ' ').trim()).filter(Boolean);
       return { order: order.slice(), off: Object.fromEntries([...offSet].map(k => [k, true])), words: w, dalmore: !!$('#apsDalmore').checked,
         docs: docs.map(d => Object.assign({ id: d.id, kind: d.kind, title: d.title }, d.kind === 'std' ? { std: d.std } : d.kind === 'file' ? { doc: d.doc } : { url: d.url })),
+        closer: readCloser(), priorities: JSON.parse(JSON.stringify(pri)), ...(tpl ? {} : { startDate: $('#apsStart').value || '' }),
         plansOff: $$('[data-aps-offer]').filter(c => !c.checked).map(c => c.dataset.apsOffer) }; };
     // switching template on an appraisal (one tap): its parts replaced, this appraisal's own kept; written again if it is ready
     $$('input[name="apsTplSw"]').forEach(r => r.addEventListener('change', async () => {
@@ -10155,6 +10220,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
+      ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
@@ -10163,6 +10229,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => { apsOpenAll(); window.print(); });
     if (sd) { apSentWire(rec, sd); apPendingWire(rec, () => viewAppraisalView(rec.id, false)); }
+    // 050: the closing panel's button: on Tim's own pages (presenting too) it opens Your priorities as a preview that saves nothing
+    AP_PRI = { mode: 'preview', set: (rec.setup || {}).priorities };
+    if (!present) apPriCard(rec, sd);
     top();
   }
   // in print every sale method is open (a vendor must see them all, whatever Tim recommends)
@@ -10479,6 +10548,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ev.docOpens = await apDocOpens(s.chain_id, [s]);
     if (!$('#main .loading')) return;
     AP_DOCS = { mode: 'agent', files: apSealedFiles(s.content) };
+    // 050: on Tim's look at what was sent, the button previews the questions as they are on that appraisal (saving nothing)
+    { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('setup').eq('id', s.appraisal_id)); st = ((Array.isArray(d0) ? d0[0] : d0) || {}).setup || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
     main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. This is exactly what they see, frozen when it was sent.</p>
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
@@ -10637,6 +10708,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const x = apVendorExtras(d, ps, c, rsite);
     main().innerHTML = `<div class="view-pad apv apv-vendor" id="apvVendor">${x.top}<div id="apvDoc"></div>${x.bottom}</div>`;
     AP_DOCS = { mode: 'vendor', sid: d.snapshot_id, files: apSealedFiles(c) };
+    AP_PRI = { mode: 'vendor', sid: d.snapshot_id };   // 050: their own answers, saved as they go
     AP_SEALED_SITE = ev.site || null; $('#apvDoc').innerHTML = apRenderSealed(c, ev); abWireVideos($('#apvDoc'));
     apVendorExtrasWire(d, ps, c, id, rsite);
     const pb = $('#apvProceed');
@@ -10685,6 +10757,66 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const fileIds = [].concat(...secs.filter(s => s.type === 'docs').map(s => (s.items || []).filter(i => i && i.kind === 'file' && okId(i.doc)).map(i => i.doc)));
     if (fileIds.length && okId(rec.property_id)) ev.docFiles = await apDocFiles(rec.property_id, fileIds);
     return ev;
+  }
+  /* ── 050: Your priorities. The closing panel's button opens the questions (qa-core.js QA.open): on the vendor's page their own answers,
+     saved as they go through vendor_priorities_save; on Tim's pages a preview that saves nothing. Tim's card (agent only): each person's
+     answers with the wording they saw, when, and whether it was a confirmed suggestion; his triangle (the portal suggests, he ticks);
+     the AI suggestions to tick; and what else they said. The portal takes no action toward the vendor. ── */
+  let AP_PRI = null;   // { mode: 'vendor' | 'preview', sid, set }
+  document.addEventListener('click', e => { const b = e.target && e.target.closest ? e.target.closest('.apv-doc [data-pri-open]') : null; if (!b || !AP_PRI) return; e.preventDefault(); apPriOpen(b, AP_PRI); });
+  function apPriOpen(opener, c) {
+    if (c.mode !== 'vendor') return QA.open({ set: c.set, preview: true, opener });
+    return QA.open({ opener, set: null,
+      load: async () => { const { data, error } = await sb.rpc('vendor_priorities_read', { p_snapshot: c.sid }); if (error || !data) throw new Error(netErr(error) ? 'This didn\'t open: there\'s no signal. Try again when you have signal.' : 'This didn\'t open. Please try again.'); return data; },
+      save: async (k, v) => { let e = null; try { const r = await sb.rpc('vendor_priorities_save', { p_snapshot: c.sid, p_key: k, p_value: v }); e = r.error; } catch (x) { e = x; }
+        return e ? { ok: false, message: netErr(e) ? 'That didn\'t save: there\'s no signal. Your answer is still here, so try again when you have signal.' : 'That didn\'t save: ' + String(e.message || 'please try again.').replace(/\.?$/, '.') } : { ok: true }; },
+      finish: async () => { try { await sb.rpc('vendor_priorities_finish', { p_snapshot: c.sid }); } catch (_) { } return { ok: true }; } });
+  }
+  const PRI_QUIET = [['pri_met_all', 'Met everyone they planned to'], ['pri_deciders', 'Anyone else deciding'], ['pri_preferred', 'Who they\'d most like to work with'], ['pri_other_props', 'Other properties to sell']];
+  const PRI_SRC = { questionnaire: 'Their answer before you met', appointment_confirmation: 'Their appointment confirmation', quiet_list_seller_form: 'Their Quiet List form', heard: 'What I heard from you (ticked)' };
+  async function apPriCard(rec, sd) {
+    const box = $('#apPri'); if (!box) return;
+    const chain = (sd && sd.chain) || await apChainOf(rec.id);
+    let rows = [], ans = [];
+    try { rows = (await must(sb.from('appraisal_priorities').select('*').eq('chain_id', chain))) || []; } catch (_) { rows = []; }
+    if (rows.length) { try { ans = (await must(sb.from('qa_answers').select('question_key,value,answered_at,source_ref').eq('source', 'appraisal_priorities').in('source_ref', rows.map(r => r.id)))) || []; } catch (_) { ans = []; } }
+    if (!$('#apPri')) return;
+    const snaps = (sd && sd.snaps) || [], who = em => apWho(snaps.find(x => (x.recipients || []).some(r => String(r.email).toLowerCase() === em)) || snaps[0], em);
+    const ranges = (rec.fields || {}).ranges || [];
+    const person = r => {
+      const set = QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });
+      const sug = QA.triangle(set, A, ranges), C = r.corners || {}, ticks = { time: !!(C.time && C.time.on), motivation: !!(C.motivation && C.motivation.on), price: !!(C.price && C.price.on) };
+      const n = ['time', 'motivation', 'price'].filter(k => ticks[k]).length, at = t => t ? fmtDT(t) : '';
+      const status = r.finished_at ? 'Finished ' + at(r.finished_at) : r.started_at ? 'Started ' + at(r.started_at) + ', not finished yet' : 'Not started';
+      const qtext = k => (set.qs.find(q => q.key === k) || {}).text || k;
+      const answered = set.qs.map(q => q.key).concat(mine.map(a => a.question_key).filter(k => !set.qs.some(q => q.key === k))).map(k => mine.find(a => a.question_key === k)).filter(Boolean);
+      const sugs = Object.entries(r.suggestions || {});
+      return `<div class="ap-pri-p" data-pri-row="${esc(r.id)}"><h3 style="margin:10px 0 2px" translate="no">${esc(who(r.email))}</h3><p class="small" style="margin:0 0 8px">${esc(status)}${r.finished_at && !r.seen_at ? ` <button class="btn link" type="button" data-pri-seen="${esc(r.id)}">Done: take it off Needs you</button>` : ''}</p>
+        <div class="ap-tri">${QA.triangleSvg(ticks)}<div class="ap-tri-c">${['time', 'motivation', 'price'].map(k => `<label class="ap-tri-k"><input type="checkbox" data-pri-corner="${k}" data-pri-id="${esc(r.id)}"${ticks[k] ? ' checked' : ''}> <strong>${QA.COUNT_NAMES[k]}</strong></label>
+          <p class="small ap-tri-s" data-pri-sug="${k}">Suggested: ${sug[k].met === true ? 'met' : sug[k].met === false ? 'not met' : 'not enough to go on'}. ${esc(sug[k].why)}</p>`).join('')}
+          <p class="ap-tri-line" data-pri-line>${esc(QA.triangleLine(n))}</p><p class="small" style="margin:0">You decide the next step. Nothing is sent to them from here.</p></div></div>
+        ${PRI_QUIET.some(([k]) => A[k]) ? `<ul class="ap-pri-quiet small">${PRI_QUIET.filter(([k]) => A[k]).map(([k, l]) => `<li><strong>${esc(l)}:</strong> ${esc(QA.answerWords(A[k]))}</li>`).join('')}</ul>` : ''}
+        ${answered.length ? `<details class="acc"><summary>Their answers (${answered.length})</summary><div class="in"><ol class="ap-pri-ans">${answered.map(a => `<li data-pri-ans="${esc(a.question_key)}"><p class="small" style="margin:0"><strong>${esc((a.value && a.value.q) || qtext(a.question_key))}</strong></p>
+          <p style="margin:2px 0">${esc(QA.answerWords(Object.assign({}, a.value, { tickLabel: (set.qs.find(q => q.key === a.question_key) || {}).tick })))}</p><p class="small" style="margin:0">${esc(fmtDT(a.answered_at))}${a.value && a.value.confirmed ? ' · Confirmed your suggestion' : a.value && a.value.from_suggestion ? ' · Changed your suggestion' : ''}</p></li>`).join('')}</ol></div></details>` : ''}
+        ${sugs.length ? `<details class="acc"${sugs.some(([, x]) => !x.shown) ? ' open' : ''}><summary>Suggestions from what they've told you (${sugs.length})</summary><div class="in"><p class="small" style="margin:0 0 6px">Tick the ones they should see. They show as "From what you've told Tim so far: ... Is that still right?", and count as an answer only once they confirm or change it.</p>
+          ${sugs.map(([k, x]) => `<div class="ap-pri-sug"><label class="aps-show"><input type="checkbox" data-pri-show="${esc(k)}" data-pri-id="${esc(r.id)}"${x.shown ? ' checked' : ''}> Show them: <strong>${esc(qtext(k))}</strong></label>
+            <p style="margin:2px 0 2px 26px">${esc(QA.answerWords(x.answer))}</p><p class="small" style="margin:0 0 6px 26px">From: ${(x.sources || []).map(sx => esc(PRI_SRC[sx.kind] || sx.kind) + (sx.text ? ': "' + esc(String(sx.text).slice(0, 160)) + '"' : '')).join('; ')}</p></div>`).join('')}</div></details>` : ''}</div>`;
+    };
+    box.innerHTML = `<h2>Your priorities</h2><p class="small" style="margin:0 0 6px">Only you see this. Each person who opens the questions from their appraisal shows here, with the wording they saw.</p>
+      ${rows.length ? rows.map(person).join('<hr class="soft" style="margin:12px 0">') : '<p class="small" id="apPriNone">No answers yet.</p>'}
+      <div class="toolbar"><button class="btn ghost" type="button" id="apPriSuggest">Suggest answers from what they've told you</button></div><p class="small" style="margin:0">Drafted only from what they've told you in writing and the What I heard lines you ticked for them. Nothing shows to them until you tick it.</p>`;
+    $$('[data-pri-corner]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
+      const { error } = await sb.rpc('agent_priorities_corner', { p_id: c.dataset.priId, p_corner: c.dataset.priCorner, p_on: c.checked }); c.disabled = false;
+      if (error) { c.checked = !c.checked; return toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } apPriCard(rec, sd); }));
+    $$('[data-pri-show]', box).forEach(c => c.addEventListener('change', async () => { c.disabled = true;
+      const { error } = await sb.rpc('agent_priorities_show', { p_id: c.dataset.priId, p_key: c.dataset.priShow, p_on: c.checked }); c.disabled = false;
+      if (error) { c.checked = !c.checked; toast(netErr(error) ? 'Not saved: no signal.' : error.message, 'err'); } }));
+    $$('[data-pri-seen]', box).forEach(b => b.addEventListener('click', async () => { b.disabled = true; const { error } = await sb.rpc('agent_priorities_seen', { p_id: b.dataset.priSeen }); if (error) { b.disabled = false; return; } apPriCard(rec, sd); }));
+    const sg = $('#apPriSuggest'); sg.addEventListener('click', async () => { sg.disabled = true; atBtn(sg, 'Reading what they\'ve told you...', 'busy');
+      let data = null, error = null; try { const r = await sb.functions.invoke('doc-prefill', { body: { mode: 'priorities_prefill', appraisal_id: chain } }); data = r.data; error = r.error; } catch (e) { error = e; }
+      const j = await fnJson(data, error); sg.disabled = false;
+      if (!j || !j.ok) { atBtn(sg, (j && (j.message || j.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'That didn\'t work. Try again in a minute.'), 'err'); return; }
+      atBtn(sg, j.suggested ? `${j.suggested} suggestion${j.suggested === 1 ? '' : 's'} drafted. Tick the ones to show.` : 'Nothing new to suggest.', 'ok'); setTimeout(() => apPriCard(rec, sd), 400); });
   }
   // 049: the standard documents as the site serves them now: the REA guides from guides.json (the same files the agreement flow gives),
   // the sample agreement from the shared drawing. Passed at Send, so the sealed copy names the very files the live page offered.

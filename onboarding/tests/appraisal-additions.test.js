@@ -274,7 +274,9 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   expect(out.contactFor.off.phone === '' && out.contactFor.off.email === '' && out.contactFor.on.phone === '021 000 000' && out.contactFor.on.email === 'tim@example.test' && out.contactFor.verbs.join('|') === 'Call or text|Call|Text|' && out.contactFor.none.phone === '',
     'contact: off means off; the closing line reads Call or text, Call, or Text: ' + JSON.stringify(out.contactFor));
   const look = async () => { await p.goto(PB + 'appraisals/AVX'); await wait(p, 1400);
-    const r = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), c = D.querySelector('.apv-close'), pr = D.querySelector('.apv-about-contact');
+    // 050 (look 8): the live page ends with the closing panel; the closing line (drawn on copies sealed before) is checked as such a copy draws it
+    const r = await p.evaluate(() => { const D = document.querySelector('#apvDoc'), pr = D.querySelector('.apv-about-contact'), h = document.createElement('div');
+      h.innerHTML = window.APPR.render({ address: 'RB', setup: { v: 1 }, look: 7, fields: {}, sections: [{ type: 'para', text: 'RB' }] }, {}); const c = h.querySelector('.apv-close');
       return { sig: (D.querySelector('.apv-sig') || {}).textContent || '', close: c ? c.textContent : null, print: pr ? pr.textContent : null, all: D.innerHTML }; });
     await p.click('#apvDoc .apv-avatar'); await wait(p, 300);
     r.dlg = await p.evaluate(() => { const g = document.querySelector('#aboutDlg'); return { acts: Array.from(g.querySelectorAll('.ab-act')).map(a => a.textContent), html: g.innerHTML }; }); await p.keyboard.press('Escape');
@@ -290,7 +292,7 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   await setCh({ call: true, text: true, email: true }); cv = await look();
   expect(/Call or text Tim on/.test(cv.close || '') && /tim@mcguire\.co\.nz/.test(cv.sig), 'switches back on: Call or text, and the email in the signature');
   { const src = fs.readFileSync(path.join(__dirname, '..', 'src', 'appraisal-core.js'), 'utf8'), cfBody = (/function contactFor\(S\) \{[\s\S]*?\n  \}/.exec(src) || [''])[0], uses = (src.replace(cfBody, '').match(/\bS\.(phone|email)\b/g) || []).length;
-    expect(cfBody && uses === 0 && /CF\.phone, CF\.email/.test(src) && /if \(written && CF\.phone\)/.test(src) && /cf = contactFor\(S\)/.test(src), 'contact: the signature, closing and print lines all go through contactFor (' + uses + ' direct uses)'); }
+    expect(cfBody && uses === 0 && /CF\.phone, CF\.email/.test(src) && /if \(written && CF\.phone(?: && OLD_LOOK < 8)?\)/.test(src) && /cf = contactFor\(S\)/.test(src), 'contact: the signature, closing and print lines all go through contactFor (' + uses + ' direct uses)'); }
 
   // C: the personal video: sections screen, then the appraisal; nothing from YouTube until pressed
   await p.goto(PB + 'appraisals/AVX/sections'); await wait(p, 1000);

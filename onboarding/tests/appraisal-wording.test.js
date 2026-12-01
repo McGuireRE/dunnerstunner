@@ -93,7 +93,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const check = (t, ch, which, label) => { const want = which === 'new' ? 0 : 1, not = 1 - want;
     PAIRS.forEach(pr => { expect(t.includes(pr[want]), label + ': shows "' + pr[want] + '"'); expect(!t.includes(pr[not]), label + ': never "' + pr[not] + '"'); });
     expect(ch.includes(which === 'new' ? 'Price opinion' : 'My opinion') && !ch.includes(which === 'new' ? 'My opinion' : 'Price opinion'), label + ': the jump chip: ' + ch.join('|'));
-    KEPT.forEach(k => expect(t.includes(k), label + ': keeps "' + k + '"'));
+    // 050 (look 8): the closing line gives way to the closing panel, so "Questions at any stage?" is kept only on a copy sealed before
+    KEPT.filter(k => which !== 'new' || k !== 'Questions at any stage?').forEach(k => expect(t.includes(k), label + ': keeps "' + k + '"'));
     if (which === 'new') expect(!/\bI would expect\b|\bI'd recommend\b|\bI recommend\b|\bI picked\b|\bmy clients\b|\bmy Google\b|\bI'm ready\b|\bI bring\b/.test(t), label + ': no old phrase anywhere'); };
 
   const X = await mk(390); const p = X.p;
@@ -119,7 +120,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   // the price section and the closing line, for the report
   await p.evaluate(() => [...document.querySelectorAll('#apvDoc h2')].find(h => h.textContent === 'The price opinion').scrollIntoView());
   await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_wording_price_390_light.png') });
-  await p.evaluate(() => document.querySelector('.apv-close').scrollIntoView({ block: 'center' }));
+  await p.evaluate(() => document.querySelector('.apv-close, .apv-cp').scrollIntoView({ block: 'center' }));
   await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_wording_close_390_light.png') });
   // Send: sealed with the new words, look 5, drawn exactly as the live page
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
@@ -151,7 +152,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
     const hand = A.render({ address: 'RB', setup: {}, fields: { method: { text: "I'd recommend an auction in week 4, while the first wave of buyers is at its strongest." } }, sections: [{ type: 'heading', text: 'My opinion of price' }, { type: 'para', text: 'RB.' }, { type: 'method' }] }, {});
     // a copy sealed from look 5 holds the new words, written at Send (046); the drawing never maps a copy's words
     const sealed = look => { const r = Object.assign(rec(look), { sections: rec(look).sections.map(A.reword) }); r.fields.method = Object.assign({}, r.fields.method, { text: A.remethod(r.fields.method.text) }); return r; };
-    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }]) }))(sealed(7)), ev), old: A.render(rec(4), ev), hand,
+    return { live: A.render(rec(undefined), ev), five: A.render(sealed(5), ev), five0: A.render(rec(5), ev), six: A.render(sealed(6), ev), seven: A.render((r => Object.assign(r, { sections: r.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer' }]) }))(sealed(8)), ev), old: A.render(rec(4), ev), hand,
       label: A.MOCKUP_LABEL, reword: A.reword({ type: 'home', label: 'A mockup of how your listing could look, to show you how I would present your home. It is not live, and nothing has been advertised.' }).label,
       methods: ['deadline', 'tender', 'auction', 'eoi', 'negotiation'].map(k => A.methodSentence({ kind: 'weeks', weeks: 4 }, k)) }; });
   const C = out.core;

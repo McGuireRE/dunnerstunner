@@ -9,7 +9,7 @@
 //   appraisal_draft:  LW3 phase B (036). Sonnet drafts one part of the appraisal's own words (What I heard from you, the mockup's
 //                     advertisement, the ideal buyers) from what is on file, never the client heart. Saved (appraisal_drafts) and
 //                     returned for Tim to edit and tick; nothing reaches the vendor's page until he does.
-import { BUYER_CHECK_PURPOSE, buildBuyerRequest, buildDraftRequest, buildReportReadRequest, buyerFacts, DRAFT_PARTS, DRAFT_PURPOSE, draftInputs, MODEL_DRAFT, MODEL_READ, NO_TOOL_MESSAGE,
+import { PRIORITIES_PURPOSE, buildPrioritiesRequest, readPrioritiesResult, BUYER_CHECK_PURPOSE, buildBuyerRequest, buildDraftRequest, buildReportReadRequest, buyerFacts, DRAFT_PARTS, DRAFT_PURPOSE, draftInputs, MODEL_DRAFT, MODEL_READ, NO_TOOL_MESSAGE,
   noToolError, pdfPageCount, readBuyerResult, readDraftResult, readReportResult, REPORT_MAX_BYTES, REPORT_MAX_PAGES, REPORT_READ_PURPOSE } from "./prefill_shared.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -130,4 +130,37 @@ export async function draftPart(d: AiDeps, body: any, agent: string): Promise<Ou
   const saved = await d.rpc("appraisal_draft_save", { p_appraisal: aid, p_part: part, p_result: res.result, p_inputs: inp.inputs, p_model: MODEL_DRAFT, p_actor: agent });
   if (saved.error || !saved.data) return { status: 409, body: { ok: false, error: "The draft couldn't be saved: " + ((saved.error && saved.error.message) || "try again.") } };
   return { status: 200, body: { ok: true, draft_id: saved.data, part, result: res.result, usage: { input: usage.input_tokens || 0, output: usage.output_tokens || 0 } } };
+}
+
+// 050: suggested answers for "Your priorities", for each person the appraisal went to (before sending, its owners and contacts), from
+// ONLY what that person has told Tim in writing and the What I heard lines he ticked for them to see (appraisal_priorities_inputs, the
+// service role: the database gathers it, never Tim's notes, the client heart or Relab). Haiku; one call per person with anything to go
+// on, each logged in ai_calls with the appraisal's id. Saved unticked (appraisal_priorities_suggest_save); a suggestion Tim already ticked
+// is kept. Nothing reaches the vendor until he ticks it.
+export async function prioritiesPrefill(d: AiDeps, body: any, agent: string): Promise<Out> {
+  const aid = body.appraisal_id;
+  if (!UUID.test(String(aid || ""))) return { status: 400, body: { error: "Bad request" } };
+  const inp = await d.rpc("appraisal_priorities_inputs", { p_chain: aid });
+  if (inp.error || !Array.isArray(inp.data)) return { status: 404, body: { ok: false, error: (inp.error && inp.error.message) || "Appraisal not found" } };
+  const people = (inp.data as any[]).filter((p) => p && Array.isArray(p.sources) && p.sources.length && p.set && Array.isArray(p.set.qs));
+  if (!people.length) return { status: 200, body: { ok: false, reason: "nothing", message: "There's nothing to suggest from yet: they haven't told you anything in writing, and no What I heard lines are ticked." } };
+  const key = d.aiKey();
+  if (!key) return { status: 200, body: { ok: false, reason: "off", message: "Suggestions aren't switched on yet." } };
+  let suggested = 0, failed = 0;
+  for (const p of people) {
+    const request = buildPrioritiesRequest(p.set.qs, p.sources);
+    let r: { ok: boolean; status: number; body: any };
+    try { r = await d.callModel(request, 45000); } catch (e: any) { r = { ok: false, status: 0, body: { error: { message: String(e?.message || e) } } }; }
+    const usage = r.body?.usage || {};
+    const base = { purpose: PRIORITIES_PURPOSE, model: MODEL_READ, input_tokens: usage.input_tokens || 0, output_tokens: usage.output_tokens || 0, appraisal_id: aid, files: 0 };
+    if (!r.ok) { failed++; await d.logAi({ ...base, ok: false, error: String(r.body?.error?.message || r.status).slice(0, 300) }, agent); continue; }
+    let res: ReturnType<typeof readPrioritiesResult> | null = null; try { res = readPrioritiesResult(r.body, p.set.qs, p.sources); } catch (_) { res = null; }
+    if (!res || res.noTool) { failed++; await d.logAi({ ...base, ok: false, error: noToolError(r.body) }, agent); continue; }
+    await d.logAi({ ...base, ok: true, error: null }, agent);
+    const saved = await d.rpc("appraisal_priorities_suggest_save", { p_chain: aid, p_email: p.email, p_suggestions: res.suggestions, p_model: MODEL_READ });
+    if (saved.error) { failed++; continue; }
+    suggested += Number(saved.data) || 0;
+  }
+  if (failed && !suggested) return { status: 200, body: { ok: false, reason: "failed", message: "The AI didn't give usable suggestions this time. Try again in a minute." } };
+  return { status: 200, body: { ok: true, people: people.length, suggested, failed } };
 }

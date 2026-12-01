@@ -123,7 +123,9 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   const jpg = name => ({ name, mimeType: 'image/jpeg', buffer: TINY });
   const page = id => PB + 'appraisals/' + id + '/comps';
   const ruleItems = p => p.$$eval('#cmpRuleList li', l => l.map(x => x.dataset.kind + ':' + x.textContent));
-  const banned = t => /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t);
+  // 050: the closing panel's blurb talks about the fee in words (never a figure); it is taken out before checking the rest
+  const BLURB_RE = /Until you've decided who you want representing you[\s\S]*?confirmed in writing\./g;
+  const banned = t => { t = String(t).replace(BLURB_RE, ''); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
 
   // ── 1. The phase A appraisal with no comparables draws exactly as before; Tim's tools add Comparables ──
   let X = await mk(390, 'light'), p = X.p;

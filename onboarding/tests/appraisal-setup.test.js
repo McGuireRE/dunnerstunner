@@ -68,7 +68,9 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   const note = (p, id) => p.evaluate(i => { const n = document.getElementById('bn-' + i); return n && !n.hidden ? n.textContent + '|' + n.dataset.kind : null; }, id);
   const docText = p => p.evaluate(() => document.querySelector('#main').innerText);
   const shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `appraisal_setup_${n}.png`), fullPage: true });
-  const banned = t => /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t);
+  // 050: the closing panel's blurb talks about the fee in words (Tim, 1 December 2026), never a figure; everything else never names it
+  let BLURB = '';
+  const banned = t => { t = BLURB ? String(t).split(BLURB).join('') : String(t); return /\bas[\s-]+is\b/i.test(t) || /\bfees?\b/i.test(t) || /\bcommissions?\b/i.test(t); };
   // the choice inputs are hidden behind their labels (as across the app): set one as a tap would, with the events the page listens for
   const tick = (p, sel) => p.evaluate(q => { const i = document.querySelector(q); if (!i) throw new Error('no ' + q); if (!i.checked) { i.click(); } }, sel);
   const pick = (p, name, v) => tick(p, `input[name="${name}"][value="${v}"]`);
@@ -157,7 +159,9 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(r.private_notes === 'Weak point: the invented sample roof needs work.' && r.prepared_for === 'Robin and Sam' && !!r.prepared_on, 'private notes, who it is for and the date saved');
   const calls = await p.evaluate(() => JSON.parse(localStorage.getItem('mockApprCalls') || '[]').map(c => c.name));
   expect(calls.filter(c => c === 'agent_appraisal_save').length === 1 && calls.includes('agent_appraisal_create'), 'only the good save reached the database: ' + calls);
-  expect(!banned(JSON.stringify(r.sections)), 'nothing written says "as is", fee or commission');
+  BLURB = await p.evaluate(() => window.APPR.CLOSER.feeBlurb);
+  expect(!banned(JSON.stringify(r.sections)), 'nothing written says "as is", fee or commission (the panel\'s blurb apart, which names no figure)');
+  expect(!/[0-9$%]/.test(BLURB), 'the panel\'s blurb holds no figure');
 
   // ── 3. The written appraisal: the agreed order and what each section says ──
   await p.click('#apsAfter a[data-plink$="' + fromProp.id + '"]'); await wait(p, 800);

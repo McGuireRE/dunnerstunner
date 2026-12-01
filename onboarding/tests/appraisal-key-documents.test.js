@@ -128,7 +128,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Docs Road, Rbvale', 
   await click(p, '#apsSave'); await wait(p, 1500);
   d = await db(p); const R = d.appraisal_views[0];
   out.saved = (R.setup.docs || []).map(x => x.kind + ':' + x.title);
-  expect(out.saved.length === 6 && R.sections[R.sections.length - 1].type === 'docs' && R.sections[R.sections.length - 1].items.length === 6, 'kept with the set-up and written last: ' + JSON.stringify(out.saved));
+  expect(out.saved.length === 6 && R.sections[R.sections.length - 2].type === 'docs' && R.sections[R.sections.length - 2].items.length === 6 && R.sections[R.sections.length - 1].type === 'closer', 'kept with the set-up and written last, before the closing panel (050): ' + JSON.stringify(out.saved));
 
   // ── the appraisal, live: Download and Open ──
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2000);
@@ -156,7 +156,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Docs Road, Rbvale', 
   await click(p, '#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   const sd = S && S.content.sections.find(s => s.type === 'docs');
-  expect(S && S.content.look === 7 && sd && sd.items.length === 6, 'sealed at look 7 with the list: ' + JSON.stringify(S && S.content.look));
+  expect(S && S.content.look >= 7 && sd && sd.items.length === 6, 'sealed (look 7 from 049, 8 from 050) with the list: ' + JSON.stringify(S && S.content.look));
   const fileItem = sd && sd.items.find(i => i.id === 'd-' + D1);
   expect(sd && sd.items[0].file === 'guides/rea-agency-agreement-guide-2022-en.pdf' && sd.items[0].version === 'August 2022' && sd.items[3].url === PK && fileItem && fileItem.path === DOCS[0].path
     && S.paths.some(x => x.bucket === 'property-files' && x.path === DOCS[0].path) && S.files.some(x => x.path === DOCS[0].path), 'each frozen: the guide by its versioned file, the packages by their address, the PDF by its path, sealed with the files');
