@@ -1060,14 +1060,17 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     if(!isAgentMe()) return bad('Agent only'); const v=(DB.appraisal_views||[]).find(x=>x.id===a.p_appraisal); if(!v||!v.property_id) return bad('Not found');
     const chain=apChain(v.id), owners=[]; PP().filter(x=>x.property_id===v.property_id&&(x.role||'owner')==='owner'&&/.@./.test(String(x.email||''))).sort((x,y)=>(x.position||0)-(y.position||0)).forEach(x=>{ const em2=String(x.email).trim().toLowerCase(); if(owners.some(o=>o.email===em2)) return;
       const pl=PLK().find(l=>l.source==='property_people'&&l.source_id===x.id); owners.push({email:em2,name:String(x.pref_name||'').trim()||String(x.legal_name||'').trim()||em2,contact_id:x.contact_id||(pl?pl.contact_id:null)}); });
-    if(name==='agent_priorities_people') return ok({people:owners.map(o=>({email:o.email,name:o.name,started:PRI().some(r=>r.chain_id===chain&&r.email===o.email&&r.started_at)})),together_started:PRI().some(r=>r.chain_id===chain&&r.together&&r.started_at)});
-    const w=String(a.p_who||'').trim().toLowerCase(); if(!(w==='together'||owners.some(o=>o.email===w))) return bad('Choose who is answering');
+    // a shared set belongs to exactly the owners on file when it was made: a different group gets a new one, never merged (053)
+    const gkey='together:'+owners.map(o=>o.email).sort().join(',');
+    if(name==='agent_priorities_people') return ok({people:owners.map(o=>({email:o.email,name:o.name,started:PRI().some(r=>r.chain_id===chain&&r.email===o.email&&r.started_at)})),together_started:PRI().some(r=>r.chain_id===chain&&r.email===gkey&&r.started_at)});
+    let w=String(a.p_who||'').trim().toLowerCase(); if(!(w==='together'||owners.some(o=>o.email===w))) return bad('Choose who is answering');
+    if(w==='together'){ if(!owners.length) return bad('No owner on the property file has an email yet'); w=gkey; }
     const st=priFor(v.id), r0=PRI().find(x=>x.chain_id===chain&&x.email===w);
     if(name==='agent_priorities_together_read'){ const ans={}; if(r0) QA().filter(x=>x.source==='appraisal_priorities'&&x.source_ref===r0.id).forEach(x=>{ ans[x.question_key]=c(x.value); });
       return ok({set:Object.assign({},st,{qs:st.qs.map(q=>{ const o=Object.assign({},q); delete o.counts; return o; })}),answers:ans,finished:!!(r0&&r0.finished_at)}); }
-    const row=()=>{ let r=r0; const mem=w==='together'?owners.map(o=>o.email).sort():[], cid=w==='together'?null:(owners.find(o=>o.email===w)||{}).contact_id||null, sn=APS().find(x=>x.appraisal_id===v.id);
-      if(!r){ r={id:uid(),chain_id:chain,property_id:v.property_id,snapshot_id:sn?sn.id:null,email:w,contact_id:cid,qset:st,started_at:now(),updated_at:now(),finished_at:null,seen_at:null,seen_by:null,corners:{},suggestions:{},suggested_at:null,suggest_model:null,together:w==='together',members:mem,with_tim_at:now(),with_tim_by:me.email}; PRI().push(r); }
-      else Object.assign(r,{qset:st,contact_id:r.contact_id||cid,members:[...new Set((r.members||[]).concat(mem))].sort(),started_at:r.started_at||now(),updated_at:now(),with_tim_at:now(),with_tim_by:me.email}); return r; };
+    const row=()=>{ let r=r0; const tg=w.startsWith('together:'), mem=tg?owners.map(o=>o.email).sort():[], cid=tg?null:(owners.find(o=>o.email===w)||{}).contact_id||null, sn=APS().find(x=>x.appraisal_id===v.id);
+      if(!r){ r={id:uid(),chain_id:chain,property_id:v.property_id,snapshot_id:sn?sn.id:null,email:w,contact_id:cid,qset:st,started_at:now(),updated_at:now(),finished_at:null,seen_at:null,seen_by:null,corners:{},suggestions:{},suggested_at:null,suggest_model:null,together:tg,members:mem,with_tim_at:now(),with_tim_by:me.email}; PRI().push(r); }
+      else Object.assign(r,{qset:st,contact_id:r.contact_id||cid,started_at:r.started_at||now(),updated_at:now(),with_tim_at:now(),with_tim_by:me.email}); return r; };
     if(name==='agent_priorities_in_person_save'){ const q=st.qs.find(x=>x.key===a.p_key&&!x.off); if(!q) return bad('That question isn\'t on this appraisal');
       const pv=Object.assign({},a.p_value||{}); delete pv.confirmed; delete pv.from_suggestion; let v2; try{ v2=priAns(q,pv); }catch(e){ return bad(e.message); } if(!v2) return bad('Add an answer first');
       v2=Object.assign({},v2,{with_tim:true}); const r=row(); if(!(DB.qa_questions||=[]).some(x=>x.key===a.p_key)) DB.qa_questions.push({key:a.p_key,text:q.text.slice(0,300),kind:q.type==='choice'?'choice':'text',grp:'priorities',position:700,vendor_visible:true,active:true});

@@ -3,7 +3,8 @@
 -- runs the checks and then raises, which undoes it all. Nothing is kept. Lower case reads as expected; CAPITALS mean something was wrong.
 -- Needs the stand-in chain to 052 with tests/cron-standin.sql (local PostgreSQL only, never live). Invented data only (marked RB).
 do $t$
-declare out text := ''; x text; j jsonb; pid uuid; aid uuid; aid2 uuid; aid3 uuid; sid uuid; cid uuid; tid1 uuid; tid2 uuid; rid uuid; tr uuid; n int; qtext text;
+declare out text := ''; x text; j jsonb; pid uuid; aid uuid; aid2 uuid; aid3 uuid; sid uuid; cid uuid; tid1 uuid; tid2 uuid; rid uuid; tr uuid; tr2 uuid; tr3 uuid; n int; qtext text;
+  dana text := '{"sub":"00000000-0000-4000-8000-0000000000f5","email":"rb-dana@example.com","role":"authenticated"}';
   others_before text; sb_before text; inp_before text; sug_before text; snaps_before text; trg_before text; pol_before text;
   vendor text := '{"sub":"00000000-0000-4000-8000-0000000000f1","email":"rb-owner@example.com","role":"authenticated"}';
   other text := '{"sub":"00000000-0000-4000-8000-0000000000f2","email":"rb-co-owner@example.com","role":"authenticated"}';
@@ -51,10 +52,10 @@ begin
   if x is distinct from snaps_before then out := out || 'A SEALED COPY CHANGED; '; else out := out || 'sealed copies unchanged; '; end if;
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
     and p.proname not in ('appraisal_snapshot_build', 'appraisal_priorities_inputs', 'appraisal_priorities_suggest_save', 'qa_priorities_mine', 'ap_blurb_old', 'ap_blurb_new', 'ap_pri_words', 'ap_pri_owners',
-      'ap_pri_view', 'ap_pri_chain', 'ap_pri_who', 'ap_pri_row_tim', 'agent_priorities_people', 'agent_priorities_together_read', 'agent_priorities_in_person_save', 'agent_priorities_in_person_finish');
+      'ap_pri_view', 'ap_pri_chain', 'ap_pri_who', 'ap_pri_row_tim', 'ap_pri_group', 'ap_pri_group_key', 'guard_pri_members', 'agent_priorities_people', 'agent_priorities_together_read', 'agent_priorities_in_person_save', 'agent_priorities_in_person_finish');
   if x is distinct from others_before then out := out || 'ANOTHER FUNCTION CHANGED; '; else out := out || 'every other function unchanged; '; end if;
-  select string_agg(tgrelid::regclass::text || '.' || tgname || '.' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal;
-  if x is distinct from trg_before then out := out || 'A TRIGGER CHANGED; '; else out := out || 'every trigger unchanged; '; end if;
+  select string_agg(tgrelid::regclass::text || '.' || tgname || '.' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal and tgname <> 'appraisal_priorities_members_kept';
+  if x is distinct from trg_before then out := out || 'A TRIGGER CHANGED; '; else out := out || 'every earlier trigger unchanged (one new: a shared set''s owners never change); '; end if;
   select string_agg(tablename || '.' || policyname || '.' || permissive || '.' || md5(coalesce(qual, '')), ',' order by tablename, policyname) into x from pg_policies where schemaname = 'public' and policyname <> 'qa_answers_priorities_shared';
   if x is distinct from pol_before then out := out || 'A POLICY CHANGED; '; else out := out || 'every earlier policy unchanged; '; end if;
   x := replace(replace(pg_get_functiondef('public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure), $b$__B__$b$, ''), '''v'', 1, ''look'', 10, ''title''', '''v'', 1, ''look'', 9, ''title''');
@@ -114,7 +115,7 @@ begin
      and (select with_tim_by from public.appraisal_priorities where id = rid) = 'rb-agent@example.com' and not (select together from public.appraisal_priorities where id = rid)
     then out := out || 'an answer saves for that person, marked with Tim in person, recorded by Tim, on their contact (a confirm flag dropped); '; else out := out || 'IN-PERSON SAVE WRONG; '; end if;
   perform public.agent_priorities_in_person_save(aid, 'together', 'pri_prompt', '{"text":"RB we all want a quiet sale"}');
-  select id into tr from public.appraisal_priorities where chain_id = aid and email = 'together';
+  select id into tr from public.appraisal_priorities where chain_id = aid and together;
   if (select together and members = array['rb-co-owner@example.com', 'rb-owner@example.com'] and contact_id is null from public.appraisal_priorities where id = tr)
     then out := out || 'all of us together: one shared set linked to every owner on file; '; else out := out || 'TOGETHER ROW WRONG; '; end if;
   j := public.agent_priorities_together_read(aid, 'together');
@@ -155,6 +156,44 @@ begin
   n := public.appraisal_priorities_suggest_save(aid, 'rb-owner@example.com', '{"pri_price":{"answer":{"text":"RB x"},"sources":[{"kind":"tims_notes","question":"Q","text":"x"}]}}', 'rb-model');
   if n = 0 then out := out || 'never on anything else; '; else out := out || 'OTHER SOURCE KEPT; '; end if;
   -- the shared-set row can't pretend to be a person, nor a person's row be shared
-  begin update public.appraisal_priorities set together = true where id = rid; out := out || 'A PERSON''S ROW BECAME SHARED; '; exception when check_violation then out := out || 'a person''s row can''t become shared; '; end;
+  begin update public.appraisal_priorities set together = true where id = rid; out := out || 'A PERSON''S ROW BECAME SHARED; '; exception when others then out := out || 'a person''s row can''t become shared; '; end;
+  begin update public.appraisal_priorities set members = members || array['rb-stranger@example.com'] where id = tr; out := out || 'A SHARED SET GAINED A MEMBER; '; exception when others then out := out || 'a shared set''s owners never change; '; end;
+
+  -- ── a shared set belongs to exactly the owners there when it was made ──
+  -- Casey is removed from the property; Tim then starts "All of us together" with Robin alone: a new set, never merged into the first
+  delete from public.person_links where source = 'property_people' and source_id = (select id from public.property_people where property_id = pid and email = 'rb-co-owner@example.com');
+  delete from public.property_people where property_id = pid and email = 'rb-co-owner@example.com';
+  perform set_config('request.jwt.claims', agentj, true); execute 'set local role authenticated';
+  perform public.agent_priorities_in_person_save(aid, 'together', 'pri_prompt', '{"text":"RB after Casey left"}');
+  execute 'reset role';
+  select id into tr2 from public.appraisal_priorities where chain_id = aid and together and id <> tr;
+  if tr2 is not null and (select members from public.appraisal_priorities where id = tr2) = array['rb-owner@example.com'] and (select members from public.appraisal_priorities where id = tr) = array['rb-co-owner@example.com', 'rb-owner@example.com']
+     and (select value->>'text' from public.qa_answers where source_ref = tr and question_key = 'pri_prompt') = 'RB we all want a quiet sale'
+    then out := out || 'with an owner gone, together starts a new set (the first set and its owners untouched); '; else out := out || 'NO NEW SET AFTER A REMOVAL; '; end if;
+  perform set_config('request.jwt.claims', other, true); execute 'set local role authenticated';
+  select count(*) into n from public.qa_answers where source = 'appraisal_priorities' and source_ref in (tr, tr2);
+  if n = 0 then out := out || 'the removed owner reads neither set, at once; '; else out := out || 'THE REMOVED OWNER STILL READS (' || n || '); '; end if;
+  execute 'reset role';
+  -- Dana is added later; together again: a third set, and Dana reads only that one
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (pid, 5, 'Dana Rbowner', 'Dana', 'rb-dana@example.com', 'owner');
+  perform set_config('request.jwt.claims', agentj, true); execute 'set local role authenticated';
+  j := public.agent_priorities_people(aid);
+  if not (j->'together_started')::boolean then out := out || 'a new group starts afresh; '; else out := out || 'A NEW GROUP SEES AN OLD SET AS STARTED; '; end if;
+  j := public.agent_priorities_together_read(aid, 'together');
+  if j->'answers' = '{}'::jsonb then out := out || 'and Tim sees none of an earlier group''s answers under it; '; else out := out || 'AN EARLIER GROUP''S ANSWERS CARRIED OVER; '; end if;
+  perform public.agent_priorities_in_person_save(aid, 'together', 'pri_prompt', '{"text":"RB with Dana now"}');
+  execute 'reset role';
+  select id into tr3 from public.appraisal_priorities where chain_id = aid and together and id not in (tr, tr2);
+  if tr3 is not null and (select members from public.appraisal_priorities where id = tr3) = array['rb-dana@example.com', 'rb-owner@example.com'] and (select count(*) from public.appraisal_priorities where chain_id = aid and together) = 3
+    then out := out || 'an owner added later makes a new set; '; else out := out || 'NO NEW SET AFTER AN ADDITION; '; end if;
+  perform set_config('request.jwt.claims', dana, true); execute 'set local role authenticated';
+  select count(*) into n from public.qa_answers where source = 'appraisal_priorities' and source_ref in (tr, tr2);
+  if n = 0 then out := out || 'the new owner never sees an earlier set; '; else out := out || 'THE NEW OWNER READ AN EARLIER SET; '; end if;
+  select count(*) into n from public.qa_answers where source = 'appraisal_priorities' and source_ref = tr3;
+  if n = 1 then out := out || 'only the set they were part of; '; else out := out || 'THE NEW OWNER CAN''T READ THEIR SET; '; end if;
+  perform set_config('request.jwt.claims', vendor, true);
+  select count(*) into n from public.qa_answers where source = 'appraisal_priorities' and source_ref in (tr, tr2, tr3);
+  if n = 3 then out := out || 'the owner who stayed reads every set they were in; '; else out := out || 'THE REMAINING OWNER READS ' || n || ' OF 3; '; end if;
+  execute 'reset role';
   raise exception 'ROLLBACK %', out;
 end $t$;

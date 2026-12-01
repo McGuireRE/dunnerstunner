@@ -9,9 +9,10 @@
 -- 2. In "Present on screen" the closing panel's button asks "Who's answering?": one of the owners on the property file, or "All of us
 --    together". Tim saves each answer for that person, marked as answered with Tim in person (value.with_tim; recorded_by Tim). Agent-only
 --    security-definer functions: agent_priorities_people, agent_priorities_together_read, agent_priorities_in_person_save,
---    agent_priorities_in_person_finish. "All of us together" is one shared set (email 'together', together = true) linked to every owner
---    then on file (members). Privacy as 050: each owner reads only their own answers, or a shared set they are in (qa_priorities_mine,
---    replaced; and a permissive policy, as a shared set has no contact record). Each person's own in-person answers feed Tim's suggestions
+--    agent_priorities_in_person_finish. "All of us together" is a shared set (together = true) belonging to exactly the owners on file
+--    when it was made (members, never changed); a different group of owners makes a new one. Privacy as 050: each owner reads only their
+--    own answers, or a shared set they are in while they are still an owner (qa_priorities_mine, replaced; and a permissive policy, as a
+--    shared set has no contact record). Each person's own in-person answers feed Tim's suggestions
 --    (appraisal_priorities_inputs and appraisal_priorities_suggest_save, replaced: kind in_person).
 -- Additive: new columns with defaults, new functions, one new policy; the replaced functions keep every earlier rule. No signed record,
 -- signature, fingerprint, trigger or sealed copy changes.
@@ -279,12 +280,24 @@ end $$;
 revoke all on function public.appraisal_snapshot_build(uuid, jsonb) from public, anon, authenticated;
 
 -- ═══════════════ 2. Your priorities, answered with Tim in person ═══════════════
-alter table public.appraisal_priorities add column together boolean not null default false;   -- "All of us together": one shared set
-alter table public.appraisal_priorities add column members text[] not null default '{}'::text[];   -- a shared set's owners (their emails)
+alter table public.appraisal_priorities add column together boolean not null default false;   -- "All of us together": a shared set
+-- a shared set's owners (their emails, sorted): exactly the owners on file when it was made, never changed. A different group of owners
+-- makes a new shared set (its email is 'together:' and a hash of the group), so nobody joins or stays in a set they weren't part of.
+alter table public.appraisal_priorities add column members text[] not null default '{}'::text[];
 alter table public.appraisal_priorities add column with_tim_at timestamptz;   -- last answered with Tim in person
 alter table public.appraisal_priorities add column with_tim_by text;
 alter table public.appraisal_priorities add constraint appraisal_priorities_together_ck
-  check (together = (email = 'together') and (together or cardinality(members) = 0) and cardinality(members) <= 20);
+  check (together = (email like 'together:%') and (together or cardinality(members) = 0) and (not together or cardinality(members) between 1 and 20) and cardinality(members) <= 20);
+-- a shared set's members never change
+create or replace function public.guard_pri_members() returns trigger language plpgsql set search_path = public as $$
+begin
+  if new.members is distinct from old.members or new.together is distinct from old.together or new.email is distinct from old.email then
+    raise exception 'A shared set''s owners never change';
+  end if;
+  return new;
+end $$;
+revoke all on function public.guard_pri_members() from public, anon, authenticated;
+create trigger appraisal_priorities_members_kept before update on public.appraisal_priorities for each row execute function public.guard_pri_members();
 
 -- an answer in a few words (for Tim's suggestions: what they said in person)
 create or replace function public.ap_pri_words(v jsonb) returns text language sql immutable set search_path = public as $$
@@ -318,12 +331,25 @@ create or replace function public.ap_pri_chain(p_appraisal uuid) returns uuid la
 $$;
 revoke all on function public.ap_pri_chain(uuid) from public, anon, authenticated;
 
--- Tim's choice of who is answering: an owner's email on the property file, or 'together'
+-- the current owners with an email (sorted), and the key of their shared set on this chain: 'together:' and a hash of the group
+create or replace function public.ap_pri_group(p_property uuid) returns text[] language sql stable security definer set search_path = public as $$
+  select coalesce(array_agg(o->>'email' order by o->>'email'), '{}') from jsonb_array_elements(public.ap_pri_owners(p_property)) o
+$$;
+revoke all on function public.ap_pri_group(uuid) from public, anon, authenticated;
+create or replace function public.ap_pri_group_key(p_property uuid) returns text language sql stable security definer set search_path = public as $$
+  select 'together:' || md5(array_to_string(public.ap_pri_group(p_property), ','))
+$$;
+revoke all on function public.ap_pri_group_key(uuid) from public, anon, authenticated;
+
+-- Tim's choice of who is answering: an owner's email on the property file, or 'together' (the owners on file now, as one group)
 create or replace function public.ap_pri_who(p_property uuid, p_who text) returns text
 language plpgsql stable security definer set search_path = public as $$
 declare w text := lower(btrim(coalesce(p_who, '')));
 begin
-  if w = 'together' then return w; end if;
+  if w = 'together' then
+    if cardinality(public.ap_pri_group(p_property)) = 0 then raise exception 'No owner on the property file has an email yet'; end if;
+    return public.ap_pri_group_key(p_property);
+  end if;
   if w <> '' and exists (select 1 from jsonb_array_elements(public.ap_pri_owners(p_property)) o where o->>'email' = w) then return w; end if;
   raise exception 'Choose who is answering';
 end $$;
@@ -334,16 +360,16 @@ create or replace function public.ap_pri_row_tim(v public.appraisal_views, w tex
 language plpgsql security definer set search_path = public as $$
 declare rid uuid; cid uuid; mem text[] := '{}'; ch uuid := public.ap_pri_chain(v.id); sn uuid; tim text := lower(coalesce(auth.jwt()->>'email', ''));
 begin
-  if w = 'together' then
-    select coalesce(array_agg(o->>'email' order by o->>'email'), '{}') into mem from jsonb_array_elements(public.ap_pri_owners(v.property_id)) o;
+  if w like 'together:%' then
+    mem := public.ap_pri_group(v.property_id);
+    if w <> public.ap_pri_group_key(v.property_id) then raise exception 'Choose who is answering'; end if;
   else
     select nullif(o->>'contact_id', '')::uuid into cid from jsonb_array_elements(public.ap_pri_owners(v.property_id)) o where o->>'email' = w;
   end if;
   select id into sn from public.appraisal_snapshots where appraisal_id = v.id;
   insert into public.appraisal_priorities as a (chain_id, property_id, snapshot_id, email, contact_id, qset, started_at, updated_at, together, members, with_tim_at, with_tim_by)
-    values (ch, v.property_id, sn, w, cid, st, now(), now(), w = 'together', mem, now(), tim)
+    values (ch, v.property_id, sn, w, cid, st, now(), now(), w like 'together:%', mem, now(), tim)
   on conflict (chain_id, email) do update set qset = excluded.qset, contact_id = coalesce(a.contact_id, excluded.contact_id), snapshot_id = coalesce(excluded.snapshot_id, a.snapshot_id),
-    members = (select coalesce(array_agg(distinct m order by m), '{}') from unnest(a.members || excluded.members) m),
     started_at = coalesce(a.started_at, now()), updated_at = now(), with_tim_at = now(), with_tim_by = excluded.with_tim_by
   returning id into rid;
   return rid;
@@ -361,7 +387,7 @@ begin
   return jsonb_build_object('people', (select coalesce(jsonb_agg(jsonb_build_object('email', o->>'email', 'name', o->>'name',
       'started', exists (select 1 from public.appraisal_priorities r where r.chain_id = public.ap_pri_chain(v.id) and r.email = o->>'email' and r.started_at is not null))), '[]'::jsonb)
       from jsonb_array_elements(public.ap_pri_owners(v.property_id)) o),
-    'together_started', exists (select 1 from public.appraisal_priorities r where r.chain_id = public.ap_pri_chain(v.id) and r.together and r.started_at is not null));
+    'together_started', exists (select 1 from public.appraisal_priorities r where r.chain_id = public.ap_pri_chain(v.id) and r.email = public.ap_pri_group_key(v.property_id) and r.started_at is not null));
 end $$;
 revoke all on function public.agent_priorities_people(uuid) from public, anon;
 grant execute on function public.agent_priorities_people(uuid) to authenticated;
@@ -425,12 +451,15 @@ revoke all on function public.agent_priorities_in_person_finish(uuid, text) from
 grant execute on function public.agent_priorities_in_person_finish(uuid, text) to authenticated;
 
 -- ═══════════════ privacy (050's rules, with the shared set) ═══════════════
--- qa_priorities_mine (replaced): the person who gave the answers, or an owner a shared set was linked to
+-- qa_priorities_mine (replaced): the person who gave the answers, or one of a shared set's owners who is STILL an owner of the property
+-- (someone removed loses access at once; someone added later was never in an earlier set)
 create or replace function public.qa_priorities_mine(p_ref uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select p_ref is not null and coalesce(auth.jwt()->>'email', '') <> ''
      and exists (select 1 from public.appraisal_priorities r where r.id = p_ref
-       and (r.email = lower(auth.jwt()->>'email') or (r.together and lower(auth.jwt()->>'email') = any(r.members))))
+       and (r.email = lower(auth.jwt()->>'email')
+         or (r.together and lower(auth.jwt()->>'email') = any(r.members)
+             and exists (select 1 from public.property_people pp where pp.property_id = r.property_id and pp.role = 'owner' and lower(btrim(pp.email)) = lower(auth.jwt()->>'email')))))
 $$;
 revoke all on function public.qa_priorities_mine(uuid) from public, anon;
 grant execute on function public.qa_priorities_mine(uuid) to authenticated;

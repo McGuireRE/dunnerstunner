@@ -10837,7 +10837,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#apPri')) return;
     const snaps = (sd && sd.snaps) || [], ppName = em => { const x = pp.find(y => String(y.email || '').toLowerCase() === em); return x ? (String(x.pref_name || '').trim() || String(x.legal_name || '').trim()) : ''; };
     const who0 = em => { const w = apWho(snaps.find(x => (x.recipients || []).some(r => String(r.email).toLowerCase() === em)) || snaps[0], em); return w === em ? ppName(em) || em : w; };
-    const who = (em, r) => r && r.together ? 'All of you together' + ((r.members || []).length ? ' (' + (r.members || []).map(who0).join(', ') + ')' : '') : who0(em);
+    // 053: each shared set with exactly its owners and when it was started (a different group of owners is a different set)
+    const who = (em, r) => r && r.together ? 'All of you together' + ((r.members || []).length ? ' (' + (r.members || []).map(who0).join(', ') + ')' : '') + (r.started_at ? ', ' + fmtDT(r.started_at) : '') : who0(em);
     const ranges = (rec.fields || {}).ranges || [];
     const person = r => {
       const set = QA.priSet(r.qset && r.qset.qs ? r.qset : (rec.setup || {}).priorities), mine = ans.filter(a => a.source_ref === r.id), A = {}; mine.forEach(a => { A[a.question_key] = a.value; });

@@ -231,7 +231,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
 
   // what was saved
   d = await db(p);
-  const rows = d.appraisal_priorities || [], rR = rows.find(r => r.email === OWNER), rT = rows.find(r => r.email === 'together');
+  const rows = d.appraisal_priorities || [], rR = rows.find(r => r.email === OWNER), rT = rows.find(r => r.together);
   const aR = d.qa_answers.find(a => a.source === 'appraisal_priorities' && a.source_ref === (rR || {}).id), aT = d.qa_answers.find(a => a.source === 'appraisal_priorities' && a.source_ref === (rT || {}).id);
   expect(rR && rR.with_tim_by === TIM && rR.finished_at && rR.seen_at && !rR.together && (d.person_links || []).some(l => l.source_id === '44444444-dddd-4ddd-8ddd-0000000000b1' && l.contact_id === rR.contact_id), 'Robin\'s row: with Tim, finished, already seen (nothing on Needs you): ' + JSON.stringify(rR));
   expect(aR && aR.value.with_tim === true && aR.value.text === 'RB moving north for work' && aR.recorded_by === TIM && aR.by_vendor === true && aR.question_key === 'pri_prompt', 'Robin\'s answer: theirs, marked with Tim in person, recorded by Tim: ' + JSON.stringify(aR));
@@ -243,9 +243,25 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 9 Together Street, Rbv
   // Tim's card
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
   out.card = await p.evaluate(() => { const c = document.querySelector('#apPri'); return { heads: [...c.querySelectorAll('.ap-pri-p h3')].map(h => h.textContent), pills: c.querySelectorAll('[data-pri-inperson]').length, withTim: [...c.querySelectorAll('[data-pri-withtim]')].map(x => x.textContent), together: !!c.querySelector('[data-pri-together]') }; });
-  expect(out.card.heads.includes('Robin') && out.card.heads.includes('All of you together (Casey, Robin)') && out.card.together, 'Tim\'s card: Robin by name, and all of you together: ' + JSON.stringify(out.card.heads));
+  expect(out.card.heads.includes('Robin') && out.card.heads.some(h => /^All of you together \(Casey, Robin\), \d/.test(h)) && out.card.together, 'Tim\'s card: Robin by name, and all of you together with the date: ' + JSON.stringify(out.card.heads));
   expect(out.card.pills >= 2 && out.card.withTim.length >= 2 && out.card.withTim.every(t => t === 'Answered with Tim in person'), 'each answer labelled "Answered with Tim in person": ' + JSON.stringify(out.card));
   await p.locator('#apPri').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_card_390_light.png') });
+  // an owner added later: "All of us together" starts a new set for the new group (never merged), and the card shows both
+  await edit(p, `d.property_people.push({ id: '44444444-dddd-4ddd-8ddd-0000000000b5', property_id: '${P1}', position: 5, legal_name: 'Dana Rbowner', pref_name: 'Dana', email: 'rb-dana@example.com', phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: '${now}', updated_at: '${now}' });`);
+  await p.goto(PB + 'appraisals/' + AV + '/present'); await wait(p, 2200);
+  await p.locator('#apvDoc .apv-cp').scrollIntoViewIfNeeded(); await click(p, '#apvDoc [data-pri-open]'); await wait(p, 800);
+  out.who3 = await p.evaluate(() => [...document.querySelectorAll('.qa-ov [data-who]')].map(b => b.textContent));
+  expect(out.who3.join('|') === 'RobinCarry on|Casey|Dana|All of us together', 'a new group of owners: all of us together starts afresh: ' + JSON.stringify(out.who3));
+  await p.click('[data-who="together"]'); await wait(p, 600); await qa(p, 'start'); await wait(p, 300);
+  expect(await p.evaluate(() => document.querySelector('#qaText').value === ''), 'none of the earlier group\'s answers shows');
+  await p.fill('#qaText', 'RB with Dana now'); await qa(p, 'next'); await wait(p, 600); await p.keyboard.press('Escape'); await wait(p, 200);
+  d = await db(p);
+  out.sets = (d.appraisal_priorities || []).filter(r => r.together).map(r => r.members.join(','));
+  expect(out.sets.length === 2 && out.sets.includes([CO, OWNER].sort().join(',')) && out.sets.includes(['rb-dana@example.com', CO, OWNER].sort().join(',')), 'two shared sets, each with exactly its owners: ' + JSON.stringify(out.sets));
+  await p.goto(PB + 'appraisals/' + AV); await wait(p, 2200);
+  out.card2 = await p.evaluate(() => [...document.querySelectorAll('#apPri [data-pri-together] h3')].map(h => h.textContent));
+  expect(out.card2.length === 2 && out.card2.some(h => /^All of you together \(Casey, Robin\), \d/.test(h)) && out.card2.some(h => /^All of you together \(Casey, Dana, Robin\), \d/.test(h)), 'Tim\'s card shows both shared sets, each with its names and date: ' + JSON.stringify(out.card2));
+  await p.locator('#apPri').screenshot({ path: path.join(__dirname, 'out', 'appraisal_inperson_card_two_sets_390_light.png') });
   // the suggestions: Robin's in-person answer feeds Robin's only, never Casey's, never the shared set
   await click(p, '#apPriSuggest'); await wait(p, 1500);
   const ai = JSON.parse(await p.evaluate(() => localStorage.getItem('mockPriAi') || '[]'));
