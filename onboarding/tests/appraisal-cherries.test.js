@@ -12,6 +12,7 @@ const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const { pairLayout, checkPair } = require('./cherry-pair-check.js');
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK + '/onboarding/';
 const out = {}; const errs = [];
 const expect = (c, m) => { if (!c) errs.push(m); };
@@ -180,16 +181,33 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
 
   // ── two options: one each, labelled; stacked on a phone, side by side wide ──
   const D2 = JSON.parse(JSON.stringify(D0)); D2.appraisal_views[0].fields.ranges = [{ key: 'A', option: 'Current condition', involves: '', low: 540000, high: 580000 }, { key: 'B', option: 'With light preparation', involves: '', low: 575000, high: 620000 }];
-  for (const w of [390, 1280]) {
-    X = await mk(w); p = X.p; await signIn(p, TIM, D2);
+  // (Tim, 1 December 2026: "the misalignment of the two piles because of the differing sizes is not visually appealing"): side by side,
+  // the plates on one line and the headings on one row; the explainer and the base caption once for the pair; no words overlapping;
+  // on a phone stacked, each with its heading. Light and dark, and the fallback pyramids on the same rule.
+  for (const w of [390, 1280]) for (const scheme of ['light', 'dark']) {
+    X = await mk(w, scheme); p = X.p; await signIn(p, TIM, D2);
     await p.goto(PB + 'appraisals/' + AV); await wait(p, 2000);
-    C = await cher(p); out['two' + w] = C.map(x => ({ cap: x.cap, wide: x.wide, left: x.left, smallest: x.smallest, alt: x.alt }));
+    C = await cher(p); const tag = w + ' ' + scheme; out['two' + w + scheme] = C.map(x => ({ cap: x.cap, wide: x.wide, left: x.left, smallest: x.smallest, alt: x.alt }));
     // from look 6 (047) the first is the smaller "as it is" pile, and each caption carries its figures (appraisal-before-you-sell.test.js)
     expect(C.length === 2 && C[0].cap === 'Current condition $540,000 to $580,000' && C[1].cap === 'With light preparation $575,000 to $620,000' && C.every(x => !x.wide) && /\$540,000 to \$580,000/.test(C[0].alt) && /\$575,000 to \$620,000/.test(C[1].alt)
-      && (w === 390 ? C[0].left === C[1].left : C[1].left > C[0].left + 100) && C.every(x => x.smallest >= 12), 'two options at ' + w + ': one each, labelled, ' + (w === 390 ? 'stacked' : 'side by side') + ', readable: ' + JSON.stringify(out['two' + w]));
-    expect(!(await side(p)), 'two options at ' + w + ': no sideways scroll'); await p.locator('#apvDoc .apv-opinion').screenshot({ path: path.join(__dirname, 'out', 'cherries_two_' + w + '.png') });
+      && (w === 390 ? C[0].left === C[1].left : C[1].left > C[0].left + 100) && C.every(x => x.smallest >= 12), 'two options at ' + tag + ': one each, labelled, ' + (w === 390 ? 'stacked' : 'side by side') + ', readable: ' + JSON.stringify(out['two' + w + scheme]));
+    // each keeps its own bracket round its top cherry, its figures beside it
+    C.forEach((c, i) => { const hi = c.texts && c.texts.find(x => /apv-cher-hi/.test(x.cls)), lo = c.texts && c.texts.find(x => /apv-cher-lo/.test(x.cls)), k = i ? 1 : 0.7;
+      expect(c.top === Math.round(80 * k) && c.low === Math.round(200 * k) && hi && lo && hi.t === (i ? '$620,000' : '$580,000') && lo.t === (i ? '$575,000' : '$540,000'), 'two options at ' + tag + ', pile ' + (i + 1) + ': its own bracket round its top cherry, its figures beside it: ' + JSON.stringify([c.top, c.low, hi && hi.t, lo && lo.t])); });
+    const L = await pairLayout(p); out['pair' + w + scheme] = L && Object.assign({}, L, { overlaps: L.overlaps.length, spill: L.spill.length });
+    checkPair(L, 'two options at ' + tag, w > 760, expect);
+    if (scheme === 'dark') { const k = await p.evaluate(() => getComputedStyle(document.querySelector('#apvDoc .apv-cher-keyk')).color); expect(k === 'rgb(226, 182, 99)', 'dark: the explainer in the dark accent: ' + k); }
+    expect(!(await side(p)), 'two options at ' + tag + ': no sideways scroll');
+    await p.locator('#apvDoc .apv-opinion').screenshot({ path: path.join(__dirname, 'out', 'cherries_two_' + w + (scheme === 'light' ? '' : '_dark') + '.png') });
     await X.ctx.close();
   }
+  // the fallback pyramids for a pair: the same layout
+  X = await mk(1280, 'light', true); p = X.p; await signIn(p, TIM, D2);
+  await p.goto(PB + 'appraisals/' + AV); await wait(p, 2000);
+  { const L = await pairLayout(p); out.pairFallback = L && Object.assign({}, L, { overlaps: L.overlaps.length, spill: L.spill.length });
+    expect(await p.evaluate(() => document.querySelectorAll('#apvDoc .apv-cher.failed').length === 2), 'no photo, two options: both piles fall back to the pyramid');
+    checkPair(L, 'two options, no photo, 1280', true, expect); }
+  await X.ctx.close();
 
   // ── the photo can't load: the coloured pyramid, on the new rule ──
   X = await mk(390, 'light', true); p = X.p; await signIn(p, TIM, D0);

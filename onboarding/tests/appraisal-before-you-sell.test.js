@@ -12,6 +12,7 @@ const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const { pairLayout, checkPair } = require('./cherry-pair-check.js');
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK + '/onboarding/';
 const out = {}; const errs = [];
 const expect = (c, m) => { if (!c) errs.push(m); };
@@ -152,6 +153,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   expect(P && P.figs.every(f => f.labelPx >= 12 && f.right <= 390), 'both piles\' labels readable (at least 12 px) and inside the screen: ' + JSON.stringify(P && P.figs.map(f => [Math.round(f.labelPx * 10) / 10, f.right])));
   expect(P && P.group === 'Two price estimates. As it is: $520,000 to $560,000. With the work done: $565,000 to $610,000.', 'screen readers hear both ranges: ' + (P && P.group));
   expect(!(await side(p)), '390 px light: no sideways scroll');
+  // the pair laid out (Tim, 1 December 2026): on a phone stacked, each with its heading, the explainer once
+  checkPair(await pairLayout(p), 'the pair at 390 light', false, expect);
   await p.locator('#apvDoc .apv-prep').screenshot({ path: path.join(__dirname, 'out', 'appraisal_before_you_sell_section_390_light.png') });
   await p.locator('#apvDoc .apv-opinion .apv-pyrs').screenshot({ path: path.join(__dirname, 'out', 'appraisal_before_you_sell_piles_390_light.png') });
 
@@ -159,12 +162,21 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Hide Road, Rbvale', 
   const Dk = await mk(390, 'dark'); await signIn(Dk.p, TIM, await db(p));
   await Dk.p.goto(PB + 'appraisals/' + AV); await wait(Dk.p, 2000);
   expect(!(await side(Dk.p)), '390 px dark: no sideways scroll');
+  checkPair(await pairLayout(Dk.p), 'the pair at 390 dark', false, expect);
   out.dark = await Dk.p.evaluate(() => { const li = document.querySelector('#apvDoc .apv-prep-i'), c = getComputedStyle(li), h = getComputedStyle(li.querySelector('h3'));
     return { bg: c.backgroundColor, ink: h.color, body: getComputedStyle(document.body).backgroundColor }; });
   expect(out.dark.bg !== 'rgb(255, 255, 255)' && out.dark.ink !== 'rgb(0, 0, 0)', 'dark mode: the cards and words follow the theme: ' + JSON.stringify(out.dark));
   await Dk.p.locator('#apvDoc .apv-prep').screenshot({ path: path.join(__dirname, 'out', 'appraisal_before_you_sell_section_390_dark.png') });
   await Dk.p.locator('#apvDoc .apv-opinion .apv-pyrs').screenshot({ path: path.join(__dirname, 'out', 'appraisal_before_you_sell_piles_390_dark.png') });
   await Dk.ctx.close();
+  // wide, light and dark: side by side, plates on one line, headings level
+  for (const scheme of ['light', 'dark']) { const W = await mk(1280, scheme); await signIn(W.p, TIM, await db(p));
+    await W.p.goto(PB + 'appraisals/' + AV); await wait(W.p, 2000);
+    const L = await pairLayout(W.p); out['pair1280' + scheme] = L && { plateGap: L.plateGap, capGap: L.capGap, ratio: L.ratio };
+    checkPair(L, 'the pair at 1280 ' + scheme, true, expect);
+    expect(!(await W.p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth)), '1280 ' + scheme + ': no sideways scroll');
+    await W.p.locator('#apvDoc .apv-opinion .apv-pyrs').screenshot({ path: path.join(__dirname, 'out', 'appraisal_before_you_sell_piles_1280_' + scheme + '.png') });
+    await W.ctx.close(); }
 
   // ── Send: sealed at look 6, drawn exactly as the live page ──
   await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);

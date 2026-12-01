@@ -106,7 +106,8 @@
   const svgT = (x, y, txt, cls, anchor) => '<text x="' + x + '" y="' + y + '"' + (cls ? ' class="' + cls + '"' : '') + (anchor ? ' text-anchor="' + anchor + '"' : '') + '>' + esc(txt) + '</text>';
   // the coloured pyramid (the fallback): the bracket wraps the red peak, from its base to its tip
   // k: the smaller pile (047) draws the pyramid at k of its size on the same base line, its labels the same size
-  function pyramidSvg(r, k) {
+  // bare: one of a pair (look 6 on), whose "Cherry on top" explainer and "Widest base" caption are drawn once for the pair, not here
+  function pyramidSvg(r, k, bare) {
     const z = k > 0 && k < 1 ? k : 1;
     const AX = 150, H = Math.round(236 * z), TOP = 76 + (236 - H), HALF = Math.round(104 * z);   // apex x, apex y, height, half the base
     const at = d => [AX - HALF * d / H, AX + HALF * d / H];   // the pyramid's edges, d below the apex
@@ -119,14 +120,14 @@
     const lead = y => { const [, re] = at(y - TOP); return '<line class="apv-pyr-lead" x1="' + Math.round(re + 3) + '" y1="' + y + '" x2="' + BX + '" y2="' + y + '"/>'; };
     return '<svg viewBox="0 0 440 350" role="img" aria-label="' + esc(alt) + '" class="apv-pyr-svg"><title>' + esc(alt) + '</title>'
       + B.map(poly).join('')
-      + t(AX - 16, 22, 'Cherry on top', 'apv-pyr-k apv-cher-a', 'end') + t(AX - 16, 40, 'set by competition', 'apv-pyr-s', 'end') + t(AX - 16, 56, 'between buyers,', 'apv-pyr-s', 'end') + t(AX - 16, 72, 'within the range', 'apv-pyr-s', 'end')
-      + '<line class="apv-pyr-lead" x1="' + (AX - 12) + '" y1="18" x2="' + (AX - 2) + '" y2="' + (TOP - 2) + '"/>'
+      + (bare ? '' : t(AX - 16, 22, 'Cherry on top', 'apv-pyr-k apv-cher-a', 'end') + t(AX - 16, 40, 'set by competition', 'apv-pyr-s', 'end') + t(AX - 16, 56, 'between buyers,', 'apv-pyr-s', 'end') + t(AX - 16, 72, 'within the range', 'apv-pyr-s', 'end')
+        + '<line class="apv-pyr-lead" x1="' + (AX - 12) + '" y1="18" x2="' + (AX - 2) + '" y2="' + (TOP - 2) + '"/>')
       + lead(yTop) + lead(yLow)
       + '<path class="apv-pyr-br" d="M' + BX + ',' + yTop + ' h8 V' + yLow + ' h-8"/>'
       + t(TX + 6, lt - 4, 'Top of range', 'apv-pyr-s') + t(TX + 6, lt + 17, dollars(r.high), 'apv-pyr-v apv-cher-hi')
       + t(TX + 6, Math.round((yTop + yLow) / 2) + 5, 'Appraisal range', 'apv-pyr-k')
       + t(TX + 6, ll - 2, dollars(r.low), 'apv-pyr-v apv-cher-lo') + t(TX + 6, ll + 16, 'Got to be better than', 'apv-pyr-s')
-      + t(AX, TOP + H + 26, 'Widest base: the most buyers', 'apv-pyr-s', 'middle')
+      + (bare ? '' : t(AX, TOP + H + 26, 'Widest base: the most buyers', 'apv-pyr-s', 'middle'))
       + '</svg>';
   }
   function pyramid(r, label) {
@@ -142,17 +143,21 @@
   const CHERRY = { src: 'https://packages.dunnerstunner.co.nz/onboarding/assets/cherries.webp', w: 832, h: 815, top: 80, low: 200, edgeX: 470, leadX: 356, leadY: 145 };
   // k: the smaller pile (047, Tim, 1 December 2026: the "as it is" estimate, "the same photo scaled down, at about 70 per cent"): the photo
   // and its bracket at k of their size, the drawing as wide as the full one, so its labels stay the same size and readable on a phone
-  function cherrySvg(r, wide, k) {
+  // bare (one of a pair, look 6 on; Tim, 1 December 2026: "the misalignment of the two piles because of the differing sizes is not visually
+  // appealing"): the narrow drawing with no "Cherry on top" explainer and no "Widest base" caption (the pair draws each once), only as tall as
+  // the photo and the top label need, and the same few units under the plate on both, so side by side the plates sit on one line
+  function cherrySvg(r, wide, k, bare) {
     const z = k > 0 && k < 1 ? k : 1, C0 = CHERRY, t = svgT, alt = rangeAlt(r);
     const C = z === 1 ? C0 : Object.assign({}, C0, { w: Math.round(C0.w * z), h: Math.round(C0.h * z), top: Math.round(C0.top * z), low: Math.round(C0.low * z), edgeX: Math.round(C0.edgeX * z), leadX: Math.round(C0.leadX * z), leadY: Math.round(C0.leadY * z) });
-    // wide: [image x, image y, label column's right edge, font sizes]; narrow: the label above the photo
-    const IX = wide ? 330 : 0, IY = wide ? 10 : 210, BX = IX + C.w + 26, TX = BX + 40;
     const fs = wide ? { s: 30, k: 32, v: 56 } : { s: 52, k: 56, v: 84 };
-    const W = (wide ? 440 : 600) + IX + C0.w + 66, Hh = IY + C.h + (wide ? 60 : 100);
-    const yTop = IY + C.top, yLow = IY + C.low;
     // the labels keep the full pile's spacing round the bracket's middle, so on the smaller pile (a shorter bracket) they never overlap
-    const dy = Math.round(((C0.low - C0.top) - (C.low - C.top)) / 2), lt = yTop - dy, ll = yLow + dy;
-    const lab = wide
+    const dy = Math.round(((C0.low - C0.top) - (C.low - C.top)) / 2);
+    // wide: [image x, image y, label column's right edge, font sizes]; narrow: the label above the photo; bare: room for "Top of range" only
+    const IX = wide ? 330 : 0, IY = bare ? Math.max(0, Math.round(fs.v * 0.75) + Math.round(fs.s * 0.9) + dy - C.top) : wide ? 10 : 210, BX = IX + C.w + 26, TX = BX + 40;
+    const W = (wide ? 440 : 600) + IX + C0.w + 66, Hh = IY + C.h + (bare ? 12 : wide ? 60 : 100);
+    const yTop = IY + C.top, yLow = IY + C.low;
+    const lt = yTop - dy, ll = yLow + dy;
+    const lab = bare ? '' : wide
       ? t(IX - 30, IY + C.leadY - 14, 'Cherry on top', 'apv-cher-k apv-cher-a', 'end') + t(IX - 30, IY + C.leadY + 22, 'set by competition', 'apv-cher-s', 'end')
         + t(IX - 30, IY + C.leadY + 54, 'between buyers,', 'apv-cher-s', 'end') + t(IX - 30, IY + C.leadY + 86, 'within the range', 'apv-cher-s', 'end')
         + '<path class="apv-cher-lead" d="M' + (IX - 20) + ' ' + (IY + C.leadY) + ' H' + (IX + C.leadX - 6) + '"/>'
@@ -170,18 +175,22 @@
       + t(TX, Math.round((yTop + yLow) / 2) + Math.round(fs.k * 0.35), 'Appraisal range', 'apv-cher-k')
       + t(TX, ll + Math.round(fs.v * 0.4), dollars(r.low), 'apv-cher-v apv-cher-lo') + t(TX, ll + Math.round(fs.v * 0.4) + Math.round(fs.s * 1.3), 'Got to be better than', 'apv-cher-s')
       // the smaller photo is narrower than this line on a phone, so there it starts at the photo's left edge
-      + (z < 1 && !wide ? t(IX, IY + C.h + 70, 'Widest base: the most buyers', 'apv-cher-s') : t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle'))
+      + (bare ? '' : z < 1 && !wide ? t(IX, IY + C.h + 70, 'Widest base: the most buyers', 'apv-cher-s') : t(IX + C.w / 2, IY + C.h + (wide ? 44 : 70), 'Widest base: the most buyers', 'apv-cher-s', 'middle'))
       + '</svg>';
   }
   // the cherries for one option: both drawings and the coloured pyramid as the fallback (shown only if the photo fails to load: the page
   // marks the figure "failed"). Font sizes are set in each drawing's own units, so the labels stay readable on a phone and in print.
   // o.small: the smaller pile beside the full one (look 6: the "as it is" estimate, the same photo at about 70 per cent); o.figs: the
   // caption carries the figures as well as the name
+  // o.pair: one of a pair (the narrow drawing only, bare: the pair draws the explainer and the base caption once)
   function cherries(r, label, o) {
-    const sm = !!(o && o.small), cap = label ? '<figcaption class="apv-pyr-cap">' + esc(label) + (o && o.figs ? ' <span class="apv-pyr-fig">' + esc(fmtRange(r)) + '</span>' : '') + '</figcaption>' : '';
+    const sm = !!(o && o.small), bare = !!(o && o.pair), cap = label ? '<figcaption class="apv-pyr-cap">' + esc(label) + (o && o.figs ? ' <span class="apv-pyr-fig">' + esc(fmtRange(r)) + '</span>' : '') + '</figcaption>' : '';
     return '<figure class="apv-pyr apv-cher' + (sm ? ' small' : '') + '"' + (label ? ' data-pyr="' + esc(r.key) + '"' : '') + '>' + cap
-      + '<div class="apv-cher-art">' + cherrySvg(r, true, sm ? SMALL : 1) + cherrySvg(r, false, sm ? SMALL : 1) + '</div><div class="apv-cher-fb">' + pyramidSvg(r, sm ? SMALL : 1) + '</div></figure>';
+      + '<div class="apv-cher-art">' + (bare ? '' : cherrySvg(r, true, sm ? SMALL : 1)) + cherrySvg(r, false, sm ? SMALL : 1, bare) + '</div><div class="apv-cher-fb">' + pyramidSvg(r, sm ? SMALL : 1, bare) + '</div></figure>';
   }
+  // the pair's explainer and base caption, drawn once for both piles (the same words each pile drew before)
+  const PAIR_KEY = '<p class="apv-cher-key"><span class="apv-cher-keyk">Cherry on top</span> <span class="apv-cher-keys">set by competition between buyers, within the range</span></p>';
+  const PAIR_BASE = '<p class="apv-cher-base">Widest base: the most buyers</p>';
   function opinion(sec, f) {
     const rs = ((f && f.ranges) || []).filter(r => r && r.low > 0 && r.high > 0);
     // the sample's note card: a line in small capitals, then the range in large display type; a part not named "Your home" keeps its name
@@ -196,7 +205,7 @@
     const pair = OLD_LOOK >= 6 && rs.length === 2;
     const pname = (r, i) => String(r.option || '').trim() || PAIR_NAMES[i];
     const pyr = !rs.length ? '' : pair
-      ? '<div class="apv-pyrs many pair" role="group" aria-label="' + esc('Two price estimates. ' + rs.map((r, i) => pname(r, i) + ': ' + fmtRange(r) + '.').join(' ')) + '">' + rs.map((r, i) => cherries(r, pname(r, i), { small: i === 0, figs: true })).join('') + '</div>'
+      ? '<div class="apv-pyrs many pair" role="group" aria-label="' + esc('Two price estimates. ' + rs.map((r, i) => pname(r, i) + ': ' + fmtRange(r) + '.').join(' ')) + '">' + PAIR_KEY + rs.map((r, i) => cherries(r, pname(r, i), { small: i === 0, figs: true, pair: true })).join('') + PAIR_BASE + '</div>'
       : '<div class="apv-pyrs' + (rs.length > 1 ? ' many' : '') + '">' + rs.map(r => cherries(r, rs.length > 1 ? String(r.option || '') : '')).join('') + '</div>';
     const words = parasNl(String(sec.wording || '')).map(x => reachPlain(x).replace(/\s+/g, ' ').trim()).filter(Boolean);
     const pw = words.length ? '<div class="apv-pw">' + words.map((x, i) => { const m = i === 0 && /^(How buyers set the price\.)\s*(.*)$/.exec(x); return '<p>' + (m ? '<strong>' + esc(m[1]) + '</strong> ' + esc(m[2]) : esc(x)) + '</p>'; }).join('') + '</div>' : '';

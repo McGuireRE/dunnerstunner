@@ -1436,7 +1436,18 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-cher-fb { display: none; }
 /* 047: two ranges, the "as it is" pile beside the full one: its photo at 70 per cent inside a drawing as wide as the other, so the labels
    match; on a phone, one under the other; side by side, their bases level */
-.apv-doc .apv-pyrs.pair { align-items: end; }
+/* 1 December 2026 (Tim: "the misalignment of the two piles because of the differing sizes is not visually appealing"): side by side, both
+   names and figures on one top row and both plates on one line (each figure fills its column, its photo pushed to the foot); the
+   "Cherry on top" explainer above the pair and "Widest base" under it, once each. On a phone the piles stack, each with its heading. */
+.apv-doc .apv-pyrs.pair { align-items: stretch; row-gap: 10px; }
+.apv-doc .apv-pyrs.pair .apv-pyr.apv-cher { display: flex; flex-direction: column; max-width: none; width: 100%; }
+.apv-doc .apv-pyrs.pair .apv-cher-art, .apv-doc .apv-pyrs.pair .apv-cher-fb { margin-top: auto; }
+.apv-doc .apv-pyrs.pair .apv-cher.failed .apv-cher-fb { display: block; }
+.apv-doc .apv-cher-key, .apv-doc .apv-cher-base { grid-column: 1 / -1; margin: 0; color: var(--muted); font-size: 15px; }
+.apv-doc .apv-cher-keyk { display: block; font-weight: 600; color: #8A5E14; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .apv-doc .apv-cher-keyk { color: #E2B663; } }
+:root[data-theme="dark"] .apv-doc .apv-cher-keyk { color: #E2B663; }
+@media (min-width: 760px) { .apv-doc .apv-cher-key, .apv-doc .apv-cher-base { text-align: center; } }
 .apv-doc .apv-pyr-fig { display: block; font-weight: 400; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* 047: Before you sell: a card for each recommendation, its tag, what to do, why, and the rough cost and who can do it */
 .apv-doc .apv-prep-list { list-style: none; padding: 0; margin: 14px 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
