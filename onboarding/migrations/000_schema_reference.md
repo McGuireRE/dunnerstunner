@@ -1053,3 +1053,15 @@ list read exactly as before, and no stored sale changes (the rollback test check
   `sales_addr_fold` also folds "Flat 2/14" and "Unit 2/14" to 2/14 and leaves out a rural delivery number ("RD 2"), with or without a comma.
 - An edit of an unlinked comparable Tim typed corrects only the figures that edit changed (`sales_file` takes them as p->'correct').
 Tests: tests/sales-library-rollback.js/.sql on the stand-in chain to 053; browser test tests/sales-library.test.js.
+
+## 055_address_letter_fold (a house number's letter with or without a space; written and tested on the local stand-in chain to 054 only, not applied)
+- `sales_addr_fold` (054, replaced; same signature and grants): after 054's folding, a single letter after a house number is joined to it
+  when another word follows ("19 B Esplanade" keys as "19B Esplanade", "344 C Highgate" as "344C Highgate", "2/14 B Highgate" as
+  "2/14B Highgate"), whatever the street. Lot numbers, unit slashes and 14A against 14 stay apart. 034's `appraisal_addr_parts` is unchanged.
+- On apply: the sales whose stored `addr_key` changes are touched (address set to itself) so the generated key is worked out again; their
+  `updated_at` moves to now; no other sale is touched. Notes and corrections on an old key move to the new one; where two keys join and both
+  hold an active correction of the same field from the same date, the newer stays and the older is cleared (cleared_by '055 joined two
+  spellings', kept). `sale_removals.addr_key` is worked out again. Sales that then share a key and a date are kept, not merged.
+- `tests/address-letter-check.sql`: read only, run before applying: the key changes, the pairs that would share a key and date, and the
+  notes, corrections, removals and property-file keys involved.
+Tests: tests/address-letter-rollback.js/.sql on the stand-in chain to 054; tests/sales-library.test.js (the mock folds the same way).

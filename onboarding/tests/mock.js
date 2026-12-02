@@ -883,7 +883,7 @@ const SL_SRCS=['reinz','relab','listing','tim','other'], SLB='sales-library';
 const MSL=()=>(DB.market_sales||=[]), SCR=()=>(DB.sale_corrections||=[]), PNT=()=>(DB.property_notes||=[]);
 // the property key (054 sales_addr_key and sales_prop_key): "Flat 2, 14" and "Unit B, 14" folded to 2/14 and b/14; a sale's key
 // always takes its own suburb; a suburb written at the end without a comma is taken off
-const slFold=t=>String(t||'').toLowerCase().replace(/^\s*(flat|unit|apartment|apt)\.?\s*(?=([0-9]+[a-z]?|[a-z])\s*\/)/,'').replace(/^\s*(flat|unit|apartment|apt)\.?\s*([0-9]+[a-z]?|[a-z])\s*,?\s+/,'$2/').replace(/(,|\s)\s*r\.?\s?d\.?\s*[0-9]{1,2}\s*(?=,|$)/g,'');
+const slFold=t=>String(t||'').toLowerCase().replace(/^\s*(flat|unit|apartment|apt)\.?\s*(?=([0-9]+[a-z]?|[a-z])\s*\/)/,'').replace(/^\s*(flat|unit|apartment|apt)\.?\s*([0-9]+[a-z]?|[a-z])\s*,?\s+/,'$2/').replace(/(,|\s)\s*r\.?\s?d\.?\s*[0-9]{1,2}\s*(?=,|$)/g,'').replace(/^(\s*(?:[0-9]+[a-z]?\s*\/\s*)?[0-9]+)\s+([a-z])(?=\s+[a-z])/,'$1$2');   // 055: a house number's letter with or without a space
 const slSubNorm=t=>window.APPR.addrParts('1 x, '+(t||'')).suburb||'';
 const slKeyOf=(num,street,sub)=>{ let st=String(street||'').trim(); const sb=String(sub||'').trim(); if(sb&&st.endsWith(' '+sb)) st=st.slice(0,-(sb.length+1)).trim(); if(!st||!sb) return null; return ((num?num+' ':'')+st).trim()+'|'+sb; };
 const slAddrKey=(a,s)=>{ let t=slFold(a).replace(/\s+/g,' ').trim(); if(!t) return null; const raw=apSubName(s).toLowerCase(); if(!t.includes(',')&&raw&&t.endsWith(' '+raw)) t=t.slice(0,-(raw.length+1)).trim();

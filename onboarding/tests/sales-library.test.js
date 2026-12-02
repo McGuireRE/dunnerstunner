@@ -297,6 +297,20 @@ const SEED = () => ({ properties: [
   expect(!((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbblock|Rbshop|Rbfamily/.test(r.address)), 'appraisals still count homes only');
   expect(!(await side(p)), 'medians by type: no sideways scroll'); await p.evaluate(() => document.getElementById('slMedians').scrollIntoView({ block: 'start' })); await p.screenshot({ path: path.join(__dirname, 'out', 'sales_library_medians_390_light.png') });
 
+  // ── 055: a house number's letter with or without a space is one property, on any street (one-word streets too) ──
+  out.letter = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', gathered_at: now, sales: [
+    { listing_id: 'RB-Q-1', address: '19 B Rbesplanade', suburb: 'Rbcoast', sold_on: day(5), price: 800000, bedrooms: 3, property_type: 'House' },
+    { listing_id: 'RB-Q-2', address: '19B Rbesplanade', suburb: 'Rbcoast', sold_on: day(300), price: 700000, bedrooms: 3, property_type: 'House' },
+    { address: '19B Rbesplanade', suburb: 'Rbcoast', sold_on: day(5), price: 800000 },
+    { listing_id: 'RB-Q-3', address: 'Lot 2 Rbcoast Road', suburb: 'Rbcoast', sold_on: day(6), price: 200000, property_type: 'Section' },
+    { listing_id: 'RB-Q-4', address: 'Lot 3 Rbcoast Road', suburb: 'Rbcoast', sold_on: day(6), price: 210000, property_type: 'Section' },
+    { listing_id: 'RB-Q-5', address: '14A Rbcoast Road', suburb: 'Rbcoast', sold_on: day(7), price: 500000 },
+    { listing_id: 'RB-Q-6', address: '14 Rbcoast Road', suburb: 'Rbcoast', sold_on: day(7), price: 510000 }] } })).data;
+  expect(out.letter.added === 6 && out.letter.ids[2] === out.letter.ids[0], 'the other spelling on the same day matches the stored sale; Lot 2 and Lot 3, 14A and 14 stay apart: ' + JSON.stringify(out.letter));
+  await rpc(p, 'agent_property_note_add', { p_sale: out.letter.ids[0], p_body: 'RB note written on 19 B.', p_audience: 'private' });
+  out.letterNotes = (await rpc(p, 'agent_sale_get', { p_id: out.letter.ids[1] })).data;
+  expect(out.letterNotes.prop_key === '19b rbesplanade|rbcoast' && out.letterNotes.notes.length === 1, 'the note shows on the sale written 19B: ' + out.letterNotes.prop_key);
+
   // ── the storage watch: 80% puts it on Needs you ──
   await p.evaluate(() => localStorage.setItem('mockStorageUse', JSON.stringify({ db: 52428800, files: Math.round(0.79 * 107374182400) })));
   await p.goto(PB); await wait(p, 1500);

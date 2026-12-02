@@ -301,6 +301,8 @@ Tim: the Sales library is "meant to become the single source of truth for every 
   always; sections and lifestyle only with more than two sales; a sale left out as not a true market sale is flagged and in no median).
   Appraisals still count homes only. `sales_export` gives the payload for the later DwellHub feed (corrections applied, no notes); not sent.
 - A sale Tim removes stays out: no comparable or import files it again until he lets it back in ("Sales you removed" on the library).
+- 055 (3 December 2026, found on live): "19 B Esplanade" and "19B Esplanade" are one property on any street; the stored keys are worked out
+  again, with notes and corrections moved; sales that then share a key and date are kept for Tim to look at (read-only check first).
 - Not built yet: the buyer area report (the reader is ready for it, visible notes only); notes drawn on appraisals (needs a new look);
   copying library photos onto picked comparables; relinking a sale to a different property.
 Tests: `sales-library.test.js`; database: `sales-library-rollback.sql` (via `sales-library-rollback.js`).
