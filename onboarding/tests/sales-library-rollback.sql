@@ -205,6 +205,26 @@ begin
   if (j->>'sold_on')::date = td - 9 and (j->>'price')::int = 615000 then out := out || 'Tim corrects the date, and his price correction stays with the sale; '; else out := out || 'DATE CORRECTION LOST THE PRICE: ' || j::text || '; '; end if;
   j := public.agent_sale_correct(sa, 'sold_on', null);
 
+  -- ── a fact about the home (Tim, 2 December 2026): the corrected sale and later sales, never an earlier one; a later correction takes over ──
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-H-A', 'address', '40 Rbreno Road', 'suburb', 'Rbhill', 'sold_on', td - 300, 'price', 400000, 'bedrooms', 2),
+    jsonb_build_object('listing_id', 'RB-H-B', 'address', '40 Rbreno Rd, Rbhill', 'suburb', 'Rbhill', 'sold_on', td - 200, 'price', 500000, 'bedrooms', 2),
+    jsonb_build_object('listing_id', 'RB-H-C', 'address', '40 Rbreno Road', 'suburb', 'Rbhill', 'sold_on', td - 100, 'price', 600000, 'bedrooms', 2))));
+  perform public.agent_sale_correct((select id from public.market_sales where listing_id = 'RB-H-B'), 'bedrooms', '3');
+  select string_agg(s.listing_id || '=' || coalesce(s.bedrooms::text, '-'), ' ' order by s.sold_on) into x from public.sales_library_read('tim') s where s.listing_id like 'RB-H-%';
+  if x = 'RB-H-A=2 RB-H-B=3 RB-H-C=3' then out := out || 'a home fact corrected on one sale: that sale and the later one show it, the earlier one keeps its own; ';
+  else out := out || 'HOME FACT SCOPE WRONG: ' || x || '; '; end if;
+  perform public.agent_sale_correct((select id from public.market_sales where listing_id = 'RB-H-C'), 'bedrooms', '4');
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-H-D', 'address', '40 Rbreno Road', 'suburb', 'Rbhill', 'sold_on', td - 5, 'price', 700000, 'bedrooms', 2))));
+  select string_agg(s.listing_id || '=' || coalesce(s.bedrooms::text, '-'), ' ' order by s.sold_on) into x from public.sales_library_read('tim') s where s.listing_id like 'RB-H-%';
+  if x = 'RB-H-A=2 RB-H-B=3 RB-H-C=4 RB-H-D=4' then out := out || 'a later correction takes over from its own sale onward (and a new later sale shows it); ';
+  else out := out || 'LATER CORRECTION WRONG: ' || x || '; '; end if;
+  perform public.agent_sale_correct((select id from public.market_sales where listing_id = 'RB-H-C'), 'bedrooms', null);
+  select string_agg(s.listing_id || '=' || coalesce(s.bedrooms::text, '-'), ' ' order by s.sold_on) into x from public.sales_library_read('tim') s where s.listing_id like 'RB-H-%';
+  if x = 'RB-H-A=2 RB-H-B=3 RB-H-C=3 RB-H-D=3' then out := out || 'clearing the later one: the earlier correction applies again from its sale on; ';
+  else out := out || 'CLEARING THE LATER CORRECTION WRONG: ' || x || '; '; end if;
+
   -- ── 034's market import, replaced: never the suburb, address or date of a stored sale; sources recorded; corrections kept ──
   j := public.agent_market_import(jsonb_build_object('format', 'mre.market/1', 'gathered_at', (now() + interval '1 minute')::text,
     'months', jsonb_build_array(jsonb_build_object('area', 'Rbvale', 'month', to_char(td, 'YYYY-MM'), 'median', 600000)),

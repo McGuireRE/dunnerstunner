@@ -21,7 +21,9 @@
 --                      Property record is the one whose key is the sale's (the oldest, if two). A sale with no address keys to itself
 --                      ("sale:<id>") until an import fills its address, when its notes and corrections move to the new key.
 --   sale_corrections   Tim's corrections. Facts about the home (address, suburb, bedrooms, bathrooms, living areas, floor and land area,
---                      type) live on the PROPERTY (its key) and apply to every sale of it; facts about one sale (date, price, method,
+--                      type) live on the PROPERTY (its key) and apply to the sale Tim corrected and every LATER sale of it, never an
+--                      earlier one (Tim, 2 December 2026: homes get renovated or subdivided); a later correction takes over from its
+--                      own sale's date. Facts about one sale (date, price, method,
 --                      days to sell, listing id) live on that sale (its id; kept if the sale is removed, and taken up again by the same
 --                      sale filed again). Each keeps what the library said (was, was_source, was_at). Clearing one keeps it, marked
 --                      cleared. Imports never touch this table, so Tim's correction always wins.
@@ -132,7 +134,8 @@ create table public.sale_corrections (
   id uuid primary key default gen_random_uuid(),
   prop_key text not null check (length(prop_key) between 1 and 400),
   sale_id uuid,                 -- a fact about one sale: that sale (no foreign key: the correction is kept if the sale is removed)
-  sold_on date,                 -- with sale_id: the date the sale had when Tim corrected it (to take it up again if filed again)
+  sold_on date not null,        -- the date of the sale Tim corrected: a fact about the home applies to sales on or after it; a fact
+                                -- about the sale keeps it to take the correction up again if that sale is filed again
   field text not null check (field in ('address', 'suburb', 'sold_on', 'price', 'method', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2',
                                        'land_m2', 'days_to_sell', 'listing_id', 'property_type')),
   value jsonb not null,         -- Tim's value (JSON null: left blank)
@@ -144,10 +147,9 @@ create table public.sale_corrections (
   set_at timestamptz not null default now(),
   cleared_at timestamptz,
   cleared_by text check (length(cleared_by) <= 254),
-  check ((field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id')) = (sale_id is not null)),
-  check ((sale_id is null) = (sold_on is null))
+  check ((field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id')) = (sale_id is not null))
 );
-create unique index sale_corrections_one_idx on public.sale_corrections (prop_key, coalesce(sale_id, '00000000-0000-0000-0000-000000000000'::uuid), field) where cleared_at is null;
+create unique index sale_corrections_one_idx on public.sale_corrections (prop_key, coalesce(sale_id, '00000000-0000-0000-0000-000000000000'::uuid), field, sold_on) where cleared_at is null;
 create index sale_corrections_key_idx on public.sale_corrections (prop_key) where cleared_at is null;
 create index sale_corrections_sale_idx on public.sale_corrections (sale_id) where cleared_at is null and sale_id is not null;
 create table public.property_notes (
@@ -182,10 +184,12 @@ create function public.sales_library_read(p_audience text, p_ids uuid[] default 
   raw jsonb, corrections jsonb, notes jsonb)
 language sql stable security definer set search_path = public as $$
   with s as (select ms.*, coalesce(ms.addr_key, 'sale:' || ms.id::text) pk from public.market_sales ms where p_ids is null or ms.id = any (p_ids)),
+  -- a fact about the sale: its own correction; a fact about the home: the newest correction made on this sale or an earlier one
   c as (select s.id sid, jsonb_object_agg(x.field, jsonb_build_object('value', x.value, 'scope', case when x.sale_id is null then 'property' else 'sale' end,
-          'by', x.set_by, 'at', x.set_at, 'note', x.note)) ov
+          'from', x.sold_on, 'own', x.sale_id is not null or x.sold_on = s.sold_on, 'by', x.set_by, 'at', x.set_at, 'note', x.note)) ov
           from s cross join lateral (select distinct on (sc.field) sc.* from public.sale_corrections sc
-            where sc.cleared_at is null and (sc.sale_id = s.id or (sc.sale_id is null and sc.prop_key = s.pk)) order by sc.field, (sc.sale_id is null)) x
+            where sc.cleared_at is null and (sc.sale_id = s.id or (sc.sale_id is null and sc.prop_key = s.pk and sc.sold_on <= s.sold_on))
+            order by sc.field, (sc.sale_id is null), sc.sold_on desc, sc.set_at desc, sc.id) x
          group by s.id),
   v as (select s.*, coalesce(c.ov, '{}'::jsonb) ov from s left join c on c.sid = s.id),
   -- each property file's key, worked out once per read (the oldest file when two share a key)
@@ -281,7 +285,8 @@ create policy sales_library_agent_add on storage.objects for insert to authentic
 
 
 -- ═══════════════ a correction (internal): on the property for a fact about the home, on the sale for a fact about the sale ═══════════════
--- p_value: the value (JSON null: blank); a SQL null clears Tim's correction. The earlier one is kept, marked cleared.
+-- A fact about the home applies from this sale's date onward (earlier sales keep their own figures). p_value: the value (JSON null:
+-- blank); a SQL null clears Tim's correction made on this sale (one made on an earlier sale still applies). Cleared ones are kept.
 create function public.sales_correct_set(p_sale uuid, p_field text, p_value jsonb, p_note text, p_who text) returns void
 language plpgsql security definer set search_path = public as $$
 declare r public.market_sales; k text; ps boolean := p_field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id');
@@ -290,10 +295,10 @@ begin
   if not found then raise exception 'That sale isn''t stored'; end if;
   k := coalesce(r.addr_key, 'sale:' || r.id::text);
   update public.sale_corrections set cleared_at = now(), cleared_by = p_who
-   where cleared_at is null and field = p_field and ((ps and sale_id = r.id) or (not ps and sale_id is null and prop_key = k));
+   where cleared_at is null and field = p_field and ((ps and sale_id = r.id) or (not ps and sale_id is null and prop_key = k and sold_on = r.sold_on));
   if p_value is not null then
     insert into public.sale_corrections (prop_key, sale_id, sold_on, field, value, was, was_source, was_at, note, set_by)
-      values (k, case when ps then r.id end, case when ps then r.sold_on end, p_field, p_value, to_jsonb(r)->p_field,
+      values (k, case when ps then r.id end, r.sold_on, p_field, p_value, to_jsonb(r)->p_field,
         coalesce(r.field_sources->p_field->>'source', r.source), coalesce((r.field_sources->p_field->>'at')::timestamptz, r.gathered_at), left(coalesce(p_note, ''), 1000), p_who);
   end if;
 end $$;
@@ -609,11 +614,9 @@ end $$;
 revoke all on function public.agent_sale_get(uuid) from public, anon;
 grant execute on function public.agent_sale_get(uuid) to authenticated;
 
--- a correction: any field. p_value is Tim's value (JSON null: blank, where a field may be blank); a SQL null clears his correction
--- (the library's own value shows again). Facts about the home apply to every sale of the property; facts about the sale, to this one.
 -- a correction: any field. p_value is Tim's value ("" or JSON null: blank, where a field may be blank); a SQL null clears his
--- correction (the library's own value shows again). Facts about the home apply to every sale of the property; facts about the sale,
--- to this sale.
+-- correction made on this sale. Facts about the home apply to this sale and later sales of the property; facts about the sale, to
+-- this sale.
 create function public.agent_sale_correct(p_id uuid, p_field text, p_value jsonb, p_note text default '') returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare r public.market_sales; v jsonb; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); ids uuid[]; nv numeric;
