@@ -300,6 +300,7 @@ Tim: the Sales library is "meant to become the single source of truth for every 
 - Every sale type is collected and carries its kind (home, section, lifestyle, other); a type filter; medians by kind for reports (homes
   always; sections and lifestyle only with more than two sales; a sale left out as not a true market sale is flagged and in no median).
   Appraisals still count homes only. `sales_export` gives the payload for the later DwellHub feed (corrections applied, no notes); not sent.
+- A sale Tim removes stays out: no comparable or import files it again until he lets it back in ("Sales you removed" on the library).
 - Not built yet: the buyer area report (the reader is ready for it, visible notes only); notes drawn on appraisals (needs a new look);
   copying library photos onto picked comparables; relinking a sale to a different property.
 Tests: `sales-library.test.js`; database: `sales-library-rollback.sql` (via `sales-library-rollback.js`).

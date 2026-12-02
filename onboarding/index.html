@@ -21883,6 +21883,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let res = null, err = null, space = null;
     try { const r = await sb.rpc('agent_sales_library', { p_filter: SL_FILTER }); res = r.data; err = r.error; } catch (e) { err = e; }
     try { const r = await sb.rpc('agent_storage_watch'); space = r.error ? null : r.data; } catch (_) { space = null; }
+    let removed = []; try { const r = await sb.rpc('agent_sales_removed'); removed = r.error ? [] : (r.data || []); } catch (_) { removed = []; }
     let meds = null;
     if (SL_FILTER.group) { try { const r = await sb.rpc('agent_sales_medians', { p_filter: { group: SL_FILTER.group, from: SL_FILTER.from || null, to: SL_FILTER.to || null } }); meds = r.error ? null : r.data; } catch (_) { meds = null; } }
     if (!keep && !$('#main .loading')) return;
@@ -21915,6 +21916,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${slMediansHTML(meds)}
       ${rows.length ? `<ul class="sl-list" id="slList">${rows.map(item).join('')}</ul>` : ''}
       ${total > sz ? `<div class="toolbar sl-pager"><button class="btn ghost" type="button" id="slPrev"${pg === 0 ? ' disabled' : ''}>Newer</button><span class="small">${pg * sz + 1} to ${Math.min(total, pg * sz + sz)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="slNext"${(pg + 1) * sz >= total ? ' disabled' : ''}>Older</button></div>` : ''}
+      ${removed.length ? `<h2>Sales you removed</h2><div class="card tight" id="slRemoved"><p class="small" style="margin:0 0 6px">They stay out: no comparable or import files them again until you let one back in.</p>
+        <ul class="needs">${removed.map(x => `<li data-removed="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.address || '(no address)')}</strong><span class="small"><span translate="no">${esc(x.suburb)}</span> · ${esc(slShort(x.sold_on))} · ${esc(APPR.dollars(+x.price))}</span></div>
+          <span class="needbtns"><button class="btn ghost" type="button" data-sl-restore="${esc(x.id)}" id="slRestore-${esc(x.id)}">Let it back in</button></span></li>`).join('')}</ul></div>` : ''}
       ${slSpaceHTML(space)}
     </div>`;
     if (!keep) top();
@@ -21924,6 +21928,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#slFind').addEventListener('submit', e => { e.preventDefault(); go(0); });
     ['slGroup', 'slFrom', 'slTo', 'slType'].forEach(s => $('#' + s).addEventListener('change', () => go(0)));
     const clr = $('#slClear'); if (clr) clr.addEventListener('click', () => { SL_FILTER = { q: '', group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }; viewSalesLibrary(true); });
+    $$('[data-sl-restore]').forEach(b => b.addEventListener('click', async () => { b.disabled = true;
+      const { data, error } = await sb.rpc('agent_sale_restore', { p_id: b.dataset.slRestore }); b.disabled = false;
+      if (error || !data) return atBtn(b, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err');
+      atBtn(b, 'Let back in. The next import or lookup can file it again.', 'ok'); b.closest('li').classList.add('out'); }));
     const pv = $('#slPrev'), nx = $('#slNext');
     if (pv) pv.addEventListener('click', () => go(pg - 1)); if (nx) nx.addEventListener('click', () => go(pg + 1));
   }

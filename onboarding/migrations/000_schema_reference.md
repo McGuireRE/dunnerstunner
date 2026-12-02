@@ -1044,4 +1044,12 @@ list read exactly as before, and no stored sale changes (the rollback test check
   sale; this is the non-market flag, no separate column) is listed under `non_market`, flagged, and in no median.
 - `sale_corrections.updated_at` (made or cleared; touch trigger). `sales_export(since)` (internal, nothing calls it yet): each sale changed
   since a time, with corrections applied and no notes, raw values or corrections: the payload for the later DwellHub agent data feed.
+- `sale_removals` (agent read only; written by `market_sales_keep` when Tim removes a sale): listing id, key, suburb, date, price and address
+  of each removed sale. `sales_file` refuses to file a sale matching an unrestored removal (by listing id, or key and date, or for no address
+  suburb, date and price), from a comparable or an import, with "You removed this sale, so it isn't filed again". `agent_sales_removed()`
+  lists them; `agent_sale_restore(id)` lets one back in (the library screen lists them with "Let it back in").
+- The key functions `sales_addr_fold`, `sales_suburb_norm`, `sales_key_of` and `sales_addr_key` are granted to authenticated (pure), and
+  `sales_addr_key` is security definer, so Tim's direct writes to `market_sales` (034's market_sales_agent policy) still work.
+  `sales_addr_fold` also folds "Flat 2/14" and "Unit 2/14" to 2/14 and leaves out a rural delivery number ("RD 2"), with or without a comma.
+- An edit of an unlinked comparable Tim typed corrects only the figures that edit changed (`sales_file` takes them as p->'correct').
 Tests: tests/sales-library-rollback.js/.sql on the stand-in chain to 053; browser test tests/sales-library.test.js.

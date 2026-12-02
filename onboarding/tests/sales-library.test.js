@@ -231,6 +231,10 @@ const SEED = () => ({ properties: [
   D = await db(p);
   const typed = D.appraisal_comps.find(c => c.position === 9 && c.appraisal_id === 'AVM'), g7 = (await rpc(p, 'agent_sale_get', { p_id: 'MS2' })).data, nw = D.market_sales.find(s => s.address === '3 Rbnowhere Lane, Rbvale');
   expect(!typed.sale_id && typed.price === 655000 && g7.price === 655000 && g7.raw.price === 640000 && g7.bedrooms === 4, 'a typed comparable stays unlinked and its figures are Tim\'s corrections in the library: ' + JSON.stringify([g7.price, g7.raw.price, g7.bedrooms]));
+  // editing one figure on that typed comparable corrects only that figure
+  await p.evaluate(() => { const c = window.supabase.createClient(); return c.from('appraisal_comps').update({ days_to_sell: 33 }).eq('position', 9).eq('appraisal_id', 'AVM').select(); });
+  const g7b = (await rpc(p, 'agent_sale_get', { p_id: 'MS2' })).data;
+  expect(g7b.days_to_sell === 33 && g7b.price === 655000 && Object.keys(g7b.corrections).sort().join() === 'bedrooms,days_to_sell,price', 'an edit corrects only what it changed: ' + JSON.stringify(Object.keys(g7b.corrections)));
   expect(nw && nw.from_comps && !((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbnowhere/.test(r.address)), 'a lookup for a sale not in the store is filed from a comparable, and not counted');
   await p.goto(PB + 'appraisals/sales/' + nw.id); await wait(p, 1200);
   expect(!!(await p.$('#slFromComp')), 'its page says where it came from');
@@ -243,6 +247,21 @@ const SEED = () => ({ properties: [
   D = await db(p);
   const after = D.appraisal_comps.find(c => c.id === nc.id);
   expect(!D.market_sales.some(s => s.id === pickId || s.listing_id === 'RB-L-9') && !after.sale_id && after.price === before.price && after.bedrooms === before.bedrooms, 'a removed sale stays removed; the comparable keeps its own figures');
+  // edits after the removal never file it back: the comparable that was linked, and a lookup for it on another appraisal; nor does an import
+  await p.evaluate(id => window.supabase.createClient().from('appraisal_comps').update({ days_to_sell: 12 }).eq('id', id).select(), nc.id);
+  await p.evaluate(d => window.supabase.createClient().from('appraisal_comps').insert({ appraisal_id: 'AVM', position: 11, status: 'sold', address: '5 Rbnew Crescent', suburb: 'Rbhill', price: 712500, sold_on: d, bedrooms: 4, source: 'relab', gathered_at: new Date().toISOString() }).select(), day(3));
+  const lk = (await db(p)).appraisal_comps.find(c => c.position === 11 && c.appraisal_id === 'AVM');
+  await p.evaluate(id => window.supabase.createClient().from('appraisal_comps').update({ bedrooms: 5 }).eq('id', id).select(), lk.id);
+  out.reimp = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', sales: [{ listing_id: 'RB-L-9', address: '5 Rbnew Crescent', suburb: 'Rbhill', sold_on: day(3), price: 712500 }] } })).data;
+  expect(!(await db(p)).market_sales.some(s => s.listing_id === 'RB-L-9' || /Rbnew/.test(s.address)) && out.reimp.added === 0 && /You removed this sale/.test((out.reimp.skipped[0] || {}).why), 'edits and an import after the removal leave it gone: ' + JSON.stringify(out.reimp));
+  // Tim lets it back in from the library
+  await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
+  out.removedList = await p.evaluate(() => Array.from(document.querySelectorAll('#slRemoved li strong')).map(x => x.textContent));
+  expect(out.removedList.join('|') === '5 Rbnew Crescent', 'the library lists the sale he removed: ' + JSON.stringify(out.removedList));
+  expect(!(await side(p)), 'removed sales: no sideways scroll');
+  await p.click('#slRemoved [data-sl-restore]'); await wait(p, 700);
+  out.reimp2 = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', sales: [{ listing_id: 'RB-L-9', address: '5 Rbnew Crescent', suburb: 'Rbhill', sold_on: day(3), price: 712500 }] } })).data;
+  expect(out.reimp2.added === 1, 'let back in: the next import files it again');
 
   // ── nobody but Tim: a vendor never reads a note (private or not), a sale, or the storage ──
   const V = await mk(390); const vp = V.p;
