@@ -82,11 +82,11 @@ begin
      and p.proname not in ('appraisal_suburb_sales', 'agent_market_sales_review', 'agent_market_import', 'sales_addr_fold', 'sales_suburb_norm', 'sales_key_of', 'sales_addr_key', 'sales_prop_key',
        'market_sales_keep', 'sales_library_read', 'sales_correct_set', 'sales_file', 'appraisal_comp_library', 'sales_sync_comps', 'agent_comp_from_sale', 'agent_sales_import',
        'agent_sales_library', 'agent_sale_get', 'agent_sale_correct', 'agent_sale_past_year', 'agent_property_note_add', 'agent_property_note_set', 'agent_property_note_remove',
-       'storage_usage', 'storage_watch_check', 'agent_storage_watch', 'agent_storage_alert_seen', 'agent_storage_settings_save');
+       'storage_usage', 'storage_watch_check', 'agent_storage_watch', 'agent_storage_alert_seen', 'agent_storage_settings_save', 'sales_kind', 'sales_medians', 'agent_sales_medians', 'sales_export');
   if x is distinct from others_before then out := out || 'ANOTHER FUNCTION CHANGED; '; else out := out || 'every other function unchanged (the snapshot build and the guards included); '; end if;
   if md5(pg_get_functiondef('public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> build_before then out := out || 'THE SNAPSHOT BUILD CHANGED; '; end if;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal
-     and tgname not in ('market_sales_touch', 'market_sales_keep', 'property_notes_touch', 'appraisal_comps_a_library');
+     and tgname not in ('market_sales_touch', 'market_sales_keep', 'property_notes_touch', 'sale_corrections_touch', 'appraisal_comps_a_library');
   if x is distinct from trg_before then out := out || 'AN EXISTING TRIGGER CHANGED; '; else out := out || 'every existing trigger unchanged; '; end if;
   select string_agg(polrelid::regclass::text || '.' || polname || ':' || md5(coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '')), ',' order by polrelid::regclass::text, polname) into x
     from pg_policy where polname not in ('sale_corrections_agent_read', 'property_notes_agent_read', 'property_notes_private_tim_only', 'sales_library_agent_read', 'sales_library_agent_add',
@@ -224,6 +224,49 @@ begin
   select string_agg(s.listing_id || '=' || coalesce(s.bedrooms::text, '-'), ' ' order by s.sold_on) into x from public.sales_library_read('tim') s where s.listing_id like 'RB-H-%';
   if x = 'RB-H-A=2 RB-H-B=3 RB-H-C=3 RB-H-D=3' then out := out || 'clearing the later one: the earlier correction applies again from its sale on; ';
   else out := out || 'CLEARING THE LATER CORRECTION WRONG: ' || x || '; '; end if;
+
+  -- ── every type collected (Tim, 2 December 2026); medians by kind for reports; appraisals still count homes only ──
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-M-1', 'address', '1 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 30, 'price', 500000, 'property_type', 'House'),
+    jsonb_build_object('listing_id', 'RB-M-2', 'address', '2 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 31, 'price', 600000, 'property_type', 'Unit'),
+    jsonb_build_object('listing_id', 'RB-M-3', 'address', '3 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 32, 'price', 700000, 'property_type', ''),
+    jsonb_build_object('listing_id', 'RB-M-4', 'address', '4 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 33, 'price', 100000, 'property_type', 'House'),
+    jsonb_build_object('listing_id', 'RB-M-5', 'address', '5 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 34, 'price', 200000, 'property_type', 'Residential section'),
+    jsonb_build_object('listing_id', 'RB-M-6', 'address', '6 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 35, 'price', 250000, 'property_type', 'Bare land'),
+    jsonb_build_object('listing_id', 'RB-M-7', 'address', '7 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 36, 'price', 900000, 'property_type', 'Lifestyle'),
+    jsonb_build_object('listing_id', 'RB-M-8', 'address', '8 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 37, 'price', 1000000, 'property_type', 'Lifestyle block'),
+    jsonb_build_object('listing_id', 'RB-M-9', 'address', '9 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 38, 'price', 1100000, 'property_type', 'lifestyle'),
+    jsonb_build_object('listing_id', 'RB-M-10', 'address', '10 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 39, 'price', 800000, 'property_type', 'Commercial'),
+    jsonb_build_object('listing_id', 'RB-M-11', 'address', '11 Rbmed Road', 'suburb', 'Rbmed', 'sold_on', td - 400, 'price', 50000, 'property_type', 'House'))));
+  if (j->>'added')::int = 11 then out := out || 'every type is collected (houses, units, sections, bare land, lifestyle, commercial); '; else out := out || 'NOT EVERY TYPE COLLECTED: ' || j::text || '; '; end if;
+  perform public.agent_market_sale_leave_out((select id from public.market_sales where listing_id = 'RB-M-4'), true);   -- a non-market transfer
+  select string_agg(listing_id || '=' || kind, ' ' order by sold_on desc) into x from public.sales_library_read('tim') where listing_id like 'RB-M-%' and listing_id <> 'RB-M-11';
+  if x = 'RB-M-1=home RB-M-2=home RB-M-3=home RB-M-4=home RB-M-5=section RB-M-6=section RB-M-7=lifestyle RB-M-8=lifestyle RB-M-9=lifestyle RB-M-10=other' then
+    out := out || 'each sale carries its kind (a blank type a home, as 040); '; else out := out || 'KINDS WRONG: ' || x || '; '; end if;
+  j := public.agent_sales_medians('{"suburb":"Rbmed"}');
+  if (j->'kinds'->'home'->>'n')::int = 3 and (j->'kinds'->'home'->>'median')::int = 600000
+     and (j->'kinds'->'section'->>'n')::int = 2 and j->'kinds'->'section'->'median' is null and jsonb_array_length(j->'kinds'->'section'->'sales') = 2
+     and (j->'kinds'->'lifestyle'->>'n')::int = 3 and (j->'kinds'->'lifestyle'->>'median')::int = 1000000 and j->'kinds'->'lifestyle'->'sales' is null
+     and (j->'kinds'->'other'->>'n')::int = 1 and j->'kinds'->'other'->'median' is null
+     and jsonb_array_length(j->'non_market') = 1 and j->'non_market'->0->>'address' = '4 Rbmed Road' and (j->'non_market'->0->>'non_market')::boolean then
+    out := out || 'medians by kind: homes $600,000 (the non-market transfer flagged and left out), two sections listed with no median, three lifestyle blocks $1,000,000, the commercial sale listed; ';
+  else out := out || 'MEDIANS WRONG: ' || j::text || '; '; end if;
+  if not exists (select 1 from jsonb_array_elements(public.appraisal_suburb_sales('Rbmed')->'rows') q where q->>'address' in ('5 Rbmed Road', '7 Rbmed Road', '10 Rbmed Road', '4 Rbmed Road'))
+     and jsonb_array_length(public.appraisal_suburb_sales('Rbmed')->'rows') = 3 then out := out || 'appraisals still count homes only (30 November rule); '; else out := out || 'APPRAISALS COUNT OTHER KINDS; '; end if;
+  j := public.agent_sales_library('{"type":"sections","q":"rbmed"}');
+  if (j->>'total')::int = 2 and (select bool_and(q->>'kind' = 'section') from jsonb_array_elements(j->'rows') q) then out := out || 'the library filters by kind; '; else out := out || 'KIND FILTER WRONG: ' || j::text || '; '; end if;
+  -- what the later DwellHub feed will send: corrected figures, no notes, found by when they changed
+  insert into public.market_sales (suburb, sold_on, price, address, bedrooms, property_type, source, source_ref, gathered_at, created_at, updated_at)
+    values ('Rbmed', td - 50, 450000, '50 Rbfeed Road', 2, 'house', 'reinz', 'RB-F-1', now() - interval '5 days', now() - interval '5 days', now() - interval '5 days') returning id into se;
+  perform public.agent_property_note_add(se, 'RB private feed note.', 'private'); perform public.agent_property_note_add(se, 'RB visible feed note.', 'prospects');
+  if not exists (select 1 from jsonb_array_elements(public.sales_export(now() - interval '1 day')) q where q->>'id' = se::text) then out := out || 'a sale unchanged since then is not in the feed; ';
+  else out := out || 'UNCHANGED SALE IN THE FEED; '; end if;
+  perform public.agent_sale_correct(se, 'bedrooms', '3');
+  select q into j from jsonb_array_elements(public.sales_export(now() - interval '1 day')) q where q->>'id' = se::text;
+  if (j->>'bedrooms')::int = 3 and not (j ? 'notes') and not (j ? 'raw') and not (j ? 'corrections') and position('feed note' in j::text) = 0 and j->>'kind' = 'home' and (j->>'changed_at')::timestamptz = now()
+     and (select bool_and(updated_at is not null) from public.sale_corrections) then
+    out := out || 'a correction puts the sale in the feed (corrections carry updated_at), with Tim''s figure and no notes; ';
+  else out := out || 'FEED WRONG: ' || coalesce(j::text, 'missing') || '; '; end if;
 
   -- ── 034's market import, replaced: never the suburb, address or date of a stored sale; sources recorded; corrections kept ──
   j := public.agent_market_import(jsonb_build_object('format', 'mre.market/1', 'gathered_at', (now() + interval '1 minute')::text,

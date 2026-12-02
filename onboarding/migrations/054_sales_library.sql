@@ -48,6 +48,13 @@
 --                      sales the same way, with the same result.
 --   Tim's screen       agent_sales_library, agent_sale_get, agent_sale_correct, agent_sale_past_year, agent_property_note_add/_set/
 --                      _remove, agent_comp_from_sale.
+--   every type         the library keeps every sale REINZ records (homes, units, sections, lifestyle blocks, commercial and the rest;
+--                      Tim, 2 December 2026); sales_kind(type) sorts each into home, section, lifestyle or other. Appraisals still count
+--                      homes only (040's rule). sales_medians / agent_sales_medians: medians by kind for reports (SL3, the buyer area
+--                      report): homes always; sections and lifestyle blocks only with more than two sales (two or fewer are listed with
+--                      no median); a sale Tim left out ("Leave out of appraisals": not a true market sale) is listed, flagged, and in
+--                      no median. sales_export(since): each sale with Tim's corrections applied and no notes, changed since a time
+--                      (corrections carry updated_at), ready for the later DwellHub agent data feed (not built).
 --   retention          no automatic deletion anywhere; only Tim removes a sale (market_sales_keep); the bucket has no delete policy.
 --   storage watch      storage_watch_settings (default: the Supabase Pro plan's included 8 GB database disk and 100 GB file storage,
 --                      alert at 80%), storage_alerts, a daily pg_cron job "storage-watch" (database only, no secret).
@@ -92,6 +99,16 @@ begin
 end $$;
 revoke all on function public.sales_addr_fold(text), public.sales_suburb_norm(text), public.sales_key_of(text, text, text), public.sales_addr_key(text, text), public.sales_prop_key(text)
   from public, anon, authenticated;
+
+-- what kind of sale (Tim, 2 December 2026: every type is collected; reports filter or label by kind): a home by 040's ap_is_home, else a
+-- lifestyle block, a section (bare land), or other (commercial, farm and the rest)
+create function public.sales_kind(t text) returns text language sql immutable set search_path = public as $$
+  select case when public.ap_is_home(t) then 'home'
+    when lower(public.ap_suburb_name(t)) ~ '\mlifestyle\M' then 'lifestyle'
+    when lower(public.ap_suburb_name(t)) ~ '\m(sections?|bare land|land|vacant)\M' and lower(public.ap_suburb_name(t)) !~ '\m(farm|farmland|rural|commercial|industrial|retail|grazing|dairy)\M' then 'section'
+    else 'other' end
+$$;
+revoke all on function public.sales_kind(text) from public, anon, authenticated;
 
 -- ═══════════════ one record per sale: market_sales extended ═══════════════
 alter table public.market_sales drop constraint market_sales_source_check;
@@ -147,8 +164,10 @@ create table public.sale_corrections (
   set_at timestamptz not null default now(),
   cleared_at timestamptz,
   cleared_by text check (length(cleared_by) <= 254),
+  updated_at timestamptz not null default now(),   -- when it was made or cleared, so changes can be found (the later DwellHub feed)
   check ((field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id')) = (sale_id is not null))
 );
+create trigger sale_corrections_touch before update on public.sale_corrections for each row execute function public.touch_updated();
 create unique index sale_corrections_one_idx on public.sale_corrections (prop_key, coalesce(sale_id, '00000000-0000-0000-0000-000000000000'::uuid), field, sold_on) where cleared_at is null;
 create index sale_corrections_key_idx on public.sale_corrections (prop_key) where cleared_at is null;
 create index sale_corrections_sale_idx on public.sale_corrections (sale_id) where cleared_at is null and sale_id is not null;
@@ -181,7 +200,7 @@ create function public.sales_library_read(p_audience text, p_ids uuid[] default 
   floor_m2 numeric, land_m2 numeric, days_to_sell integer, listing_id text, property_type text,
   source text, source_ref text, gathered_at timestamptz, field_sources jsonb, photos jsonb, photos_earlier boolean,
   left_out boolean, left_out_by text, left_out_at timestamptz, from_comps boolean, past_year_in boolean, counts boolean, home boolean,
-  raw jsonb, corrections jsonb, notes jsonb)
+  kind text, changed_at timestamptz, raw jsonb, corrections jsonb, notes jsonb)
 language sql stable security definer set search_path = public as $$
   with s as (select ms.*, coalesce(ms.addr_key, 'sale:' || ms.id::text) pk from public.market_sales ms where p_ids is null or ms.id = any (p_ids)),
   -- a fact about the sale: its own correction; a fact about the home: the newest correction made on this sale or an earlier one
@@ -213,14 +232,16 @@ language sql stable security definer set search_path = public as $$
   select w.id, w.pk, p.id, p.address,
     w.a_address, w.a_suburb, w.a_sold_on, w.a_price, w.a_method, w.a_bedrooms, w.a_bathrooms, w.a_living, w.a_floor, w.a_land, w.a_days, w.a_listing, w.a_type,
     w.source, w.source_ref, w.gathered_at, w.field_sources, w.photos, w.photos_earlier, w.left_out, w.left_out_by, w.left_out_at,
-    w.from_comps, w.past_year_in, (not w.from_comps or w.past_year_in), public.ap_is_home(w.a_type),
+    w.from_comps, w.past_year_in, (not w.from_comps or w.past_year_in), public.ap_is_home(w.a_type), public.sales_kind(w.a_type),
+    -- the latest change to the sale or to any correction that applies to it (made or cleared)
+    greatest(w.updated_at, (select max(sc.updated_at) from public.sale_corrections sc where sc.sale_id = w.id or (sc.sale_id is null and sc.prop_key = w.pk and sc.sold_on <= w.sold_on))),
     case when p_audience = 'tim' then jsonb_build_object('address', w.address, 'suburb', w.suburb, 'sold_on', w.sold_on, 'price', w.price, 'method', w.method,
       'bedrooms', w.bedrooms, 'bathrooms', w.bathrooms, 'living_areas', w.living_areas, 'floor_m2', w.floor_m2, 'land_m2', w.land_m2, 'days_to_sell', w.days_to_sell,
       'listing_id', w.listing_id, 'property_type', w.property_type) else '{}'::jsonb end,
     case when p_audience = 'tim' then w.ov else '{}'::jsonb end,
     (select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body, 'audience', n.audience, 'created_at', n.created_at, 'updated_at', n.updated_at)
         order by n.created_at, n.id), '[]'::jsonb)
-       from public.property_notes n where n.prop_key = w.pk and n.removed_at is null and (p_audience = 'tim' or n.audience = 'prospects'))
+       from public.property_notes n where n.prop_key = w.pk and n.removed_at is null and p_audience <> 'export' and (p_audience = 'tim' or n.audience = 'prospects'))
   from w left join pk p on p.k = w.addr_key
 $$;
 revoke all on function public.sales_library_read(text, uuid[]) from public, anon, authenticated;
@@ -274,6 +295,60 @@ begin
 end $$;
 revoke all on function public.agent_market_sales_review() from public, anon;
 grant execute on function public.agent_market_sales_review() to authenticated;
+
+-- ═══════════════ medians by kind, for reports (SL3 and the buyer area report) ═══════════════
+-- the sales of these suburbs (lower case, as ap_suburb_name gives them) sold from p_from to p_to, through the reader: for each kind, how
+-- many and the median price. Homes always get a median; sections and lifestyle blocks only with more than two sales (two or fewer are
+-- listed instead, with no median); other kinds are counted and listed. A sale Tim left out (not a true market sale) is listed under
+-- non_market, flagged, and is in no median; a sale filed from a comparable counts only when Tim counts it.
+create function public.sales_medians(p_suburbs text[], p_from date, p_to date) returns jsonb
+language sql stable security definer set search_path = public as $$
+  with s as (select r.* from public.sales_library_read('prospects') r
+     where r.counts and r.sold_on >= p_from and r.sold_on <= p_to and (p_suburbs is null or lower(public.ap_suburb_name(r.suburb)) = any (p_suburbs))),
+  line as (select s.id, jsonb_strip_nulls(jsonb_build_object('id', s.id, 'address', s.address, 'suburb', s.suburb, 'sold_on', s.sold_on, 'price', s.price,
+      'property_type', s.property_type, 'kind', s.kind, 'non_market', s.left_out)) j, s.kind, s.left_out, s.price, s.sold_on, s.address from s),
+  k as (select kk.kind, count(l.id) filter (where not l.left_out) n,
+      percentile_cont(0.5) within group (order by l.price) filter (where not l.left_out) med,
+      coalesce(jsonb_agg(l.j order by l.sold_on desc, l.address collate "C", l.id) filter (where not l.left_out), '[]'::jsonb) sales
+    from (values ('home'), ('section'), ('lifestyle'), ('other')) kk(kind) left join line l on l.kind = kk.kind group by kk.kind)
+  select jsonb_build_object('from', p_from, 'to', p_to,
+    'kinds', (select jsonb_object_agg(k.kind, jsonb_strip_nulls(jsonb_build_object('n', k.n,
+        'median', case when k.n > 0 and (k.kind = 'home' or (k.kind in ('section', 'lifestyle') and k.n > 2)) then round(k.med) end,
+        'sales', case when k.kind <> 'home' and not (k.kind in ('section', 'lifestyle') and k.n > 2) then k.sales end))) from k),
+    'non_market', (select coalesce(jsonb_agg(l.j order by l.sold_on desc, l.address collate "C", l.id), '[]'::jsonb) from line l where l.left_out))
+$$;
+revoke all on function public.sales_medians(text[], date, date) from public, anon, authenticated;
+-- Tim's screen and reports: by suburb (and the suburbs joined with it as one), or a suburb group, over a date range (the past 12 months
+-- unless given)
+create function public.agent_sales_medians(p_filter jsonb default '{}'::jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare f jsonb := case when jsonb_typeof(p_filter) = 'object' then p_filter else '{}'::jsonb end; td date := (now() at time zone 'Pacific/Auckland')::date; fd date; t2 date; subs text[];
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  fd := coalesce(public.appraisal_pack_date(f->'from', 'from'), (td - interval '12 months')::date); t2 := coalesce(public.appraisal_pack_date(f->'to', 'to'), td);
+  if coalesce(f->>'group', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    select array(select lower(public.ap_suburb_name(u)) from unnest(g.suburbs) u) into subs from public.suburb_groups g where g.id = (f->>'group')::uuid;
+    subs := coalesce(subs, '{}');
+  elsif public.ap_suburb_name(f->>'suburb') <> '' then
+    subs := array(select lower(z) from unnest(public.appraisal_joined_suburbs(f->>'suburb')) z);
+  end if;
+  return public.sales_medians(subs, fd, t2) || jsonb_build_object('suburbs', to_jsonb(subs));
+end $$;
+revoke all on function public.agent_sales_medians(jsonb) from public, anon;
+grant execute on function public.agent_sales_medians(jsonb) to authenticated;
+
+-- ═══════════════ what the later DwellHub agent data feed will send (not built: Tim, 2 December 2026) ═══════════════
+-- each sale changed since p_since (the sale, or a correction that applies to it, made or cleared), with Tim's corrections applied and no
+-- notes, private or visible. Internal: nothing calls it yet.
+create function public.sales_export(p_since timestamptz default null) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id', r.id, 'address', r.address, 'suburb', r.suburb, 'sold_on', r.sold_on, 'price', r.price,
+      'method', nullif(r.method, ''), 'bedrooms', r.bedrooms, 'bathrooms', r.bathrooms, 'living_areas', r.living_areas, 'floor_m2', r.floor_m2, 'land_m2', r.land_m2,
+      'days_to_sell', r.days_to_sell, 'listing_id', r.listing_id, 'property_type', r.property_type, 'kind', r.kind, 'non_market', r.left_out,
+      'photos', r.photos, 'photos_earlier', r.photos_earlier, 'source', r.source, 'changed_at', r.changed_at)) order by r.changed_at, r.id), '[]'::jsonb)
+    from public.sales_library_read('export') r where r.counts and (p_since is null or r.changed_at > p_since)
+$$;
+revoke all on function public.sales_export(timestamptz) from public, anon, authenticated;
 
 -- ═══════════════ the photos: a private bucket, Tim only, nothing ever deleted ═══════════════
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -581,11 +656,12 @@ begin
        and (grp is null or lower(public.ap_suburb_name(r.suburb)) = any (coalesce(subs, '{}')))
        and (fd is null or r.sold_on >= fd) and (td is null or r.sold_on <= td)
        and (lo is null or r.price >= lo) and (hi is null or r.price <= hi)
-       and (ty = '' or (ty = 'homes' and r.home) or (ty = 'not_homes' and not r.home) or (ty not in ('homes', 'not_homes') and lower(btrim(r.property_type)) = ty)))
+       and (ty = '' or (ty = 'homes' and r.home) or (ty = 'not_homes' and not r.home) or (ty = 'sections' and r.kind = 'section') or (ty = 'lifestyle' and r.kind = 'lifestyle')
+            or (ty = 'other' and r.kind = 'other') or (ty not in ('homes', 'not_homes', 'sections', 'lifestyle', 'other') and lower(btrim(r.property_type)) = ty)))
   select (select count(*) from s),
     (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'address', t.address, 'suburb', t.suburb, 'sold_on', t.sold_on, 'price', t.price, 'method', t.method,
         'bedrooms', t.bedrooms, 'bathrooms', t.bathrooms, 'living_areas', t.living_areas, 'floor_m2', t.floor_m2, 'land_m2', t.land_m2, 'property_type', t.property_type,
-        'home', t.home, 'left_out', t.left_out, 'source', t.source, 'property_id', t.property_id, 'photo', t.photos->0->>'path', 'photos_n', jsonb_array_length(t.photos),
+        'home', t.home, 'kind', t.kind, 'left_out', t.left_out, 'source', t.source, 'property_id', t.property_id, 'photo', t.photos->0->>'path', 'photos_n', jsonb_array_length(t.photos),
         'photos_earlier', t.photos_earlier, 'from_comps', t.from_comps, 'past_year_in', t.past_year_in, 'corrected', (select coalesce(jsonb_agg(k order by k), '[]'::jsonb) from jsonb_object_keys(t.corrections) k),
         'notes_n', jsonb_array_length(t.notes)) order by t.sold_on desc, t.address collate "C", t.id), '[]'::jsonb)
        from (select * from s order by s.sold_on desc, s.address collate "C", s.id offset pg * sz limit sz) t)
