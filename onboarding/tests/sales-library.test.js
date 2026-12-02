@@ -79,7 +79,7 @@ const SEED = () => ({ properties: [
   await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
   out.list = await list(p);
   expect(out.list.map(x => x.addr).join('|') === '12 Rbtest Street|7 Rbhill Road|1 Rbland Road|44 Rbfar Avenue|3 Rbold Lane', 'every sale listed, newest first (the older one too: nothing rolls off): ' + JSON.stringify(out.list.map(x => x.addr)));
-  expect(out.list[0].img && out.list[0].pills.includes('3 photos') && out.list[2].pills.includes('Not a home') && !out.list[3].img, 'photos and pills: ' + JSON.stringify(out.list));
+  expect(out.list[0].img && out.list[0].pills.includes('3 photos') && out.list[2].pills.includes('Section') && !out.list[3].img, 'photos and pills: ' + JSON.stringify(out.list));
   out.count = await p.textContent('#slCount');
   expect(out.count === '5 sales match. 5 stored in all. Newest first.', 'the count: ' + out.count);
   expect(!(await side(p)), 'the library list: no sideways scroll at 390 (light)'); await shot(p, 'list_390_light');
@@ -253,6 +253,30 @@ const SEED = () => ({ properties: [
     return { notes: (n.data || []).length, sales: (s.data || []).length, get: !!g.error, watch: !!w.error, cor: (cr.data || []).length }; });
   expect(out.vend.notes === 0 && out.vend.sales === 0 && out.vend.get && out.vend.watch && out.vend.cor === 0, 'a vendor reads no notes, sales or corrections, and the functions refuse: ' + JSON.stringify(out.vend));
   await V.ctx.close();
+
+  // ── every type in the library, a type filter, and medians by type (Tim, 2 December 2026) ──
+  out.types = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', gathered_at: now, sales: [
+    { listing_id: 'RB-T-1', address: '31 Rbblock Road', suburb: 'Rbvale', sold_on: day(30), price: 900000, property_type: 'Lifestyle' },
+    { listing_id: 'RB-T-2', address: '32 Rbblock Road', suburb: 'Rbvale', sold_on: day(31), price: 1000000, property_type: 'Lifestyle block' },
+    { listing_id: 'RB-T-3', address: '33 Rbblock Road', suburb: 'Rbhill', sold_on: day(32), price: 1100000, property_type: 'lifestyle' },
+    { listing_id: 'RB-T-4', address: '34 Rbshop Street', suburb: 'Rbvale', sold_on: day(33), price: 800000, property_type: 'Commercial' },
+    { listing_id: 'RB-T-5', address: '35 Rbfamily Street', suburb: 'Rbvale', sold_on: day(34), price: 120000, property_type: 'House' }] } })).data;
+  expect(out.types.added === 5, 'every type is collected: ' + JSON.stringify(out.types));
+  const fam = (await db(p)).market_sales.find(x => x.listing_id === 'RB-T-5').id;
+  await rpc(p, 'agent_market_sale_leave_out', { p_id: fam, p_left_out: true });   // a family transfer: not a market sale
+  await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
+  await p.click('.sl-more summary'); await p.selectOption('#slType', 'lifestyle'); await wait(p, 800);
+  out.life = await list(p);
+  expect(out.life.length === 3 && out.life.every(x => x.pills.includes('Lifestyle block')), 'the type filter: lifestyle blocks, each labelled: ' + JSON.stringify(out.life.map(x => x.addr)));
+  await p.selectOption('#slType', ''); await wait(p, 800); if (!(await p.isVisible('#slGroup'))) await p.click('.sl-more summary'); await p.selectOption('#slGroup', 'G1'); await wait(p, 1000);
+  out.meds = await p.evaluate(() => { const m = document.querySelector('#slMedians'); return m ? { rows: Array.from(m.querySelectorAll('li')).map(li => li.dataset.kind + ': ' + li.innerText.replace(/\s+/g, ' ')), nm: (m.querySelector('.sl-nonmarket') || {}).textContent || '' } : null; });
+  out.medsRpc = (await rpc(p, 'agent_sales_medians', { p_filter: { group: 'G1' } })).data;
+  expect(out.medsRpc.kinds.lifestyle.n === 3 && out.medsRpc.kinds.lifestyle.median === 1000000 && out.medsRpc.kinds.section.n === 1 && out.medsRpc.kinds.section.median === undefined && out.medsRpc.kinds.section.sales.length === 1
+    && out.medsRpc.non_market.length === 1 && out.medsRpc.non_market[0].non_market === true && !Object.values(out.medsRpc.kinds).some(k => (k.sales || []).some(x => x.id === fam)), 'medians by type: ' + JSON.stringify(out.medsRpc));
+  expect(out.meds && out.meds.rows.some(r => /^lifestyle: Lifestyle blocks 3 sales, median \$1,000,000/.test(r)) && out.meds.rows.some(r => /^section: Sections One sale, too few for a median 1 Rbland Road \$250,000/.test(r)) && /35 Rbfamily Street \$120,000/.test(out.meds.nm),
+    'the medians card: ' + JSON.stringify(out.meds));
+  expect(!((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbblock|Rbshop|Rbfamily/.test(r.address)), 'appraisals still count homes only');
+  expect(!(await side(p)), 'medians by type: no sideways scroll'); await p.evaluate(() => document.getElementById('slMedians').scrollIntoView({ block: 'start' })); await p.screenshot({ path: path.join(__dirname, 'out', 'sales_library_medians_390_light.png') });
 
   // ── the storage watch: 80% puts it on Needs you ──
   await p.evaluate(() => localStorage.setItem('mockStorageUse', JSON.stringify({ db: 52428800, files: Math.round(0.79 * 107374182400) })));

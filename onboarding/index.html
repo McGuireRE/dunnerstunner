@@ -1812,6 +1812,8 @@ html.qa-on { overflow: hidden; }
 .sl-plist { list-style: none; margin: 8px 0 0; padding: 0; }
 .sl-plist li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
 .sl-pwhat { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+#slMedians .what > .small { display: block; }
+.sl-mlist { color: var(--muted); }
 a.pill.sl-pill { text-decoration: none; color: inherit; border: 1px solid var(--line); }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
@@ -21842,6 +21844,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     living_areas: 'Living areas', floor_m2: 'Floor area (m²)', land_m2: 'Land (m²)', days_to_sell: 'Days to sell', listing_id: 'Listing number' };
   const SL_SALE_FIELDS = ['sold_on', 'price', 'method', 'days_to_sell', 'listing_id'];   // the rest are facts about the home: every sale of it
   const SL_SRC = { reinz: 'REINZ', relab: 'Relab', listing: 'The listing', tim: 'A comparable you typed', other: 'Another source' };
+  const SL_KIND = { home: 'Home', section: 'Section', lifestyle: 'Lifestyle block', other: 'Other (not a home)' };
+  // medians by kind for the suburb group chosen (Tim, 2 December 2026): homes always; sections and lifestyle blocks only with more than two
+  // sales (two or fewer listed); a sale left out as not a true market sale is shown, flagged, and in no median
+  function slMediansHTML(m) {
+    if (!m || !m.kinds) return '';
+    const k = m.kinds, row = (key, label) => { const x = k[key] || { n: 0 }; if (!x.n && key !== 'home') return '';
+      return `<li data-kind="${key}"><div class="what"><strong>${label}</strong><span class="small">${x.n === 1 ? 'One sale' : x.n + ' sales'}${x.median != null ? ', median ' + esc(APPR.dollars(+x.median)) : x.n && (key === 'section' || key === 'lifestyle') ? ', too few for a median' : ''}</span>
+        ${(x.sales || []).length ? `<span class="small sl-mlist">${x.sales.map(s => `<span translate="no">${esc(s.address || '(no address)')}</span> ${esc(APPR.dollars(+s.price))}`).join('; ')}</span>` : ''}</div></li>`; };
+    return `<h2>Medians by type</h2><div class="card tight" id="slMedians"><p class="small" style="margin:0 0 6px">${esc(slShort(m.from))} to ${esc(slShort(m.to))}. Sections and lifestyle blocks get a median only with more than two sales.</p>
+      <ul class="needs">${row('home', 'Homes')}${row('section', 'Sections')}${row('lifestyle', 'Lifestyle blocks')}${row('other', 'Other')}</ul>
+      ${(m.non_market || []).length ? `<p class="small sl-nonmarket" style="margin:6px 0 0"><strong>Not market sales (in no median):</strong> ${m.non_market.map(s => `<span translate="no">${esc(s.address || '(no address)')}</span> ${esc(APPR.dollars(+s.price))}`).join('; ')}</p>` : ''}</div>`;
+  }
   const SL_NUM = { price: 1, bedrooms: 1, living_areas: 1, days_to_sell: 1, bathrooms: 0, floor_m2: 0, land_m2: 0 };
   let SL_FILTER = { q: '', group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }, SL_EDIT = null;
   const slDay = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
@@ -21869,6 +21883,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let res = null, err = null, space = null;
     try { const r = await sb.rpc('agent_sales_library', { p_filter: SL_FILTER }); res = r.data; err = r.error; } catch (e) { err = e; }
     try { const r = await sb.rpc('agent_storage_watch'); space = r.error ? null : r.data; } catch (_) { space = null; }
+    let meds = null;
+    if (SL_FILTER.group) { try { const r = await sb.rpc('agent_sales_medians', { p_filter: { group: SL_FILTER.group, from: SL_FILTER.from || null, to: SL_FILTER.to || null } }); meds = r.error ? null : r.data; } catch (_) { meds = null; } }
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#slPage')) return;
     const rows = (res && res.rows) || [], urls = await slPhotoUrls(rows.map(r => r.photo).filter(Boolean));
@@ -21880,7 +21896,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <span class="sl-thumb">${r.photo && urls[r.photo] ? `<img src="${esc(urls[r.photo])}" alt="" loading="lazy">` : '<span class="sl-nophoto" aria-hidden="true">No photo</span>'}</span>
         <span class="sl-what"><strong translate="no">${esc(r.address || '(no address)')}</strong><span class="small"><span translate="no">${esc(r.suburb)}</span> · ${esc(slShort(r.sold_on))} · ${esc(APPR.dollars(+r.price))}</span>
           ${facts ? `<span class="small sl-facts">${esc(facts)}</span>` : ''}
-          <span class="sl-pills">${r.corrected && r.corrected.length ? `<span class="pill okp">Corrected</span>` : ''}${r.left_out ? '<span class="pill warnp">Left out</span>' : ''}${r.from_comps ? `<span class="pill">${r.past_year_in ? 'From a comparable, counted' : 'From a comparable'}</span>` : ''}${r.home ? '' : '<span class="pill">Not a home</span>'}${r.notes_n ? `<span class="pill">${r.notes_n} note${r.notes_n === 1 ? '' : 's'}</span>` : ''}${r.photos_n ? `<span class="pill">${r.photos_n} photo${r.photos_n === 1 ? '' : 's'}</span>` : ''}</span></span></a></li>`; };
+          <span class="sl-pills">${r.corrected && r.corrected.length ? `<span class="pill okp">Corrected</span>` : ''}${r.left_out ? '<span class="pill warnp">Left out</span>' : ''}${r.from_comps ? `<span class="pill">${r.past_year_in ? 'From a comparable, counted' : 'From a comparable'}</span>` : ''}${r.home ? '' : `<span class="pill">${esc(SL_KIND[r.kind] || SL_KIND.other)}</span>`}${r.notes_n ? `<span class="pill">${r.notes_n} note${r.notes_n === 1 ? '' : 's'}</span>` : ''}${r.photos_n ? `<span class="pill">${r.photos_n} photo${r.photos_n === 1 ? '' : 's'}</span>` : ''}</span></span></a></li>`; };
     const total = res ? +res.total || 0 : 0, pg = res ? +res.page || 0 : 0, sz = res ? +res.size || 50 : 50;
     main().innerHTML = `<div class="view-pad sl" id="slPage"><span class="agent-flag">Only you see this</span><h1>Sales library</h1>
       <p class="lede">Every sale, one record each, kept for at least two years. Your corrections and notes stay with the property, and every appraisal reads its figures from here.</p>
@@ -21892,10 +21908,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="slGroup">Suburb group</label><select id="slGroup" data-nodirty>${opt('', 'Any suburb', F.group)}${groups.map(g => opt(g.id, g.name, F.group)).join('')}</select>
           <div class="row2"><div><label class="f" for="slFrom">Sold from</label><input type="date" id="slFrom" data-nodirty value="${esc(F.from)}"></div><div><label class="f" for="slTo">Sold to</label><input type="date" id="slTo" data-nodirty value="${esc(F.to)}"></div></div>
           <div class="row2"><div><label class="f" for="slMin">Price from</label><input type="text" id="slMin" data-nodirty inputmode="numeric" placeholder="$" value="${esc(F.min)}"></div><div><label class="f" for="slMax">Price to</label><input type="text" id="slMax" data-nodirty inputmode="numeric" placeholder="$" value="${esc(F.max)}"></div></div>
-          <label class="f" for="slType">Type</label><select id="slType" data-nodirty>${opt('', 'Any type', F.type)}${opt('homes', 'Homes only', F.type)}${opt('not_homes', 'Not homes (land, lifestyle, commercial)', F.type)}${types.map(t => opt(t, t.charAt(0).toUpperCase() + t.slice(1), F.type)).join('')}</select>
+          <label class="f" for="slType">Type</label><select id="slType" data-nodirty>${opt('', 'Any type', F.type)}${opt('homes', 'Homes only', F.type)}${opt('sections', 'Sections (bare land)', F.type)}${opt('lifestyle', 'Lifestyle blocks', F.type)}${opt('other', 'Other (commercial, farm and the rest)', F.type)}${opt('not_homes', 'Everything but homes', F.type)}${types.map(t => opt(t, t.charAt(0).toUpperCase() + t.slice(1), F.type)).join('')}</select>
 </details>
         ${F.q || more ? '<div class="toolbar"><button class="btn ghost" type="button" id="slClear">Clear the search and filters</button></div>' : ''}</form>
       ${res ? `<p class="small" id="slCount">${total === 0 ? 'No sales match.' : total === 1 ? 'One sale matches.' : total.toLocaleString('en-NZ') + ' sales match.'} ${(+res.stored || 0).toLocaleString('en-NZ')} stored in all. Newest first.</p>` : ''}
+      ${slMediansHTML(meds)}
       ${rows.length ? `<ul class="sl-list" id="slList">${rows.map(item).join('')}</ul>` : ''}
       ${total > sz ? `<div class="toolbar sl-pager"><button class="btn ghost" type="button" id="slPrev"${pg === 0 ? ' disabled' : ''}>Newer</button><span class="small">${pg * sz + 1} to ${Math.min(total, pg * sz + sz)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="slNext"${(pg + 1) * sz >= total ? ' disabled' : ''}>Older</button></div>` : ''}
       ${slSpaceHTML(space)}
@@ -21950,8 +21967,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>On appraisals</h2>
       ${s.from_comps ? `<div class="card tight" id="slFromComp"><p class="small" style="margin:0 0 6px">Filed from a comparable on one of your appraisals, not from REINZ, so it isn't counted in the past year's sales unless you say. When REINZ's own record of it comes in, it counts like any other sale.</p>
         <label class="choice cb"><input type="checkbox" id="slPast" data-nodirty${s.past_year_in ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Count it in the past year's sales</span></span></label><span class="small" id="slPastNote" role="status"></span></div>` : ''}
-      <div class="card tight">${s.home ? `<label class="choice cb"><input type="checkbox" id="slOut" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Leave out of appraisals</span><span class="cd">For a sale that wasn't a true market sale, such as a part share. Copies already sent stay as they were.</span></span></label><span class="small" id="slOutNote" role="status"></span>`
-        : '<p class="small" style="margin:0" id="slNotHome">Not a home (land, lifestyle or commercial), so never counted on an appraisal.</p>'}</div>
+      <div class="card tight">${s.home ? '' : `<p class="small" style="margin:0" id="slNotHome">${esc(SL_KIND[s.kind] || SL_KIND.other)}: kept in the library and in reports by type, but never counted on an appraisal (homes only).</p>`}<label class="choice cb"><input type="checkbox" id="slOut" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">${s.home ? 'Leave out of appraisals' : 'Not a true market sale'}</span><span class="cd">For a sale that wasn't a true market sale, such as a part share or a family transfer. It is then left out of every median too. Copies already sent stay as they were.</span></span></label><span class="small" id="slOutNote" role="status"></span></div>
       <h2>Notes on this property</h2>
       <div class="card tight" id="slNotes"><p class="small" style="margin:0 0 6px">They stay with the property, so they show on every sale of it. Only notes marked visible ever reach a report or an appraisal; private ones are yours alone.</p>
         ${notes.length ? `<ul class="sl-notes">${notes.map(noteLi).join('')}</ul>` : ''}

@@ -1036,4 +1036,12 @@ list read exactly as before, and no stored sale changes (the rollback test check
 - Bucket `sales-library` (private, images, agent read and add, no delete). Storage watch: `storage_watch_settings` (Supabase Pro's included
   8 GB database disk and 100 GB file storage, alert at 80%), `storage_alerts` (one open per kind; after Done, at most weekly while still over),
   `storage_usage()`, `storage_watch_check()`, pg_cron job `storage-watch` daily at 19:41 UTC (database only, no secret).
+- Every sale type REINZ records is kept (Tim, 2 December 2026). `sales_kind(type)`: home (040's ap_is_home), section, lifestyle or other;
+  the reader returns `kind` and `changed_at` (the latest change to the sale or a correction that applies to it). Appraisals still count homes only.
+- `sales_medians(suburbs, from, to)` (internal) and `agent_sales_medians(filter)` (Tim; suburb with its joined suburbs, or a group, past 12
+  months unless given): per kind, how many and the median price. Homes always get a median; sections and lifestyle blocks only with more
+  than two sales (two or fewer listed instead); other kinds are listed. A sale Tim left out ("Leave out of appraisals": not a true market
+  sale; this is the non-market flag, no separate column) is listed under `non_market`, flagged, and in no median.
+- `sale_corrections.updated_at` (made or cleared; touch trigger). `sales_export(since)` (internal, nothing calls it yet): each sale changed
+  since a time, with corrections applied and no notes, raw values or corrections: the payload for the later DwellHub agent data feed.
 Tests: tests/sales-library-rollback.js/.sql on the stand-in chain to 053; browser test tests/sales-library.test.js.
