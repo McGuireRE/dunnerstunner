@@ -1,0 +1,722 @@
+-- 054: SL1, the Sales library (Tim, 2 December 2026): one record per Dunedin sale, the single source of truth for every sale an
+-- appraisal, a comparable or a report draws. Builds on 034, 039, 040 and 042 (all applied). Additive only: new columns with defaults,
+-- new tables, new functions, one new storage bucket, one new trigger on appraisal_comps, one new trigger on market_sales (deletes),
+-- one daily cron job; appraisal_suburb_sales (040) and agent_market_sales_review (040) are replaced with the same arguments, results
+-- and grants, now reading through the one reader. Nothing is dropped and no row is deleted. Signed records, signatures,
+-- fingerprints and every sealed appraisal copy are untouched (appraisal_snapshot_build is not changed; a sent appraisal's
+-- comparables are never written: guard_appraisal_comp still refuses it, and every write below skips sent appraisals).
+--
+--   market_sales (extended, still one row per sale): method, living_areas, listing_id (REINZ's listing reference, unique), photos
+--                      (up to 10 { path, position } in the private bucket sales-library), photos_earlier ("Photos from an earlier
+--                      listing"), field_sources ({ field: { source, at } }: the source and date of every field an import or a
+--                      lookup wrote; a field with none came with the row, at its gathered_at), created_at, updated_at, and addr_key
+--                      (generated: the property key, below). source may now also be relab, listing or tim (a comparable's lookup).
+--   the property key   sales_addr_key(address, suburb) and sales_prop_key(address): the address in parts by 034's
+--                      appraisal_addr_parts (the same rules the appraisal uses for near-duplicate addresses: Rd/Road, Flat 2, 14 as
+--                      2/14, the city and postcode left out), as "number street|suburb". A sale's key comes from its address and
+--                      suburb; a property file's from its address when it names a suburb. The Property record is the one whose key
+--                      is the sale's (the oldest, if two), found when a sale is read, so a property filed later links by itself.
+--                      A sale with no address has no key: its corrections and notes key to the sale itself ("sale:<id>").
+--   sale_corrections   Tim's corrections, on the PROPERTY (its key), never on the sale row: a correction survives the sale being
+--                      removed and imported again, and shows wherever the property appears. Facts about the home (address, suburb,
+--                      bedrooms, bathrooms, living areas, floor and land area, type) apply to every sale of the property; facts
+--                      about one sale (date, price, method, days to sell, listing id) apply to the sale REINZ dated that day. Each
+--                      keeps what the library said when Tim corrected it (was, was_source, was_at). Clearing one keeps it, marked
+--                      cleared. Imports never touch this table, so Tim's correction always wins.
+--   property_notes     notes on the property (its key): "Private (only you)" or "Visible to prospects". Removing one keeps it,
+--                      marked removed. Row Level Security: Tim only, plus a restrictive policy so a private note can never be read
+--                      by anyone but Tim, whatever policy is added later.
+--   sales_library_read(audience, ids)  THE reader: every sale with Tim's corrections applied, the Property record, whether it
+--                      counts as a home (040's ap_is_home on the corrected type), left out, photos and notes for the audience
+--                      ('tim': every note, the corrections with what REINZ said, and the raw values; anything else: notes visible
+--                      to prospects only, no corrections or raw values). Internal: callable by nobody directly.
+--   appraisal_suburb_sales (040, replaced): the same value, drawn through the reader (homes only, none left out, corrected values),
+--                      so the live page (agent_appraisal_suburb_sales) and Send (appraisal_snapshot_build) still draw alike.
+--   agent_market_sales_review (040, replaced): the same value through the reader, plus "corrected" (true when Tim corrected it).
+--   appraisal_comps.sale_id  a comparable picked from, or filed into, the library. appraisal_comps_a_library (before insert or
+--                      update, runs before 034's guard): a sold comparable with a suburb, date and price that isn't linked is filed
+--                      into the library (its lookup, with its source and date) and linked; a linked one takes its figures (suburb,
+--                      price, date, method, days to sell, bedrooms, bathrooms, living areas, floor and land) from the reader, and a
+--                      lookup that brings newer figures for it goes to the library first. A comparable keeps its own copy of the
+--                      figures, which is what a sealed copy takes at Send; a sent appraisal's comparables never change.
+--                      sales_sync_comps(ids): after a correction or an import, the linked comparables of appraisals not yet sent
+--                      take the library's figures again.
+--   agent_sales_import(batch)  the import entry point for SL2 (the weekend REINZ run), format mre.sales/1: Tim only, idempotent
+--                      (matched by listing id, then by source reference, then by property key and sale date, then for a sale with no
+--                      address by suburb, date and price), records the source and date of each field, takes a field only from a
+--                      gathering at least as new as the one it came from, never changes a sale's address once it has one or its
+--                      suburb (the property key), never touches Tim's corrections, notes or "Leave out" switch, and files photos
+--                      already uploaded to sales-library/sales/... (each checked in storage; at most 10).
+--   Tim's screen       agent_sales_library(filter), agent_sale_get(id), agent_sale_correct(id, field, value), agent_property_note_add,
+--                      agent_property_note_set, agent_property_note_remove, agent_comp_from_sale(appraisal, sale).
+--   retention          no automatic deletion anywhere: no job removes sales, notes, corrections or photos; a sale can be deleted
+--                      only by Tim himself (market_sales_keep), and the sales-library bucket has no delete policy.
+--   storage watch      storage_watch_settings (one agent-only row: the plan's limits, default the Supabase Pro plan's included 8 GB
+--                      database disk and 100 GB file storage, and the 80% alert level), storage_alerts (one open alert per kind
+--                      until Tim ticks it Done), storage_usage() and storage_watch_check() (internal), agent_storage_watch(),
+--                      agent_storage_alert_seen(id), agent_storage_settings_save(...), and a daily pg_cron job "storage-watch"
+--                      (database only, no secret) that runs the check.
+--
+-- Tim's words (2 December 2026): the Sales library is "meant to become the single source of truth for every Dunedin sale".
+
+-- ═══════════════ the property key ═══════════════
+create function public.sales_key_of(parts jsonb) returns text language sql immutable set search_path = public as $$
+  select case when coalesce(parts->>'street', '') = '' or coalesce(parts->>'suburb', '') = '' then null
+    else btrim(coalesce(parts->>'num', '') || ' ' || (parts->>'street')) || '|' || (parts->>'suburb') end
+$$;
+-- a sale: its address, with its suburb added when the address doesn't name one
+create function public.sales_addr_key(p_address text, p_suburb text) returns text language sql immutable set search_path = public as $$
+  select case when btrim(coalesce(p_address, '')) = '' then null
+    when (public.appraisal_addr_parts(p_address)->>'known')::boolean then public.sales_key_of(public.appraisal_addr_parts(p_address))
+    else public.sales_key_of(public.appraisal_addr_parts(p_address || ', ' || coalesce(p_suburb, ''))) end
+$$;
+-- a property file: its address, when it names a suburb
+create function public.sales_prop_key(p_address text) returns text language sql immutable set search_path = public as $$
+  select case when (public.appraisal_addr_parts(p_address)->>'known')::boolean then public.sales_key_of(public.appraisal_addr_parts(p_address)) end
+$$;
+revoke all on function public.sales_key_of(jsonb), public.sales_addr_key(text, text), public.sales_prop_key(text) from public, anon, authenticated;
+
+-- ═══════════════ one record per sale: market_sales extended ═══════════════
+alter table public.market_sales drop constraint market_sales_source_check;
+alter table public.market_sales add constraint market_sales_source_check check (source in ('reinz', 'relab', 'listing', 'tim', 'other'));
+alter table public.market_sales add column method text not null default '' check (length(method) <= 100);
+alter table public.market_sales add column living_areas smallint check (living_areas between 0 and 9);
+alter table public.market_sales add column listing_id text check (length(btrim(listing_id)) between 1 and 200);
+alter table public.market_sales add column photos jsonb not null default '[]'::jsonb check (jsonb_typeof(photos) = 'array' and jsonb_array_length(photos) <= 10);
+alter table public.market_sales add column photos_earlier boolean not null default false;
+alter table public.market_sales add column field_sources jsonb not null default '{}'::jsonb check (jsonb_typeof(field_sources) = 'object');
+alter table public.market_sales add column created_at timestamptz not null default now();
+alter table public.market_sales add column updated_at timestamptz not null default now();
+alter table public.market_sales add column addr_key text generated always as (public.sales_addr_key(address, suburb)) stored;
+create unique index market_sales_listing_idx on public.market_sales (listing_id) where listing_id is not null;
+create index market_sales_key_idx on public.market_sales (addr_key, sold_on);
+create index market_sales_sold_idx on public.market_sales (sold_on);
+create trigger market_sales_touch before update on public.market_sales for each row execute function public.touch_updated();
+
+-- retention: nothing removes a sale but Tim himself (no job, no import, no other function)
+create function public.market_sales_keep() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Sales are kept: only you can remove one'; end if;
+  return old;
+end $$;
+revoke all on function public.market_sales_keep() from public, anon, authenticated;
+create trigger market_sales_keep before delete on public.market_sales for each row execute function public.market_sales_keep();
+
+-- ═══════════════ Tim's corrections and notes, on the property ═══════════════
+create table public.sale_corrections (
+  id uuid primary key default gen_random_uuid(),
+  prop_key text not null check (length(prop_key) between 1 and 400),
+  sold_on date,                 -- null: every sale of the property (facts about the home); a date: the sale REINZ dated that day
+  field text not null check (field in ('address', 'suburb', 'sold_on', 'price', 'method', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2',
+                                       'land_m2', 'days_to_sell', 'listing_id', 'property_type')),
+  value jsonb not null,         -- Tim's value (JSON null: left blank)
+  was jsonb,                    -- what the library said when he corrected it
+  was_source text,
+  was_at timestamptz,
+  note text not null default '' check (length(note) <= 1000),
+  set_by text not null check (length(set_by) <= 254),
+  set_at timestamptz not null default now(),
+  cleared_at timestamptz,
+  cleared_by text check (length(cleared_by) <= 254),
+  check ((field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id')) = (sold_on is not null))
+);
+create unique index sale_corrections_one_idx on public.sale_corrections (prop_key, coalesce(sold_on, '-infinity'::date), field) where cleared_at is null;
+create table public.property_notes (
+  id uuid primary key default gen_random_uuid(),
+  prop_key text not null check (length(prop_key) between 1 and 400),
+  body text not null check (length(btrim(body)) between 1 and 4000),
+  audience text not null default 'private' check (audience in ('private', 'prospects')),
+  created_by text not null check (length(created_by) <= 254),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  removed_at timestamptz,
+  removed_by text check (length(removed_by) <= 254)
+);
+create index property_notes_key_idx on public.property_notes (prop_key, created_at);
+create trigger property_notes_touch before update on public.property_notes for each row execute function public.touch_updated();
+alter table public.sale_corrections enable row level security;
+alter table public.property_notes enable row level security;
+create policy sale_corrections_agent_read on public.sale_corrections for select to authenticated using (public.is_agent());
+create policy property_notes_agent_read on public.property_notes for select to authenticated using (public.is_agent());
+-- a private note is Tim's alone, whatever permissive policy is ever added for anyone else
+create policy property_notes_private_tim_only on public.property_notes as restrictive for select using (audience = 'prospects' or public.is_agent());
+revoke all on public.sale_corrections, public.property_notes from anon;
+revoke insert, update, delete, truncate, trigger, references on public.sale_corrections, public.property_notes from authenticated;
+
+-- ═══════════════ the one reader ═══════════════
+create function public.sales_library_read(p_audience text, p_ids uuid[] default null) returns table (
+  id uuid, prop_key text, property_id uuid, property_address text,
+  address text, suburb text, sold_on date, price integer, method text, bedrooms integer, bathrooms numeric, living_areas smallint,
+  floor_m2 numeric, land_m2 numeric, days_to_sell integer, listing_id text, property_type text,
+  source text, source_ref text, gathered_at timestamptz, field_sources jsonb, photos jsonb, photos_earlier boolean,
+  left_out boolean, left_out_by text, left_out_at timestamptz, home boolean, raw jsonb, corrections jsonb, notes jsonb)
+language sql stable security definer set search_path = public as $$
+  with s as (select ms.*, coalesce(ms.addr_key, 'sale:' || ms.id::text) pk from public.market_sales ms where p_ids is null or ms.id = any (p_ids)),
+  c as (select s.id sid, jsonb_object_agg(x.field, jsonb_build_object('value', x.value, 'scope', case when x.sold_on is null then 'property' else 'sale' end,
+          'by', x.set_by, 'at', x.set_at, 'note', x.note)) ov
+          from s cross join lateral (select distinct on (sc.field) sc.* from public.sale_corrections sc
+            where sc.prop_key = s.pk and sc.cleared_at is null and (sc.sold_on is null or sc.sold_on = s.sold_on) order by sc.field, (sc.sold_on is null)) x
+         group by s.id),
+  v as (select s.*, coalesce(c.ov, '{}'::jsonb) ov from s left join c on c.sid = s.id),
+  -- each property file's key, worked out once per read (the oldest file when two share a key)
+  pk as materialized (select distinct on (q.k) q.k, q.id, q.address from (select public.sales_prop_key(pr.address) k, pr.id, pr.address, pr.created_at from public.properties pr) q
+          where q.k is not null order by q.k, q.created_at, q.id),
+  w as (select v.*,
+      case when v.ov ? 'address' then coalesce(v.ov->'address'->>'value', '') else v.address end a_address,
+      case when v.ov ? 'suburb' then coalesce(v.ov->'suburb'->>'value', v.suburb) else v.suburb end a_suburb,
+      case when v.ov ? 'sold_on' then coalesce((v.ov->'sold_on'->>'value')::date, v.sold_on) else v.sold_on end a_sold_on,
+      case when v.ov ? 'price' then coalesce((v.ov->'price'->>'value')::integer, v.price) else v.price end a_price,
+      case when v.ov ? 'method' then coalesce(v.ov->'method'->>'value', '') else v.method end a_method,
+      case when v.ov ? 'bedrooms' then (v.ov->'bedrooms'->>'value')::integer else v.bedrooms end a_bedrooms,
+      case when v.ov ? 'bathrooms' then (v.ov->'bathrooms'->>'value')::numeric else v.bathrooms end a_bathrooms,
+      case when v.ov ? 'living_areas' then (v.ov->'living_areas'->>'value')::smallint else v.living_areas end a_living,
+      case when v.ov ? 'floor_m2' then (v.ov->'floor_m2'->>'value')::numeric else v.floor_m2 end a_floor,
+      case when v.ov ? 'land_m2' then (v.ov->'land_m2'->>'value')::numeric else v.land_m2 end a_land,
+      case when v.ov ? 'days_to_sell' then (v.ov->'days_to_sell'->>'value')::integer else v.days_to_sell end a_days,
+      case when v.ov ? 'listing_id' then v.ov->'listing_id'->>'value' else v.listing_id end a_listing,
+      case when v.ov ? 'property_type' then coalesce(v.ov->'property_type'->>'value', '') else v.property_type end a_type
+    from v)
+  select w.id, w.pk, p.id, p.address,
+    w.a_address, w.a_suburb, w.a_sold_on, w.a_price, w.a_method, w.a_bedrooms, w.a_bathrooms, w.a_living, w.a_floor, w.a_land, w.a_days, w.a_listing, w.a_type,
+    w.source, w.source_ref, w.gathered_at, w.field_sources, w.photos, w.photos_earlier, w.left_out, w.left_out_by, w.left_out_at, public.ap_is_home(w.a_type),
+    case when p_audience = 'tim' then jsonb_build_object('address', w.address, 'suburb', w.suburb, 'sold_on', w.sold_on, 'price', w.price, 'method', w.method,
+      'bedrooms', w.bedrooms, 'bathrooms', w.bathrooms, 'living_areas', w.living_areas, 'floor_m2', w.floor_m2, 'land_m2', w.land_m2, 'days_to_sell', w.days_to_sell,
+      'listing_id', w.listing_id, 'property_type', w.property_type) else '{}'::jsonb end,
+    case when p_audience = 'tim' then w.ov else '{}'::jsonb end,
+    (select coalesce(jsonb_agg(jsonb_build_object('id', n.id, 'body', n.body, 'audience', n.audience, 'created_at', n.created_at, 'updated_at', n.updated_at)
+        order by n.created_at, n.id), '[]'::jsonb)
+       from public.property_notes n where n.prop_key = w.pk and n.removed_at is null and (p_audience = 'tim' or n.audience = 'prospects'))
+  from w left join pk p on p.k = w.addr_key
+$$;
+revoke all on function public.sales_library_read(text, uuid[]) from public, anon, authenticated;
+create index sale_corrections_key_idx on public.sale_corrections (prop_key) where cleared_at is null;
+
+-- ═══════════════ the past year's sales, through the reader ═══════════════
+-- 040's value, word for word in shape: homes only (on the corrected type), none Tim left out, Tim's corrected figures
+create or replace function public.appraisal_suburb_sales(p_suburb text) returns jsonb
+language plpgsql stable set search_path = public as $$
+declare sub text := public.ap_suburb_name(p_suburb); td date := (now() at time zone 'Pacific/Auckland')::date; fd date; subs text[]; ssales jsonb;
+begin
+  if sub = '' then return null; end if;
+  fd := (td - interval '12 months')::date;
+  subs := public.appraisal_joined_suburbs(sub);
+  select coalesce(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('suburb', s.suburb, 'sold_on', s.sold_on, 'price', s.price, 'address', s.address, 'bedrooms', s.bedrooms,
+      'bathrooms', s.bathrooms, 'floor_m2', s.floor_m2, 'land_m2', s.land_m2, 'days_to_sell', s.days_to_sell, 'source', s.source))
+      order by s.sold_on desc, s.address collate "C", s.price, s.id), '[]'::jsonb)
+    into ssales from public.sales_library_read('prospects') s
+   where s.sold_on >= fd and s.sold_on <= td and lower(public.ap_suburb_name(s.suburb)) = any (select lower(z.sb) from unnest(subs) as z(sb))
+     and not s.left_out and s.home;
+  return jsonb_build_object('suburb', sub, 'suburbs', to_jsonb(subs),
+    'area', case when cardinality(subs) < 2 then sub else array_to_string(subs[1:cardinality(subs) - 1], ', ') || ' and ' || subs[cardinality(subs)] end,
+    'from', to_char(fd, 'YYYY-MM-DD'), 'to', to_char(td, 'YYYY-MM-DD'), 'rows', ssales);
+end $$;
+revoke all on function public.appraisal_suburb_sales(text) from public, anon, authenticated;
+
+-- 040's Market figures list, through the reader (corrected values), with "corrected" added
+create or replace function public.agent_market_sales_review() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare td date := (now() at time zone 'Pacific/Auckland')::date; fd date; res jsonb; n bigint;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  fd := (td - interval '12 months')::date;
+  select count(*) into n from public.market_sales;
+  with s as (select r.*, lower(public.ap_suburb_name(r.suburb)) k from public.sales_library_read('tim') r where r.sold_on >= fd and r.sold_on <= td),
+  keys as (select s.k, min(public.ap_suburb_name(s.suburb)) nm from s group by s.k),
+  ar as (select keys.k, j.subs, array(select lower(z.sb) from unnest(j.subs) as z(sb)) lk
+           from keys cross join lateral (select public.appraisal_joined_suburbs(keys.nm) subs) j),
+  med as materialized (select ar.k, (select percentile_cont(0.5) within group (order by h.price) from s h where h.home and not h.left_out and h.k = any (ar.lk)) med from ar),
+  lo as (select distinct s.k, s.sold_on from s where s.left_out)
+  select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'suburb', s.suburb, 'sold_on', s.sold_on, 'price', s.price, 'address', s.address,
+      'property_type', s.property_type, 'source', s.source, 'home', s.home, 'left_out', s.left_out,
+      'left_out_by', s.left_out_by, 'left_out_at', s.left_out_at,
+      'area', case when cardinality(ar.subs) < 2 then ar.subs[1] else array_to_string(ar.subs[1:cardinality(ar.subs) - 1], ', ') || ' and ' || ar.subs[cardinality(ar.subs)] end,
+      'median', round(med.med), 'low', coalesce(s.home and s.price < med.med / 2, false),
+      'same_as_left_out', (s.source_ref is null and not s.left_out and exists (select 1 from lo where lo.k = s.k and lo.sold_on = s.sold_on)),
+      'corrected', s.corrections <> '{}'::jsonb)
+      order by s.sold_on desc, s.address collate "C", s.price, s.id), '[]'::jsonb) into res
+    from s join ar on ar.k = s.k join med on med.k = s.k;
+  return jsonb_build_object('stored', n, 'from', to_char(fd, 'YYYY-MM-DD'), 'to', to_char(td, 'YYYY-MM-DD'), 'sales', res);
+end $$;
+revoke all on function public.agent_market_sales_review() from public, anon;
+grant execute on function public.agent_market_sales_review() to authenticated;
+
+-- ═══════════════ the photos: a private bucket, Tim only, nothing ever deleted ═══════════════
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('sales-library', 'sales-library', false, 15728640, array['image/jpeg', 'image/png', 'image/webp'])
+on conflict (id) do nothing;
+create policy sales_library_agent_read on storage.objects for select to authenticated using (bucket_id = 'sales-library' and public.is_agent());
+create policy sales_library_agent_add on storage.objects for insert to authenticated with check (bucket_id = 'sales-library' and public.is_agent()
+  and (storage.foldername(name))[1] = 'sales');
+
+-- ═══════════════ filing one sale (internal): the import and a comparable's lookup both come here ═══════════════
+-- p: { address, suburb, sold_on, price, method, bedrooms, bathrooms, living_areas, floor_m2, land_m2, days_to_sell, property_type,
+-- listing_id, ref, source, gathered_at, photos: [{ path, position }], photos_earlier }. p_id: the sale to file into (a linked
+-- comparable's lookup). Returns { id, added, changed, notes }. Raises, naming the field, when a value is wrong.
+create function public.sales_file(p jsonb, p_source text, p_at timestamptz, p_id uuid default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.market_sales; n public.market_sales; hit boolean := false; sub text; dt date; pr integer; addr text; lid text; ref text; src text; at_ timestamptz;
+  inc jsonb; fs jsonb; rj jsonb; k text; prev timestamptz; ch boolean := false; key text; ph jsonb := '[]'::jsonb; e jsonb; pth text; m jsonb; notes jsonb := '[]'::jsonb; earlier boolean;
+begin
+  if p is null or jsonb_typeof(p) <> 'object' then raise exception 'not a sale'; end if;
+  sub := btrim(regexp_replace(coalesce(public.appraisal_pack_text(p->'suburb', 100), ''), '\s+', ' ', 'g'));
+  dt := public.appraisal_pack_date(p->'sold_on', 'sold_on');
+  pr := public.appraisal_pack_num(p->'price', 1, 999999999, 'price')::integer;
+  addr := btrim(regexp_replace(coalesce(public.appraisal_pack_text(p->'address', 300), ''), '\s+', ' ', 'g'));
+  lid := public.appraisal_pack_text(p->'listing_id', 200);
+  ref := public.appraisal_pack_text(p->'ref', 200);
+  src := coalesce(lower(public.appraisal_pack_text(p->'source', 20)), p_source, 'reinz');
+  if src not in ('reinz', 'relab', 'listing', 'tim', 'other') then raise exception 'unknown source %', src; end if;
+  at_ := coalesce(public.appraisal_pack_ts(p->'gathered_at'), p_at, now());
+  inc := jsonb_strip_nulls(jsonb_build_object('sold_on', dt, 'price', pr, 'method', public.appraisal_pack_text(p->'method', 100),
+    'bedrooms', public.appraisal_pack_num(p->'bedrooms', 0, 50, 'bedrooms')::integer, 'bathrooms', round(public.appraisal_pack_num(p->'bathrooms', 0, 50, 'bathrooms'), 1),
+    'living_areas', public.appraisal_pack_num(p->'living_areas', 0, 9, 'living_areas')::smallint,
+    'floor_m2', round(public.appraisal_pack_num(p->'floor_m2', 0.1, 99999, 'floor_m2'), 1), 'land_m2', round(public.appraisal_pack_num(p->'land_m2', 0.1, 99999999, 'land_m2'), 1),
+    'days_to_sell', public.appraisal_pack_num(p->'days_to_sell', 0, 3650, 'days_to_sell')::integer, 'property_type', public.appraisal_pack_text(p->'property_type', 60)));
+  if public.appraisal_pack_num(p->'living_areas', 0, 9, 'living_areas') <> round(public.appraisal_pack_num(p->'living_areas', 0, 9, 'living_areas')) then raise exception 'living_areas must be a whole number'; end if;
+  -- photos already uploaded to sales-library under sales/: each checked in storage, in order, at most 10
+  if jsonb_typeof(p->'photos') = 'array' then
+    for e in select x from jsonb_array_elements(p->'photos') with ordinality as q(x, o) order by case when jsonb_typeof(x) = 'object' and (x->>'position') ~ '^[0-9]{1,3}$' then (x->>'position')::int else 1000 end, o loop
+      pth := case when jsonb_typeof(e) = 'object' then public.appraisal_pack_text(e->'path', 400) when jsonb_typeof(e) = 'string' then public.appraisal_pack_text(e, 400) end;
+      if pth is null or pth !~ '^sales/[A-Za-z0-9][A-Za-z0-9._/-]{0,250}$' or pth like '%..%' then notes := notes || to_jsonb('a photo path must sit under sales/'::text); continue; end if;
+      select o.metadata into m from storage.objects o where o.bucket_id = 'sales-library' and o.name = pth limit 1;
+      if not found then notes := notes || to_jsonb(('a photo isn''t in storage: ' || pth)::text); continue; end if;
+      if coalesce(m->>'mimetype', '') not in ('image/jpeg', 'image/png', 'image/webp') then notes := notes || to_jsonb(('a photo isn''t JPEG, PNG or WebP: ' || pth)::text); continue; end if;
+      if exists (select 1 from jsonb_array_elements(ph) y where y->>'path' = pth) then continue; end if;
+      if jsonb_array_length(ph) >= 10 then notes := notes || to_jsonb('at most 10 photos: the rest were left out'::text); exit; end if;
+      ph := ph || jsonb_build_object('path', pth, 'position', jsonb_array_length(ph) + 1);
+    end loop;
+  end if;
+  earlier := lower(coalesce(p->>'photos_earlier', '')) = 'true';
+  -- the match: the sale named, else by listing id, else by source reference, else by property key and date, else (no address) suburb, date and price
+  if p_id is not null then select * into r from public.market_sales where id = p_id; hit := found; if not hit then raise exception 'That sale isn''t stored'; end if; end if;
+  if not hit and lid is not null then select * into r from public.market_sales where listing_id = lid; hit := found; end if;
+  if not hit and ref is not null then select * into r from public.market_sales where source = src and source_ref = ref; hit := found; end if;
+  if not hit and sub <> '' and dt is not null then
+    key := public.sales_addr_key(addr, sub);
+    if key is not null then select * into r from public.market_sales where addr_key = key and sold_on = dt order by created_at, id limit 1; hit := found;
+    elsif addr = '' and pr is not null then
+      select * into r from public.market_sales where address = '' and sold_on = dt and price = pr and lower(public.ap_suburb_name(suburb)) = lower(public.ap_suburb_name(sub))
+       order by created_at, id limit 1; hit := found;
+    end if;
+  end if;
+  if not hit then
+    if sub = '' or dt is null or pr is null then raise exception 'a sale needs its suburb, sold_on and price'; end if;
+    select coalesce(jsonb_object_agg(q.key, jsonb_build_object('source', src, 'at', at_)), '{}'::jsonb) into fs from jsonb_each(inc) q;
+    if jsonb_array_length(ph) > 0 then fs := fs || jsonb_build_object('photos', jsonb_build_object('source', src, 'at', at_)); end if;
+    if addr <> '' then fs := fs || jsonb_build_object('address', jsonb_build_object('source', src, 'at', at_)); end if;
+    fs := fs || jsonb_build_object('suburb', jsonb_build_object('source', src, 'at', at_));
+    if lid is not null then fs := fs || jsonb_build_object('listing_id', jsonb_build_object('source', src, 'at', at_)); end if;
+    insert into public.market_sales (suburb, sold_on, price, address, bedrooms, bathrooms, living_areas, floor_m2, land_m2, property_type, days_to_sell, method,
+        source, source_ref, listing_id, gathered_at, photos, photos_earlier, field_sources)
+      values (sub, dt, pr, addr, (inc->>'bedrooms')::integer, (inc->>'bathrooms')::numeric, (inc->>'living_areas')::smallint, (inc->>'floor_m2')::numeric, (inc->>'land_m2')::numeric,
+        coalesce(inc->>'property_type', ''), (inc->>'days_to_sell')::integer, coalesce(inc->>'method', ''), src, ref, lid, at_, ph, earlier and jsonb_array_length(ph) > 0, fs)
+      returning * into r;
+    return jsonb_build_object('id', r.id, 'added', true, 'changed', true, 'notes', notes);
+  end if;
+  -- an existing sale: each field the lookup holds, when this gathering is at least as new as the one the field came from
+  fs := r.field_sources; rj := to_jsonb(r);
+  for k in select q.key from jsonb_each(inc) q loop
+    prev := coalesce((fs->k->>'at')::timestamptz, r.gathered_at);
+    if at_ >= prev then
+      if rj->k is distinct from inc->k then rj := jsonb_set(rj, array[k], inc->k); ch := true; end if;
+      fs := fs || jsonb_build_object(k, jsonb_build_object('source', src, 'at', at_));
+    end if;
+  end loop;
+  -- the address is the property's identity: filled in only while blank; the suburb never changes (Tim corrects either)
+  if r.address = '' and addr <> '' then rj := jsonb_set(rj, '{address}', to_jsonb(addr)); fs := fs || jsonb_build_object('address', jsonb_build_object('source', src, 'at', at_)); ch := true; end if;
+  if r.listing_id is null and lid is not null and not exists (select 1 from public.market_sales x where x.listing_id = lid) then
+    rj := jsonb_set(rj, '{listing_id}', to_jsonb(lid)); fs := fs || jsonb_build_object('listing_id', jsonb_build_object('source', src, 'at', at_)); ch := true;
+  end if;
+  if r.source_ref is null and ref is not null and r.source = src and not exists (select 1 from public.market_sales x where x.source = src and x.source_ref = ref) then
+    rj := jsonb_set(rj, '{source_ref}', to_jsonb(ref)); ch := true;
+  end if;
+  if jsonb_array_length(ph) > 0 and at_ >= coalesce((fs->'photos'->>'at')::timestamptz, r.gathered_at) then
+    if r.photos is distinct from ph or r.photos_earlier is distinct from earlier then rj := jsonb_set(jsonb_set(rj, '{photos}', ph), '{photos_earlier}', to_jsonb(earlier)); ch := true; end if;
+    fs := fs || jsonb_build_object('photos', jsonb_build_object('source', src, 'at', at_));
+  end if;
+  n := jsonb_populate_record(null::public.market_sales, rj);
+  if ch or fs is distinct from r.field_sources then
+    update public.market_sales set address = n.address, sold_on = n.sold_on, price = n.price, method = n.method, bedrooms = n.bedrooms, bathrooms = n.bathrooms,
+        living_areas = n.living_areas, floor_m2 = n.floor_m2, land_m2 = n.land_m2, days_to_sell = n.days_to_sell, property_type = n.property_type, listing_id = n.listing_id,
+        source_ref = n.source_ref, photos = n.photos, photos_earlier = n.photos_earlier, field_sources = fs, gathered_at = greatest(r.gathered_at, at_)
+      where id = r.id;
+  end if;
+  return jsonb_build_object('id', r.id, 'added', false, 'changed', ch, 'notes', notes);
+end $$;
+revoke all on function public.sales_file(jsonb, text, timestamptz, uuid) from public, anon, authenticated;
+
+-- ═══════════════ the comparables: filed into the library and linked, figures from the reader ═══════════════
+alter table public.appraisal_comps add column sale_id uuid references public.market_sales(id) on delete set null;
+create index appraisal_comps_sale_idx on public.appraisal_comps (sale_id) where sale_id is not null;
+
+create function public.appraisal_comp_library() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare x record; syncing boolean := coalesce(current_setting('app.sales_sync', true), '') = 'on'; res jsonb; p jsonb;
+begin
+  -- a sent appraisal's comparables never change: left to 034's guard, which refuses it
+  if exists (select 1 from public.appraisal_views v where v.id = new.appraisal_id and v.status = 'sent') then return new; end if;
+  if new.sale_id is null then
+    -- a sold comparable's lookup goes into the library (once it has a suburb, a date and a price), and the comparable is linked to it
+    if new.status = 'sold' and btrim(new.suburb) <> '' and new.sold_on is not null and new.price is not null then
+      begin
+        res := public.sales_file(jsonb_build_object('address', new.address, 'suburb', new.suburb, 'sold_on', new.sold_on, 'price', new.price, 'method', nullif(new.method, ''),
+          'bedrooms', new.bedrooms, 'bathrooms', new.bathrooms, 'living_areas', new.living_areas, 'floor_m2', new.floor_m2, 'land_m2', new.land_m2,
+          'days_to_sell', new.days_to_sell, 'ref', new.source_ref), new.source, coalesce(new.gathered_at, new.updated_at, now()));
+        new.sale_id := (res->>'id')::uuid;
+      exception when others then return new;   -- a lookup the library can't take stays the comparable's own
+      end;
+    else return new;
+    end if;
+  elsif tg_op = 'UPDATE' and not syncing and old.sale_id is not distinct from new.sale_id then
+    -- a newer lookup for a linked comparable (a comparables pack, a report Tim ticked): its changed figures go to the library first
+    select jsonb_strip_nulls(jsonb_build_object(
+      'suburb', case when new.suburb is distinct from old.suburb then nullif(new.suburb, '') end, 'sold_on', case when new.sold_on is distinct from old.sold_on then new.sold_on end,
+      'price', case when new.price is distinct from old.price then new.price end, 'method', case when new.method is distinct from old.method then nullif(new.method, '') end,
+      'bedrooms', case when new.bedrooms is distinct from old.bedrooms then new.bedrooms end, 'bathrooms', case when new.bathrooms is distinct from old.bathrooms then new.bathrooms end,
+      'living_areas', case when new.living_areas is distinct from old.living_areas then new.living_areas end,
+      'floor_m2', case when new.floor_m2 is distinct from old.floor_m2 then new.floor_m2 end, 'land_m2', case when new.land_m2 is distinct from old.land_m2 then new.land_m2 end,
+      'days_to_sell', case when new.days_to_sell is distinct from old.days_to_sell then new.days_to_sell end)) into p;
+    if p <> '{}'::jsonb then
+      begin perform public.sales_file(p - 'suburb', new.source, coalesce(new.gathered_at, now()), new.sale_id); exception when others then null; end;
+    end if;
+  end if;
+  -- a linked comparable's figures are the library's (Tim's corrections applied)
+  select * into x from public.sales_library_read('tim', array[new.sale_id]);
+  if found then
+    new.suburb := left(x.suburb, 100); new.price := x.price; new.sold_on := x.sold_on; new.days_to_sell := x.days_to_sell;
+    new.bedrooms := x.bedrooms; new.bathrooms := x.bathrooms; new.living_areas := x.living_areas; new.floor_m2 := x.floor_m2; new.land_m2 := x.land_m2;
+    if public.appraisal_wording_problem(to_jsonb(coalesce(x.method, ''))) = '' then new.method := coalesce(x.method, ''); end if;
+  end if;
+  return new;
+end $$;
+revoke all on function public.appraisal_comp_library() from public, anon, authenticated;
+-- named to run before appraisal_comps_guard (034), which then checks the comparable as it will be stored
+create trigger appraisal_comps_a_library before insert or update on public.appraisal_comps for each row execute function public.appraisal_comp_library();
+
+-- after a correction or an import: the linked comparables of appraisals not yet sent take the library's figures again
+create function public.sales_sync_comps(p_ids uuid[]) returns integer
+language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  perform set_config('app.sales_sync', 'on', true);
+  update public.appraisal_comps c set updated_at = now() where c.sale_id = any (p_ids)
+     and not exists (select 1 from public.appraisal_views v where v.id = c.appraisal_id and v.status = 'sent');
+  get diagnostics n = row_count;
+  perform set_config('app.sales_sync', '', true);
+  return n;
+end $$;
+revoke all on function public.sales_sync_comps(uuid[]) from public, anon, authenticated;
+
+-- Tim picks a comparable from the library: its figures come from there (and stay in step until the appraisal is sent)
+create function public.agent_comp_from_sale(p_appraisal uuid, p_sale uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a public.appraisal_views; x record; cid uuid; pos int;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into a from public.appraisal_views where id = p_appraisal;
+  if not found then raise exception 'Appraisal not found'; end if;
+  if a.status = 'sent' then raise exception 'This appraisal has been sent, and a sent copy never changes'; end if;
+  select * into x from public.sales_library_read('tim', array[p_sale]);
+  if not found then raise exception 'That sale isn''t stored'; end if;
+  if length(btrim(coalesce(x.address, ''))) < 3 then raise exception 'That sale has no address, so it can''t be a comparable'; end if;
+  select c.id into cid from public.appraisal_comps c where c.appraisal_id = p_appraisal and c.sale_id = p_sale;
+  if found then raise exception 'That sale is already a comparable on this appraisal'; end if;
+  select coalesce(max(position), 0) + 1 into pos from public.appraisal_comps where appraisal_id = p_appraisal;
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, sale_id, source, gathered_at)
+    values (p_appraisal, pos, 'sold', left(x.address, 300), left(x.suburb, 100), p_sale, x.source, x.gathered_at) returning id into cid;
+  return jsonb_build_object('id', cid, 'appraisal_id', p_appraisal, 'sale_id', p_sale, 'position', pos);
+end $$;
+revoke all on function public.agent_comp_from_sale(uuid, uuid) from public, anon;
+grant execute on function public.agent_comp_from_sale(uuid, uuid) to authenticated;
+
+-- ═══════════════ the import entry point (SL2's weekend REINZ run calls this) ═══════════════
+create function public.agent_sales_import(p_batch jsonb) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare s jsonb; i int := 0; d_src text; d_at timestamptz; res jsonb; added int := 0; updated int := 0; same_ int := 0; skipped jsonb := '[]'::jsonb; notes jsonb := '[]'::jsonb;
+  ids uuid[] := '{}'; ch uuid[] := '{}'; synced int;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_batch is null or jsonb_typeof(p_batch) <> 'object' or p_batch->>'format' is distinct from 'mre.sales/1' then raise exception 'That isn''t a sales batch (format mre.sales/1)'; end if;
+  if jsonb_typeof(p_batch->'sales') is distinct from 'array' then raise exception 'The batch has no list of sales'; end if;
+  if jsonb_array_length(p_batch->'sales') > 5000 then raise exception 'At most 5,000 sales in one batch'; end if;
+  d_src := coalesce(lower(public.appraisal_pack_text(p_batch->'source', 20)), 'reinz');
+  if d_src not in ('reinz', 'relab', 'listing', 'tim', 'other') then raise exception 'Unknown source %', d_src; end if;
+  d_at := coalesce(public.appraisal_pack_ts(p_batch->'gathered_at'), now());
+  for s in select value from jsonb_array_elements(p_batch->'sales') loop
+    i := i + 1;
+    begin
+      res := public.sales_file(s, d_src, d_at);
+      if (res->>'added')::boolean then added := added + 1; elsif (res->>'changed')::boolean then updated := updated + 1; ch := ch || (res->>'id')::uuid; else same_ := same_ + 1; end if;
+      ids := ids || (res->>'id')::uuid;
+      if jsonb_array_length(res->'notes') > 0 then notes := notes || jsonb_build_object('n', i, 'notes', res->'notes'); end if;
+    exception when others then skipped := skipped || jsonb_build_object('n', i, 'why', sqlerrm);
+    end;
+  end loop;
+  synced := case when cardinality(ch) > 0 then public.sales_sync_comps(ch) else 0 end;
+  return jsonb_build_object('added', added, 'updated', updated, 'unchanged', same_, 'skipped', skipped, 'notes', notes, 'ids', to_jsonb(ids), 'comps_updated', synced);
+end $$;
+revoke all on function public.agent_sales_import(jsonb) from public, anon;
+grant execute on function public.agent_sales_import(jsonb) to authenticated;
+
+-- ═══════════════ Tim's screen ═══════════════
+-- the list: search (address or suburb), suburb group, dates, price and type; 50 at a time, newest first
+create function public.agent_sales_library(p_filter jsonb default '{}'::jsonb) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare f jsonb := case when jsonb_typeof(p_filter) = 'object' then p_filter else '{}'::jsonb end; q text; grp uuid; subs text[]; fd date; td date; lo int; hi int; ty text;
+  pg int; sz int := 50; tot bigint; rows_ jsonb; groups_ jsonb; types_ jsonb; stored bigint;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  q := lower(btrim(coalesce(f->>'q', '')));
+  if coalesce(f->>'group', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
+    grp := (f->>'group')::uuid;
+    select array(select lower(public.ap_suburb_name(u)) from unnest(g.suburbs) u) into subs from public.suburb_groups g where g.id = grp;
+  end if;
+  fd := public.appraisal_pack_date(f->'from', 'from'); td := public.appraisal_pack_date(f->'to', 'to');
+  lo := public.appraisal_pack_num(f->'min', 0, 999999999, 'min')::integer; hi := public.appraisal_pack_num(f->'max', 0, 999999999, 'max')::integer;
+  ty := lower(btrim(coalesce(f->>'type', '')));
+  pg := greatest(0, coalesce(case when (f->>'page') ~ '^[0-9]{1,5}$' then (f->>'page')::int end, 0));
+  select count(*) into stored from public.market_sales;
+  with s as (select r.* from public.sales_library_read('tim') r
+     where (q = '' or position(q in lower(r.address || ' ' || r.suburb)) > 0)
+       and (grp is null or lower(public.ap_suburb_name(r.suburb)) = any (coalesce(subs, '{}')))
+       and (fd is null or r.sold_on >= fd) and (td is null or r.sold_on <= td)
+       and (lo is null or r.price >= lo) and (hi is null or r.price <= hi)
+       and (ty = '' or (ty = 'homes' and r.home) or (ty = 'not_homes' and not r.home) or (ty not in ('homes', 'not_homes') and lower(btrim(r.property_type)) = ty)))
+  select (select count(*) from s),
+    (select coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'address', t.address, 'suburb', t.suburb, 'sold_on', t.sold_on, 'price', t.price, 'method', t.method,
+        'bedrooms', t.bedrooms, 'bathrooms', t.bathrooms, 'living_areas', t.living_areas, 'floor_m2', t.floor_m2, 'land_m2', t.land_m2, 'property_type', t.property_type,
+        'home', t.home, 'left_out', t.left_out, 'source', t.source, 'property_id', t.property_id, 'photo', t.photos->0->>'path', 'photos_n', jsonb_array_length(t.photos),
+        'photos_earlier', t.photos_earlier, 'corrected', (select coalesce(jsonb_agg(k order by k), '[]'::jsonb) from jsonb_object_keys(t.corrections) k),
+        'notes_n', jsonb_array_length(t.notes)) order by t.sold_on desc, t.address collate "C", t.id), '[]'::jsonb)
+       from (select * from s order by s.sold_on desc, s.address collate "C", s.id offset pg * sz limit sz) t)
+    into tot, rows_;
+  select coalesce(jsonb_agg(jsonb_build_object('id', g.id, 'name', g.name) order by g.name collate "C", g.id), '[]'::jsonb) into groups_ from public.suburb_groups g;
+  select coalesce(jsonb_agg(t order by t collate "C"), '[]'::jsonb) into types_ from (select distinct lower(btrim(property_type)) t from public.market_sales where btrim(property_type) <> '') q2;
+  return jsonb_build_object('stored', stored, 'total', tot, 'page', pg, 'size', sz, 'rows', rows_, 'groups', groups_, 'types', types_);
+end $$;
+revoke all on function public.agent_sales_library(jsonb) from public, anon;
+grant execute on function public.agent_sales_library(jsonb) to authenticated;
+
+-- one sale in full: Tim's values, what REINZ said beside each correction, each field's source and date, the photos, every note, the
+-- Property record, and the appraisals it is a comparable on
+create function public.agent_sale_get(p_id uuid) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare x record; j jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into x from public.sales_library_read('tim', array[p_id]);
+  if not found then raise exception 'That sale isn''t stored'; end if;
+  j := to_jsonb(x);
+  j := j || jsonb_build_object('comps', (select coalesce(jsonb_agg(jsonb_build_object('appraisal_id', c.appraisal_id, 'comp_id', c.id, 'address', v.address, 'status', v.status) order by v.created_at, c.id), '[]'::jsonb)
+    from public.appraisal_comps c join public.appraisal_views v on v.id = c.appraisal_id where c.sale_id = p_id));
+  return j;
+end $$;
+revoke all on function public.agent_sale_get(uuid) from public, anon;
+grant execute on function public.agent_sale_get(uuid) to authenticated;
+
+-- a correction: any field. p_value is Tim's value (JSON null: blank, where a field may be blank); a SQL null clears his correction
+-- (the library's own value shows again). Facts about the home apply to every sale of the property; facts about the sale, to this one.
+create function public.agent_sale_correct(p_id uuid, p_field text, p_value jsonb, p_note text default '') returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.market_sales; k text; sd date; v jsonb; cur jsonb; was jsonb; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254); ids uuid[];
+  per_sale boolean := p_field in ('sold_on', 'price', 'method', 'days_to_sell', 'listing_id');
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_field is null or p_field not in ('address', 'suburb', 'sold_on', 'price', 'method', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'days_to_sell', 'listing_id', 'property_type') then
+    raise exception 'That field can''t be corrected';
+  end if;
+  if length(coalesce(p_note, '')) > 1000 then raise exception 'That note is too long'; end if;
+  select * into r from public.market_sales where id = p_id;
+  if not found then raise exception 'That sale isn''t stored'; end if;
+  k := coalesce(r.addr_key, 'sale:' || r.id::text);
+  sd := case when per_sale then r.sold_on end;
+  if p_value is not null then
+    v := case
+      when p_field in ('address') then to_jsonb(btrim(regexp_replace(coalesce(public.appraisal_pack_text(p_value, 300), ''), '\s+', ' ', 'g')))
+      when p_field in ('suburb') then to_jsonb(public.appraisal_pack_text(p_value, 100))
+      when p_field in ('method') then to_jsonb(coalesce(public.appraisal_pack_text(p_value, 100), ''))
+      when p_field in ('property_type') then to_jsonb(coalesce(public.appraisal_pack_text(p_value, 60), ''))
+      when p_field = 'listing_id' then to_jsonb(public.appraisal_pack_text(p_value, 200))
+      when p_field = 'sold_on' then to_jsonb(public.appraisal_pack_date(p_value, 'The date sold'))
+      when p_field = 'price' then to_jsonb(public.appraisal_pack_num(p_value, 1, 999999999, 'The price')::integer)
+      when p_field = 'bedrooms' then to_jsonb(public.appraisal_pack_num(p_value, 0, 50, 'Bedrooms')::integer)
+      when p_field = 'bathrooms' then to_jsonb(round(public.appraisal_pack_num(p_value, 0, 50, 'Bathrooms'), 1))
+      when p_field = 'living_areas' then to_jsonb(public.appraisal_pack_num(p_value, 0, 9, 'Living areas')::integer)
+      when p_field = 'floor_m2' then to_jsonb(round(public.appraisal_pack_num(p_value, 0.1, 99999, 'The floor area'), 1))
+      when p_field = 'land_m2' then to_jsonb(round(public.appraisal_pack_num(p_value, 0.1, 99999999, 'The land area'), 1))
+      when p_field = 'days_to_sell' then to_jsonb(public.appraisal_pack_num(p_value, 0, 3650, 'Days to sell')::integer)
+    end;
+    v := coalesce(v, 'null'::jsonb);
+    if p_field in ('suburb', 'sold_on', 'price') and v = 'null'::jsonb then raise exception 'A sale always has its suburb, date and price'; end if;
+    if p_field = 'address' and v <> 'null'::jsonb and length(v #>> '{}') between 1 and 2 then raise exception 'That address is too short'; end if;
+    if p_field in ('living_areas', 'bedrooms', 'days_to_sell', 'price') and v <> 'null'::jsonb
+       and public.appraisal_pack_num(p_value, -1e12, 1e12, 'That') <> round(public.appraisal_pack_num(p_value, -1e12, 1e12, 'That')) then raise exception 'That must be a whole number'; end if;
+  end if;
+  was := to_jsonb(r)->p_field;
+  update public.sale_corrections set cleared_at = now(), cleared_by = who
+   where prop_key = k and coalesce(sold_on, '-infinity'::date) = coalesce(sd, '-infinity'::date) and field = p_field and cleared_at is null;
+  if p_value is not null then
+    insert into public.sale_corrections (prop_key, sold_on, field, value, was, was_source, was_at, note, set_by)
+      values (k, sd, p_field, v, was, coalesce(r.field_sources->p_field->>'source', r.source), coalesce((r.field_sources->p_field->>'at')::timestamptz, r.gathered_at), coalesce(p_note, ''), who);
+  end if;
+  -- every sale of this property shows it, and its comparables on appraisals not yet sent follow
+  select array_agg(ms.id) into ids from public.market_sales ms where coalesce(ms.addr_key, 'sale:' || ms.id::text) = k;
+  perform public.sales_sync_comps(coalesce(ids, '{}'));
+  return public.agent_sale_get(p_id);
+end $$;
+revoke all on function public.agent_sale_correct(uuid, text, jsonb, text) from public, anon;
+grant execute on function public.agent_sale_correct(uuid, text, jsonb, text) to authenticated;
+
+-- notes on the property: "Private (only you)" or "Visible to prospects"
+create function public.agent_property_note_add(p_sale uuid, p_body text, p_audience text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare k text; n public.property_notes;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if coalesce(p_audience, '') not in ('private', 'prospects') then raise exception 'Choose who can see this note'; end if;
+  if length(btrim(coalesce(p_body, ''))) = 0 then raise exception 'Write the note first'; end if;
+  if length(p_body) > 4000 then raise exception 'That note is too long'; end if;
+  select coalesce(addr_key, 'sale:' || id::text) into k from public.market_sales where id = p_sale;
+  if not found then raise exception 'That sale isn''t stored'; end if;
+  insert into public.property_notes (prop_key, body, audience, created_by) values (k, btrim(p_body), p_audience, left(coalesce(auth.jwt()->>'email', 'agent'), 254)) returning * into n;
+  return jsonb_build_object('id', n.id, 'body', n.body, 'audience', n.audience, 'created_at', n.created_at);
+end $$;
+create function public.agent_property_note_set(p_id uuid, p_body text, p_audience text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare n public.property_notes;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_audience is not null and p_audience not in ('private', 'prospects') then raise exception 'Choose who can see this note'; end if;
+  if p_body is not null and length(btrim(p_body)) = 0 then raise exception 'Write the note first'; end if;
+  if length(coalesce(p_body, '')) > 4000 then raise exception 'That note is too long'; end if;
+  update public.property_notes set body = coalesce(btrim(p_body), body), audience = coalesce(p_audience, audience) where id = p_id and removed_at is null returning * into n;
+  if not found then raise exception 'That note isn''t there'; end if;
+  return jsonb_build_object('id', n.id, 'body', n.body, 'audience', n.audience, 'updated_at', n.updated_at);
+end $$;
+create function public.agent_property_note_remove(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare n public.property_notes;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  update public.property_notes set removed_at = now(), removed_by = left(coalesce(auth.jwt()->>'email', 'agent'), 254) where id = p_id and removed_at is null returning * into n;
+  if not found then raise exception 'That note isn''t there'; end if;
+  return jsonb_build_object('id', n.id, 'removed_at', n.removed_at);
+end $$;
+revoke all on function public.agent_property_note_add(uuid, text, text), public.agent_property_note_set(uuid, text, text), public.agent_property_note_remove(uuid) from public, anon;
+grant execute on function public.agent_property_note_add(uuid, text, text), public.agent_property_note_set(uuid, text, text), public.agent_property_note_remove(uuid) to authenticated;
+
+-- ═══════════════ the lookups already on appraisals go into the library ═══════════════
+-- every sold comparable with a suburb, date and price: on an appraisal not yet sent it is linked (the trigger above files it); on a
+-- sent appraisal it is filed only (a sent copy never changes, so it stays unlinked)
+update public.appraisal_comps c set sale_id = null where c.sale_id is null and c.status = 'sold' and btrim(c.suburb) <> '' and c.sold_on is not null and c.price is not null
+   and not exists (select 1 from public.appraisal_views v where v.id = c.appraisal_id and v.status = 'sent');
+do $fill$
+declare c public.appraisal_comps;
+begin
+  for c in select cc.* from public.appraisal_comps cc join public.appraisal_views v on v.id = cc.appraisal_id
+            where v.status = 'sent' and cc.status = 'sold' and btrim(cc.suburb) <> '' and cc.sold_on is not null and cc.price is not null order by cc.created_at, cc.id loop
+    begin
+      perform public.sales_file(jsonb_build_object('address', c.address, 'suburb', c.suburb, 'sold_on', c.sold_on, 'price', c.price, 'method', nullif(c.method, ''),
+        'bedrooms', c.bedrooms, 'bathrooms', c.bathrooms, 'living_areas', c.living_areas, 'floor_m2', c.floor_m2, 'land_m2', c.land_m2, 'days_to_sell', c.days_to_sell,
+        'ref', c.source_ref), c.source, coalesce(c.gathered_at, c.updated_at));
+    exception when others then null;
+    end;
+  end loop;
+end $fill$;
+
+-- ═══════════════ storage watch ═══════════════
+create table public.storage_watch_settings (
+  id boolean primary key default true check (id),
+  plan text not null default 'Supabase Pro' check (length(plan) between 1 and 60),
+  db_limit_bytes bigint not null default 8589934592 check (db_limit_bytes > 0),            -- 8 GB database disk included in Pro
+  storage_limit_bytes bigint not null default 107374182400 check (storage_limit_bytes > 0), -- 100 GB file storage included in Pro
+  alert_pct integer not null default 80 check (alert_pct between 1 and 100),
+  note text not null default 'Assumed: the Supabase Pro plan''s included 8 GB database disk and 100 GB file storage (read 2 December 2026). Change them if the plan changes.' check (length(note) <= 500),
+  updated_at timestamptz not null default now(),
+  updated_by text check (length(updated_by) <= 254)
+);
+insert into public.storage_watch_settings (id) values (true) on conflict (id) do nothing;
+create table public.storage_alerts (
+  id uuid primary key default gen_random_uuid(),
+  kind text not null check (kind in ('database', 'storage')),
+  used_bytes bigint not null,
+  limit_bytes bigint not null,
+  pct numeric(6,1) not null,
+  raised_at timestamptz not null default now(),
+  seen_at timestamptz,
+  seen_by text check (length(seen_by) <= 254)
+);
+create unique index storage_alerts_open_idx on public.storage_alerts (kind) where seen_at is null;
+alter table public.storage_watch_settings enable row level security;
+alter table public.storage_alerts enable row level security;
+create policy storage_watch_settings_agent_read on public.storage_watch_settings for select to authenticated using (public.is_agent());
+create policy storage_alerts_agent_read on public.storage_alerts for select to authenticated using (public.is_agent());
+revoke all on public.storage_watch_settings, public.storage_alerts from anon;
+revoke insert, update, delete, truncate, trigger, references on public.storage_watch_settings, public.storage_alerts from authenticated;
+
+-- what is used now, against the limits Tim keeps (internal)
+create function public.storage_usage() returns jsonb
+language plpgsql stable security definer set search_path = public, storage as $$
+declare st public.storage_watch_settings; db bigint; fb bigint; bk jsonb;
+begin
+  select * into st from public.storage_watch_settings where id;
+  db := pg_database_size(current_database());
+  select coalesce(sum(coalesce((o.metadata->>'size')::bigint, 0)), 0) into fb from storage.objects o;
+  select coalesce(jsonb_agg(jsonb_build_object('bucket', q.b, 'bytes', q.n, 'files', q.f) order by q.n desc, q.b), '[]'::jsonb) into bk
+    from (select o.bucket_id b, sum(coalesce((o.metadata->>'size')::bigint, 0)) n, count(*) f from storage.objects o group by o.bucket_id) q;
+  return jsonb_build_object('plan', st.plan, 'alert_pct', st.alert_pct, 'note', st.note,
+    'database', jsonb_build_object('used', db, 'limit', st.db_limit_bytes, 'pct', round(100.0 * db / st.db_limit_bytes, 1)),
+    'storage', jsonb_build_object('used', fb, 'limit', st.storage_limit_bytes, 'pct', round(100.0 * fb / st.storage_limit_bytes, 1), 'buckets', bk));
+end $$;
+revoke all on function public.storage_usage() from public, anon, authenticated;
+
+-- the daily check (and on demand): an alert for Needs you when either passes Tim's level, one open alert per kind
+create function public.storage_watch_check() returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare u jsonb := public.storage_usage(); k text; raised jsonb := '[]'::jsonb;
+begin
+  foreach k in array array['database', 'storage'] loop
+    if (u->k->>'pct')::numeric >= (u->>'alert_pct')::numeric and not exists (select 1 from public.storage_alerts a where a.kind = k and a.seen_at is null) then
+      insert into public.storage_alerts (kind, used_bytes, limit_bytes, pct) values (k, (u->k->>'used')::bigint, (u->k->>'limit')::bigint, least((u->k->>'pct')::numeric, 99999)) on conflict do nothing;
+      raised := raised || to_jsonb(k);
+    end if;
+  end loop;
+  return u || jsonb_build_object('raised', raised);
+end $$;
+revoke all on function public.storage_watch_check() from public, anon, authenticated;
+
+create function public.agent_storage_watch() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  return public.storage_usage() || jsonb_build_object('alerts', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'kind', a.kind, 'used', a.used_bytes, 'limit', a.limit_bytes,
+    'pct', a.pct, 'raised_at', a.raised_at) order by a.raised_at), '[]'::jsonb) from public.storage_alerts a where a.seen_at is null));
+end $$;
+create function public.agent_storage_alert_seen(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a public.storage_alerts;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  update public.storage_alerts set seen_at = now(), seen_by = left(coalesce(auth.jwt()->>'email', 'agent'), 254) where id = p_id and seen_at is null returning * into a;
+  if not found then raise exception 'That alert is already done'; end if;
+  return jsonb_build_object('id', a.id, 'seen_at', a.seen_at);
+end $$;
+create function public.agent_storage_settings_save(p_plan text, p_db_gb numeric, p_storage_gb numeric, p_alert_pct integer) returns jsonb
+language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if p_db_gb is not null and (p_db_gb <= 0 or p_db_gb > 100000) then raise exception 'The database limit must be more than 0 GB'; end if;
+  if p_storage_gb is not null and (p_storage_gb <= 0 or p_storage_gb > 1000000) then raise exception 'The file storage limit must be more than 0 GB'; end if;
+  if p_alert_pct is not null and (p_alert_pct < 1 or p_alert_pct > 100) then raise exception 'The alert level must be 1 to 100 per cent'; end if;
+  update public.storage_watch_settings set plan = coalesce(nullif(btrim(p_plan), ''), plan), db_limit_bytes = coalesce(round(p_db_gb * 1073741824)::bigint, db_limit_bytes),
+      storage_limit_bytes = coalesce(round(p_storage_gb * 1073741824)::bigint, storage_limit_bytes), alert_pct = coalesce(p_alert_pct, alert_pct),
+      note = case when p_plan is null and p_db_gb is null and p_storage_gb is null then note else 'Set by you.' end,
+      updated_at = now(), updated_by = left(coalesce(auth.jwt()->>'email', 'agent'), 254) where id;
+  return public.agent_storage_watch();
+end $$;
+revoke all on function public.agent_storage_watch(), public.agent_storage_alert_seen(uuid), public.agent_storage_settings_save(text, numeric, numeric, integer) from public, anon;
+grant execute on function public.agent_storage_watch(), public.agent_storage_alert_seen(uuid), public.agent_storage_settings_save(text, numeric, numeric, integer) to authenticated;
+
+-- daily at 19:41 UTC (8:41am in New Zealand in summer): database only, no secret, nothing sent anywhere
+select cron.unschedule(jobid) from cron.job where jobname = 'storage-watch';
+select cron.schedule('storage-watch', '41 19 * * *', $cron$select public.storage_watch_check()$cron$);
