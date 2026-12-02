@@ -997,3 +997,48 @@ fn test tests/doc-open-notify-fn.test.js (cron path, fake secret, nothing sent).
 - `appraisal_priorities_inputs` and `appraisal_priorities_suggest_save` (replaced): a person's own in-person answers are an allowed source
   (kind `in_person`); never a shared set's.
 Tests: tests/in-person-rollback.js/.sql on the stand-in chain to 052; browser test tests/appraisal-in-person.test.js.
+
+## 054_sales_library (SL1, the Sales library, Tim 2 December 2026; written and tested on the local stand-in chain to 053 only, not applied)
+- `market_sales` is the one record per sale (no second sales table). New columns: `method`, `living_areas` (0 to 9), `listing_id` (unique when
+  set), `photos` (up to 10 `{path, position}` in the private bucket `sales-library`, under `sales/`), `photos_earlier` ("Photos from an
+  earlier listing"), `field_sources` (`{field: {source, at}}`: the source and date of every field an import or lookup wrote; a field without
+  one came with the row at its `gathered_at`), `created_at`, `updated_at`, and `addr_key` (generated: the property key). `source` may now
+  also be relab, listing or tim. `left_out` (040) unchanged. Trigger `market_sales_keep`: only Tim himself (is_agent) can delete a sale; no
+  job deletes anything (retention: at least 2 years, no roll-off).
+- The property key: `sales_addr_key(address, suburb)` and `sales_prop_key(address)` (and `sales_key_of`), "number street|suburb" from 034's
+  `appraisal_addr_parts`. A sale with no address keys to itself ("sale:<id>"). The Property record is the property file whose key matches
+  (oldest if two), found when read.
+- `sale_corrections` (agent read only; written by `agent_sale_correct`): Tim's correction of any field, kept on the property key, with what
+  the library said (`was`, `was_source`, `was_at`). Facts about the home apply to every sale of it (`sold_on` null); facts about the sale
+  (date, price, method, days to sell, listing id) to the sale REINZ dated that day. Clearing keeps the row (`cleared_at`). Imports never
+  touch it, so Tim's correction always wins and survives the sale being removed and imported again.
+- `property_notes` (agent read only; written by `agent_property_note_add/_set/_remove`): notes on the property key, `audience` private
+  ("Private (only you)") or prospects ("Visible to prospects"); removing keeps the row (`removed_at`). Restrictive policy
+  `property_notes_private_tim_only`: a private note is readable by Tim alone whatever other policy exists.
+- `sales_library_read(audience, ids)` (internal, security definer, no grants): THE reader. Every sale with corrections applied, the Property
+  record, `home` (040's `ap_is_home` on the corrected type), left out, photos, and notes for the audience ('tim': all notes, `corrections`
+  and `raw`; anything else: visible notes only, no corrections or raw values).
+- Replaced through the reader, same arguments, results and grants: `appraisal_suburb_sales` (the past year's sales: same keys, corrected
+  figures) and `agent_market_sales_review` (adds `corrected`). `appraisal_snapshot_build` is unchanged; a sealed copy never changes.
+- `appraisal_comps.sale_id` (on delete set null). Trigger `appraisal_comps_a_library` (`appraisal_comp_library`, runs before 034's guard):
+  a sold comparable with a suburb, date and price is filed into the library (its lookup, with its source; a typed one counts as the oldest
+  gathering) and linked; a linked one takes its figures (suburb, price, date, method, days to sell, bedrooms, bathrooms, living areas,
+  floor, land) from the reader; a newer lookup on a linked one (a comparables pack) goes to the library first. Sent appraisals are skipped.
+  `sales_sync_comps(ids)` (internal) re-applies the library to linked comparables of unsent appraisals after a correction or import. The
+  migration filed every existing sold comparable into the library (linking those on unsent appraisals; sent ones filed only).
+- `sales_file(p, source, at, id)` (internal): files one sale (match by id, listing id, source reference, property key and date, or for no
+  address suburb, date and price); a field is taken only from a gathering at least as new as the one it came from; the address only while
+  blank; the suburb never; photos checked in storage (JPEG, PNG or WebP, at most 10).
+- Tim only (is_agent, granted to authenticated): `agent_sales_import(batch)` (format mre.sales/1, idempotent, at most 5,000; SL2's weekend
+  REINZ run calls it; returns added, updated, unchanged, skipped, notes, ids, comps_updated), `agent_sales_library(filter)` (q, group, from,
+  to, min, max, type homes|not_homes|a type, page; 50 a page), `agent_sale_get(id)`, `agent_sale_correct(id, field, value, note)` (a SQL null
+  value clears; "" or JSON null means blank where allowed), `agent_property_note_add(sale, body, audience)`, `agent_property_note_set(id,
+  body, audience)`, `agent_property_note_remove(id)`, `agent_comp_from_sale(appraisal, sale)`.
+- Storage bucket `sales-library`: private, 15 MB, images; agent read and add (under `sales/`); no update or delete policy.
+- Storage watch: `storage_watch_settings` (one agent-read row: plan 'Supabase Pro', 8 GB database, 100 GB file storage, alert at 80%;
+  assumed from the Pro plan's included limits, 2 December 2026), `storage_alerts` (one open per kind; after Done, at most weekly while still
+  over), `storage_usage()` and `storage_watch_check()` (internal), `agent_storage_watch()`, `agent_storage_alert_seen(id)`,
+  `agent_storage_settings_save(plan, db_gb, storage_gb, alert_pct)`. pg_cron job `storage-watch` daily at 19:41 UTC runs the check
+  (database only, no secret, nothing sent). Open alerts show on Needs you.
+Tests: tests/sales-library-rollback.js/.sql on the stand-in chain to 053; browser test tests/sales-library.test.js; tests/appraisal-comps.test.js
+updated (sold comparables now go into the library, so its suburb's past-year section shows).
