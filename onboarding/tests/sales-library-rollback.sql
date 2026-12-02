@@ -294,6 +294,11 @@ begin
   j := public.agent_storage_watch();
   j := public.agent_storage_alert_seen((j->'alerts'->0->>'id')::uuid);
   if jsonb_array_length(public.agent_storage_watch()->'alerts') = 0 then out := out || 'Tim ticks it Done; '; else out := out || 'DONE DIDN''T CLEAR; '; end if;
+  j := public.storage_watch_check();
+  if jsonb_array_length(j->'raised') = 0 then out := out || 'still over after Done: not raised again the same week; '; else out := out || 'RAISED AGAIN AT ONCE; '; end if;
+  update public.storage_alerts set raised_at = raised_at - interval '8 days';
+  j := public.storage_watch_check();
+  if j->'raised' = '["database"]'::jsonb then out := out || 'a week on and still over: raised again; '; else out := out || 'NOT RAISED A WEEK ON: ' || j::text || '; '; end if;
   j := public.agent_storage_settings_save(null, 16, null, 75);
   if (j->'database'->>'limit')::bigint = 17179869184 and (j->>'alert_pct')::int = 75 then out := out || 'Tim can change the limits; '; else out := out || 'SETTINGS SAVE WRONG; '; end if;
   execute 'reset role';

@@ -53,7 +53,7 @@
 --                      only by Tim himself (market_sales_keep), and the sales-library bucket has no delete policy.
 --   storage watch      storage_watch_settings (one agent-only row: the plan's limits, default the Supabase Pro plan's included 8 GB
 --                      database disk and 100 GB file storage, and the 80% alert level), storage_alerts (one open alert per kind
---                      until Tim ticks it Done), storage_usage() and storage_watch_check() (internal), agent_storage_watch(),
+--                      until Tim ticks it Done, then at most weekly while still over), storage_usage() and storage_watch_check() (internal), agent_storage_watch(),
 --                      agent_storage_alert_seen(id), agent_storage_settings_save(...), and a daily pg_cron job "storage-watch"
 --                      (database only, no secret) that runs the check.
 --
@@ -361,7 +361,7 @@ begin
       begin
         res := public.sales_file(jsonb_build_object('address', new.address, 'suburb', new.suburb, 'sold_on', new.sold_on, 'price', new.price, 'method', nullif(new.method, ''),
           'bedrooms', new.bedrooms, 'bathrooms', new.bathrooms, 'living_areas', new.living_areas, 'floor_m2', new.floor_m2, 'land_m2', new.land_m2,
-          'days_to_sell', new.days_to_sell, 'ref', new.source_ref), new.source, coalesce(new.gathered_at, new.updated_at, now()));
+          'days_to_sell', new.days_to_sell, 'ref', new.source_ref), new.source, coalesce(new.gathered_at, 'epoch'::timestamptz));
         new.sale_id := (res->>'id')::uuid;
       exception when others then return new;   -- a lookup the library can't take stays the comparable's own
       end;
@@ -377,7 +377,7 @@ begin
       'floor_m2', case when new.floor_m2 is distinct from old.floor_m2 then new.floor_m2 end, 'land_m2', case when new.land_m2 is distinct from old.land_m2 then new.land_m2 end,
       'days_to_sell', case when new.days_to_sell is distinct from old.days_to_sell then new.days_to_sell end)) into p;
     if p <> '{}'::jsonb then
-      begin perform public.sales_file(p - 'suburb', new.source, coalesce(new.gathered_at, now()), new.sale_id); exception when others then null; end;
+      begin perform public.sales_file(p - 'suburb', new.source, coalesce(new.gathered_at, 'epoch'::timestamptz), new.sale_id); exception when others then null; end;
     end if;
   end if;
   -- a linked comparable's figures are the library's (Tim's corrections applied)
@@ -618,7 +618,7 @@ begin
     begin
       perform public.sales_file(jsonb_build_object('address', c.address, 'suburb', c.suburb, 'sold_on', c.sold_on, 'price', c.price, 'method', nullif(c.method, ''),
         'bedrooms', c.bedrooms, 'bathrooms', c.bathrooms, 'living_areas', c.living_areas, 'floor_m2', c.floor_m2, 'land_m2', c.land_m2, 'days_to_sell', c.days_to_sell,
-        'ref', c.source_ref), c.source, coalesce(c.gathered_at, c.updated_at));
+        'ref', c.source_ref), c.source, coalesce(c.gathered_at, 'epoch'::timestamptz));
     exception when others then null;
     end;
   end loop;
@@ -670,13 +670,15 @@ begin
 end $$;
 revoke all on function public.storage_usage() from public, anon, authenticated;
 
--- the daily check (and on demand): an alert for Needs you when either passes Tim's level, one open alert per kind
+-- the daily check: an alert for Needs you when either passes Tim's level, one open alert per kind; once Tim ticks one Done, that kind is
+-- raised again at most once a week while it stays over
 create function public.storage_watch_check() returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare u jsonb := public.storage_usage(); k text; raised jsonb := '[]'::jsonb;
 begin
   foreach k in array array['database', 'storage'] loop
-    if (u->k->>'pct')::numeric >= (u->>'alert_pct')::numeric and not exists (select 1 from public.storage_alerts a where a.kind = k and a.seen_at is null) then
+    if (u->k->>'pct')::numeric >= (u->>'alert_pct')::numeric
+       and not exists (select 1 from public.storage_alerts a where a.kind = k and (a.seen_at is null or a.raised_at > now() - interval '7 days')) then
       insert into public.storage_alerts (kind, used_bytes, limit_bytes, pct) values (k, (u->k->>'used')::bigint, (u->k->>'limit')::bigint, least((u->k->>'pct')::numeric, 99999)) on conflict do nothing;
       raised := raised || to_jsonb(k);
     end if;

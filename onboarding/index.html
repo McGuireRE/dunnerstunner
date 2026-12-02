@@ -1755,6 +1755,64 @@ html.qa-on { overflow: hidden; }
 .rvw-item .apv-stars { display: inline-block; margin-right: 6px; }
 .rvw-item blockquote { margin: 4px 0; font-style: italic; overflow-wrap: anywhere; }
 .rvw-item.gone { opacity: .6; }
+/* 054: the Sales library (Tim only): the list, a sale's page with the photo carousel, its figures, notes; phone first, light and dark */
+.sl-qrow { display: flex; gap: 8px; align-items: stretch; }
+.sl-qrow input { flex: 1 1 auto; min-width: 0; }
+.sl-more { margin-top: 10px; }
+.sl-more summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.sl-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.sl-item { min-width: 0; }
+.sl-row { display: flex; gap: 12px; align-items: flex-start; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-decoration: none; min-width: 0; }
+.sl-row:hover, .sl-row:focus-visible { border-color: var(--accent); }
+.sl-item.out .sl-what > strong { opacity: .6; }
+.sl-thumb { flex: 0 0 84px; width: 84px; height: 64px; border-radius: 8px; overflow: hidden; background: var(--bg); display: flex; align-items: center; justify-content: center; }
+.sl-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sl-nophoto { font-size: 11.5px; color: var(--muted); text-align: center; padding: 0 4px; }
+.sl-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sl-what .small { color: var(--muted); }
+.sl-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.sl-pager { align-items: center; justify-content: space-between; }
+.sl-car-wrap { position: relative; margin: 12px 0; }
+.sl-car-wrap .apv-car { position: relative; margin: 0; border-radius: 12px; overflow: hidden; background: var(--bg); min-width: 0; }
+.sl-car-wrap .apv-car-strip { border-radius: 0; scrollbar-width: none; }
+.sl-car-wrap .apv-car-strip::-webkit-scrollbar { display: none; }
+.sl-car-wrap .apv-car-strip img { cursor: zoom-in; }
+.sl-car-wrap .apv-car-ctl { margin: 0; }
+.sl-car-wrap .apv-car-btn { position: absolute; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border-radius: 50%; border: none; background: rgba(255,255,255,.92); color: #2B2A28; font-size: 20px; line-height: 1; box-shadow: 0 1px 4px rgba(0,0,0,.25); padding: 0; }
+.sl-car-wrap .apv-car-btn.prev { left: 8px; }
+.sl-car-wrap .apv-car-btn.next { right: 8px; }
+.sl-car-wrap .apv-car-at { position: absolute; right: 8px; bottom: 8px; min-width: 0; background: rgba(0,0,0,.62); color: #fff; font-size: 12.5px; border-radius: 999px; padding: 2px 9px; }
+.sl-earlier { position: absolute; z-index: 1; left: 8px; top: 8px; margin: 0; background: rgba(0,0,0,.66); color: #fff; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
+.sl-figs { padding-top: 4px; padding-bottom: 4px; }
+.sl-fig { display: grid; grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr); gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.sl-fig:last-child { border-bottom: none; }
+.sl-fk { color: var(--muted); font-size: 14px; }
+.sl-fv { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sl-val { font-weight: 600; }
+.sl-fig.corrected .sl-val { color: var(--ok-text, var(--ok)); }
+.sl-was { color: var(--ink); background: var(--warn-soft); border-radius: 6px; padding: 2px 6px; align-self: flex-start; }
+.sl-src { color: var(--muted); }
+.sl-fbtns { display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.sl-fbtns .btn.link { padding-left: 0; }
+.sl-edit { margin-top: 6px; }
+.sl-edit input { width: 100%; }
+@media (max-width: 420px) { .sl-fig { grid-template-columns: minmax(0, 1fr); } }
+.sl-notes { list-style: none; margin: 0 0 6px; padding: 0; }
+.sl-note { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.sl-nbody { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.sl-nfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.sl-aud { margin-top: 6px; }
+.sl-where .btn.link { padding: 0; }
+.sl-space-row { margin: 6px 0 10px; }
+.sl-space-top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 10px; font-size: 14px; }
+.sl-bar { height: 8px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); overflow: hidden; margin-top: 4px; }
+.sl-bar span { display: block; height: 100%; background: var(--ok); }
+.sl-space-row.hot .sl-bar span { background: var(--warn); }
+.sl-linked { background: var(--bg); border-radius: 8px; padding: 6px 8px; margin: 0 0 6px; }
+.sl-plist { list-style: none; margin: 8px 0 0; padding: 0; }
+.sl-plist li { display: flex; gap: 10px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); padding: 8px 0; }
+.sl-pwhat { display: flex; flex-direction: column; min-width: 0; overflow-wrap: anywhere; }
+a.pill.sl-pill { text-decoration: none; color: inherit; border: 1px solid var(--line); }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
 <script src="../catalogue.js"></script>
@@ -9684,7 +9742,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
@@ -12405,6 +12463,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const ms = (await must(sb.from('contact_messages').select('id,name,preferred,sent_at,done_at').is('done_at', null).order('sent_at', { ascending: false }))) || [];
       ms.filter(m => okId(m.id)).forEach(m => needs.push({ what: 'Message from ' + m.name, where: 'Send a message', sub: 'Reply by ' + ({ call: 'call', text: 'text', email: 'email' }[m.preferred] || 'email') + ', ' + fmtDT(m.sent_at), hot: true,
         go: () => PORTAL ? portalNav('messages/' + m.id) : viewContactMessage(m.id), done: async () => { const { error } = await sb.rpc('agent_contact_done', { p_id: m.id }); if (error) throw error; } })); } catch (_) { }
+    // 054: the storage watch (a daily database job checks the space used against Tim's plan): past his level (80% at first), until he ticks it Done
+    try { const sa = (await must(sb.from('storage_alerts').select('id,kind,used_bytes,limit_bytes,pct,raised_at,seen_at').is('seen_at', null).order('raised_at'))) || [];
+      sa.filter(x => okId(x.id)).forEach(x => needs.push({ what: (x.kind === 'database' ? 'The database' : 'Photos and files') + ' at ' + (+x.pct) + '% of your plan', where: 'Space used', sub: slGB(x.used_bytes) + ' of ' + slGB(x.limit_bytes) + ', ' + fmtDT(x.raised_at) + '. Time to look at the plan or tidy up.', hot: true,
+        go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
     // a party asked Tim to stop or withdraw: urgent, at the top
     (await hdUrgent()).forEach(u => needs.push({ what: `URGENT: ${u.side === 'vendor' ? 'a vendor' : 'a purchaser'} asks to ${u.kind === 'withdraw' ? 'withdraw' : 'stop signing'}`, where: u.address, sub: u.reason, go: () => viewOfferAgent(u.offer_id), hot: true, urgent: true }));
     const insps = await safe(sb.from('property_inspections').select('id,property_id,status,started_at').eq('status', 'in_progress'));
@@ -19263,7 +19325,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/new/:id', 'appraisalNew', p => viewAppraisalNew(p)),
     R('appraisals/headers', 'appraisalHeaders', () => viewHeaderLibrary()),   // 041: the header library (before appraisals/:id)
     R('appraisals/documents', 'appraisalDocuments', () => viewStdDocs()),   // 051: Tim's standard documents (before appraisals/:id)
-    R('appraisals/market', 'appraisalMarket', () => viewMarketFigures()),   // before appraisals/:id, which would take "market" as an id
+    R('appraisals/market', 'appraisalMarket', () => viewMarketFigures()),
+    R('appraisals/sales', 'salesLibrary', () => viewSalesLibrary()),   // 054: the Sales library (before appraisals/:id too)
+    R('appraisals/sales/:id', 'saleDetail', x => viewSaleDetail(x)),   // before appraisals/:id, which would take "market" as an id
     R('appraisals/reviews', 'appraisalReviews', () => viewReviews()),     // LW3 phase B (036): Tim's Google reviews (before appraisals/:id too)
     // 048: appraisal templates, edited on the same set-up and sections screens as an appraisal (before appraisals/:id too)
     R('appraisals/templates', 'appraisalTemplates', () => viewTemplates()),
@@ -19319,7 +19383,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (new RegExp(`^properties/${id}$`).test(path)) return ['properties', 'Properties'];
     if ((m = new RegExp(`^appraisals/new/${id}$`).exec(path))) return [`properties/${m[1]}`, 'Property file'];
     if (path === 'appraisals/new') return ['appraisals', 'Appraisals'];
-    if (path === 'appraisals/market' || path === 'appraisals/reviews' || path === 'appraisals/templates' || path === 'appraisals/documents') return ['appraisals', 'Appraisals'];
+    if (path === 'appraisals/market' || path === 'appraisals/sales' || path === 'appraisals/reviews' || path === 'appraisals/templates' || path === 'appraisals/documents') return ['appraisals', 'Appraisals'];
+    if (new RegExp(`^appraisals/sales/${id}$`).test(path)) return ['appraisals/sales', 'Sales library'];
     if ((m = new RegExp(`^appraisals/templates/${id}/sections$`).exec(path))) return [`appraisals/templates/${m[1]}`, 'Template'];
     if (new RegExp(`^appraisals/templates/${id}$`).test(path)) return ['appraisals/templates', 'Templates'];
     if ((m = new RegExp(`^appraisals/${id}/(present|setup|comps|sections|send|copy)$`).exec(path))) return [`appraisals/${m[1]}`, 'Appraisal'];
@@ -19500,7 +19565,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;   // Tim has moved on
     rows = rows.filter(r => okId(r.id));
     main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag">Only you see this</span><h1>Appraisals</h1>
-      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
+      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
       ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || r.address || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(`appraisals/${r.id}`, 'Open', 'btn ghost')}${plink(`appraisals/${r.id}/present`, 'Present', 'btn primary')}</span></li>`).join('')}</ul></div>`
         : '<div class="card note tight"><p class="small" style="margin:0">No appraisals here yet.</p></div>'}
     </div>`;
@@ -21391,6 +21456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // C2: photos from a listing page for one comparable ({ cid, res: the fetch's answer, page }), kept while the page redraws; and the
   // report last saved but not read (so Tim can try the reading again)
   let CMP_FETCH = null, CMP_REPORT_RETRY = null;
+  let CMP_PICK = null;   // 054: the Sales library picker open on the Comparables screen ({ q, res }), kept while the page redraws
   const CMP_REPORT_KIND = 'Comparables or market report';
   const RPT_SRC = { relab: 'Relab', reinz: 'REINZ', other: 'another source' };
   const BUYER_WORDS = { owner: 'Likely a family or owner-occupier sale', investor: 'Likely an investor or student sale', unclear: 'Unclear' };
@@ -21403,7 +21469,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const fnJson = async (data, error) => { if (data) return data; try { return error && error.context && typeof error.context.json === 'function' ? await error.context.json() : null; } catch (_) { return null; } };
   async function viewAppraisalComps(id, keep) {
     header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { CMP_EDIT = null; main().innerHTML = '<div class="loading">Loading...</div>'; }
+    if (!keep) { CMP_EDIT = null; CMP_PICK = null; main().innerHTML = '<div class="loading">Loading...</div>'; }
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save and draft
     if (!keep && !$('#main .loading')) return;
@@ -21435,6 +21501,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
       return `<div class="card tight cmp-editor" id="cmpEditor"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
+        ${v.sale_id ? `<p class="small sl-linked" id="cfLinked">Its figures come from the ${plink('appraisals/sales/' + v.sale_id, 'Sales library', 'btn link')}. A figure you change here is saved there as your correction, and shows wherever this sale appears.</p>` : ''}
         ${inp('cfAddr', 'Address', v.address)}<div class="row2">${inp('cfSuburb', 'Suburb', v.suburb)}<div><label class="f" for="cfStatus">Status</label>${sel('cfStatus', CMP_ST, v.status || 'sold')}</div></div>
         <div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
         <div class="row2">${inp('cfSold', 'Date sold', v.sold_on, { type: 'date' })}${inp('cfListed', 'Date listed', v.listed_on, { type: 'date' })}</div>
@@ -21458,7 +21525,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const n = APPR.isShown(c) ? APPR.shownComps(comps).indexOf(c) + 1 : 0;
       return `<li class="card tight cmp-row${c.shown === false ? ' off' : ''}" data-cmp="${esc(c.id)}"${n ? ` data-n="${n}"` : ''}><div class="cmp-top">${n ? `<span class="apv-comp-n" aria-hidden="true">${n}</span>` : ''}<div class="cmp-what"><strong translate="no">${esc(c.address)}</strong>
         <span class="small">${esc(line(c) || 'No price or date yet')}</span>
-        <span class="cmp-pills"><span class="pill">${esc(stName(c.status))}</span>${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span></div></div>
+        <span class="cmp-pills"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span></div></div>
         ${c.shown === false && !ro ? `<div class="cmp-hidden-strip" id="cmpHiddenStrip-${esc(c.id)}"><span>Hidden: not on the appraisal.</span><button class="btn primary" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowTop-${esc(c.id)}">Show it again</button></div>` : ''}
         ${String(c.compare_text || '').trim() ? `<p class="small cmp-cmpline"><strong>How it compares${c.compare_ticked ? '' : ' (not ticked yet)'}:</strong> ${esc(c.compare_text)}</p>` : ''}
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
@@ -21500,8 +21567,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Your comparables</h2>
       ${!ro && comps.some(c => c.shown === false) ? `<div class="cmp-hidden-sum" id="cmpHiddenSum"><span>Hidden from the appraisal:</span> ${comps.filter(c => c.shown === false).map(c => `<span class="cmp-hidden-one"><span translate="no">${esc(c.address)}</span> <button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowSum-${esc(c.id)}" aria-label="Show ${esc(c.address)} again">Show</button></span>`).join(' ')}</div>` : ''}
       ${comps.length ? `<ol class="cmp-list" id="cmpList">${comps.map(row).join('')}</ol>` : '<div class="card note tight"><p class="small" style="margin:0">No comparables yet. Add one, or import a pack gathered from REINZ.</p></div>'}
-      ${ro ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="cmpAdd">Add a comparable</button>${comps.length ? '<button class="btn ghost" type="button" id="cmpDraftAll">Draft all the comparisons</button>' : ''}</div>
-        ${comps.length ? '<p class="small" style="margin:0 0 8px">The AI drafts how each home compares with theirs, from both homes\' figures, the advertisement and your first-visit notes. Each draft arrives unticked: read it, change it, then tick it. Weak points of their home go to your private note, never the page.</p>' : ''}${CMP_EDIT === 'new' ? editor(null) : ''}`}
+      ${ro ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="cmpAdd">Add a comparable</button><button class="btn ghost" type="button" id="cmpPickOpen">${CMP_PICK ? 'Close the Sales library' : 'Pick from the Sales library'}</button>${comps.length ? '<button class="btn ghost" type="button" id="cmpDraftAll">Draft all the comparisons</button>' : ''}</div>
+        ${comps.length ? '<p class="small" style="margin:0 0 8px">The AI drafts how each home compares with theirs, from both homes\' figures, the advertisement and your first-visit notes. Each draft arrives unticked: read it, change it, then tick it. Weak points of their home go to your private note, never the page.</p>' : ''}${CMP_EDIT === 'new' ? editor(null) : ''}${CMP_PICK ? slPickerHTML(CMP_PICK) : ''}`}
       ${ro ? '' : `<h2>Import a pack</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">Paste the comparables pack gathered from REINZ or Relab (format mre.comps/1). Its source and date are kept; your ticked wording is never replaced; the listing's words are only ever quoted.</p>
         <label class="f" for="cmpPack" style="margin-top:0">Pack</label><textarea id="cmpPack" rows="5" data-nodirty spellcheck="false" placeholder='{"format":"mre.comps/1","comps":[...]}'></textarea>
@@ -21644,6 +21711,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const cid = CMP_FETCH.cid; CMP_FETCH = null; again('cmpPh-' + cid, 'Kept ' + j.kept + ' photo' + (j.kept === 1 ? '' : 's') + ' from the listing.' + (j.removed ? ' ' + j.removed + ' left out and deleted.' : ''), 'ok'); });
     // add, edit, hide, reorder and remove
     $('#cmpAdd').addEventListener('click', () => { CMP_EDIT = 'new'; again(); });
+    // 054: pick a comparable from the Sales library (agent_comp_from_sale): its figures come from there
+    $('#cmpPickOpen').addEventListener('click', () => { CMP_PICK = CMP_PICK ? null : { q: String(suburb || ''), res: null }; again().then(() => { const i = $('#cmpPickQ'); if (i) i.focus({ preventScroll: true }); }); });
+    const pickFind = async () => { const b = $('#cmpPickGo'); CMP_PICK = { q: $('#cmpPickQ').value.trim(), res: null }; atBtn(b, 'Finding...', 'busy');
+      const { data, error } = await sb.rpc('agent_sales_library', { p_filter: { q: CMP_PICK.q } }); if (error || !data) return fail(b, error, 'Not found');
+      CMP_PICK.res = data; again(); };
+    const pg_ = $('#cmpPickGo'); if (pg_) { pg_.addEventListener('click', pickFind); $('#cmpPickQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pickFind(); } }); }
+    $$('[data-cmp-pick]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Adding...', 'busy');
+      const { data, error } = await sb.rpc('agent_comp_from_sale', { p_appraisal: rec.id, p_sale: b.dataset.cmpPick }); b.disabled = false;
+      if (error || !data) return fail(b, error, 'Not added'); again('cmpPickOpen', 'Added as comparable ' + data.position + ', with its figures from the Sales library.', 'ok'); }));
     $$('[data-cmp-edit]').forEach(b => b.addEventListener('click', () => { CMP_EDIT = b.dataset.cmpEdit; again(); }));
     const ce = $('#cfCancel'); if (ce) ce.addEventListener('click', () => { CMP_EDIT = null; again(); });
     const cs = $('#cfSave'); if (cs) cs.addEventListener('click', async () => {
@@ -21661,6 +21737,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
+      // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
+      // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
+      const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
+      if (lc) { const blank = x => (x == null || x === '' ? null : String(x)), fix = SL_COMP_FIGS.filter(k => blank(row_[k]) !== blank(lc[k]));
+        for (const k of fix) { const { error } = await sb.rpc('agent_sale_correct', { p_id: lc.sale_id, p_field: k, p_value: row_[k] == null ? '' : row_[k], p_note: '' });
+          if (error) { cs.disabled = false; return fail(cs, error, 'Not saved (' + (SL_LABEL[k] || k).toLowerCase() + ')'); } }
+        SL_COMP_FIGS.forEach(k => { delete row_[k]; }); }
       try {
         if (isNew) await must(sb.from('appraisal_comps').insert(Object.assign({ appraisal_id: rec.id, position: comps.length ? Math.max(...comps.map(c => c.position || 0)) + 1 : 1 }, row_)).select());
         else await must(sb.from('appraisal_comps').update(row_).eq('id', CMP_EDIT).select());
@@ -21747,6 +21830,182 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CMP_EDIT && $('#cmpEditor')) { const f = $('#cfAddr'); if (f) f.focus({ preventScroll: true }); $('#cmpEditor').scrollIntoView({ block: 'nearest' }); }
   }
 
+  /* ───────── 054 SL1: the Sales library (Tim, 2 December 2026: "the single source of truth for every Dunedin sale") ─────────
+     One record per sale, kept at least two years and never removed by anything automatic. Every figure an appraisal draws comes through
+     one reader in the database (sales_library_read): Tim's corrections applied (kept on the property, beside what REINZ said), notes for
+     the right audience, left out and homes only. Tim's screen: search and filters, a list, and a sale's page with its photos, its figures
+     (each correctable, with where it came from and when), "Leave out of appraisals" and notes on the property. Only Tim sees any of it. */
+  const SL_BUCKET = 'sales-library';
+  const SL_COMP_FIGS = ['suburb', 'price', 'sold_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2'];
+  const SL_ORDER = ['address', 'suburb', 'sold_on', 'price', 'method', 'property_type', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'days_to_sell', 'listing_id'];
+  const SL_LABEL = { address: 'Address', suburb: 'Suburb', sold_on: 'Date sold', price: 'Price', method: 'Method', property_type: 'Type', bedrooms: 'Bedrooms', bathrooms: 'Bathrooms',
+    living_areas: 'Living areas', floor_m2: 'Floor area (m²)', land_m2: 'Land (m²)', days_to_sell: 'Days to sell', listing_id: 'Listing number' };
+  const SL_SALE_FIELDS = ['sold_on', 'price', 'method', 'days_to_sell', 'listing_id'];   // the rest are facts about the home: every sale of it
+  const SL_SRC = { reinz: 'REINZ', relab: 'Relab', listing: 'The listing', tim: 'A comparable you typed', other: 'Another source' };
+  const SL_NUM = { price: 1, bedrooms: 1, living_areas: 1, days_to_sell: 1, bathrooms: 0, floor_m2: 0, land_m2: 0 };
+  let SL_FILTER = { q: '', group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }, SL_EDIT = null;
+  const slDay = d => new Date(d).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+  const slShort = d => new Date(String(d).length === 10 ? d + 'T12:00:00' : d).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Pacific/Auckland' });
+  const slBlank = v => v == null || v === '';
+  const slVal = (k, v) => slBlank(v) ? 'Not given' : k === 'price' ? APPR.dollars(+v) : k === 'sold_on' ? slShort(v) : (k === 'floor_m2' || k === 'land_m2') ? Number(v).toLocaleString('en-NZ') + ' m²'
+    : k === 'bathrooms' ? String(+v) : String(v);
+  const slGB = b => { const g = (+b || 0) / 1073741824; return g >= 10 ? Math.round(g) + ' GB' : g >= 1 ? (Math.round(g * 10) / 10) + ' GB' : Math.max(1, Math.round((+b || 0) / 1048576)) + ' MB'; };
+  async function slPhotoUrls(paths) {
+    const out = {}; if (!paths.length) return out;
+    try { const { data } = await sb.storage.from(SL_BUCKET).createSignedUrls(paths, 3600); (data || []).forEach(u => { if (u && u.signedUrl) out[u.path] = u.signedUrl; }); } catch (_) { }
+    return out;
+  }
+  // the space used against Tim's plan, for the foot of the library (the daily check puts an alert on Needs you at his level, 80% at first)
+  function slSpaceHTML(w) {
+    if (!w || !w.database) return '';
+    const bar = (what, x) => { const pc = Math.min(100, +x.pct || 0), hot = (+x.pct || 0) >= (+w.alert_pct || 80);
+      return `<div class="sl-space-row${hot ? ' hot' : ''}"><div class="sl-space-top"><span>${what}</span><span>${esc(slGB(x.used))} of ${esc(slGB(x.limit))} (${esc(String(+x.pct || 0))}%)</span></div><div class="sl-bar" role="img" aria-label="${esc(what)}: ${esc(String(+x.pct || 0))} per cent used"><span style="width:${pc}%"></span></div></div>`; };
+    return `<h2>Space used</h2><div class="card tight" id="slSpace">${bar('Database', w.database)}${bar('Photos and files', w.storage)}
+      <p class="small" style="margin:6px 0 0">Checked every morning. Past ${esc(String(w.alert_pct))}% of either, it goes on Needs you. ${esc(w.note || '')}</p></div>`;
+  }
+  async function viewSalesLibrary(keep) {
+    header('Sales library', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
+    let res = null, err = null, space = null;
+    try { const r = await sb.rpc('agent_sales_library', { p_filter: SL_FILTER }); res = r.data; err = r.error; } catch (e) { err = e; }
+    try { const r = await sb.rpc('agent_storage_watch'); space = r.error ? null : r.data; } catch (_) { space = null; }
+    if (!keep && !$('#main .loading')) return;
+    if (keep && !$('#slPage')) return;
+    const rows = (res && res.rows) || [], urls = await slPhotoUrls(rows.map(r => r.photo).filter(Boolean));
+    const F = SL_FILTER, groups = (res && res.groups) || [], types = (res && res.types) || [];
+    const opt = (v, t, cur) => `<option value="${esc(v)}"${String(cur) === String(v) ? ' selected' : ''}>${esc(t)}</option>`;
+    const more = !!(F.group || F.from || F.to || F.min || F.max || F.type);
+    const item = r => { const facts = [r.bedrooms != null ? r.bedrooms + ' bed' : '', r.bathrooms != null ? +r.bathrooms + ' bath' : '', r.living_areas != null ? r.living_areas + ' living' : '', r.property_type || ''].filter(Boolean).join(' · ');
+      return `<li class="sl-item${r.left_out ? ' out' : ''}" data-sale="${esc(r.id)}"><a class="sl-row" href="${esc(PORTAL_BASE + 'appraisals/sales/' + r.id)}" data-plink="${esc('appraisals/sales/' + r.id)}" id="slOpen-${esc(r.id)}">
+        <span class="sl-thumb">${r.photo && urls[r.photo] ? `<img src="${esc(urls[r.photo])}" alt="" loading="lazy">` : '<span class="sl-nophoto" aria-hidden="true">No photo</span>'}</span>
+        <span class="sl-what"><strong translate="no">${esc(r.address || '(no address)')}</strong><span class="small"><span translate="no">${esc(r.suburb)}</span> · ${esc(slShort(r.sold_on))} · ${esc(APPR.dollars(+r.price))}</span>
+          ${facts ? `<span class="small sl-facts">${esc(facts)}</span>` : ''}
+          <span class="sl-pills">${r.corrected && r.corrected.length ? `<span class="pill okp">Corrected</span>` : ''}${r.left_out ? '<span class="pill warnp">Left out</span>' : ''}${r.home ? '' : '<span class="pill">Not a home</span>'}${r.notes_n ? `<span class="pill">${r.notes_n} note${r.notes_n === 1 ? '' : 's'}</span>` : ''}${r.photos_n ? `<span class="pill">${r.photos_n} photo${r.photos_n === 1 ? '' : 's'}</span>` : ''}</span></span></a></li>`; };
+    const total = res ? +res.total || 0 : 0, pg = res ? +res.page || 0 : 0, sz = res ? +res.size || 50 : 50;
+    main().innerHTML = `<div class="view-pad sl" id="slPage"><span class="agent-flag">Only you see this</span><h1>Sales library</h1>
+      <p class="lede">Every sale, one record each, kept for at least two years. Your corrections and notes stay with the property, and every appraisal reads its figures from here.</p>
+      <div class="toolbar no-print">${plink('appraisals', 'Appraisals', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
+      ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'The sales didn\'t load. Check you have signal, then open this page again.' : 'The sales didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
+      <form class="card tight sl-find" id="slFind" role="search"><label class="f" for="slQ" style="margin-top:0">Address or suburb</label>
+        <div class="sl-qrow"><input type="search" id="slQ" data-nodirty value="${esc(F.q)}" placeholder="A street, or a suburb" autocomplete="off"><button class="btn primary" type="submit" id="slGo">Search</button></div>
+        <details class="sl-more"${more ? ' open' : ''}><summary>More filters</summary>
+          <label class="f" for="slGroup">Suburb group</label><select id="slGroup" data-nodirty>${opt('', 'Any suburb', F.group)}${groups.map(g => opt(g.id, g.name, F.group)).join('')}</select>
+          <div class="row2"><div><label class="f" for="slFrom">Sold from</label><input type="date" id="slFrom" data-nodirty value="${esc(F.from)}"></div><div><label class="f" for="slTo">Sold to</label><input type="date" id="slTo" data-nodirty value="${esc(F.to)}"></div></div>
+          <div class="row2"><div><label class="f" for="slMin">Price from</label><input type="text" id="slMin" data-nodirty inputmode="numeric" placeholder="$" value="${esc(F.min)}"></div><div><label class="f" for="slMax">Price to</label><input type="text" id="slMax" data-nodirty inputmode="numeric" placeholder="$" value="${esc(F.max)}"></div></div>
+          <label class="f" for="slType">Type</label><select id="slType" data-nodirty>${opt('', 'Any type', F.type)}${opt('homes', 'Homes only', F.type)}${opt('not_homes', 'Not homes (land, lifestyle, commercial)', F.type)}${types.map(t => opt(t, t.charAt(0).toUpperCase() + t.slice(1), F.type)).join('')}</select>
+</details>
+        ${F.q || more ? '<div class="toolbar"><button class="btn ghost" type="button" id="slClear">Clear the search and filters</button></div>' : ''}</form>
+      ${res ? `<p class="small" id="slCount">${total === 0 ? 'No sales match.' : total === 1 ? 'One sale matches.' : total.toLocaleString('en-NZ') + ' sales match.'} ${(+res.stored || 0).toLocaleString('en-NZ')} stored in all. Newest first.</p>` : ''}
+      ${rows.length ? `<ul class="sl-list" id="slList">${rows.map(item).join('')}</ul>` : ''}
+      ${total > sz ? `<div class="toolbar sl-pager"><button class="btn ghost" type="button" id="slPrev"${pg === 0 ? ' disabled' : ''}>Newer</button><span class="small">${pg * sz + 1} to ${Math.min(total, pg * sz + sz)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="slNext"${(pg + 1) * sz >= total ? ' disabled' : ''}>Older</button></div>` : ''}
+      ${slSpaceHTML(space)}
+    </div>`;
+    if (!keep) top();
+    const go = async page => { const v = s => ($('#' + s) || {}).value || '';
+      SL_FILTER = { q: v('slQ').trim(), group: v('slGroup'), from: v('slFrom'), to: v('slTo'), min: v('slMin').replace(/[$,\s]/g, ''), max: v('slMax').replace(/[$,\s]/g, ''), type: v('slType'), page: page || 0 };
+      await viewSalesLibrary(true); };
+    $('#slFind').addEventListener('submit', e => { e.preventDefault(); go(0); });
+    ['slGroup', 'slFrom', 'slTo', 'slType'].forEach(s => $('#' + s).addEventListener('change', () => go(0)));
+    const clr = $('#slClear'); if (clr) clr.addEventListener('click', () => { SL_FILTER = { q: '', group: '', from: '', to: '', min: '', max: '', type: '', page: 0 }; viewSalesLibrary(true); });
+    const pv = $('#slPrev'), nx = $('#slNext');
+    if (pv) pv.addEventListener('click', () => go(pg - 1)); if (nx) nx.addEventListener('click', () => go(pg + 1));
+  }
+  // one sale: its photos (the shared carousel and full-screen viewer), its figures with Tim's corrections, left out, and notes on the property
+  async function viewSaleDetail(id, keep, flash) {
+    header('Sale', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!keep) { SL_EDIT = null; main().innerHTML = '<div class="loading">Loading...</div>'; }
+    let s = null, err = null;
+    try { const r = await sb.rpc('agent_sale_get', { p_id: id }); s = r.data; err = r.error; } catch (e) { err = e; }
+    if (!keep && !$('#main .loading')) return;
+    if (keep && !$('#slSale')) return;
+    if (!s) { main().innerHTML = `<div class="view-pad sl" id="slSale"><span class="agent-flag">Only you see this</span><h1>Sale</h1><div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'This sale didn\'t load. Check you have signal, then open this page again.' : 'This sale isn\'t in the library.'}</p></div><div class="toolbar">${plink('appraisals/sales', 'Sales library', 'btn primary')}</div></div>`; return; }
+    const ph = (s.photos || []).slice().sort((a, b) => (a.position || 0) - (b.position || 0)), urls = await slPhotoUrls(ph.map(p => p.path));
+    const list = ph.filter(p => urls[p.path]).map((p, k) => ({ url: urls[p.path], alt: 'Photo ' + (k + 1) + ' of ' + s.address }));
+    const cor = s.corrections || {}, raw = s.raw || {}, fs = s.field_sources || {};
+    const srcOf = k => { const f = fs[k] || {}, src = f.source || s.source || 'reinz', at = f.at || s.gathered_at; return { name: SL_SRC[src] || SL_SRC.other, at: at && new Date(at).getFullYear() > 2000 ? at : null }; };
+    const fig = k => { const c = cor[k], so = srcOf(k), editing = SL_EDIT === k, perSale = SL_SALE_FIELDS.includes(k);
+      const inType = k === 'sold_on' ? 'date' : 'text', mode = k in SL_NUM ? (SL_NUM[k] ? ' inputmode="numeric"' : ' inputmode="decimal"') : '';
+      return `<div class="sl-fig${c ? ' corrected' : ''}" data-field="${k}" id="slFig-${k}"><div class="sl-fk">${esc(SL_LABEL[k])}</div>
+        <div class="sl-fv"><span class="sl-val"${k === 'address' || k === 'suburb' ? ' translate="no"' : ''}>${esc(slVal(k, s[k]))}</span>
+          ${c ? `<span class="small sl-was" id="slWas-${k}">${esc(so.name === SL_SRC.reinz ? 'REINZ' : so.name)} said ${esc(slVal(k, raw[k]))}, you said ${esc(slVal(k, s[k]))}${c.note ? '. ' + esc(c.note) : ''}</span>` : ''}
+          <span class="small sl-src">${c ? 'Your correction' + (c.at ? ', ' + esc(slShort(c.at)) : '') + (c.scope === 'property' ? ': every sale of this home' : ': this sale') : 'From ' + esc(so.name.charAt(0).toLowerCase() === so.name.charAt(0) ? so.name : so.name) + (so.at ? ', ' + esc(slShort(so.at)) : '')}</span>
+          ${editing ? `<div class="sl-edit" id="slEditBox"><label class="f" for="slEditIn">Your ${esc(SL_LABEL[k].toLowerCase())}</label><input type="${inType}" id="slEditIn"${mode} value="${esc(slBlank(s[k]) ? '' : k === 'sold_on' ? String(s[k]).slice(0, 10) : s[k])}">
+            <label class="f" for="slEditNote">Why <span class="opt">(optional, only you see this)</span></label><input type="text" id="slEditNote" maxlength="1000" placeholder="A sleepout counted as a bedroom">
+            <p class="small" style="margin:4px 0 0">${perSale ? 'This corrects this sale only.' : 'This corrects every sale of this home, now and later.'} The library's own value is kept beside yours, and a later import never replaces yours.</p>
+            <div class="toolbar"><button class="btn primary" type="button" id="slEditSave">Save my correction</button><button class="btn ghost" type="button" id="slEditCancel">Cancel</button></div></div>`
+          : `<span class="sl-fbtns"><button class="btn link" type="button" data-sl-edit="${k}" id="slEdit-${k}">Correct</button>${c ? `<button class="btn link" type="button" data-sl-undo="${k}" id="slUndo-${k}">Use ${esc(so.name === SL_SRC.reinz ? 'REINZ' : 'the original')}'s again</button>` : ''}</span>`}</div></div>`; };
+    const notes = s.notes || [];
+    const noteLi = n => `<li class="sl-note" data-note="${esc(n.id)}"><p class="sl-nbody">${esc(n.body)}</p><div class="sl-nfoot"><span class="pill ${n.audience === 'prospects' ? 'okp' : 'warnp'}">${n.audience === 'prospects' ? 'Visible to prospects' : 'Private (only you)'}</span>
+      <span class="small">${esc(slShort(n.created_at))}</span><button class="btn link" type="button" data-sl-aud="${esc(n.id)}" data-to="${n.audience === 'prospects' ? 'private' : 'prospects'}" id="slAud-${esc(n.id)}">${n.audience === 'prospects' ? 'Make it private' : 'Make it visible to prospects'}</button><button class="btn link" type="button" data-sl-nrm="${esc(n.id)}" id="slNrm-${esc(n.id)}">Remove</button></div></li>`;
+    main().innerHTML = `<div class="view-pad sl" id="slSale"><span class="agent-flag">Only you see this</span>
+      <div class="toolbar no-print">${plink('appraisals/sales', 'Sales library', 'btn ghost')}</div>
+      <h1 translate="no">${esc(s.address || '(no address)')}</h1>
+      <p class="lede"><span translate="no">${esc(s.suburb)}</span>. Sold ${esc(slShort(s.sold_on))} for ${esc(APPR.dollars(+s.price))}${s.method ? ', ' + esc(s.method.toLowerCase()) : ''}.</p>
+      ${list.length ? `<div class="sl-car-wrap" id="slPhotos">${s.photos_earlier ? '<p class="sl-earlier" id="slEarlier">Photos from an earlier listing</p>' : ''}${APPR.carousel(list, 'Photos of ' + s.address)}</div>`
+        : `<div class="card note tight" id="slPhotos"><p class="small" style="margin:0">No photos yet. The weekend REINZ run adds them.</p></div>`}
+      <div class="card tight sl-where">${s.property_id ? `<p class="small" style="margin:0" id="slProp">On your property file: ${plink('properties/' + s.property_id, esc(s.property_address || 'open it'), 'btn link')}</p>` : '<p class="small" style="margin:0" id="slProp">Not on your property file.</p>'}
+        ${(s.comps || []).length ? `<p class="small" style="margin:6px 0 0" id="slComps">A comparable on ${s.comps.map(c => plink('appraisals/' + c.appraisal_id + '/comps', esc(c.address || 'an appraisal') + (c.status === 'sent' ? ' (sent: its copy keeps the figures it was sent with)' : ''), 'btn link')).join(', ')}.</p>` : ''}</div>
+      <h2>The figures</h2>
+      <div class="card tight sl-figs" id="slFigs">${SL_ORDER.map(fig).join('')}</div>
+      <h2>On appraisals</h2>
+      <div class="card tight">${s.home ? `<label class="choice cb"><input type="checkbox" id="slOut" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Leave out of appraisals</span><span class="cd">For a sale that wasn't a true market sale, such as a part share. Copies already sent stay as they were.</span></span></label><span class="small" id="slOutNote" role="status"></span>`
+        : '<p class="small" style="margin:0" id="slNotHome">Not a home (land, lifestyle or commercial), so never counted on an appraisal.</p>'}</div>
+      <h2>Notes on this property</h2>
+      <div class="card tight" id="slNotes"><p class="small" style="margin:0 0 6px">They stay with the property, so they show on every sale of it. Only notes marked visible ever reach a report or an appraisal; private ones are yours alone.</p>
+        ${notes.length ? `<ul class="sl-notes">${notes.map(noteLi).join('')}</ul>` : ''}
+        <label class="f" for="slNote">A new note</label><textarea id="slNote" rows="3" maxlength="4000" data-nodirty></textarea>
+        <div class="sl-aud" role="radiogroup" aria-label="Who can see it"><label class="choice"><input type="radio" name="slAud" value="private" checked><span class="mark"></span><span><span class="ct">Private (only you)</span></span></label>
+          <label class="choice"><input type="radio" name="slAud" value="prospects"><span class="mark"></span><span><span class="ct">Visible to prospects</span><span class="cd">Can show on reports and appraisals.</span></span></label></div>
+        <div class="toolbar"><button class="btn primary" type="button" id="slNoteAdd">Add the note</button></div></div>
+    </div>`;
+    if (!keep) top();
+    if (flash) { const [bid, msg, kind] = flash, b = document.getElementById(bid); if (b) atBtn(b, msg, kind || 'ok'); }
+    const again = async (fl) => { const y = window.scrollY; await viewSaleDetail(id, true, fl); window.scrollTo(0, y); };
+    const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
+    $$('[data-sl-edit]').forEach(b => b.addEventListener('click', () => { SL_EDIT = b.dataset.slEdit; again().then(() => { const i = $('#slEditIn'); if (i) i.focus({ preventScroll: true }); }); }));
+    const ec = $('#slEditCancel'); if (ec) ec.addEventListener('click', () => { SL_EDIT = null; again(); });
+    const es = $('#slEditSave'); if (es) es.addEventListener('click', async () => { const k = SL_EDIT, raw_ = $('#slEditIn').value.trim(); let v = raw_;
+      if (k in SL_NUM) { v = raw_.replace(/[$,\s]/g, ''); if (v && !/^[0-9]+(\.[0-9]+)?$/.test(v)) return atBtn(es, 'Use numbers only.', 'err'); if (v && SL_NUM[k] && !/^[0-9]+$/.test(v)) return atBtn(es, 'Use a whole number.', 'err'); }
+      es.disabled = true; atBtn(es, 'Saving...', 'busy');
+      const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: v, p_note: ($('#slEditNote').value || '').trim() });
+      es.disabled = false; if (error || !data) return fail(es, error);
+      SL_EDIT = null; again(['slEdit-' + k, 'Saved. Your ' + SL_LABEL[k].toLowerCase() + ' shows wherever this sale appears.', 'ok']); });
+    $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');
+      const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: null, p_note: '' }); b.disabled = false;
+      if (error || !data) return fail(b, error); again(['slEdit-' + k, 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
+    const lo = $('#slOut'); if (lo) lo.addEventListener('change', async () => { const on = lo.checked, note = $('#slOutNote'); lo.disabled = true; note.textContent = 'Saving...'; note.dataset.kind = 'busy';
+      let r = null, e_ = null; try { const x = await sb.rpc('agent_market_sale_leave_out', { p_id: id, p_left_out: on }); r = x.data; e_ = x.error; } catch (e) { e_ = e; }
+      lo.disabled = false; if (e_ || !r) { lo.checked = !on; note.textContent = netErr(e_) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e_ && e_.message) || 'try again.'); note.dataset.kind = 'err'; return; }
+      note.textContent = r.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; });
+    $('#slNoteAdd').addEventListener('click', async e => { const b = e.currentTarget, body = $('#slNote').value.trim(), aud = (($('input[name="slAud"]:checked') || {}).value) || 'private';
+      if (!body) return atBtn(b, 'Write the note first.', 'err'); b.disabled = true; atBtn(b, 'Saving...', 'busy');
+      const { data, error } = await sb.rpc('agent_property_note_add', { p_sale: id, p_body: body, p_audience: aud }); b.disabled = false;
+      if (error || !data) return fail(b, error); again(['slNoteAdd', aud === 'prospects' ? 'Added. It can show on reports and appraisals.' : 'Added. Only you see it.', 'ok']); });
+    $$('[data-sl-aud]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; const to = b.dataset.to;
+      const { data, error } = await sb.rpc('agent_property_note_set', { p_id: b.dataset.slAud, p_body: null, p_audience: to }); b.disabled = false;
+      if (error || !data) return fail(b, error); again(['slNoteAdd', to === 'prospects' ? 'That note is now visible to prospects.' : 'That note is now private.', 'ok']); }));
+    $$('[data-sl-nrm]').forEach(b => b.addEventListener('click', async () => { b.disabled = true;
+      const { data, error } = await sb.rpc('agent_property_note_remove', { p_id: b.dataset.slNrm }); b.disabled = false;
+      if (error || !data) return fail(b, error, 'Not removed'); again(['slNoteAdd', 'Removed. It is kept on record, but no longer shown.', 'ok']); }));
+  }
+  // the library's photos open full screen in the shared viewer (lightbox-core.js LBX), as an appraisal's do; on close the strip shows
+  // the photo last seen
+  if (window.LBX) LBX.attach('.sl-car-wrap .apv-car-strip img, .sl-car-wrap .apv-car-strip', el => {
+    const s = el.closest('.apv-car-strip'), imgs = $$('img', s).filter(i => i.getAttribute('src')); if (!imgs.length) return null;
+    const name = ($('#slSale h1') || {}).textContent || '', earlier = !!$('#slEarlier');
+    const at = el.tagName === 'IMG' ? imgs.indexOf(el) : Math.round(s.scrollLeft / Math.max(1, s.clientWidth));
+    return { items: imgs.map(i => ({ src: i.currentSrc || i.src, alt: i.alt, caption: name + (earlier ? ' (photos from an earlier listing)' : '') })), start: Math.max(0, at), label: 'Photos of ' + name, opener: s,
+      onClose: i => { s.scrollTo({ left: i * s.clientWidth, behavior: 'auto' }); const car = s.closest('.apv-car'), t = car && $('.apv-car-at', car); if (t) t.textContent = (i + 1) + ' of ' + imgs.length; } };
+  });
+  // the Comparables screen's picker: find a sale in the library and add it as a comparable (its figures come from the library)
+  function slPickerHTML(st) {
+    const r = st && st.res, rows = (r && r.rows) || [];
+    return `<div class="card tight" id="cmpPick"><h3 style="margin-top:0">Pick from the Sales library</h3>
+      <p class="small" style="margin:0 0 6px">Its figures come from the library, with your corrections, and stay in step until this appraisal is sent.</p>
+      <div class="sl-qrow"><input type="search" id="cmpPickQ" data-nodirty value="${esc((st && st.q) || '')}" placeholder="Address or suburb" aria-label="Address or suburb"><button class="btn ghost" type="button" id="cmpPickGo">Find</button></div>
+      ${r ? (rows.length ? `<ul class="sl-plist">${rows.slice(0, 12).map(x => `<li><span class="sl-pwhat"><strong translate="no">${esc(x.address || '(no address)')}</strong><span class="small"><span translate="no">${esc(x.suburb)}</span> · ${esc(slShort(x.sold_on))} · ${esc(APPR.dollars(+x.price))}${x.bedrooms != null ? ' · ' + x.bedrooms + ' bed' : ''}</span></span>
+          <button class="btn ghost" type="button" data-cmp-pick="${esc(x.id)}" id="cmpPick-${esc(x.id)}"${x.address ? '' : ' disabled'}>Add</button></li>`).join('')}</ul>${rows.length > 12 ? '<p class="small">Showing the newest 12. Narrow the search to find others.</p>' : ''}` : '<p class="small" style="margin:6px 0 0">No sales match.</p>') : ''}</div>`;
+  }
   // the shared market figures (market_months and market_sales): what is loaded, a preview of the report, and the import box.
   // The same store feeds every appraisal's market report and, later, the Quarterly market update.
   // the stored sales with Tim's "Leave out of appraisals" switch (040). Appraisals count homes only (Tim, 30 November 2026: "Agreed,
@@ -21783,6 +22042,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const areas = {}; months.forEach(m => { (areas[m.area] ||= []).push(m); });
     main().innerHTML = `<div class="view-pad" id="mktPage"><span class="agent-flag">Only you see this</span><h1>Market figures</h1>
       <p class="lede">The Dunedin market report on each appraisal, from REINZ, loaded once a month. One store, shared by every appraisal that month.</p>
+      <div class="toolbar no-print">${plink('appraisals/sales', 'Sales library', 'btn ghost')}</div>
       ${failed ? '<div class="card warnc tight"><p class="small" style="margin:0">The figures didn\'t load. Check you have signal, then open this page again.</p></div>' : ''}
       <h2>What is loaded</h2>
       <div class="card tight" id="mktHave">${Object.keys(areas).length ? `<ul class="needs">${Object.keys(areas).sort().map(a => { const L = areas[a].slice().sort((x, y) => (x.month < y.month ? -1 : 1)), last = L[L.length - 1];

@@ -1,0 +1,248 @@
+// SL1, the Sales library (migration 054, Tim 2 December 2026), against the mock database, with invented data only (every address RB).
+// The library list (search and filters), a sale's page with the photo carousel ("1 of 3", arrows, swipe, the full-screen viewer and
+// "Photos from an earlier listing"), a corrected field ("REINZ said 3, you said 4"), notes by audience (a vendor never reads a private
+// one), the one reader applied everywhere (the linked comparable and the past year's sales), a sealed copy unchanged, an idempotent
+// import that never overwrites Tim's correction, the Comparables screen's picker, and the storage alert at 80 per cent on Needs you.
+// No sideways scroll at 390 px, light and dark. Screenshots: tests/out/sales_library_*.
+const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
+const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
+const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/';
+const out = {}; const errs = [];
+const expect = (c, m) => { if (!c) errs.push(m); };
+const now = new Date().toISOString(), weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
+const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+const TIM = 'agent-test@example.com', VENDOR = 'rb-owner@example.com';
+// invented photos: plain coloured panels with a number, as data addresses
+const pic = (n, c) => 'data:image/svg+xml;base64,' + Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="800"><rect width="1200" height="800" fill="${c}"/><text x="600" y="440" font-size="160" text-anchor="middle" fill="#fff" font-family="sans-serif">RB ${n}</text></svg>`).toString('base64');
+const sale = (i, suburb, ago, price, address, type, x) => Object.assign({ id: 'MS' + i, suburb, sold_on: day(ago), price, address, bedrooms: 3, bathrooms: 1, floor_m2: 110, land_m2: 600, property_type: type, days_to_sell: 20,
+  method: '', living_areas: null, listing_id: null, photos: [], photos_earlier: false, field_sources: {}, source: 'reinz', source_ref: 'RB-R' + i, gathered_at: weekAgo, left_out: false, created_at: weekAgo, updated_at: weekAgo }, x || {});
+const SALES = [
+  sale(1, 'Rbvale', 10, 600000, '12 Rbtest Street', 'House', { listing_id: 'RB-L-1', method: 'Deadline sale', living_areas: 2, photos_earlier: true,
+    photos: [{ path: 'sales/RB-L-1/1.jpg', position: 1 }, { path: 'sales/RB-L-1/2.jpg', position: 2 }, { path: 'sales/RB-L-1/3.jpg', position: 3 }] }),
+  sale(2, 'Rbhill', 20, 640000, '7 Rbhill Road', 'house', { photos: [{ path: 'sales/RB-R2/1.jpg', position: 1 }] }),
+  sale(3, 'Rbvale', 25, 250000, '1 Rbland Road', 'Residential section', { bedrooms: null, bathrooms: null }),
+  sale(4, 'Rbtown', 40, 910000, '44 Rbfar Avenue', 'house'),
+  sale(5, 'Rbvale', 500, 450000, '3 Rbold Lane', 'house')];
+const SO = { 'sales/RB-L-1/1.jpg': { size: 200000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(1, '#3d6b8c') }, 'sales/RB-L-1/2.jpg': { size: 210000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(2, '#7a5c3d') },
+  'sales/RB-L-1/3.jpg': { size: 190000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(3, '#4f7a4a') }, 'sales/RB-R2/1.jpg': { size: 180000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(4, '#8c3d5a') },
+  'sales/RB-L-9/1.jpg': { size: 150000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(5, '#555') } };
+const SETUP = { v: 1, suburb: 'Rbvale', preparedFor: 'Robin', note: 'Robin, thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'claude', tabs: { reinz: true }, market: false };
+const comp = (id, av, pos, x) => Object.assign({ id, appraisal_id: av, position: pos, shown: true, status: 'sold', address: '12 Rbtest Street, Rbvale', suburb: 'Rbvale', price: 600000, sold_on: day(10), listed_on: null, method: 'Deadline sale', days_to_sell: 20,
+  bedrooms: 3, bathrooms: 1, living_areas: 2, floor_m2: 110, land_m2: 600, cv: null, agency: 'RB Realty', sold_by_tim: false, ad_text: '', compare_text: '', compare_ticked: false, private_note: '', ring: 'suburb', distance_m: 100,
+  source: 'reinz', source_ref: 'RB-R1', source_url: null, gathered_at: weekAgo, photo_hints: [], sale_id: null, created_at: weekAgo, updated_at: weekAgo }, x || {});
+const SNAP = { id: 'SNAP1', appraisal_id: 'AVS', chain_id: 'AVS', property_id: 'P1', version: 1, content: { v: 1, comps: [{ id: 'CS1', price: 600000, bedrooms: 3, address: '12 Rbtest Street, Rbvale' }] }, paths: [], recipients: [VENDOR], left_out: [], sent_by: TIM, sent_at: weekAgo, sealed_at: weekAgo, files: [], seal_sha256: 'RB-SEAL' };
+const SEED = () => ({ properties: [
+    { id: 'P1', address: '9 Rbhome Street, Rbvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now },
+    { id: 'P2', address: '12 Rbtest St, Rbvale, Dunedin 9010', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
+  property_people: [{ id: 'PP1', property_id: 'P1', position: 1, legal_name: 'Robin Rbowner', pref_name: 'Robin', email: VENDOR, phone: '', role: 'owner', source: 'agreement', name_from: 'agreement', created_at: now, updated_at: now }],
+  agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [],
+  appraisal_views: [
+    { id: 'AVM', property_id: 'P1', title: 'x', address: '9 Rbhome Street, Rbvale', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] },
+    { id: 'AVS', property_id: 'P1', title: 'y', address: '9 Rbhome Street, Rbvale', prepared_for: 'Robin', prepared_on: day(7), status: 'sent', created_by: TIM, created_at: weekAgo, updated_at: weekAgo, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] }],
+  appraisal_comps: [comp('C1', 'AVM', 1, { sale_id: 'MS1' }), comp('CS1', 'AVS', 1)],
+  appraisal_snapshots: [SNAP], appraisal_media: [], storage_objects: SO, appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [],
+  suburb_groups: [{ id: 'G1', name: 'RB homes area', kind: 'never_mix', mode: 'one_suburb', suburbs: ['Rbvale', 'Rbhill'], note: '', created_at: now, updated_at: now }],
+  market_months: [], market_sales: SALES, sale_corrections: [], property_notes: [], storage_alerts: [] });
+
+(async () => {
+  const b = await chromium.launch();
+  const mk = async (w, scheme) => {
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
+    await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+    await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
+    await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
+    await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
+    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });
+    p.on('dialog', d => d.accept());
+    return { ctx, p };
+  };
+  const wait = (p, ms) => p.waitForTimeout(ms || 600);
+  const shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `sales_library_${n}.png`), fullPage: true });
+  const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+  const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
+  // a call straight to the database, as another request would make it (the mock behind the page)
+  const rpc = (p, name, args) => p.evaluate(([n, a]) => window.supabase.createClient().rpc(n, a), [name, args]);
+  const list = p => p.evaluate(() => Array.from(document.querySelectorAll('#slList .sl-item')).map(li => ({ id: li.dataset.sale, addr: li.querySelector('strong').textContent, pills: Array.from(li.querySelectorAll('.pill')).map(x => x.textContent), img: !!li.querySelector('.sl-thumb img') })));
+
+  let X = await mk(390), p = X.p;
+  await signIn(p, TIM, SEED());
+  // ── the list: every sale, newest first, with its pills and first photo ──
+  await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
+  out.list = await list(p);
+  expect(out.list.map(x => x.addr).join('|') === '12 Rbtest Street|7 Rbhill Road|1 Rbland Road|44 Rbfar Avenue|3 Rbold Lane', 'every sale listed, newest first (the older one too: nothing rolls off): ' + JSON.stringify(out.list.map(x => x.addr)));
+  expect(out.list[0].img && out.list[0].pills.includes('3 photos') && out.list[2].pills.includes('Not a home') && !out.list[3].img, 'photos and pills: ' + JSON.stringify(out.list));
+  out.count = await p.textContent('#slCount');
+  expect(out.count === '5 sales match. 5 stored in all. Newest first.', 'the count: ' + out.count);
+  expect(!(await side(p)), 'the library list: no sideways scroll at 390 (light)'); await shot(p, 'list_390_light');
+  // search by address and suburb
+  await p.fill('#slQ', 'rbhill'); await p.click('#slGo'); await wait(p, 700);
+  out.q = (await list(p)).map(x => x.addr);
+  expect(out.q.join('|') === '7 Rbhill Road', 'search by suburb: ' + JSON.stringify(out.q));
+  await p.fill('#slQ', 'Rbtest'); await p.click('#slGo'); await wait(p, 700);
+  expect((await list(p)).map(x => x.addr).join('|') === '12 Rbtest Street', 'search by address');
+  // filters: suburb group, homes only, price, dates
+  await p.click('#slClear'); await wait(p, 700);
+  await p.click('.sl-more summary'); await p.selectOption('#slGroup', 'G1'); await wait(p, 700);
+  out.grp = (await list(p)).map(x => x.addr);
+  expect(out.grp.join('|') === '12 Rbtest Street|7 Rbhill Road|1 Rbland Road|3 Rbold Lane', 'the suburb group (Rbvale and Rbhill): ' + JSON.stringify(out.grp));
+  await p.selectOption('#slType', 'homes'); await wait(p, 700);
+  expect((await list(p)).map(x => x.addr).join('|') === '12 Rbtest Street|7 Rbhill Road|3 Rbold Lane', 'homes only');
+  await p.fill('#slMin', '$500,000'); await p.fill('#slMax', '620000'); await p.click('#slGo'); await wait(p, 700);
+  expect((await list(p)).map(x => x.addr).join('|') === '12 Rbtest Street', 'price from and to');
+  await p.click('#slClear'); await wait(p, 700);
+  await p.click('.sl-more summary'); await p.fill('#slFrom', day(30)); await p.fill('#slTo', day(15)); await p.dispatchEvent('#slTo', 'change'); await wait(p, 700);
+  expect((await list(p)).map(x => x.addr).join('|') === '7 Rbhill Road|1 Rbland Road', 'date range: ' + JSON.stringify((await list(p)).map(x => x.addr)));
+  expect(!(await side(p)), 'filters open: no sideways scroll'); await shot(p, 'filters_390_light');
+  await p.click('#slClear'); await wait(p, 700);
+
+  // ── a sale's page: the carousel ──
+  await p.click('#slOpen-MS1'); await wait(p, 1200);
+  out.detail = await p.evaluate(() => ({ h1: document.querySelector('#slSale h1').textContent, n: document.querySelector('#slPhotos .apv-car').dataset.n, at: document.querySelector('#slPhotos .apv-car-at').textContent,
+    earlier: (document.querySelector('#slEarlier') || {}).textContent, prop: document.querySelector('#slProp').textContent, url: location.pathname }));
+  expect(out.detail.h1 === '12 Rbtest Street' && out.detail.n === '3' && out.detail.at === '1 of 3' && out.detail.earlier === 'Photos from an earlier listing' && /appraisals\/sales\/MS1$/.test(out.detail.url),
+    'the carousel: three photos, "1 of 3", labelled from an earlier listing: ' + JSON.stringify(out.detail));
+  expect(/On your property file: 12 Rbtest St, Rbvale, Dunedin 9010/.test(out.detail.prop), 'linked to the Property record by its address (St and Street, the city and postcode aside): ' + out.detail.prop);
+  expect(!(await side(p)), 'a sale\'s page: no sideways scroll at 390'); await shot(p, 'detail_390_light');
+  await p.click('#slPhotos .apv-car-btn.next'); await wait(p, 700);
+  out.next = await p.textContent('#slPhotos .apv-car-at');
+  expect(out.next === '2 of 3', 'the arrow moves one photo: ' + out.next);
+  // a swipe: the strip scrolled by a finger, and the count follows
+  await p.evaluate(() => { const s = document.querySelector('#slPhotos .apv-car-strip'); s.scrollTo({ left: 2 * s.clientWidth, behavior: 'auto' }); s.dispatchEvent(new Event('scroll')); }); await wait(p, 400);
+  out.swipe = await p.textContent('#slPhotos .apv-car-at');
+  expect(out.swipe === '3 of 3', 'a swipe moves the count: ' + out.swipe);
+  // the full-screen viewer (lightbox-core LBX)
+  await p.click('#slPhotos .apv-car-strip img:nth-child(3)', { force: true }); await wait(p, 500);
+  out.lbx = await p.evaluate(() => { const b = document.querySelector('.lbx'); return b && !b.hidden ? { at: b.querySelector('.lbx-at').textContent, cap: b.querySelector('.lbx-cap').textContent } : null; });
+  expect(out.lbx && out.lbx.at === '3 of 3' && /12 Rbtest Street \(photos from an earlier listing\)/.test(out.lbx.cap), 'the photo opens full screen, named, from an earlier listing: ' + JSON.stringify(out.lbx));
+  await shot(p, 'lightbox_390_light');
+  await p.keyboard.press('Escape'); await wait(p, 300);
+
+  // ── a correction: REINZ said 3, you said 4 ──
+  await p.click('#slEdit-bedrooms'); await wait(p, 500);
+  await p.fill('#slEditIn', '4'); await p.fill('#slEditNote', 'A sleepout used as a bedroom'); await p.click('#slEditSave'); await wait(p, 900);
+  out.was = await p.textContent('#slWas-bedrooms');
+  expect(out.was === 'REINZ said 3, you said 4. A sleepout used as a bedroom', 'both shown on Tim\'s screen: ' + out.was);
+  out.figSrc = await p.textContent('#slFig-bedrooms .sl-src');
+  expect(/^Your correction, .+: every sale of this home$/.test(out.figSrc), 'a fact about the home applies to every sale of it: ' + out.figSrc);
+  await p.evaluate(() => document.getElementById('slFig-bedrooms').scrollIntoView({ block: 'center' })); await wait(p, 200);
+  await p.screenshot({ path: path.join(__dirname, 'out', 'sales_library_corrected_390_light.png') });
+  await p.click('#slEdit-price'); await wait(p, 400); await p.fill('#slEditIn', '615,000'); await p.click('#slEditSave'); await wait(p, 900);
+  expect((await p.textContent('#slWas-price')) === 'REINZ said $600,000, you said $615,000' && /: this sale$/.test(await p.textContent('#slFig-price .sl-src')), 'a price correction is for this sale');
+  await p.click('#slEdit-price'); await wait(p, 400); await p.fill('#slEditIn', '2.5'); await p.click('#slEditSave'); await wait(p, 500);
+  expect(/whole number/.test(await p.textContent('#slEditBox')), 'a part dollar is refused');
+  await p.click('#slEditCancel'); await wait(p, 500);
+  let D = await db(p);
+  const c1 = D.appraisal_comps.find(c => c.id === 'C1'), cs1 = D.appraisal_comps.find(c => c.id === 'CS1');
+  expect(c1.bedrooms === 4 && c1.price === 615000, 'the reader everywhere: the linked comparable on the draft follows: ' + JSON.stringify([c1.bedrooms, c1.price]));
+  expect(cs1.bedrooms === 3 && cs1.price === 600000 && JSON.stringify(D.appraisal_snapshots[0]) === JSON.stringify(SNAP), 'a sealed copy is unchanged, and so is the sent appraisal\'s comparable');
+  out.ss = (await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data;
+  const row = (out.ss.rows || []).find(r => r.address === '12 Rbtest Street') || {};
+  expect(row.bedrooms === 4 && row.price === 615000 && !(out.ss.rows || []).some(r => /Rbland|Rbold|Rbfar/.test(r.address)), 'the past year\'s sales read Tim\'s figures (homes only, past year, joined suburbs): ' + JSON.stringify(out.ss.rows));
+  // the appraisal page draws the corrected figures
+  await p.goto(PB + 'appraisals/AVM'); await wait(p, 1500);
+  out.apv = await p.evaluate(() => (document.querySelector('#apvDoc .apv-suburb') || {}).innerText || '');
+  expect(/\$615,000/.test(out.apv) && !/\$600,000/.test(out.apv), 'the appraisal\'s past-year table shows $615,000: ' + out.apv.slice(0, 200));
+  // a newer import: REINZ's values update, Tim's stay, and the same batch twice changes nothing
+  const batch = { format: 'mre.sales/1', source: 'reinz', gathered_at: now, sales: [
+    { listing_id: 'RB-L-1', address: '12 Rbtest Street', suburb: 'Rbvale', sold_on: day(10), price: 605000, bedrooms: 3, land_m2: 612 },
+    { listing_id: 'RB-L-9', address: '5 Rbnew Crescent', suburb: 'Rbhill', sold_on: day(3), price: '$712,500', bedrooms: 4, property_type: 'House', photos: [{ path: 'sales/RB-L-9/1.jpg', position: 1 }, { path: 'sales/missing.jpg' }] },
+    { address: 'no price' }] };
+  out.imp1 = (await rpc(p, 'agent_sales_import', { p_batch: batch })).data;
+  expect(out.imp1.added === 1 && out.imp1.updated === 1 && out.imp1.skipped.length === 1 && out.imp1.notes.length === 1 && out.imp1.comps_updated === 1, 'import: one added, one updated, one skipped, a missing photo noted: ' + JSON.stringify(out.imp1));
+  out.imp2 = (await rpc(p, 'agent_sales_import', { p_batch: batch })).data;
+  expect(out.imp2.added === 0 && out.imp2.updated === 0 && out.imp2.unchanged === 2, 'the same batch again: nothing added or changed (idempotent): ' + JSON.stringify(out.imp2));
+  D = await db(p);
+  expect(D.market_sales.length === 6 && D.market_sales.find(s => s.id === 'MS1').price === 605000 && D.market_sales.find(s => s.id === 'MS1').bedrooms === 3, 'REINZ\'s own values stored as given');
+  const g = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
+  expect(g.bedrooms === 4 && g.price === 615000 && g.land_m2 === 612 && g.raw.price === 605000, 'Tim\'s corrections win over the re-import; the new land area comes in: ' + JSON.stringify([g.bedrooms, g.price, g.land_m2]));
+
+  // ── notes by audience ──
+  await p.goto(PB + 'appraisals/sales/MS1'); await wait(p, 1200);
+  await p.fill('#slNote', 'RB private: the vendor was in a hurry.'); await p.click('#slNoteAdd'); await wait(p, 900);
+  await p.fill('#slNote', 'RB visible: new roof in 2025.'); await p.evaluate(() => document.querySelector('input[name="slAud"][value="prospects"]').closest('label').scrollIntoView({ block: 'center' })); await p.click('label:has(input[name="slAud"][value="prospects"]) .ct'); await p.click('#slNoteAdd'); await wait(p, 900);
+  out.notes = await p.evaluate(() => Array.from(document.querySelectorAll('.sl-note')).map(n => n.querySelector('.sl-nbody').textContent + ' / ' + n.querySelector('.pill').textContent));
+  expect(out.notes.join('|') === 'RB private: the vendor was in a hurry. / Private (only you)|RB visible: new roof in 2025. / Visible to prospects', 'notes, each marked: ' + JSON.stringify(out.notes));
+  expect(!(await side(p)), 'notes: no sideways scroll'); await shot(p, 'notes_390_light');
+  // the property's next sale shows them too
+  const g9 = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
+  expect(g9.notes.length === 2, 'Tim reads both');
+  // left out from the sale's page
+  await p.click('label:has(#slOut) .ct'); await wait(p, 700);
+  expect((await db(p)).market_sales.find(s => s.id === 'MS1').left_out === true && /Left out of appraisals/.test(await p.textContent('#slOutNote')), 'left out from the sale\'s page');
+  out.ss2 = (await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data;
+  expect(!(out.ss2.rows || []).some(r => r.address === '12 Rbtest Street'), 'left out: gone from the past year\'s sales');
+  await p.click('label:has(#slOut) .ct'); await wait(p, 700);
+  // ── dark mode ──
+  await p.emulateMedia({ colorScheme: 'dark' }); await wait(p, 300);
+  expect(!(await side(p)), 'a sale\'s page in dark mode: no sideways scroll'); await shot(p, 'detail_390_dark');
+  await p.evaluate(() => document.getElementById('slFig-bedrooms').scrollIntoView({ block: 'center' })); await wait(p, 200);
+  await p.screenshot({ path: path.join(__dirname, 'out', 'sales_library_corrected_390_dark.png') });
+  await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
+  out.listDark = await list(p);
+  out.listDark = out.listDark.filter(x => x.id === 'MS1');
+  expect(out.listDark[0].pills.includes('Corrected') && out.listDark[0].pills.includes('2 notes'), 'the list says what was corrected and noted: ' + JSON.stringify(out.listDark[0]));
+  expect(!(await side(p)), 'the list in dark mode: no sideways scroll'); await shot(p, 'list_390_dark');
+  await p.emulateMedia({ colorScheme: 'light' });
+
+  // ── the Comparables screen: pick from the library ──
+  await p.goto(PB + 'appraisals/AVM/comps'); await wait(p, 1400);
+  out.pill = await p.evaluate(() => Array.from(document.querySelectorAll('[data-cmp="C1"] .pill')).map(x => x.textContent));
+  expect(out.pill.includes('From the Sales library'), 'a linked comparable says so: ' + JSON.stringify(out.pill));
+  await p.click('#cmpPickOpen'); await wait(p, 600);
+  await p.fill('#cmpPickQ', 'Rbnew'); await p.click('#cmpPickGo'); await wait(p, 900);
+  const pickId = (await db(p)).market_sales.find(s => s.listing_id === 'RB-L-9').id;
+  await p.click('#cmpPick-' + pickId); await wait(p, 1000);
+  D = await db(p);
+  const nc = D.appraisal_comps.find(c => c.sale_id === pickId && c.appraisal_id === 'AVM');
+  expect(nc && nc.price === 712500 && nc.bedrooms === 4 && nc.address === '5 Rbnew Crescent' && nc.position === 2, 'picked from the library: its figures come from there: ' + JSON.stringify(nc));
+  expect(!(await side(p)), 'the picker: no sideways scroll'); await shot(p, 'comps_pick_390_light');
+  // a linked comparable's figure changed on the Comparables screen is saved as Tim's correction in the library
+  await p.click('#cmpEdit-C1'); await wait(p, 500);
+  expect(!!(await p.$('#cfLinked')), 'the editor says its figures come from the library');
+  await p.fill('#cfBaths', '2'); await p.click('#cfSave'); await wait(p, 1000);
+  const g2 = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
+  expect(g2.bathrooms === 2 && g2.corrections.bathrooms && (await db(p)).appraisal_comps.find(c => c.id === 'C1').bathrooms === 2, 'saved in the library as Tim\'s correction, and the comparable follows');
+
+  // ── nobody but Tim: a vendor never reads a note (private or not), a sale, or the storage ──
+  const V = await mk(390); const vp = V.p;
+  await signIn(vp, VENDOR, null); await vp.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(await db(p)));
+  await vp.goto(PB); await wait(vp, 800);
+  out.vend = await vp.evaluate(async () => { const c = window.supabase.createClient();
+    const n = await c.from('property_notes').select('*'), s = await c.from('market_sales').select('*'), g = await c.rpc('agent_sale_get', { p_id: 'MS1' }), w = await c.rpc('agent_storage_watch'), cr = await c.from('sale_corrections').select('*');
+    return { notes: (n.data || []).length, sales: (s.data || []).length, get: !!g.error, watch: !!w.error, cor: (cr.data || []).length }; });
+  expect(out.vend.notes === 0 && out.vend.sales === 0 && out.vend.get && out.vend.watch && out.vend.cor === 0, 'a vendor reads no notes, sales or corrections, and the functions refuse: ' + JSON.stringify(out.vend));
+  await V.ctx.close();
+
+  // ── the storage watch: 80% puts it on Needs you ──
+  await p.evaluate(() => localStorage.setItem('mockStorageUse', JSON.stringify({ db: 52428800, files: Math.round(0.79 * 107374182400) })));
+  await p.goto(PB); await wait(p, 1500);
+  out.home79 = await p.evaluate(() => document.querySelector('#pNeeds').innerText);
+  expect(!/Photos and files at/.test(out.home79), 'at 79%: nothing on Needs you');
+  await p.evaluate(() => localStorage.setItem('mockStorageUse', JSON.stringify({ db: 52428800, files: Math.round(0.85 * 107374182400) })));
+  await p.goto(PB); await wait(p, 1500);
+  out.home85 = await p.evaluate(() => document.querySelector('#pNeeds').innerText);
+  expect(/Photos and files at 85% of your plan/.test(out.home85) && /85 GB of 100 GB/.test(out.home85), 'at 85%: on Needs you, in plain words: ' + out.home85.slice(0, 200));
+  expect(!(await side(p)), 'Home with the alert: no sideways scroll'); await shot(p, 'home_alert_390_light');
+  await p.goto(PB); await wait(p, 1500);
+  expect(((await p.evaluate(() => document.querySelector('#pNeeds').innerText)).match(/Photos and files at/g) || []).length === 1, 'checked again: one alert, not two');
+  await p.click('#pNeeds [data-needdone]'); await wait(p, 1000);
+  expect(!(await db(p)).storage_alerts.some(a => !a.seen_at), 'Tim ticks it Done');
+  await p.goto(PB); await wait(p, 1500);
+  expect(!/Photos and files at/.test(await p.evaluate(() => document.querySelector('#pNeeds').innerText)), 'once done, not back the same week while it stays over');
+  await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
+  out.space = await p.textContent('#slSpace');
+  expect(/Database/.test(out.space) && /Database\s*50 MB of 8 GB \(0\.6%\)/.test(out.space) && /Photos and files\s*85 GB of 100 GB \(85%\)/.test(out.space), 'the space used at the foot of the library: ' + out.space);
+  expect(/Assumed: the Supabase Pro plan's included 8 GB database disk and 100 GB file storage/.test(out.space), 'the assumption is said');
+
+  await b.close();
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
+})().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });
