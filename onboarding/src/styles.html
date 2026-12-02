@@ -859,6 +859,44 @@ body.pnav-on .toast { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
 body.pup-on main { padding-top: 10px; }
 body.portal a.btn { display: inline-block; text-decoration: none; text-align: center; }
 body.portal .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+/* Screen economy (Tim, 3 December 2026): the whole portal is his alone, so the plain "Only you see this" label goes from every
+   portal page. Labels that say more (until you issue it, review only, read-only for a lawyer) and the words beside private notes stay. */
+body.portal .agent-flag.af-plain { display: none !important; }
+/* the question mark an explanation folds under, and its balloon */
+.qm { display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; position: relative; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font: 600 14px/1 Barlow, system-ui, sans-serif; letter-spacing: 0; cursor: pointer; vertical-align: middle; }
+.qm::after { content: ""; position: absolute; inset: -9px; }   /* a 44 px place to tap */
+.qm:hover, .qm[aria-expanded="true"] { color: var(--accent); border-color: var(--accent); }
+.qm:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.qm-tip { position: fixed; z-index: 30; box-sizing: border-box; background: var(--ink); color: var(--surface); font-size: 15px; line-height: 1.4; padding: 10px 12px; border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
+h1 .qm { margin-left: 6px; }
+@media print { .qm, .qm-tip { display: none !important; } }
+/* Processes: one row each, the explanation under its question mark */
+#pProc .home-tiles { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; margin: 6px 0 16px; padding: 2px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; counter-reset: proc; }
+#pProc .home-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 0; align-items: center; position: relative; min-height: 54px; padding: 9px 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); transform: none; }
+#pProc .home-tile::before { content: ""; position: absolute; left: 0; right: -36px; bottom: 0; border-bottom: 1px solid var(--line); }
+#pProc .home-tile:nth-last-child(2)::before { display: none; }
+#pProc button.home-tile { counter-increment: proc; }
+#pProc .home-tile .ttl { grid-area: 1 / 1; font-family: inherit; font-size: 17px; font-weight: 600; line-height: 1.25; }
+#pProc button.home-tile .ttl::before { content: counter(proc) ". "; }
+#pProc .home-tile .kick { grid-area: 2 / 1; font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--muted); }
+#pProc .home-tile .txt { display: none; }
+#pProc .home-tile .go { grid-area: 1 / 2 / 3 / 3; margin: 0; padding: 0 0 0 8px; font-size: 0; }
+#pProc .home-tile .go::after { content: "›"; font-size: 24px; font-weight: 400; line-height: 1; color: var(--muted); }
+#pProc button.home-tile:hover .ttl { color: var(--accent); }
+#pProc .home-tile:focus-visible { outline-offset: -2px; }
+#pProc .home-tile.soon .ttl { font-weight: 500; }
+/* lists in the portal: the whole row opens, with a chevron at its end in place of an Open button in every row */
+body.portal .needs li:has(.rowgo) { position: relative; }
+body.portal .needs .rowgo { display: inline-grid; place-items: center; position: static; order: 9; flex: none; width: 26px; height: 26px; min-height: 0; padding: 0; border: 0; background: none; font-size: 0; color: var(--muted); }
+body.portal .needs .rowgo::before { content: "›"; font-size: 24px; font-weight: 400; line-height: 1; }
+body.portal .needs .rowgo::after { content: ""; position: absolute; inset: 0; cursor: pointer; }
+body.portal .needs .rowgo.primary::before { color: var(--accent); }
+body.portal .needs li:has(.rowgo.primary) .what strong::before { content: ""; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+body.portal .needs .rowgo:focus-visible { outline: none; }
+body.portal .needs .rowgo:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; }
+body.portal .needs li:hover:has(.rowgo) .what strong { color: var(--accent); }
+body.portal .needs .needbtns > :not(.rowgo) { position: relative; z-index: 1; }
+body.portal .needs li:has(.rowgo):not(:has([data-needdone], [data-needgive])) { flex-wrap: nowrap; }   /* only rows that open: other lists (people, the header library) keep their own buttons and wrapping */
 .home-tile.soon { cursor: default; border-style: dashed; }   /* no opacity: the text keeps at least 4.5:1 contrast */
 .home-tile.soon:hover { transform: none; border-color: var(--line); }
 .p-short { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -66,8 +66,8 @@ const SAMPLE = {
   // ── 1. Home shortcut and the list ──
   let A = await mk(390, 'light'), p = A.p;
   await signIn(p, 'agent-test@example.com'); await p.goto(PB); await wait(p);
-  out.homeLink = await p.$$eval('#pHome a[data-plink="appraisals"]', a => a.length);
-  expect(out.homeLink === 1, 'Home has an Appraisals shortcut');
+  out.homeLink = await p.$$eval('#pHome a[data-plink="appraisals/new"]', a => a.length);
+  expect(out.homeLink === 1, 'Home has an Appraisal report start link');
   // the Appraisals tile in the portal menu, beside Home, Properties, People and Processes, all fitting at 390 px
   out.tile = await p.evaluate(() => { const n = document.getElementById('pNav'), as = Array.from(n.querySelectorAll('a'));
     return { names: as.map(a => a.textContent).join('|'), fit: as.every(a => a.scrollWidth <= a.clientWidth + 1 && a.getBoundingClientRect().right <= innerWidth + 0.5), shown: !n.hidden }; });
@@ -77,7 +77,10 @@ const SAMPLE = {
   out.tileHere = await p.evaluate(() => [location.pathname, document.querySelector('#pNav a[data-plink="appraisals"]').getAttribute('aria-current')]);
   expect(out.tileHere[0] === '/portal/appraisals' && out.tileHere[1] === 'page', 'the tile opens the list and shows as current: ' + out.tileHere);
   await p.goto(PB); await wait(p);
-  await p.click('#pHome a[data-plink="appraisals"]'); await wait(p);
+  // Screen economy (3 December 2026): Home keeps three Start links (First visit, Appraisal report, Disclosures check); the list of
+  // appraisals opens from the footer menu, and a new report from Home
+  expect(!(await p.$('#pHome a[data-plink="appraisals"]')) && !!(await p.$('#pHome a[data-plink="appraisals/new"]')), 'Home: no Appraisals shortcut, an Appraisal report start link');
+  await p.click('#pNav a[data-plink="appraisals"]'); await wait(p);
   out.listPath = await p.evaluate(() => location.pathname); out.listH1 = await p.textContent('h1');
   expect(out.listPath === '/portal/appraisals' && out.listH1 === 'Appraisals', 'the list opens: ' + out.listPath + ' ' + out.listH1);
   expect(await p.$('#apvList a[data-plink="appraisals/AV1"]') && await p.$('#apvList a[data-plink="appraisals/AV1/present"]'), 'the list links to the appraisal and its presentation');

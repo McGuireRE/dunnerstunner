@@ -1540,7 +1540,7 @@ function lawyerForm(id, title, blurb) {
     const dval = k => esc(p.description[k] || '');
     main().innerHTML = `<div class="view-pad">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="pfBack">Dashboard</button></div>
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${esc(p.address || 'Address to come')}</h1>
       <p>${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span></p>
       <div class="stg-strip" aria-label="Where it's up to">${strip}</div>
@@ -2051,7 +2051,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const todo = cards.reduce((n, c) => n + c.st.missing.length, 0), keptAll = cards.reduce((n, c) => n + c.st.kept.length, 0);
     main().innerHTML = `<div class="view-pad">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>Translations</h1>
       <p class="small">Vendors can read their pages in six languages besides English. The app translates each page once and shows it to vendors straight away. ${esc(TR_AUTO)} Every page says so, and the English is always the one that applies. Nothing signed is ever translated.</p>
       <div class="card tight" id="trAll">
@@ -2124,7 +2124,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const list = (filter === 'waiting' ? st.cat.filter(s => st.bySrc.has(s) && st.bySrc.get(s).status !== 'approved') : filter === 'missing' ? st.missing.concat(st.kept) : st.cat);
     const shown = list.slice(page * PAGE, page * PAGE + PAGE);
     main().innerHTML = `<div class="view-pad">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <p><a href="#" id="trBack">Translations</a></p>
       <h1>${esc(l.name)}: ${esc(set[1])}</h1>
       <p class="small">${esc(set[2])}</p>
@@ -2512,6 +2512,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   themeShow(); new MutationObserver(themeShow).observe(document.getElementById('main') || document.body, { childList: true, subtree: false });
   $$('.brand img').forEach(i => i.addEventListener('click', () => { if (IS_AGENT) { if (PORTAL) { if (!portalInPerson() && !document.body.classList.contains('apv-present')) portalNav(''); } else navGo(viewAgentHome); } }));   // in person the logo does nothing: a vendor may be holding the tablet
 
+  // Screen economy (Tim, 3 December 2026): "show the facts, fold the forms". An explanation of a feature folds under a question
+  // mark: a tap opens it, and so does resting a mouse on it; a tap elsewhere, Escape or a scroll closes it. Never for a warning or
+  // anything that must be read before acting: those stay on the page.
+  const qm = text => `<button type="button" class="qm no-print" data-qm="${esc(text)}" aria-label="What is this?" aria-expanded="false">?</button>`;
+  var QM_ON = null, QM_HOVER = false;
+  function qmClose() { const t = document.getElementById('qmTip'); if (t) t.remove(); if (QM_ON) QM_ON.setAttribute('aria-expanded', 'false'); QM_ON = null; QM_HOVER = false; }
+  function qmOpen(b) {
+    qmClose();
+    const t = document.createElement('div'); t.id = 'qmTip'; t.className = 'qm-tip'; t.setAttribute('role', 'note'); t.textContent = b.dataset.qm; document.body.appendChild(t);
+    const r = b.getBoundingClientRect(), vw = document.documentElement.clientWidth, w = Math.min(360, vw - 24), below = r.bottom + 8;
+    t.style.width = w + 'px'; t.style.left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, vw - w - 12)) + 'px';
+    const h = t.offsetHeight; t.style.top = (below + h > window.innerHeight - 8 && r.top - h - 8 > 0 ? r.top - h - 8 : below) + 'px';
+    b.setAttribute('aria-expanded', 'true'); QM_ON = b;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('.qm');
+    if (!b) { if (QM_ON) qmClose(); return; }
+    e.preventDefault(); e.stopPropagation();
+    if (QM_ON === b && !QM_HOVER) qmClose(); else { qmOpen(b); QM_HOVER = false; }   // a click pins a balloon the mouse had opened
+  }, true);
+  document.addEventListener('mouseover', e => { const b = e.target.closest && e.target.closest('.qm'); if (b && QM_ON !== b && window.matchMedia && window.matchMedia('(hover: hover)').matches) { qmOpen(b); QM_HOVER = true; } });
+  document.addEventListener('mouseout', e => { const b = e.target.closest && e.target.closest('.qm'); if (b && QM_HOVER && QM_ON === b) qmClose(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && QM_ON) { const b = QM_ON; qmClose(); b.focus(); } });
+  window.addEventListener('scroll', () => { if (QM_ON) qmClose(); }, { passive: true });
+  new MutationObserver(() => { if (QM_ON && !document.body.contains(QM_ON)) qmClose(); }).observe(document.body, { childList: true, subtree: true });   // its page has gone
+
   const TILE_BEGIN = `<button class="home-tile" type="button" id="homeBegin"><span class="kick">Before the presentation</span><span class="ttl">Questions before we meet</span><span class="txt">Send them a few questions with your summary, so you hear what matters to them before you meet. Their answers file to the person and the property.</span><span class="go">Set up their questions →</span></button>`;
   const TILE_INSPECT = `<button class="home-tile" type="button" id="homeInspect"><span class="kick">For the listing</span><span class="ttl">Disclosures check</span><span class="txt">Walk round with your phone and note the property facts and the Vendor Declaration answers. Only the address is needed.</span><span class="go">Start a disclosures check →</span></button>`;
   const TILE_AGREE = `<button class="home-tile primary" type="button" id="homeAgree"><span class="kick">Listing</span><span class="ttl">Let's agree</span><span class="txt">Go through the agency agreement together, then sign here or send it to their phones.</span><span class="go">Start the agreement →</span></button>`;
@@ -2654,7 +2680,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   // the "Needs you" list: on the Dashboard, and on the portal's Home
-  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${esc(n.where)} · ${esc(n.sub)}</span></div><span class="needbtns"><button class="btn ${n.hot ? 'primary' : 'ghost'}" type="button" data-need="${i}">Open</button>${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
+  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${esc(n.where)} · ${esc(n.sub)}</span></div><span class="needbtns"><button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
   function needsWire(needs, redraw) {
     $$('[data-need]').forEach(b => b.addEventListener('click', () => needs[+b.dataset.need].go()));
     $$('[data-needgive]').forEach(b => b.addEventListener('click', async () => {
@@ -2675,7 +2701,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const latestAg = p => (p.agreements || []).slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0];
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
     main().innerHTML = `<div class="view-pad">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${PORTAL ? 'Properties' : 'Dashboard'}</h1>
       <div class="stats">
         ${PORTAL ? '' : `<button class="stat ${needs.length ? 'hot' : ''}" type="button" data-jump="needs"><div class="n">${needs.length}</div><div class="l">Need you</div></button>`}
@@ -3341,7 +3367,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const cfg = ag.config || {}, an = ag.answers || {};
     main().innerHTML = `<div class="view-pad">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="toList">Dashboard</button>${ag.property_id ? '<button class="btn ghost" type="button" id="toProp">Property file</button>' : ''}</div>
-      <span class="agent-flag no-print">Only you see this</span>
+      <span class="agent-flag af-plain no-print">Only you see this</span>
       <h1>${esc(ag.address || 'Untitled')}</h1>
       <p><span class="pill ${ag.status}">${esc(ag.status)}</span> <span class="small">${nt(ag.ref)} · ${esc(ag.agreement_version)}</span></p>
       ${justSent || ag.status === 'sent' ? `<div class="card note no-print"><h3>Send this to the vendor</h3><p class="small">Text or email them this message. They sign in with the email you entered.</p><div class="copybox" id="msgBox">${esc(msg)}</div><div class="toolbar"><button class="btn ghost" type="button" id="copyMsg">Copy message</button></div></div>` : ''}
@@ -3890,7 +3916,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const dd = fm.data || {}, unchecked = isHH ? 0 : Object.entries(dd.pre || {}).filter(([k, v]) => v === 'inspection' && !(dd.checked && dd.checked[k] && typeof dd.checked[k] === 'object')).length;
     main().innerHTML = `<div class="view-pad">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="fBack">Property file</button></div>
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${esc(FORM_LABEL[fm.kind])}</h1>
       <p class="small">${nt(ag.address)} · ${nt(ag.ref)} · ${esc(fm.form_version)}</p>
       ${needsCounter ? `<div class="card"><h3>Countersign as licensee</h3><p class="small">Every vendor has signed. The declaration says it is noted "by the Licensee, who has also signed below": sign here as Timothy McGuire REA#20117983 on behalf of McGuire Real Estate Limited. It's then filed on the property and emailed to you.</p><div class="sig-wrap"><canvas id="fSigA" aria-label="Your signature pad"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save my signature and countersign')}<div class="toolbar"><button class="btn primary" type="button" id="fCounter">Save my signature and countersign</button></div><div class="err" id="fCErr"></div></div>` : ''}
@@ -4371,7 +4397,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let props = []; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { }
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
     main().innerHTML = `<div class="view-pad">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>Disclosures check</h1>
       <p class="lede">Walk round and note what you see. You only need the address: no vendor details, and nothing is sent to anyone.</p>
       <label class="f" for="insAddr" style="margin-top:0">Address</label><input type="text" id="insAddr" autocomplete="off" placeholder="Street, suburb, Dunedin">
@@ -4665,7 +4691,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const formSigned = form && (form.status !== 'draft' || fsigs.length);
     const diffs = formSigned ? Object.entries(INS.decl).filter(([k, v]) => !ijblank(v) && (k === 'tenanted' ? !isame((form.data || {}).tenanted, v.a) : !isame(((form.data || {}).answers || {})[k], v))) : [];
     main().innerHTML = `<div class="view-pad insp">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${finished ? 'Disclosures check finished' : 'Not saved yet'}</h1>
       <p class="small">${nt(INS.row.address || '')}${INS.row.started_at ? ` · started ${esc(fmtDT(INS.row.started_at))}` : ''}</p>
       ${finished ? '' : `<div class="card warnc"><p class="small" style="margin:0">${(INS_STATE[id] || {}).kind === 'auth' ? 'Your sign-in has run out. Every answer is kept on this phone: use Sign in again at the top, then finish.' : (INS_STATE[id] || {}).kind === 'fail' ? 'The last save didn\'t go through. Every answer is kept on this phone. Try again.' : 'Waiting for signal. Every answer is kept on this phone and saves when the signal returns. Finish again then.'}</p><div class="toolbar"><button class="btn primary" type="button" id="insRetry">Try again</button></div></div>`}
@@ -5291,7 +5317,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let pairs = (plan.pairs || []).slice(); if (!pairs.length) pairs.push({ said: '', changed: '' });
     main().innerHTML = `<div class="view-pad">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="plBack">Dashboard</button>${pl.property_id ? '<button class="btn ghost" type="button" id="plProp">Property file</button>' : ''}</div>
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${esc(pl.address || 'Questions before we meet')}</h1>
       ${id ? `<p><span class="pill">${esc(plStatusText(pl))}</span> <span class="small">${pl.submitted_at ? 'Answers in ' + esc(fmtDT(pl.submitted_at)) : pl.invited_at ? 'Invited ' + esc(fmtDT(pl.invited_at)) : ''}</span></p>` : '<p class="lede">The vendor sees this after your appraisal, with an "I\'d like to proceed" button that opens the questionnaire.</p>'}
       ${pl.status === 'question' ? `<div class="card warnc"><h3>Their question</h3><p style="margin:0">“${esc(pl.question)}”</p><p class="small" style="margin:8px 0 0">Asked ${esc(fmtDT(pl.question_at))}. Reply by phone or email, update the plan below if needed, then publish it again.</p></div>` : ''}
@@ -5403,7 +5429,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${r.method === 'f2f' ? `<div class="choices" style="margin-top:10px"><label class="choice cb"><input type="checkbox" data-m="f2f" ${r.f2f ? 'checked' : ''}><span class="mark"></span><span><span class="ct">I met ${esc(callName(person) || 'this person')} in person and they match the photo</span><span class="cd">Original document sighted, not a copy</span></span></label></div><div class="row2">${T('f2fDate', 'Date met', 'date')}<div></div></div>`
         : `<div class="row2 stack">${T('certName', 'Certified by')}${T('certRole', 'Their role', 'text', 'For example: lawyer, JP')}</div><div class="row2">${T('certDate', 'Date certified', 'date')}<div></div></div><label class="f" for="m_certReason">Why you couldn't meet in person</label><textarea id="m_certReason" data-m="certReason">${esc(r.certReason || '')}</textarea>`}`;
     main().innerHTML = `<div class="view-pad">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>AML file</h1>
       <div class="card tight"><div class="facts"><div class="fact"><div class="k">Client</div><div class="v">${nt(person.legal_name)}</div></div><div class="fact"><div class="k">Property</div><div class="v">${nt(ag.address)}</div></div><div class="fact"><div class="k">Agreement</div><div class="v">${nt(ag.ref)}</div></div><div class="fact"><div class="k">Status</div><div class="v">${L ? 'Complete' : 'In progress'}</div></div></div></div>
       ${L ? `<div class="card okc tight"><h3>Complete and locked</h3><p class="small" style="margin:0">Signed off by ${esc(file.locked_by)}, ${esc(fmtDT(file.locked_at))}. Changes from here are added as dated notes.${file.retain_until ? ' Keep until ' + esc(fmtDate(file.retain_until)) + '.' : ''}</p></div>` : ''}
@@ -6214,7 +6240,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pub = ctx.mode === 'public', fix = ctx.mode === 'correct', S = F.settlement;
     const sec = (id, title, inner, opt) => `<section class="card of-sec" id="ofSec_${id}" data-sec="${id}"><h2>${title}${opt ? ` <span class="opt">${opt}</span>` : ''}</h2>${inner}<div class="err of-secerr" data-secerr="${id}" role="alert"></div></section>`;
     return `<div class="view-pad of-page" id="ofForm">
-      ${pub ? '' : `<div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBack">${fix ? 'Back to the offer' : 'Back to the property'}</button></div><span class="agent-flag">Only you see this</span>`}
+      ${pub ? '' : `<div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBack">${fix ? 'Back to the offer' : 'Back to the property'}</button></div><span class="agent-flag af-plain">Only you see this</span>`}
       <h1>${fix ? 'Correct this offer' : pub ? 'Make an offer' : 'Fill in an offer for a buyer'}</h1>
       <p class="lede of-addr">${nt(ctx.address || '')}</p>
       ${ctx.mode === 'agent' ? ctx.blankWarn || '' : ''}
@@ -6525,7 +6551,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const hdH = o.source === 'manual' ? '' : await hdOfferHTML(o);   // freeze and withdrawal (Tim only)
     main().innerHTML = `<div class="view-pad of-page" id="ofView">
       <div class="toolbar no-print"><button class="btn ghost" type="button" id="ofBackP">Back to the property</button></div>
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${esc(money(+o.amount))} offer</h1>
       <p>${nt(p.address)}<br><span class="small">${o.source === 'agent' ? 'Entered by you' : 'From the offer form'}, ${esc(fmtDT(o.received_at))}</span>${off ? ` <span class="pill of-off">${o.status === 'withdrawn' ? 'Withdrawn' : 'Lapsed'} ${esc(fmtDT(o.status_at))}</span>` : o.status === 'declined' ? ` <span class="pill of-off">Declined by the vendors ${esc(fmtDT(o.status_at))}</span>` : ''}</p>
       ${hdH}
@@ -6817,7 +6843,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const sel = M.sel ? drVisible().find(x => x.id === M.sel) : null;
     const pagesWith = [...new Set(drVisible().map(x => x.page))].sort((a, c) => a - c);
     main().innerHTML = `<div class="view-pad dr-page" id="drMap">
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="drBack">Back to the property</button></div><span class="agent-flag">Only you see this</span>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="drBack">Back to the property</button></div><span class="agent-flag af-plain">Only you see this</span>
       <h1>Places on the blank</h1>
       <p class="lede">${nt(M.p.address)}</p>
       <p class="small">${esc(b.file_name)} · ${esc(b.edition)} · ${b.pages} pages · fingerprint <span translate="no">${esc(drShort(b.sha256))}</span>${M.maps[0] ? ` · last saved as version ${M.maps[0].version}${M.maps[0].approved ? ', approved' : ''}` : ''}</p>
@@ -6922,7 +6948,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const terms = (await ofSafe(sb.from('offer_terms').select('*').order('position'))) || [], wording = await ofWording();
     const ruleText = r => { const w = (r || {}).when || {}; if (w.always) return 'Every offer'; if ('kiwisaver' in w) return w.kiwisaver ? 'When KiwiSaver funds the deposit' : 'When KiwiSaver doesn\'t fund the deposit';
       if (w.condition) return 'When the buyer chooses ' + ((OF.condInfo(w.condition) || { label: w.condition }).label); if (w.chattels) return 'When the buyer adds or leaves out chattels'; if (!Object.keys(w).length) return 'Only when you add it to a draft'; return 'By its rule'; };
-    main().innerHTML = `<div class="view-pad" id="drLib"><div class="toolbar no-print"><button class="btn ghost" type="button" id="drLibBack">Back to the property</button></div><span class="agent-flag">Only you see this</span>
+    main().innerHTML = `<div class="view-pad" id="drLib"><div class="toolbar no-print"><button class="btn ghost" type="button" id="drLibBack">Back to the property</button></div><span class="agent-flag af-plain">Only you see this</span>
       <h1>Your clause library</h1><p class="small">Your standard further terms and the rules that put them on each draft. Clauses already printed in the blank are named by their number only. Where you haven't added wording, the draft shows a highlighted placeholder and never makes wording up.</p>
       ${terms.map(t => `<section class="card tight dr-term" data-term="${esc(t.key)}"><h3 style="margin:0 0 2px">${esc(t.title)}</h3><p class="small" style="margin:0 0 6px">${esc(ruleText(t.rule))}${t.clause ? ' · printed clause ' + esc(t.clause) : ''}</p>
         ${t.kind === 'printed' ? `<label class="choice cb"><input type="checkbox" data-tstrike="${esc(t.key)}" ${(t.rule || {}).strike_when_unused ? 'checked' : ''}><span class="mark"></span><span><span class="ct">Strike it through when it doesn't apply</span></span></label>`
@@ -7154,7 +7180,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const boxes = []; d.placed.forEach((x, i) => (x.boxes || []).forEach(bx => boxes.push(Object.assign({ id: x.id, label: x.label, kind: 'text', cls: x.placeholder ? 'dr-ph' : 'dr-fill', badge: String(i + 1) }, bx, { y: bx.y }))));
     const pagesWith = [...new Set(boxes.map(x => x.page))].sort((a, b) => a - b);
     main().innerHTML = `<div class="view-pad dr-page" id="drReview">
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="drRvBack">Back to the offer</button></div><span class="agent-flag">Only you see this</span>
+      <div class="toolbar no-print"><button class="btn ghost" type="button" id="drRvBack">Back to the offer</button></div><span class="agent-flag af-plain">Only you see this</span>
       <h1>Draft ${d.number} of the agreement</h1>
       <p class="lede">${nt(p.address)}</p><p class="small">For ${esc(o.buyer_ref || 'the buyer')}, ${esc(money(+o.amount))}. Made ${esc(fmtDT(d.created_at))}. Draft fingerprint <span translate="no">${esc(drShort(d.sha256))}</span>, on the blank <span translate="no">${esc(drShort(d.blank_sha256))}</span>.</p>
       ${ap ? `<div class="card okc tight" id="drApproved"><p class="small" style="margin:0"><strong>Approved</strong> by ${esc(ap.approved_by)}, ${esc(fmtDT(ap.approved_at))}. Fingerprint <span translate="no">${esc(drShort(ap.sha256))}</span>.</p>${newest && !stale ? `<div class="toolbar"><button class="btn primary" type="button" id="sgReady">Ready to sign</button></div>` : ''}</div>` : ''}
@@ -7526,7 +7552,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const counts = pos => Object.keys(SG_WHY).map(k => [k, M.places.filter(x => x.signer === pos && x.why === k).length]).filter(x => x[1]);
     const paint = () => {
       const noEmail = signers.filter(s => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(s.email));
-      main().innerHTML = `<div class="view-pad dr-page" id="sgReleaseView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="sgBack">Back to the draft</button></div><span class="agent-flag">Only you see this</span>
+      main().innerHTML = `<div class="view-pad dr-page" id="sgReleaseView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="sgBack">Back to the draft</button></div><span class="agent-flag af-plain">Only you see this</span>
         <h1>Ready to sign</h1><p class="lede">${nt(p.address)}</p>
         <p class="small">Draft ${d.number}, fingerprint <span translate="no">${esc(drShort(d.sha256))}</span>. The signing places are made for you from the draft. The date at the top stays blank: it is added once everything is agreed.</p>
         <section class="card" id="sgPlacesSum"><h2>Signing places</h2>
@@ -7734,7 +7760,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // everyone has finished: Round 1 is made and locked by the server
     if (g.status === 'complete' && !rd && !(opts && opts.tried)) { main().innerHTML = '<div class="loading" id="sgLocking">Everyone has signed. Making and locking Round ' + RN + '...</div>'; await offerCall('offer-sign', { action: 'lock', signing_id: sid }); return viewSigning(sid, { tried: true }); }
     const stateOf = s => s.void_at ? (['cancelled', 'withdrawn'].includes(g.status) ? 'Stopped' : 'Replaced (kept, void)') : s.finished_at ? 'Finished ' + fmtDT(s.finished_at) : s.consent_at ? `Signing: ${doneOf(s)} of ${need(s.position).length} places` : g.method === 'link' ? (s.verified_at ? 'Code checked' : s.opened_at ? 'Opened the link' : s.link_sent_at ? 'Link sent ' + fmtDT(s.link_sent_at) : 'Not sent yet') : 'Not started';
-    main().innerHTML = `<div class="view-pad dr-page" id="sgView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="sgBackO">Back to the offer</button></div><span class="agent-flag">Only you see this</span>
+    main().innerHTML = `<div class="view-pad dr-page" id="sgView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="sgBackO">Back to the offer</button></div><span class="agent-flag af-plain">Only you see this</span>
       <h1>${RN > 1 ? `Round ${RN}: the ${ngSide(g.side)} sign` : 'Signing'}</h1><p class="lede">${nt(p.address)}</p>
       <p>${sgDot(g.status)} <span class="small">${RN > 1 ? `Answering Round ${RN - 1}` : `Draft ${d.number}`}, ${g.method === 'link' ? 'by personal link' : 'in person on this device'}. Fingerprint <span translate="no">${esc(drShort(g.draft_sha256))}</span>.</span></p>
       ${RN > 1 && Mk.length ? `<p class="small" id="ngChanges">${Mk.length} change${Mk.length === 1 ? '' : 's'} made so far in this round.</p>` : ''}
@@ -8550,7 +8576,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const R = { method: (opt && opt.method) || 'in_person', page: changedPages[0] || 1, linkChanges: setg.link_changes_default === true, checked: false };   // checked: Tim's tick, kept when the page is drawn again   // Tim presents: in person unless he chooses a link
     const paint = () => {
       const noEmail = people.filter(x => !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x.email)), noName = people.filter(x => !x.name);
-      main().innerHTML = `<div class="view-pad dr-page" id="ngPresentView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="ngBack">Back to the offer</button></div><span class="agent-flag">Only you see this</span>
+      main().innerHTML = `<div class="view-pad dr-page" id="ngPresentView"><div class="toolbar no-print"><button class="btn ghost" type="button" id="ngBack">Back to the offer</button></div><span class="agent-flag af-plain">Only you see this</span>
         <h1>Present Round ${last.doc_round} to the ${ngSide(side)}</h1><p class="lede">${nt(p.address)}</p>
         <section class="card" id="ngLook"><h2>Look at Round ${last.doc_round}</h2><p class="small">Signed by the ${ngSide(last.side)}${last.doc_round > 1 ? `, ${last.marks.length ? last.marks.length + ' change' + (last.marks.length === 1 ? '' : 's') : 'no changes'}` : ''}. Fingerprint <span translate="no">${esc(drShort(last.sha256))}</span>. This is the working copy: every round's signatures and initials, with what each change lifted taken off.</p>
           ${st.lifted.length ? `<p class="small" id="ngLifted">${st.lifted.length} initial${st.lifted.length === 1 ? '' : 's'} or signature${st.lifted.length === 1 ? '' : 's'} lifted at the place of a change. They still show on the round${st.lifted.length === 1 ? '' : 's'} they were signed in.</p>` : ''}
@@ -8857,7 +8883,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (pidGiven) { const p = props.find(x => x.id === pidGiven); return fvBegin({ from: 'address', pid: pidGiven, address: p ? p.address : '' }); }
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
     main().innerHTML = `<div class="view-pad" id="fvStart">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>First visit</h1>
       <p class="lede">Rapport, not detail. Loose, fast notes; nothing here is compulsory. It all saves on this phone first and uploads itself.</p>
       ${mine.length ? `<h2>Carry on</h2>${mine.slice(0, 8).map(v => { const n = fvPending(v); return `<div class="card tight fv-carry"><div><strong>${esc(v.address || 'No address yet')}</strong><br><span class="small">Started ${esc(fmtDT(v.started_at))}${n ? ` · ${n} change${n === 1 ? '' : 's'} on this phone` : ' · all saved'}</span></div><button class="btn ghost" type="button" data-fvopen="${esc(v.id)}">Carry on</button></div>`; }).join('')}` : ''}
@@ -8946,7 +8972,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('First visit', '', Math.round(((i + 1) / FV_SECS.length) * 100)); actions(false); FVS.cur = v.id;
     const nb = FVC.bedrooms(v.rooms);
     main().innerHTML = `<div class="view-pad fv" id="fvPage" data-visit="${esc(v.id)}">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${esc(v.address || 'First visit')}</h1>
       <div class="fv-sync" id="fvSync" role="status"><span class="fv-sync-t"></span><div class="toolbar"><button class="btn link" type="button" id="fvSendNow" hidden>Send now</button></div></div>
       <nav class="fv-steps" aria-label="Steps">${FV_SECS.map(([k, l], n) => `<button type="button" class="fv-step${k === sec ? ' on' : ''}" data-fvsec="${k}" ${k === sec ? 'aria-current="step"' : ''}>${n + 1}. ${esc(l)}</button>`).join('')}</nav>
@@ -9571,12 +9597,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('', '', 0); actions(false);
     const h = +new Date().toLocaleString('en-NZ', { hour: 'numeric', hour12: false, timeZone: 'Pacific/Auckland' });
     main().innerHTML = `<div class="view-pad" id="pHome">
-      <span class="agent-flag">Only you see this</span>
+      <span class="agent-flag af-plain">Only you see this</span>
       <h1>${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
       <h2 id="d-needs">Needs you</h2>
       <div id="pNeeds"><div class="loading">Loading...</div></div>
-      <h2>Shortcuts</h2>
-      <div class="p-short">${plink('processes/appraisal', 'Questions before we meet')}${plink('processes/inspection', 'Disclosures check')}${plink('processes/agreement', 'Let\'s agree')}${plink('processes/offer', 'Draft an offer')}${plink('properties', 'Properties')}${plink('appraisals', 'Appraisals')}</div>
+      <h2>Start</h2>
+      <div class="p-short">${plink('processes/first-visit', 'First visit')}${plink('appraisals/new', 'Appraisal report')}${plink('processes/inspection', 'Disclosures check')}</div>
     </div>`;
     top();
     const { needs } = await dashData();
@@ -9589,7 +9615,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Processes', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad" id="pProc">
       <h1>Processes</h1>
-      <p class="small">Start something new. Each one carries on at its property's own page.</p>
       <h2 id="pProcList">Listing, in order</h2>
       <div class="home-tiles">
         <button class="home-tile" type="button" id="homeFirst"><span class="kick">At the property</span><span class="ttl">First visit</span><span class="txt">Loose notes, rooms, photos and client details from the walk-through and the conversation. Nothing compulsory, and it works without signal.</span><span class="go">Start or carry on →</span></button>
@@ -9608,6 +9633,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     </div>`;
     [['homeFirst', 'processes/first-visit'], ['homeReport', 'appraisals/new'], ['homeBegin', 'processes/appraisal'], ['homeInspect', 'processes/inspection'], ['homeAgree', 'processes/agreement'], ['homeOffer', 'processes/offer'], ['homeForms', 'processes/forms']]
       .forEach(([id, p]) => $('#' + id).addEventListener('click', () => portalNav(p)));
+    // one row each: the name and when it is used; what it does folds under its question mark
+    $$('#pProc .home-tile').forEach(t => { const x = $('.txt', t); if (x) t.insertAdjacentHTML('afterend', qm(x.textContent)); });
     top();
   }
   // Processes, Forms: the forms on each property (vendors start them from their own page; Tim fills in, countersigns and files)
@@ -9621,9 +9648,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
     const st = f => f.status === 'signed' && f.kind === 'vendor_declaration' && !f.countersigned_at ? 'Signed by the vendors: your countersignature next' : f.status === 'signed' ? (f.document_id ? 'Signed and filed' : 'Signed, not filed yet') : 'Not signed yet';
     const rows = forms.map(f => ({ f, pid: pidFor(f) })).filter(x => okId(x.pid) && okId(x.f.id));
-    main().innerHTML = `<div class="view-pad" id="pForms"><h1>Forms</h1>
-      <p class="small">Vendors start their Vendor Declaration, and ask for the Healthy Homes checklist, from their own page after signing. Each one shows here and on its property.</p>
-      ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(({ f, pid }) => `<li><div class="what"><strong>${esc(FORM_LABEL[f.kind] || 'Form')}</strong><span class="small"><span translate="no">${esc(addr(pid))}</span> · ${esc(st(f))}</span></div><span class="needbtns">${plink(`properties/${pid}/forms/${f.id}`, 'Open', 'btn ghost')}</span></li>`).join('')}</ul></div>` : '<div class="card note tight"><p class="small" style="margin:0">No forms yet. They appear once vendors have signed and started them.</p></div>'}
+    main().innerHTML = `<div class="view-pad" id="pForms"><h1>Forms ${qm('Vendors start their Vendor Declaration, and ask for the Healthy Homes checklist, from their own page after signing. Each one shows here and on its property.')}</h1>
+      ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(({ f, pid }) => `<li><div class="what"><strong>${esc(FORM_LABEL[f.kind] || 'Form')}</strong><span class="small"><span translate="no">${esc(addr(pid))}</span> · ${esc(st(f))}</span></div><span class="needbtns">${plink(`properties/${pid}/forms/${f.id}`, 'Open', 'btn ghost rowgo')}</span></li>`).join('')}</ul></div>` : '<div class="card note tight"><p class="small" style="margin:0">No forms yet. They appear once vendors have signed and started them.</p></div>'}
     </div>`;
     top();
   }
@@ -9639,7 +9665,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const list = people.filter(x => okId(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))
       .map(x => ({ x, name: (x.legal_name || '').trim() || (x.pref_name || '').trim() }))
       .sort((a, b) => a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' }));
-    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag">Only you see this</span><h1>People</h1>
+    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People</h1>
       <div class="card note tight"><p class="small" style="margin:0">The full people database is coming next: contact details, everyone linked to all their properties, and their files. For now this lists the owners and contacts already on your property files.</p></div>
       ${list.length ? `<label class="f" for="pPeopleQ">Find a person or property</label><input type="search" id="pPeopleQ" data-nodirty autocomplete="off">
       <div class="card tight"><ul class="needs" id="pPeopleList">${list.map(({ x, name }) => `<li data-q="${esc((name + ' ' + (x.pref_name || '') + ' ' + addr(x.property_id)).toLowerCase())}"><div class="what"><strong translate="no">${esc(name)}</strong><span class="small">${esc(ROLE[x.role || 'owner'] || 'Owner')}${x.pref_name && x.pref_name.trim() && x.pref_name.trim() !== name ? ', goes by <span translate="no">' + esc(x.pref_name.trim()) + '</span>' : ''}</span></div><span class="needbtns">${plink(`properties/${x.property_id}`, `<span translate="no">${esc(addr(x.property_id))}</span>`, 'btn ghost')}</span></li>`).join('')}</ul></div>
@@ -9657,7 +9683,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     if (!$('#main .loading')) return;   // Tim has moved on
     rows = rows.filter(r => okId(r.id));
-    main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag">Only you see this</span><h1>Appraisals</h1>
+    main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span><h1>Appraisals</h1>
       <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
       ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || r.address || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(`appraisals/${r.id}`, 'Open', 'btn ghost')}${plink(`appraisals/${r.id}/present`, 'Present', 'btn primary')}</span></li>`).join('')}</ul></div>`
         : '<div class="card note tight"><p class="small" style="margin:0">No appraisals here yet.</p></div>'}
@@ -9673,7 +9699,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const list = await tplList(true);
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#tplPage')) return;
-    if (!list) { main().innerHTML = `<div class="view-pad" id="tplPage"><span class="agent-flag">Only you see this</span><h1>Templates</h1><div class="card warnc tight"><p class="small" style="margin:0">The templates didn't load. Check you have signal, then open this page again.</p></div></div>`; return; }
+    if (!list) { main().innerHTML = `<div class="view-pad" id="tplPage"><span class="agent-flag af-plain">Only you see this</span><h1>Templates</h1><div class="card warnc tight"><p class="small" style="margin:0">The templates didn't load. Check you have signal, then open this page again.</p></div></div>`; return; }
     const live = list.filter(t => !t.archived_at), gone = list.filter(t => t.archived_at);
     const card = t => `<div class="card tight tpl-card${t.archived_at ? ' gone' : ''}" data-tpl="${esc(t.id)}">
         <div class="tpl-top"><strong class="tpl-name">${esc(t.name)}</strong>${t.is_default ? ' <span class="pill okp">Fallback</span>' : ''}${t.archived_at ? ' <span class="pill of-off">Archived</span>' : ''}</div>
@@ -9685,7 +9711,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="tplSubs_${esc(t.id)}">Suburbs it suits <span class="opt">(separate with commas)</span></label><input type="text" id="tplSubs_${esc(t.id)}" value="${esc((t.suburbs || []).join(', '))}">
           <div class="toolbar"><button class="btn primary" type="button" data-tpl-save="${esc(t.id)}">Save</button></div></details>`}
         <p class="small tpl-msg" data-tpl-msg="${esc(t.id)}" role="status"></p></div>`;
-    main().innerHTML = `<div class="view-pad" id="tplPage"><span class="agent-flag">Only you see this</span><h1>Templates</h1>
+    main().innerHTML = `<div class="view-pad" id="tplPage"><span class="agent-flag af-plain">Only you see this</span><h1>Templates</h1>
       <p class="lede">Each new appraisal starts as a copy of one of these: its wording, sections, plans and header. The one for the suburb is suggested, and you can pick another with one tap. Changing a template never changes an appraisal already started, and sent copies never change.</p>
       <div id="tplList">${live.map(card).join('') || '<div class="card note tight"><p class="small" style="margin:0">No templates yet.</p></div>'}</div>
       <h2>New template</h2>
@@ -9736,7 +9762,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn primary" type="button" id="apvSave">Save</button></div>
       </div></details>
       <div class="toolbar no-print" id="apvTools">${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>`;
-    main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${editor}<div id="apvDoc"></div>
+    main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${editor}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     draw();
     const pb = $('#apvPrint'); if (pb) pb.addEventListener('click', () => window.print());
@@ -9798,7 +9824,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (chosen) {
       let mine = []; try { mine = ((await must(sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false }))) || []).filter(r => okId(r.id)); } catch (_) { mine = []; }
       if (!$('#main .loading')) return;
-      main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag">Only you see this</span><h1>New appraisal report</h1>
+      main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag af-plain">Only you see this</span><h1>New appraisal report</h1>
         <p class="lede">For <strong translate="no">${esc(chosen.address || 'this property')}</strong>, from its property file. What is on the file is used; nothing is sent to anyone.</p>
         ${mine.length ? `<p class="small" style="margin:12px 0 6px">Already started for this property:</p><div class="card tight"><ul class="needs" id="apsMine">${mine.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(r.setup && r.setup.v ? `appraisals/${r.id}/setup` : `appraisals/${r.id}`, 'Carry on', 'btn ghost')}</span></li>`).join('')}</ul></div>` : ''}
         ${tplPickerHTML(tpls, String(propSub(chosen)).trim(), null)}
@@ -9807,7 +9833,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       top(); return;
     }
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
-    main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag">Only you see this</span><h1>New appraisal report</h1>
+    main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag af-plain">Only you see this</span><h1>New appraisal report</h1>
       <p class="lede">Choose a property on file, or start one from its address. Nothing is sent to anyone.</p>
       <label class="f" for="apsAddr" style="margin-top:0">Address</label><input type="text" id="apsAddr" data-nodirty autocomplete="off" placeholder="Street, suburb, Dunedin">
       <div id="apsMatches"></div>
@@ -9885,7 +9911,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
-      main().innerHTML = `<div class="view-pad" id="apsHand"><span class="agent-flag">Only you see this</span><h1>Appraisal set-up</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so it has no set-up. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
+      main().innerHTML = `<div class="view-pad" id="apsHand"><span class="agent-flag af-plain">Only you see this</span><h1>Appraisal set-up</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so it has no set-up. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
       top(); return;
     }
     let owners = [];
@@ -9968,7 +9994,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="aps-show" style="margin-top:8px"><input type="checkbox" id="apsPriOn${i}"${q.off ? '' : ' checked'}> Ask this question</label>
         <div class="toolbar" style="margin-top:4px">${i ? `<button class="btn link" type="button" data-aps-pri-up="${i}" aria-label="Move question ${i + 1} up">Up</button>` : ''}${i < pri.qs.length - 1 ? `<button class="btn link" type="button" data-aps-pri-down="${i}" aria-label="Move question ${i + 1} down">Down</button>` : ''}<button class="btn link" type="button" data-aps-pri-rm="${i}">Remove</button></div></div>`; }).join('')
       : '<p class="small" style="margin:0 0 6px">No questions, so they go straight from the opening line to the thank-you.</p>';
-    main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
+    main().innerHTML = `<div class="view-pad aps${tpl ? ' aps-tpl' : ''}" id="apsPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template set-up' : 'Appraisal set-up'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small aps-jumps" id="apsJumps">Jump to: <a href="#apsCloseH" class="btn link" data-aps-jump="apsCloseBlurb">Closing panel and its blurb</a> · <a href="#apsPriH" class="btn link" data-aps-jump="apsPriPre">Your priorities</a> · <a href="#apsOrdH" class="btn link" data-aps-jump="apsOrder">Sections and order</a></p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
@@ -10263,7 +10289,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
-    main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
+    main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
@@ -10435,8 +10461,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     if (!$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
-    if (rec.status === 'sent') { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag">Only you see this</span><h1>Already sent</h1><p class="lede">This version has been sent, and a sent copy never changes. To change it, make an updated version from the appraisal.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
-    if (!(rec.setup && rec.setup.v)) { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag">Only you see this</span><h1>Not sent from here</h1><p class="lede">This appraisal was loaded by hand, so it isn't sent from the portal. Present it on screen or print it.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
+    if (rec.status === 'sent') { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span><h1>Already sent</h1><p class="lede">This version has been sent, and a sent copy never changes. To change it, make an updated version from the appraisal.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
+    if (!(rec.setup && rec.setup.v)) { main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span><h1>Not sent from here</h1><p class="lede">This appraisal was loaded by hand, so it isn't sent from the portal. Present it on screen or print it.</p><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn primary')}</div></div>`; top(); return; }
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const [people, pls, sd, comps] = await Promise.all([okId(rec.property_id) ? safe(sb.from('property_people').select('id,legal_name,pref_name,email,role,position').eq('property_id', rec.property_id)) : [],
       okId(rec.property_id) ? safe(sb.from('prelistings').select('id,contact_name,contact_email,status,created_at').eq('property_id', rec.property_id)) : [], apSentData(rec.id),
@@ -10449,7 +10475,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const last = sd.snaps[0], before = new Set(last ? (last.recipients || []).map(r => String(r.email).toLowerCase()) : []);
     const isUpdate = !!last, firstOf = c => String(c.name || '').split(/\s+/)[0];
     const pre = c => isUpdate ? before.has(c.email) : c.role === 'Owner';
-    main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag">Only you see this</span>
+    main().innerHTML = `<div class="view-pad" id="apSendPage"><span class="agent-flag af-plain">Only you see this</span>
       <h1>${isUpdate ? 'Send updated version' : 'Send to the vendor'}</h1>
       <p class="lede">For <strong translate="no">${esc(rec.address || rec.title)}</strong>. They sign in with their email and see a private copy. Once it's sent, this copy can't change: to change it later, you make an updated version.</p>
       ${isUpdate ? `<div class="card note tight"><p class="small" style="margin:0">They were sent version ${last.version} on ${esc(fmtDT(last.sent_at))}. Once you send this, everyone you choose sees this version instead.</p></div>` : ''}
@@ -10593,7 +10619,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     AP_DOCS = { mode: 'agent', files: apSealedFiles(s.content) };
     // 050: on Tim's look at what was sent, the button previews the questions as they are on that appraisal (saving nothing)
     { let st = null; try { const d0 = await must(sb.from('appraisal_views').select('setup').eq('id', s.appraisal_id)); st = ((Array.isArray(d0) ? d0[0] : d0) || {}).setup || null; } catch (_) { st = null; } AP_PRI = { mode: 'preview', set: (st || {}).priorities }; }
-    main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. This is exactly what they see, frozen when it was sent.</p>
+    main().innerHTML = `<div class="view-pad apv" id="apvCopy"><span class="agent-flag af-plain no-print">Only you see this</span><p class="small no-print">Version ${esc(s.version)}, sent ${esc(fmtDT(s.sent_at))}. This is exactly what they see, frozen when it was sent.</p>
       <p class="small no-print" id="apvPermLink">The permanent link to this version: <span translate="no" style="overflow-wrap:anywhere">${esc(link)}</span></p>
       <div class="toolbar no-print">${plink(`appraisals/${id}`, 'Back to the appraisal', 'btn ghost')}<button class="btn ghost" type="button" id="apvSealCheck">Check the seal</button><button class="btn ghost" type="button" id="apvSealDown">Download the sealed copy</button></div>
       ${apExpiryBar(s.sealed_at, { button: false })}${apSealLine(s)}<div id="apvDoc"></div></div>`;
@@ -10929,7 +10955,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           : `<button class="btn ghost" type="button" data-sd-title="${id}">Save title</button><button class="btn ghost" type="button" data-sd-open="${id}">Open</button>
             <label class="btn ghost" for="sdRep-${id}">Replace with a new version</label><input type="file" id="sdRep-${id}" accept="application/pdf,.pdf" hidden data-nodirty data-sd-rep="${id}">
             <button class="btn link" type="button" data-sd-arch="${id}" data-on="1">Archive</button>`}</div><p class="small sd-msg" role="status" id="sdMsg-${id}"></p></li>`; };
-    main().innerHTML = `<div class="view-pad" id="sdPage"><span class="agent-flag">Only you see this</span><h1>Standard documents</h1>
+    main().innerHTML = `<div class="view-pad" id="sdPage"><span class="agent-flag af-plain">Only you see this</span><h1>Standard documents</h1>
       <p class="lede">Your own PDFs, such as your selling guide. Add them to any appraisal's or template's Key documents. When you replace one, appraisals already sent keep the version they were sent with.</p>
       <h2>Add a document</h2><div class="card tight" id="sdAdd"><label class="f" for="sdNewTitle" style="margin-top:0">Title</label><input type="text" id="sdNewTitle" maxlength="120" data-nodirty>
         <label class="btn primary" for="sdNewFile" style="display:inline-block;margin-top:10px">Choose a PDF and add it</label><input type="file" id="sdNewFile" accept="application/pdf,.pdf" hidden data-nodirty>
@@ -11082,7 +11108,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             ${c.archived_at ? `<button class="btn ghost" type="button" data-hl-arch="${id}" data-on="0" id="hlArch-${id}">Bring back</button>`
               : `${c.is_default ? '' : `<button class="btn ghost" type="button" data-hl-def="${id}" id="hlDef-${id}">Make default</button><button class="btn link" type="button" data-hl-arch="${id}" data-on="1" id="hlArch-${id}">Archive</button>`}`}
             ${c.is_default ? '' : `<button class="btn link" type="button" data-hl-del="${id}" id="hlDel-${id}">Delete</button>`}</div></div></li>`; };
-    main().innerHTML = `<div class="view-pad" id="hlPage"><span class="agent-flag">Only you see this</span><h1>Header library</h1>
+    main().innerHTML = `<div class="view-pad" id="hlPage"><span class="agent-flag af-plain">Only you see this</span><h1>Header library</h1>
       <p class="lede">Your Dunedin NZ Visual Library clips, for the header of your appraisals. They stay private: only you, and a vendor reading their appraisal, ever see them, through short-lived links. Each plays muted and slowly on a loop, exactly as the library made it, credited DunedinNZ.</p>
       ${all ? '' : '<div class="card warnc tight"><p class="small" style="margin:0">Your library didn\'t load. Check you have signal, then open this page again.</p></div>'}
       <h2>Load clips</h2>
@@ -11419,7 +11445,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const st = { photo_path: row.photo_path || null, about: { tim: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).tim || {}), agency: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).agency || {}) },
       channels: Object.keys(CHANNELS).map(k => Object.assign({ key: k, on: false, value: '' }, (row.channels || []).find(c => c.key === k) || {})).sort((a, b) => { const ia = (row.channels || []).findIndex(c => c.key === a.key), ib = (row.channels || []).findIndex(c => c.key === b.key); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); }) };
     const draw = () => {
-      main().innerHTML = `<div class="view-pad sp" id="spPage"><span class="agent-flag">Only you see this</span><h1>About and contact</h1>
+      main().innerHTML = `<div class="view-pad sp" id="spPage"><span class="agent-flag af-plain">Only you see this</span><h1>About and contact</h1>
         <p class="lede">One place for your picture, your contact details and your About. Every page uses them: the circle in the header, the overlay it opens, and your appraisals.</p>
         <h2>Your picture</h2><div class="card tight"><div class="sp-photo">${st.photo_path ? `<img class="sp-circle" src="${esc(sitePublicUrl(st.photo_path))}" alt="Your picture">` : '<span class="sp-circle sp-none" aria-hidden="true"></span>'}
           <div><label class="btn ghost" id="spPhotoPick">${st.photo_path ? 'Change your picture' : 'Choose a picture'}<input type="file" id="spPhoto" accept="image/jpeg,image/png,image/webp" hidden></label>${st.photo_path ? '<button class="btn link" type="button" id="spPhotoRm">Remove it</button>' : ''}
@@ -11491,7 +11517,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let m = null; try { const d = await must(sb.from('contact_messages').select('*').eq('id', id)); m = Array.isArray(d) ? d[0] : d; } catch (_) { m = null; }
     if (!$('#main .loading')) return; if (!m) return PORTAL ? viewPortalMissing() : navGo(viewAgentHome);
     const how = { call: 'Call', text: 'Text', email: 'Email' }[m.preferred] || 'Email';
-    main().innerHTML = `<div class="view-pad" id="cmPage"><span class="agent-flag">Only you see this</span><h1>Message from ${esc(m.name)}</h1>
+    main().innerHTML = `<div class="view-pad" id="cmPage"><span class="agent-flag af-plain">Only you see this</span><h1>Message from ${esc(m.name)}</h1>
       <div class="card tight"><p class="small" style="margin:0 0 6px">${esc(fmtDT(m.sent_at))} · reply by ${esc(how.toLowerCase())}${m.emailed_at ? ' · emailed to you' : ''}</p>
         <p class="cm-msg" style="white-space:pre-wrap">${esc(m.message)}</p>
         <p class="small" style="margin:0">${esc(m.from_email)}${m.phone ? ' · ' + esc(m.phone) : ''}</p></div>
@@ -11568,7 +11594,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!keep && !$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
-      main().innerHTML = `<div class="view-pad" id="cmpHand"><span class="agent-flag">Only you see this</span><h1>Comparables</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its comparables are part of its own wording. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
+      main().innerHTML = `<div class="view-pad" id="cmpHand"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its comparables are part of its own wording. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
       top(); return;
     }
     let comps = [], groups = [], photos = {}, failed = false;
@@ -11648,7 +11674,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${cs.length ? `<h4>Comparables</h4><ul class="cmp-files cmp-rv">${cs.map(c => `<li><label class="choice cb"><input type="checkbox" data-rv-c="${esc(c.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(c.address)}</span><span class="cd">Page ${esc(c.page)}: ${esc(APPR.reportLine(c) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : '<p class="small">No comparables found in it.</p>'}
         ${ms.length ? `<h4>Market figures</h4><ul class="cmp-files cmp-rv">${ms.map(m => `<li><label class="choice cb"><input type="checkbox" data-rv-m="${esc(m.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(m.area)}, ${esc(MKT.monthName(m.month + '-01'))}</span><span class="cd">Page ${esc(m.page)}: ${esc(mline(m) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : ''}
         <div class="toolbar"><button class="btn primary" type="button" data-rv-imp="${esc(rp.id)}" id="rvImp-${esc(rp.id)}">Bring in the ticked items</button><button class="btn link" type="button" data-rv-skip="${esc(rp.id)}" id="rvSkip-${esc(rp.id)}">Set this report aside</button></div></div>`; };
-    main().innerHTML = `<div class="view-pad cmp" id="cmpPage"><span class="agent-flag">Only you see this</span><h1>Comparables</h1>
+    main().innerHTML = `<div class="view-pad cmp" id="cmpPage"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
       <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
       <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
       ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so its comparables can\'t be changed. A sent copy never changes.</p></div>' : ''}
@@ -11990,7 +12016,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${facts ? `<span class="small sl-facts">${esc(facts)}</span>` : ''}
           <span class="sl-pills">${r.corrected && r.corrected.length ? `<span class="pill okp">Corrected</span>` : ''}${r.left_out ? '<span class="pill warnp">Left out</span>' : ''}${r.from_comps ? `<span class="pill">${r.past_year_in ? 'From a comparable, counted' : 'From a comparable'}</span>` : ''}${r.home ? '' : `<span class="pill">${esc(SL_KIND[r.kind] || SL_KIND.other)}</span>`}${r.notes_n ? `<span class="pill">${r.notes_n} note${r.notes_n === 1 ? '' : 's'}</span>` : ''}${r.photos_n ? `<span class="pill">${r.photos_n} photo${r.photos_n === 1 ? '' : 's'}</span>` : ''}</span></span></a></li>`; };
     const total = res ? +res.total || 0 : 0, pg = res ? +res.page || 0 : 0, sz = res ? +res.size || 50 : 50;
-    main().innerHTML = `<div class="view-pad sl" id="slPage"><span class="agent-flag">Only you see this</span><h1>Sales library</h1>
+    main().innerHTML = `<div class="view-pad sl" id="slPage"><span class="agent-flag af-plain">Only you see this</span><h1>Sales library</h1>
       <p class="lede">Every sale, one record each, kept for at least two years. Your corrections and notes stay with the property, and every appraisal reads its figures from here.</p>
       <div class="toolbar no-print">${plink('appraisals', 'Appraisals', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
       ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'The sales didn\'t load. Check you have signal, then open this page again.' : 'The sales didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
@@ -12034,7 +12060,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const r = await sb.rpc('agent_sale_get', { p_id: id }); s = r.data; err = r.error; } catch (e) { err = e; }
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#slSale')) return;
-    if (!s) { main().innerHTML = `<div class="view-pad sl" id="slSale"><span class="agent-flag">Only you see this</span><h1>Sale</h1><div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'This sale didn\'t load. Check you have signal, then open this page again.' : 'This sale isn\'t in the library.'}</p></div><div class="toolbar">${plink('appraisals/sales', 'Sales library', 'btn primary')}</div></div>`; return; }
+    if (!s) { main().innerHTML = `<div class="view-pad sl" id="slSale"><span class="agent-flag af-plain">Only you see this</span><h1>Sale</h1><div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'This sale didn\'t load. Check you have signal, then open this page again.' : 'This sale isn\'t in the library.'}</p></div><div class="toolbar">${plink('appraisals/sales', 'Sales library', 'btn primary')}</div></div>`; return; }
     const ph = (s.photos || []).slice().sort((a, b) => (a.position || 0) - (b.position || 0)), urls = await slPhotoUrls(ph.map(p => p.path));
     const list = ph.filter(p => urls[p.path]).map((p, k) => ({ url: urls[p.path], alt: 'Photo ' + (k + 1) + ' of ' + s.address }));
     const cor = s.corrections || {}, raw = s.raw || {}, fs = s.field_sources || {};
@@ -12053,7 +12079,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const notes = s.notes || [];
     const noteLi = n => `<li class="sl-note" data-note="${esc(n.id)}"><p class="sl-nbody">${esc(n.body)}</p><div class="sl-nfoot"><span class="pill ${n.audience === 'prospects' ? 'okp' : 'warnp'}">${n.audience === 'prospects' ? 'Visible to prospects' : 'Private (only you)'}</span>
       <span class="small">${esc(slShort(n.created_at))}</span><button class="btn link" type="button" data-sl-aud="${esc(n.id)}" data-to="${n.audience === 'prospects' ? 'private' : 'prospects'}" id="slAud-${esc(n.id)}">${n.audience === 'prospects' ? 'Make it private' : 'Make it visible to prospects'}</button><button class="btn link" type="button" data-sl-nrm="${esc(n.id)}" id="slNrm-${esc(n.id)}">Remove</button></div></li>`;
-    main().innerHTML = `<div class="view-pad sl" id="slSale"><span class="agent-flag">Only you see this</span>
+    main().innerHTML = `<div class="view-pad sl" id="slSale"><span class="agent-flag af-plain">Only you see this</span>
       <div class="toolbar no-print">${plink('appraisals/sales', 'Sales library', 'btn ghost')}</div>
       <h1 translate="no">${esc(s.address || '(no address)')}</h1>
       <p class="lede"><span translate="no">${esc(s.suburb)}</span>. Sold ${esc(slShort(s.sold_on))} for ${esc(APPR.dollars(+s.price))}${s.method ? ', ' + esc(s.method.toLowerCase()) : ''}.</p>
@@ -12161,7 +12187,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#mktPage')) return;
     const areas = {}; months.forEach(m => { (areas[m.area] ||= []).push(m); });
-    main().innerHTML = `<div class="view-pad" id="mktPage"><span class="agent-flag">Only you see this</span><h1>Market figures</h1>
+    main().innerHTML = `<div class="view-pad" id="mktPage"><span class="agent-flag af-plain">Only you see this</span><h1>Market figures</h1>
       <p class="lede">The Dunedin market report on each appraisal, from REINZ, loaded once a month. One store, shared by every appraisal that month.</p>
       <div class="toolbar no-print">${plink('appraisals/sales', 'Sales library', 'btn ghost')}</div>
       ${failed ? '<div class="card warnc tight"><p class="small" style="margin:0">The figures didn\'t load. Check you have signal, then open this page again.</p></div>' : ''}
@@ -12237,7 +12263,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!keep && !$('#main .loading')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
-      main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
+      main().innerHTML = `<div class="view-pad" id="absHand"><span class="agent-flag af-plain">Only you see this</span><h1>Sections</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its wording is its own. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
       top(); return;
     }
     const pid = !tpl && okId(rec.property_id) ? rec.property_id : null, sent = tpl ? !!rec.archived_at : rec.status === 'sent';
@@ -12291,7 +12317,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
-      main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage"><span class="agent-flag">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
+      main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
       <p class="lede" translate="no">${esc(tpl ? rec.name : rec.address || rec.title || '')}</p>
       <p class="small">${tpl ? 'What every appraisal from this template starts with. The photos, the advertisement, the lines you heard and the ideal buyers belong to each appraisal, so they are chosen there.' : 'Each section shows on their appraisal only once it has something in it: a photo or video chosen, or a line you have ticked. Nothing here is sent to anyone.'}</p>
       ${sent ? `<div class="card warnc tight"><p class="small" style="margin:0">${tpl ? 'This template is archived, so it can\'t be changed. Restore it on Templates to change it.' : 'This appraisal has been sent, so it can\'t be changed. A sent copy never changes.'}</p></div>` : ''}
@@ -12520,7 +12546,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (keep && !$('#rvwPage')) return;
     const nT = rows.filter(r => r.ticked).length;
     const stars = n => `<span class="apv-stars" aria-label="${n} out of 5 stars">${'★'.repeat(n)}<span class="off">${'★'.repeat(5 - n)}</span></span>`;
-    main().innerHTML = `<div class="view-pad" id="rvwPage"><span class="agent-flag">Only you see this</span><h1>Google reviews</h1>
+    main().innerHTML = `<div class="view-pad" id="rvwPage"><span class="agent-flag af-plain">Only you see this</span><h1>Google reviews</h1>
       <p class="lede">From your "Tim McGuire" Google Business profile, copied once a month in your signed-in browser. Tick the ones to show on your appraisals; the newest six ticked show.</p>
       ${failed ? '<div class="card warnc tight"><p class="small" style="margin:0">The reviews didn\'t load. Check you have signal, then open this page again.</p></div>' : ''}
       <h2>Import reviews</h2>
