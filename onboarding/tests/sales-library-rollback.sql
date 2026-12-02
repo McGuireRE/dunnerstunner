@@ -4,7 +4,7 @@
 -- says how it is built, then 037 and 039 to 049, tests/priorities-standin.sql, 050, 051, tests/cron-standin.sql, 052 and 053; local
 -- PostgreSQL only, never live). Invented data only (every name and address marked RB).
 do $t$
-declare out text := ''; x text; j jsonb; j2 jsonb; n int; n2 int; pid uuid; pid2 uuid; aid uuid; aid2 uuid; sid uuid; sa uuid; sb_ uuid; sc uuid; sd uuid; se uuid;
+declare out text := ''; x text; j jsonb; j2 jsonb; n int; n2 int; pid uuid; pid2 uuid; aid uuid; aid2 uuid; aid3 uuid; c3 uuid; sid uuid; sa uuid; sb_ uuid; sc uuid; sd uuid; se uuid;
   c1 uuid; c2 uuid; ct uuid; cs uuid; cx uuid; nid uuid; nid2 uuid; r record;
   td date := (now() at time zone 'Pacific/Auckland')::date;
   others_before text; build_before text; snaps_before text; comps_before text; sales_before text; trg_before text; pol_before text; past_before text; review_before jsonb;
@@ -82,7 +82,8 @@ begin
      and p.proname not in ('appraisal_suburb_sales', 'agent_market_sales_review', 'agent_market_import', 'sales_addr_fold', 'sales_suburb_norm', 'sales_key_of', 'sales_addr_key', 'sales_prop_key',
        'market_sales_keep', 'sales_library_read', 'sales_correct_set', 'sales_file', 'appraisal_comp_library', 'sales_sync_comps', 'agent_comp_from_sale', 'agent_sales_import',
        'agent_sales_library', 'agent_sale_get', 'agent_sale_correct', 'agent_sale_past_year', 'agent_property_note_add', 'agent_property_note_set', 'agent_property_note_remove',
-       'storage_usage', 'storage_watch_check', 'agent_storage_watch', 'agent_storage_alert_seen', 'agent_storage_settings_save', 'sales_kind', 'sales_medians', 'agent_sales_medians', 'sales_export');
+       'storage_usage', 'storage_watch_check', 'agent_storage_watch', 'agent_storage_alert_seen', 'agent_storage_settings_save', 'sales_kind', 'sales_medians', 'agent_sales_medians', 'sales_export',
+       'agent_sales_removed', 'agent_sale_restore');
   if x is distinct from others_before then out := out || 'ANOTHER FUNCTION CHANGED; '; else out := out || 'every other function unchanged (the snapshot build and the guards included); '; end if;
   if md5(pg_get_functiondef('public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure)) <> build_before then out := out || 'THE SNAPSHOT BUILD CHANGED; '; end if;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal
@@ -90,7 +91,7 @@ begin
   if x is distinct from trg_before then out := out || 'AN EXISTING TRIGGER CHANGED; '; else out := out || 'every existing trigger unchanged; '; end if;
   select string_agg(polrelid::regclass::text || '.' || polname || ':' || md5(coalesce(pg_get_expr(polqual, polrelid), '') || coalesce(pg_get_expr(polwithcheck, polrelid), '')), ',' order by polrelid::regclass::text, polname) into x
     from pg_policy where polname not in ('sale_corrections_agent_read', 'property_notes_agent_read', 'property_notes_private_tim_only', 'sales_library_agent_read', 'sales_library_agent_add',
-      'storage_watch_settings_agent_read', 'storage_alerts_agent_read');
+      'storage_watch_settings_agent_read', 'storage_alerts_agent_read', 'sale_removals_agent_read');
   if x is distinct from pol_before then out := out || 'AN EXISTING POLICY CHANGED; '; else out := out || 'every existing policy unchanged; '; end if;
   select string_agg(to_jsonb(s)::text, '|' order by id) into x from public.appraisal_snapshots s;
   if x is distinct from snaps_before then out := out || 'A SEALED COPY CHANGED IN THE MIGRATION; '; else out := out || 'sealed copies unchanged; '; end if;
@@ -106,16 +107,20 @@ begin
       || ' storage_usage={postgres=X/postgres,service_role=X/postgres}/true/search_path=public, storage'
   then out := out || 'grants: Tim''s functions for authenticated, the internal ones for nobody, all security definer with a search path; '; else out := out || 'GRANTS WRONG: ' || coalesce(x, 'none') || '; '; end if;
   select string_agg(c.relname, ',' order by c.relname) into x from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r'
-     and c.relname in ('sale_corrections', 'property_notes', 'storage_watch_settings', 'storage_alerts') and not c.relrowsecurity;
+     and c.relname in ('sale_corrections', 'property_notes', 'storage_watch_settings', 'storage_alerts', 'sale_removals') and not c.relrowsecurity;
   if x is not null then out := out || 'RLS OFF ON ' || x || '; '; else out := out || 'Row Level Security on every new table; '; end if;
 
   -- ── the property key ──
   select string_agg(coalesce(public.sales_addr_key(a, s), 'null'), ' ; ' order by o) into x from (values
     (1, 'Unit B, 14 Rbex Street, Rbvale', 'Rbvale'), (2, 'Unit B, 14 Rbex Street, Rbhill', 'Rbhill'), (3, 'B/14 Rbex Street', 'Rbvale'),
     (4, '14 Rbex Street Rbvale', 'Rbvale'), (5, '14 Rbex Street, Rbvale', 'Rbvale'), (6, '14 Rbex St', 'Rbvale'),
-    (7, '2/14 Rbex Street', 'Rbvale'), (8, 'Flat 2, 14 Rbex Road, Rbvale', 'Rbvale'), (9, '2/14 Rbex Rd', 'Rbvale'), (10, '14 Rbex Street', 'Saint Rbclair'), (11, '14 Rbex Street', 'St Rbclair')) t(o, a, s);
-  if x = 'b/14 rbex st|rbvale ; b/14 rbex st|rbhill ; b/14 rbex st|rbvale ; 14 rbex st|rbvale ; 14 rbex st|rbvale ; 14 rbex st|rbvale ; 2/14 rbex st|rbvale ; 2/14 rbex rd|rbvale ; 2/14 rbex rd|rbvale ; 14 rbex st|st rbclair ; 14 rbex st|st rbclair' then
-    out := out || 'keys: lettered units folded and kept apart by suburb, a suburb without a comma the same as with one, 2/14 and Flat 2, 14 the same, 14 apart from 2/14; ';
+    (7, '2/14 Rbex Street', 'Rbvale'), (8, 'Flat 2, 14 Rbex Road, Rbvale', 'Rbvale'), (9, '2/14 Rbex Rd', 'Rbvale'), (10, '14 Rbex Street', 'Saint Rbclair'), (11, '14 Rbex Street', 'St Rbclair'),
+    (12, 'Flat 2/14 Rbex Street', 'Rbvale'), (13, 'Unit 2/14 Rbex Street, Rbvale', 'Rbvale'), (14, '123 Rbridge Road RD 2', 'Rbcoast'), (15, '123 Rbridge Road, RD 2', 'Rbcoast'),
+    (16, '14A Rbex Street', 'Rbvale'), (17, '14 A Rbex Street', 'Rbvale'), (18, '14a Rbex Street', 'Rbvale'), (19, 'Lot 2 Rbex Street', 'Rbvale'), (20, 'Lot 3 Rbex Street', 'Rbvale')) t(o, a, s);
+  if x = 'b/14 rbex st|rbvale ; b/14 rbex st|rbhill ; b/14 rbex st|rbvale ; 14 rbex st|rbvale ; 14 rbex st|rbvale ; 14 rbex st|rbvale ; 2/14 rbex st|rbvale ; 2/14 rbex rd|rbvale ; 2/14 rbex rd|rbvale ; 14 rbex st|st rbclair ; 14 rbex st|st rbclair'
+      || ' ; 2/14 rbex st|rbvale ; 2/14 rbex st|rbvale ; 123 rbridge rd|rbcoast ; 123 rbridge rd|rbcoast ; 14a rbex st|rbvale ; 14a rbex st|rbvale ; 14a rbex st|rbvale ; lot2 rbex st|rbvale ; lot3 rbex st|rbvale'
+     and public.sales_prop_key('123 Rbridge Road, RD 2, Rbcoast') = '123 rbridge rd|rbcoast' then
+    out := out || 'keys: lettered units folded and kept apart by suburb, a suburb without a comma the same as with one, 2/14, Flat 2, 14 and Flat 2/14 the same, 14 apart from 2/14, RD 2 with or without a comma the same, 14A apart from 14 and written three ways the same, Lot 2 apart from Lot 3, Saint and St the same; ';
   else out := out || 'KEYS WRONG: ' || x || '; '; end if;
   select id into sa from public.market_sales where source_ref = 'RB-S-1';
   select id into sb_ from public.market_sales where source_ref = 'RB-S-2';
@@ -138,12 +143,29 @@ begin
   begin delete from public.market_sales where id = sa; out := out || 'A SALE WAS DELETED WITHOUT TIM; '; exception when others then out := out || 'retention: nothing but Tim removes a sale; '; end;
   perform set_config('request.jwt.claims', agent, true);
 
+  -- ── Tim writes a sale directly (the market_sales_agent policy, 034): the property key works for his role ──
+  perform set_config('request.jwt.claims', '', true);
+  execute 'set local role authenticated'; perform set_config('request.jwt.claims', agent, true);
+  begin
+    insert into public.market_sales (suburb, sold_on, price, address, property_type, source) values ('Rbvale', td - 60, 410000, '61 Rbdirect Road', 'house', 'reinz');
+    update public.market_sales set address = '62 Rbdirect Road' where address = '61 Rbdirect Road';
+    out := out || 'Tim writes and changes a sale directly as himself (the key functions are his to call); ';
+  exception when others then out := out || 'DIRECT WRITE REFUSED: ' || sqlerrm || '; '; end;
+  execute 'reset role';
+  perform set_config('request.jwt.claims', agent, true);
+  if (select addr_key from public.market_sales where address = '62 Rbdirect Road') = '62 rbdirect rd|rbvale' then out := out || 'its key follows the address; '; else out := out || 'DIRECT WRITE KEY WRONG; '; end if;
+
   -- ── from now on: a comparable's lookup only fills blanks; a figure Tim types is his correction ──
   update public.appraisal_comps set bedrooms = 5, living_areas = 2, gathered_at = now() where id = c1;   -- a REINZ pack says 5 bedrooms and 2 living areas
   select * into r from public.market_sales where id = sa;
   if r.bedrooms = 3 and r.living_areas = 2 and r.field_sources->'living_areas'->>'source' = 'reinz' and (select bedrooms from public.appraisal_comps where id = c1) = 5 then
     out := out || 'a lookup on a comparable fills the library''s blank (living areas) but never replaces its figure (still 3 bedrooms); the comparable keeps its own; ';
   else out := out || 'LOOKUP OVERWROTE: ' || to_jsonb(r)::text || '; '; end if;
+  update public.appraisal_comps set days_to_sell = 30 where id = ct;   -- Tim changes only the days to sell on his comparable typed before 054
+  j := public.agent_sale_get(sb_);
+  if (j->>'days_to_sell')::int = 30 and not (j->'corrections' ? 'price') and not (j->'corrections' ? 'bedrooms') and (j->>'price')::int = 650000 then
+    out := out || 'editing one figure on a typed comparable corrects only that figure (his $665,000 isn''t made a correction by it); ';
+  else out := out || 'AN EDIT CORRECTED UNCHANGED FIGURES: ' || j::text || '; '; end if;
   update public.appraisal_comps set price = 668000, bedrooms = 4 where id = ct;   -- Tim types new figures on his comparable
   j := public.agent_sale_get(sb_);
   if (j->>'price')::int = 668000 and (j->>'bedrooms')::int = 4 and (j->'raw'->>'price')::int = 650000 and j->'corrections'->'price'->>'scope' = 'sale'
@@ -359,9 +381,10 @@ begin
   j := public.agent_sale_get(sd);
   if jsonb_array_length(j->'notes') = 2 and (j->>'bedrooms')::int = 4 and (j->>'price')::int = 650000 then
     out := out || 'the property''s next sale shows its notes and the home''s corrections, but not the first sale''s price; '; else out := out || 'NEXT SALE WRONG: ' || j::text || '; '; end if;
-  -- removed by Tim and filed again: the property's corrections and notes, and the sale's own price correction, apply again
+  -- removed by Tim, let back in and filed again: the property's corrections and notes, and the sale's own price correction, apply again
   perform public.agent_sale_correct(sd, 'price', '655000');
   delete from public.market_sales where id = sd;
+  perform public.agent_sale_restore((select id from public.sale_removals where sale_id = sd));   -- Tim lets it back in
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('listing_id', 'RB-L-20', 'address', '12 Rbtest Street', 'suburb', 'Rbvale', 'sold_on', td - 1, 'price', 650000, 'bedrooms', 3))));
   j := public.agent_sale_get((j->'ids'->>0)::uuid);
   if (j->>'bedrooms')::int = 4 and jsonb_array_length(j->'notes') = 2 and (j->>'price')::int = 655000 then out := out || 'a sale removed and imported again: its corrections and notes still apply; '; else out := out || 'CORRECTIONS LOST WITH THE SALE: ' || j::text || '; '; end if;
@@ -388,6 +411,11 @@ begin
   perform set_config('request.jwt.claims', agent, true);
 
   -- ── Tim removes a sale that is a comparable on a draft: it stays removed, and the comparable keeps its figures ──
+  insert into public.appraisal_views (property_id, title, address, prepared_for, status, prepared_on, setup, fields, sections) values
+    (pid, 'RB draft 3', '9 Rbhome Street, Rbvale, Dunedin 9010', 'Robin', 'draft', td, '{"v":1,"suburb":"Rbhill"}',
+     '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[{"type":"opinion","wording":"How buyers set the price. RB words."}]') returning id into aid3;
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, sold_on, bedrooms, source, gathered_at)
+    values (aid3, 1, 'sold', '5 Rbnew Crescent', 'Rbhill', 712500, td - 3, 4, 'relab', now()) returning id into c3;
   select count(*) into n from public.market_sales;
   select to_jsonb(c) - 'sale_id' - 'updated_at' into j from public.appraisal_comps c where c.id = cx;
   delete from public.market_sales where id = sc;
@@ -396,6 +424,22 @@ begin
      and (select sale_id from public.appraisal_comps where id = cx) is null and (select to_jsonb(c) - 'sale_id' - 'updated_at' from public.appraisal_comps c where c.id = cx) = j then
     out := out || 'a removed sale stays removed (not filed back by its comparable), and the comparable keeps its own figures; ';
   else out := out || 'REMOVED SALE CAME BACK OR THE COMPARABLE CHANGED; '; end if;
+  update public.appraisal_comps set days_to_sell = 12 where id = cx;    -- the comparable that was linked, edited after the removal
+  update public.appraisal_comps set bedrooms = 5 where id = c3;         -- a Relab lookup for the same sale on another draft, edited
+  update public.appraisal_comps set price = 712600, source = 'tim' where id = c3;   -- and typed over by Tim
+  if not exists (select 1 from public.market_sales where listing_id = 'RB-L-11' or addr_key = '5 rbnew cres|rbhill') then
+    out := out || 'edits on the unlinked comparable and on another draft''s lookup leave the removed sale gone; ';
+  else out := out || 'A REMOVED SALE WAS FILED BACK BY A COMPARABLE; '; end if;
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('listing_id', 'RB-L-11', 'address', '5 Rbnew Crescent', 'suburb', 'Rbhill', 'sold_on', td - 3, 'price', 712500))));
+  j2 := public.agent_market_import(jsonb_build_object('format', 'mre.market/1', 'sales', jsonb_build_array(jsonb_build_object('address', '5 Rbnew Crescent', 'suburb', 'Rbhill', 'sold_on', td - 3, 'price', 712500))));
+  if (j->>'added')::int = 0 and j->'skipped'->0->>'why' like 'You removed this sale%' and (j2->>'sales_added')::int = 0 and jsonb_array_length(j2->'skipped') = 1
+     and not exists (select 1 from public.market_sales where addr_key = '5 rbnew cres|rbhill') then
+    out := out || 'an import (either kind) respects the removal and says why; '; else out := out || 'AN IMPORT BROUGHT A REMOVED SALE BACK: ' || j::text || j2::text || '; '; end if;
+  j := public.agent_sales_removed();
+  perform public.agent_sale_restore((select (q->>'id')::uuid from jsonb_array_elements(j) q where q->>'address' = '5 Rbnew Crescent'));
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'sales', jsonb_build_array(jsonb_build_object('listing_id', 'RB-L-11', 'address', '5 Rbnew Crescent', 'suburb', 'Rbhill', 'sold_on', td - 3, 'price', 712500))));
+  if (j->>'added')::int = 1 and jsonb_array_length(public.agent_sales_removed()) = (select count(*) from public.sale_removals where restored_at is null) then
+    out := out || 'once Tim lets it back in, the next import files it again; '; else out := out || 'RESTORE DIDN''T WORK: ' || j::text || '; '; end if;
   -- a sale that is a comparable on a sent appraisal is kept
   j := public.agent_comp_from_sale(aid2, sa);
   j := public.agent_appraisal_send(aid2, array['rb-owner@example.com'], 'Your appraisal: RB', body);

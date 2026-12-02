@@ -55,16 +55,22 @@
 --                      no median); a sale Tim left out ("Leave out of appraisals": not a true market sale) is listed, flagged, and in
 --                      no median. sales_export(since): each sale with Tim's corrections applied and no notes, changed since a time
 --                      (corrections carry updated_at), ready for the later DwellHub agent data feed (not built).
---   retention          no automatic deletion anywhere; only Tim removes a sale (market_sales_keep); the bucket has no delete policy.
+--   retention          no automatic deletion anywhere; only Tim removes a sale (market_sales_keep); the bucket has no delete policy. A sale
+--                      Tim removed is recorded (sale_removals) and never filed again, by a comparable or an import, until he lets it
+--                      back in (agent_sales_removed, agent_sale_restore).
 --   storage watch      storage_watch_settings (default: the Supabase Pro plan's included 8 GB database disk and 100 GB file storage,
 --                      alert at 80%), storage_alerts, a daily pg_cron job "storage-watch" (database only, no secret).
 --
 -- Tim's words (2 December 2026): the Sales library is "meant to become the single source of truth for every Dunedin sale".
 
 -- ═══════════════ the property key ═══════════════
--- "Flat 2, 14 ..." and "Unit B, 14 ..." written as "2/14 ..." and "b/14 ..." (013's council_addr_key folds them the same way)
+-- "Flat 2, 14 ...", "Unit B, 14 ..." and "Flat 2/14 ..." written as "2/14 ..." and "b/14 ..." (013's council_addr_key folds them the same
+-- way), and a rural delivery number ("RD 2"), with or without a comma before it, left out
 create function public.sales_addr_fold(t text) returns text language sql immutable set search_path = public as $$
-  select regexp_replace(lower(coalesce(t, '')), '^\s*(flat|unit|apartment|apt)\.?\s*([0-9]+[a-z]?|[a-z])\s*,?\s+', '\2/')
+  select regexp_replace(regexp_replace(regexp_replace(lower(coalesce(t, '')),
+    '^\s*(flat|unit|apartment|apt)\.?\s*(?=([0-9]+[a-z]?|[a-z])\s*/)', ''),
+    '^\s*(flat|unit|apartment|apt)\.?\s*([0-9]+[a-z]?|[a-z])\s*,?\s+', '\2/'),
+    '(,|\s)\s*r\.?\s?d\.?\s*[0-9]{1,2}\s*(?=,|$)', '', 'g')
 $$;
 -- a suburb written the way appraisal_addr_parts writes one ("Saint Clair" and "St Clair" alike)
 create function public.sales_suburb_norm(t text) returns text language sql immutable set search_path = public as $$
@@ -79,7 +85,9 @@ begin
   return btrim(coalesce(p_num, '') || ' ' || st) || '|' || sb;
 end $$;
 -- a sale: its address, always with the sale's own suburb
-create function public.sales_addr_key(p_address text, p_suburb text) returns text language plpgsql immutable set search_path = public as $$
+-- security definer: the generated addr_key calls it when Tim writes a sale directly (market_sales_agent, 034), and the helpers it calls
+-- (034's appraisal_addr_parts, 039's ap_suburb_name) are not granted to him
+create function public.sales_addr_key(p_address text, p_suburb text) returns text language plpgsql immutable security definer set search_path = public as $$
 declare p jsonb; sb text; a text := btrim(regexp_replace(public.sales_addr_fold(p_address), '\s+', ' ', 'g')); raw text := lower(public.ap_suburb_name(p_suburb));
 begin
   if a = '' then return null; end if;
@@ -99,6 +107,8 @@ begin
 end $$;
 revoke all on function public.sales_addr_fold(text), public.sales_suburb_norm(text), public.sales_key_of(text, text, text), public.sales_addr_key(text, text), public.sales_prop_key(text)
   from public, anon, authenticated;
+-- pure and immutable: Tim (authenticated) may call them, so a direct write to market_sales works
+grant execute on function public.sales_addr_fold(text), public.sales_suburb_norm(text), public.sales_key_of(text, text, text), public.sales_addr_key(text, text) to authenticated;
 
 -- what kind of sale (Tim, 2 December 2026: every type is collected; reports filter or label by kind): a home by 040's ap_is_home, else a
 -- lifestyle block, a section (bare land), or other (commercial, farm and the rest)
@@ -133,14 +143,38 @@ create trigger market_sales_touch before update on public.market_sales for each 
 alter table public.appraisal_comps add column sale_id uuid references public.market_sales(id) on delete set null;
 create index appraisal_comps_sale_idx on public.appraisal_comps (sale_id) where sale_id is not null;
 
+-- a sale Tim removed: kept on record so nothing files it back (a comparable's lookup, or an import) until he lets it back in
+create table public.sale_removals (
+  id uuid primary key default gen_random_uuid(),
+  sale_id uuid not null,
+  listing_id text,
+  addr_key text,
+  suburb text not null,
+  sold_on date not null,
+  price integer not null,
+  address text not null default '',
+  removed_by text not null check (length(removed_by) <= 254),
+  removed_at timestamptz not null default now(),
+  restored_at timestamptz,
+  restored_by text check (length(restored_by) <= 254)
+);
+create index sale_removals_listing_idx on public.sale_removals (listing_id) where restored_at is null and listing_id is not null;
+create index sale_removals_key_idx on public.sale_removals (addr_key, sold_on) where restored_at is null;
+alter table public.sale_removals enable row level security;
+create policy sale_removals_agent_read on public.sale_removals for select to authenticated using (public.is_agent());
+revoke all on public.sale_removals from anon;
+revoke insert, update, delete, truncate, trigger, references on public.sale_removals from authenticated;
+
 -- retention: nothing removes a sale but Tim himself (no job, no import, no other function), and never one that is a comparable on a
--- sent appraisal (a sent copy never changes, so its comparable keeps its link)
+-- sent appraisal (a sent copy never changes, so its comparable keeps its link). His removal is recorded, so it sticks.
 create function public.market_sales_keep() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_agent() then raise exception 'Sales are kept: only you can remove one'; end if;
   if exists (select 1 from public.appraisal_comps c join public.appraisal_views v on v.id = c.appraisal_id where c.sale_id = old.id and v.status = 'sent') then
     raise exception 'That sale is a comparable on an appraisal you have sent, so it is kept';
   end if;
+  insert into public.sale_removals (sale_id, listing_id, addr_key, suburb, sold_on, price, address, removed_by)
+    values (old.id, old.listing_id, old.addr_key, old.suburb, old.sold_on, old.price, old.address, left(coalesce(auth.jwt()->>'email', 'agent'), 254));
   return old;
 end $$;
 revoke all on function public.market_sales_keep() from public, anon, authenticated;
@@ -427,8 +461,8 @@ begin
   if p_id is not null then select * into r from public.market_sales where id = p_id; hit := found; if not hit then raise exception 'That sale isn''t stored'; end if; end if;
   if not hit and lid is not null then select * into r from public.market_sales where listing_id = lid; hit := found; end if;
   if not hit and ref is not null then select * into r from public.market_sales where source = src and source_ref = ref; hit := found; end if;
+  key := case when sub <> '' then public.sales_addr_key(addr, sub) end;
   if not hit and sub <> '' and dt is not null then
-    key := public.sales_addr_key(addr, sub);
     if key is not null then select * into r from public.market_sales where addr_key = key and sold_on = dt order by created_at, id limit 1; hit := found;
     elsif addr = '' and pr is not null then
       select * into r from public.market_sales where address = '' and sold_on = dt and price = pr and lower(public.ap_suburb_name(suburb)) = lower(public.ap_suburb_name(sub))
@@ -437,6 +471,12 @@ begin
   end if;
   if not hit then
     if sub = '' or dt is null or pr is null then raise exception 'a sale needs its suburb, sold_on and price'; end if;
+    -- a sale Tim removed stays removed, whoever files it (a comparable's lookup or an import), until he lets it back in
+    if exists (select 1 from public.sale_removals x where x.restored_at is null and ((lid is not null and x.listing_id = lid)
+         or (key is not null and x.addr_key = key and x.sold_on = dt)
+         or (key is null and addr = '' and x.address = '' and x.sold_on = dt and x.price = pr and lower(public.ap_suburb_name(x.suburb)) = lower(public.ap_suburb_name(sub))))) then
+      raise exception 'You removed this sale, so it isn''t filed again';
+    end if;
     select coalesce(jsonb_object_agg(q.key, jsonb_build_object('source', src, 'at', at_)), '{}'::jsonb) into fs from jsonb_each(inc) q;
     if jsonb_array_length(ph) > 0 then fs := fs || jsonb_build_object('photos', jsonb_build_object('source', src, 'at', at_)); end if;
     if addr <> '' then fs := fs || jsonb_build_object('address', jsonb_build_object('source', src, 'at', at_)); end if;
@@ -503,7 +543,8 @@ begin
   -- figures Tim typed on a comparable are his corrections: they win, with the library's own value kept beside them
   if p_mode = 'tim' then
     select to_jsonb(x) into cur from public.sales_library_read('tim', array[r.id]) x;
-    for k in select q.key from jsonb_each(inc) q where q.key <> 'sold_on' loop
+    for k in select q.key from jsonb_each(inc) q where q.key <> 'sold_on'
+               and (added or jsonb_typeof(p->'correct') is distinct from 'array' or p->'correct' ? q.key) loop   -- an edit: only the figures it changed
       if added or cur->k is distinct from inc->k then perform public.sales_correct_set(r.id, k, inc->k, 'Typed on a comparable', who); fixed := true; end if;
     end loop;
   end if;
@@ -531,7 +572,14 @@ begin
       begin
         res := public.sales_file(jsonb_build_object('address', new.address, 'suburb', new.suburb, 'sold_on', new.sold_on, 'price', new.price, 'method', nullif(new.method, ''),
           'bedrooms', new.bedrooms, 'bathrooms', new.bathrooms, 'living_areas', new.living_areas, 'floor_m2', new.floor_m2, 'land_m2', new.land_m2,
-          'days_to_sell', new.days_to_sell, 'ref', new.source_ref), new.source, coalesce(new.gathered_at, now()), null, md);
+          'days_to_sell', new.days_to_sell, 'ref', new.source_ref)
+          || case when tg_op = 'UPDATE' then jsonb_build_object('correct', to_jsonb(array_remove(array[
+               case when new.price is distinct from old.price then 'price' end, case when new.method is distinct from old.method then 'method' end,
+               case when new.bedrooms is distinct from old.bedrooms then 'bedrooms' end, case when new.bathrooms is distinct from old.bathrooms then 'bathrooms' end,
+               case when new.living_areas is distinct from old.living_areas then 'living_areas' end, case when new.floor_m2 is distinct from old.floor_m2 then 'floor_m2' end,
+               case when new.land_m2 is distinct from old.land_m2 then 'land_m2' end, case when new.days_to_sell is distinct from old.days_to_sell then 'days_to_sell' end], null)))
+             else '{}'::jsonb end,
+          new.source, coalesce(new.gathered_at, now()), null, md);
         if (res->>'corrected')::boolean then perform public.sales_sync_comps(array[(res->>'id')::uuid], new.id); end if;
       exception when others then null;   -- a lookup the library can't take stays the comparable's own
       end;
@@ -750,6 +798,26 @@ begin
 end $$;
 revoke all on function public.agent_sale_past_year(uuid, boolean) from public, anon;
 grant execute on function public.agent_sale_past_year(uuid, boolean) to authenticated;
+
+-- the sales Tim removed, and letting one back in (the next import or lookup may then file it again)
+create function public.agent_sales_removed() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'address', x.address, 'suburb', x.suburb, 'sold_on', x.sold_on, 'price', x.price, 'listing_id', x.listing_id,
+      'removed_at', x.removed_at) order by x.removed_at desc, x.id), '[]'::jsonb) from public.sale_removals x where x.restored_at is null);
+end $$;
+create function public.agent_sale_restore(p_id uuid) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare x public.sale_removals;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  update public.sale_removals set restored_at = now(), restored_by = left(coalesce(auth.jwt()->>'email', 'agent'), 254) where id = p_id and restored_at is null returning * into x;
+  if not found then raise exception 'That sale isn''t on the removed list'; end if;
+  return jsonb_build_object('id', x.id, 'restored_at', x.restored_at);
+end $$;
+revoke all on function public.agent_sales_removed(), public.agent_sale_restore(uuid) from public, anon;
+grant execute on function public.agent_sales_removed(), public.agent_sale_restore(uuid) to authenticated;
 
 create function public.agent_property_note_add(p_sale uuid, p_body text, p_audience text) returns jsonb
 language plpgsql security definer set search_path = public as $$
