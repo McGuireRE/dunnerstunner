@@ -277,3 +277,26 @@ mediates every round) and the first review's six fixes; new tests `mail-core.tes
 Tim, 1:53pm: "a sitewide light/darkmode switch please". Built on branch `site-theme-switch`: one switch in the header of every page this
 build serves (and on the presentation), the device setting until someone switches, remembered per device and applied before the
 first paint. Details, and the pages left out, in PORTAL-PLAN.md, SW.
+
+## Added 2 December 2026: SL1, the Sales library
+
+Tim: the Sales library is "meant to become the single source of truth for every Dunedin sale". Built on branch `sales-library`
+(migration 054, tested in a rollback block on the local stand-in chain to 053 only; not applied, not pushed, nothing deployed).
+- One record per sale (`market_sales`, extended: method, living areas, listing id, up to 10 photos with "Photos from an earlier
+  listing", the source and date of every field), linked to the Property record by a normalised address key.
+- Tim's corrections, with what REINZ said kept beside them; a later import never overwrites them. Facts about the home apply to the sale
+  corrected and later sales of the property, never earlier ones (Tim, 2 December 2026: homes get renovated or subdivided); facts about one
+  sale stay with that sale. Notes on the property, "Private (only you)" or "Visible to prospects".
+- One reader (`sales_library_read`) behind the past year's sales, the Market figures list and comparables picked from the library.
+  Comparables added any other way keep their own figures; their lookups are filed into the library (filling blanks only; figures Tim types
+  become his corrections) and, when not already stored, are marked "from a comparable" and not counted until Tim says.
+- Applying 054 changes nothing anyone sees today: no comparable, sealed copy, past-year list or stored sale changes.
+- Kept at least two years; nothing deletes automatically. Storage watch against the plan's limits (default: Supabase Pro's included 8 GB
+  database and 100 GB files), with a Needs you item past 80%, checked daily by a database-only pg_cron job.
+- Screens: Appraisals, Sales library (search and filters, list, a sale's page with the photo carousel); the Comparables screen's "Pick
+  from the Sales library".
+- Import entry point for SL2 (the weekend REINZ run): `agent_sales_import`, format mre.sales/1. 034's market import now files its sales the
+  same way.
+- Not built yet: the buyer area report (the reader is ready for it, visible notes only); notes drawn on appraisals (needs a new look);
+  copying library photos onto picked comparables; relinking a sale to a different property.
+Tests: `sales-library.test.js`; database: `sales-library-rollback.sql` (via `sales-library-rollback.js`).

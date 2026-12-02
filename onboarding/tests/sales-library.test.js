@@ -132,7 +132,7 @@ const SEED = () => ({ properties: [
   out.was = await p.textContent('#slWas-bedrooms');
   expect(out.was === 'REINZ said 3, you said 4. A sleepout used as a bedroom', 'both shown on Tim\'s screen: ' + out.was);
   out.figSrc = await p.textContent('#slFig-bedrooms .sl-src');
-  expect(/^Your correction, .+: every sale of this home$/.test(out.figSrc), 'a fact about the home applies to every sale of it: ' + out.figSrc);
+  expect(/^Your correction, .+: this sale and later sales of this home$/.test(out.figSrc), 'a fact about the home applies to this sale and later ones (Tim, 2 December 2026): ' + out.figSrc);
   await p.evaluate(() => document.getElementById('slFig-bedrooms').scrollIntoView({ block: 'center' })); await wait(p, 200);
   await p.screenshot({ path: path.join(__dirname, 'out', 'sales_library_corrected_390_light.png') });
   await p.click('#slEdit-price'); await wait(p, 400); await p.fill('#slEditIn', '615,000'); await p.click('#slEditSave'); await wait(p, 900);
@@ -164,6 +164,18 @@ const SEED = () => ({ properties: [
   expect(D.market_sales.length === 6 && D.market_sales.find(s => s.id === 'MS1').price === 605000 && D.market_sales.find(s => s.id === 'MS1').bedrooms === 3, 'REINZ\'s own values stored as given');
   const g = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
   expect(g.bedrooms === 4 && g.price === 615000 && g.land_m2 === 612 && g.raw.price === 605000, 'Tim\'s corrections win over the re-import; the new land area comes in: ' + JSON.stringify([g.bedrooms, g.price, g.land_m2]));
+
+  // ── a fact about the home carries to later sales, never earlier ones ──
+  out.later = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', gathered_at: now, sales: [
+    { listing_id: 'RB-L-0', address: '12 Rbtest Street', suburb: 'Rbvale', sold_on: day(400), price: 480000, bedrooms: 3 },
+    { listing_id: 'RB-L-2', address: '12 Rbtest St', suburb: 'Rbvale', sold_on: day(2), price: 640000, bedrooms: 3 }] } })).data;
+  const gEarly = (await rpc(p, 'agent_sale_get', { p_id: out.later.ids[0] })).data, gLate = (await rpc(p, 'agent_sale_get', { p_id: out.later.ids[1] })).data;
+  expect(gEarly.bedrooms === 3 && gLate.bedrooms === 4 && gLate.price === 640000 && gLate.corrections.bedrooms.own === false, 'the earlier sale keeps 3 bedrooms; the later one shows Tim\'s 4, but not his price: ' + JSON.stringify([gEarly.bedrooms, gLate.bedrooms, gLate.price]));
+  await p.goto(PB + 'appraisals/sales/' + out.later.ids[1]); await wait(p, 1200);
+  out.lateSrc = await p.textContent('#slFig-bedrooms .sl-src');
+  expect(/^Your correction on the sale of .+, which carries on to later sales of this home$/.test(out.lateSrc) && !(await p.$('#slUndo-bedrooms')), 'the later sale says where the correction came from: ' + out.lateSrc);
+  await p.click('#slEdit-bedrooms'); await wait(p, 400); await p.fill('#slEditIn', '5'); await p.click('#slEditSave'); await wait(p, 900);
+  expect((await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data.bedrooms === 4 && (await rpc(p, 'agent_sale_get', { p_id: out.later.ids[1] })).data.bedrooms === 5, 'a later correction takes over from its own sale, and the earlier one stays');
 
   // ── notes by audience ──
   await p.goto(PB + 'appraisals/sales/MS1'); await wait(p, 1200);
@@ -211,6 +223,26 @@ const SEED = () => ({ properties: [
   await p.fill('#cfBaths', '2'); await p.click('#cfSave'); await wait(p, 1000);
   const g2 = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
   expect(g2.bathrooms === 2 && g2.corrections.bathrooms && (await db(p)).appraisal_comps.find(c => c.id === 'C1').bathrooms === 2, 'saved in the library as Tim\'s correction, and the comparable follows');
+
+  // ── comparables added any other way: never linked; a figure Tim types is his correction; a sale not in the store is filed, not counted ──
+  await p.evaluate(() => { const c = window.supabase.createClient(); return Promise.all([
+    c.from('appraisal_comps').insert({ appraisal_id: 'AVM', position: 9, status: 'sold', address: '7 Rbhill Road, Rbhill', suburb: 'Rbhill', price: 655000, sold_on: new Date(Date.now() - 20 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }), bedrooms: 4, source: 'tim' }).select(),
+    c.from('appraisal_comps').insert({ appraisal_id: 'AVM', position: 10, status: 'sold', address: '3 Rbnowhere Lane, Rbvale', suburb: 'Rbvale', price: 95000, sold_on: new Date(Date.now() - 12 * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }), source: 'relab', gathered_at: new Date().toISOString() }).select()]); });
+  D = await db(p);
+  const typed = D.appraisal_comps.find(c => c.position === 9 && c.appraisal_id === 'AVM'), g7 = (await rpc(p, 'agent_sale_get', { p_id: 'MS2' })).data, nw = D.market_sales.find(s => s.address === '3 Rbnowhere Lane, Rbvale');
+  expect(!typed.sale_id && typed.price === 655000 && g7.price === 655000 && g7.raw.price === 640000 && g7.bedrooms === 4, 'a typed comparable stays unlinked and its figures are Tim\'s corrections in the library: ' + JSON.stringify([g7.price, g7.raw.price, g7.bedrooms]));
+  expect(nw && nw.from_comps && !((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbnowhere/.test(r.address)), 'a lookup for a sale not in the store is filed from a comparable, and not counted');
+  await p.goto(PB + 'appraisals/sales/' + nw.id); await wait(p, 1200);
+  expect(!!(await p.$('#slFromComp')), 'its page says where it came from');
+  await p.click('label:has(#slPast) .ct'); await wait(p, 700);
+  expect(((await rpc(p, 'agent_appraisal_suburb_sales', { p_id: 'AVM' })).data.rows || []).some(r => /Rbnowhere/.test(r.address)), 'counted once Tim says so');
+  expect(!(await side(p)), 'a sale from a comparable: no sideways scroll'); await shot(p, 'from_comp_390_light');
+  // Tim removes a sale that is a linked comparable on a draft: it stays removed, and the comparable keeps its figures
+  const before = (await db(p)).appraisal_comps.find(c => c.id === nc.id);
+  await p.evaluate(id => window.supabase.createClient().from('market_sales').delete().eq('id', id), pickId);
+  D = await db(p);
+  const after = D.appraisal_comps.find(c => c.id === nc.id);
+  expect(!D.market_sales.some(s => s.id === pickId || s.listing_id === 'RB-L-9') && !after.sale_id && after.price === before.price && after.bedrooms === before.bedrooms, 'a removed sale stays removed; the comparable keeps its own figures');
 
   // ── nobody but Tim: a vendor never reads a note (private or not), a sale, or the storage ──
   const V = await mk(390); const vp = V.p;
