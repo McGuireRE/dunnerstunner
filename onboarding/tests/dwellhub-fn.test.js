@@ -14,28 +14,33 @@ const path = require('path');
   const TIM = 'agent-test@example.com', SECRET = 'c'.repeat(64);
   const mk = (opt) => {
     opt = opt || {};
-    const W = { clock: Date.parse('2026-12-05T08:00:00Z'), slept: 0,
-      db: { status: 'none', note: '', access: null, refresh: null, accessEnds: 0, refreshEnds: 0, claimed: 0, full: null, pending: {}, sent: {}, sends: [], saves: [] },
+    const W = { clock: Date.parse('2026-12-05T08:00:00Z'), slept: 0, nClaim: 0,
+      db: { status: 'none', note: '', access: null, refresh: null, accessEnds: 0, refreshEnds: 0, claimed: 0, claim: null, gen: 0, full: null, pending: {}, sent: {}, sends: [], saves: [], dropped: 0 },
       sales: {},            // the library: id -> rec
       dh: { calls: [], held: {}, refreshSeen: [], goodRefresh: null, goodAccess: null, n: 0, mode: '' } };
     const iso = t => new Date(t).toISOString();
-    const outbox = (limit, scope) => { const del = Object.keys(W.db.sent).filter(id => W.db.sent[id].status !== 'rejected' && !W.sales[id]).map(id => ({ id, hash: null, rec: { id, deleted: true } }));
+    const outbox = (limit, scope) => { const del = Object.keys(W.db.sent).filter(id => W.db.sent[id].held && !W.sales[id]).map(id => ({ id, hash: null, rec: { id, deleted: true } }));
       const up = Object.keys(W.sales).filter(id => W.db.sent[id] ? W.db.sent[id].hash !== JSON.stringify(W.sales[id]) : scope !== 'known').map(id => ({ id, hash: JSON.stringify(W.sales[id]), rec: W.sales[id] }));
       return { waiting: del.length + up.length, items: del.concat(up).slice(0, limit) }; };
     const rpc = async (name, a) => { a = a || {}; const D = W.db;
       if (opt.rpcFail === name) throw new Error('database');
       if (name === 'dwellhub_pending_put') { D.pending[a.p_state] = { v: a.p_verifier, by: a.p_by }; return null; }
       if (name === 'dwellhub_pending_take') { const p = D.pending[a.p_state]; delete D.pending[a.p_state]; return p && p.by === a.p_by ? p.v : null; }
-      if (name === 'dwellhub_tokens_save') { D.saves.push({ access: a.p_access, at: W.dh.calls.length }); D.access = a.p_access; D.refresh = a.p_refresh; D.accessEnds = W.clock + a.p_access_secs * 1000; D.refreshEnds = W.clock + a.p_refresh_secs * 1000; D.claimed = 0;
-        if (a.p_by || !['connected', 'waiting'].includes(D.status)) D.status = 'connected'; return null; }
-      if (name === 'dwellhub_tokens_get') return { status: D.status, access: ['connected', 'waiting'].includes(D.status) ? D.access : null, access_expires_at: iso(D.accessEnds), refresh_expires_at: iso(D.refreshEnds), full_sent_at: D.full, refreshing: !!D.claimed, now: iso(W.clock) };
-      if (name === 'dwellhub_refresh_claim') { if (!['connected', 'waiting'].includes(D.status)) return { ok: false, state: 'reconnect' }; if (!D.claimed) { D.claimed = W.clock; return { ok: true, refresh: D.refresh }; } return { ok: false, state: 'busy' }; }
-      if (name === 'dwellhub_refresh_release') { D.claimed = 0; return null; }
-      if (name === 'dwellhub_set_status') { if (['none', 'reconnect', 'stopped'].includes(a.p_status)) { D.status = a.p_status; D.note = a.p_note; D.access = null; D.refresh = null; D.claimed = 0; } else if (['connected', 'waiting'].includes(D.status)) { D.status = a.p_status; D.note = a.p_note; } return null; }
+      // as 056: a refresh is saved only under its own current claim while connected or waiting; a fresh connection starts a new generation
+      if (name === 'dwellhub_tokens_save') { if (!('p_claim' in a)) throw new Error('tokens_save without p_claim');
+        if (!a.p_by && (!['connected', 'waiting'].includes(D.status) || !D.claim || D.claim !== a.p_claim)) { D.dropped++; return false; }
+        D.saves.push({ access: a.p_access, at: W.dh.calls.length }); D.access = a.p_access; D.refresh = a.p_refresh; D.accessEnds = W.clock + a.p_access_secs * 1000; D.refreshEnds = W.clock + a.p_refresh_secs * 1000; D.claimed = 0; D.claim = null;
+        if (a.p_by) D.gen++; if (a.p_by || !['connected', 'waiting'].includes(D.status)) D.status = 'connected'; return true; }
+      if (name === 'dwellhub_tokens_get') return { status: D.status, access: ['connected', 'waiting'].includes(D.status) ? D.access : null, access_expires_at: iso(D.accessEnds), refresh_expires_at: iso(D.refreshEnds), full_sent_at: D.full, refreshing: !!D.claimed, gen: D.gen, now: iso(W.clock) };
+      if (name === 'dwellhub_refresh_claim') { if (!['connected', 'waiting'].includes(D.status)) return { ok: false, state: 'reconnect' }; if (!D.claimed) { D.claimed = W.clock; D.claim = 'claim-' + (++W.nClaim); return { ok: true, claim: D.claim, refresh: D.refresh }; } return { ok: false, state: 'busy' }; }
+      if (name === 'dwellhub_refresh_release') { if (a.p_claim && a.p_claim === D.claim) { D.claimed = 0; D.claim = null; } return null; }
+      if (name === 'dwellhub_set_status') { if (a.p_gen != null && a.p_gen !== D.gen) return false;
+        if (['none', 'reconnect', 'stopped'].includes(a.p_status)) { D.status = a.p_status; D.note = a.p_note; D.access = null; D.refresh = null; D.claimed = 0; D.claim = null; D.gen++; return true; }
+        if (!['connected', 'waiting'].includes(D.status)) return false; D.status = a.p_status; D.note = a.p_note; return true; }
       if (name === 'dwellhub_outbox') return outbox(a.p_limit, a.p_scope);
       if (name === 'dwellhub_send_begin') { const s = { id: 'L' + (D.sends.length + 1), send_id: 'portal-2026-12-05-0000000' + (D.sends.length + 1), trigger: a.p_trigger, by: a.p_by, n: {}, error: null, full: null }; D.sends.push(s); return { id: s.id, send_id: s.send_id }; }
       if (name === 'dwellhub_mark') { const n = {}; a.p_results.forEach(r => { const it = a.p_items.find(i => String(i.id) === r.id); if (!it) return;
-          if (['added', 'changed', 'unchanged'].includes(r.status) && it.hash) D.sent[r.id] = { hash: it.hash, status: r.status }; else if (r.status === 'rejected') D.sent[r.id] = { hash: it.hash, status: 'rejected', reason: r.reason }; else if (['removed', 'not_found'].includes(r.status)) delete D.sent[r.id]; else return;
+          if (['added', 'changed', 'unchanged'].includes(r.status) && it.hash) D.sent[r.id] = { hash: it.hash, held: it.hash, status: r.status }; else if (r.status === 'rejected') D.sent[r.id] = { hash: it.hash, held: D.sent[r.id] ? D.sent[r.id].held : null, status: 'rejected', reason: r.reason }; else if (['removed', 'not_found'].includes(r.status)) delete D.sent[r.id]; else return;
           n[r.status] = (n[r.status] || 0) + 1; }); const s = D.sends.find(x => x.id === a.p_send); Object.keys(n).forEach(k => { s.n[k] = (s.n[k] || 0) + n[k]; }); return n; }
       if (name === 'dwellhub_send_end') { const s = D.sends.find(x => x.id === a.p_id); s.error = a.p_error; s.full = a.p_full; if (a.p_full && !a.p_error && !outbox(1, 'all').waiting) D.full = D.full || iso(W.clock); return null; }
       throw new Error('unknown rpc ' + name); };
@@ -52,14 +57,15 @@ const path = require('path');
         const good = X.connect && body.code === 'dhc_RBCODE' && body.redirect_uri === X.connect.redirect_uri && crypto.createHash('sha256').update(body.code_verifier).digest('base64url') === X.connect.code_challenge && !X.codeUsed;
         X.codeUsed = true; return good ? res(200, pair()) : res(400, { error: 'invalid_grant', message: 'x' }); }
       if (p === '/token' && body.grant_type === 'refresh_token') { X.refreshSeen.push(body.refresh_token);
+        if (X.duringRefresh) { const f = X.duringRefresh; X.duringRefresh = null; await f(); }   // something happens while DwellHub is answering
         if (X.mode === 'refreshLost') { pair(); throw new Error('fetch failed'); }   // DwellHub did it; the answer never arrived
         if (X.mode === 'refreshBusy') return res(429, { error: 'rate_limited' });
         return body.refresh_token === X.goodRefresh ? res(200, pair()) : res(400, { error: 'invalid_grant' }); }
       if (auth !== 'Bearer ' + X.goodAccess || X.mode === 'always401') return res(401, { error: 'unauthorized' });
       if (p === '/sales') { if (X.mode === 'undertaking') return res(403, { error: 'undertaking_outdated', message: 'x' }); if (X.mode === 'busy') return res(429, { error: 'rate_limited' }); if (X.mode === 'tooLarge' && body.records.length > 100) return res(413, { error: 'too_large' });
-        if (body.records.length > 500) return res(413, { error: 'too_large' });
+        if (body.records.length > 500 || X.mode === 'alwaysTooLarge') return res(413, { error: 'too_large' });
         const results = body.records.map(r => { if (r.deleted) { const had = !!X.held[r.id]; delete X.held[r.id]; return { id: r.id, status: had ? 'removed' : 'not_found' }; }
-          if (r.id === X.rejectId) return { id: r.id, status: 'rejected', reason: 'A sale needs a suburb.' };
+          if (r.id === X.rejectId) return { id: r.id, status: 'rejected', reason: X.rejectWhy || 'A sale needs a suburb.' };
           const was = X.held[r.id], s = JSON.stringify(r); X.held[r.id] = s; return { id: r.id, status: !was ? 'added' : was === s ? 'unchanged' : 'changed' }; });
         return res(200, { send_id: body.send_id, results }); }
       if (p === '/connection' && init.method === 'DELETE') { X.deleted = true; return res(200, { ok: true }); }
@@ -189,6 +195,35 @@ const path = require('path');
   { const { W, post, connect, sale } = mk({ rpcFail: 'dwellhub_mark' }); await connect(); sale(1);
     const r = await post({ action: 'send', scope: 'trial' }, 'Bearer tim'); noToken('database error', r);
     expect(r.status === 200 && r.j.ok === false && r.j.state === 'error' && !/database|Error/.test(r.j.message), 'a database refusal: a plain message, nothing of the error itself'); }
+
+  // ── review finding 1: a slow run can never undo Tim's Stop, or touch a newer connection ──
+  { const { W, post, connect, sale } = mk(); await connect(); sale(1); await post({ action: 'send', scope: 'all' }, 'Bearer tim');
+    sale(2); W.clock += 3600 * 1000;   // the sweep will need a refresh
+    // while DwellHub is answering the sweep's refresh, Tim taps Stop (it waits for the refresh, then stops anyway)
+    W.dh.duringRefresh = async () => { const r = await post({ action: 'stop' }, 'Bearer tim'); out.stopMid = r.j; };
+    const sw = await post({ action: 'sweep', secret: SECRET });
+    expect(out.stopMid && out.stopMid.ok && W.db.status === 'stopped' && W.db.refresh === null && W.db.dropped === 1, 'Stop during a refresh: the late pair is dropped, still stopped: ' + JSON.stringify({ status: W.db.status, dropped: W.db.dropped }));
+    expect(!sw.j.ok && sw.j.state === 'changed' && W.dh.calls.filter(x => x.p === '/sales').length === 1, 'and the sweep sends nothing after the Stop');
+    const r = await post({ action: 'sweep', secret: SECRET }); expect(r.j.state === 'nothing' && W.db.status === 'stopped', 'the next sweep finds it stopped'); }
+  { const { W, post, connect, sale } = mk(); await connect(); sale(1); await post({ action: 'send', scope: 'all' }, 'Bearer tim');
+    sale(2); W.clock += 3600 * 1000;
+    // while the sweep's refresh is out, Tim connects again: the old run's answer must not overwrite or wipe the new connection
+    W.dh.mode = 'refreshLost';
+    W.dh.duringRefresh = async () => { W.dh.mode = ''; W.dh.codeUsed = false; await post({ action: 'start' }, 'Bearer tim'); await post({ action: 'finish', state: W.dh.connect.state, code: 'dhc_RBCODE' }, 'Bearer tim'); W.dh.mode = 'refreshLost'; };
+    await post({ action: 'sweep', secret: SECRET });
+    expect(W.db.status === 'connected', 'a lost refresh from the old run leaves the new connection connected: ' + W.db.status);
+    expect(W.db.refresh !== null && W.db.gen === 2, 'the new connection\'s tokens are kept (generation 2): ' + JSON.stringify({ gen: W.db.gen, has: !!W.db.refresh })); }
+  // ── review finding 3: a change DwellHub refuses leaves the sale held, so a later removal still goes ──
+  { const { W, post, connect, sale } = mk(); await connect(); const id = sale(1); await post({ action: 'send', scope: 'all' }, 'Bearer tim');
+    W.sales[id].sale_price = 999999; W.dh.rejectId = id; W.dh.rejectWhy = 'Another sale you sent has this address, date, and price.';
+    await post({ action: 'send', scope: 'changes' }, 'Bearer tim');
+    expect(W.db.sent[id].status === 'rejected' && !!W.db.sent[id].held && !!W.dh.held[id], 'a refused change: still held on DwellHub, and the portal knows it');
+    delete W.sales[id]; W.dh.rejectId = null;
+    const r = await post({ action: 'send', scope: 'changes' }, 'Bearer tim');
+    expect(r.j.ok && !W.dh.held[id] && !W.db.sent[id], 'then removed from the library: the removal is sent, and DwellHub lets it go'); }
+  // ── minor: told "too large" for a trial says so, never "Sent 0" quietly ──
+  { const { W, post, connect, sale } = mk(); await connect(); sale(1); W.dh.mode = 'alwaysTooLarge';
+    const r = await post({ action: 'send', scope: 'trial' }, 'Bearer tim'); expect(!r.j.ok && /too large/.test(r.j.message), 'a trial told "too large": an error, not a quiet nothing'); }
 
   // ── stop, and the sweep ──
   { const { W, post, connect, sale } = mk(); await connect(); sale(1); await post({ action: 'send', scope: 'all' }, 'Bearer tim');

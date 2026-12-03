@@ -19,7 +19,7 @@
   // cleaned at once, so the code is never left in the history or seen by the sign-in code.
   let DH_BACK = (() => { if (!PORTAL) return null; try { if (location.pathname.replace(/\/+$/, '') !== PORTAL_BASE + 'dwellhub/callback') return null;
     const q = new URLSearchParams(location.search), r = { code: q.get('code') || '', state: q.get('state') || '', denied: !!q.get('error') };
-    history.replaceState(null, '', location.pathname); return r; } catch (_) { return null; } })();
+    history.replaceState(null, '', location.pathname); return r.code || r.state || r.denied ? r : null; } catch (_) { return null; } })();
   const AGREEMENT_VERSION = 'v3.15-26102026';
   // Sign-in lock that can't hang. Chrome (above all on Android) freezes background tabs; a frozen tab of this site can hold the
   // sign-in lock forever, and the page then sits on "Loading..." (23 November 2026). Wait up to 5 seconds for the lock, then go on.
@@ -12614,8 +12614,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const j = await fnJson(data, error); return j && typeof j === 'object' && typeof j.ok === 'boolean' ? j : { ok: false, state: 'error', message: netErr(error) ? 'Check you have signal, then try again.' : 'That didn\'t work. Nothing was lost. Try again in a minute.' }; };
   // after Tim corrects a sale, leaves one out or lets one back in: send what changed, quietly. The function sends nothing unless
   // DwellHub is connected; once it has said it isn't, this page stops asking.
-  let DH_OFF = false;
-  function dhNudge() { if (!PORTAL || !IS_AGENT || DH_OFF) return; try { dhCall({ action: 'send', scope: 'changes' }).then(j => { if (j && j.state === 'reconnect') DH_OFF = true; }, () => null); } catch (_) { } }
+  // Several quick edits make one send: it waits 2 seconds for more, and only one runs at a time (another edit during it sends once more after).
+  let DH_OFF = false, DH_T = null, DH_BUSY = false, DH_AGAIN = false;
+  function dhNudge() { if (!PORTAL || !IS_AGENT || DH_OFF) return; clearTimeout(DH_T); DH_T = setTimeout(dhNudgeGo, 2000); }
+  async function dhNudgeGo() { if (DH_BUSY) { DH_AGAIN = true; return; } DH_BUSY = true;
+    try { const j = await dhCall({ action: 'send', scope: 'changes' }); if (j && (j.state === 'reconnect' || j.state === 'stopped')) DH_OFF = true; } catch (_) { }
+    DH_BUSY = false; if (DH_AGAIN && !DH_OFF) { DH_AGAIN = false; dhNudgeGo(); } }
   const dhWhen = t => t ? new Date(t).toLocaleString('en-NZ', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Pacific/Auckland' }) : '';
   const DH_TRIG = { trial: 'Trial', all: 'Full send', changes: 'Your changes', sweep: 'Overnight check' };
   const DH_STATE = { none: 'Not connected', connected: 'Connected', waiting: 'Waiting on you', reconnect: 'Needs connecting again', stopped: 'Stopped' };
@@ -12670,8 +12674,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('DwellHub', '', 0); actions(false);
     if (!IS_AGENT) return viewPortalMissing();
     const b = DH_BACK; DH_BACK = null;
+    // opened again later (Back, or a saved address): nothing came back from DwellHub this time, so just show the page
+    if (!b) { setAddr('settings/dwellhub', 'replace'); return viewDwellhub(); }
     main().innerHTML = '<div class="view-pad" id="dhBack"><h1>DwellHub</h1><p class="lede">Finishing the connection...</p></div>';
-    const j = !b || !b.state ? { ok: false, message: 'The connection didn\'t finish. Tap Connect DwellHub to try again.' }
+    const j = !b.state ? { ok: false, message: 'The connection didn\'t finish. Tap Connect DwellHub to try again.' }
       : await dhCall(b.denied ? { action: 'finish', state: b.state, denied: true } : { action: 'finish', state: b.state, code: b.code });
     if (j.ok) DH_OFF = false;
     setAddr('settings/dwellhub', 'replace');

@@ -106,20 +106,28 @@ const SEED = () => ({ properties: [], property_people: [{ id: 'PP1', property_id
 
   // ── a correction goes by itself ──
   await p.goto(PB + 'appraisals/sales/MS1'); await p.waitForSelector('[data-sl-edit="bedrooms"]');
-  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '4'); await p.click('#slEditSave'); await wait(p, 900);
+  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '4'); await p.click('#slEditSave'); await wait(p, 2800);
   D = await db(p);
   expect(D.dwellhub.calls.slice(-1)[0] === 'send:changes' && D.dwellhub.sends.length === 2 && D.dwellhub.sends[1].changed === 1 && D.dwellhub.sends[1].trigger === 'changes' && JSON.parse(D.dwellhub.sent.MS1.hash).bedrooms === 4,
     'a correction: sent at once as a change, with Tim\'s value: ' + JSON.stringify(D.dwellhub.sends[1]));
+  // three quick corrections in a row: one send, not three
+  const nBefore = D.dwellhub.sends.length;
+  for (const v of ['5', '6', '4']) { await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', v); await p.click('#slEditSave'); await wait(p, 400); }
+  await wait(p, 2800); D = await db(p);
+  expect(D.dwellhub.sends.length === nBefore && JSON.parse(D.dwellhub.sent.MS1.hash).bedrooms === 4, 'three quick corrections back to the same value: one check, nothing to send');
+  for (const v of ['5', '6']) { await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', v); await p.click('#slEditSave'); await wait(p, 400); }
+  await wait(p, 2800); D = await db(p);
+  expect(D.dwellhub.sends.length === nBefore + 1 && D.dwellhub.calls.filter(c => c === 'send:changes').length === 3 && JSON.parse(D.dwellhub.sent.MS1.hash).bedrooms === 6, 'two quick corrections: one send, with the last value: ' + JSON.stringify(D.dwellhub.calls));
   // a correction to a sale DwellHub doesn't hold yet sends nothing before the full send
   await p.goto(PB + 'appraisals/sales/MS6'); await p.waitForSelector('[data-sl-edit="bedrooms"]');
-  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '2'); await p.click('#slEditSave'); await wait(p, 900);
+  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '2'); await p.click('#slEditSave'); await wait(p, 2800);
   D = await db(p);
-  expect(D.dwellhub.sends.length === 2 && !D.dwellhub.sent.MS6, 'a correction to a sale not yet sent: nothing goes before the full send');
+  expect(D.dwellhub.sends.length === nBefore + 1 && !D.dwellhub.sent.MS6, 'a correction to a sale not yet sent: nothing goes before the full send');
   // ── "Leave out of appraisals": removed from DwellHub ──
   await p.goto(PB + 'appraisals/sales/MS2'); await p.waitForSelector('#slOut');
-  await p.evaluate(() => document.querySelector('#slOut').click()); await wait(p, 900);
+  await p.evaluate(() => document.querySelector('#slOut').click()); await wait(p, 2800);
   D = await db(p);
-  expect(D.dwellhub.sends.length === 3 && D.dwellhub.sends[2].removed === 1 && !D.dwellhub.sent.MS2, 'left out: removed from DwellHub: ' + JSON.stringify(D.dwellhub.sends[2] || null));
+  expect(D.dwellhub.sends.length === nBefore + 2 && D.dwellhub.sends[nBefore + 1].removed === 1 && !D.dwellhub.sent.MS2, 'left out: removed from DwellHub: ' + JSON.stringify(D.dwellhub.sends.slice(-1)[0] || null));
 
   // ── everything, with one sale DwellHub doesn't take ──
   await p.goto(PB + 'settings/dwellhub'); await p.waitForSelector('#dhAll');
@@ -136,7 +144,7 @@ const SEED = () => ({ properties: [], property_people: [{ id: 'PP1', property_id
   // ── DwellHub's undertaking has changed: waiting on Tim, nothing lost, no reconnect ──
   await mode(p, 'waiting');
   await p.goto(PB + 'appraisals/sales/MS4'); await p.waitForSelector('[data-sl-edit="bedrooms"]');
-  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '5'); await p.click('#slEditSave'); await wait(p, 900);
+  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '5'); await p.click('#slEditSave'); await wait(p, 2800);
   await p.goto(PB + 'settings/dwellhub'); await p.waitForSelector('#dhSend');
   out.waiting = await state(p);
   expect(out.waiting.status === 'Waiting on you' && /accept the updated undertaking/.test(out.waiting.note) && out.waiting.counts === '5 on DwellHub · 1 waiting to go' && out.waiting.btns.join() === 'dhSend,dhStop', 'waiting on Tim: ' + JSON.stringify(out.waiting));
@@ -162,7 +170,7 @@ const SEED = () => ({ properties: [], property_people: [{ id: 'PP1', property_id
   expect(out.stopped.status === 'Stopped' && out.stopped.msg === 'Stopped. Nothing more is sent.' && out.stopped.btns.join() === 'dhConnect', 'stopped: ' + JSON.stringify(out.stopped));
   // a correction after stopping sends nothing, and the page stops asking
   await p.goto(PB + 'appraisals/sales/MS5'); await p.waitForSelector('[data-sl-edit="bedrooms"]');
-  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '6'); await p.click('#slEditSave'); await wait(p, 900);
+  await p.click('[data-sl-edit="bedrooms"]'); await p.fill('#slEditIn', '6'); await p.click('#slEditSave'); await wait(p, 2800);
   D = await db(p); const nSends = D.dwellhub.sends.length;
   expect(JSON.parse(D.dwellhub.sent.MS5.hash).bedrooms === 3, 'after a stop a correction is not sent');
 
@@ -173,7 +181,7 @@ const SEED = () => ({ properties: [], property_people: [{ id: 'PP1', property_id
   expect(out.declined.status === 'Stopped' && out.declined.kind === 'err' && p.url() === PB + 'settings/dwellhub', 'declined: nothing changed, said plainly: ' + JSON.stringify(out.declined));
   await p.goto(PB + 'dwellhub/callback'); await p.waitForSelector('#dhPage');
   out.bare = await state(p);
-  expect(/didn't finish/.test(out.bare.msg) && out.bare.status === 'Stopped' && p.url() === PB + 'settings/dwellhub', 'the return address opened with nothing: said plainly, nothing changed: ' + JSON.stringify(out.bare));
+  expect(!out.bare.msg && out.bare.status === 'Stopped' && p.url() === PB + 'settings/dwellhub', 'the return address opened again later (Back): just the page, no error, nothing changed: ' + JSON.stringify(out.bare));
   await p.goto(PB + 'dwellhub/callback?code=dhc_RBCODE&state=' + 'z'.repeat(43)); await p.waitForSelector('#dhPage');
   out.forged = await state(p);
   expect(out.forged.status === 'Stopped' && out.forged.kind === 'err' && !/code=/.test(p.url()), 'a return with a state nobody started: refused: ' + JSON.stringify(out.forged));

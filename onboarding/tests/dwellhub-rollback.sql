@@ -5,7 +5,7 @@
 -- Self-contained: it makes every row it needs (invented data only, every address RB). The agent is the first row of public.agents.
 do $t$
 declare out text := ''; x text; n int; n2 int; j jsonb; r record; v text;
-  s1 uuid; s2 uuid; s3 uuid; s4 uuid; lg jsonb; items jsonb; h1 text;
+  s1 uuid; s2 uuid; s3 uuid; s4 uuid; lg jsonb; items jsonb; h1 text; cl uuid; g bigint;
   sales_before text; corr_before text; fn_before text; trg_before text; pol_before text; cron_before text; sec_before text; vault_before int;
   agent_email text := (select email from public.agents order by created_at limit 1);
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
@@ -29,7 +29,7 @@ begin
   select count(*) || ':' || md5(coalesce(string_agg(md5(to_jsonb(c)::text), ',' order by id), '')) into x from public.sale_corrections c;
   if x is distinct from corr_before then out := out || 'A CORRECTION CHANGED; '; else out := out || 'corrections unchanged; '; end if;
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-    and p.proname not like 'dwellhub\_%' and p.proname <> 'agent_dwellhub_status';
+    and p.proname not like 'dwellhub\_%' and p.proname not in ('agent_dwellhub_status', 'agent_dwellhub_ok');
   if x is distinct from fn_before then out := out || 'ANOTHER FUNCTION CHANGED; '; else out := out || 'every other function unchanged; '; end if;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal and tgname <> 'dwellhub_link_touch';
   if x is distinct from trg_before then out := out || 'AN EXISTING TRIGGER CHANGED; '; else out := out || 'every existing trigger unchanged; '; end if;
@@ -50,15 +50,15 @@ begin
     if x <> 'true' or n <> 0 or n2 <> 0 then out := out || upper(r.t) || ' IS OPEN (rls ' || x || ', grants ' || n || ', policies ' || n2 || '); '; end if;
   end loop;
   out := out || 'four tables: rls on, no policy, nothing granted; ';
-  select string_agg(p.proname, ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'dwellhub\_%' or p.proname = 'agent_dwellhub_status')
-    and (has_function_privilege('anon', p.oid, 'execute') or (p.proname <> 'agent_dwellhub_status' and has_function_privilege('authenticated', p.oid, 'execute')));
+  select string_agg(p.proname, ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'dwellhub\_%' or p.proname in ('agent_dwellhub_status', 'agent_dwellhub_ok'))
+    and (has_function_privilege('anon', p.oid, 'execute') or (p.proname not in ('agent_dwellhub_status', 'agent_dwellhub_ok') and has_function_privilege('authenticated', p.oid, 'execute')));
   if x is not null then out := out || 'CALLABLE WHEN IT SHOULD NOT BE: ' || x || '; '; else out := out || 'functions: none for anon; only the status for signed-in users; '; end if;
   select string_agg(p.proname, ',' order by p.proname) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'dwellhub\_%' and has_function_privilege('service_role', p.oid, 'execute');
   if x is distinct from 'dwellhub_cron_secret,dwellhub_mark,dwellhub_outbox,dwellhub_pending_put,dwellhub_pending_take,dwellhub_refresh_claim,dwellhub_refresh_release,dwellhub_send_begin,dwellhub_send_end,dwellhub_set_status,dwellhub_tokens_get,dwellhub_tokens_save'
     then out := out || 'THE SERVICE ROLE''S FUNCTIONS ARE NOT AS WRITTEN: ' || coalesce(x, 'none') || '; '; else out := out || 'service role: the twelve it needs, never the raw token reader; '; end if;
-  select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'dwellhub\_%' or p.proname = 'agent_dwellhub_status') and p.prosecdef
-    and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%');
-  if n <> 0 then out := out || 'A DEFINER FUNCTION HAS NO SEARCH PATH (' || n || '); '; else out := out || 'every definer function sets its search path; '; end if;
+  select count(*) into n from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname like 'dwellhub\_%' or p.proname in ('agent_dwellhub_status', 'agent_dwellhub_ok'))
+    and not exists (select 1 from unnest(coalesce(p.proconfig, '{}')) c where c like 'search_path=%pg_temp');
+  if n <> 0 then out := out || 'A FUNCTION HAS NO SEARCH PATH ENDING IN PG_TEMP (' || n || '); '; else out := out || 'every function sets its search path, pg_temp last; '; end if;
   select schedule || '|' || active::text into x from cron.job where jobname = 'dwellhub-sweep';
   if x is distinct from '17 15 * * *|true' then out := out || 'THE SWEEP JOB IS NOT AS WRITTEN: ' || coalesce(x, 'none') || '; '; else out := out || 'sweep job: daily 15:17 UTC; '; end if;
   if length(public.dwellhub_cron_secret()) <> 64 then out := out || 'THE SWEEP SECRET IS NOT 64 CHARACTERS; '; else out := out || 'sweep secret: 64 characters, made here; '; end if;
@@ -66,9 +66,16 @@ begin
 
   -- ── the address split ──
   if public.dwellhub_addr('12 Rbrata Street') is distinct from array['12', 'Rbrata Street'] or public.dwellhub_addr('2/14B Rbrata Street, Rbvale') is distinct from array['2/14B', 'Rbrata Street']
-     or public.dwellhub_addr('10-12 Rb Road') is distinct from array['10-12', 'Rb Road'] or public.dwellhub_addr('Flat 2, 14 Rb Road') is distinct from array[null, 'Flat 2, 14 Rb Road']
+     or public.dwellhub_addr('10 - 12 Rb Road') is distinct from array['10-12', 'Rb Road'] or public.dwellhub_addr('Flat 2, 14 Rb Road') is distinct from array[null, 'Flat 2, 14 Rb Road']
      or public.dwellhub_addr('Rb Station Road') is distinct from array[null, 'Rb Station Road'] or (public.dwellhub_addr('  '))[2] is not null
-    then out := out || 'THE ADDRESS SPLIT IS WRONG; '; else out := out || 'address split: number and street, anything else whole; '; end if;
+     or public.dwellhub_addr('67 A Rbcargill Street') is distinct from array['67 A', 'Rbcargill Street'] or public.dwellhub_addr('1 / 254 B Rbmiddleton Road') is distinct from array['1/254 B', 'Rbmiddleton Road']
+     or public.dwellhub_addr('16 Arran Street') is distinct from array['16', 'Arran Street'] or public.dwellhub_addr('19 B Esplanade') is distinct from array['19 B', 'Esplanade']
+     or public.dwellhub_addr('7 E Street') is distinct from array['7 E', 'Street']
+    then out := out || 'THE ADDRESS SPLIT IS WRONG; '; else out := out || 'address split: number as REINZ writes it ("67 A", "1/254 B", "23B"), street, anything else whole; '; end if;
+  -- every live sale: no street left starting with a lone letter, and the forms counted
+  select count(*) into n from public.dwellhub_current() c where c.rec->>'street' ~ '^[A-Za-z]\s';
+  select count(*) into n2 from public.dwellhub_current() c where c.rec->>'street_number' ~ '\s[A-Za-z]$';
+  if n <> 0 then out := out || n || ' LIVE SALES STILL HAVE A LETTER AT THE START OF THE STREET; '; else out := out || 'live: no street starts with a lone letter (' || n2 || ' numbers keep REINZ''s spaced letter); '; end if;
 
   -- ── who may look ──
   perform set_config('request.jwt.claims', agent, true);
@@ -86,6 +93,10 @@ begin
   begin perform public.dwellhub_outbox(5, 'all'); out := out || 'A VENDOR READ THE OUTBOX; '; exception when others then null; end;
   perform set_config('request.jwt.claims', agent, true);
   begin perform public.dwellhub_tokens_get(); out := out || 'TIM''S BROWSER COULD CALL THE TOKEN FUNCTION; '; exception when others then null; end;
+  begin if public.agent_dwellhub_ok() then out := out || 'Tim: the quick check answers yes; '; end if; exception when others then out := out || 'TIM''S QUICK CHECK REFUSED HIM; '; end;
+  perform set_config('request.jwt.claims', vendor, true);
+  begin perform public.agent_dwellhub_ok(); out := out || 'A VENDOR PASSED THE QUICK CHECK; '; exception when others then out := out || 'a vendor: quick check refused; '; end;
+  perform set_config('request.jwt.claims', agent, true);
   begin perform 1 from public.dwellhub_link; out := out || 'TIM''S BROWSER COULD READ THE LINK TABLE; '; exception when others then null; end;
   execute 'reset role'; perform set_config('request.jwt.claims', '', true);
   out := out || 'tables and token functions: closed to vendors and to Tim''s own browser; ';
@@ -128,16 +139,22 @@ begin
   select count(*) into n from vault.secrets where name = 'dwellhub_tokens';
   if n <> 1 or exists (select 1 from public.dwellhub_link l where to_jsonb(l)::text ~ 'dha_|dhr_') or (select secret from vault.secrets where name = 'dwellhub_tokens') like '%dhr_%'
     then out := out || 'THE TOKENS ARE NOT ONLY IN THE VAULT, ENCRYPTED; '; else out := out || 'tokens: one vault secret, encrypted at rest, none in any table; '; end if;
-  j := public.dwellhub_refresh_claim();
-  if not (j->>'ok')::boolean or j->>'refresh' <> 'dhr_RBREFRESH1' then out := out || 'THE FIRST CLAIM DID NOT GET THE REFRESH TOKEN; '; end if;
+  g := (public.dwellhub_tokens_get()->>'gen')::bigint;
+  j := public.dwellhub_refresh_claim(); cl := (j->>'claim')::uuid;
+  if not (j->>'ok')::boolean or j->>'refresh' <> 'dhr_RBREFRESH1' or cl is null then out := out || 'THE FIRST CLAIM DID NOT GET THE REFRESH TOKEN AND A CLAIM ID; '; end if;
   j := public.dwellhub_refresh_claim();
   if (j->>'ok')::boolean or j->>'state' <> 'busy' or j ? 'refresh' then out := out || 'A SECOND CLAIM GOT THROUGH: ' || (j - 'refresh')::text || '; '; else out := out || 'one refresh at a time: the second claim is told busy and gets no token; '; end if;
-  perform public.dwellhub_refresh_release();
-  if not (public.dwellhub_refresh_claim()->>'ok')::boolean then out := out || 'A RELEASED CLAIM COULD NOT BE TAKEN AGAIN; '; end if;
-  perform public.dwellhub_tokens_save('dha_RBACCESS2', 3600, 'dhr_RBREFRESH2', 2592000, null);
+  perform public.dwellhub_refresh_release(gen_random_uuid());
+  if (public.dwellhub_refresh_claim()->>'ok')::boolean then out := out || 'ANOTHER RUN RELEASED THIS RUN''S CLAIM; '; end if;
+  perform public.dwellhub_refresh_release(cl);
+  j := public.dwellhub_refresh_claim(); cl := (j->>'claim')::uuid;
+  if not (j->>'ok')::boolean then out := out || 'A RELEASED CLAIM COULD NOT BE TAKEN AGAIN; '; end if;
+  if public.dwellhub_tokens_save('dha_RBWRONG', 3600, 'dhr_RBWRONG', 2592000, null, gen_random_uuid()) then out := out || 'A REFRESH SAVED UNDER ANOTHER CLAIM; '; end if;
+  if not public.dwellhub_tokens_save('dha_RBACCESS2', 3600, 'dhr_RBREFRESH2', 2592000, null, cl) then out := out || 'A REFRESH UNDER ITS OWN CLAIM WAS REFUSED; '; end if;
   j := public.dwellhub_tokens_get();
-  if j->>'access' <> 'dha_RBACCESS2' or (j->>'refreshing')::boolean or (select connected_by from public.dwellhub_link) <> agent_email
-    then out := out || 'A REFRESH DID NOT SAVE THE NEW PAIR AND RELEASE; '; else out := out || 'a refresh saves the new pair and releases the claim; '; end if;
+  if j->>'access' <> 'dha_RBACCESS2' or (j->>'refreshing')::boolean or (select connected_by from public.dwellhub_link) <> agent_email or (j->>'gen')::bigint <> g
+    then out := out || 'A REFRESH DID NOT SAVE THE NEW PAIR AND RELEASE; '; else out := out || 'a refresh saves only under its own claim, keeps the generation, and releases; '; end if;
+  if public.dwellhub_tokens_save('dha_RBAGAIN', 3600, 'dhr_RBAGAIN', 2592000, null, cl) then out := out || 'A CLAIM WAS USED TWICE; '; end if;
   select count(*) into n from vault.secrets where name = 'dwellhub_tokens';
   if n <> 1 then out := out || 'A REFRESH MADE A SECOND VAULT SECRET; '; end if;
   -- waiting keeps the tokens; a status that is not one of the five is refused
@@ -145,7 +162,22 @@ begin
   j := public.dwellhub_tokens_get();
   if j->>'status' <> 'waiting' or j->>'access' <> 'dha_RBACCESS2' then out := out || 'WAITING LOST THE TOKENS; '; else out := out || 'waiting keeps the connection; '; end if;
   begin perform public.dwellhub_set_status('rb-other', ''); out := out || 'AN UNKNOWN STATUS WAS TAKEN; '; exception when others then null; end;
-  perform public.dwellhub_set_status('connected', '');
+  if public.dwellhub_set_status('reconnect', 'RB old run', g - 1) or (select status from public.dwellhub_link) <> 'waiting' then out := out || 'AN OLD GENERATION CHANGED THE STATUS; '; else out := out || 'a run from an older generation changes nothing; '; end if;
+  perform public.dwellhub_set_status('connected', '', g);
+  -- review finding 1: a refresh out when Tim taps Stop. The late answer is dropped and it stays stopped.
+  j := public.dwellhub_refresh_claim(); cl := (j->>'claim')::uuid;
+  perform public.dwellhub_set_status('stopped', 'RB stopped mid refresh');
+  if public.dwellhub_tokens_save('dha_RBLATE', 3600, 'dhr_RBLATE', 2592000, null, cl) or (select status from public.dwellhub_link) <> 'stopped'
+     or exists (select 1 from vault.secrets where name = 'dwellhub_tokens') or public.dwellhub_sweep_due()
+    then out := out || 'A LATE REFRESH UNDID THE STOP; '; else out := out || 'Stop during a refresh: the late pair is dropped, still stopped, no tokens; '; end if;
+  if public.dwellhub_set_status('connected', '', null) then out := out || 'A STOPPED CONNECTION WAS SET CONNECTED WITHOUT TOKENS; '; end if;
+  -- and Tim connecting again while an old run's refresh is out: the old run can neither save over nor wipe the new connection
+  perform public.dwellhub_tokens_save('dha_RBOLD', 3600, 'dhr_RBOLD', 2592000, agent_email); g := (public.dwellhub_tokens_get()->>'gen')::bigint;
+  j := public.dwellhub_refresh_claim(); cl := (j->>'claim')::uuid;
+  perform public.dwellhub_tokens_save('dha_RBNEW', 3600, 'dhr_RBNEW', 2592000, agent_email);
+  if public.dwellhub_tokens_save('dha_RBLATE', 3600, 'dhr_RBLATE', 2592000, null, cl) or public.dwellhub_set_status('reconnect', 'RB old run lost its answer', g)
+     or public.dwellhub_tokens_get()->>'access' <> 'dha_RBNEW' or (select status from public.dwellhub_link) <> 'connected'
+    then out := out || 'AN OLD RUN TOUCHED THE NEW CONNECTION; '; else out := out || 'connecting again: an old run can neither save over nor wipe the new connection; '; end if;
   -- a claim nobody finished: the token may have been used, so it is thrown away
   perform public.dwellhub_refresh_claim(); update public.dwellhub_link set refresh_claimed_at = now() - interval '3 minutes';
   j := public.dwellhub_refresh_claim();
@@ -199,7 +231,10 @@ begin
      or not exists (select 1 from jsonb_array_elements(j->'items') i where i->>'id' = s3::text and i->'rec'->>'street_number' = '9')
     then out := out || 'A CORRECTION DID NOT GO AGAIN AS CORRECTED: ' || left(j::text, 300) || '; '; else out := out || 'a correction goes again with Tim''s value; a fixed rejected sale goes again; no note; '; end if;
   select jsonb_agg(jsonb_build_object('id', i->>'id', 'hash', i->>'hash')) into items from jsonb_array_elements(j->'items') i;
-  perform public.dwellhub_mark((lg->>'id')::uuid, items, jsonb_build_array(jsonb_build_object('id', s1::text, 'status', 'changed'), jsonb_build_object('id', s3::text, 'status', 'added')));
+  -- review finding 3: DwellHub refuses s1's change, so it still holds the earlier version
+  perform public.dwellhub_mark((lg->>'id')::uuid, items, jsonb_build_array(jsonb_build_object('id', s1::text, 'status', 'rejected', 'reason', 'RB clash'), jsonb_build_object('id', s3::text, 'status', 'added')));
+  if (select held_hash from public.dwellhub_sent where sale_id = s1) is distinct from h1 or (select status from public.dwellhub_sent where sale_id = s1) <> 'rejected'
+    then out := out || 'A REFUSED CHANGE LOST WHAT DWELLHUB HOLDS; '; else out := out || 'a refused change: still held at the earlier version; '; end if;
   -- left out of appraisals: removed from DwellHub; counted again: sent again
   perform set_config('request.jwt.claims', agent, true);
   perform public.agent_market_sale_leave_out(s2, true);
@@ -214,11 +249,11 @@ begin
   delete from public.market_sales where id = s1;
   perform set_config('request.jwt.claims', '', true);
   j := public.dwellhub_outbox(500, 'known');
-  if jsonb_array_length(j->'items') <> 1 or j->'items'->0->'rec' is distinct from jsonb_build_object('id', s1::text, 'deleted', true) then out := out || 'A SALE REMOVED FROM THE LIBRARY WAS NOT SENT AS A REMOVAL; '; else out := out || 'removed from the library: sent as a removal; '; end if;
+  if jsonb_array_length(j->'items') <> 1 or j->'items'->0->'rec' is distinct from jsonb_build_object('id', s1::text, 'deleted', true) then out := out || 'A SALE REMOVED FROM THE LIBRARY WAS NOT SENT AS A REMOVAL; '; else out := out || 'removed from the library after a refused change: the removal still goes; '; end if;
   -- the first full send is done only when a full send ends cleanly with nothing waiting
   perform public.dwellhub_send_end((lg->>'id')::uuid, '', true);
   if (select full_sent_at from public.dwellhub_link) is not null then out := out || 'FULL SEND MARKED DONE WITH SALES WAITING; '; end if;
-  insert into public.dwellhub_sent (sale_id, hash, status) select c.sale_id, c.hash, 'added' from public.dwellhub_current() c on conflict (sale_id) do update set hash = excluded.hash, status = 'added';
+  insert into public.dwellhub_sent (sale_id, hash, held_hash, status) select c.sale_id, c.hash, c.hash, 'added' from public.dwellhub_current() c on conflict (sale_id) do update set hash = excluded.hash, held_hash = excluded.held_hash, status = 'added';
   delete from public.dwellhub_sent where sale_id = s1;
   perform public.dwellhub_send_end((lg->>'id')::uuid, 'RB error', true);
   if (select full_sent_at from public.dwellhub_link) is not null then out := out || 'FULL SEND MARKED DONE AFTER AN ERROR; '; end if;

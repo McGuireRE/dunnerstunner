@@ -2,7 +2,7 @@
 // (tested without a network or database). Deployed like the others: a tiny index.ts imports this file's raw GitHub URL pinned to a
 // commit, as `dwellhub`. The gateway's JWT verification is OFF, because the daily cron job (056, "dwellhub-sweep") calls it with its
 // own secret and no sign-in; the handler itself refuses every other action unless the caller's own token is the agent's
-// (agent_dwellhub_status, asked as them, which checks is_agent()). Browsers on any site but the portal and the onboarding pages are
+// (agent_dwellhub_ok, asked as them, which checks is_agent()). Browsers on any site but the portal and the onboarding pages are
 // refused by CORS. No secret of DwellHub's is in the code or the environment: the tokens live in Supabase Vault (056).
 import { admin, corsFor } from "./shared.ts";
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
@@ -20,7 +20,8 @@ Deno.serve(makeHandler({
     const uc = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: authorization } }, auth: { persistSession: false } });
     const { data: u, error: ue } = await uc.auth.getUser();
     if (ue || !u?.user?.email) return null;
-    const { error } = await uc.rpc("agent_dwellhub_status");
+    const { data, error } = await uc.rpc("agent_dwellhub_ok");   // a quick check (the status reads the whole library)
+    if (data !== true) return null;
     return error ? null : u.user.email;
   },
   rpc,
