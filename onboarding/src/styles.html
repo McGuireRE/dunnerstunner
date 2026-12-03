@@ -862,6 +862,25 @@ body.portal .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* Screen economy (Tim, 3 December 2026): the whole portal is his alone, so the plain "Only you see this" label goes from every
    portal page. Labels that say more (until you issue it, review only, read-only for a lawyer) and the words beside private notes stay. */
 body.portal .agent-flag.af-plain { display: none !important; }
+/* Properties in the portal: chips with counts (no count tiles), one + New with a short menu, compact rows */
+.p-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.p-head h1 { margin-bottom: 0; }
+.p-menu { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0 auto; width: max-content; max-width: 100%; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / .14); }
+.p-menu[hidden] { display: none; }
+.p-menu .btn { text-align: left; }
+body.portal .tbl thead { display: none; }
+body.portal .tbl td.p-own { display: none; }
+body.portal .tbl tr.click td { vertical-align: middle; border-bottom-color: var(--line); }
+body.portal .tbl tr.click td:first-child { width: 100%; }
+body.portal .tbl tr.click td:first-child strong { display: block; }
+body.portal .tbl .p-sub { display: block; }
+body.portal .tbl tr.click td:nth-child(3) { text-align: right; }
+body.portal .tbl tr:last-child td { border-bottom: 0; }
+/* empty facts named once, on one line */
+.sum tr.not-given td { color: var(--muted); }
+/* one bar at the foot: the step bar's Home button (the footer menu steps aside on step-by-step pages) */
+.act-home { flex: none; display: inline-grid; place-items: center; min-width: 48px; padding-inline: 10px; }
+.act-home[hidden] { display: none; }
 /* the question mark an explanation folds under, and its balloon */
 .qm { display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; position: relative; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font: 600 14px/1 Barlow, system-ui, sans-serif; letter-spacing: 0; cursor: pointer; vertical-align: middle; }
 .qm::after { content: ""; position: absolute; inset: -9px; }   /* a 44 px place to tap */

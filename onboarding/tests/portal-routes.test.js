@@ -204,9 +204,10 @@ const out = {}; const errs = [];
   await p.click('#next'); await wait(p, 400); out.sec2 = await at(p);
   expect(out.sec2 === '/portal/properties/P1/inspection/I1/2', 'the next section has its own address: ' + out.sec2);
   await p.reload(); await wait(p, 1000); expect(!!(await p.$('.insp-tab.on[data-isecn="1"]')), 'reloading opens the same section');
-  c = await chrome(p); const boxes = await p.evaluate(() => { const r = e => e.getBoundingClientRect(); return { nav: r(document.getElementById('pNav')), bar: r(document.getElementById('actions')) }; });
-  out.stack = { nav: c.nav, barBottom: Math.round(boxes.bar.bottom), navTop: Math.round(boxes.nav.top) };
-  expect(c.nav && boxes.bar.bottom <= boxes.nav.top + 1 && boxes.bar.height > 0, 'the Back and Continue bar sits above the menu, not under it: ' + JSON.stringify(out.stack));
+  // Screen economy (3 December 2026): one bar at the foot. The menu steps aside for the Back and Continue bar, which gains Home.
+  c = await chrome(p); const boxes = await p.evaluate(() => { const r = e => e.getBoundingClientRect(), h = document.getElementById('actHome'); return { bar: r(document.getElementById('actions')), vh: window.innerHeight, home: !!h && !h.hidden && getComputedStyle(h).display !== 'none' ? Math.round(r(h).width) : 0 }; });
+  out.stack = { nav: c.nav, barBottom: Math.round(boxes.bar.bottom), vh: boxes.vh, home: boxes.home };
+  expect(!c.nav && Math.abs(boxes.bar.bottom - boxes.vh) <= 1 && boxes.bar.height > 0 && boxes.home >= 44, 'one bar: the menu steps aside, the step bar sits at the foot with a Home button: ' + JSON.stringify(out.stack));
   await shot(p, 'inspection_bar_and_menu_390');
   await p.goBack(); await wait(p, 800); out.leaveWalk = await at(p);
   expect(out.leaveWalk === '/portal/properties/P1', 'back from the walk-round goes to the page before it: ' + out.leaveWalk);
@@ -274,7 +275,8 @@ const out = {}; const errs = [];
   expect(out.savedClose === '/portal/properties/P2/agreement/A2' && c.nav, 'Save and close on page 2 goes to the agreement, menu back: ' + out.savedClose);
   // read-only review of a signed agreement: not in person, so the menu and up link show
   await open(p, 'properties/P1/agreement/A1/edit'); c = await chrome(p);
-  expect(!!(await p.$('.ttabs')) && c.nav && c.up === '/portal/properties/P1/agreement/A1', 'review only (signed): menu, and up to the agreement: ' + JSON.stringify(c));
+  // Screen economy (3 December 2026): a step-by-step page, so one bar at the foot: the step bar with Home, and the up link
+  expect(!!(await p.$('.ttabs')) && !c.nav && await p.isVisible('#actHome') && c.up === '/portal/properties/P1/agreement/A1', 'review only (signed): step bar with Home, and up to the agreement: ' + JSON.stringify(c));
   // a new agreement: once saved its address is its own; Back, Forward and a reload never make a second draft or property file
   const count = async () => { const d = await db(p); return [d.agreements.length, d.properties.length]; };
   await open(p, 'processes'); await p.click('#homeAgree'); await wait(p, 700);

@@ -46,7 +46,8 @@ const out = {}; const errs = [];
     prelistings: [{ id: 'L1', address: '3 Example Street, Dunedin', property_id: 'P2', contact_name: 'Owner Two', contact_email: 'owner2@example.com', status: 'submitted', appraisal: {}, answers: {}, plan: {}, created_at: now, updated_at: now }],
     agreement_variations: [{ id: 'V1', agreement_id: 'A1', number: 1, status: 'draft', changes: {}, created_at: now, updated_at: now }],
     property_forms: [{ id: 'F1', agreement_id: 'A1', property_id: 'P1', kind: 'healthy_homes', status: 'draft', data: {}, agent_data: {}, created_at: now, updated_at: now }],
-    property_offers: [], offer_blanks: [], offer_drafts: [], property_inspections: [],
+    property_offers: [], offer_blanks: [], offer_drafts: [],
+    property_inspections: [{ id: 'I1', property_id: 'P1', status: 'in_progress', facts: {}, declaration: {}, notes: {}, photos: [], stamps: {}, applied: {}, conflicts: {}, resolved: {}, sent_form_id: null, sent_at: null, created_by: 'agent-test@example.com', started_at: now, finished_at: null, created_at: now, updated_at: now }],
   };
   const signIn = async (p, base) => { await p.goto(base); await p.evaluate(s => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify(['agent-test@example.com'])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: 'agent-test@example.com' } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, seed); };
   const open = async (p, addr, ms) => { await p.goto(PB + addr); await wait(p, ms || 800); };
@@ -109,6 +110,44 @@ const out = {}; const errs = [];
     for (const a of ['properties', 'people', 'appraisals', 'properties/P1', 'settings/about', 'sales']) { await open(p, a, 900); o.flags[a] = [await plainFlags(p), await side(p)]; }
     await shot(p, `sales_${scheme}`);
     expect(Object.values(o.flags).every(([n, s]) => n === 0 && !s), scheme + ' no plain label and no sideways scroll on the other pages: ' + JSON.stringify(o.flags));
+    // ── pass 1b ──
+    // one bar at the foot: on a step-by-step page the menu steps aside and the step bar gains Home
+    const foot = () => p.evaluate(() => { const vis = el => !!el && !el.hidden && getComputedStyle(el).display !== 'none', n = document.getElementById('pNav'), a = document.getElementById('actions'), h = document.getElementById('actHome');
+      return { nav: vis(n), bar: vis(a), home: vis(h), barBottom: vis(a) ? Math.round(a.getBoundingClientRect().bottom) : null, homeW: vis(h) ? Math.round(h.getBoundingClientRect().width) : 0 }; });
+    await open(p, 'properties/P1/inspection/I1', 1100); o.stepFoot = await foot(); await shot(p, `stepbar_${scheme}`);
+    expect(!o.stepFoot.nav && o.stepFoot.bar && o.stepFoot.home && o.stepFoot.barBottom === 844 && o.stepFoot.homeW >= 44 && !(await side(p)), scheme + ' step page: one bar at the foot, with Home: ' + JSON.stringify(o.stepFoot));
+    await p.click('#actHome'); await wait(p, 900); o.homeFromStep = [await at(p), await foot()];
+    expect(o.homeFromStep[0] === '/portal/' && o.homeFromStep[1].nav && !o.homeFromStep[1].home, scheme + ' Home in the step bar goes Home, and the menu comes back: ' + JSON.stringify(o.homeFromStep));
+    // Properties: no count tiles; chips carry the counts; one + New with a short menu; compact rows that open
+    await open(p, 'properties', 900);
+    o.props = await p.evaluate(() => ({ stats: document.querySelectorAll('#main .stats, #main .stat').length, chips: Array.from(document.querySelectorAll('#main .chip-row .chip')).map(c => c.textContent.replace(/\s+/g, ' ').trim()), menuShut: document.getElementById('pNewMenu').hidden,
+      head: !!document.querySelector('#main thead') && getComputedStyle(document.querySelector('#main thead')).display, rows: Array.from(document.querySelectorAll('#main tr[data-prop]')).map(r => [r.querySelector('strong').textContent, r.querySelector('.p-sub') ? r.querySelector('.p-sub').textContent : '', Math.round(r.getBoundingClientRect().height)]), toolbar: !!document.querySelector('#main .toolbar #newAg') }));
+    expect(o.props.stats === 0 && JSON.stringify(o.props.chips) === JSON.stringify(['All 2', 'Before signing 1', 'Signed 1', 'Finished 0']) && o.props.menuShut && o.props.head === 'none' && !o.props.toolbar, scheme + ' Properties: chips with counts, no tiles, + New shut: ' + JSON.stringify(o.props));
+    expect(o.props.rows.length === 2 && o.props.rows.every(r => !/,/.test(r[0]) && /Dunedin/.test(r[1]) && r[2] <= 90) && o.props.rows.some(r => /Owner One|Onie/.test(r[1]) && /MRE-2026-1001/.test(r[1])), scheme + ' Properties: street on its own line, the rest below, compact: ' + JSON.stringify(o.props.rows));
+    await p.click('#pNew'); await wait(p, 200); o.newMenu = await p.$$eval('#pNewMenu:not([hidden]) button', l => l.map(b => b.textContent)); await shot(p, `properties_${scheme}`);
+    expect(JSON.stringify(o.newMenu) === JSON.stringify(['Disclosures check', 'Questions before we meet', "Let's agree: new agreement"]) && !(await side(p)), scheme + ' + New opens a short menu: ' + JSON.stringify(o.newMenu));
+    await p.click('#main h1'); await wait(p, 200); expect(await p.$eval('#pNewMenu', m => m.hidden), scheme + ' a tap elsewhere shuts the menu');
+    await p.click('#pNew'); await wait(p, 200); await p.click('#newPl'); await wait(p, 900); o.newGo = await at(p);
+    expect(o.newGo === '/portal/processes/appraisal', scheme + ' + New, Questions before we meet: starts it: ' + o.newGo);
+    await open(p, 'properties', 900); await p.click('tr[data-prop="P1"]'); await wait(p, 900);
+    expect((await at(p)) === '/portal/properties/P1', scheme + ' a row opens its property');
+    // the property file: explanations under question marks
+    o.pf = await p.evaluate(() => { const h = t => Array.from(document.querySelectorAll('#main h2, #main h3')).find(x => x.textContent.trim().startsWith(t)); const q = t => { const e = h(t); return !!e && !!e.querySelector('.qm'); };
+      return { profile: q('Property profile'), photos: q('Photos and documents'), dwellhub: q('Property file for DwellHub'), records: q('Public records'), limitsShown: /up to 25 MB each/.test(document.getElementById('main').innerText) }; });
+    expect(o.pf.profile && o.pf.photos && o.pf.dwellhub && o.pf.records && !o.pf.limitsShown, scheme + ' property file: explanations under question marks: ' + JSON.stringify(o.pf));
+    await p.tap('#repo h2 .qm'); await wait(p, 200); o.pfTip = await tip(p);
+    expect(o.pfTip && /25 MB each/.test(o.pfTip.text) && /Only you see these until you share one/.test(o.pfTip.text), scheme + ' the photos balloon keeps the privacy line: ' + JSON.stringify(o.pfTip));
+    await p.keyboard.press('Escape');
+    // the agreement page: empty Property Description rows named once
+    await open(p, 'properties/P1/agreement/A1', 1100);
+    o.desc = await p.evaluate(() => { const h = Array.from(document.querySelectorAll('#main h2')).find(x => x.textContent === 'Property Description'), t = h && h.nextElementSibling;
+      return t ? Array.from(t.querySelectorAll('tr')).map(r => r.cells[0].textContent + ': ' + r.cells[1].textContent.trim()) : null; });
+    await shot(p, `agreement_${scheme}`);
+    expect(o.desc && o.desc.filter(r => /^Not given:/.test(r)).length === 1 && o.desc.some(r => r === 'Not given: Construction, buyers will love, chattels, work done, weathertightness, methamphetamine, defects or notices, hazards') && !o.desc.some(r => /^(Construction|Hazards|Chattels):/.test(r)) && o.desc.some(r => /^Visiting professionals:/.test(r)), scheme + ' agreement: empty rows on one Not given line: ' + JSON.stringify(o.desc));
+    // About and contact: explanations under question marks
+    await open(p, 'settings/about', 1000);
+    o.about = await p.evaluate(() => ({ h1: !!document.querySelector('#spPage h1 .qm'), lede: !!document.querySelector('#spPage .lede'), reach: !!Array.from(document.querySelectorAll('#spPage h2')).find(h => /^Ways to reach you/.test(h.textContent) && h.querySelector('.qm')), pic: !!Array.from(document.querySelectorAll('#spPage h2')).find(h => /^Your picture/.test(h.textContent) && h.querySelector('.qm')) }));
+    expect(o.about.h1 && !o.about.lede && o.about.reach && o.about.pic && !(await side(p)), scheme + ' About and contact: ' + JSON.stringify(o.about));
     await A.ctx.close();
   }
 
@@ -117,8 +156,10 @@ const out = {}; const errs = [];
   const B = await mk(390, 'light'), q = B.p; await signIn(q, PK + '/onboarding/'); await q.goto(PK + '/onboarding/'); await wait(q, 900);
   await q.click('#navDash'); await wait(q, 900);
   out.onb = await q.evaluate(() => { const g = document.querySelector('.needs [data-need]'), f = Array.from(document.querySelectorAll('.agent-flag')).find(e => e.textContent.trim() === 'Only you see this');
-    return { portal: document.body.classList.contains('portal'), flag: !!f && getComputedStyle(f).display !== 'none', open: g ? [g.textContent, getComputedStyle(g).fontSize !== '0px', Math.round(g.getBoundingClientRect().width) > 40] : null }; });
+    return { portal: document.body.classList.contains('portal'), flag: !!f && getComputedStyle(f).display !== 'none', open: g ? [g.textContent, getComputedStyle(g).fontSize !== '0px', Math.round(g.getBoundingClientRect().width) > 40] : null,
+      stats: document.querySelectorAll('#main .stat').length, buttons: ['newInsp', 'newPl', 'newAg'].every(id => { const b = document.getElementById(id); return !!b && b.offsetParent !== null; }), head: getComputedStyle(document.querySelector('#main thead')).display, home: !!document.getElementById('actHome') }; });
   expect(!out.onb.portal && out.onb.flag && out.onb.open && out.onb.open[0] === 'Open' && out.onb.open[1] && out.onb.open[2], 'onboarding: the label and the Open buttons are as before: ' + JSON.stringify(out.onb));
+  expect(out.onb.stats === 4 && out.onb.buttons && out.onb.head !== 'none' && !out.onb.home, 'onboarding: the Dashboard tiles, table and three start buttons as before, no step-bar Home: ' + JSON.stringify(out.onb));
   await B.ctx.close();
 
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1)); await b.close();

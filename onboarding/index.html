@@ -870,6 +870,25 @@ body.portal .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 /* Screen economy (Tim, 3 December 2026): the whole portal is his alone, so the plain "Only you see this" label goes from every
    portal page. Labels that say more (until you issue it, review only, read-only for a lawyer) and the words beside private notes stay. */
 body.portal .agent-flag.af-plain { display: none !important; }
+/* Properties in the portal: chips with counts (no count tiles), one + New with a short menu, compact rows */
+.p-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.p-head h1 { margin-bottom: 0; }
+.p-menu { display: flex; flex-direction: column; gap: 6px; margin: 10px 0 0 auto; width: max-content; max-width: 100%; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 6px 20px rgb(0 0 0 / .14); }
+.p-menu[hidden] { display: none; }
+.p-menu .btn { text-align: left; }
+body.portal .tbl thead { display: none; }
+body.portal .tbl td.p-own { display: none; }
+body.portal .tbl tr.click td { vertical-align: middle; border-bottom-color: var(--line); }
+body.portal .tbl tr.click td:first-child { width: 100%; }
+body.portal .tbl tr.click td:first-child strong { display: block; }
+body.portal .tbl .p-sub { display: block; }
+body.portal .tbl tr.click td:nth-child(3) { text-align: right; }
+body.portal .tbl tr:last-child td { border-bottom: 0; }
+/* empty facts named once, on one line */
+.sum tr.not-given td { color: var(--muted); }
+/* one bar at the foot: the step bar's Home button (the footer menu steps aside on step-by-step pages) */
+.act-home { flex: none; display: inline-grid; place-items: center; min-width: 48px; padding-inline: 10px; }
+.act-home[hidden] { display: none; }
 /* the question mark an explanation folds under, and its balloon */
 .qm { display: inline-grid; place-items: center; width: 26px; height: 26px; flex: none; position: relative; padding: 0; border: 1px solid var(--muted); border-radius: 50%; background: none; color: var(--muted); font: 600 14px/1 Barlow, system-ui, sans-serif; letter-spacing: 0; cursor: pointer; vertical-align: middle; }
 .qm::after { content: ""; position: absolute; inset: -9px; }   /* a 44 px place to tap */
@@ -11534,8 +11553,7 @@ function lawyerForm(id, title, blurb) {
           <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>`}
       </div>
       ${locked ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="pfSave">Save the property file</button></div>'}
-      <h2>Property profile</h2>
-      <p class="small">Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.</p>
+      <h2>Property profile ${qm('Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.')}</h2>
       <div class="card" id="pfProfile"><div class="loading">Loading...</div></div>
       ${flags.length ? `<div class="card warnc"><h3>From the documents: talk these through</h3><ul class="small" style="margin:6px 0 0;padding-left:20px">${flags.map(f => `<li>${esc(f.text)} <span class="src-badge">From ${esc(f.source)}</span></li>`).join('')}</ul></div>` : ''}
       ${repoSectionHTML(id, docs)}
@@ -11801,7 +11819,7 @@ function lawyerForm(id, title, blurb) {
   }
   function repoSectionHTML(pid, docs) {
     return `<section class="repo" id="repo" data-pid="${esc(pid)}">
-      <h2>Photos and documents</h2>
+      <h2>Photos and documents ${qm('PDF, photos, Word, Excel or text, up to 25 MB each. Photos are made smaller and their location is taken out. Only you see these until you share one.')}</h2>
       <div class="card tight repo-add" id="repoDrop">
         <label class="f" for="repoKind" style="margin-top:0">What are you adding?</label>
         <select id="repoKind"><option value="">Photos as photos, documents from their name</option>${kindOptions('')}</select>
@@ -11810,13 +11828,11 @@ function lawyerForm(id, title, blurb) {
           <label class="btn ghost file-btn">Choose files<input type="file" multiple accept="${esc(REPO.ACCEPT)}" data-repo-in="files"></label>
         </div>
         <p class="small repo-droptext">Or drag files here.</p>
-        <p class="small" style="margin:0">PDF, photos, Word, Excel or text, up to 25 MB each. Photos are made smaller and their location is taken out. Only you see these until you share one.</p>
         <p class="small rq-err" data-rq-refused role="alert"></p>
         <div data-rq="${esc(pid)}"></div>
       </div>
       <div id="repoSaved">${repoSavedHTML(docs)}</div>
-      <div class="card tight"><h3 style="margin:0 0 4px">Property file for DwellHub</h3>
-        <p class="small" style="margin:0">One file with the property facts, the public record values with their source and date, and the list of photos and documents with their fingerprints. No files themselves, no owners' names or contact details, and no agency papers. Nothing is sent anywhere.</p>
+      <div class="card tight"><h3 style="margin:0 0 4px">Property file for DwellHub ${qm('One file with the property facts, the public record values with their source and date, and the list of photos and documents with their fingerprints. No files themselves, no owners\' names or contact details, and no agency papers. Nothing is sent anywhere.')}</h3>
         <div class="toolbar"><button class="btn ghost" type="button" id="repoExport">Download property file (JSON)</button></div></div>
     </section>`;
   }
@@ -12281,7 +12297,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const intro = '<p class="small" style="margin:0 0 8px">Title, land area, the council\'s rating valuation and rates, zone and hazards, from the councils\' own public records. Nothing is used until you tick it.</p>';
     const goBtn = (l, cls) => `<button class="btn ${cls || 'ghost'}" type="button" data-cr-go>${esc(l)}</button>`;
     const shell = (inner, cls) => `<div class="card tight cr-card ${cls || ''}" data-cr-card>${inner}</div>`;
-    if (!d) return shell(`<h3>Public records</h3>${intro}<div class="toolbar">${goBtn('Look up public records')}</div>`);
+    if (!d) return shell(PORTAL ? `<h3>Public records ${qm(intro.replace(/<[^>]+>/g, '').replace(/&#39;|\\'/g, "'"))}</h3><div class="toolbar">${goBtn('Look up public records')}</div>` : `<h3>Public records</h3>${intro}<div class="toolbar">${goBtn('Look up public records')}</div>`);
     if (d.loading) return shell(`<h3>Public records</h3><p class="small cr-wait" role="status">Looking up ${nt(ctx.address)} on public records...</p>`);
     if (d.offline) return shell(`<h3>Public records</h3><p class="small" role="status">The public records lookup will be available when there's signal. Everything else here carries on as normal.</p><div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
     if (d.slow) return shell(`<h3>Public records</h3><p class="small" role="status">The public records lookup is taking longer than usual. Try again in a moment. Everything else here carries on as normal.</p><div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
@@ -12368,8 +12384,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const onFile = { title_ref: p.title_ref, legal_description: p.legal_description, pLand: (p.description || {}).pLand };
     const rows = ks.sort((a, b) => order(a) - order(b)).map(k => { const v = f[k] || {}, kept = v.field && v.written === false;
       return `<div class="fact"><div class="k">${esc(v.label || k)}${kept ? ' <span class="src-badge">You kept your own</span>' : ''}</div><div class="v" style="font-weight:400">${kept ? `On the file: ${nt(onFile[v.field] || '')}<br><span class="small">Public record: ${nt(v.display || v.value)}</span>` : nt(v.display || v.value)}${v.note ? `<br><span class="small">${esc(v.note)}</span>` : ''}<br><span class="small">${crSrcLine(v)} You used it ${esc(crDay(v.used_at))}.</span><br><button class="btn link cr-rm" type="button" data-cr-rm="${esc(k)}">Remove</button></div></div>`; }).join('');
-    return `<div class="card ptile cr-tile no-print" id="crTile"><h3>Public records</h3>
-      ${rows || '<p class="small" style="margin:0 0 8px">Look the property up on the councils\' public records: title, land area, rating valuation, rates, zone and hazards.</p>'}
+    const why = 'Look the property up on the councils\' public records: title, land area, rating valuation, rates, zone and hazards.';
+    return `<div class="card ptile cr-tile no-print" id="crTile"><h3>Public records${PORTAL ? ' ' + qm(why) : ''}</h3>
+      ${rows || (PORTAL ? '' : `<p class="small" style="margin:0 0 8px">${esc(why)}</p>`)}
       <div id="crBox"><div class="toolbar"><button class="btn ghost" type="button" id="crStart">${ks.length ? 'Look again' : 'Look up public records'}</button></div></div></div>`;
   }
   function crWireProperty(p) {
@@ -12649,22 +12666,36 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
     main().innerHTML = `<div class="view-pad">
       <span class="agent-flag af-plain">Only you see this</span>
-      <h1>${PORTAL ? 'Properties' : 'Dashboard'}</h1>
-      <div class="stats">
+      ${PORTAL ? `<div class="p-head"><h1>Properties</h1><button class="btn primary" type="button" id="pNew" aria-haspopup="true" aria-expanded="false" aria-controls="pNewMenu">+ New</button></div>
+      <div class="p-menu" id="pNewMenu" hidden><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn ghost" type="button" id="newAg">Let's agree: new agreement</button></div>` : '<h1>Dashboard</h1>'}
+      ${PORTAL ? '' : `<div class="stats">
         ${PORTAL ? '' : `<button class="stat ${needs.length ? 'hot' : ''}" type="button" data-jump="needs"><div class="n">${needs.length}</div><div class="l">Need you</div></button>`}
         <button class="stat" type="button" data-filter="before"><div class="n">${count('before')}</div><div class="l">Before signing</div></button>
         <button class="stat" type="button" data-filter="signed"><div class="n">${count('signed')}</div><div class="l">Signed</div></button>
         <button class="stat" type="button" data-filter="done"><div class="n">${count('done')}</div><div class="l">Finished</div></button>
-      </div>
+      </div>`}
       ${PORTAL ? '' : `<h2 id="d-needs">Needs you</h2>
       ${needsHTML(needs)}
       <h2 id="d-props">Properties</h2>`}
       <div class="chip-row" role="tablist">${STAGE_GROUPS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}</div>
       ${shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
-      ${shown.map(r => { const la = latestAg(r); return `<tr class="click" data-prop="${r.id}" ${la ? `data-ag="${la.id}"` : ''} ${(r.prelistings || [])[0] ? `data-plrow="${r.prelistings[0].id}"` : ''}><td><strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}</td><td>${esc(owners(r) || '–')}</td><td>${stagePill(r.stage)}</td><td class="small hide-sm">${esc(fmtDT(r.updated_at))}</td></tr>`; }).join('')}
-      </tbody></table></div>` : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${props.length ? 'None here.' : 'No properties yet. Start with Questions before we meet or Let\'s agree.'}</p></div>`}
-      <div class="toolbar"><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn primary" type="button" id="newAg">Let's agree: new agreement</button></div>
+      ${shown.map(r => { const la = latestAg(r);
+        // the portal: street in bold on one line, then the rest of the address, owners and reference; the stage on the right
+        const a = String(r.address || ''), cut = a.indexOf(','), street = cut > 0 ? a.slice(0, cut) : a, rest = cut > 0 ? a.slice(cut + 1).trim() : '';
+        const first = PORTAL ? `<strong translate="no">${esc(street || '(no address yet)')}</strong><span class="small p-sub">${[rest ? `<span translate="no">${esc(rest)}</span>` : '', owners(r) ? `<span translate="no">${esc(owners(r))}</span>` : '', la ? esc(la.ref) : ''].filter(Boolean).join(' · ')}</span>`
+          : `<strong>${esc(r.address || '(no address yet)')}</strong>${la ? `<br><span class="small">${esc(la.ref)}</span>` : ''}`;
+        return `<tr class="click" data-prop="${r.id}" ${la ? `data-ag="${la.id}"` : ''} ${(r.prelistings || [])[0] ? `data-plrow="${r.prelistings[0].id}"` : ''}><td>${first}</td><td class="p-own">${esc(owners(r) || '–')}</td><td>${stagePill(r.stage)}</td><td class="small hide-sm">${esc(fmtDT(r.updated_at))}</td></tr>`; }).join('')}
+      </tbody></table></div>` : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${props.length ? 'None here.' : PORTAL ? 'No properties yet. Start one from + New.' : 'No properties yet. Start with Questions before we meet or Let\'s agree.'}</p></div>`}
+      ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="newInsp">Disclosures check</button><button class="btn ghost" type="button" id="newPl">Questions before we meet</button><button class="btn primary" type="button" id="newAg">Let\'s agree: new agreement</button></div>'}
     </div>`;
+    const pn = $('#pNew'), pm = $('#pNewMenu');
+    if (pn && pm) {
+      const shut = () => { pm.hidden = true; pn.setAttribute('aria-expanded', 'false'); };
+      pn.addEventListener('click', e => { e.stopPropagation(); pm.hidden = !pm.hidden; pn.setAttribute('aria-expanded', String(!pm.hidden)); if (!pm.hidden) $('button', pm).focus(); });
+      const away = e => { if (!document.body.contains(pm)) { document.removeEventListener('click', away); return; } if (!pm.hidden && !pm.contains(e.target)) shut(); };
+      document.addEventListener('click', away);
+      pm.addEventListener('keydown', e => { if (e.key === 'Escape') { shut(); pn.focus(); } });
+    }
     needsWire(needs, viewAgentDashboard);
     $$('[data-filter]').forEach(b => b.addEventListener('click', () => { DASH_FILTER = b.dataset.filter; viewAgentDashboard(); }));
     $$('[data-jump]').forEach(b => b.addEventListener('click', () => { const t = $('#d-' + b.dataset.jump); if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' }); }));
@@ -13365,15 +13396,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : ''}
       <h2>Property Description</h2>
       <div class="card"><table class="sum">
-        <tr><td>Property</td><td style="white-space:normal">${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}</td></tr>
-        <tr><td>Construction</td><td style="white-space:normal">${esc(an.pBuild || '')} · ${esc(an.pPark || '')} · ${esc(an.pHeat || '')}</td></tr>
-        <tr><td>Buyers will love</td><td style="white-space:normal">${esc(an.pLove || '')}</td></tr>
-        <tr><td>Chattels</td><td style="white-space:normal">${esc((an.chattels || []).join(', '))}${an.chatOther ? '. ' + esc(an.chatOther) : ''}</td></tr>
-        <tr><td>Work done</td><td style="white-space:normal">${an.work === 'yes' ? esc(an.workDetail) : an.work === 'no' ? 'None known' : ''}</td></tr>
-        <tr><td>Weathertightness</td><td style="white-space:normal">${an.wt === 'yes' ? esc(an.wtDetail) : an.wt === 'no' ? 'Not known' : ''}</td></tr>
-        <tr><td>Methamphetamine</td><td style="white-space:normal">${an.meth === 'yes' ? esc(an.methDetail) : an.meth === 'no' ? 'Not known' : ''}</td></tr>
-        <tr><td>Defects or notices</td><td style="white-space:normal">${an.def === 'yes' ? esc(an.defDetail) : an.def === 'no' ? 'Not known' : ''}</td></tr>
-        <tr><td>Hazards</td><td style="white-space:normal">${esc((an.hazards || []).join(', '))}${an.hazOther ? '. ' + esc(an.hazOther) : ''}</td></tr>
+        ${(() => {   // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
+          const rows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
+            ['Buyers will love', esc(an.pLove || '')],
+            ['Chattels', `${esc((an.chattels || []).join(', '))}${an.chatOther ? ((an.chattels || []).length ? '. ' : '') + esc(an.chatOther) : ''}`],
+            ['Work done', an.work === 'yes' ? esc(an.workDetail || '') : an.work === 'no' ? 'None known' : ''],
+            ['Weathertightness', an.wt === 'yes' ? esc(an.wtDetail || '') : an.wt === 'no' ? 'Not known' : ''],
+            ['Methamphetamine', an.meth === 'yes' ? esc(an.methDetail || '') : an.meth === 'no' ? 'Not known' : ''],
+            ['Defects or notices', an.def === 'yes' ? esc(an.defDetail || '') : an.def === 'no' ? 'Not known' : ''],
+            ['Hazards', `${esc((an.hazards || []).join(', '))}${an.hazOther ? ((an.hazards || []).length ? '. ' : '') + esc(an.hazOther) : ''}`]];
+          const given = rows.filter(r => r[1].trim()), missing = rows.filter(r => !r[1].trim()).map(r => r[0].toLowerCase());
+          return `<tr><td>Property</td><td style="white-space:normal">${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}</td></tr>`
+            + given.map(r => `<tr><td>${r[0]}</td><td style="white-space:normal">${r[1]}</td></tr>`).join('')
+            + (missing.length ? `<tr class="not-given"><td>Not given</td><td style="white-space:normal">${esc(missing.join(', ').replace(/^./, c => c.toUpperCase()))}</td></tr>` : '');
+        })()}
         <tr><td>Visiting professionals</td><td style="white-space:normal">McGuire present at every visit; quotes ${an.vQuotes === false ? 'not allowed' : 'allowed'}; sales assessments ${an.vSales ? 'allowed' : 'not allowed'}; ${esc((an.vNotice || 'Same day is fine').toLowerCase())} notice${an.vNotes ? '; ' + esc(an.vNotes) : ''}</td></tr>
         <tr><td>Other agents</td><td style="white-space:normal">${an.prior === 'yes' ? 'YES: ' + esc(priorText(an)) : 'None'}</td></tr>
         <tr><td>Interested buyers</td><td style="white-space:normal">${(an.interested || []).length ? an.interested.map(b => `${esc(b.name)}${b.phone ? ', ' + esc(b.phone) : ''}${b.email ? ', ' + esc(b.email) : ''} <strong>${b.exclude ? '(excluded 10 working days)' : '(Tim to negotiate)'}</strong>`).join('<br>') : (an.excluded ? esc(an.excluded) : 'None')}</td></tr>
@@ -19477,8 +19513,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const on = !!IS_AGENT && !!SESSION, inp = on && portalInPerson();
     document.body.classList.toggle('portal', on);
     const nav = $('#pNav'), upRow = $('#pUpRow'), up = $('#pUp');
+    // Screen economy (Tim, 3 December 2026): one bar at the foot at a time. On a step-by-step page (its Back and Continue bar
+    // showing) the footer menu steps aside and the bar gains a Home button, which asks about unsaved work like the menu does.
+    const bar = $('#actions'), stepBar = on && !inp && !!bar && !bar.hidden, home = $('#actHome');
+    if (home) home.hidden = !stepBar;
     if (nav) {
-      nav.hidden = !on || inp;
+      nav.hidden = !on || inp || stepBar;
       const sec = CUR == null ? null : CUR.split('/')[0];
       $$('a', nav).forEach(a => { const here = sec !== null && a.dataset.plink === (sec === 'translations' ? '-' : sec); if (here) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     }
@@ -19501,6 +19541,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     // a vendor starts signing on a pad: from now on this page is in person (Back, Forward, the logo and the menu stay away)
     document.addEventListener('pointerdown', e => { const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'); if (cv) portalPadStarted(cv); }, true);
+    const hb = document.createElement('button'); hb.type = 'button'; hb.id = 'actHome'; hb.className = 'btn ghost act-home'; hb.hidden = true; hb.setAttribute('aria-label', 'Home');
+    hb.innerHTML = '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/></svg>';
+    $('#actions .actions-in').prepend(hb); hb.addEventListener('click', () => portalNav(''));
     const nav = document.createElement('nav'); nav.className = 'pnav no-print'; nav.id = 'pNav'; nav.setAttribute('aria-label', 'Portal menu'); nav.hidden = true;
     nav.innerHTML = `<div class="pnav-in">${[['', 'Home'], ['properties', 'Properties'], ['people', 'People'], ['processes', 'Processes'], ['appraisals', 'Appraisals']].map(([p, t]) => plink(p, t)).join('')}</div>`;
     document.body.appendChild(nav);
@@ -21392,16 +21435,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const st = { photo_path: row.photo_path || null, about: { tim: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).tim || {}), agency: Object.assign({ heading: '', body: '', image_path: null }, (row.about || {}).agency || {}) },
       channels: Object.keys(CHANNELS).map(k => Object.assign({ key: k, on: false, value: '' }, (row.channels || []).find(c => c.key === k) || {})).sort((a, b) => { const ia = (row.channels || []).findIndex(c => c.key === a.key), ib = (row.channels || []).findIndex(c => c.key === b.key); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib); }) };
     const draw = () => {
-      main().innerHTML = `<div class="view-pad sp" id="spPage"><span class="agent-flag af-plain">Only you see this</span><h1>About and contact</h1>
-        <p class="lede">One place for your picture, your contact details and your About. Every page uses them: the circle in the header, the overlay it opens, and your appraisals.</p>
-        <h2>Your picture</h2><div class="card tight"><div class="sp-photo">${st.photo_path ? `<img class="sp-circle" src="${esc(sitePublicUrl(st.photo_path))}" alt="Your picture">` : '<span class="sp-circle sp-none" aria-hidden="true"></span>'}
-          <div><label class="btn ghost" id="spPhotoPick">${st.photo_path ? 'Change your picture' : 'Choose a picture'}<input type="file" id="spPhoto" accept="image/jpeg,image/png,image/webp" hidden></label>${st.photo_path ? '<button class="btn link" type="button" id="spPhotoRm">Remove it</button>' : ''}
-          <p class="small" style="margin:6px 0 0">Made square from the middle, and about ${SP_PHOTO_PX} px. With no picture, no circle shows.</p></div></div></div>
+      main().innerHTML = `<div class="view-pad sp" id="spPage"><span class="agent-flag af-plain">Only you see this</span><h1>About and contact ${qm('One place for your picture, your contact details and your About. Every page uses them: the circle in the header, the overlay it opens, and your appraisals.')}</h1>
+        <h2>Your picture ${qm(`Made square from the middle, and about ${SP_PHOTO_PX} px. With no picture, no circle shows.`)}</h2><div class="card tight"><div class="sp-photo">${st.photo_path ? `<img class="sp-circle" src="${esc(sitePublicUrl(st.photo_path))}" alt="Your picture">` : '<span class="sp-circle sp-none" aria-hidden="true"></span>'}
+          <div><label class="btn ghost" id="spPhotoPick">${st.photo_path ? 'Change your picture' : 'Choose a picture'}<input type="file" id="spPhoto" accept="image/jpeg,image/png,image/webp" hidden></label>${st.photo_path ? '<button class="btn link" type="button" id="spPhotoRm">Remove it</button>' : ''}</div></div></div>
         <h2>Your details</h2><div class="card tight">
           <label class="f" for="spName" style="margin-top:0">Name</label><input type="text" id="spName" maxlength="80" value="${esc(row.name)}">
           <label class="f" for="spLic">Licence line <span class="opt">(optional)</span></label><input type="text" id="spLic" maxlength="160" value="${esc(row.licence)}" placeholder="Licensed salesperson, REAA 2008">
           <div class="row2"><div><label class="f" for="spPhone">Phone</label><input type="tel" id="spPhone" maxlength="30" value="${esc(row.phone)}"></div><div><label class="f" for="spEmail">Email</label><input type="email" id="spEmail" maxlength="254" value="${esc(row.email)}"></div></div></div>
-        <h2>Ways to reach you</h2><div class="card tight"><p class="small" style="margin:0 0 6px">Each one you switch on shows as a button, in this order. One with no detail doesn't show. "Send a message" is a short form for people signed in to your pages; you read the messages on Needs you, and you get an email for each.</p>
+        <h2>Ways to reach you ${qm('Each one you switch on shows as a button, in this order. One with no detail doesn\'t show. "Send a message" is a short form for people signed in to your pages; you read the messages on Needs you, and you get an email for each.')}</h2><div class="card tight">
           <ol class="sp-ch">${st.channels.map((c, i) => { const d = CHANNELS[c.key]; return `<li data-ch="${c.key}"><label class="choice cb"><input type="checkbox" data-ch-on="${c.key}"${c.on ? ' checked' : ''}><span class="mark"></span><span class="ct">${esc(d.label)}</span></label>
             ${d.re ? `<input type="text" data-ch-val="${c.key}" aria-label="${esc(d.label)} detail" value="${esc(c.value || '')}" placeholder="${esc(d.ph)}">` : `<span class="small">${c.key === 'form' ? 'The form' : 'Uses your ' + (c.key === 'email' ? 'email' : 'phone')}</span>`}
             <span class="sp-mv"><button class="btn link" type="button" data-ch-up="${i}"${i ? '' : ' disabled'} aria-label="Move ${esc(d.label)} up">Up</button><button class="btn link" type="button" data-ch-dn="${i}"${i < st.channels.length - 1 ? '' : ' disabled'} aria-label="Move ${esc(d.label)} down">Down</button></span></li>`; }).join('')}</ol></div>
