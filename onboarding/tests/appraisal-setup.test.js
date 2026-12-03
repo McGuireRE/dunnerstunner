@@ -105,7 +105,7 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   await p.click('#homeReport'); await wait(p); expect((await at(p)) === '/portal/appraisals/new', 'the tile opens New appraisal');
   await p.goto(PB + 'properties/P1'); await wait(p, 900);
   expect(!!(await p.$('#apsTile a[data-plink="appraisals/new/P1"]')), 'the property file has an Appraisal report entry');
-  await p.click('#apsTile a[data-plink="appraisals/new/P1"]'); await wait(p);
+  await p.click('#pf-apr > summary'); await p.click('#apsTile a[data-plink="appraisals/new/P1"]'); await wait(p);
   out.fromProp = { at: await at(p), lede: await p.textContent('#apsNew .lede') };
   expect(out.fromProp.at === '/portal/appraisals/new/P1' && /12 Sample Road, Liberton/.test(out.fromProp.lede), 'opened for that property: ' + JSON.stringify(out.fromProp));
 

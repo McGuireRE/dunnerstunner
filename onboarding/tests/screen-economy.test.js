@@ -2,7 +2,9 @@
 // Covers, in the portal: the plain "Only you see this" label gone from every page while labels that say more stay; Processes as
 // one row each, about one phone screen, with each explanation under its question mark (tap opens, tap again or Escape closes, a
 // tap elsewhere closes, the row itself still starts the process); Home with whole rows that open and three Start links; Forms
-// rows that open; no sideways scroll at 390 px, light and dark. And at /onboarding (not the portal): everything as before.
+// rows that open; no sideways scroll at 390 px, light and dark. Pass 2: the property file with one stage line, the next step
+// open, every other tile folded to one line with its key fact, and the facts once in two columns. And at /onboarding (not the
+// portal): everything as before.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
@@ -132,12 +134,51 @@ const out = {}; const errs = [];
     await open(p, 'properties', 900); await p.click('tr[data-prop="P1"]'); await wait(p, 900);
     expect((await at(p)) === '/portal/properties/P1', scheme + ' a row opens its property');
     // the property file: explanations under question marks
-    o.pf = await p.evaluate(() => { const h = t => Array.from(document.querySelectorAll('#main h2, #main h3')).find(x => x.textContent.trim().startsWith(t)); const q = t => { const e = h(t); return !!e && !!e.querySelector('.qm'); };
-      return { profile: q('Property profile'), photos: q('Photos and documents'), dwellhub: q('Property file for DwellHub'), records: q('Public records'), limitsShown: /up to 25 MB each/.test(document.getElementById('main').innerText) }; });
-    expect(o.pf.profile && o.pf.photos && o.pf.dwellhub && o.pf.records && !o.pf.limitsShown, scheme + ' property file: explanations under question marks: ' + JSON.stringify(o.pf));
-    await p.tap('#repo h2 .qm'); await wait(p, 200); o.pfTip = await tip(p);
-    expect(o.pfTip && /25 MB each/.test(o.pfTip.text) && /Only you see these until you share one/.test(o.pfTip.text), scheme + ' the photos balloon keeps the privacy line: ' + JSON.stringify(o.pfTip));
+    // ── pass 2: the property file folds ──
+    // one stage line, the next step open, every other tile on one line with its key fact, explanations on the folded lines
+    await p.waitForSelector('#pfProfGrid, #pfProfile .pf-none, #pfProfile p');
+    const folds = () => p.evaluate(() => Array.from(document.querySelectorAll('.pfold')).map(f => [f.dataset.pfold, f.querySelector('.pfold-t').textContent.replace('?', '').trim(), (f.querySelector('.pfold-f') || {}).textContent || '', f.open, !!f.querySelector(':scope > summary .qm')]));
+    o.pf = await p.evaluate(() => { const m = document.getElementById('main'), vis = e => !!e && e.offsetParent !== null;
+      return { strip: !!m.querySelector('.stg-strip'), stage: m.querySelector('.pf-stage').innerText.replace(/\s+/g, ' '), move: vis(document.getElementById('pfMove')), next: vis(m.querySelector('.pf-next [data-agopen]')), chips: Array.from(m.querySelectorAll('.pf-jump .chip')).map(c => c.textContent),
+        h2: Array.from(m.querySelectorAll('h2')).filter(vis).map(h => h.textContent.trim()), limitsShown: /up to 25 MB each/.test(m.innerText), dwellhub: !!Array.from(m.querySelectorAll('#repo h3')).find(h => /^Property file for DwellHub/.test(h.textContent) && h.querySelector('.qm')),
+        h: Math.round(m.querySelector('.pf-page').getBoundingClientRect().height), rowH: Math.max(...Array.from(m.querySelectorAll('.pfold:not([open])')).map(f => Math.round(f.getBoundingClientRect().height))) }; });
+    o.folds = await folds(); await shot(p, `property_${scheme}`);
+    expect(!o.pf.strip && /^On the market Stop 7 of 9 · since /.test(o.pf.stage) && o.pf.move && o.pf.next, scheme + ' property file: one stage line with Move to, and the next step open: ' + JSON.stringify(o.pf));
+    expect(JSON.stringify(o.pf.chips) === JSON.stringify(['Selling', 'Property', 'Owners', 'Disclosures', 'Files']) && !o.pf.h2.length && !o.pf.limitsShown && o.pf.dwellhub, scheme + ' property file: jump chips, no long headings or explanations: ' + JSON.stringify(o.pf));
+    expect(JSON.stringify(o.folds.map(f => f[0])) === JSON.stringify(['fv', 'apr', 'off', 'forms', 'prop', 'own', 'insp', 'cr', 'files', 'stage', 'hist']) && o.folds.every(f => f[3] === (f[0] === 'prop')), scheme + ' property file: every tile folds, only Property open: ' + JSON.stringify(o.folds));
+    const ff = Object.fromEntries(o.folds.map(f => [f[0], f]));
+    expect(ff.off[2] === 'Form off · no offers' && ff.own[2] === 'Onie' && ff.insp[2] === 'Started, not finished' && ff.cr[2] === 'Not looked up' && ff.files[2] === 'None yet' && /^Stop 7 of 9/.test(ff.stage[2]) && ff.hist[2] === 'Agreement countersigned' && ff.forms[2] === '0 of 1 signed', scheme + ' property file: each folded line carries its key fact: ' + JSON.stringify(o.folds));
+    expect(ff.prop[4] && ff.cr[4] && ff.files[4], scheme + ' property file: explanations sit on the folded lines: ' + JSON.stringify(o.folds));
+    expect(o.pf.h <= 844 * 1.8 && o.pf.rowH <= 60, scheme + ' property file: under two phone screens (it was 6.6), one line per folded tile: ' + JSON.stringify([o.pf.h, o.pf.rowH]));
+    // a question mark on a folded line opens its balloon, not the tile
+    await p.tap('#pf-files > summary .qm'); await wait(p, 200); o.pfTip = await tip(p);
+    expect(o.pfTip && /25 MB each/.test(o.pfTip.text) && /Only you see these until you share one/.test(o.pfTip.text) && !(await p.$eval('#pf-files', f => f.open)), scheme + ' the photos balloon keeps the privacy line and leaves the tile shut: ' + JSON.stringify(o.pfTip));
     await p.keyboard.press('Escape');
+    // a jump chip opens its tile; Move to opens the stage tile with its moves; a redraw keeps the open tiles open
+    await p.click('[data-pfjump="files"]'); await wait(p, 300);
+    expect(await p.$eval('#pf-files', f => f.open && f.querySelector('[data-repo-in="camera"]').offsetParent !== null), scheme + ' the Files chip opens Photos and documents');
+    await p.click('#pfMove'); await wait(p, 300); o.moves = await p.$$eval('#pf-stage[open] [data-stg]', l => l.filter(b => b.offsetParent !== null).map(b => b.textContent));
+    expect(JSON.stringify(o.moves) === JSON.stringify(['Under offer', 'Sold', 'Withdraw it']), scheme + ' Move to opens the stage tile with its moves: ' + JSON.stringify(o.moves));
+    await p.click('#pf-stage [data-stg="under_offer"]'); await wait(p, 200); await p.click('#stgYes'); await wait(p, 1200);
+    o.afterMove = await p.evaluate(() => ({ stage: document.querySelector('.pf-stage').innerText.replace(/\s+/g, ' '), open: Array.from(document.querySelectorAll('.pfold[open]')).map(f => f.dataset.pfold) }));
+    expect(/^Under offer Stop 8 of 9/.test(o.afterMove.stage) && JSON.stringify(o.afterMove.open) === JSON.stringify(['prop', 'files', 'stage']), scheme + ' after a move the stage line follows and the open tiles stay open: ' + JSON.stringify(o.afterMove));
+    // a link to a part of the file opens that part
+    await open(p, 'properties/P1/offers', 1100); expect(await p.$eval('#pf-off', f => f.open) && !(await side(p)), scheme + ' the offers link opens the Offers tile');
+    // the facts once, in two columns: the profile's value where it has one, else the file's own; empty ones on one line
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); const x = d.properties.find(r => r.id === 'P1'); x.title_ref = 'OT1/1'; x.description = { pType: 'House', pBed: '3', pBath: '1', pLand: '640' }; localStorage.setItem('mockdb', JSON.stringify(d)); });
+    await open(p, 'properties/P1', 1200);
+    o.facts = await p.evaluate(() => { const g = document.getElementById('pfProfGrid'), cs = Array.from(g.querySelectorAll('.pf-fact')), r = cs.map(c => c.getBoundingClientRect());
+      return { keys: cs.map(c => c.dataset.prof), twoCols: r.length > 1 && Math.round(r[0].top) === Math.round(r[1].top) && r[1].left > r[0].right, none: (document.querySelector('#pfProfile .pf-none') || {}).textContent || '', table: !!document.querySelector('#main table.sum'), fact: document.querySelector('#pf-prop .pfold-f').textContent, edit: !!document.getElementById('pfEdit') }; });
+    await shot(p, `property_facts_${scheme}`);
+    expect(new Set(o.facts.keys).size === o.facts.keys.length && ['title_ref', 'pType', 'pBed', 'pBath', 'pLand'].every(k => o.facts.keys.includes(k)) && o.facts.twoCols && !o.facts.table && !o.facts.edit, scheme + ' property file: each fact once, in two columns: ' + JSON.stringify(o.facts));
+    expect(/^Not given: /.test(o.facts.none) && /construction/.test(o.facts.none) && !/bedrooms/i.test(o.facts.none) && o.facts.fact === '3 bed · 1 bath · 640 m²' && !(await side(p)), scheme + ' property file: empty facts on one line, key fact on the folded line: ' + JSON.stringify(o.facts));
+    // before an agreement: the form folds under the facts, and Save still saves it
+    await open(p, 'properties/P2', 1200);
+    o.p2 = await p.evaluate(() => ({ edit: document.getElementById('pfEdit').open, save: document.getElementById('pfSave').offsetParent !== null, stage: document.querySelector('.pf-stage').innerText.replace(/\s+/g, ' '), move: !!document.getElementById('pfMove') }));
+    await p.fill('#pfd_pBed', '4'); await p.click('#pfSave'); await wait(p, 1200);
+    o.p2after = await p.evaluate(() => ({ bed: JSON.parse(localStorage.getItem('mockdb')).properties.find(r => r.id === 'P2').description.pBed, cell: (document.querySelector('#pfProfile [data-prof="pBed"] .v') || {}).textContent || '', edit: document.getElementById('pfEdit').open }));
+    expect(o.p2.edit && o.p2.save && !o.p2.move && /^Questionnaire Stop 2 of 9/.test(o.p2.stage), scheme + ' a new property: the form is open (nothing to show yet), no Move to: ' + JSON.stringify(o.p2));
+    expect(o.p2after.bed === '4' && /^4/.test(o.p2after.cell) && !o.p2after.edit && !(await side(p)), scheme + ' Save keeps what was typed, shows it as a fact and folds the form: ' + JSON.stringify(o.p2after));
     // the agreement page: empty Property Description rows named once
     await open(p, 'properties/P1/agreement/A1', 1100);
     o.desc = await p.evaluate(() => { const h = Array.from(document.querySelectorAll('#main h2')).find(x => x.textContent === 'Property Description'), t = h && h.nextElementSibling;
@@ -160,6 +201,9 @@ const out = {}; const errs = [];
       stats: document.querySelectorAll('#main .stat').length, buttons: ['newInsp', 'newPl', 'newAg'].every(id => { const b = document.getElementById(id); return !!b && b.offsetParent !== null; }), head: getComputedStyle(document.querySelector('#main thead')).display, home: !!document.getElementById('actHome') }; });
   expect(!out.onb.portal && out.onb.flag && out.onb.open && out.onb.open[0] === 'Open' && out.onb.open[1] && out.onb.open[2], 'onboarding: the label and the Open buttons are as before: ' + JSON.stringify(out.onb));
   expect(out.onb.stats === 4 && out.onb.buttons && out.onb.head !== 'none' && !out.onb.home, 'onboarding: the Dashboard tiles, table and three start buttons as before, no step-bar Home: ' + JSON.stringify(out.onb));
+  await q.click('tr[data-prop="P2"]'); await wait(q, 1200);
+  out.onbPf = await q.evaluate(() => ({ strip: !!document.querySelector('.stg-strip .stg.on'), folds: document.querySelectorAll('.pfold, .pf-jump, .pf-stage').length, tiles: document.querySelectorAll('.ptiles > .ptile').length, h2: Array.from(document.querySelectorAll('#main h2')).map(h => h.textContent.replace('?', '').trim()), table: !!document.getElementById('pfProfile'), save: !!document.getElementById('pfSave') }));
+  expect(out.onbPf.strip && out.onbPf.folds === 0 && out.onbPf.tiles >= 5 && ['Owners', 'The property', 'Property profile', 'Photos and documents'].every(t => out.onbPf.h2.includes(t)) && out.onbPf.save, 'onboarding: the property file is the long page as before: ' + JSON.stringify(out.onbPf));
   await B.ctx.close();
 
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1)); await b.close();

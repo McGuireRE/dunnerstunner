@@ -889,6 +889,47 @@ body.portal .tbl tr:last-child td { border-bottom: 0; }
 .qm-tip { position: fixed; z-index: 30; box-sizing: border-box; background: var(--ink); color: var(--surface); font-size: 15px; line-height: 1.4; padding: 10px 12px; border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
 h1 .qm { margin-left: 6px; }
 @media print { .qm, .qm-tip { display: none !important; } }
+/* Screen economy pass 2: the property file in the portal. One stage line, the next step open, every other tile folded to one
+   line with its key fact, and the property's facts once in two columns */
+.pf-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 10px; }
+.pf-stage .chip, .pf-jump .chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 36px; white-space: nowrap; flex: none; }
+.pf-stage .chip:focus-visible, .pf-jump .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-page .pf-next { border-color: var(--accent); margin: 10px 0; padding: 12px 14px; }
+.pf-page .pf-next h3 { margin: 0 0 4px; }
+.pf-page .pf-next p { margin: 0 0 6px; }
+.pf-jump { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.pf-jump::-webkit-scrollbar { display: none; }
+.pfolds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 14px; }
+.pfolds > .toolbar { margin: 2px 0; }
+.pfold { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.pfold, .pfold > .card, .pfold > .repo { scroll-margin-top: 118px; }   /* clear of the header when a chip or a link jumps here */
+.pfold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 14px; cursor: pointer; font-weight: 600; }
+.pfold > summary::-webkit-details-marker { display: none; }
+.pfold > summary::after { content: "+"; font-size: 22px; line-height: 1; font-weight: 400; color: var(--muted); flex: none; width: 14px; text-align: center; }
+.pfold[open] > summary::after { content: "\2212"; }
+.pfold[open] > summary { border-bottom: 1px solid var(--line); }
+.pfold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+.pfold-t { flex: none; max-width: 62%; display: inline-flex; align-items: center; gap: 8px; }
+.pfold-f { margin-left: auto; font-weight: 400; font-size: 14px; color: var(--muted); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfold > summary > .qm + .pfold-f, .pfold > summary > .qm:last-child { margin-left: auto; }
+.pfold > summary > .pfold-t + .qm { margin-left: 0; }
+.pfold > summary > .qm ~ .pfold-f { margin-left: auto; }
+.pfold > .card { border: 0; margin: 0; background: none; padding: 12px 14px; border-radius: 0 0 10px 10px; }
+.pfold:not(.keep-h) > .card > h3:first-child, .pfold > .repo > h2:first-child { display: none; }
+.pfold.keep-h > .card + .card { border-top: 1px solid var(--line); }
+.pfold > .repo, .pfold-b { padding: 4px 14px 12px; }
+.pfold-b > .card:first-child { margin-top: 8px; }
+.pf-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+.pf-fact { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.pf-fact.w { grid-column: 1 / -1; }
+.pf-fact .k { font-size: 13px; color: var(--muted); }
+.pf-fact .v { font-weight: 500; }
+.pf-fact .pfother { margin-top: 2px; }
+.pf-fact .btn.link { padding: 0; }
+.pf-none, .pf-foot { margin: 8px 0 0; color: var(--muted); }
+.pf-edit { margin-top: 10px; border-top: 1px solid var(--line); }
+.pf-edit > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--accent); }
+@media print { .pfold > summary::after, .pf-jump, #pfMove { display: none !important; } }
 /* Processes: one row each, the explanation under its question mark */
 #pProc .home-tiles { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; margin: 6px 0 16px; padding: 2px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; counter-reset: proc; }
 #pProc .home-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 0; align-items: center; position: relative; min-height: 54px; padding: 9px 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); transform: none; }

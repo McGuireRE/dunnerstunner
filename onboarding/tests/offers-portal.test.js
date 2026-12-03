@@ -72,12 +72,12 @@ const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK
   // ── 1. signed in at the portal; an offer drafted and approved there ──
   process.stderr.write('step 1\n');
   await p.goto(PB); await p.evaluate(([s, a]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([a])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: a } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed, AGENT]);
-  await p.goto(PB + 'properties/P1'); await p.waitForSelector('#offTile');
+  await p.goto(PB + 'properties/P1/offers'); await p.waitForSelector('#offTile');
   // the portal bundle carries every script index.html does, the signing and negotiation cores included (merge of P1 with phases 3 and 4)
   expect(await p.evaluate(() => !!(window.DRAFT && window.SIGN && window.NEGO && window.SIGN.makePlaces && window.NEGO.nextTermNo)), 'the portal has the drafting, signing and negotiation cores');
   await rpc('agent_offer_link', { p_property: 'P1', p_action: 'open' });
   const oid = (await rpc('agent_offer_add', { p_property: 'P1', p_offer: offer })).data;
-  await p.goto(PB + 'properties/P1'); await p.waitForSelector('#offTile');
+  await p.goto(PB + 'properties/P1/offers'); await p.waitForSelector('#offTile');
   await p.setInputFiles('#drFile', { name: 'Agreement pack.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await SB.make({ cca: true })) });
   await p.waitForSelector('#drMap', { timeout: 30000 }); await p.click('#drApprove'); await p.waitForSelector('#offTile');
   await p.click(`[data-offer="${oid}"]`); await p.waitForSelector('#drDraftBtn'); await p.click('#drDraftBtn'); await p.waitForSelector('#drReview', { timeout: 30000 });

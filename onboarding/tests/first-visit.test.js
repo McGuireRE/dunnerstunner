@@ -264,7 +264,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       // ── 5. From the property file, and from an appointment ──
       await p.goto(PB + 'properties/P1'); await wait(900);
       expect(!!(await p.$(`#fvTile [data-fvopen="${vid}"]`)), tag + ': the property file lists its first visit');
-      await p.click(`#fvTile [data-fvopen="${vid}"]`); await wait(800);
+      await p.click('#pf-fv > summary'); await p.click(`#fvTile [data-fvopen="${vid}"]`); await wait(800);
       expect((await at()).startsWith(`/portal/properties/P1/first-visit/${vid}`), tag + ': and opens it: ' + (await at()));
       await p.goto(PB + 'processes/first-visit'); await wait(800);
       await p.click('[data-fvpl="L2"]'); await wait(1500);

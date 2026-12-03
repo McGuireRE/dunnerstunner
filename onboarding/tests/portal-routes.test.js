@@ -309,7 +309,7 @@ const out = {}; const errs = [];
   // a form waiting for the vendors to sign: a normal page (menu, up link, Back) until a vendor pad is drawn on
   const seedF = JSON.parse(JSON.stringify(seed)); seedF.property_forms.push({ id: 'F3', agreement_id: 'A1', property_id: 'P1', kind: 'healthy_homes', status: 'ready', data: {}, agent_data: {}, created_at: now, updated_at: now });
   await p.evaluate(s => localStorage.setItem('mockdb', JSON.stringify(s)), seedF);
-  await open(p, 'properties/P1'); await p.click('[data-fopen="F3"]'); await wait(p, 900);
+  await open(p, 'properties/P1'); await p.click('#pf-forms > summary'); await p.click('[data-fopen="F3"]'); await wait(p, 900);
   out.formAt = await at(p); c = await chrome(p); out.formPad = !!(await p.$('#main canvas[id^="fpad_"]'));
   expect(out.formAt === '/portal/properties/P1/forms/F3' && out.formPad && c.nav && c.up === '/portal/properties/P1' && !(await p.isVisible('#pExit')), 'a form ready to sign, nothing drawn: menu, up link, no Stop signing: ' + JSON.stringify(c) + ' pad ' + out.formPad);
   asked = []; await p.click('#pNav a:has-text("Home")'); await wait(p, 700); expect((await at(p)) === '/portal/' && !asked.length, 'nothing drawn: the menu leaves');
@@ -335,7 +335,7 @@ const out = {}; const errs = [];
   const seed2 = JSON.parse(JSON.stringify(seed)); seed2.property_forms = [{ id: 'F2', agreement_id: 'A1', property_id: 'P1', kind: 'vendor_declaration', status: 'signed', signed_at: now, countersigned_at: null, data: { answers: {} }, agent_data: {}, created_at: now, updated_at: now }];
   seed2.form_signatures = [{ id: 'FS1', form_id: 'F2', person_id: 'AP1', signed_at: now, image: '' }];
   await p.evaluate(s => localStorage.setItem('mockdb', JSON.stringify(s)), seed2);
-  await open(p, 'properties/P1'); await p.click('[data-fopen="F2"]').catch(() => null); await wait(p, 800);
+  await open(p, 'properties/P1'); await p.click('#pf-forms > summary'); await p.click('[data-fopen="F2"]').catch(() => null); await wait(p, 800);
   if ((await at(p)) !== '/portal/properties/P1/forms/F2') await open(p, 'properties/P1/forms/F2', 900);
   out.counterPad = !!(await p.$('#fSigA')); c = await chrome(p);
   expect(out.counterPad && c.nav && c.up === '/portal/properties/P1', 'countersigning: Tim\'s own pad, the menu and up link stay: ' + JSON.stringify(c));
