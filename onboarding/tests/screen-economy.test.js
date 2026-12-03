@@ -280,6 +280,14 @@ const out = {}; const errs = [];
     await p.click('[data-hstep="2"]'); await chip('hr_tol', 'N'); await p.fill('#hReq', '6.1'); await p.click('[data-hstep="3"]'); await chip('hs_m1', 'N'); await p.click('#hSave'); await wait(p, 700);
     o.old2 = await stNow();
     expect(Object.keys(OLD).every(k => k === 'h1' ? o.old2.h1 === '6.1' : k === 'm1' ? o.old2.m1 === 'N: to stormwater' : o.old2[k] === OLD[k]), scheme + ' Healthy Homes: only the answer Tim changed is rewritten: ' + JSON.stringify(o.old2));
+    // details typed under an answer that follows page 2 make it Tim's own: page 2 no longer changes it, on this visit or the next
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), f = d.property_forms.find(x => x.id === 'F1'); f.agent_data.st.h3 = ''; f.agent_data.res.tol = 'Y'; localStorage.setItem('mockdb', JSON.stringify(d)); });
+    await open(p, 'properties/P1/forms/F1', 1000); await p.click('[data-hstep="3"]'); await wait(p, 200); o.det0 = await s3('h3');
+    await p.fill('[data-hsyn="h3"] [data-hsd]', '0.4 kW top-up'); o.det1 = await s3('h3');
+    await p.click('[data-hstep="2"]'); await chip('hr_tol', 'N'); await p.click('#hSave'); await wait(p, 700); o.det2 = (await stNow()).h3;
+    await open(p, 'properties/P1/forms/F1', 1000); await p.click('[data-hstep="2"]'); await chip('hr_tol', 'N/A'); await p.click('#hSave'); await wait(p, 700); o.det3 = (await stNow()).h3;
+    expect(o.det0.v === 'Y' && o.det0.tag && o.det1.v === 'Y' && !o.det1.tag && o.det2 === 'Y: 0.4 kW top-up' && o.det3 === 'Y: 0.4 kW top-up', scheme + ' Healthy Homes: details make a following answer his own: ' + JSON.stringify([o.det0, o.det1, o.det2, o.det3]));
+    await p.click('[data-hstep="3"]'); await wait(p, 200);
     // the space bar on the chosen answer clears it
     await p.focus('input[name="hs_c4"][value="Y"]'); await p.keyboard.press(' '); o.space = await s3('c4');
     expect(o.space.v === '', scheme + ' Healthy Homes: the space bar clears the chosen answer: ' + JSON.stringify(o.space));

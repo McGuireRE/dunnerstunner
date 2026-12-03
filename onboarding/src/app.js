@@ -4243,7 +4243,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         $$('[data-hsyn]').forEach(el => { const chose = r => { el.dataset.t = '1'; if (r.value === el.dataset.cur) r.checked = false;
             const a = r.checked ? r.value : ''; if ('f2' in el.dataset) el.dataset.f2 = !a || a === p2(el.dataset.hsyn) ? '1' : '0'; sync(); };
           $$('input[type=radio]', el).forEach(r => { r.addEventListener('click', () => chose(r)); r.addEventListener('keydown', e => { if (e.key === ' ' && r.checked) { e.preventDefault(); chose(r); } }); });
-          const d = $('[data-hsd]', el); if (d) { d.addEventListener('input', () => { el.dataset.t = '1'; }); d.addEventListener('change', sync); } });
+          // details typed under an answer that was following page 2 make that answer Tim's own, as it stands: his words were written
+          // for that answer, so page 2 must not change it under them
+          const d = $('[data-hsd]', el); if (d) { d.addEventListener('input', () => { el.dataset.t = '1'; if (el.dataset.f2 === '1') { el.dataset.f2 = '0'; sync(); } }); d.addEventListener('change', sync); } });
         hGo(1);
       }
       $('#hSave').addEventListener('click', async () => { read(); await must(sb.from('property_forms').update({ agent_data: ad }).eq('id', fid)); toast('Saved'); });

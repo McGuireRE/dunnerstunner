@@ -713,3 +713,6 @@ written up here: the central build plan's Current state section has them.
   pen opened, numbers as numbers, so an untouched figure is never sent; a failure part-way says how many saved. Print shows each
   correction's original. The channel arrows keep the scroll and the focus. Measured at 390 px: Healthy Homes steps are about 4.5,
   2.9 and 4.9 screens, so the page is split and filled in, not shorter overall.
+- After the re-review (4 Dec): details typed under a step 3 answer that was following page 2 make that answer Tim's own as it
+  stands. And the rule for older drafts, stated plainly: a saved answer that isn't exactly page 2's answer stays Tim's until he
+  changes it; it shows on step 3 without the "from page 2" mark.
