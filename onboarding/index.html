@@ -897,6 +897,47 @@ body.portal .tbl tr:last-child td { border-bottom: 0; }
 .qm-tip { position: fixed; z-index: 30; box-sizing: border-box; background: var(--ink); color: var(--surface); font-size: 15px; line-height: 1.4; padding: 10px 12px; border-radius: 10px; box-shadow: 0 4px 14px rgb(0 0 0 / .2); }
 h1 .qm { margin-left: 6px; }
 @media print { .qm, .qm-tip { display: none !important; } }
+/* Screen economy pass 2: the property file in the portal. One stage line, the next step open, every other tile folded to one
+   line with its key fact, and the property's facts once in two columns */
+.pf-stage { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 4px 0 10px; }
+.pf-stage .chip, .pf-jump .chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 36px; white-space: nowrap; flex: none; }
+.pf-stage .chip:focus-visible, .pf-jump .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pf-page .pf-next { border-color: var(--accent); margin: 10px 0; padding: 12px 14px; }
+.pf-page .pf-next h3 { margin: 0 0 4px; }
+.pf-page .pf-next p { margin: 0 0 6px; }
+.pf-jump { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.pf-jump::-webkit-scrollbar { display: none; }
+.pfolds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 14px; }
+.pfolds > .toolbar { margin: 2px 0; }
+.pfold { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
+.pfold, .pfold > .card, .pfold > .repo { scroll-margin-top: 118px; }   /* clear of the header when a chip or a link jumps here */
+.pfold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 14px; cursor: pointer; font-weight: 600; }
+.pfold > summary::-webkit-details-marker { display: none; }
+.pfold > summary::after { content: "+"; font-size: 22px; line-height: 1; font-weight: 400; color: var(--muted); flex: none; width: 14px; text-align: center; }
+.pfold[open] > summary::after { content: "\2212"; }
+.pfold[open] > summary { border-bottom: 1px solid var(--line); }
+.pfold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 10px; }
+.pfold-t { flex: none; max-width: 62%; display: inline-flex; align-items: center; gap: 8px; }
+.pfold-f { margin-left: auto; font-weight: 400; font-size: 14px; color: var(--muted); text-align: right; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pfold > summary > .qm + .pfold-f, .pfold > summary > .qm:last-child { margin-left: auto; }
+.pfold > summary > .pfold-t + .qm { margin-left: 0; }
+.pfold > summary > .qm ~ .pfold-f { margin-left: auto; }
+.pfold > .card { border: 0; margin: 0; background: none; padding: 12px 14px; border-radius: 0 0 10px 10px; }
+.pfold:not(.keep-h) > .card > h3:first-child, .pfold > .repo > h2:first-child { display: none; }
+.pfold.keep-h > .card + .card { border-top: 1px solid var(--line); }
+.pfold > .repo, .pfold-b { padding: 4px 14px 12px; }
+.pfold-b > .card:first-child { margin-top: 8px; }
+.pf-facts { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; }
+.pf-fact { display: flex; flex-direction: column; padding: 6px 0; border-bottom: 1px solid var(--line); min-width: 0; overflow-wrap: anywhere; }
+.pf-fact.w { grid-column: 1 / -1; }
+.pf-fact .k { font-size: 13px; color: var(--muted); }
+.pf-fact .v { font-weight: 500; }
+.pf-fact .pfother { margin-top: 2px; }
+.pf-fact .btn.link { padding: 0; }
+.pf-none, .pf-foot { margin: 8px 0 0; color: var(--muted); }
+.pf-edit { margin-top: 10px; border-top: 1px solid var(--line); }
+.pf-edit > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--accent); }
+@media print { .pfold > summary::after, .pf-jump, #pfMove { display: none !important; } }
 /* Processes: one row each, the explanation under its question mark */
 #pProc .home-tiles { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; margin: 6px 0 16px; padding: 2px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; counter-reset: proc; }
 #pProc .home-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 0; align-items: center; position: relative; min-height: 54px; padding: 9px 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); transform: none; }
@@ -11477,6 +11518,12 @@ function lawyerForm(id, title, blurb) {
     }));
   }
 
+  // the portal's folded property file: which tiles are open is remembered while Tim stays on the same property, so a save or a
+  // switch that redraws the page doesn't shut the tile he was working in
+  var PF_FOLDS = { id: null, open: new Set() };
+  // bring a part of the page into view, opening any fold it sits in
+  function pfReveal(el) { if (!el) return; for (let d = el.closest('details'); d; d = d.parentElement ? d.parentElement.closest('details') : null) d.open = true; el.scrollIntoView({ block: 'start' }); }
+  window.addEventListener('beforeprint', () => $$('.pfold').forEach(d => { d.open = true; }));
   async function viewProperty(id) {
     header('Property file', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
@@ -11510,45 +11557,29 @@ function lawyerForm(id, title, blurb) {
         <div class="row2 stack"><div><label class="f">Full legal name</label><input type="text" data-pf="legal_name" value="${esc(x.legal_name)}"></div><div><label class="f">Goes by</label><input type="text" data-pf="pref_name" value="${esc(x.pref_name)}"></div></div>
         <div class="row2 stack"><div><label class="f">Email</label><input type="email" data-pf="email" value="${esc(x.email)}" ${x.user_id ? 'readonly' : ''}></div><div><label class="f">Mobile</label><input type="tel" data-pf="phone" value="${esc(x.phone)}"></div></div></div>`;
     const dval = k => esc(p.description[k] || '');
-    main().innerHTML = `<div class="view-pad">
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="pfBack">Dashboard</button></div>
-      <span class="agent-flag af-plain">Only you see this</span>
-      <h1>${esc(p.address || 'Address to come')}</h1>
-      <p>${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span></p>
-      <div class="stg-strip" aria-label="Where it's up to">${strip}</div>
-      ${p.stage === 'withdrawn' || p.stage === 'settled' ? `<div class="card note tight"><p class="small" style="margin:0">${p.stage === 'withdrawn' ? 'Withdrawn.' : 'Settled.'} Start again from an appraisal:</p><div class="toolbar" style="margin-top:6px"><button class="btn ghost" type="button" data-pfreopen="same">Same owners</button><button class="btn ghost" type="button" data-pfreopen="new">New owners</button></div><p class="small" style="margin:6px 0 0">New owners: the current owners are set aside and can no longer see this property.</p></div>` : ''}
-      <div class="ptiles">
-        <div class="card ptile"><h3>Next step</h3>
+    // the page's parts, made once and laid out two ways: the long page at /onboarding, and the folded page in the portal
+    const backBar = '<div class="toolbar no-print"><button class="btn ghost" type="button" id="pfBack">Dashboard</button></div>';
+    const reopen = p.stage === 'withdrawn' || p.stage === 'settled' ? `<div class="card note tight"><p class="small" style="margin:0">${p.stage === 'withdrawn' ? 'Withdrawn.' : 'Settled.'} Start again from an appraisal:</p><div class="toolbar" style="margin-top:6px"><button class="btn ghost" type="button" data-pfreopen="same">Same owners</button><button class="btn ghost" type="button" data-pfreopen="new">New owners</button></div><p class="small" style="margin:6px 0 0">New owners: the current owners are set aside and can no longer see this property.</p></div>` : '';
+    const nextTile = `<div class="card ptile${PORTAL ? ' pf-next' : ''}"><h3>Next step</h3>
           ${live ? `<p class="small">Agreement ${esc(live.ref)}: <span class="pill ${live.status}">${esc(live.status)}</span></p><div class="toolbar"><button class="btn primary" type="button" data-agopen="${live.id}">Open the agreement</button></div>`
             : pl && pl.status !== 'accepted' ? `<p class="small">Questions before we meet: ${esc(plStatusText(pl))}</p><div class="toolbar"><button class="btn primary" type="button" data-plopen="${pl.id}">Open their questions</button></div>`
             : ['withdrawn', 'settled'].includes(p.stage) ? `<p class="small">Choose same or new owners above to start again.</p>`
             : `<p class="small">Nothing under way.</p><div class="toolbar"><button class="btn ghost" type="button" id="pfBegin">Questions before we meet</button><button class="btn primary" type="button" id="pfAgree">Let's agree: agreement</button></div>`}
           ${meet ? `<p class="small" style="margin:8px 0 0"><strong>Best times to meet:</strong> ${esc(meet)}</p>` : ''}
-        </div>
-        <div class="card ptile"><h3>History</h3>
+        </div>`;
+    const histTile = `<div class="card ptile"><h3>History</h3>
           ${pls.map(x => `<div class="fact"><div class="k">Questions before we meet</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px"><span>${esc(plStatusText(x))}, ${esc(fmtDate(x.created_at))}</span><button class="btn link" type="button" data-plopen="${x.id}">Open</button></div></div>`).join('')}
           ${ags.map(a => { const ppl = a.agreement_people || [], ver = ppl.filter(x => x.id_verified_at).length; return `<div class="fact"><div class="k">Agreement ${esc(a.ref)}</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span><span class="pill ${a.status}">${esc(a.status)}</span> <span class="small">ID checks ${ver} of ${ppl.length}</span></span><button class="btn link" type="button" data-agopen="${a.id}">Open</button></div></div>`; }).join('')}
           ${!pls.length && !ags.length ? '<p class="small" style="margin:0">No appraisal page or agreement yet.</p>' : ''}
-        </div>
-        ${fvTileHTML(id, pfv)}
-        ${PORTAL ? `<div class="card ptile no-print" id="apsTile"><h3>Appraisal report</h3>
+        </div>`;
+    const aprTile = PORTAL ? `<div class="card ptile no-print" id="apsTile"><h3>Appraisal report</h3>
           ${papr.map(r => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(r.title || 'Appraisal')}<br><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></span>${plink(`appraisals/${r.id}`, 'Open', 'btn link')}</div></div>`).join('') || '<p class="small" style="margin:0 0 8px">Your written opinion of price for this property, started from its file.</p>'}
-          <div class="toolbar">${plink(`appraisals/new/${id}`, papr.length ? 'New appraisal report' : 'Start an appraisal report', 'btn ghost')}</div></div>` : ''}
-        ${inspTileHTML(pinsp)}
-        ${formsTileHTML(pforms, live)}
-        ${stageTileHTML(p, govAg, pevents)}
-        ${offersTileHTML(p, OFX)}
-        ${jTileHTML(p, live, pforms, pl)}
-        ${crTileHTML(p)}
-      </div>
-      <h2>Owners</h2>
-      ${locked ? `<div class="card tight">${PF.people.map(person).join('') || '<p class="small" style="margin:0">No owners yet.</p>'}<p class="small" style="margin:10px 0 0">The agreement is under way, so change owners there. Changes flow back here.</p></div>`
+          <div class="toolbar">${plink(`appraisals/new/${id}`, papr.length ? 'New appraisal report' : 'Start an appraisal report', 'btn ghost')}</div></div>` : '';
+    const ownersBody = `${locked ? `<div class="card tight">${PF.people.map(person).join('') || '<p class="small" style="margin:0">No owners yet.</p>'}<p class="small" style="margin:10px 0 0">The agreement is under way, so change owners there. Changes flow back here.</p></div>`
         : `<div id="pfPeople">${PF.people.map(person).join('')}</div><button class="btn link" type="button" id="pfAddP">Add an owner</button>`}
       ${PF.contacts.length ? `<div class="card tight"><h3 style="margin:0 0 4px">Also in touch <span class="opt">(not owners, so not signers)</span></h3>${PF.contacts.map((x, i) => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${esc(x.legal_name || x.email)}<br><span class="small">${esc([x.email, x.phone].filter(Boolean).join(' · '))}</span></span>${locked ? '' : `<button class="btn link" type="button" data-pfown="${i}">Make an owner</button>`}</div></div>`).join('')}</div>` : ''}
-      ${PF.formers.length ? `<details class="card tight"><summary class="small">Earlier owners and people set aside (${PF.formers.length})</summary>${PF.formers.map(x => `<div class="fact"><div class="v" style="font-weight:400">${esc(x.legal_name || x.email)} <span class="small">${esc(x.email || '')}</span></div></div>`).join('')}</details>` : ''}
-      <h2>The property</h2>
-      <div class="card">
-        ${locked ? `<table class="sum">
+      ${PF.formers.length ? `<details class="card tight"><summary class="small">Earlier owners and people set aside (${PF.formers.length})</summary>${PF.formers.map(x => `<div class="fact"><div class="v" style="font-weight:400">${esc(x.legal_name || x.email)} <span class="small">${esc(x.email || '')}</span></div></div>`).join('')}</details>` : ''}`;
+    const propBody = `${locked ? `<table class="sum">
           <tr><td>Title</td><td style="white-space:normal">${esc(p.title_ref || 'Not recorded')}${p.owners_on_title ? '<br><span class="small">' + esc(p.owners_on_title) + '</span>' : ''}</td></tr>
           ${DESC_FIELDS.filter(([k]) => p.description[k]).map(([k, l]) => `<tr><td>${l}</td><td style="white-space:normal">${esc(p.description[k])}</td></tr>`).join('')}
           ${['work', 'wt', 'meth', 'def'].filter(k => p.disclosures[k] === 'yes').map(k => `<tr><td>${esc(IMP_LABELS[k])}</td><td style="white-space:normal">${esc(p.disclosures[k + 'Detail'] || 'Yes')}</td></tr>`).join('')}
@@ -11556,15 +11587,95 @@ function lawyerForm(id, title, blurb) {
         : `<label class="f" for="pfAddr" style="margin-top:0">Address</label><input type="text" id="pfAddr" value="${esc(p.address)}">
           <div class="row2 stack"><div><label class="f" for="pfTitle">Title reference</label><input type="text" id="pfTitle" value="${esc(p.title_ref || '')}"></div><div><label class="f" for="pfOwners">Registered owners <span class="opt">(from the title)</span></label><input type="text" id="pfOwners" value="${esc(p.owners_on_title || '')}"></div></div>
           <div class="row2">${DESC_FIELDS.slice(0, 6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>
-          <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>`}
+          <div class="row2 stack">${DESC_FIELDS.slice(6).map(([k, l]) => `<div><label class="f" for="pfd_${k}">${l}</label><input type="text" id="pfd_${k}" data-pfd="${k}" value="${dval(k)}"></div>`).join('')}</div>`}`;
+    const saveBar = locked ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="pfSave">Save the property file</button></div>';
+    const profWhy = 'Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.';
+    const flagsCard = `${flags.length ? `<div class="card warnc"><h3>From the documents: talk these through</h3><ul class="small" style="margin:6px 0 0;padding-left:20px">${flags.map(f => `<li>${esc(f.text)} <span class="src-badge">From ${esc(f.source)}</span></li>`).join('')}</ul></div>` : ''}`;
+    const fvTile = fvTileHTML(id, pfv), inspTile = inspTileHTML(pinsp), formsTile = formsTileHTML(pforms, live), stgTile = stageTileHTML(p, govAg, pevents), offTile = offersTileHTML(p, OFX), jTile = jTileHTML(p, live, pforms, pl), crTile = crTileHTML(p);
+    const repoSec = repoSectionHTML(id, docs), impCard = importCardHTML(PROP_TARGET);
+    if (!PORTAL) main().innerHTML = `<div class="view-pad">
+      ${backBar}
+      <span class="agent-flag af-plain">Only you see this</span>
+      <h1>${esc(p.address || 'Address to come')}</h1>
+      <p>${stagePill(p.stage)} <span class="small">since ${esc(fmtDT(p.stage_at))}</span></p>
+      <div class="stg-strip" aria-label="Where it's up to">${strip}</div>
+      ${reopen}
+      <div class="ptiles">
+        ${nextTile}
+        ${histTile}
+        ${fvTile}
+        ${aprTile}
+        ${inspTile}
+        ${formsTile}
+        ${stgTile}
+        ${offTile}
+        ${jTile}
+        ${crTile}
       </div>
-      ${locked ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="pfSave">Save the property file</button></div>'}
-      <h2>Property profile ${qm('Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.')}</h2>
+      <h2>Owners</h2>
+      ${ownersBody}
+      <h2>The property</h2>
+      <div class="card">
+        ${propBody}
+      </div>
+      ${saveBar}
+      <h2>Property profile ${qm(profWhy)}</h2>
       <div class="card" id="pfProfile"><div class="loading">Loading...</div></div>
-      ${flags.length ? `<div class="card warnc"><h3>From the documents: talk these through</h3><ul class="small" style="margin:6px 0 0;padding-left:20px">${flags.map(f => `<li>${esc(f.text)} <span class="src-badge">From ${esc(f.source)}</span></li>`).join('')}</ul></div>` : ''}
-      ${repoSectionHTML(id, docs)}
-      ${importCardHTML(PROP_TARGET)}
+      ${flagsCard}
+      ${repoSec}
+      ${impCard}
     </div>`;
+    else {
+      // Screen economy pass 2 (Tim, 3 December 2026): "show the facts, fold the forms". One stage line; the next step stays open;
+      // every other tile folds to one line with its key fact; the property's facts show once, in two columns. Look-only: the same
+      // parts, buttons and saves as the long page, in a different order.
+      const J = jWhere(p, live, pforms, pl), moving = ['signed', 'live', 'under_offer', 'sold'].includes(p.stage) && !!stgTile;
+      if (PF_FOLDS.id !== id) PF_FOLDS = { id, open: new Set(['prop']) };
+      const fold = (key, title, fact, html, cls) => !html ? '' : `<details class="pfold${cls ? ' ' + cls : ''}" id="pf-${key}" data-pfold="${key}"${PF_FOLDS.open.has(key) ? ' open' : ''}><summary><span class="pfold-t">${title}</span>${fact ? `<small class="pfold-f">${esc(fact)}</small>` : ''}</summary>${html}</details>`;
+      const n = (c, one, many) => `${c} ${c === 1 ? one : many}`;
+      const d = p.description, land = d.pLand ? String(d.pLand).replace(/\s*m(2|²)\s*$/i, '') + ' m²' : '';
+      const propFact = [d.pBed && `${d.pBed} bed`, d.pBath && `${d.pBath} bath`, land].filter(Boolean).join(' · ');
+      const ownFact = PF.people.map(x => x.pref_name || x.legal_name).filter(Boolean).join(', ') || 'None yet';
+      const real = OFX.offers.filter(o => !o.suspected_spam), fresh = real.filter(o => !o.read_at).length;
+      const offFact = `${OFX.link && OFX.link.open && OFFER_STAGES.includes(p.stage) ? 'Form on' : 'Form off'} · ${real.length ? n(real.length, 'offer', 'offers') : 'no offers'}${fresh ? ` · ${fresh} new` : ''}`;
+      const icur = pinsp.find(x => x.status === 'in_progress'), idone = pinsp.find(x => x.status === 'finished');
+      const liveDocs = docs.filter(x => !x.archived_at).length, found = Object.keys(p.found || {}).length;
+      const hist = ags[0] ? `Agreement ${ags[0].status}` : pls[0] ? plStatusText(pls[0]) : 'Nothing yet';
+      const hasFacts = !!(p.title_ref || p.owners_on_title || DESC_FIELDS.some(([k]) => d[k]));
+      PF.legacy = [['title_ref', 'Title reference', p.title_ref], ['owners_on_title', 'Registered owners', p.owners_on_title]].concat(DESC_FIELDS.map(([k, l]) => [k, l, d[k]]), ['work', 'wt', 'meth', 'def'].filter(k => p.disclosures[k] === 'yes').map(k => ['disc_' + k, IMP_LABELS[k], p.disclosures[k + 'Detail'] || 'Yes']));
+      const sell = offTile ? 'off' : aprTile ? 'apr' : 'fv';
+      const chips = [[sell, 'Selling'], ['prop', 'Property'], ['own', 'Owners'], inspTile && ['insp', 'Disclosures'], ['files', 'Files']].filter(Boolean);
+      main().innerHTML = `<div class="view-pad pf-page">
+      ${backBar}
+      <h1>${esc(p.address || 'Address to come')}</h1>
+      <p class="pf-stage">${stagePill(p.stage)} <span class="small">${J.st.cur >= 1 && J.st.cur <= 9 ? `Stop ${J.st.cur} of 9 · ` : ''}since ${esc(fmtDT(p.stage_at))}</span>${moving ? ' <button class="chip" type="button" id="pfMove" aria-controls="pf-stage">Move to…</button>' : ''}</p>
+      ${reopen}
+      ${nextTile}
+      ${flagsCard}
+      <div class="pf-jump no-print" role="group" aria-label="Jump to">${chips.map(([k, l]) => `<button class="chip" type="button" data-pfjump="${k}">${l}</button>`).join('')}</div>
+      <div class="pfolds">
+        ${fold('fv', 'First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
+        ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
+        ${fold('off', 'Offers', offFact, offTile)}
+        ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
+        ${fold('prop', `Property ${qm(profWhy)}`, propFact, `<div class="pfold-b"><div id="pfProfile">${profileGridHTML([], PF.legacy)}</div>
+          ${locked ? '' : `<details class="pf-edit" id="pfEdit"${hasFacts ? '' : ' open'}><summary>Edit the address, title and details</summary>${propBody}</details>`}</div>`)}
+        ${fold('own', 'Owners', ownFact, `<div class="pfold-b">${ownersBody}</div>`)}
+        ${saveBar}
+        ${fold('insp', 'Disclosures check', icur ? 'Started, not finished' : idone ? `Finished ${fmtDate(idone.finished_at)}` : 'Not started', inspTile)}
+        ${fold('cr', 'Public records', found ? `${n(found, 'record', 'records')} used` : 'Not looked up', crTile)}
+        ${fold('files', 'Photos and documents', liveDocs ? n(liveDocs, 'item', 'items') : 'None yet', repoSec)}
+        ${fold('imp', 'Drop in their documents', 'Read and suggest', impCard)}
+        ${fold('stage', 'Stage and journey', J.where, stgTile + jTile, 'keep-h')}
+        ${fold('hist', 'History', hist, histTile)}
+      </div>
+    </div>`;
+      // an explanation that sat in a tile's heading moves up to its folded line, so it can be read without opening the tile
+      $$('.pfold').forEach(f => { const s = f.querySelector(':scope > summary'), q = f.classList.contains('keep-h') ? null : f.querySelector(':scope > .card > h3:first-child .qm, :scope > section > h2:first-child .qm'); if (q) s.insertBefore(q, s.querySelector('.pfold-f'));
+        f.addEventListener('toggle', () => { if (PF_FOLDS.id === id) PF_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.pfold); }); });
+      $$('[data-pfjump]').forEach(b => b.addEventListener('click', () => pfReveal($('#pf-' + b.dataset.pfjump))));
+      const mv = $('#pfMove'); if (mv) mv.addEventListener('click', () => pfReveal($('#stgTile')));
+    }
     if (IMPT === PROP_TARGET) wireImport();
     $('#pfBack').addEventListener('click', viewAgentDashboard);
     const jt = $('#jToggle'); if (jt) jt.addEventListener('click', () => { const l = $('#jListA'); const on = !l.classList.contains('open'); l.classList.toggle('open', on); const tl = $('#jTile'); if (tl) tl.classList.toggle('jopen', on); jt.setAttribute('aria-expanded', on); jt.textContent = on ? 'Show the current stop only' : 'Show every stop'; });
@@ -12604,7 +12715,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // possible spam: one quiet line per property, opening its fold (no email was sent for these)
     const spamBy = {}; fresh.filter(o => o.source === 'buyer' && o.suspected_spam).forEach(o => { spamBy[o.property_id] = (spamBy[o.property_id] || 0) + 1; });
     Object.entries(spamBy).forEach(([pid, n]) => { const pr = props.find(p => p.id === pid); needs.push({ what: `${n} possible spam ${n === 1 ? 'offer' : 'offers'} to check`, where: (pr && pr.address) || 'Property', sub: 'Sent with the hidden field filled in', spam: true,
-      go: async () => { await viewProperty(pid); const f = $('#offSpam'); if (f) { f.open = true; f.scrollIntoView({ block: 'start' }); } } }); });
+      go: async () => { await viewProperty(pid); const f = $('#offSpam'); if (f) { f.open = true; pfReveal(f); } } }); });
     fresh.filter(o => o.source === 'buyer' && !o.suspected_spam).forEach(o => { const pr = props.find(p => p.id === o.property_id); needs.push({ what: o.related_party ? 'New offer: a purchaser is connected with you' : 'New offer to read', where: (pr && pr.address) || 'Property', sub: money(+o.amount) + ', ' + fmtDT(o.received_at), go: () => viewOfferAgent(o.id), hot: true, offer: o.id }); });
     // offers waiting with no agreement blank ready to place them on (Tim, 25 November 2026): one item per property
     const live = (await safe(sb.from('property_offers').select('property_id,status,source,suspected_spam'))).filter(drLiveOffer);
@@ -12615,7 +12726,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       livePids.forEach(pid => { const mine = bls.filter(b => b.property_id === pid).map(b => Object.assign({}, b, { approvedMap: mps.find(m => m.blank_id === b.id && m.approved) || null })), st = drBlankState(mine); if (st === 'ok') return;
         const pr = props.find(p => p.id === pid);
         needs.push({ what: 'Offer waiting: no agreement blank ready', where: (pr && pr.address) || 'Property', sub: st === 'none' ? 'Load the REINZ agreement blank' : st === 'unapproved' ? 'Its places aren\'t approved yet' : 'Its edition hasn\'t been checked yet', hot: true, noBlank: pid,
-          go: async () => { await viewProperty(pid); const t = $('#offNoBlank') || $('#offTile'); if (t) t.scrollIntoView({ block: 'start' }); } }); });
+          go: async () => { await viewProperty(pid); pfReveal($('#offNoBlank') || $('#offTile')); } }); });
     }
     insps.forEach(x => { const pr = props.find(p => p.id === x.property_id); needs.push({ what: 'Disclosures check started, not finished', where: (pr && pr.address) || 'Property', sub: 'Started ' + fmtDT(x.started_at), go: () => { INS = null; viewInspection(x.id); }, insp: x.id }); });
     crs.forEach(r => needs.push({ what: 'Call them about cancelling', where: addr(r.agreement_id), sub: 'Request from ' + r.requested_by, go: () => viewAgentDetail(r.agreement_id), hot: true }));
@@ -14438,22 +14549,44 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${(x.others || []).map(o => `<div class="small pfother" style="margin-top:4px">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`).join('')}</table>
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
   }
+  // The portal's Property tile (screen economy pass 2): each fact once, in two columns. The profile's value where it has one, else
+  // what the file itself holds (legacy: [key, label, value]). The usual source is said once at the foot and only a different one is
+  // shown beside its fact; facts with nothing against them are named on one "Not given" line. Look-only: the same values, the
+  // same Use this and Tick all buttons.
+  function profileGridHTML(facts, legacy) {
+    const blank = v => v == null || String(v).trim() === '', inProf = new Set(facts.map(x => x.key));
+    const valued = facts.filter(x => x.value_id), choose = facts.filter(x => !x.value_id && (x.others || []).length);
+    const extra = (legacy || []).filter(([k, , v]) => !inProf.has(k) && !blank(v));
+    const none = facts.filter(x => !x.value_id && !(x.others || []).length).map(x => x.label + (x.cleared ? ' (cleared by you)' : '')).concat((legacy || []).filter(([k, , v]) => !inProf.has(k) && blank(v)).map(x => x[1]));
+    const tally = {}; valued.forEach(x => { const w = profileWhen(x); tally[w] = (tally[w] || 0) + 1; });
+    const common = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0], once = common && tally[common] >= 2 ? common : '';
+    const others = x => (x.others || []).map(o => `<span class="small pfother">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
+    const cell = (k, label, v, more, wide) => `<div class="pf-fact${wide || String(v).length > 24 ? ' w' : ''}" data-prof="${esc(k)}"><span class="k">${esc(label)}</span><span class="v">${v}</span>${more || ''}</div>`;
+    const unticked = valued.filter(x => !x.ticked).length;
+    const cells = valued.map(x => { const w = profileWhen(x); return cell(x.key, x.label, `${esc(profileVal(x))}${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}`, (w && w !== once ? `<span class="small pf-src">${esc(w)}</span>` : '') + others(x), !!(x.others || []).length); })
+      .concat(choose.map(x => cell(x.key, x.label, '<span class="small">No value chosen</span>', others(x), true)), extra.map(([k, l, v]) => cell(k, l, esc(v))));
+    if (!cells.length && !none.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
+    return `${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
+      ${none.length ? `<p class="small pf-none">Not given: ${esc(none.map((l, i) => { const t = l.replace(/ \(m²\)$/, ''); return i ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', '))}</p>` : ''}
+      ${once ? `<p class="small pf-foot">Source: ${esc(once)}, unless shown under a fact.</p>` : ''}
+      ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
+  }
   async function profileCardDraw(pid) {
     const box = $('#pfProfile'); if (!box) return;
     const facts = await profileLoad(pid); if (!$('#pfProfile')) return;
-    box.innerHTML = profileCardHTML(facts);
+    box.innerHTML = PORTAL ? profileGridHTML(facts, PF && PF.p && PF.p.id === pid ? PF.legacy : []) : profileCardHTML(facts);
     $$('[data-profuse]', box).forEach(b => b.addEventListener('click', async () => {
       const k = b.dataset.profuse; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { error } = await sb.rpc('agent_profile_choose', { p_property: pid, p_key: k, p_value_id: b.dataset.vid });
       if (error) { b.disabled = false; return atBtn(b, 'Not saved yet. Check you have signal, then try again.', 'err'); }
       // the page redraws with the chosen value; the result shows in that fact's own row, where the button was
       LAST_BTN = null; await viewProperty(pid);
-      for (let i = 0; i < 40; i++) { const td = $(`#pfProfTbl tr[data-prof="${CSS.escape(k)}"] td:last-child`); if (td) { atBtn(td, 'Used. The property file has it now.', 'ok'); break; } await new Promise(r => setTimeout(r, 100)); }
+      for (let i = 0; i < 40; i++) { const td = $(`#pfProfTbl tr[data-prof="${CSS.escape(k)}"] td:last-child`) || $(`#pfProfGrid [data-prof="${CSS.escape(k)}"] .v`); if (td) { atBtn(td, 'Used. The property file has it now.', 'ok'); break; } await new Promise(r => setTimeout(r, 100)); }
     }));
     const t = $('#pfProfTick'); if (t) t.addEventListener('click', async () => { t.disabled = true; atBtn(t, 'Saving...', 'busy');
       const { error } = await sb.rpc('agent_profile_tick', { p_property: pid, p_keys: null, p_on: true });
       if (error) { t.disabled = false; return atBtn(t, 'Not saved yet. Check you have signal, then try again.', 'err'); }
-      LAST_BTN = null; await profileCardDraw(pid); const tb = $('#pfProfTbl'); if (tb) atBtn(tb, 'All ticked as checked.', 'ok'); });
+      LAST_BTN = null; await profileCardDraw(pid); const tb = $('#pfProfTbl') || $('#pfProfGrid'); if (tb) atBtn(tb, 'All ticked as checked.', 'ok'); });
   }
 
   function inspItemHTML(it) {
@@ -15977,7 +16110,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   });
 
   /* Tim: the "Where are they" tile on a property page */
-  function jTileHTML(p, live, pforms, pl) {
+  // where the property is on the nine-stop road, worked out once for the tile and for the property file's one stage line
+  function jWhere(p, live, pforms, pl) {
     const ppl = ((live && live.agreement_people) || []).filter(x => x.legal_name);
     const f = { stage: p.stage, idTotal: ppl.length, idDone: ppl.filter(x => x.id_verified_at).length, signedTotal: ppl.length, signedN: ppl.filter(x => x.signed_at).length, agStatus: live ? live.status : null, paper: null, plSent: !!(pl && pl.status === 'submitted') };
     f.idAll = f.idTotal > 0 && f.idDone === f.idTotal;
@@ -15987,6 +16121,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const st = jState(f);
     const where = st.cur === 10 ? 'All nine stops are done' : st.cur ? `Stop ${st.cur} of 9: ${JSTOPS[st.cur - 1].t}` : st.withdrawn ? 'Withdrawn, so not on the road' : 'No stage to show yet';
+    return { f, st, where };
+  }
+  function jTileHTML(p, live, pforms, pl) {
+    const { f, st, where } = jWhere(p, live, pforms, pl);
     return `<div class="card ptile jtile no-print" id="jTile"><h3>Where are they</h3>
       <p class="small" style="margin:0 0 8px">${esc(where)}. This is the same map the vendors see.</p>
       <div class="jtile-grid"><div class="jtile-map">${jMapSVG(st, f, { agent: true })}</div><div><button class="btn ghost jtoggle" type="button" id="jToggle" aria-expanded="false" aria-controls="jListA">Show every stop</button>${jCardsHTML(st, f, { agent: true, uid: 'a', id: 'jListA' })}</div></div></div>`;
@@ -16507,7 +16645,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${other.length ? `<details class="of-more"><summary class="small">Not ready for offers yet (${other.length})</summary><p class="small" style="margin:4px 0">These open for offers once the agreement is signed. You can still fill one in for a buyer.</p><ul class="of-picklist">${other.map(row).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-pick-new]').forEach(b => b.addEventListener('click', () => viewOfferNew(b.dataset.pickNew)));
-    $$('[data-pick-see]').forEach(b => b.addEventListener('click', async () => { await viewProperty(b.dataset.pickSee); const t = $('#offTile'); if (t) t.scrollIntoView({ block: 'start' }); }));
+    $$('[data-pick-see]').forEach(b => b.addEventListener('click', async () => { await viewProperty(b.dataset.pickSee); pfReveal($('#offTile')); }));
     top();
   }
   // correcting an offer while a round is out for signing stops that round: Tim is warned and confirms; the parties' links only ever say
@@ -19371,7 +19509,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const [people, docs] = await Promise.all([must(sb.from('property_people').select('*').eq('property_id', pid).order('position')), must(sb.from('property_documents').select('*').eq('property_id', pid).order('created_at', { ascending: false }))]);
     return { p, docs, people: people.filter(x => (x.role || 'owner') === 'owner') };
   }
-  async function portalPropAt(pid, sel) { await RAW.viewProperty(pid); const t = $(sel); if (t) t.scrollIntoView({ block: 'start' }); }
+  async function portalPropAt(pid, sel) { await RAW.viewProperty(pid); pfReveal($(sel)); }
   const R = (pat, view, open) => [new RegExp('^' + pat.replace(/:id/g, '([A-Za-z0-9_-]{1,64})') + '$'), view, open];
   const ROUTES = [
     R('', 'home', () => viewPortalHome()),
