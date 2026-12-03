@@ -179,12 +179,39 @@ const out = {}; const errs = [];
     o.p2after = await p.evaluate(() => ({ bed: JSON.parse(localStorage.getItem('mockdb')).properties.find(r => r.id === 'P2').description.pBed, cell: (document.querySelector('#pfProfile [data-prof="pBed"] .v') || {}).textContent || '', edit: document.getElementById('pfEdit').open }));
     expect(o.p2.edit && o.p2.save && !o.p2.move && /^Questionnaire Stop 2 of 9/.test(o.p2.stage), scheme + ' a new property: the form is open (nothing to show yet), no Move to: ' + JSON.stringify(o.p2));
     expect(o.p2after.bed === '4' && /^4/.test(o.p2after.cell) && !o.p2after.edit && !(await side(p)), scheme + ' Save keeps what was typed, shows it as a fact and folds the form: ' + JSON.stringify(o.p2after));
-    // the agreement page: empty Property Description rows named once
+    // ── pass 3: the agreement page folds (Tim, 3 December 2026, "yes, let's go") ──
+    // the key terms on top, the next step open, every other part on one line with its key fact; a part that needs Tim opens by itself
     await open(p, 'properties/P1/agreement/A1', 1100);
-    o.desc = await p.evaluate(() => { const h = Array.from(document.querySelectorAll('#main h2')).find(x => x.textContent === 'Property Description'), t = h && h.nextElementSibling;
-      return t ? Array.from(t.querySelectorAll('tr')).map(r => r.cells[0].textContent + ': ' + r.cells[1].textContent.trim()) : null; });
-    await shot(p, `agreement_${scheme}`);
-    expect(o.desc && o.desc.filter(r => /^Not given:/.test(r)).length === 1 && o.desc.some(r => r === 'Not given: Construction, buyers will love, chattels, work done, weathertightness, methamphetamine, defects or notices, hazards') && !o.desc.some(r => /^(Construction|Hazards|Chattels):/.test(r)) && o.desc.some(r => /^Visiting professionals:/.test(r)), scheme + ' agreement: empty rows on one Not given line: ' + JSON.stringify(o.desc));
+    const agFolds = () => p.evaluate(() => Array.from(document.querySelectorAll('.ag-page .pfold')).map(f => [f.dataset.agfold, (f.querySelector('.pfold-f') || {}).textContent || '', f.open]));
+    o.ag = await p.evaluate(() => { const m = document.getElementById('main'), vis = e => !!e && e.offsetParent !== null;
+      return { stage: m.querySelector('.pf-stage').innerText.replace(/\s+/g, ' '), terms: Array.from(m.querySelectorAll('#agTerms .pf-fact .k')).map(k => k.textContent), next: vis(document.getElementById('agNext')),
+        boxes: Array.from(m.querySelectorAll('input, textarea, select')).filter(vis).length, chips: Array.from(m.querySelectorAll('.pf-jump .chip')).map(c => c.textContent), end: !!document.getElementById('endBtn').closest('details[open]'), h: document.documentElement.scrollHeight }; });
+    o.agFolds = await agFolds(); await shot(p, `agreement_${scheme}`);
+    expect(/^countersigned MRE-2026-1001/.test(o.ag.stage) && JSON.stringify(o.ag.terms) === JSON.stringify(['Commission', 'Asking price', 'Marketing', 'Costs on signing', 'Legal advice', 'All signed']) && o.ag.next, scheme + ' agreement: one status line, the key terms on top and the next step: ' + JSON.stringify(o.ag));
+    expect(o.ag.boxes === 0 && !o.ag.end && JSON.stringify(o.ag.chips) === JSON.stringify(['People', 'After signing', 'Lawyer', 'Description', 'Record']) && o.ag.h <= 844 * 3 && !(await side(p)), scheme + ' agreement: no boxes to fill until asked, End agency folded away, jump chips, under three phone screens (it was about eight): ' + JSON.stringify(o.ag));
+    const af = Object.fromEntries(o.agFolds.map(f => [f[0], f]));
+    expect(JSON.stringify(o.agFolds.map(f => f[0])) === JSON.stringify(['people', 'after', 'vars', 'law', 'adj', 'terms', 'desc', 'sigs', 'rec', 'end']), scheme + ' agreement: the folds, End agency last: ' + JSON.stringify(o.agFolds));
+    // open by themselves: People (an ID not checked), Variations (a draft), Signatures and copies (the signed copy not emailed); the rest shut
+    expect(JSON.stringify(o.agFolds.filter(f => f[2]).map(f => f[0])) === JSON.stringify(['people', 'vars', 'sigs']) && af.people[1] === '1 of 1 signed · ID 0 of 1' && /copy not emailed/.test(af.sigs[1]) && af.law[1] === 'None yet' && af.adj[1] === 'No private notes' && af.after[1] === '0 of 1 signed' && af.vars[1] === '1 variation · Draft, not issued', scheme + ' agreement: parts that need Tim open, each line with its key fact: ' + JSON.stringify(o.agFolds));
+    // the description: empty rows named once, the rest in two columns
+    await p.click('[data-agjump="desc"]'); await wait(p, 300);
+    o.desc = await p.evaluate(() => ({ open: document.getElementById('ag-desc').open, keys: Array.from(document.querySelectorAll('#ag-desc .pf-fact .k')).map(k => k.textContent), none: (document.querySelector('#ag-desc .pf-none') || {}).textContent || '', table: !!document.querySelector('#ag-desc table') }));
+    expect(o.desc.open && o.desc.none === 'Not given: construction, buyers will love, chattels, work done, weathertightness, methamphetamine, defects or notices, hazards' && !o.desc.keys.some(k => /^(Construction|Hazards|Chattels)$/.test(k)) && o.desc.keys.includes('Visiting professionals') && o.desc.keys.includes('Listing came about') && !o.desc.table, scheme + ' agreement: the description chip opens it; empty rows on one Not given line: ' + JSON.stringify(o.desc));
+    // the lawyer form waits behind a button
+    await p.click('#ag-law > summary'); o.law = [await p.isVisible('#afwdN')]; await p.click('#agLawBtn'); o.law.push(await p.isVisible('#afwdN'), await p.isVisible('#afwdGo'));
+    expect(JSON.stringify(o.law) === JSON.stringify([false, true, true]), scheme + ' agreement: the lawyer form shows only after Send to a lawyer: ' + JSON.stringify(o.law));
+    // the adjustments show as facts; Change opens the form; Save keeps it, redraws, and the fold stays open with the form put away
+    // (tapped at its left end: the question mark on this line opens its balloon, not the fold)
+    await p.click('#ag-adj > summary', { position: { x: 12, y: 20 } }); o.adj =[await p.isVisible('#agNotes')]; await p.click('#agAdjBtn'); o.adj.push(await p.isVisible('#agNotes'));
+    await p.fill('#agNotes', 'Prefers a call after 5pm'); await p.click('#saveAdj'); await wait(p, 1200);
+    o.adjAfter = await p.evaluate(() => ({ notes: JSON.parse(localStorage.getItem('mockdb')).agreements.find(a => a.id === 'A1').config.agent_notes, open: document.getElementById('ag-adj').open, fact: document.querySelector('#ag-adj .pfold-f').textContent, form: !document.getElementById('agAdjForm').hidden, shown: /Prefers a call after 5pm/.test(document.getElementById('ag-adj').innerText), law: document.getElementById('ag-law').open }));
+    expect(JSON.stringify(o.adj) === JSON.stringify([false, true]) && o.adjAfter.notes === 'Prefers a call after 5pm' && o.adjAfter.open && o.adjAfter.fact === 'Private notes kept' && !o.adjAfter.form && o.adjAfter.shown && o.adjAfter.law, scheme + ' agreement: adjustments as facts, saved, the open folds stay open: ' + JSON.stringify([o.adj, o.adjAfter]));
+    // End agency in its own fold: its button still asks for the reason before anything ends
+    await p.click('#ag-end > summary'); await p.click('#endBtn'); await wait(p, 200);
+    expect(await p.isVisible('#ag-end #endReason') && await p.isVisible('#doEnd') && (await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')).agreements.find(a => a.id === 'A1').status)) === 'countersigned', scheme + ' agreement: End agency opens its form in its fold and ends nothing yet');
+    // printing opens every fold
+    await p.evaluate(() => window.dispatchEvent(new Event('beforeprint'))); o.print = await p.$$eval('.ag-page .pfold', l => l.every(f => f.open));
+    expect(o.print, scheme + ' agreement: printing opens every fold');
     // About and contact: explanations under question marks
     await open(p, 'settings/about', 1000);
     o.about = await p.evaluate(() => ({ h1: !!document.querySelector('#spPage h1 .qm'), lede: !!document.querySelector('#spPage .lede'), reach: !!Array.from(document.querySelectorAll('#spPage h2')).find(h => /^Ways to reach you/.test(h.textContent) && h.querySelector('.qm')), pic: !!Array.from(document.querySelectorAll('#spPage h2')).find(h => /^Your picture/.test(h.textContent) && h.querySelector('.qm')) }));

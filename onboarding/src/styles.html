@@ -930,6 +930,15 @@ h1 .qm { margin-left: 6px; }
 .pf-edit { margin-top: 10px; border-top: 1px solid var(--line); }
 .pf-edit > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--accent); }
 @media print { .pfold > summary::after, .pf-jump, #pfMove { display: none !important; } }
+/* Screen economy pass 3: the agreement page in the portal. The key terms on top in two columns, then the same folds as the
+   property file. A part's own heading (and the line under it, now under the fold's question mark) gives way to the fold's line */
+.ag-page .ag-terms { padding: 6px 14px 10px; margin: 10px 0; }
+.ag-page .pfold-b > h2:first-child, .ag-page .pfold-b > h2:first-child + p.small { display: none; }
+.ag-page .pfold-b > h2 { font-size: 18px; margin: 14px 0 6px; }
+.ag-page .pfold-b > .card, .ag-page .pfold-b > .toolbar { margin-top: 8px; }
+.ag-page .pfold-b > .fact:first-child { margin-top: 6px; }
+.ag-page .pfold.pf-end > summary .pfold-t { color: var(--muted); font-weight: 500; }
+@media print { .ag-page .pfold-b > h2:first-child { display: block !important; } }
 /* Processes: one row each, the explanation under its question mark */
 #pProc .home-tiles { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; margin: 6px 0 16px; padding: 2px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; counter-reset: proc; }
 #pProc .home-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 0; align-items: center; position: relative; min-height: 54px; padding: 9px 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); transform: none; }

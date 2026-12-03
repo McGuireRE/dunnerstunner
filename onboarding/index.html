@@ -938,6 +938,15 @@ h1 .qm { margin-left: 6px; }
 .pf-edit { margin-top: 10px; border-top: 1px solid var(--line); }
 .pf-edit > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; color: var(--accent); }
 @media print { .pfold > summary::after, .pf-jump, #pfMove { display: none !important; } }
+/* Screen economy pass 3: the agreement page in the portal. The key terms on top in two columns, then the same folds as the
+   property file. A part's own heading (and the line under it, now under the fold's question mark) gives way to the fold's line */
+.ag-page .ag-terms { padding: 6px 14px 10px; margin: 10px 0; }
+.ag-page .pfold-b > h2:first-child, .ag-page .pfold-b > h2:first-child + p.small { display: none; }
+.ag-page .pfold-b > h2 { font-size: 18px; margin: 14px 0 6px; }
+.ag-page .pfold-b > .card, .ag-page .pfold-b > .toolbar { margin-top: 8px; }
+.ag-page .pfold-b > .fact:first-child { margin-top: 6px; }
+.ag-page .pfold.pf-end > summary .pfold-t { color: var(--muted); font-weight: 500; }
+@media print { .ag-page .pfold-b > h2:first-child { display: block !important; } }
 /* Processes: one row each, the explanation under its question mark */
 #pProc .home-tiles { grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: center; margin: 6px 0 16px; padding: 2px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; counter-reset: proc; }
 #pProc .home-tile { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 0; align-items: center; position: relative; min-height: 54px; padding: 9px 0; border: 0; border-radius: 0; background: var(--surface); color: var(--ink); transform: none; }
@@ -11521,6 +11530,8 @@ function lawyerForm(id, title, blurb) {
   // the portal's folded property file: which tiles are open is remembered while Tim stays on the same property, so a save or a
   // switch that redraws the page doesn't shut the tile he was working in
   var PF_FOLDS = { id: null, open: new Set() };
+  // the same for the portal's folded agreement page (screen economy pass 3)
+  var AG_FOLDS = { id: null, open: new Set() };
   // bring a part of the page into view, opening any fold it sits in
   function pfReveal(el) { if (!el) return; for (let d = el.closest('details'); d; d = d.parentElement ? d.parentElement.closest('details') : null) d.open = true; el.scrollIntoView({ block: 'start' }); }
   window.addEventListener('beforeprint', () => $$('.pfold').forEach(d => { d.open = true; }));
@@ -13460,90 +13471,205 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const names = people.map(p => callName(p)).filter(Boolean);
     const msg = `Hi ${joinNames(names) || 'there'},\n\nYour agency agreement for ${ag.address} is ready. Open this link and sign in with your email address. You'll get a sign-in link by email, no password needed:\n\n${APP_URL}\n\nIt takes about 15 minutes. Any questions, just call or text me on 027 562 7207.\n\nTim`;
     const cfg = ag.config || {}, an = ag.answers || {};
-    main().innerHTML = `<div class="view-pad">
-      <div class="toolbar no-print"><button class="btn ghost" type="button" id="toList">Dashboard</button>${ag.property_id ? '<button class="btn ghost" type="button" id="toProp">Property file</button>' : ''}</div>
-      <span class="agent-flag af-plain no-print">Only you see this</span>
-      <h1>${esc(ag.address || 'Untitled')}</h1>
-      <p><span class="pill ${ag.status}">${esc(ag.status)}</span> <span class="small">${nt(ag.ref)} · ${esc(ag.agreement_version)}</span></p>
-      ${justSent || ag.status === 'sent' ? `<div class="card note no-print"><h3>Send this to the vendor</h3><p class="small">Text or email them this message. They sign in with the email you entered.</p><div class="copybox" id="msgBox">${esc(msg)}</div><div class="toolbar"><button class="btn ghost" type="button" id="copyMsg">Copy message</button></div></div>` : ''}
-      <div class="toolbar no-print">
-        <button class="btn ${['draft', 'sent', 'parked'].includes(ag.status) ? 'primary' : 'ghost'}" type="button" id="editAg">${['draft', 'sent', 'parked'].includes(ag.status) ? 'Open appointment flow' : 'Review the three pages'}</button>
-        ${ag.status === 'signed' ? '<button class="btn primary" type="button" id="counterBtn">Countersign</button>' : ''}
-        <button class="btn primary" type="button" data-pdf="1">Full agreement (PDF)</button>
-        ${cfg.campaign || cfg.schedule ? '<button class="btn ghost" type="button" id="campPdf">Campaign PDF</button>' : ''}
-        ${cfg.prelisting_id ? '<button class="btn ghost" type="button" id="plAns">Their answers before we met</button>' : ''}
-        <button class="btn ghost" type="button" id="printBtn">Print this page</button>
-        ${['signed', 'countersigned', 'sent', 'parked'].includes(ag.status) ? '<button class="btn ghost" type="button" id="endBtn">End agency</button>' : ''}
-      </div>
-      <div id="counterBox"></div><div id="endBox"></div>
-      ${creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>Request to cancel from ${esc(r.requested_by)}</h3>
+    // the page's parts, made once and laid out two ways: the long page at /onboarding, and the folded page in the portal
+    const pre = ['draft', 'sent', 'parked'].includes(ag.status), signedish = ['signed', 'countersigned'].includes(ag.status);
+    const backBar = `<div class="toolbar no-print"><button class="btn ghost" type="button" id="toList">Dashboard</button>${ag.property_id ? '<button class="btn ghost" type="button" id="toProp">Property file</button>' : ''}</div>`;
+    const sendMsg = justSent || ag.status === 'sent' ? `<div class="card note no-print"><h3>Send this to the vendor</h3><p class="small">Text or email them this message. They sign in with the email you entered.</p><div class="copybox" id="msgBox">${esc(msg)}</div><div class="toolbar"><button class="btn ghost" type="button" id="copyMsg">Copy message</button></div></div>` : '';
+    const editBtn = `<button class="btn ${pre ? 'primary' : 'ghost'}" type="button" id="editAg">${pre ? 'Open appointment flow' : 'Review the three pages'}</button>`;
+    const counterBtn = ag.status === 'signed' ? '<button class="btn primary" type="button" id="counterBtn">Countersign</button>' : '';
+    const pdfBtn = '<button class="btn primary" type="button" data-pdf="1">Full agreement (PDF)</button>';
+    const campBtn = cfg.campaign || cfg.schedule ? '<button class="btn ghost" type="button" id="campPdf">Campaign PDF</button>' : '';
+    const plBtn = cfg.prelisting_id ? '<button class="btn ghost" type="button" id="plAns">Their answers before we met</button>' : '';
+    const printBtn = '<button class="btn ghost" type="button" id="printBtn">Print this page</button>';
+    const canEnd = ['signed', 'countersigned', 'sent', 'parked'].includes(ag.status);
+    const endBtn = canEnd ? '<button class="btn ghost" type="button" id="endBtn">End agency</button>' : '';
+    const crOpen = creqs.filter(r => r.status !== 'processed').map(r => `<div class="card warnc no-print" data-cr="${r.id}"><h3>Request to cancel from ${esc(r.requested_by)}</h3>
         <p class="small">Sent ${esc(fmtDT(r.requested_at))}, ${r.within_cooling_off ? '<strong>within the cooling-off period</strong>' : 'after the cooling-off period'}. Call them on <strong>${esc(r.phone || 'their usual number')}</strong>.${r.reasons ? `<br>Their reasons: “${esc(r.reasons)}”` : '<br>No reasons given.'}</p>
         <p class="small">Talk it through first. If it was a misunderstanding and they're happy to continue, record that. If they still want to cancel, process it and they'll get written confirmation.</p>
         <label class="f">Notes from the conversation</label><textarea data-crnotes="${r.id}" placeholder="Who you spoke to, when, what was agreed"></textarea>
-        <div class="toolbar"><button class="btn primary" type="button" data-crdo="cancelled" data-crid="${r.id}">Cancel the agreement</button><button class="btn ghost" type="button" data-crdo="continuing" data-crid="${r.id}">They're continuing</button></div><div class="err"></div></div>`).join('')}
-      ${creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${r.agent_notes ? ' Notes: ' + esc(r.agent_notes) : ''}</div></div>`).join('')}
-      ${['signed', 'countersigned', 'ended'].includes(ag.status) ? `<div class="no-print">${lawyerForm('afwd', 'Forward the signed agreement to a lawyer', 'Yours or anyone\'s. They get a read-only link for 90 days, and you get a copy of the email.')}</div>` : ''}
-      ${ag.cooling_off_until ? `<div class="card tight"><div class="facts"><div class="fact"><div class="k">All signed</div><div class="v">${esc(fmtDT(ag.signed_at))}</div></div><div class="fact"><div class="k">Cooling-off ends</div><div class="v">${esc(fmtDT(ag.cooling_off_until))}</div></div></div></div>` : ''}
-
-      ${!['draft', 'sent', 'parked'].includes(ag.status) ? `<div class="card no-print"><h3>Your adjustments</h3><p class="small">The signed terms are fixed, but you can keep these current.</p>
+        <div class="toolbar"><button class="btn primary" type="button" data-crdo="cancelled" data-crid="${r.id}">Cancel the agreement</button><button class="btn ghost" type="button" data-crdo="continuing" data-crid="${r.id}">They're continuing</button></div><div class="err"></div></div>`).join('');
+    const crDone = creqs.filter(r => r.status === 'processed').map(r => `<div class="card tight"><div class="small"><strong>Cancellation request</strong> from ${esc(r.requested_by)}, ${esc(fmtDT(r.requested_at))}${r.within_cooling_off ? ' (within cooling-off)' : ''}: ${r.outcome === 'cancelled' ? 'agreement cancelled' : 'continuing'} ${esc(fmtDT(r.processed_at))}.${r.reasons ? ' Reasons: ' + esc(r.reasons) + '.' : ''}${r.agent_notes ? ' Notes: ' + esc(r.agent_notes) : ''}</div></div>`).join('');
+    const lawFwd = ['signed', 'countersigned', 'ended'].includes(ag.status) ? `<div class="no-print">${lawyerForm('afwd', 'Forward the signed agreement to a lawyer', 'Yours or anyone\'s. They get a read-only link for 90 days, and you get a copy of the email.')}</div>` : '';
+    const coolCard = ag.cooling_off_until ? `<div class="card tight"><div class="facts"><div class="fact"><div class="k">All signed</div><div class="v">${esc(fmtDT(ag.signed_at))}</div></div><div class="fact"><div class="k">Cooling-off ends</div><div class="v">${esc(fmtDT(ag.cooling_off_until))}</div></div></div></div>` : '';
+    const adjCard = !pre ? `<div class="card no-print"><h3>Your adjustments</h3><p class="small">The signed terms are fixed, but you can keep these current.</p>
         ${people.map(p => `<div class="row2 stack" data-pc="${p.id}"><div><label class="f" style="margin-top:0">${esc(p.legal_name || p.email)}: mobile</label><input type="tel" data-pcphone value="${esc(p.phone || '')}"></div><div><label class="f" style="margin-top:0">Goes by</label><input type="text" data-pcpref value="${esc(p.pref_name || '')}"></div></div>`).join('')}
         <label class="f">Private notes <span class="opt">(only you see these)</span></label><textarea id="agNotes">${esc(cfg.agent_notes || '')}</textarea>
-        <div class="toolbar"><button class="btn primary" type="button" id="saveAdj">Save adjustments</button></div></div>` : ''}
-      ${((cfg.import || {}).files || []).length ? `<h2>Documents you dropped in</h2><div class="card tight">${cfg.import.files.map((f, i) => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:10px;align-items:center"><span>${esc(f.name)}</span><button class="btn link no-print" type="button" data-impdoc="${i}">Open</button></div></div>`).join('')}${(cfg.import.flags || []).length ? `<p class="small" style="margin:10px 0 0"><strong>Raised from them:</strong> ${esc(cfg.import.flags.map(f => f.text).join(' '))}</p>` : ''}</div>` : ''}
-      ${noticePanel(ag, people, pans)}
-      ${varPanel(ag, people, avars, avsigs, appraisalGiven(events))}
-      ${aforms.length || arc.length ? `<h2>After signing</h2><div class="card tight">${aforms.map(fm => `<div class="fact"><div class="k">${esc(FORM_LABEL[fm.kind])}</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${fm.status === 'signed' && fm.kind === 'vendor_declaration' && !fm.countersigned_at ? 'Vendors signed, to countersign' : fm.status === 'signed' ? 'Signed ' + esc(fmtDT(fm.countersigned_at || fm.signed_at)) : fm.status === 'ready' ? 'Ready to sign' : 'In progress'}</span><button class="btn link no-print" type="button" data-fopen="${fm.id}">Open</button></div></div>`).join('')}${arc.map(r => { const p = people.find(x => x.id === r.person_id); return `<div class="fact"><div class="k">Sale and purchase guide received</div><div class="v" style="font-weight:400">${esc(p ? p.legal_name : '')}, ${esc(fmtDT(r.received_at))} <span class="small">(version ${esc(r.version)})</span></div></div>`; }).join('')}</div>` : ''}
-      <h2>People</h2>
-      ${people.map(p => { const af = amls.find(x => x.person_id === p.id); return `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
+        <div class="toolbar"><button class="btn primary" type="button" id="saveAdj">Save adjustments</button></div></div>` : '';
+    const impFiles = (cfg.import || {}).files || [];
+    const impDocs = impFiles.length ? `<h2>Documents you dropped in</h2><div class="card tight">${impFiles.map((f, i) => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:10px;align-items:center"><span>${esc(f.name)}</span><button class="btn link no-print" type="button" data-impdoc="${i}">Open</button></div></div>`).join('')}${(cfg.import.flags || []).length ? `<p class="small" style="margin:10px 0 0"><strong>Raised from them:</strong> ${esc(cfg.import.flags.map(f => f.text).join(' '))}</p>` : ''}</div>` : '';
+    const notices = noticePanel(ag, people, pans), varsHTML = varPanel(ag, people, avars, avsigs, appraisalGiven(events));
+    const afterSign = aforms.length || arc.length ? `<h2>After signing</h2><div class="card tight">${aforms.map(fm => `<div class="fact"><div class="k">${esc(FORM_LABEL[fm.kind])}</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${fm.status === 'signed' && fm.kind === 'vendor_declaration' && !fm.countersigned_at ? 'Vendors signed, to countersign' : fm.status === 'signed' ? 'Signed ' + esc(fmtDT(fm.countersigned_at || fm.signed_at)) : fm.status === 'ready' ? 'Ready to sign' : 'In progress'}</span><button class="btn link no-print" type="button" data-fopen="${fm.id}">Open</button></div></div>`).join('')}${arc.map(r => { const p = people.find(x => x.id === r.person_id); return `<div class="fact"><div class="k">Sale and purchase guide received</div><div class="v" style="font-weight:400">${esc(p ? p.legal_name : '')}, ${esc(fmtDT(r.received_at))} <span class="small">(version ${esc(r.version)})</span></div></div>`; }).join('')}</div>` : '';
+    const peopleCards = people.map(p => { const af = amls.find(x => x.person_id === p.id); return `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <div style="min-width:0"><div style="font-weight:600">${esc(p.legal_name || '(name to come)')}${p.pref_name ? ` <span class="small">(${esc(p.pref_name)})</span>` : ''}</div><div class="small">${esc(p.email)} ${p.phone ? '· ' + esc(p.phone) : ''}</div>
         <span class="status ${p.signed_at ? 'done' : 'pending'}">${p.signed_at ? 'Signed ' + esc(fmtDT(p.signed_at)) : 'Not signed'}</span> <span class="status ${p.id_verified_at ? 'done' : 'pending'}">${p.id_verified_at ? 'ID verified' : af ? 'AML in progress' : 'AML not started'}</span></div>
-        <button class="btn ghost no-print" type="button" data-aml="${p.id}">AML file</button></div>`; }).join('') || '<p class="small">No people yet.</p>'}
+        <button class="btn ghost no-print" type="button" data-aml="${p.id}">AML file</button></div>`; }).join('') || '<p class="small">No people yet.</p>';
+    const apprText = cfg.appr === 'pending' ? 'Not yet given: conditional' : 'Given, asking ' + money(num(cfg.ask)) + (apPerma(cfg) ? `<br><span class="small" translate="no" style="overflow-wrap:anywhere">${esc(apPerma(cfg))}</span>` : '');
+    const costsText = [limAmt(cfg) ? 'LIM ' + money(limAmt(cfg)) : 'No LIM', adminAmt(cfg) ? 'admin fee ' + money(adminAmt(cfg)) : 'no admin fee'].join(', ');
+    const mktText = an.mkt === 'later' || pkgOf(cfg).name === 'Later' ? 'To be agreed' : esc(pkgOf(cfg).label) + ' ' + money(pkgOf(cfg).amt);
+    const legalText = esc((ag.legal || {}).choice === 'have' ? 'Received' : (ag.legal || {}).choice === 'waive' ? 'Went ahead without' : (ag.legal || {}).status === 'sent' ? 'With lawyer' : 'Not answered yet');
+    const cameText = cfg.approach === 'unsolicited' ? 'You approached them (unsolicited)' : 'They contacted you';
+    const frontRows = `<tr><td>Commission</td><td style="white-space:normal">${esc(commText(cfg))}</td></tr>
+        <tr><td>Appraisal</td><td style="white-space:normal">${apprText}</td></tr>
+        <tr><td>Costs on signing</td><td style="white-space:normal">${costsText}</td></tr>
+        <tr><td>Marketing</td><td style="white-space:normal">${mktText}${an.pay ? ' · Paying: ' + esc(an.pay) : ''}</td></tr>
+        <tr><td>Legal advice</td><td style="white-space:normal">${legalText}</td></tr>
+        <tr><td>Listing came about</td><td>${cameText}</td></tr>`;
+    const campaignSec = cfg.campaign ? `<h2>Marketing campaign</h2><div class="card">${campaignHTML(cfg.campaign.snapshot || computeCampaign(cfg.campaign))}</div>` : '';
+    const scheduleSec = cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : '';
+    // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
+    const descRows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
+      ['Buyers will love', esc(an.pLove || '')],
+      ['Chattels', `${esc((an.chattels || []).join(', '))}${an.chatOther ? ((an.chattels || []).length ? '. ' : '') + esc(an.chatOther) : ''}`],
+      ['Work done', an.work === 'yes' ? esc(an.workDetail || '') : an.work === 'no' ? 'None known' : ''],
+      ['Weathertightness', an.wt === 'yes' ? esc(an.wtDetail || '') : an.wt === 'no' ? 'Not known' : ''],
+      ['Methamphetamine', an.meth === 'yes' ? esc(an.methDetail || '') : an.meth === 'no' ? 'Not known' : ''],
+      ['Defects or notices', an.def === 'yes' ? esc(an.defDetail || '') : an.def === 'no' ? 'Not known' : ''],
+      ['Hazards', `${esc((an.hazards || []).join(', '))}${an.hazOther ? ((an.hazards || []).length ? '. ' : '') + esc(an.hazOther) : ''}`]];
+    const descGiven = descRows.filter(r => r[1].trim()), descMissing = descRows.filter(r => !r[1].trim()).map(r => r[0].toLowerCase());
+    const propLine = `${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}`;
+    const descTail = [['Visiting professionals', `McGuire present at every visit; quotes ${an.vQuotes === false ? 'not allowed' : 'allowed'}; sales assessments ${an.vSales ? 'allowed' : 'not allowed'}; ${esc((an.vNotice || 'Same day is fine').toLowerCase())} notice${an.vNotes ? '; ' + esc(an.vNotes) : ''}`],
+      ['Other agents', an.prior === 'yes' ? 'YES: ' + esc(priorText(an)) : 'None'],
+      ['Interested buyers', (an.interested || []).length ? an.interested.map(b => `${esc(b.name)}${b.phone ? ', ' + esc(b.phone) : ''}${b.email ? ', ' + esc(b.email) : ''} <strong>${b.exclude ? '(excluded 10 working days)' : '(Tim to negotiate)'}</strong>`).join('<br>') : (an.excluded ? esc(an.excluded) : 'None')],
+      ['Capacity and GST', `${esc(an.capacity || '')}${an.entity ? ' for ' + esc(an.entity) : ''} · GST: ${esc(an.gst === 'yes' ? an.gstNo : 'No')}`]];
+    const descTable = `<tr><td>Property</td><td style="white-space:normal">${propLine}</td></tr>`
+      + descGiven.map(r => `<tr><td>${r[0]}</td><td style="white-space:normal">${r[1]}</td></tr>`).join('')
+      + (descMissing.length ? `<tr class="not-given"><td>Not given</td><td style="white-space:normal">${esc(descMissing.join(', ').replace(/^./, c => c.toUpperCase()))}</td></tr>` : '')
+      + descTail.map(r => `<tr><td>${r[0]}</td><td style="white-space:normal">${r[1]}</td></tr>`).join('');
+    const sigsSec = sigs.length ? `<h2>Signatures</h2>${sigs.map(s => `<div class="card tight"><div style="font-weight:600">${nt(s.signer_name)} <span class="small">(${s.signer_role === 'agent' ? 'licensee' : 'client'})</span></div><div class="small">${esc(fmtDT(s.signed_at))} · fingerprint ${esc(s.snapshot_sha256.slice(0, 16))}…</div>${sigUrls[s.id] ? `<img class="sigimg" src="${sigUrls[s.id]}" alt="Signature of ${esc(s.signer_name)}">` : ''}</div>`).join('')}` : '';
+    const lawyerCards = lawyers.map(l => `<div class="card tight"><div style="font-weight:600">${esc(l.lawyer_name)}${l.firm ? ', ' + esc(l.firm) : ''}</div><div class="small">${esc(l.email)}${l.phone ? ' · ' + esc(l.phone) : ''} · sent ${esc(fmtDT(l.sent_at))} · ${l.first_opened_at ? 'opened ' + esc(fmtDT(l.first_opened_at)) + ` (${l.open_count}×)` : 'not opened yet'}</div>
+        <div class="small">${l.emailed_at ? 'Emailed ' + esc(fmtDT(l.emailed_at)) : `<strong style="color:var(--accent)">Not emailed${l.email_error ? ': ' + esc(l.email_error) : ''}</strong>`}</div>
+        ${l.emailed_at ? '' : `<button class="btn ghost no-print" type="button" data-sendlaw="1" style="margin-top:8px">Send lawyer email now</button>`}</div>`).join('');
+    const lawyersSec = lawyers.length ? `<h2>Lawyer links</h2>${lawyerCards}` : '';
+    const copySec = signedish ? `<h2>Signed copy</h2><div class="card tight"><div class="small">${ag.copy_sent_at ? 'Emailed to everyone ' + esc(fmtDT(ag.copy_sent_at)) : `<strong style="color:var(--accent)">Not emailed yet${ag.copy_error ? ': ' + esc(ag.copy_error) : ''}</strong>`}</div>${ag.copy_sent_at ? '' : '<button class="btn ghost no-print" type="button" id="sendCopy" style="margin-top:8px">Email signed copy now</button>'}</div>` : '';
+    const emailsSec = emails.length ? `<h2>Emails</h2><div class="card tight">${emails.map(m => `<div class="fact"><div class="k">${esc(fmtDT(m.at))} · ${m.ok ? 'sent' : 'FAILED'}</div><div class="v" style="font-weight:400">${esc(m.subject)} <span class="small">to ${esc(m.recipients)}${m.error ? ' · ' + esc(m.error) : ''}</span></div></div>`).join('')}</div>` : '';
+    const recordRows = events.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc(e.kind.replace(/_/g, ' '))}${e.detail && Object.keys(e.detail).length ? ' <span class="small">' + esc(Object.values(e.detail).filter(x => typeof x !== 'object').join(', ')) + '</span>' : ''}</div></div>`).join('');
+    if (!PORTAL) main().innerHTML = `<div class="view-pad">
+      ${backBar}
+      <span class="agent-flag af-plain no-print">Only you see this</span>
+      <h1>${esc(ag.address || 'Untitled')}</h1>
+      <p><span class="pill ${ag.status}">${esc(ag.status)}</span> <span class="small">${nt(ag.ref)} · ${esc(ag.agreement_version)}</span></p>
+      ${sendMsg}
+      <div class="toolbar no-print">
+        ${editBtn}
+        ${counterBtn}
+        ${pdfBtn}
+        ${campBtn}
+        ${plBtn}
+        ${printBtn}
+        ${endBtn}
+      </div>
+      <div id="counterBox"></div><div id="endBox"></div>
+      ${crOpen}
+      ${crDone}
+      ${lawFwd}
+      ${coolCard}
+
+      ${adjCard}
+      ${impDocs}
+      ${notices}
+      ${varsHTML}
+      ${afterSign}
+      <h2>People</h2>
+      ${peopleCards}
 
       <h2>Front page</h2>
       <div class="card"><table class="sum">
-        <tr><td>Commission</td><td style="white-space:normal">${esc(commText(cfg))}</td></tr>
-        <tr><td>Appraisal</td><td style="white-space:normal">${cfg.appr === 'pending' ? 'Not yet given: conditional' : 'Given, asking ' + money(num(cfg.ask)) + (apPerma(cfg) ? `<br><span class="small" translate="no" style="overflow-wrap:anywhere">${esc(apPerma(cfg))}</span>` : '')}</td></tr>
-        <tr><td>Costs on signing</td><td style="white-space:normal">${[limAmt(cfg) ? 'LIM ' + money(limAmt(cfg)) : 'No LIM', adminAmt(cfg) ? 'admin fee ' + money(adminAmt(cfg)) : 'no admin fee'].join(', ')}</td></tr>
-        <tr><td>Marketing</td><td style="white-space:normal">${an.mkt === 'later' || pkgOf(cfg).name === 'Later' ? 'To be agreed' : esc(pkgOf(cfg).label) + ' ' + money(pkgOf(cfg).amt)}${an.pay ? ' · Paying: ' + esc(an.pay) : ''}</td></tr>
-        <tr><td>Legal advice</td><td style="white-space:normal">${esc((ag.legal || {}).choice === 'have' ? 'Received' : (ag.legal || {}).choice === 'waive' ? 'Went ahead without' : (ag.legal || {}).status === 'sent' ? 'With lawyer' : 'Not answered yet')}</td></tr>
-        <tr><td>Listing came about</td><td>${cfg.approach === 'unsolicited' ? 'You approached them (unsolicited)' : 'They contacted you'}</td></tr>
+        ${frontRows}
       </table></div>
 
-      ${cfg.campaign ? `<h2>Marketing campaign</h2><div class="card">${campaignHTML(cfg.campaign.snapshot || computeCampaign(cfg.campaign))}</div>` : ''}
-      ${cfg.schedule && (cfg.schedule.phases || []).length ? `<h2>Campaign schedule</h2>${scheduleHTML(cfg.schedule)}` : ''}
+      ${campaignSec}
+      ${scheduleSec}
       <h2>Property Description</h2>
       <div class="card"><table class="sum">
-        ${(() => {   // Screen economy (Tim, 3 December 2026): empty rows stop taking a line each; they are named once, on one line
-          const rows = [['Construction', [an.pBuild, an.pPark, an.pHeat].map(x => String(x || '').trim()).filter(Boolean).map(esc).join(' · ')],
-            ['Buyers will love', esc(an.pLove || '')],
-            ['Chattels', `${esc((an.chattels || []).join(', '))}${an.chatOther ? ((an.chattels || []).length ? '. ' : '') + esc(an.chatOther) : ''}`],
-            ['Work done', an.work === 'yes' ? esc(an.workDetail || '') : an.work === 'no' ? 'None known' : ''],
-            ['Weathertightness', an.wt === 'yes' ? esc(an.wtDetail || '') : an.wt === 'no' ? 'Not known' : ''],
-            ['Methamphetamine', an.meth === 'yes' ? esc(an.methDetail || '') : an.meth === 'no' ? 'Not known' : ''],
-            ['Defects or notices', an.def === 'yes' ? esc(an.defDetail || '') : an.def === 'no' ? 'Not known' : ''],
-            ['Hazards', `${esc((an.hazards || []).join(', '))}${an.hazOther ? ((an.hazards || []).length ? '. ' : '') + esc(an.hazOther) : ''}`]];
-          const given = rows.filter(r => r[1].trim()), missing = rows.filter(r => !r[1].trim()).map(r => r[0].toLowerCase());
-          return `<tr><td>Property</td><td style="white-space:normal">${esc(an.pBed || '?')} bed, ${esc(an.pBath || '?')} bath ${esc((an.pType || '').toLowerCase())}, ${esc(an.pFloor || '?')}m² on ${esc(an.pLand || '?')}m², built ${esc(an.pYear || '?')}</td></tr>`
-            + given.map(r => `<tr><td>${r[0]}</td><td style="white-space:normal">${r[1]}</td></tr>`).join('')
-            + (missing.length ? `<tr class="not-given"><td>Not given</td><td style="white-space:normal">${esc(missing.join(', ').replace(/^./, c => c.toUpperCase()))}</td></tr>` : '');
-        })()}
-        <tr><td>Visiting professionals</td><td style="white-space:normal">McGuire present at every visit; quotes ${an.vQuotes === false ? 'not allowed' : 'allowed'}; sales assessments ${an.vSales ? 'allowed' : 'not allowed'}; ${esc((an.vNotice || 'Same day is fine').toLowerCase())} notice${an.vNotes ? '; ' + esc(an.vNotes) : ''}</td></tr>
-        <tr><td>Other agents</td><td style="white-space:normal">${an.prior === 'yes' ? 'YES: ' + esc(priorText(an)) : 'None'}</td></tr>
-        <tr><td>Interested buyers</td><td style="white-space:normal">${(an.interested || []).length ? an.interested.map(b => `${esc(b.name)}${b.phone ? ', ' + esc(b.phone) : ''}${b.email ? ', ' + esc(b.email) : ''} <strong>${b.exclude ? '(excluded 10 working days)' : '(Tim to negotiate)'}</strong>`).join('<br>') : (an.excluded ? esc(an.excluded) : 'None')}</td></tr>
-        <tr><td>Capacity and GST</td><td style="white-space:normal">${esc(an.capacity || '')}${an.entity ? ' for ' + esc(an.entity) : ''} · GST: ${esc(an.gst === 'yes' ? an.gstNo : 'No')}</td></tr>
+        ${descTable}
       </table></div>
 
-      ${sigs.length ? `<h2>Signatures</h2>${sigs.map(s => `<div class="card tight"><div style="font-weight:600">${nt(s.signer_name)} <span class="small">(${s.signer_role === 'agent' ? 'licensee' : 'client'})</span></div><div class="small">${esc(fmtDT(s.signed_at))} · fingerprint ${esc(s.snapshot_sha256.slice(0, 16))}…</div>${sigUrls[s.id] ? `<img class="sigimg" src="${sigUrls[s.id]}" alt="Signature of ${esc(s.signer_name)}">` : ''}</div>`).join('')}` : ''}
+      ${sigsSec}
 
-      ${lawyers.length ? `<h2>Lawyer links</h2>${lawyers.map(l => `<div class="card tight"><div style="font-weight:600">${esc(l.lawyer_name)}${l.firm ? ', ' + esc(l.firm) : ''}</div><div class="small">${esc(l.email)}${l.phone ? ' · ' + esc(l.phone) : ''} · sent ${esc(fmtDT(l.sent_at))} · ${l.first_opened_at ? 'opened ' + esc(fmtDT(l.first_opened_at)) + ` (${l.open_count}×)` : 'not opened yet'}</div>
-        <div class="small">${l.emailed_at ? 'Emailed ' + esc(fmtDT(l.emailed_at)) : `<strong style="color:var(--accent)">Not emailed${l.email_error ? ': ' + esc(l.email_error) : ''}</strong>`}</div>
-        ${l.emailed_at ? '' : `<button class="btn ghost no-print" type="button" data-sendlaw="1" style="margin-top:8px">Send lawyer email now</button>`}</div>`).join('')}` : ''}
-      ${['signed', 'countersigned'].includes(ag.status) ? `<h2>Signed copy</h2><div class="card tight"><div class="small">${ag.copy_sent_at ? 'Emailed to everyone ' + esc(fmtDT(ag.copy_sent_at)) : `<strong style="color:var(--accent)">Not emailed yet${ag.copy_error ? ': ' + esc(ag.copy_error) : ''}</strong>`}</div>${ag.copy_sent_at ? '' : '<button class="btn ghost no-print" type="button" id="sendCopy" style="margin-top:8px">Email signed copy now</button>'}</div>` : ''}
-      ${emails.length ? `<h2>Emails</h2><div class="card tight">${emails.map(m => `<div class="fact"><div class="k">${esc(fmtDT(m.at))} · ${m.ok ? 'sent' : 'FAILED'}</div><div class="v" style="font-weight:400">${esc(m.subject)} <span class="small">to ${esc(m.recipients)}${m.error ? ' · ' + esc(m.error) : ''}</span></div></div>`).join('')}</div>` : ''}
+      ${lawyersSec}
+      ${copySec}
+      ${emailsSec}
 
       <h2>Record of events</h2>
-      <div class="card tight">${events.map(e => `<div class="fact"><div class="k">${esc(fmtDT(e.at))} · ${esc(e.actor)}</div><div class="v" style="font-weight:400">${esc(e.kind.replace(/_/g, ' '))}${e.detail && Object.keys(e.detail).length ? ' <span class="small">' + esc(Object.values(e.detail).filter(x => typeof x !== 'object').join(', ')) + '</span>' : ''}</div></div>`).join('')}</div>
+      <div class="card tight">${recordRows}</div>
     </div>`;
+    else {
+      // Screen economy pass 3 (Tim, 3 December 2026, "yes, let's go"): the agreement page in the portal. The key terms on top, the
+      // next step open, every other part folded to one line with its key fact; a part that needs Tim opens by itself; the lawyer
+      // form and the adjustments behind a button; End agency in its own fold at the foot. Look-only: the same parts, buttons and
+      // saves as the long page, in a different order. Printing opens every fold.
+      const n = (c, one, many) => `${c} ${c === 1 ? one : many}`, fut = d => d && new Date(d) > new Date();
+      const signedN = people.filter(p => p.signed_at).length, idN = people.filter(p => p.id_verified_at).length;
+      const toCounter = aforms.find(fm => fm.status === 'signed' && fm.kind === 'vendor_declaration' && !fm.countersigned_at), readyForm = aforms.find(fm => fm.status === 'ready');
+      const need = {
+        people: signedish && idN < people.length,
+        after: !!toCounter,
+        vars: avars.some(v => ['draft', 'sent'].includes(v.status) || (v.status === 'signed' && !v.copy_sent_at)),
+        notices: pans.some(x => x.status !== 'sent'),
+        law: lawyers.some(l => !l.emailed_at),
+        sigs: (signedish && !ag.copy_sent_at) || emails.some(m => !m.ok),
+      };
+      if (AG_FOLDS.id !== id) AG_FOLDS = { id, open: new Set() };
+      Object.keys(need).forEach(k => { if (need[k]) AG_FOLDS.open.add(k); });
+      const fold = (key, title, fact, html, cls) => !html ? '' : `<details class="pfold${cls ? ' ' + cls : ''}" id="ag-${key}" data-agfold="${key}"${AG_FOLDS.open.has(key) ? ' open' : ''}><summary><span class="pfold-t">${title}</span>${fact ? `<small class="pfold-f">${esc(fact)}</small>` : ''}</summary>${html}</details>`;
+      // the key terms: what is in force now (as varied, where a variation is signed)
+      const varied = avars.some(v => v.status === 'signed'), cur = varied ? Object.assign({}, cfg, currentTerms(ag, avars, appraisalGiven(events))) : cfg;
+      const kcell = (k, v, wide) => `<div class="pf-fact${wide ? ' w' : ''}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+      const keyTerms = `<div class="card ag-terms" id="agTerms"><div class="pf-facts">
+        ${kcell('Commission', esc(commText(cur)), true)}
+        ${kcell('Asking price', cfg.appr === 'pending' && !varied ? 'Appraisal not given yet' : num(cur.ask) ? money(num(cur.ask)) : 'Not set')}
+        ${kcell('Marketing', mktText)}
+        ${kcell('Costs on signing', esc(costsText.replace(/^./, c => c.toUpperCase())))}
+        ${kcell('Legal advice', legalText)}
+        ${kcell('All signed', ag.signed_at ? esc(fmtDT(ag.signed_at)) : 'Not yet')}
+        ${an.pay ? kcell('Paying', esc(an.pay)) : ''}
+      </div>${varied ? '<p class="small pf-foot">As varied. The signed terms are under Campaign and front page.</p>' : ''}</div>`;
+      const nextBody = pre ? `<p class="small">${ag.status === 'sent' ? 'With the vendors to sign.' : ag.status === 'parked' ? 'Parked for now.' : 'A draft, not sent yet.'}</p><div class="toolbar">${editBtn}</div>`
+        : ag.status === 'signed' ? `<p class="small">The vendors have signed. Countersign to finish.</p><div class="toolbar">${counterBtn}</div>`
+        : toCounter ? `<p class="small">The vendors signed the ${esc(FORM_LABEL[toCounter.kind])}. Countersign it.</p><div class="toolbar"><button class="btn primary" type="button" data-fopen="${toCounter.id}">Open the ${esc(FORM_LABEL[toCounter.kind])}</button></div>`
+        : readyForm ? `<p class="small">The ${esc(FORM_LABEL[readyForm.kind])} is ready for them to sign.</p><div class="toolbar"><button class="btn primary" type="button" data-fopen="${readyForm.id}">Open the ${esc(FORM_LABEL[readyForm.kind])}</button></div>`
+        : Object.values(need).some(Boolean) ? '<p class="small">Something below needs you. It is open.</p>' : '<p class="small">Nothing waiting.</p>';
+      const nextCard = `<div class="card ptile pf-next no-print" id="agNext"><h3>Next step</h3>${nextBody}<div id="counterBox"></div></div>`;
+      const lastVar = avars[avars.length - 1], unsent = pans.filter(x => x.status !== 'sent').length, failed = emails.filter(m => !m.ok).length;
+      const land = an.pLand ? String(an.pLand).replace(/\s*m(2|²)\s*$/i, '') + ' m²' : '';
+      const descFact = [an.pBed && `${an.pBed} bed`, an.pBath && `${an.pBath} bath`, land].filter(Boolean).join(' · ');
+      const dcell = (k, v) => kcell(k, v, v.replace(/<[^>]+>/g, '').length > 24);
+      const descGrid = `<div class="pf-facts">${dcell('Property', propLine)}${descGiven.map(r => dcell(r[0], r[1])).join('')}${descTail.map(r => dcell(r[0], r[1])).join('')}${dcell('Listing came about', cameText)}</div>
+        ${descMissing.length ? `<p class="small pf-none">Not given: ${esc(descMissing.join(', '))}</p>` : ''}`;
+      const lawBody = lawyers.length || lawFwd ? `<div class="pfold-b">${lawyerCards || '<p class="small">Not sent to a lawyer yet.</p>'}${lawFwd ? `<div class="toolbar no-print"><button class="btn ghost" type="button" id="agLawBtn">${lawyers.length ? 'Send to another lawyer' : 'Send to a lawyer'}</button></div><div id="agLawForm" hidden>${lawFwd}</div>` : ''}</div>` : '';
+      const adjBody = adjCard ? `<div class="pfold-b">${people.map(p => `<div class="fact"><div class="k">${esc(p.legal_name || p.email)}</div><div class="v" style="font-weight:400">${esc([p.phone || 'No mobile', p.pref_name ? 'goes by ' + p.pref_name : ''].filter(Boolean).join(' · '))}</div></div>`).join('')}${cfg.agent_notes ? `<div class="fact"><div class="k">Private notes</div><div class="v" style="font-weight:400;white-space:pre-wrap">${esc(cfg.agent_notes)}</div></div>` : ''}
+        <div class="toolbar no-print"><button class="btn ghost" type="button" id="agAdjBtn">Change contact details or notes</button></div><div id="agAdjForm" hidden>${adjCard}</div></div>` : '';
+      const chips = [['people', 'People'], afterSign && ['after', 'After signing'], lawBody && ['law', 'Lawyer'], ['desc', 'Description'], ['rec', 'Record']].filter(Boolean);
+      main().innerHTML = `<div class="view-pad pf-page ag-page">
+      ${backBar}
+      <h1>${esc(ag.address || 'Untitled')}</h1>
+      <p class="pf-stage"><span class="pill ${ag.status}">${esc(ag.status)}</span> <span class="small">${nt(ag.ref)} · ${esc(ag.agreement_version)}${fut(ag.cooling_off_until) ? ` · cooling-off ends ${esc(fmtDT(ag.cooling_off_until))}` : ''}</span></p>
+      ${sendMsg}
+      ${crOpen}
+      ${keyTerms}
+      ${nextCard}
+      <div class="toolbar no-print">${pdfBtn}${pre ? '' : editBtn}${campBtn}${plBtn}${printBtn}</div>
+      <div class="pf-jump no-print" role="group" aria-label="Jump to">${chips.map(([k, l]) => `<button class="chip" type="button" data-agjump="${k}">${l}</button>`).join('')}</div>
+      <div class="pfolds">
+        ${fold('people', 'People', people.length ? `${signedN} of ${people.length} signed · ${idN === people.length ? 'ID verified' : `ID ${idN} of ${people.length}`}` : 'None yet', `<div class="pfold-b">${peopleCards}</div>`)}
+        ${fold('after', 'After signing', `${aforms.length ? `${aforms.filter(fm => fm.status === 'signed').length} of ${aforms.length} signed` : 'No forms'}${arc.length ? ' · guide received' : ''}`, afterSign && `<div class="pfold-b">${afterSign}</div>`)}
+        ${fold('vars', `Variations and extensions ${qm('Change or extend a signed agreement. The vendors sign each variation the way they signed the agreement, and the original stays as it was.')}`, lastVar ? `${n(avars.length, 'variation', 'variations')} · ${VSTATUS[lastVar.status] || lastVar.status}` : 'None', varsHTML && `<div class="pfold-b">${varsHTML}</div>`)}
+        ${fold('notices', `Notices to previous agencies ${qm('Signed by the sellers with the agreement. Download each one for your file. Check it, then send it.')}`, unsent ? `${unsent} to send` : 'All sent', notices && `<div class="pfold-b">${notices}</div>`)}
+        ${fold('law', 'Lawyer', lawyers[0] ? `${lawyers[0].lawyer_name} · ${lawyers[0].first_opened_at ? `opened ${lawyers[0].open_count}×` : 'not opened yet'}` : 'None yet', lawBody)}
+        ${fold('adj', `Your adjustments ${qm('The signed terms are fixed, but you can keep the vendors\' mobiles, the names they go by, and your private notes current.')}`, cfg.agent_notes ? 'Private notes kept' : 'No private notes', adjBody)}
+        ${fold('terms', 'Campaign and front page', varied ? 'The terms as signed' : mktText.replace(/<[^>]+>/g, ''), `<div class="pfold-b"><div class="card"><table class="sum">${frontRows}</table></div>${campaignSec}${scheduleSec}</div>`)}
+        ${fold('desc', 'Property description', descFact || 'Not given', `<div class="pfold-b">${descGrid}</div>`)}
+        ${fold('imp', 'Documents you dropped in', n(impFiles.length, 'file', 'files'), impDocs && `<div class="pfold-b">${impDocs}</div>`)}
+        ${fold('sigs', 'Signatures and copies', [n(sigs.length, 'signature', 'signatures'), signedish ? (ag.copy_sent_at ? 'copy emailed' : 'copy not emailed') : '', failed ? `${failed} failed` : ''].filter(Boolean).join(' · '), `<div class="pfold-b">${sigsSec}${copySec}${emailsSec}${crDone}</div>`)}
+        ${fold('rec', 'Record of events', events.length ? `${events.length} · last: ${events[0].kind.replace(/_/g, ' ')}` : 'None yet', `<div class="pfold-b"><div class="card tight">${recordRows}</div></div>`)}
+        ${canEnd ? fold('end', 'End agency', 'Only if it\'s ending', `<div class="pfold-b"><p class="small">For when it has settled, been withdrawn or was cancelled. You choose the reason, then confirm.</p><div class="toolbar">${endBtn}</div><div id="endBox"></div></div>`, 'pf-end no-print') : ''}
+      </div>
+    </div>`;
+      $$('.ag-page .pfold').forEach(f => f.addEventListener('toggle', () => { if (AG_FOLDS.id === id) AG_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.agfold); }));
+      $$('[data-agjump]').forEach(b => b.addEventListener('click', () => pfReveal($('#ag-' + b.dataset.agjump))));
+      const lb = $('#agLawBtn'); if (lb) lb.addEventListener('click', () => { $('#agLawForm').hidden = false; lb.hidden = true; $('#afwdN').focus(); });
+      const ab = $('#agAdjBtn'); if (ab) ab.addEventListener('click', () => { $('#agAdjForm').hidden = false; ab.hidden = true; const f = $('#agAdjForm input'); if (f) f.focus(); });
+    }
     actions(false);
     $('#toList').addEventListener('click', viewAgentList);
     const tpb = $('#toProp'); if (tpb) tpb.addEventListener('click', () => viewProperty(ag.property_id));
@@ -13597,7 +13723,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#doEnd').addEventListener('click', async () => { await must(sb.rpc('agent_end_agency', { a: id, reason: $('#endReason').value })); toast('Agency ended'); viewAgentDetail(id); });
     });
     top();
-    if (focus) { const t = $('#' + focus); if (t) t.scrollIntoView({ block: 'start' }); }   // a reminder lands on the part it is about
+    if (focus) { const t = $('#' + focus); if (t) { if (PORTAL) pfReveal(t); else t.scrollIntoView({ block: 'start' }); } }   // a reminder lands on the part it is about
   }
 
   /* ═════════ AFTER SIGNING: Vendor Declaration, Healthy Homes, Before you sell ═════════ */
