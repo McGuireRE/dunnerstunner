@@ -4125,19 +4125,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // box opens only where one is wanted; and on step 3 the answers page 2 already holds are filled in and marked "from page 2" (Tim
     // only: the mark is never on the landlord's copy). What is saved is the same agent_data as before: step 3's answers are still
     // plain text under the same keys, so the signed copy and its PDF read as they always have. /onboarding keeps the long page.
-    const hhSplit = v => { const t = String(v || '').trim(), m = /^(yes|no|y|n|n\/a)(?:$|\s*[:.,;-]\s*(.*)$)/i.exec(t); if (!m) return { a: '', d: t };
-      const w = m[1].toLowerCase(); return { a: w[0] === 'y' ? 'Y' : w === 'n/a' ? 'N/A' : 'N', d: (m[2] || '').trim() }; };
+    // An answer saved earlier, read as Y / N / N/A plus details only when it plainly is one: the word alone, or followed by a colon, a
+    // comma or semicolon and a space, or a spaced dash. Anything else ("No-one uses it", "N.B. ...") is all details, with no answer
+    // chosen. This is for showing only: the saved words are never rewritten unless Tim changes that answer (see read()).
+    const hhSplit = v => { const t = String(v || '').trim(), m = /^(yes|no|y|n|n\/a)(?:$|\s*:\s*(.*)$|[,;]\s+(.*)$|\s+-\s+(.*)$)/i.exec(t); if (!m) return { a: '', d: t };
+      const w = m[1].toLowerCase(); return { a: w[0] === 'y' ? 'Y' : w === 'n/a' ? 'N/A' : 'N', d: (m[2] || m[3] || m[4] || '').trim() }; };
     const hhSteps = () => {
       const from = { h1: ad.res.req, h2: ad.ws.heater, h3: ad.res.tol, h4: ad.ws.exempt, c1: ad.ws.ceil, u1: ad.ws.under, w1: ad.ws.wall };
       const tag = on => `<span class="hh-from2"${on ? '' : ' hidden'}>from page 2</span>`;
       const st3 = ([k, q]) => { const v = String(ad.st[k] || '').trim(), has2 = k in from, p2v = String(from[k] || '').trim();
-        if (HH_P3_YN.includes(k) || HH_P3_YND.includes(k)) { const sp = hhSplit(v), f2 = has2 && (!sp.a || sp.a === p2v), a = sp.a || (has2 ? p2v : ''), det = HH_P3_YND.includes(k) || !!sp.d;
+        if (HH_P3_YN.includes(k) || HH_P3_YND.includes(k)) { const sp = hhSplit(v), f2 = has2 && (!v || v === p2v), a = f2 ? p2v : sp.a, det = HH_P3_YND.includes(k) || !!sp.d;   // it follows page 2 only while nothing, or exactly page 2's answer, is saved
           return `<div class="hhq hh3" data-hsyn="${k}"${has2 ? ` data-f2="${f2 ? 1 : 0}"` : ''}><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}${has2 ? ' ' + tag(f2 && !!p2v) : ''}</p>${pick('hs_' + k, a, YNNA)}${det ? `<input type="text" data-hsd aria-label="Details" placeholder="Details" value="${esc(sp.d)}"${a || sp.d ? '' : ' hidden'}>` : ''}</div>`; }
         const f2 = has2 && (!v || v === p2v);
         return `<div class="hh3t"><label class="f" for="hs-${k}">${esc(q)}${has2 ? ' ' + tag(f2 && !!p2v) : ''}</label><input type="text" id="hs-${k}" data-hs="${k}"${has2 ? ` data-f2="${f2 ? 1 : 0}"` : ''} value="${esc(f2 ? p2v : v)}"></div>`; };
       return `<div class="hh-steps no-print" role="group" aria-label="Steps">${['Checklist', 'Heating', 'Statement'].map((t, i) => `<button type="button" class="chip" data-hstep="${i + 1}">${i + 1} ${t}</button>`).join('')}</div>
         <section data-hpage="1"><h2>Healthy Homes Compliance Checklist <span class="opt small">Step 1 of 3</span></h2><p class="small">${esc(HH_INTRO)}</p>
-          ${HH_CHECK.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(([k, q]) => { const n = (ad.c[k] || {}).n || ''; return `<div class="hhq" data-hk="${k}"><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hc_' + k, (ad.c[k] || {}).a, YNNA)}${n ? '' : '<button class="btn link hh-note" type="button" data-hnote>+ Note</button>'}<input type="text" data-hn placeholder="Notes" value="${esc(n)}" aria-label="Notes"${n ? '' : ' hidden'}></div>`; }).join('')}</div>`).join('')}
+          ${HH_CHECK.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(([k, q]) => { const n = (ad.c[k] || {}).n || ''; return `<div class="hhq" data-hk="${k}"><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hc_' + k, (ad.c[k] || {}).a, YNNA).replace(/<\/div>$/, (n ? '' : '<button class="btn link hh-note" type="button" data-hnote>+ Note</button>') + '</div>')}<input type="text" data-hn placeholder="Notes" value="${esc(n)}" aria-label="Notes"${n ? '' : ' hidden'}></div>`; }).join('')}</div>`).join('')}
           <div class="row2 stack"><div><label class="f" for="hAss">Assessed by</label><input type="text" id="hAss" value="${esc(ad.assessedBy || '')}"></div><div><label class="f" for="hDate">Date</label><input type="date" id="hDate" value="${esc(ad.assessedOn || isoDay(new Date()))}"></div></div></section>
         <section data-hpage="2" hidden><h2>Heating Assessment Worksheet <span class="opt small">Step 2 of 3</span></h2><p class="small">${esc(HH_WS_INTRO)}</p>
           <div class="card tight">${HH_WS.map(([k, q, t]) => t === 'yn' ? `<p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hw_' + k, ad.ws[k], YNNA)}` : `<label class="f">${esc(q)}</label><input type="text" data-hw="${k}" value="${esc(ad.ws[k] || '')}">`).join('')}</div>
@@ -4214,7 +4217,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         $$('[data-hw]').forEach(i => { ad.ws[i.dataset.hw] = i.value.trim(); }); const ex = $('input[name="hw_exempt"]:checked'); ad.ws.exempt = ex ? ex.value : '';
         $$('[data-hs]').forEach(i => { ad.st[i.dataset.hs] = i.value.trim(); });
         // a Y / N / N/A answer on step 3 is saved as the same line of text as ever: the answer, then any details after a colon
-        $$('[data-hsyn]').forEach(el => { const c = $('input[type=radio]:checked', el), d = (($('[data-hsd]', el) || {}).value || '').trim(); ad.st[el.dataset.hsyn] = c ? c.value + (d ? ': ' + d : '') : d; });
+        // An answer Tim hasn't touched on this visit keeps its saved words exactly (an older draft may hold "Yes" or a sentence), unless it
+        // is following page 2, when it takes page 2's answer.
+        $$('[data-hsyn]').forEach(el => { if (el.dataset.t !== '1' && el.dataset.f2 !== '1') { if (ad.st[el.dataset.hsyn] == null) ad.st[el.dataset.hsyn] = ''; return; }
+          const c = $('input[type=radio]:checked', el), d = (($('[data-hsd]', el) || {}).value || '').trim(); ad.st[el.dataset.hsyn] = c ? c.value + (d ? ': ' + d : '') : d; });
         ad.res = { req: $('#hReq').value.trim(), inst: $('#hInst').value.trim(), tol: ($('input[name="hr_tol"]:checked') || {}).value || '', comp: ($('input[name="hr_comp"]:checked') || {}).value || '' };
         ad.assessedBy = $('#hAss').value.trim(); ad.assessedOn = $('#hDate').value;
       };
@@ -4227,14 +4233,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const nx = $('#hNext'); nx.hidden = step === 3; nx.textContent = step === 1 ? 'Next: Heating worksheet' : 'Next: Statement'; $('#hReady').hidden = step !== 3; $('#hErr').textContent = ''; };
         $$('[data-hstep]').forEach(b => b.addEventListener('click', () => { hGo(+b.dataset.hstep); top(); }));
         $('#hNext').addEventListener('click', () => { hGo(step + 1); top(); });
-        $$('[data-hnote]').forEach(b => b.addEventListener('click', () => { const i = $('[data-hn]', b.parentElement); b.remove(); i.hidden = false; i.focus(); }));
+        $$('[data-hnote]').forEach(b => b.addEventListener('click', () => { const i = $('[data-hn]', b.closest('.hhq')); b.remove(); i.hidden = false; i.focus(); }));
         const pg2 = $('[data-hpage="2"]'); ['input', 'change'].forEach(ev => pg2.addEventListener(ev, sync));
         // a typed answer on step 3 is Tim's own from the first letter; cleared, it follows page 2 again
         $$('input[data-hs][data-f2]').forEach(i => { i.addEventListener('input', () => { const v = i.value.trim(), w = p2(i.dataset.hs); i.dataset.f2 = v && v === w ? '1' : '0'; const t = $('.hh-from2', i.parentElement); if (t) t.hidden = i.dataset.f2 !== '1'; });
           i.addEventListener('change', () => { if (!i.value.trim()) { i.dataset.f2 = '1'; sync(); } }); });
         // step 3's Y / N / N/A: a second tap on the chosen answer clears it; cleared, or the same as page 2, it follows page 2
-        $$('[data-hsyn]').forEach(el => { $$('input[type=radio]', el).forEach(r => r.addEventListener('click', () => { if (r.value === el.dataset.cur) r.checked = false;
-          const a = r.checked ? r.value : ''; if ('f2' in el.dataset) el.dataset.f2 = !a || a === p2(el.dataset.hsyn) ? '1' : '0'; sync(); })); const d = $('[data-hsd]', el); if (d) d.addEventListener('change', sync); });
+        // (the space bar on the chosen answer clears it too, as a radio button gives no click for that)
+        $$('[data-hsyn]').forEach(el => { const chose = r => { el.dataset.t = '1'; if (r.value === el.dataset.cur) r.checked = false;
+            const a = r.checked ? r.value : ''; if ('f2' in el.dataset) el.dataset.f2 = !a || a === p2(el.dataset.hsyn) ? '1' : '0'; sync(); };
+          $$('input[type=radio]', el).forEach(r => { r.addEventListener('click', () => chose(r)); r.addEventListener('keydown', e => { if (e.key === ' ' && r.checked) { e.preventDefault(); chose(r); } }); });
+          const d = $('[data-hsd]', el); if (d) { d.addEventListener('input', () => { el.dataset.t = '1'; }); d.addEventListener('change', sync); } });
         hGo(1);
       }
       $('#hSave').addEventListener('click', async () => { read(); await must(sb.from('property_forms').update({ agent_data: ad }).eq('id', fid)); toast('Saved'); });
@@ -4243,6 +4252,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const missing = HH_CHECK.flatMap(x => x[1]).filter(([k]) => !(ad.c[k] || {}).a).length;
         if (missing && hGo) { hGo(1); const q = $$('.hhq[data-hk]').find(x => !$('input[type=radio]:checked', x)); if (q) q.scrollIntoView({ block: 'center' }); }
         if (missing) { $('#hErr').textContent = `Mark each item on the checklist (Y, N or N/A). ${missing} to go.`; return; }
+        if ((!ad.assessedBy || !ad.assessedOn) && hGo) { hGo(1); const f = $(ad.assessedBy ? '#hDate' : '#hAss'); if (f) { f.scrollIntoView({ block: 'center' }); f.focus({ preventScroll: true }); } }
         if (!ad.assessedBy || !ad.assessedOn) { $('#hErr').textContent = 'Add who assessed it and the date.'; return; }
         await must(sb.from('property_forms').update({ agent_data: ad, status: 'ready', ready_at: fm.ready_at || new Date().toISOString() }).eq('id', fid));
         await must(sb.from('agreement_events').insert({ agreement_id: ag.id, actor: SESSION.user.email, kind: 'form_ready', detail: { form: fm.kind } }));
@@ -11815,7 +11825,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-sp-img]').forEach(inp => inp.addEventListener('change', async e => { const k = inp.dataset.spImg, old = st.about[k].image_path, lb = $('#spImgPick-' + k), r = await upload(e.target.files[0], 'about', lb); if (!r) return; read(); st.about[k].image_path = r.path;
         if (await save($('#spSave'), 'Image saved.')) { const gone = await unstore(old); draw(); atBtn($('#spImgPick-' + k), gone ? 'Saved.' : 'Saved.' + LEFT, gone ? 'ok' : 'err'); } else { st.about[k].image_path = old; await unstore(r.path); } }));
       $$('[data-sp-img-rm]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.spImgRm, old = st.about[k].image_path; read(); st.about[k].image_path = null; if (await save(b, 'Removed.')) { const gone = await unstore(old); draw(); atBtn($('#spImgPick-' + k), gone ? 'Removed.' : 'Taken off the About.' + LEFT, gone ? 'ok' : 'err'); } else st.about[k].image_path = old; }));
-      const mv = (i, d) => { read(); const j = i + d; if (j < 0 || j >= st.channels.length) return; [st.channels[i], st.channels[j]] = [st.channels[j], st.channels[i]]; JDIRTY = true; draw(); };
+      // a move keeps the page where it was and the focus on the same way's arrow, so several presses in a row work
+      const mv = (i, d) => { read(); const j = i + d; if (j < 0 || j >= st.channels.length) return; [st.channels[i], st.channels[j]] = [st.channels[j], st.channels[i]]; JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y);
+        const b = $(`[data-ch-${d < 0 ? 'up' : 'dn'}="${j}"]`), alt = $(`[data-ch-${d < 0 ? 'dn' : 'up'}="${j}"]`), f = b && !b.disabled ? b : alt; if (f) f.focus({ preventScroll: true }); };
       $$('[data-ch-up]').forEach(b => b.addEventListener('click', () => mv(+b.dataset.chUp, -1))); $$('[data-ch-dn]').forEach(b => b.addEventListener('click', () => mv(+b.dataset.chDn, 1)));
     };
     draw();
@@ -12401,7 +12413,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <p class="small" style="margin:6px 0 0">Only the figures you change are saved, each as your correction, and the one note goes with each. Date sold, price, method, days to sell and listing number correct this sale only. The rest are facts about the home: this sale and later sales of it, while earlier sales keep their own, as homes change. The library's own value is kept beside yours, and a later import never replaces yours.</p>
           <div class="toolbar"><button class="btn primary" type="button" id="slEditSave">Save my corrections</button><button class="btn ghost" type="button" id="slEditCancel">Cancel</button></div></div>`
         : `${notGiven.length ? `<p class="small pf-none" id="slNotGiven">Not given: ${esc(notGiven.map((k, i) => { const t = SL_LABEL[k].replace(/ \(m²\)$/, ''); return i ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', '))}</p>` : ''}
-          ${once || anyStar ? `<p class="small pf-foot" id="slFoot">${once ? esc(once) + ', unless shown under a figure.' : ''}${anyStar ? (once ? ' ' : '') + '* marks a figure you corrected: tap it for the original.' : ''}</p>` : ''}`}</div>`;
+          ${once || anyStar ? `<p class="small pf-foot" id="slFoot">${once ? esc(once) + ', unless shown under a figure.' : ''}${anyStar ? (once ? ' ' : '') + '* marks a figure you corrected<span class="no-print">: tap it for the original</span>.' : ''}</p>` : ''}`}</div>`;
     const notes = s.notes || [];
     const noteLi = n => `<li class="sl-note" data-note="${esc(n.id)}"><p class="sl-nbody">${esc(n.body)}</p><div class="sl-nfoot"><span class="pill ${n.audience === 'prospects' ? 'okp' : 'warnp'}">${n.audience === 'prospects' ? 'Visible to prospects' : 'Private (only you)'}</span>
       <span class="small">${esc(slShort(n.created_at))}</span><button class="btn link" type="button" data-sl-aud="${esc(n.id)}" data-to="${n.audience === 'prospects' ? 'private' : 'prospects'}" id="slAud-${esc(n.id)}">${n.audience === 'prospects' ? 'Make it private' : 'Make it visible to prospects'}</button><button class="btn link" type="button" data-sl-nrm="${esc(n.id)}" id="slNrm-${esc(n.id)}">Remove</button></div></li>`;
@@ -12431,6 +12443,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const again = async (fl) => { const y = window.scrollY; await viewSaleDetail(id, true, fl); window.scrollTo(0, y); };
     const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
     const pen = $('#slPen'); if (pen) pen.addEventListener('click', () => { SL_EDIT = true; again(); });
+    // what each box holds as it opens, read back from the box itself and tidied exactly as Save tidies it, so a figure nobody touched
+    // can never look changed (a stored line break or trailing space is dropped by the box, not by Tim)
+    $$('[data-sl-in]').forEach(i => { const v = i.value.trim(); i.dataset.was = i.dataset.slIn in SL_NUM ? v.replace(/[$,\s]/g, '') : v; });
     $$('[data-sl-star]').forEach(b => b.addEventListener('click', () => { const d = $('#slDet-' + b.dataset.slStar); if (!d) return; d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); }));
     const ec = $('#slEditCancel'); if (ec) ec.addEventListener('click', () => { SL_EDIT = null; again(); });
     // one Save for every figure changed: each goes through the same agent_sale_correct as before, in the page's order, with the one note.
@@ -12438,12 +12453,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const es = $('#slEditSave'); if (es) es.addEventListener('click', async () => { const changes = [];
       for (const i of $$('[data-sl-in]')) { const k = i.dataset.slIn; let v = i.value.trim();
         if (k in SL_NUM) { v = v.replace(/[$,\s]/g, ''); if (v && !/^[0-9]+(\.[0-9]+)?$/.test(v)) return atBtn(es, SL_LABEL[k] + ': use numbers only.', 'err'); if (v && SL_NUM[k] && !/^[0-9]+$/.test(v)) return atBtn(es, SL_LABEL[k] + ': use a whole number.', 'err'); }
-        if (v !== i.dataset.was) changes.push([k, v, i]); }
+        if (v !== i.dataset.was && !(k in SL_NUM && v !== '' && i.dataset.was !== '' && +v === +i.dataset.was)) changes.push([k, v, i]); }
       if (!changes.length) return atBtn(es, 'Nothing changed, so nothing to save.', 'err');
       const note = ($('#slEditNote').value || '').trim(); let done = 0, last = '';
       es.disabled = true; atBtn(es, 'Saving...', 'busy');
       for (const [k, v, i] of changes) { let r; try { r = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: v, p_note: note }); } catch (e) { r = { error: e }; }
-        if (r.error || !r.data) { es.disabled = false; if (done) dhNudge(); return fail(es, r.error, (done ? done + ' saved. ' : '') + SL_LABEL[k] + ' not saved'); }
+        // a failure part-way says how many did save, with or without signal, so Tim never thinks nothing changed
+        if (r.error || !r.data) { es.disabled = false; if (done) dhNudge();
+          return atBtn(es, (done ? done + ' saved. ' : '') + SL_LABEL[k] + ' not saved' + (netErr(r.error) ? '. Check you have signal, then try again.' : ': ' + ((r.error && r.error.message) || 'try again.')), 'err'); }
         i.dataset.was = v; done++; last = k; }
       dhNudge(); SL_EDIT = null; again(['slPen', done === 1 ? 'Saved. Your ' + SL_LABEL[last].toLowerCase() + ' shows wherever this sale appears.' : 'Saved ' + done + ' corrections. They show wherever this sale appears.', 'ok']); });
     $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');

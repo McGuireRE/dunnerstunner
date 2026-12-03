@@ -391,11 +391,12 @@ hr.soft { border: none; border-top: 1px solid var(--line); margin: 24px 0; }
 .hhq input[type=text] { margin-top: 8px; }
 /* Healthy Homes in the portal (screen economy pass 4): three steps, a note box on demand, and "from page 2" marks on step 3 */
 .hh-steps { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 8px; padding-bottom: 2px; }
-.hh-steps .chip { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--ink); min-height: 40px; white-space: nowrap; flex: none; }
+.hh-steps .chip { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--ink); min-height: 44px; white-space: nowrap; flex: none; }
 .hh-steps .chip[aria-current="step"] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
 .hh-steps .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [data-hpage][hidden], .hhq [hidden], .hh-from2[hidden] { display: none; }
-.hh-note { display: block; padding-left: 0; min-height: 36px; margin-top: 4px; }
+.hh-note { margin-left: auto; min-height: 44px; padding: 0 2px; white-space: nowrap; }
+.hhq .chip-row { align-items: center; }
 .hh-from2 { display: inline-block; background: var(--ok-soft); color: var(--ok-text, var(--ok)); border-radius: 6px; padding: 1px 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
 .hh3t input[type=text] { width: 100%; min-width: 0; box-sizing: border-box; }
 /* phase 3: the journey map. A full-screen panel over whatever the vendor was doing (so nothing typed is lost), or a tile on Tim's property page */
@@ -1917,10 +1918,12 @@ html.qa-on { overflow: hidden; }
 .sl-figs .pf-fact .v { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; }
 .sl-val { font-weight: 600; }
 .sl-fig.corrected .sl-val { color: var(--ok-text, var(--ok)); }
-.sl-star { flex: none; min-width: 44px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; text-align: left; }
+.sl-star { flex: none; min-width: 44px; min-height: 44px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; text-align: left; }
 .sl-det { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 2px 0 4px; }
 .sl-det[hidden] { display: none; }
 .sl-det .btn.link { padding-left: 0; }
+/* on paper the asterisk can't be tapped, so each correction's original and note are printed under it */
+@media print { .sl-det[hidden] { display: flex !important; } .sl-det .btn { display: none !important; } }
 .sl-was { color: var(--ink); background: var(--warn-soft); border-radius: 6px; padding: 2px 6px; align-self: flex-start; }
 .sl-src { color: var(--muted); }
 .sl-figs.editing .pf-fact { border-bottom: none; padding: 4px 0; }

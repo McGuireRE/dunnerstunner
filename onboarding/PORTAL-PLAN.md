@@ -707,3 +707,9 @@ written up here: the central build plan's Current state section has them.
   ("Y: details"), so `hhDoc`, the signed copy and its PDF are unchanged. No new key in `agent_data`. /onboarding keeps the long page.
 - **Left for a later pass** (Tim, 4 Dec: "later"): a pen on the property file's own Property tile.
 - Tests: `sales-library`, `dwellhub`, `appraisal-additions` (settings) and `screen-economy` (Healthy Homes steps) extended.
+- After the independent review (4 Dec): step 3's Y / N / N/A answers are rewritten only when Tim changes that answer on this visit, or
+  while it follows page 2 (nothing saved, or exactly page 2's answer); an older draft's words are otherwise kept exactly, and
+  `hhSplit` reads an answer only where it plainly is one. The sale Save compares each box with what the box itself held when the
+  pen opened, numbers as numbers, so an untouched figure is never sent; a failure part-way says how many saved. Print shows each
+  correction's original. The channel arrows keep the scroll and the focus. Measured at 390 px: Healthy Homes steps are about 4.5,
+  2.9 and 4.9 screens, so the page is split and filled in, not shorter overall.

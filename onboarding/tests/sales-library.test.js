@@ -162,6 +162,31 @@ const SEED = () => ({ properties: [
   out.back = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
   expect(!out.back.corrections.bathrooms && !out.back.corrections.land_m2 && out.back.bedrooms === 4 && out.back.price === 615000 && (await p.$$('.sl-star')).length === 2, 'each put back to the library\'s own value from its asterisk: ' + JSON.stringify(Object.keys(out.back.corrections)));
   expect(!(await side(p)), 'the figures: no sideways scroll'); await shot(p, 'figures_pen_390_light');
+  // the signal drops after the first of two figures: the page says one saved, and the second press sends only the other (review, 4 December 2026)
+  const nCor = (await db(p)).sale_corrections.length;
+  await p.click('#slPen'); await wait(p, 400); await p.fill('#slIn-bathrooms', '2'); await p.fill('#slIn-land_m2', '650');
+  await p.evaluate(() => { const set = Storage.prototype.setItem; window.__set = set; Storage.prototype.setItem = function (k, v) { set.call(this, k, v); if (k === 'mockdb' && !window.__dropped) { window.__dropped = 1; set.call(this, 'mockOffline', '1'); } }; });
+  await p.click('#slEditSave'); await wait(p, 900);
+  out.part = { msg: await p.textContent('#slEditBox'), n: (await db(p)).sale_corrections.length - nCor };
+  expect(/1 saved\. Land \(m²\) not saved\. Check you have signal, then try again\./.test(out.part.msg) && out.part.n === 1, 'part-way: it says one saved and which was not: ' + JSON.stringify(out.part));
+  await p.evaluate(() => { Storage.prototype.setItem = window.__set; localStorage.removeItem('mockOffline'); });
+  await p.click('#slEditSave'); await wait(p, 1200);
+  out.part2 = { n: (await db(p)).sale_corrections.length - nCor, g: (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data };
+  expect(out.part2.n === 2 && +out.part2.g.bathrooms === 2 && +out.part2.g.land_m2 === 650, 'the second press sends only the figure that had not saved: ' + out.part2.n);
+  for (const k of ['bathrooms', 'land_m2']) { await p.click('#slStar-' + k); await wait(p, 200); await p.click('#slUndo-' + k); await wait(p, 900); }
+  // print: each correction's original is on the paper, without the way-back button
+  await p.emulateMedia({ media: 'print' }); out.print = await p.evaluate(() => { const d = document.querySelector('#slDet-bedrooms'), vis = e => !!e && e.getClientRects().length > 0; return { det: vis(d), undo: vis(document.querySelector('#slUndo-bedrooms')), pen: vis(document.querySelector('#slPen')), foot: document.querySelector('#slFoot').innerText }; });
+  await p.emulateMedia({ media: 'screen' });
+  expect(out.print.det && !out.print.undo && !out.print.pen && !/tap it/.test(out.print.foot), 'printed: the original shows under its figure, no buttons: ' + JSON.stringify(out.print));
+  // a sale stored with a line break, a trailing space and a figure written "110.00": the pen and Save with nothing touched saves nothing
+  const nOdd = (await db(p)).sale_corrections.length;
+  const odd = await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), s = d.market_sales.find(x => x.id !== 'MS1'), keep = JSON.stringify(s); s.method = 'Deadline\nsale'; s.property_type = 'House '; s.floor_m2 = '110.00'; localStorage.setItem('mockdb', JSON.stringify(d)); return { id: s.id, keep }; });
+  await p.goto(PB + 'appraisals/sales/' + odd.id); await p.waitForSelector('#slPen'); await p.click('#slPen'); await wait(p, 400); await p.click('#slEditSave'); await wait(p, 400);
+  out.odd = { msg: await p.textContent('#slEditBox'), n: (await db(p)).sale_corrections.length - nOdd };
+  await p.fill('#slIn-floor_m2', '110'); await p.click('#slEditSave'); await wait(p, 400); out.odd.n2 = (await db(p)).sale_corrections.length - nOdd;
+  expect(/Nothing changed/.test(out.odd.msg) && out.odd.n === 0 && out.odd.n2 === 0,'untouched figures stored in odd shapes are never sent as corrections: ' + JSON.stringify(out.odd));
+  await p.evaluate(o => { const d = JSON.parse(localStorage.getItem('mockdb')), i = d.market_sales.findIndex(x => x.id === o.id); d.market_sales[i] = JSON.parse(o.keep); localStorage.setItem('mockdb', JSON.stringify(d)); }, odd);
+  await p.goto(PB + 'appraisals/sales/MS1'); await p.waitForSelector('#slPen');
   let D = await db(p);
   const c1 = D.appraisal_comps.find(c => c.id === 'C1'), cs1 = D.appraisal_comps.find(c => c.id === 'CS1');
   expect(c1.bedrooms === 4 && c1.price === 615000, 'the reader everywhere: the linked comparable on the draft follows: ' + JSON.stringify([c1.bedrooms, c1.price]));

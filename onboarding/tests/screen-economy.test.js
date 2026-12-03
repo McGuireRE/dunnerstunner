@@ -264,6 +264,33 @@ const out = {}; const errs = [];
     await open(p, 'properties/P1/forms/F1', 1000); await p.click('[data-hstep="3"]'); await wait(p, 200);
     o.again = { d1: await s3('d1'), c1: await s3('c1'), h3: await s3('h3'), note: await p.evaluate(() => { const i = document.querySelector('.hhq[data-hk="ins3"] [data-hn]'); return [i.value, !i.hidden, !!document.querySelector('.hhq[data-hk="ins3"] [data-hnote]')]; }) };
     expect(o.again.d1.v === 'Y' && o.again.d1.det && (await p.inputValue('[data-hsyn="d1"] [data-hsd]')) === 'Blocked off' && o.again.c1.v === 'R3.6' && o.again.c1.tag && o.again.h3.v === 'N' && o.again.note.join() === 'RB no underfloor insulation,true,false', scheme + ' Healthy Homes: opened again as saved: ' + JSON.stringify(o.again));
+    // An older draft, saved by the long page with sentences where step 3 now has buttons (review, 4 December 2026): opened and saved
+    // untouched, every word stays exactly as it was; nothing is read as Y or N unless it plainly is; page 2 never writes over it
+    const OLD = { h3: 'Top-up allowance used, 0.4 kW', h4: 'n/a', c4: 'Yes', u4: 'No underfloor insulation', u5: 'Not sure', m1: 'Yes - to stormwater', m2: 'NA', m3: 'No, quote arranged', v1: 'Y', d1: 'No-one uses it, blocked off', d2: 'N.B. draughty back door', c1: 'R2.9 (1998)', h1: '' };
+    await p.evaluate(old => { const d = JSON.parse(localStorage.getItem('mockdb')), f = d.property_forms.find(x => x.id === 'F1'); f.status = 'draft'; f.agent_data.res.tol = 'Y'; f.agent_data.ws.exempt = 'N'; f.agent_data.st = Object.assign({}, old); localStorage.setItem('mockdb', JSON.stringify(d)); }, OLD);
+    await open(p, 'properties/P1/forms/F1', 1000); await p.click('#hSave'); await wait(p, 700);
+    const stNow = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')).property_forms.find(f => f.id === 'F1').agent_data.st);
+    o.old1 = await stNow();
+    expect(Object.keys(OLD).every(k => k === 'h1' ? o.old1.h1 === '5.4' : o.old1[k] === OLD[k]), scheme + ' Healthy Homes: an older draft saved untouched keeps its words (the empty one takes page 2): ' + JSON.stringify(o.old1));
+    await p.click('[data-hstep="3"]'); await wait(p, 200);
+    o.oldShow = { h3: await s3('h3'), h4: await s3('h4'), c4: await s3('c4'), m1: await s3('m1'), d1: await s3('d1'), d2: await s3('d2'), u4: await s3('u4'), d1txt: await p.inputValue('[data-hsyn="d1"] [data-hsd]'), c1: await s3('c1') };
+    expect(o.oldShow.h3.v === '' && !o.oldShow.h3.tag && o.oldShow.h4.v === 'N/A' && !o.oldShow.h4.tag && o.oldShow.c4.v === 'Y' && o.oldShow.m1.v === 'Y' && o.oldShow.d1.v === '' && o.oldShow.d1txt === 'No-one uses it, blocked off' && o.oldShow.d2.v === '' && o.oldShow.u4.v === '' && o.oldShow.c1.v === 'R2.9 (1998)' && !o.oldShow.c1.tag,
+      scheme + ' Healthy Homes: an older draft shows an answer only where it plainly is one, and page 2 does not take it over: ' + JSON.stringify(o.oldShow));
+    // page 2 changes; one answer is changed by Tim; only that one, and the answer following page 2, are rewritten
+    await p.click('[data-hstep="2"]'); await chip('hr_tol', 'N'); await p.fill('#hReq', '6.1'); await p.click('[data-hstep="3"]'); await chip('hs_m1', 'N'); await p.click('#hSave'); await wait(p, 700);
+    o.old2 = await stNow();
+    expect(Object.keys(OLD).every(k => k === 'h1' ? o.old2.h1 === '6.1' : k === 'm1' ? o.old2.m1 === 'N: to stormwater' : o.old2[k] === OLD[k]), scheme + ' Healthy Homes: only the answer Tim changed is rewritten: ' + JSON.stringify(o.old2));
+    // the space bar on the chosen answer clears it
+    await p.focus('input[name="hs_c4"][value="Y"]'); await p.keyboard.press(' '); o.space = await s3('c4');
+    expect(o.space.v === '', scheme + ' Healthy Homes: the space bar clears the chosen answer: ' + JSON.stringify(o.space));
+    // Ready with no assessor goes back to step 1, where that box is
+    await p.click('[data-hstep="1"]'); await p.fill('#hAss', ''); await p.click('[data-hstep="3"]'); await p.click('#hReady'); await wait(p, 400);
+    o.noAss = { on: (await hhNow()).on, err: await p.textContent('#hErr'), focus: await p.evaluate(() => document.activeElement && document.activeElement.id) };
+    expect(o.noAss.on === '1' && /Add who assessed it/.test(o.noAss.err) && o.noAss.focus === 'hAss', scheme + ' Healthy Homes: Ready with no assessor goes to that box: ' + JSON.stringify(o.noAss));
+    // About and contact: moving a way keeps the page where it was, and the focus on that way's arrow
+    await open(p, 'settings/about', 1000); await p.evaluate(() => document.querySelector('[data-ch-dn="1"]').scrollIntoView({ block: 'center' })); const y0 = await p.evaluate(() => window.scrollY);
+    await p.click('[data-ch-dn="1"]'); await wait(p, 300); o.mv = await p.evaluate(() => ({ y: window.scrollY, focus: document.activeElement.getAttribute('data-ch-dn'), order: Array.from(document.querySelectorAll('.sp-ch li')).slice(0, 3).map(l => l.dataset.ch).join() }));
+    expect(Math.abs(o.mv.y - y0) < 4 && o.mv.focus === '2' && y0 > 100, scheme + ' About and contact: a move keeps the scroll and the focus: ' + JSON.stringify([y0, o.mv]));
     await A.ctx.close();
   }
 
