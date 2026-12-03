@@ -14,6 +14,12 @@
   const PORTAL_BASE = PORTAL ? (location.hostname.indexOf('portal.') === 0 ? '/' : '/portal/') : '';
   // Where a sign-in link brings Tim back to. In the portal it is the portal's front door; the page he asked for is remembered on the device.
   const SIGNIN_URL = PORTAL ? location.origin + PORTAL_BASE : APP_URL;
+  // 056: coming back from DwellHub's approval page (dwellhub/callback?code=...&state=...). What came back is read once, here, before
+  // anything else looks at the address; it is kept only in this page's memory and handed to the dwellhub function. The address is
+  // cleaned at once, so the code is never left in the history or seen by the sign-in code.
+  let DH_BACK = (() => { if (!PORTAL) return null; try { if (location.pathname.replace(/\/+$/, '') !== PORTAL_BASE + 'dwellhub/callback') return null;
+    const q = new URLSearchParams(location.search), r = { code: q.get('code') || '', state: q.get('state') || '', denied: !!q.get('error') };
+    history.replaceState(null, '', location.pathname); return r; } catch (_) { return null; } })();
   const AGREEMENT_VERSION = 'v3.15-26102026';
   // Sign-in lock that can't hang. Chrome (above all on Android) freezes background tabs; a frozen tab of this site can hold the
   // sign-in lock forever, and the page then sits on "Loading..." (23 November 2026). Wait up to 5 seconds for the lock, then go on.
@@ -9479,6 +9485,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
+    R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
+    R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
   ];
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
@@ -9528,6 +9536,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^processes\/.+/.test(path)) return ['processes', 'Processes'];
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (path === 'translations' || path === 'settings/about' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     return null;
   }
   // in person: a signing pad, or a page done together with the vendors, is on screen. A vendor may be holding the tablet, so
@@ -11884,7 +11893,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (lc) { const blank = x => (x == null || x === '' ? null : String(x)), fix = SL_COMP_FIGS.filter(k => blank(row_[k]) !== blank(lc[k]));
         for (const k of fix) { const { error } = await sb.rpc('agent_sale_correct', { p_id: lc.sale_id, p_field: k, p_value: row_[k] == null ? '' : row_[k], p_note: '' });
           if (error) { cs.disabled = false; return fail(cs, error, 'Not saved (' + (SL_LABEL[k] || k).toLowerCase() + ')'); } }
-        SL_COMP_FIGS.forEach(k => { delete row_[k]; }); }
+        if (fix.length) dhNudge(); SL_COMP_FIGS.forEach(k => { delete row_[k]; }); }
       try {
         if (isNew) await must(sb.from('appraisal_comps').insert(Object.assign({ appraisal_id: rec.id, position: comps.length ? Math.max(...comps.map(c => c.position || 0)) + 1 : 1 }, row_)).select());
         else await must(sb.from('appraisal_comps').update(row_).eq('id', CMP_EDIT).select());
@@ -12040,7 +12049,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const total = res ? +res.total || 0 : 0, pg = res ? +res.page || 0 : 0, sz = res ? +res.size || 50 : 50;
     main().innerHTML = `<div class="view-pad sl" id="slPage"><span class="agent-flag af-plain">Only you see this</span><h1>Sales library</h1>
       <p class="lede">Every sale, one record each, kept for at least two years. Your corrections and notes stay with the property, and every appraisal reads its figures from here.</p>
-      <div class="toolbar no-print">${plink('appraisals', 'Appraisals', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
+      <div class="toolbar no-print">${plink('appraisals', 'Appraisals', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('settings/dwellhub', 'DwellHub', 'btn ghost')}</div>
       ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'The sales didn\'t load. Check you have signal, then open this page again.' : 'The sales didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
       <form class="card tight sl-find" id="slFind" role="search"><label class="f" for="slQ" style="margin-top:0">Address or suburb</label>
         <div class="sl-qrow"><input type="search" id="slQ" data-nodirty value="${esc(F.q)}" placeholder="A street, or a suburb" autocomplete="off"><button class="btn primary" type="submit" id="slGo">Search</button></div>
@@ -12070,7 +12079,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-sl-restore]').forEach(b => b.addEventListener('click', async () => { b.disabled = true;
       const { data, error } = await sb.rpc('agent_sale_restore', { p_id: b.dataset.slRestore }); b.disabled = false;
       if (error || !data) return atBtn(b, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err');
-      atBtn(b, 'Let back in. The next import or lookup can file it again.', 'ok'); b.closest('li').classList.add('out'); }));
+      dhNudge(); atBtn(b, 'Let back in. The next import or lookup can file it again.', 'ok'); b.closest('li').classList.add('out'); }));
     const pv = $('#slPrev'), nx = $('#slNext');
     if (pv) pv.addEventListener('click', () => go(pg - 1)); if (nx) nx.addEventListener('click', () => go(pg + 1));
   }
@@ -12134,18 +12143,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       es.disabled = true; atBtn(es, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: v, p_note: ($('#slEditNote').value || '').trim() });
       es.disabled = false; if (error || !data) return fail(es, error);
-      SL_EDIT = null; again(['slEdit-' + k, 'Saved. Your ' + SL_LABEL[k].toLowerCase() + ' shows wherever this sale appears.', 'ok']); });
+      dhNudge(); SL_EDIT = null; again(['slEdit-' + k, 'Saved. Your ' + SL_LABEL[k].toLowerCase() + ' shows wherever this sale appears.', 'ok']); });
     $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: null, p_note: '' }); b.disabled = false;
-      if (error || !data) return fail(b, error); again(['slEdit-' + k, 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
+      if (error || !data) return fail(b, error); dhNudge(); again(['slEdit-' + k, 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
     const lo = $('#slOut'); if (lo) lo.addEventListener('change', async () => { const on = lo.checked, note = $('#slOutNote'); lo.disabled = true; note.textContent = 'Saving...'; note.dataset.kind = 'busy';
       let r = null, e_ = null; try { const x = await sb.rpc('agent_market_sale_leave_out', { p_id: id, p_left_out: on }); r = x.data; e_ = x.error; } catch (e) { e_ = e; }
       lo.disabled = false; if (e_ || !r) { lo.checked = !on; note.textContent = netErr(e_) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e_ && e_.message) || 'try again.'); note.dataset.kind = 'err'; return; }
-      note.textContent = r.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; });
+      dhNudge(); note.textContent = r.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; });
     const sp = $('#slPast'); if (sp) sp.addEventListener('change', async () => { const on = sp.checked, note = $('#slPastNote'); sp.disabled = true; note.textContent = 'Saving...'; note.dataset.kind = 'busy';
       const { data, error } = await sb.rpc('agent_sale_past_year', { p_id: id, p_in: on }); sp.disabled = false;
       if (error || !data) { sp.checked = !on; note.textContent = netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'); note.dataset.kind = 'err'; return; }
-      note.textContent = data.past_year_in ? 'Counted in the past year\'s sales from now on. Copies already sent stay as they were.' : 'Not counted in the past year\'s sales.'; note.dataset.kind = 'ok'; });
+      dhNudge(); note.textContent = data.past_year_in ? 'Counted in the past year\'s sales from now on. Copies already sent stay as they were.' : 'Not counted in the past year\'s sales.'; note.dataset.kind = 'ok'; });
     $('#slNoteAdd').addEventListener('click', async e => { const b = e.currentTarget, body = $('#slNote').value.trim(), aud = (($('input[name="slAud"]:checked') || {}).value) || 'private';
       if (!body) return atBtn(b, 'Write the note first.', 'err'); b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_property_note_add', { p_sale: id, p_body: body, p_audience: aud }); b.disabled = false;
@@ -12231,7 +12240,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       let res = null, err = null; try { const r = await sb.rpc('agent_market_sale_leave_out', { p_id: id, p_left_out: on }); res = r.data; err = r.error; } catch (e) { err = e; }
       cb.disabled = false;
       if (err || !res) { cb.checked = !on; if (note) { note.textContent = netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'); note.dataset.kind = 'err'; } return; }
-      const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
+      dhNudge(); const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
       if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; } }));
     $('#mktImport').addEventListener('click', async e => { const b = e.currentTarget; let pk = null;
       try { pk = JSON.parse($('#mktPack').value); } catch (_) { return atBtn(b, 'That isn\'t a pack: paste the whole of it, from the first { to the last }.', 'err'); }
@@ -12598,6 +12607,75 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (error || !data) { c.checked = !on; return atBtn(lab, netErr(error) ? 'Not saved. Check you have signal, then try again.' : (error && error.message) || 'Not saved. Try again.', 'err'); }
       const n = $$('[data-rvt]').filter(x => x.checked).length; const ct = $('#rvwCount'); if (ct) ct.textContent = rows.length + ' review' + (rows.length === 1 ? '' : 's') + ', ' + n + ' ticked to show.';
       atBtn(lab, on ? 'Shows on your appraisals.' : 'No longer shown.', 'ok'); }));
+  }
+  // ═══ 056: the DwellHub connection (SL4). Everything that talks to DwellHub is the dwellhub function (fn/dwellhub_handler.ts); this page
+  // only asks it. No token, code verifier or DwellHub address is ever held here. ═══
+  const dhCall = async body => { let data = null, error = null; try { const r = await sb.functions.invoke('dwellhub', { body }); data = r.data; error = r.error; } catch (e) { error = e; }
+    const j = await fnJson(data, error); return j && typeof j === 'object' && typeof j.ok === 'boolean' ? j : { ok: false, state: 'error', message: netErr(error) ? 'Check you have signal, then try again.' : 'That didn\'t work. Nothing was lost. Try again in a minute.' }; };
+  // after Tim corrects a sale, leaves one out or lets one back in: send what changed, quietly. The function sends nothing unless
+  // DwellHub is connected; once it has said it isn't, this page stops asking.
+  let DH_OFF = false;
+  function dhNudge() { if (!PORTAL || !IS_AGENT || DH_OFF) return; try { dhCall({ action: 'send', scope: 'changes' }).then(j => { if (j && j.state === 'reconnect') DH_OFF = true; }, () => null); } catch (_) { } }
+  const dhWhen = t => t ? new Date(t).toLocaleString('en-NZ', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Pacific/Auckland' }) : '';
+  const DH_TRIG = { trial: 'Trial', all: 'Full send', changes: 'Your changes', sweep: 'Overnight check' };
+  const DH_STATE = { none: 'Not connected', connected: 'Connected', waiting: 'Waiting on you', reconnect: 'Needs connecting again', stopped: 'Stopped' };
+  async function viewDwellhub(flash) {
+    header('DwellHub', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return viewPortalMissing();
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    let s = null, err = null; try { const r = await sb.rpc('agent_dwellhub_status'); s = r.data; err = r.error; } catch (e) { err = e; }
+    if (!$('#main .loading')) return;
+    s = s || { status: 'none', note: '', held: 0, waiting: 0, waiting_known: 0, library: 0, rejected: [], sends: [] };
+    const n = x => (+x || 0).toLocaleString('en-NZ'), live = s.status === 'connected' || s.status === 'waiting', full = !!s.full_sent_at;
+    const due = full ? +s.waiting || 0 : +s.waiting_known || 0;
+    const counts = live ? [n(s.held) + ' on DwellHub', full ? (due ? n(due) + ' waiting to go' : 'up to date') : n(s.waiting) + ' not sent yet'].join(' · ') : '';
+    const line = d => { const bits = [['added', 'added'], ['changed', 'changed'], ['removed', 'removed'], ['unchanged', 'the same'], ['not_found', 'not there'], ['rejected', 'not taken']].filter(([k]) => +d[k]).map(([k, t]) => n(d[k]) + ' ' + t);
+      return `<li><div class="what"><strong>${esc(dhWhen(d.started_at))}</strong><span class="small">${esc(DH_TRIG[d.trigger] || 'Send')}${bits.length ? ' · ' + esc(bits.join(', ')) : ''}${d.error ? ' · stopped: ' + esc(String(d.error).split(/(?<=\.)\s/)[0]) : ''}${!d.finished_at ? ' · not finished' : ''}</span></div></li>`; };
+    const btns = !live ? `<button class="btn primary" type="button" id="dhConnect">${s.status === 'reconnect' ? 'Reconnect DwellHub' : 'Connect DwellHub'}</button>`
+      : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
+        : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
+        + '<button class="btn link" type="button" id="dhStop">Stop</button>';
+    main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
+      ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'This didn\'t load. Check you have signal, then open this page again.' : 'This didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
+      <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
+        ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}
+        ${counts ? `<p class="small" id="dhCounts" style="margin:6px 0 0">${esc(counts)}${full ? '' : ' ' + qm('Start with the trial: five sales go across. Check them on DwellHub, correct one here, and tick "Leave out of appraisals" on another to see it removed there. Then send everything. After that, new sales and your corrections go by themselves.')}</p>` : ''}
+        ${!live && s.status !== 'reconnect' ? `<p class="small" style="margin:6px 0 0">You approve the connection on DwellHub with your two-step sign-in, then come straight back here. Nothing to copy or paste.</p>` : ''}
+        <div class="toolbar">${btns}</div><p class="small" id="dhMsg" role="status" style="margin:6px 0 0"></p></div>
+      ${(s.rejected || []).length ? `<h2>Not taken by DwellHub ${qm('DwellHub would not take these, for the reason shown. Correct the sale in the Sales library and it goes again by itself.')}</h2><div class="card tight" id="dhRejected"><ul class="needs">${s.rejected.map(x => `<li><div class="what"><strong translate="no">${esc(x.address || 'A sale no longer in the library')}</strong><span class="small"><span translate="no">${esc(x.suburb || '')}</span>${x.suburb ? ' · ' : ''}${esc(x.reason || 'No reason given')}</span></div>${x.address ? `<span class="needbtns">${plink('appraisals/sales/' + x.id, 'Open', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></div>` : ''}
+      ${(s.sends || []).length ? `<h2>Latest sends</h2><div class="card tight" id="dhSends"><ul class="needs">${s.sends.map(line).join('')}</ul></div>` : ''}
+    </div>`;
+    top();
+    const msg = (t, kind) => { const m = $('#dhMsg'); if (m) { m.textContent = t; m.dataset.kind = kind || ''; } };
+    if (flash) msg(flash[0], flash[1]);
+    const busy = on => $$('#dhState button').forEach(b => { b.disabled = on; });
+    const c = $('#dhConnect'); if (c) c.addEventListener('click', async () => { busy(true); msg('Opening DwellHub...', 'busy');
+      const j = await dhCall({ action: 'start' });
+      // Tim's browser only ever goes to DwellHub itself
+      if (j.ok && typeof j.url === 'string' && /^https:\/\/www\.dwellhub\.nz\//.test(j.url)) { location.assign(j.url); return; }
+      busy(false); msg(j.message || 'DwellHub didn\'t open. Try again in a minute.', 'err'); });
+    $$('#dhState [data-scope]').forEach(b => b.addEventListener('click', async () => { const scope = b.dataset.scope;
+      if (scope === 'all' && !confirm(`Send all ${n(s.waiting)} sales to DwellHub now?`)) return;
+      busy(true); msg(scope === 'all' ? 'Sending. This can take a minute or two. Keep this page open.' : 'Sending...', 'busy');
+      const j = await dhCall({ action: 'send', scope });
+      if (j.state === 'reconnect') DH_OFF = true;
+      const more = +j.waiting || 0;
+      viewDwellhub([j.ok ? (j.state === 'nothing' ? 'Nothing was waiting to go.' : `Sent ${n(j.sent)}.` + (scope === 'trial' ? ' Check them on DwellHub before you send everything.' : more ? ` ${n(more)} still to go: tap again.` : ' The result is below.')) : (j.message || 'That didn\'t send. Nothing was lost.'), j.ok ? 'ok' : 'err']); }));
+    const st = $('#dhStop'); if (st) st.addEventListener('click', async () => { if (!confirm('Stop the DwellHub connection? Nothing more is sent until you connect again.')) return;
+      busy(true); msg('Stopping...', 'busy'); const j = await dhCall({ action: 'stop' }); if (j.ok) DH_OFF = true;
+      viewDwellhub([j.ok ? 'Stopped. Nothing more is sent.' : (j.message || 'That didn\'t stop it. Try again.'), j.ok ? 'ok' : 'err']); });
+  }
+  // back from DwellHub's approval page: hand what came back to the function, once, then show the DwellHub page
+  async function viewDwellhubBack() {
+    header('DwellHub', '', 0); actions(false);
+    if (!IS_AGENT) return viewPortalMissing();
+    const b = DH_BACK; DH_BACK = null;
+    main().innerHTML = '<div class="view-pad" id="dhBack"><h1>DwellHub</h1><p class="lede">Finishing the connection...</p></div>';
+    const j = !b || !b.state ? { ok: false, message: 'The connection didn\'t finish. Tap Connect DwellHub to try again.' }
+      : await dhCall(b.denied ? { action: 'finish', state: b.state, denied: true } : { action: 'finish', state: b.state, code: b.code });
+    if (j.ok) DH_OFF = false;
+    setAddr('settings/dwellhub', 'replace');
+    return viewDwellhub([j.ok ? 'Connected. Start with a trial of five sales.' : (j.message || 'The connection didn\'t finish. Tap Connect DwellHub to try again.'), j.ok ? 'ok' : 'err']);
   }
   function viewPortalMissing(msg) {
     header('', '', 0); actions(false);
