@@ -114,7 +114,7 @@ const out = {}; const errs = [];
     // one bar at the foot: on a step-by-step page the menu steps aside and the step bar gains Home
     const foot = () => p.evaluate(() => { const vis = el => !!el && !el.hidden && getComputedStyle(el).display !== 'none', n = document.getElementById('pNav'), a = document.getElementById('actions'), h = document.getElementById('actHome');
       return { nav: vis(n), bar: vis(a), home: vis(h), barBottom: vis(a) ? Math.round(a.getBoundingClientRect().bottom) : null, homeW: vis(h) ? Math.round(h.getBoundingClientRect().width) : 0 }; });
-    await open(p, 'properties/P1/inspection/I1', 1100); o.stepFoot = await foot(); await shot(p, `stepbar_${scheme}`);
+    await open(p, 'properties/P1/inspection/I1', 1100); o.stepFoot = await foot(); await p.screenshot({ path: path.join(__dirname, 'out', `economy_stepbar_${scheme}.png`) });   // the phone's screen, so the bar shows at its foot
     expect(!o.stepFoot.nav && o.stepFoot.bar && o.stepFoot.home && o.stepFoot.barBottom === 844 && o.stepFoot.homeW >= 44 && !(await side(p)), scheme + ' step page: one bar at the foot, with Home: ' + JSON.stringify(o.stepFoot));
     await p.click('#actHome'); await wait(p, 900); o.homeFromStep = [await at(p), await foot()];
     expect(o.homeFromStep[0] === '/portal/' && o.homeFromStep[1].nav && !o.homeFromStep[1].home, scheme + ' Home in the step bar goes Home, and the menu comes back: ' + JSON.stringify(o.homeFromStep));
