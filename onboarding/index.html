@@ -22589,13 +22589,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const dhWhen = t => t ? new Date(t).toLocaleString('en-NZ', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Pacific/Auckland' }) : '';
   const DH_TRIG = { trial: 'Trial', all: 'Full send', changes: 'Your changes', sweep: 'Overnight check' };
   const DH_STATE = { none: 'Not connected', connected: 'Connected', waiting: 'Waiting on you', reconnect: 'Needs connecting again', stopped: 'Stopped' };
+  // Reading where things stand takes a few seconds (it reads the whole library). The page says so in its own words, never as a bare
+  // "Loading..." (the start-up check would take that for a stuck page after 20 seconds and replace it), and after a send or Connect the
+  // old page stays on screen, buttons off, until the new one is ready. If it can't be read, it says so, and never shows Connect.
+  let DH_SEQ = 0;
   async function viewDwellhub(flash) {
     header('DwellHub', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!IS_AGENT) return viewPortalMissing();
-    main().innerHTML = '<div class="loading">Loading...</div>';
+    const seq = ++DH_SEQ;
+    if ($('#dhPage')) $$('#dhPage button').forEach(b => { b.disabled = true; });
+    else main().innerHTML = '<div class="view-pad dh" id="dhPage"><h1>DwellHub</h1><p class="lede" id="dhReading">Checking where things stand with DwellHub...</p></div>';
     let s = null, err = null; try { const r = await sb.rpc('agent_dwellhub_status'); s = r.data; err = r.error; } catch (e) { err = e; }
-    if (!$('#main .loading')) return;
-    s = s || { status: 'none', note: '', held: 0, waiting: 0, waiting_known: 0, library: 0, rejected: [], sends: [] };
+    if (seq !== DH_SEQ || !$('#dhPage')) return;
+    if (err || !s || typeof s.status !== 'string') {
+      main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub</h1><div class="card warnc tight" id="dhErr"><p class="small" style="margin:0">${netErr(err) ? 'This didn\'t load. Check you have signal, then try again.' : 'Where things stand with DwellHub couldn\'t be read just now. Nothing has changed. Try again in a moment.'}</p>
+        ${flash ? `<p class="small" id="dhMsg" data-kind="${esc(flash[1] || '')}" style="margin:6px 0 0">${esc(flash[0])}</p>` : ''}<div class="toolbar"><button class="btn primary" type="button" id="dhRetry">Try again</button></div></div></div>`;
+      $('#dhRetry').addEventListener('click', () => viewDwellhub()); top(); return;
+    }
     const n = x => (+x || 0).toLocaleString('en-NZ'), live = s.status === 'connected' || s.status === 'waiting', full = !!s.full_sent_at;
     const due = full ? +s.waiting || 0 : +s.waiting_known || 0;
     const counts = live ? [n(s.held) + ' on DwellHub', full ? (due ? n(due) + ' waiting to go' : 'up to date') : n(s.waiting) + ' not sent yet'].join(' · ') : '';
@@ -22606,7 +22616,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
         + '<button class="btn link" type="button" id="dhStop">Stop</button>';
     main().innerHTML = `<div class="view-pad dh" id="dhPage"><h1>DwellHub ${qm('Your Sales library sends its sales to your DwellHub agent profile, so you no longer upload REINZ files there by hand. Sale facts only, with your corrections: no photos, notes or names. A sale you leave out of appraisals is not sent. What owners see is your own setting on DwellHub.')}</h1>
-      ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'This didn\'t load. Check you have signal, then open this page again.' : 'This didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
       <div class="card tight" id="dhState" data-status="${esc(s.status)}"><p style="margin:0"><strong id="dhStatus">${esc(DH_STATE[s.status] || 'Not connected')}</strong>${live && s.connected_at ? ` <span class="small">since ${esc(dhWhen(s.connected_at))}</span>` : ''}</p>
         ${s.note ? `<p class="small" id="dhNote" style="margin:6px 0 0">${esc(s.note)}</p>` : ''}
         ${counts ? `<p class="small" id="dhCounts" style="margin:6px 0 0">${esc(counts)}${full ? '' : ' ' + qm('Start with the trial: five sales go across. Check them on DwellHub, correct one here, and tick "Leave out of appraisals" on another to see it removed there. Then send everything. After that, new sales and your corrections go by themselves.')}</p>` : ''}
@@ -22642,7 +22651,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const b = DH_BACK; DH_BACK = null;
     // opened again later (Back, or a saved address): nothing came back from DwellHub this time, so just show the page
     if (!b) { setAddr('settings/dwellhub', 'replace'); return viewDwellhub(); }
-    main().innerHTML = '<div class="view-pad" id="dhBack"><h1>DwellHub</h1><p class="lede">Finishing the connection...</p></div>';
+    main().innerHTML = '<div class="view-pad dh" id="dhPage"><h1>DwellHub</h1><p class="lede" id="dhReading">Finishing the connection...</p></div>';
     const j = !b.state ? { ok: false, message: 'The connection didn\'t finish. Tap Connect DwellHub to try again.' }
       : await dhCall(b.denied ? { action: 'finish', state: b.state, denied: true } : { action: 'finish', state: b.state, code: b.code });
     if (j.ok) DH_OFF = false;

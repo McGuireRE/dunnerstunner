@@ -83,6 +83,14 @@ const SEED = () => ({ properties: [], property_people: [{ id: 'PP1', property_id
   expect(out.notListed.kind === 'err' && out.notListed.msg.includes('https://portal.dunnerstunner.co.nz/dwellhub/callback') && !visits.length, 'not listed: the exact return address to add: ' + out.notListed.msg);
   expect(!(await side(p)), 'the long address wraps: no sideways scroll'); await shot(p, 'not_listed_390_light');
 
+  // ── where things stand can't be read: say so, and never offer Connect (3 Dec: Tim saw Connect after a connection that had worked) ──
+  await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_dwellhub_status'));
+  await p.goto(PB + 'settings/dwellhub'); await p.waitForSelector('#dhErr');
+  expect(!(await p.$('#dhConnect')) && /Try again/.test(await p.textContent('#dhErr')), 'status unreadable: an error with Try again, no Connect button');
+  await p.evaluate(() => localStorage.removeItem('mockFailRpc')); await p.click('#dhRetry'); await p.waitForSelector('#dhConnect');
+  // ── a slow read never shows a bare "Loading..." (the 20-second start-up check would replace the page) ──
+  expect(!(await p.$('#main > .loading')), 'no bare Loading placeholder on the DwellHub page');
+
   // ── connect: to DwellHub and straight back ──
   await mode(p, ''); await p.click('#dhConnect'); await p.waitForSelector('#dhPage #dhTrial');
   out.back = await state(p); out.backUrl = p.url();
