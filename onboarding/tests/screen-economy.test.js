@@ -216,6 +216,54 @@ const out = {}; const errs = [];
     await open(p, 'settings/about', 1000);
     o.about = await p.evaluate(() => ({ h1: !!document.querySelector('#spPage h1 .qm'), lede: !!document.querySelector('#spPage .lede'), reach: !!Array.from(document.querySelectorAll('#spPage h2')).find(h => /^Ways to reach you/.test(h.textContent) && h.querySelector('.qm')), pic: !!Array.from(document.querySelectorAll('#spPage h2')).find(h => /^Your picture/.test(h.textContent) && h.querySelector('.qm')) }));
     expect(o.about.h1 && !o.about.lede && o.about.reach && o.about.pic && !(await side(p)), scheme + ' About and contact: ' + JSON.stringify(o.about));
+
+    // Pass 4 (Tim, 4 December 2026). Healthy Homes in the portal: three steps, a note box on demand, step 3 filled from page 2
+    await open(p, 'properties/P1/forms/F1', 1000);
+    const hhNow = () => p.evaluate(() => { const vis = e => !!e && e.getClientRects().length > 0, q = s => document.querySelector(s);
+      return { steps: document.querySelectorAll('[data-hstep]').length, on: (q('[data-hstep][aria-current="step"]') || {}).dataset ? q('[data-hstep][aria-current="step"]').dataset.hstep : '', pages: [1, 2, 3].map(n => vis(q('[data-hpage="' + n + '"]'))).join(),
+        items: document.querySelectorAll('.hhq[data-hk]').length, notes: Array.from(document.querySelectorAll('[data-hn]')).filter(vis).length, add: Array.from(document.querySelectorAll('[data-hnote]')).filter(vis).length,
+        next: vis(q('#hNext')) ? q('#hNext').textContent : '', ready: vis(q('#hReady')), screens: Math.round(document.documentElement.scrollHeight / 844 * 10) / 10 }; });
+    const chip = (name, v) => p.click(`label.chip:has(input[name="${name}"][value="${v}"])`);
+    const s3 = k => p.evaluate(key => { const vis = e => !!e && e.getClientRects().length > 0, i = document.querySelector('#hs-' + key), box = document.querySelector('[data-hsyn="' + key + '"]');
+      if (i) return { v: i.value, tag: vis(i.parentElement.querySelector('.hh-from2')) }; const c = box.querySelector('input[type=radio]:checked'), d = box.querySelector('[data-hsd]'); return { v: c ? c.value : '', tag: vis(box.querySelector('.hh-from2')), det: vis(d) }; }, k);
+    o.hh1 = await hhNow();
+    expect(o.hh1.steps === 3 && o.hh1.on === '1' && o.hh1.pages === 'true,false,false' && o.hh1.items === 20 && o.hh1.notes === 0 && o.hh1.add === 20 && o.hh1.next === 'Next: Heating worksheet' && !o.hh1.ready && !(await side(p)), scheme + ' Healthy Homes: step 1 alone, no note boxes until asked: ' + JSON.stringify(o.hh1));
+    await shot(p, `hh_step1_${scheme}`);
+    await p.click('.hhq[data-hk="ins3"] [data-hnote]'); await p.fill('.hhq[data-hk="ins3"] [data-hn]', 'RB no underfloor insulation');
+    await p.click('[data-hstep="3"]'); await wait(p, 200); await p.click('#hReady'); await wait(p, 400);
+    o.hhMiss = { err: await p.textContent('#hErr'), now: (await hhNow()).on };
+    expect(/Mark each item on the checklist/.test(o.hhMiss.err) && o.hhMiss.now === '1', scheme + ' Healthy Homes: Ready with items unmarked goes back to step 1 and says so: ' + JSON.stringify(o.hhMiss));
+    await p.$$eval('.hhq[data-hk] input[value="Y"]', l => l.forEach(i => i.click())); await chip('hc_ins3', 'N');
+    await p.click('#hNext'); await wait(p, 300); o.hh2 = await hhNow();
+    expect(o.hh2.on === '2' && o.hh2.pages === 'false,true,false' && o.hh2.next === 'Next: Statement' && !(await side(p)), scheme + ' Healthy Homes: step 2: ' + JSON.stringify(o.hh2));
+    await p.fill('[data-hw="ceil"]', 'R3.3'); await p.fill('[data-hw="heater"]', 'Heat pump, 6.0 kW'); await p.fill('#hReq', '5.4'); await chip('hr_tol', 'N'); await chip('hw_exempt', 'N');
+    await shot(p, `hh_step2_${scheme}`);
+    await p.click('#hNext'); await wait(p, 300); o.hh3 = await hhNow();
+    o.from2 = { h1: await s3('h1'), h2: await s3('h2'), h3: await s3('h3'), h4: await s3('h4'), c1: await s3('c1'), u1: await s3('u1'), c4: await s3('c4') };
+    expect(o.hh3.on === '3' && o.hh3.pages === 'false,false,true' && o.hh3.ready && !o.hh3.next, scheme + ' Healthy Homes: step 3 has the Ready button: ' + JSON.stringify(o.hh3));
+    expect(JSON.stringify(o.from2) === JSON.stringify({ h1: { v: '5.4', tag: true }, h2: { v: 'Heat pump, 6.0 kW', tag: true }, h3: { v: 'N', tag: true, det: true }, h4: { v: 'N', tag: true, det: false }, c1: { v: 'R3.3', tag: true }, u1: { v: '', tag: false }, c4: { v: '', tag: false, det: false } }), scheme + ' Healthy Homes: step 3 is filled from page 2 and marked: ' + JSON.stringify(o.from2));
+    expect(!(await side(p)), scheme + ' Healthy Homes: step 3: no sideways scroll'); await shot(p, `hh_step3_${scheme}`);
+    // Tim's own answer stays his; page 2 no longer moves it; cleared, it follows again
+    await p.fill('#hs-c1', 'R4.0'); await chip('hs_h3', 'Y'); o.own = { c1: await s3('c1'), h3: await s3('h3') };
+    await p.click('[data-hstep="2"]'); await p.fill('[data-hw="ceil"]', 'R3.6'); await p.fill('[data-hw="heater"]', 'Heat pump, 7.1 kW'); await p.click('[data-hstep="3"]'); await wait(p, 200);
+    o.own2 = { c1: await s3('c1'), h2: await s3('h2'), h3: await s3('h3') };
+    expect(!o.own.c1.tag && !o.own.h3.tag && o.own2.c1.v === 'R4.0' && o.own2.h2.v === 'Heat pump, 7.1 kW' && o.own2.h2.tag && o.own2.h3.v === 'Y', scheme + ' Healthy Homes: his own answers hold while the rest follow page 2: ' + JSON.stringify([o.own, o.own2]));
+    await p.fill('#hs-c1', ''); await p.press('#hs-c1', 'Tab'); await chip('hs_h3', 'Y'); await wait(p, 200); o.back = { c1: await s3('c1'), h3: await s3('h3') };
+    expect(o.back.c1.v === 'R3.6' && o.back.c1.tag && o.back.h3.v === 'N' && o.back.h3.tag, scheme + ' Healthy Homes: cleared, an answer follows page 2 again: ' + JSON.stringify(o.back));
+    // Y / N / N/A on step 3: details open with an answer; a second tap clears
+    await chip('hs_d1', 'Y'); await p.fill('[data-hsyn="d1"] [data-hsd]', 'Blocked off'); await chip('hs_c4', 'Y'); await chip('hs_c4', 'Y'); await chip('hs_m1', 'Y');
+    o.yn = { d1: await s3('d1'), c4: await s3('c4') };
+    expect(o.yn.d1.v === 'Y' && o.yn.d1.det && o.yn.c4.v === '', scheme + ' Healthy Homes: details with an answer, and a second tap clears: ' + JSON.stringify(o.yn));
+    await p.click('#hReady'); await wait(p, 900);
+    o.hhSaved = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')).property_forms.find(f => f.id === 'F1'));
+    const sv = o.hhSaved.agent_data || {};
+    expect(o.hhSaved.status === 'ready' && Object.keys(sv).sort().join() === 'assessedBy,assessedOn,c,res,st,ws' && sv.st.h1 === '5.4' && sv.st.h2 === 'Heat pump, 7.1 kW' && sv.st.h3 === 'N' && sv.st.h4 === 'N' && sv.st.c1 === 'R3.6' && sv.st.u1 === '' && sv.st.d1 === 'Y: Blocked off' && sv.st.c4 === '' && sv.st.m1 === 'Y'
+      && sv.c.ins3.a === 'N' && sv.c.ins3.n === 'RB no underfloor insulation' && sv.c.heat1.a === 'Y' && sv.ws.ceil === 'R3.6' && sv.res.req === '5.4' && sv.res.tol === 'N' && Object.values(sv.st).every(x => typeof x === 'string'),
+      scheme + ' Healthy Homes: saved as the same record as ever, step 3 as plain text: ' + JSON.stringify(sv.st));
+    // opened again: where it was left, the note box open because it has a note
+    await open(p, 'properties/P1/forms/F1', 1000); await p.click('[data-hstep="3"]'); await wait(p, 200);
+    o.again = { d1: await s3('d1'), c1: await s3('c1'), h3: await s3('h3'), note: await p.evaluate(() => { const i = document.querySelector('.hhq[data-hk="ins3"] [data-hn]'); return [i.value, !i.hidden, !!document.querySelector('.hhq[data-hk="ins3"] [data-hnote]')]; }) };
+    expect(o.again.d1.v === 'Y' && o.again.d1.det && (await p.inputValue('[data-hsyn="d1"] [data-hsd]')) === 'Blocked off' && o.again.c1.v === 'R3.6' && o.again.c1.tag && o.again.h3.v === 'N' && o.again.note.join() === 'RB no underfloor insulation,true,false', scheme + ' Healthy Homes: opened again as saved: ' + JSON.stringify(o.again));
     await A.ctx.close();
   }
 

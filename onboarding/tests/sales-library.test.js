@@ -127,19 +127,41 @@ const SEED = () => ({ properties: [
   await p.keyboard.press('Escape'); await wait(p, 300);
 
   // ── a correction: REINZ said 3, you said 4 ──
-  await p.click('#slEdit-bedrooms'); await wait(p, 500);
-  await p.fill('#slEditIn', '4'); await p.fill('#slEditNote', 'A sleepout used as a bedroom'); await p.click('#slEditSave'); await wait(p, 900);
+  // screen economy pass 4 (Tim, 4 December 2026): one pen for the tile, the figures in two columns, the source said once
+  out.before = await p.evaluate(() => ({ pens: document.querySelectorAll('#slPen').length, correct: document.querySelectorAll('[data-sl-edit]').length, stars: document.querySelectorAll('.sl-star').length,
+    foot: (document.querySelector('#slFoot') || {}).textContent || '', srcLines: document.querySelectorAll('#slFigs .pf-fact .sl-src').length, cols: getComputedStyle(document.querySelector('#slFigs .pf-facts')).gridTemplateColumns.split(' ').length }));
+  expect(out.before.pens === 1 && out.before.correct === 0 && out.before.stars === 0 && /^From REINZ, .+, unless shown under a figure\.$/.test(out.before.foot) && out.before.srcLines === 0 && out.before.cols === 2, 'one pen, no Correct links, two columns, the source said once: ' + JSON.stringify(out.before));
+  await p.click('#slPen'); await wait(p, 500);
+  out.editing = await p.evaluate(() => ({ ins: document.querySelectorAll('[data-sl-in]').length, pen: !!document.querySelector('#slPen'), notes: document.querySelectorAll('#slEditNote').length, saves: document.querySelectorAll('#slEditSave').length }));
+  expect(out.editing.ins === 13 && !out.editing.pen && out.editing.notes === 1 && out.editing.saves === 1 && !(await side(p)), 'the pen unlocks every figure, with one Why and one Save: ' + JSON.stringify(out.editing));
+  await p.click('#slEditSave'); await wait(p, 300);
+  expect(/Nothing changed/.test(await p.textContent('#slEditBox')) && (await db(p)).sale_corrections.length === 0, 'a Save with nothing changed saves nothing');
+  await p.fill('#slIn-bedrooms', '4'); await p.fill('#slEditNote', 'A sleepout used as a bedroom'); await p.click('#slEditSave'); await wait(p, 900);
+  out.star = await p.evaluate(() => { const b = document.querySelector('#slStar-bedrooms'), d = document.querySelector('#slDet-bedrooms'); return { stars: document.querySelectorAll('.sl-star').length, shut: !!d && d.hidden, exp: b && b.getAttribute('aria-expanded'), foot: (document.querySelector('#slFoot') || {}).textContent || '', pen: !!document.querySelector('#slPen') }; });
+  expect(out.star.stars === 1 && out.star.shut && out.star.exp === 'false' && /\* marks a figure you corrected/.test(out.star.foot) && out.star.pen, 'the corrected figure carries the only asterisk, its detail shut: ' + JSON.stringify(out.star));
+  await p.click('#slStar-bedrooms'); await wait(p, 200);
+  expect(await p.isVisible('#slWas-bedrooms') && await p.isVisible('#slUndo-bedrooms') && (await p.getAttribute('#slStar-bedrooms', 'aria-expanded')) === 'true', 'a tap on the asterisk shows the original and the way back');
   out.was = await p.textContent('#slWas-bedrooms');
   expect(out.was === 'REINZ said 3, you said 4. A sleepout used as a bedroom', 'both shown on Tim\'s screen: ' + out.was);
   out.figSrc = await p.textContent('#slFig-bedrooms .sl-src');
   expect(/^Your correction, .+: this sale and later sales of this home$/.test(out.figSrc), 'a fact about the home applies to this sale and later ones (Tim, 2 December 2026): ' + out.figSrc);
   await p.evaluate(() => document.getElementById('slFig-bedrooms').scrollIntoView({ block: 'center' })); await wait(p, 200);
   await p.screenshot({ path: path.join(__dirname, 'out', 'sales_library_corrected_390_light.png') });
-  await p.click('#slEdit-price'); await wait(p, 400); await p.fill('#slEditIn', '615,000'); await p.click('#slEditSave'); await wait(p, 900);
+  await p.click('#slPen'); await wait(p, 400); await p.fill('#slIn-price', '615,000'); await p.click('#slEditSave'); await wait(p, 900);
   expect((await p.textContent('#slWas-price')) === 'REINZ said $600,000, you said $615,000' && /: this sale$/.test(await p.textContent('#slFig-price .sl-src')), 'a price correction is for this sale');
-  await p.click('#slEdit-price'); await wait(p, 400); await p.fill('#slEditIn', '2.5'); await p.click('#slEditSave'); await wait(p, 500);
-  expect(/whole number/.test(await p.textContent('#slEditBox')), 'a part dollar is refused');
+  expect((await db(p)).sale_corrections.length === 2, 'only the figure that changed was saved: the bedrooms were not sent again');
+  await p.click('#slPen'); await wait(p, 400); await p.fill('#slIn-price', '2.5'); await p.fill('#slIn-bathrooms', '2'); await p.click('#slEditSave'); await wait(p, 500);
+  expect(/Price: use a whole number/.test(await p.textContent('#slEditBox')) && (await db(p)).sale_corrections.length === 2, 'a part dollar is refused, and nothing in that Save is sent');
   await p.click('#slEditCancel'); await wait(p, 500);
+  // two figures in one Save, one note for both; then each put back from its asterisk
+  await p.click('#slPen'); await wait(p, 400); await p.fill('#slIn-bathrooms', '2'); await p.fill('#slIn-land_m2', '650'); await p.fill('#slEditNote', 'RB two at once'); await p.click('#slEditSave'); await wait(p, 1200);
+  out.two = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
+  expect(+out.two.bathrooms === 2 && +out.two.land_m2 === 650 && out.two.corrections.bathrooms.note === 'RB two at once' && out.two.corrections.land_m2.note === 'RB two at once' && out.two.bedrooms === 4 && out.two.price === 615000, 'two figures saved by one Save, the one note on each: ' + JSON.stringify([out.two.bathrooms, out.two.land_m2, out.two.corrections.bathrooms, out.two.corrections.land_m2]));
+  expect(/^Saved 2 corrections/.test((await p.textContent('#bn-slPen').catch(() => '')) || ''), 'the page says two were saved');
+  for (const k of ['bathrooms', 'land_m2']) { await p.click('#slStar-' + k); await wait(p, 200); await p.click('#slUndo-' + k); await wait(p, 900); }
+  out.back = (await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data;
+  expect(!out.back.corrections.bathrooms && !out.back.corrections.land_m2 && out.back.bedrooms === 4 && out.back.price === 615000 && (await p.$$('.sl-star')).length === 2, 'each put back to the library\'s own value from its asterisk: ' + JSON.stringify(Object.keys(out.back.corrections)));
+  expect(!(await side(p)), 'the figures: no sideways scroll'); await shot(p, 'figures_pen_390_light');
   let D = await db(p);
   const c1 = D.appraisal_comps.find(c => c.id === 'C1'), cs1 = D.appraisal_comps.find(c => c.id === 'CS1');
   expect(c1.bedrooms === 4 && c1.price === 615000, 'the reader everywhere: the linked comparable on the draft follows: ' + JSON.stringify([c1.bedrooms, c1.price]));
@@ -174,7 +196,7 @@ const SEED = () => ({ properties: [
   await p.goto(PB + 'appraisals/sales/' + out.later.ids[1]); await wait(p, 1200);
   out.lateSrc = await p.textContent('#slFig-bedrooms .sl-src');
   expect(/^Your correction on the sale of .+, which carries on to later sales of this home$/.test(out.lateSrc) && !(await p.$('#slUndo-bedrooms')), 'the later sale says where the correction came from: ' + out.lateSrc);
-  await p.click('#slEdit-bedrooms'); await wait(p, 400); await p.fill('#slEditIn', '5'); await p.click('#slEditSave'); await wait(p, 900);
+  await p.click('#slPen'); await wait(p, 400); await p.fill('#slIn-bedrooms', '5'); await p.click('#slEditSave'); await wait(p, 900);
   expect((await rpc(p, 'agent_sale_get', { p_id: 'MS1' })).data.bedrooms === 4 && (await rpc(p, 'agent_sale_get', { p_id: out.later.ids[1] })).data.bedrooms === 5, 'a later correction takes over from its own sale, and the earlier one stays');
 
   // ── notes by audience ──

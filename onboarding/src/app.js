@@ -3797,6 +3797,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const VD_QS = VD_SECTIONS.flatMap(s => s[1]);
 
   const YNNA = ['Y', 'N', 'N/A'];
+  // Healthy Homes step 3 in the portal: which answers page 2 already holds, which are a plain Y / N / N/A, and which take details too
+  const HH_P3_FROM = { h1: 'req', h2: 'heater', h3: 'tol', h4: 'exempt', c1: 'ceil', u1: 'under', w1: 'wall' };
+  const HH_P3_YN = ['h4', 'c4', 'u4', 'u5', 'm1', 'm2'], HH_P3_YND = ['h3', 'v1', 'v4', 'm3', 'd1', 'd2'];
   const FORM_LABEL = { vendor_declaration: 'Vendor Declaration', healthy_homes: 'Healthy Homes checklist and statement' };
 
   // what the property file already knows, offered for confirmation and used to fill matching questions
@@ -4118,6 +4121,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ad = JSON.parse(JSON.stringify(fm.agent_data || {})); ad.c ||= {}; ad.ws ||= {}; ad.res ||= {}; ad.st ||= {};
     if (isHH && !ad.assessedBy) ad.assessedBy = 'Tim McGuire, McGuire Real Estate';
     const pick = (name, val, opts) => `<div class="chip-row">${opts.map(o => `<label class="chip"><input type="radio" name="${name}" value="${esc(o)}" ${val === o ? 'checked' : ''}>${esc(o)}</label>`).join('')}</div>`;
+    // The portal's Healthy Homes page (screen economy pass 4, Tim, 4 December 2026): three steps in place of one long scroll; a note
+    // box opens only where one is wanted; and on step 3 the answers page 2 already holds are filled in and marked "from page 2" (Tim
+    // only: the mark is never on the landlord's copy). What is saved is the same agent_data as before: step 3's answers are still
+    // plain text under the same keys, so the signed copy and its PDF read as they always have. /onboarding keeps the long page.
+    const hhSplit = v => { const t = String(v || '').trim(), m = /^(yes|no|y|n|n\/a)(?:$|\s*[:.,;-]\s*(.*)$)/i.exec(t); if (!m) return { a: '', d: t };
+      const w = m[1].toLowerCase(); return { a: w[0] === 'y' ? 'Y' : w === 'n/a' ? 'N/A' : 'N', d: (m[2] || '').trim() }; };
+    const hhSteps = () => {
+      const from = { h1: ad.res.req, h2: ad.ws.heater, h3: ad.res.tol, h4: ad.ws.exempt, c1: ad.ws.ceil, u1: ad.ws.under, w1: ad.ws.wall };
+      const tag = on => `<span class="hh-from2"${on ? '' : ' hidden'}>from page 2</span>`;
+      const st3 = ([k, q]) => { const v = String(ad.st[k] || '').trim(), has2 = k in from, p2v = String(from[k] || '').trim();
+        if (HH_P3_YN.includes(k) || HH_P3_YND.includes(k)) { const sp = hhSplit(v), f2 = has2 && (!sp.a || sp.a === p2v), a = sp.a || (has2 ? p2v : ''), det = HH_P3_YND.includes(k) || !!sp.d;
+          return `<div class="hhq hh3" data-hsyn="${k}"${has2 ? ` data-f2="${f2 ? 1 : 0}"` : ''}><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}${has2 ? ' ' + tag(f2 && !!p2v) : ''}</p>${pick('hs_' + k, a, YNNA)}${det ? `<input type="text" data-hsd aria-label="Details" placeholder="Details" value="${esc(sp.d)}"${a || sp.d ? '' : ' hidden'}>` : ''}</div>`; }
+        const f2 = has2 && (!v || v === p2v);
+        return `<div class="hh3t"><label class="f" for="hs-${k}">${esc(q)}${has2 ? ' ' + tag(f2 && !!p2v) : ''}</label><input type="text" id="hs-${k}" data-hs="${k}"${has2 ? ` data-f2="${f2 ? 1 : 0}"` : ''} value="${esc(f2 ? p2v : v)}"></div>`; };
+      return `<div class="hh-steps no-print" role="group" aria-label="Steps">${['Checklist', 'Heating', 'Statement'].map((t, i) => `<button type="button" class="chip" data-hstep="${i + 1}">${i + 1} ${t}</button>`).join('')}</div>
+        <section data-hpage="1"><h2>Healthy Homes Compliance Checklist <span class="opt small">Step 1 of 3</span></h2><p class="small">${esc(HH_INTRO)}</p>
+          ${HH_CHECK.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(([k, q]) => { const n = (ad.c[k] || {}).n || ''; return `<div class="hhq" data-hk="${k}"><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hc_' + k, (ad.c[k] || {}).a, YNNA)}${n ? '' : '<button class="btn link hh-note" type="button" data-hnote>+ Note</button>'}<input type="text" data-hn placeholder="Notes" value="${esc(n)}" aria-label="Notes"${n ? '' : ' hidden'}></div>`; }).join('')}</div>`).join('')}
+          <div class="row2 stack"><div><label class="f" for="hAss">Assessed by</label><input type="text" id="hAss" value="${esc(ad.assessedBy || '')}"></div><div><label class="f" for="hDate">Date</label><input type="date" id="hDate" value="${esc(ad.assessedOn || isoDay(new Date()))}"></div></div></section>
+        <section data-hpage="2" hidden><h2>Heating Assessment Worksheet <span class="opt small">Step 2 of 3</span></h2><p class="small">${esc(HH_WS_INTRO)}</p>
+          <div class="card tight">${HH_WS.map(([k, q, t]) => t === 'yn' ? `<p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hw_' + k, ad.ws[k], YNNA)}` : `<label class="f">${esc(q)}</label><input type="text" data-hw="${k}" value="${esc(ad.ws[k] || '')}">`).join('')}</div>
+          <div class="card tight"><h3>Result (from official tool/formula)</h3><div class="row2"><div><label class="f" for="hReq">Heating capacity (kW): required</label><input type="text" id="hReq" inputmode="decimal" value="${esc(ad.res.req || '')}"></div><div><label class="f" for="hInst">Installed</label><input type="text" id="hInst" inputmode="decimal" value="${esc(ad.res.inst || '')}"></div></div>
+            <p class="small" style="margin:8px 0 4px;color:var(--ink)">Tolerance / top-up allowance applies?</p>${pick('hr_tol', ad.res.tol, YNNA)}<p class="small" style="margin:8px 0 4px;color:var(--ink)">Compliant</p>${pick('hr_comp', ad.res.comp, YNNA)}
+            <p class="small" style="margin:10px 0 0">Tool link: <a href="https://www.tenancy.govt.nz/heating-tool/" target="_blank" rel="noopener">tenancy.govt.nz/heating-tool</a></p></div></section>
+        <section data-hpage="3" hidden><h2>Compliance Statement: Data Capture <span class="opt small">Step 3 of 3</span></h2><p class="small">${esc(HH_ST_INTRO)}</p>
+          <p class="small" id="hFrom2Why">An answer marked "from page 2" follows the worksheet. Type or choose your own and it stays yours; clear it and it follows page 2 again.</p>
+          ${HH_ST.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(st3).join('')}</div>`).join('')}</section>
+        <div class="toolbar"><button class="btn ghost" type="button" id="hSave">Save</button><button class="btn primary" type="button" id="hNext">Next: Heating worksheet</button><button class="btn primary" type="button" id="hReady" hidden>${fm.status === 'ready' ? 'Save, still ready to sign' : 'Ready for the landlord to sign'}</button></div><div class="err" id="hErr"></div>`; };
     const doc = isHH ? hhDoc(ad, ag.address, names) : vdDoc(fm.data || {}, ag.address, names, fs[0] ? fs[0].signed_at : new Date());
     const canSign = fm.status !== 'signed' && (isHH ? fm.status === 'ready' : (fm.data || {}).complete);
     const needsCounter = !isHH && fm.status === 'signed' && !fm.countersigned_at;
@@ -4131,7 +4161,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small">${nt(ag.address)} · ${nt(ag.ref)} · ${esc(fm.form_version)}</p>
       ${needsCounter ? `<div class="card"><h3>Countersign as licensee</h3><p class="small">Every vendor has signed. The declaration says it is noted "by the Licensee, who has also signed below": sign here as Timothy McGuire REA#20117983 on behalf of McGuire Real Estate Limited. It's then filed on the property and emailed to you.</p><div class="sig-wrap"><canvas id="fSigA" aria-label="Your signature pad"></canvas><div class="sig-line"></div><span class="hint">Sign here</span></div>${saveNote('Save my signature and countersign')}<div class="toolbar"><button class="btn primary" type="button" id="fCounter">Save my signature and countersign</button></div><div class="err" id="fCErr"></div></div>` : ''}
       ${fm.status === 'signed' && !needsCounter ? `<div class="card okc tight"><p class="small" style="margin:0">Signed by everyone ${esc(fmtDT(fm.countersigned_at || fm.signed_at))}. ${fm.document_id ? 'The PDF is filed in the property\'s documents.' : 'The PDF hasn\'t been filed yet.'}${fm.pdf_error ? ' ' + esc(fm.pdf_error) : ''}</p>${fm.document_id ? '' : '<div class="toolbar"><button class="btn primary" type="button" id="fFile">Make the PDF and file it</button></div>'}</div>` : ''}
-      ${editable ? `<h2>Healthy Homes Compliance Checklist <span class="opt small">Page 1</span></h2><p class="small">${esc(HH_INTRO)}</p>
+      ${editable && PORTAL ? hhSteps() : editable ? `<h2>Healthy Homes Compliance Checklist <span class="opt small">Page 1</span></h2><p class="small">${esc(HH_INTRO)}</p>
         ${HH_CHECK.map(([t, items]) => `<div class="card tight"><h3>${esc(t)}</h3>${items.map(([k, q]) => `<div class="hhq" data-hk="${k}"><p class="small" style="margin:8px 0 4px;color:var(--ink)">${esc(q)}</p>${pick('hc_' + k, (ad.c[k] || {}).a, YNNA)}<input type="text" data-hn placeholder="Notes" value="${esc((ad.c[k] || {}).n || '')}" aria-label="Notes"></div>`).join('')}</div>`).join('')}
         <div class="row2 stack"><div><label class="f" for="hAss">Assessed by</label><input type="text" id="hAss" value="${esc(ad.assessedBy || '')}"></div><div><label class="f" for="hDate">Date</label><input type="date" id="hDate" value="${esc(ad.assessedOn || isoDay(new Date()))}"></div></div>
         <h2>Heating Assessment Worksheet <span class="opt small">Page 2</span></h2><p class="small">${esc(HH_WS_INTRO)}</p>
@@ -4168,17 +4198,50 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }); }
     const ff = $('#fFile'); if (ff) ff.addEventListener('click', async () => { ff.disabled = true; const { data, error } = await sb.functions.invoke('notify', { body: { type: 'form_signed', agreement_id: ag.id, form_id: fm.id } }); toast(error || (data && data.ok === false) ? 'That didn\'t work. Try again shortly.' : 'Filed, and emailed to you', error || (data && data.ok === false) ? 'err' : 'ok'); viewFormAgent(fid); });
     if (editable) {
+      // the portal's steps: what page 2 holds now for a step 3 answer, and step 3 kept in step with it wherever Tim hasn't set his own
+      const stepped = PORTAL && !!$('[data-hpage]');
+      const p2 = k => { const m = HH_P3_FROM[k]; if (!m) return '';
+        if (m === 'req') return $('#hReq').value.trim(); if (m === 'tol') return ($('input[name="hr_tol"]:checked') || {}).value || ''; if (m === 'exempt') return ($('input[name="hw_exempt"]:checked') || {}).value || '';
+        const i = $(`[data-hw="${m}"]`); return i ? i.value.trim() : ''; };
+      const sync = () => { if (!stepped) return;
+        $$('[data-f2]').forEach(el => { const k = el.dataset.hs || el.dataset.hsyn, v = p2(k), on = el.dataset.f2 === '1';
+          if (on) { if (el.dataset.hs) el.value = v; else $$('input[type=radio]', el).forEach(r => { r.checked = !!v && r.value === v; }); }
+          const t = $('.hh-from2', el.dataset.hs ? el.parentElement : el); if (t) t.hidden = !(on && v); });
+        $$('[data-hsyn]').forEach(el => { const c = $('input[type=radio]:checked', el), d = $('[data-hsd]', el); el.dataset.cur = c ? c.value : ''; if (d) d.hidden = !(c || d.value.trim()); }); };
       const read = () => {
-        $$('.hhq').forEach(q => { const k = q.dataset.hk, r = $(`input[name="hc_${k}"]:checked`, q); ad.c[k] = { a: r ? r.value : '', n: $('[data-hn]', q).value.trim() }; });
+        sync();
+        $$('.hhq[data-hk]').forEach(q => { const k = q.dataset.hk, r = $(`input[name="hc_${k}"]:checked`, q); ad.c[k] = { a: r ? r.value : '', n: $('[data-hn]', q).value.trim() }; });
         $$('[data-hw]').forEach(i => { ad.ws[i.dataset.hw] = i.value.trim(); }); const ex = $('input[name="hw_exempt"]:checked'); ad.ws.exempt = ex ? ex.value : '';
         $$('[data-hs]').forEach(i => { ad.st[i.dataset.hs] = i.value.trim(); });
+        // a Y / N / N/A answer on step 3 is saved as the same line of text as ever: the answer, then any details after a colon
+        $$('[data-hsyn]').forEach(el => { const c = $('input[type=radio]:checked', el), d = (($('[data-hsd]', el) || {}).value || '').trim(); ad.st[el.dataset.hsyn] = c ? c.value + (d ? ': ' + d : '') : d; });
         ad.res = { req: $('#hReq').value.trim(), inst: $('#hInst').value.trim(), tol: ($('input[name="hr_tol"]:checked') || {}).value || '', comp: ($('input[name="hr_comp"]:checked') || {}).value || '' };
         ad.assessedBy = $('#hAss').value.trim(); ad.assessedOn = $('#hDate').value;
       };
+      let hGo = null;
+      if (stepped) {
+        let step = 1;
+        hGo = n => { step = Math.max(1, Math.min(3, n)); sync();
+          $$('[data-hpage]').forEach(s => { s.hidden = +s.dataset.hpage !== step; });
+          $$('[data-hstep]').forEach(b => { if (+b.dataset.hstep === step) b.setAttribute('aria-current', 'step'); else b.removeAttribute('aria-current'); });
+          const nx = $('#hNext'); nx.hidden = step === 3; nx.textContent = step === 1 ? 'Next: Heating worksheet' : 'Next: Statement'; $('#hReady').hidden = step !== 3; $('#hErr').textContent = ''; };
+        $$('[data-hstep]').forEach(b => b.addEventListener('click', () => { hGo(+b.dataset.hstep); top(); }));
+        $('#hNext').addEventListener('click', () => { hGo(step + 1); top(); });
+        $$('[data-hnote]').forEach(b => b.addEventListener('click', () => { const i = $('[data-hn]', b.parentElement); b.remove(); i.hidden = false; i.focus(); }));
+        const pg2 = $('[data-hpage="2"]'); ['input', 'change'].forEach(ev => pg2.addEventListener(ev, sync));
+        // a typed answer on step 3 is Tim's own from the first letter; cleared, it follows page 2 again
+        $$('input[data-hs][data-f2]').forEach(i => { i.addEventListener('input', () => { const v = i.value.trim(), w = p2(i.dataset.hs); i.dataset.f2 = v && v === w ? '1' : '0'; const t = $('.hh-from2', i.parentElement); if (t) t.hidden = i.dataset.f2 !== '1'; });
+          i.addEventListener('change', () => { if (!i.value.trim()) { i.dataset.f2 = '1'; sync(); } }); });
+        // step 3's Y / N / N/A: a second tap on the chosen answer clears it; cleared, or the same as page 2, it follows page 2
+        $$('[data-hsyn]').forEach(el => { $$('input[type=radio]', el).forEach(r => r.addEventListener('click', () => { if (r.value === el.dataset.cur) r.checked = false;
+          const a = r.checked ? r.value : ''; if ('f2' in el.dataset) el.dataset.f2 = !a || a === p2(el.dataset.hsyn) ? '1' : '0'; sync(); })); const d = $('[data-hsd]', el); if (d) d.addEventListener('change', sync); });
+        hGo(1);
+      }
       $('#hSave').addEventListener('click', async () => { read(); await must(sb.from('property_forms').update({ agent_data: ad }).eq('id', fid)); toast('Saved'); });
       $('#hReady').addEventListener('click', async () => {
         read();
         const missing = HH_CHECK.flatMap(x => x[1]).filter(([k]) => !(ad.c[k] || {}).a).length;
+        if (missing && hGo) { hGo(1); const q = $$('.hhq[data-hk]').find(x => !$('input[type=radio]:checked', x)); if (q) q.scrollIntoView({ block: 'center' }); }
         if (missing) { $('#hErr').textContent = `Mark each item on the checklist (Y, N or N/A). ${missing} to go.`; return; }
         if (!ad.assessedBy || !ad.assessedOn) { $('#hErr').textContent = 'Add who assessed it and the date.'; return; }
         await must(sb.from('property_forms').update({ agent_data: ad, status: 'ready', ready_at: fm.ready_at || new Date().toISOString() }).eq('id', fid));
@@ -11700,9 +11763,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="spLic">Licence line <span class="opt">(optional)</span></label><input type="text" id="spLic" maxlength="160" value="${esc(row.licence)}" placeholder="Licensed salesperson, REAA 2008">
           <div class="row2"><div><label class="f" for="spPhone">Phone</label><input type="tel" id="spPhone" maxlength="30" value="${esc(row.phone)}"></div><div><label class="f" for="spEmail">Email</label><input type="email" id="spEmail" maxlength="254" value="${esc(row.email)}"></div></div></div>
         <h2>Ways to reach you ${qm('Each one you switch on shows as a button, in this order. One with no detail doesn\'t show. "Send a message" is a short form for people signed in to your pages; you read the messages on Needs you, and you get an email for each.')}</h2><div class="card tight">
-          <ol class="sp-ch">${st.channels.map((c, i) => { const d = CHANNELS[c.key]; return `<li data-ch="${c.key}"><label class="choice cb"><input type="checkbox" data-ch-on="${c.key}"${c.on ? ' checked' : ''}><span class="mark"></span><span class="ct">${esc(d.label)}</span></label>
-            ${d.re ? `<input type="text" data-ch-val="${c.key}" aria-label="${esc(d.label)} detail" value="${esc(c.value || '')}" placeholder="${esc(d.ph)}">` : `<span class="small">${c.key === 'form' ? 'The form' : 'Uses your ' + (c.key === 'email' ? 'email' : 'phone')}</span>`}
-            <span class="sp-mv"><button class="btn link" type="button" data-ch-up="${i}"${i ? '' : ' disabled'} aria-label="Move ${esc(d.label)} up">Up</button><button class="btn link" type="button" data-ch-dn="${i}"${i < st.channels.length - 1 ? '' : ' disabled'} aria-label="Move ${esc(d.label)} down">Down</button></span></li>`; }).join('')}</ol></div>
+          <ol class="sp-ch">${st.channels.map((c, i) => { const d = CHANNELS[c.key], arr = up => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${up ? 'M12 19V5' : 'M12 5v14'}"/><path d="${up ? 'm5 12 7-7 7 7' : 'm19 12-7 7-7-7'}"/></svg>`;
+            // one row per way (screen economy pass 4): a switch, its name, and the arrows; its detail shows only while it is switched on
+            return `<li data-ch="${c.key}"><div class="sp-row"><label class="sp-sw"><input type="checkbox" role="switch" data-ch-on="${c.key}"${c.on ? ' checked' : ''}><span class="sp-track" aria-hidden="true"></span><span class="ct">${esc(d.label)}</span></label>
+              <span class="sp-mv"><button class="sp-arr" type="button" data-ch-up="${i}"${i ? '' : ' disabled'} aria-label="Move ${esc(d.label)} up">${arr(true)}</button><button class="sp-arr" type="button" data-ch-dn="${i}"${i < st.channels.length - 1 ? '' : ' disabled'} aria-label="Move ${esc(d.label)} down">${arr(false)}</button></span></div>
+            <div class="sp-det">${d.re ? `<input type="text" data-ch-val="${c.key}" aria-label="${esc(d.label)} detail" value="${esc(c.value || '')}" placeholder="${esc(d.ph)}">` : `<span class="small">${c.key === 'form' ? 'The form' : 'Uses your ' + (c.key === 'email' ? 'email' : 'phone')}</span>`}</div></li>`; }).join('')}</ol></div>
         ${[['tim', 'About you'], ['agency', 'About McGuire Real Estate']].map(([k, t]) => `<h2>${t}</h2><div class="card tight">
           <label class="f" for="spH-${k}" style="margin-top:0">Heading</label><input type="text" id="spH-${k}" maxlength="120" value="${esc(st.about[k].heading)}" placeholder="${k === 'tim' ? 'About Tim' : 'About McGuire Real Estate'}">
           <label class="f" for="spB-${k}">Text <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="spB-${k}" rows="6" maxlength="6000" placeholder="${k === 'tim' ? 'Who you are, how you work, and why people choose you.' : 'The agency: who it is for and what it stands for.'}">${esc(st.about[k].body)}</textarea>
@@ -12310,17 +12375,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const list = ph.filter(p => urls[p.path]).map((p, k) => ({ url: urls[p.path], alt: 'Photo ' + (k + 1) + ' of ' + s.address }));
     const cor = s.corrections || {}, raw = s.raw || {}, fs = s.field_sources || {};
     const srcOf = k => { const f = fs[k] || {}, src = f.source || s.source || 'reinz', at = f.at || s.gathered_at; return { name: SL_SRC[src] || SL_SRC.other, at: at && new Date(at).getFullYear() > 2000 ? at : null }; };
-    const fig = k => { const c = cor[k], so = srcOf(k), editing = SL_EDIT === k, perSale = SL_SALE_FIELDS.includes(k);
-      const inType = k === 'sold_on' ? 'date' : 'text', mode = k in SL_NUM ? (SL_NUM[k] ? ' inputmode="numeric"' : ' inputmode="decimal"') : '';
-      return `<div class="sl-fig${c ? ' corrected' : ''}" data-field="${k}" id="slFig-${k}"><div class="sl-fk">${esc(SL_LABEL[k])}</div>
-        <div class="sl-fv"><span class="sl-val"${k === 'address' || k === 'suburb' ? ' translate="no"' : ''}>${esc(slVal(k, s[k]))}</span>
-          ${c ? `<span class="small sl-was" id="slWas-${k}">${esc(so.name === SL_SRC.reinz ? 'REINZ' : so.name)} said ${esc(slVal(k, raw[k]))}, you said ${esc(slVal(k, s[k]))}${c.note ? '. ' + esc(c.note) : ''}</span>` : ''}
-          <span class="small sl-src">${c ? (c.own === false ? 'Your correction on the sale of ' + esc(slShort(c.from)) + ', which carries on to later sales of this home' : 'Your correction' + (c.at ? ', ' + esc(slShort(c.at)) : '') + (c.scope === 'property' ? ': this sale and later sales of this home' : ': this sale')) : 'From ' + esc(so.name) + (so.at ? ', ' + esc(slShort(so.at)) : '')}</span>
-          ${editing ? `<div class="sl-edit" id="slEditBox"><label class="f" for="slEditIn">Your ${esc(SL_LABEL[k].toLowerCase())}</label><input type="${inType}" id="slEditIn"${mode} value="${esc(slBlank(s[k]) ? '' : k === 'sold_on' ? String(s[k]).slice(0, 10) : s[k])}">
-            <label class="f" for="slEditNote">Why <span class="opt">(optional, only you see this)</span></label><input type="text" id="slEditNote" maxlength="1000" placeholder="A sleepout counted as a bedroom">
-            <p class="small" style="margin:4px 0 0">${perSale ? 'This corrects this sale only.' : 'This corrects this sale and later sales of this home. Earlier sales keep their own figures, as homes change.'} The library's own value is kept beside yours, and a later import never replaces yours.</p>
-            <div class="toolbar"><button class="btn primary" type="button" id="slEditSave">Save my correction</button><button class="btn ghost" type="button" id="slEditCancel">Cancel</button></div></div>`
-          : `<span class="sl-fbtns"><button class="btn link" type="button" data-sl-edit="${k}" id="slEdit-${k}">Correct</button>${c && c.own !== false ? `<button class="btn link" type="button" data-sl-undo="${k}" id="slUndo-${k}">Use ${esc(so.name === SL_SRC.reinz ? 'REINZ' : 'the original')}'s again</button>` : ''}</span>`}</div></div>`; };
+    // The figures (screen economy pass 4, Tim, 4 December 2026): each figure once, in two columns; one pen unlocks every figure, with one
+    // optional Why and one Save; the usual source is said once at the foot and only a different one shows under its figure; a figure Tim
+    // corrected carries an asterisk, and a tap on it shows the library's own value, his note and the way back. Only Tim sees this page.
+    const editing = !!SL_EDIT, srcStr = k => { const so = srcOf(k); return 'From ' + so.name + (so.at ? ', ' + slShort(so.at) : ''); };
+    const tally = {}; SL_ORDER.forEach(k => { if (!cor[k] && !slBlank(s[k])) { const w = srcStr(k); tally[w] = (tally[w] || 0) + 1; } });
+    const usual = Object.keys(tally).sort((x, y) => tally[y] - tally[x])[0] || '', once = usual && tally[usual] >= 2 ? usual : '';
+    const notGiven = editing ? [] : SL_ORDER.filter(k => !cor[k] && slBlank(s[k]));
+    const inVal = k => slBlank(s[k]) ? '' : k === 'sold_on' ? String(s[k]).slice(0, 10) : String(s[k]);
+    const fig = k => { const c = cor[k], so = srcOf(k), label = SL_LABEL[k], own = so.name === SL_SRC.reinz ? 'REINZ' : so.name;
+      if (editing) { const inType = k === 'sold_on' ? 'date' : 'text', mode = k in SL_NUM ? (SL_NUM[k] ? ' inputmode="numeric"' : ' inputmode="decimal"') : '';
+        return `<div class="pf-fact sl-fig${k === 'address' ? ' w' : ''}" data-field="${k}" id="slFig-${k}"><label class="k" for="slIn-${k}">${esc(label)}</label><input type="${inType}" id="slIn-${k}" data-sl-in="${k}" data-was="${esc(inVal(k))}"${mode} value="${esc(inVal(k))}"></div>`; }
+      if (!c && slBlank(s[k])) return '';
+      const shown = slVal(k, s[k]), w = srcStr(k);
+      return `<div class="pf-fact sl-fig${c ? ' corrected' : ''}${k === 'address' || String(shown).length > 22 ? ' w' : ''}" data-field="${k}" id="slFig-${k}"><span class="k">${esc(label)}</span>
+        <span class="v"><span class="sl-val"${k === 'address' || k === 'suburb' ? ' translate="no"' : ''}>${esc(shown)}</span>${c ? `<button type="button" class="sl-star" data-sl-star="${k}" id="slStar-${k}" aria-expanded="false" aria-controls="slDet-${k}" aria-label="Your correction to ${esc(label.toLowerCase())}: see ${own === 'REINZ' ? 'REINZ\'s' : 'the original'} value">*</button>` : ''}</span>
+        ${c ? `<div class="sl-det" id="slDet-${k}" hidden><span class="small sl-was" id="slWas-${k}">${esc(own)} said ${esc(slVal(k, raw[k]))}, you said ${esc(shown)}${c.note ? '. ' + esc(c.note) : ''}</span>
+          <span class="small sl-src">${c.own === false ? 'Your correction on the sale of ' + esc(slShort(c.from)) + ', which carries on to later sales of this home' : 'Your correction' + (c.at ? ', ' + esc(slShort(c.at)) : '') + (c.scope === 'property' ? ': this sale and later sales of this home' : ': this sale')}</span>
+          ${c.own !== false ? `<button class="btn link" type="button" data-sl-undo="${k}" id="slUndo-${k}">Use ${own === 'REINZ' ? 'REINZ' : 'the original'}'s again</button>` : ''}</div>`
+          : (w !== once ? `<span class="small sl-src">${esc(w)}</span>` : '')}</div>`; };
+    const anyStar = SL_ORDER.some(k => cor[k]);
+    const figsHTML = `<div class="sl-figs-head"><h2>The figures</h2>${editing ? '' : '<button type="button" class="sl-pen no-print" id="slPen" aria-label="Correct any of these figures"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg></button>'}</div>
+      <div class="card tight sl-figs${editing ? ' editing' : ''}" id="slFigs"><div class="pf-facts">${SL_ORDER.map(fig).join('')}</div>
+        ${editing ? `<div class="sl-edit" id="slEditBox"><label class="f" for="slEditNote">Why <span class="opt">(optional, only you see this)</span></label><input type="text" id="slEditNote" maxlength="1000" placeholder="A sleepout counted as a bedroom">
+          <p class="small" style="margin:6px 0 0">Only the figures you change are saved, each as your correction, and the one note goes with each. Date sold, price, method, days to sell and listing number correct this sale only. The rest are facts about the home: this sale and later sales of it, while earlier sales keep their own, as homes change. The library's own value is kept beside yours, and a later import never replaces yours.</p>
+          <div class="toolbar"><button class="btn primary" type="button" id="slEditSave">Save my corrections</button><button class="btn ghost" type="button" id="slEditCancel">Cancel</button></div></div>`
+        : `${notGiven.length ? `<p class="small pf-none" id="slNotGiven">Not given: ${esc(notGiven.map((k, i) => { const t = SL_LABEL[k].replace(/ \(m²\)$/, ''); return i ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', '))}</p>` : ''}
+          ${once || anyStar ? `<p class="small pf-foot" id="slFoot">${once ? esc(once) + ', unless shown under a figure.' : ''}${anyStar ? (once ? ' ' : '') + '* marks a figure you corrected: tap it for the original.' : ''}</p>` : ''}`}</div>`;
     const notes = s.notes || [];
     const noteLi = n => `<li class="sl-note" data-note="${esc(n.id)}"><p class="sl-nbody">${esc(n.body)}</p><div class="sl-nfoot"><span class="pill ${n.audience === 'prospects' ? 'okp' : 'warnp'}">${n.audience === 'prospects' ? 'Visible to prospects' : 'Private (only you)'}</span>
       <span class="small">${esc(slShort(n.created_at))}</span><button class="btn link" type="button" data-sl-aud="${esc(n.id)}" data-to="${n.audience === 'prospects' ? 'private' : 'prospects'}" id="slAud-${esc(n.id)}">${n.audience === 'prospects' ? 'Make it private' : 'Make it visible to prospects'}</button><button class="btn link" type="button" data-sl-nrm="${esc(n.id)}" id="slNrm-${esc(n.id)}">Remove</button></div></li>`;
@@ -12332,8 +12413,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `<div class="card note tight" id="slPhotos"><p class="small" style="margin:0">No photos yet. The weekend REINZ run adds them.</p></div>`}
       <div class="card tight sl-where">${s.property_id ? `<p class="small" style="margin:0" id="slProp">On your property file: ${plink('properties/' + s.property_id, esc(s.property_address || 'open it'), 'btn link')}</p>` : '<p class="small" style="margin:0" id="slProp">Not on your property file.</p>'}
         ${(s.comps || []).length ? `<p class="small" style="margin:6px 0 0" id="slComps">A comparable on ${s.comps.map(c => plink('appraisals/' + c.appraisal_id + '/comps', esc(c.address || 'an appraisal') + (c.status === 'sent' ? ' (sent: its copy keeps the figures it was sent with)' : ''), 'btn link')).join(', ')}.</p>` : ''}</div>
-      <h2>The figures</h2>
-      <div class="card tight sl-figs" id="slFigs">${SL_ORDER.map(fig).join('')}</div>
+      ${figsHTML}
       <h2>On appraisals</h2>
       ${s.from_comps ? `<div class="card tight" id="slFromComp"><p class="small" style="margin:0 0 6px">Filed from a comparable on one of your appraisals, not from REINZ, so it isn't counted in the past year's sales unless you say. When REINZ's own record of it comes in, it counts like any other sale.</p>
         <label class="choice cb"><input type="checkbox" id="slPast" data-nodirty${s.past_year_in ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Count it in the past year's sales</span></span></label><span class="small" id="slPastNote" role="status"></span></div>` : ''}
@@ -12350,17 +12430,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (flash) { const [bid, msg, kind] = flash, b = document.getElementById(bid); if (b) atBtn(b, msg, kind || 'ok'); }
     const again = async (fl) => { const y = window.scrollY; await viewSaleDetail(id, true, fl); window.scrollTo(0, y); };
     const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
-    $$('[data-sl-edit]').forEach(b => b.addEventListener('click', () => { SL_EDIT = b.dataset.slEdit; again().then(() => { const i = $('#slEditIn'); if (i) i.focus({ preventScroll: true }); }); }));
+    const pen = $('#slPen'); if (pen) pen.addEventListener('click', () => { SL_EDIT = true; again(); });
+    $$('[data-sl-star]').forEach(b => b.addEventListener('click', () => { const d = $('#slDet-' + b.dataset.slStar); if (!d) return; d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); }));
     const ec = $('#slEditCancel'); if (ec) ec.addEventListener('click', () => { SL_EDIT = null; again(); });
-    const es = $('#slEditSave'); if (es) es.addEventListener('click', async () => { const k = SL_EDIT, raw_ = $('#slEditIn').value.trim(); let v = raw_;
-      if (k in SL_NUM) { v = raw_.replace(/[$,\s]/g, ''); if (v && !/^[0-9]+(\.[0-9]+)?$/.test(v)) return atBtn(es, 'Use numbers only.', 'err'); if (v && SL_NUM[k] && !/^[0-9]+$/.test(v)) return atBtn(es, 'Use a whole number.', 'err'); }
+    // one Save for every figure changed: each goes through the same agent_sale_correct as before, in the page's order, with the one note.
+    // A figure that saved is marked as it goes, so a second press after a failure never sends it twice.
+    const es = $('#slEditSave'); if (es) es.addEventListener('click', async () => { const changes = [];
+      for (const i of $$('[data-sl-in]')) { const k = i.dataset.slIn; let v = i.value.trim();
+        if (k in SL_NUM) { v = v.replace(/[$,\s]/g, ''); if (v && !/^[0-9]+(\.[0-9]+)?$/.test(v)) return atBtn(es, SL_LABEL[k] + ': use numbers only.', 'err'); if (v && SL_NUM[k] && !/^[0-9]+$/.test(v)) return atBtn(es, SL_LABEL[k] + ': use a whole number.', 'err'); }
+        if (v !== i.dataset.was) changes.push([k, v, i]); }
+      if (!changes.length) return atBtn(es, 'Nothing changed, so nothing to save.', 'err');
+      const note = ($('#slEditNote').value || '').trim(); let done = 0, last = '';
       es.disabled = true; atBtn(es, 'Saving...', 'busy');
-      const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: v, p_note: ($('#slEditNote').value || '').trim() });
-      es.disabled = false; if (error || !data) return fail(es, error);
-      dhNudge(); SL_EDIT = null; again(['slEdit-' + k, 'Saved. Your ' + SL_LABEL[k].toLowerCase() + ' shows wherever this sale appears.', 'ok']); });
+      for (const [k, v, i] of changes) { let r; try { r = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: v, p_note: note }); } catch (e) { r = { error: e }; }
+        if (r.error || !r.data) { es.disabled = false; if (done) dhNudge(); return fail(es, r.error, (done ? done + ' saved. ' : '') + SL_LABEL[k] + ' not saved'); }
+        i.dataset.was = v; done++; last = k; }
+      dhNudge(); SL_EDIT = null; again(['slPen', done === 1 ? 'Saved. Your ' + SL_LABEL[last].toLowerCase() + ' shows wherever this sale appears.' : 'Saved ' + done + ' corrections. They show wherever this sale appears.', 'ok']); });
     $$('[data-sl-undo]').forEach(b => b.addEventListener('click', async () => { const k = b.dataset.slUndo; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { data, error } = await sb.rpc('agent_sale_correct', { p_id: id, p_field: k, p_value: null, p_note: '' }); b.disabled = false;
-      if (error || !data) return fail(b, error); dhNudge(); again(['slEdit-' + k, 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
+      if (error || !data) return fail(b, error); dhNudge(); again(['slPen', 'Back to the library\'s own value. Your correction is kept on record.', 'ok']); }));
     const lo = $('#slOut'); if (lo) lo.addEventListener('change', async () => { const on = lo.checked, note = $('#slOutNote'); lo.disabled = true; note.textContent = 'Saving...'; note.dataset.kind = 'busy';
       let r = null, e_ = null; try { const x = await sb.rpc('agent_market_sale_leave_out', { p_id: id, p_left_out: on }); r = x.data; e_ = x.error; } catch (e) { e_ = e; }
       lo.disabled = false; if (e_ || !r) { lo.checked = !on; note.textContent = netErr(e_) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e_ && e_.message) || 'try again.'); note.dataset.kind = 'err'; return; }

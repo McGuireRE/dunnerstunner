@@ -110,9 +110,14 @@ const SEED = () => ({ properties: [{ id: 'P1', address: 'RB 4 Add Road, Rbvale',
   expect(out.hdr.shown && out.hdr.round === '50%' && out.hdr.right && out.hdr.w === 40 && out.hdr.logoH === 30, 'the circle in the header, opposite the logo, which is larger now: ' + JSON.stringify(out.hdr));
   // details, About, and the ways to reach him
   await p.fill('#spLic', 'Licensed salesperson, REAA 2008'); await p.fill('#spH-tim', 'About Tim'); await p.fill('#spB-tim', 'Invented words about Tim for a test.\n\nA second paragraph.');
-  await p.fill('[data-ch-val="whatsapp"]', 'https://wa.me/123'); await tick(p, '[data-ch-on="whatsapp"]'); await p.click('#spSave'); await wait(p, 600);
+  // screen economy pass 4 (Tim, 4 December 2026): one row per way, a switch, 44 px arrows, and its detail only while switched on
+  out.chRows = await p.evaluate(() => { const li = Array.from(document.querySelectorAll('.sp-ch li')), vis = e => !!e && e.getClientRects().length > 0, wa = document.querySelector('.sp-ch li[data-ch="whatsapp"]'), call = document.querySelector('.sp-ch li[data-ch="call"]'), a = document.querySelector('.sp-arr').getBoundingClientRect();
+    return { n: li.length, waH: Math.round(wa.getBoundingClientRect().height), waDet: vis(wa.querySelector('[data-ch-val]')), callDet: vis(call.querySelector('.sp-det .small')), sw: document.querySelectorAll('.sp-ch input[role="switch"]').length, arr: [Math.round(a.width), Math.round(a.height)] }; });
+  expect(out.chRows.n === 9 && out.chRows.sw === 9 && out.chRows.waH <= 64 && !out.chRows.waDet && out.chRows.callDet && out.chRows.arr.join() === '44,44', 'one row per way; a way that is off shows no detail; arrows 44 px: ' + JSON.stringify(out.chRows));
+  await tick(p, '[data-ch-on="whatsapp"]'); await p.fill('[data-ch-val="whatsapp"]', 'https://wa.me/123'); await p.click('#spSave'); await wait(p, 600);
   out.badWa = await note(p, 'spSave'); expect(/WhatsApp detail doesn't look right/.test(out.badWa || ''), 'a whole link pasted as the WhatsApp number is refused: ' + out.badWa);
-  await p.fill('[data-ch-val="whatsapp"]', '+64 27 000 0000'); await p.fill('[data-ch-val="telegram"]', 'rbtester'); await tick(p, '[data-ch-on="telegram"]');
+  await p.fill('[data-ch-val="whatsapp"]', '+64 27 000 0000'); await tick(p, '[data-ch-on="telegram"]'); await p.fill('[data-ch-val="telegram"]', 'rbtester');
+  expect(!(await side(p)), 'the ways to reach him, two switched on: no sideways scroll'); await shot(p, 'settings_channels_390');
   await p.click('[data-ch-up="4"]'); await wait(p, 300);   // WhatsApp moved above "Send a message"
   await p.click('#spSave'); await wait(p, 900);
   out.spSaved = await note(p, 'spSave'); d = await db(p);

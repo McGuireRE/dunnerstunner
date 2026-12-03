@@ -688,3 +688,22 @@ Going live, with Tim's approval, in order: (1) the rollback test on the live pro
 every line lower case, nothing left behind); (2) apply 029; (3) merge and push; (4) redeploy offer-sign pinned to that commit (JWT off,
 as now). In-flight Round 1 signings released before 029 carry on; a new release, presentation or a change of method needs the chattels
 initials, which the screens now make.
+
+## Screen economy pass 4 (4 December 2026): the parts that touch saved data
+
+Approved by Tim from a mock-up (4 Dec, 9:17am). No migration; no edge function change. Passes 1a to 3 were look-only and are not
+written up here: the central build plan's Current state section has them.
+
+- **Sale page, "The figures"** (`viewSaleDetail`): the property file's two-column facts (`.pf-facts`), one pen (`#slPen`) that unlocks
+  every figure (`[data-sl-in]`), one optional Why and one Save. Save sends only the figures that changed, each through the existing
+  `agent_sale_correct`, in `SL_ORDER`, with the one note; a figure that saved is marked as it goes so a retry after a failure never
+  sends it twice. The usual source is said once at the foot; a corrected figure carries an asterisk (`.sl-star`) that opens the
+  library's own value, the note and "Use REINZ's again". Tim decided one note per Save, not one per figure.
+- **About and contact, ways to reach you** (`viewSiteSettings`): one row per way (a switch, the name, 44 px arrows); the detail shows
+  only while the way is switched on (CSS only). The same inputs and the same `agent_site_profile_save` record as before.
+- **Healthy Homes, portal only** (`viewFormAgent`, `hhSteps`): three steps; a note box opens from "+ Note"; on step 3 the answers
+  page 2 already holds (`HH_P3_FROM`) are filled in and marked "from page 2" for Tim only, and follow page 2 until he sets his own
+  (cleared, they follow again). Y / N / N/A answers on step 3 are buttons, saved as the same plain text under the same `st` keys
+  ("Y: details"), so `hhDoc`, the signed copy and its PDF are unchanged. No new key in `agent_data`. /onboarding keeps the long page.
+- **Left for a later pass** (Tim, 4 Dec: "later"): a pen on the property file's own Property tile.
+- Tests: `sales-library`, `dwellhub`, `appraisal-additions` (settings) and `screen-economy` (Healthy Homes steps) extended.

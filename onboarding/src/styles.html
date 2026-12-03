@@ -81,11 +81,26 @@ body.about-open { overflow: hidden; }
 /* Tim's settings page */
 .sp-photo { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
 .sp-circle { width: 96px; height: 96px; border-radius: 50%; object-fit: cover; display: block; background: var(--line); }
-.sp-ch { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
-.sp-ch li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) auto; gap: 8px; align-items: center; border-bottom: 1px solid var(--line); padding: 4px 0; }
-.sp-ch .choice { margin: 0; }
-.sp-ch input[type=text] { min-width: 0; }
-@media (max-width: 520px) { .sp-ch li { grid-template-columns: minmax(0, 1fr) auto; } .sp-ch li > input[type=text], .sp-ch li > .small { grid-column: 1 / -1; } }
+.sp-ch { list-style: none; padding: 0; margin: 0; }
+/* one row per way to reach Tim (screen economy pass 4): a switch, its name, the arrows; the detail only while switched on */
+.sp-ch li { border-bottom: 1px solid var(--line); padding: 4px 0 6px; }
+.sp-ch li:last-child { border-bottom: none; }
+.sp-row { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.sp-sw { position: relative; display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; cursor: pointer; font-weight: 600; }
+.sp-sw input { position: absolute; opacity: 0; width: 46px; height: 28px; margin: 0; cursor: pointer; }
+.sp-track { flex: none; width: 46px; height: 28px; border-radius: 14px; background: var(--muted); position: relative; transition: background .15s; }
+.sp-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.sp-sw input:checked + .sp-track { background: var(--ok); }
+.sp-sw input:checked + .sp-track::after { left: 21px; }
+.sp-sw input:focus-visible + .sp-track { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-mv { display: flex; gap: 6px; flex: none; }
+.sp-arr { display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 50%; background: var(--surface); color: var(--ink); cursor: pointer; }
+.sp-arr:disabled { opacity: .35; cursor: default; }
+.sp-arr:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sp-det { margin: 0 0 2px; }
+.sp-det input[type=text] { width: 100%; min-width: 0; box-sizing: border-box; }
+.sp-ch li:not(:has([data-ch-on]:checked)) .sp-det { display: none; }
+@media (prefers-reduced-motion: reduce) { .sp-track, .sp-track::after { transition: none; } }
 .sp-img { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .sp-img img { max-height: 80px; border-radius: 8px; }
 .logo-dark { display: none !important; }
@@ -374,6 +389,15 @@ hr.soft { border: none; border-top: 1px solid var(--line); margin: 24px 0; }
 .hhq { border-bottom: 1px solid var(--line); padding-bottom: 10px; }
 .hhq:last-child { border-bottom: none; }
 .hhq input[type=text] { margin-top: 8px; }
+/* Healthy Homes in the portal (screen economy pass 4): three steps, a note box on demand, and "from page 2" marks on step 3 */
+.hh-steps { display: flex; gap: 6px; overflow-x: auto; margin: 4px 0 8px; padding-bottom: 2px; }
+.hh-steps .chip { font: inherit; font-size: 14.5px; font-weight: 600; color: var(--ink); min-height: 40px; white-space: nowrap; flex: none; }
+.hh-steps .chip[aria-current="step"] { background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.hh-steps .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+[data-hpage][hidden], .hhq [hidden], .hh-from2[hidden] { display: none; }
+.hh-note { display: block; padding-left: 0; min-height: 36px; margin-top: 4px; }
+.hh-from2 { display: inline-block; background: var(--ok-soft); color: var(--ok-text, var(--ok)); border-radius: 6px; padding: 1px 6px; font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.hh3t input[type=text] { width: 100%; min-width: 0; box-sizing: border-box; }
 /* phase 3: the journey map. A full-screen panel over whatever the vendor was doing (so nothing typed is lost), or a tile on Tim's property page */
 .jbtn { display: inline-flex; align-items: center; gap: 6px; }
 .jbtn[hidden] { display: none; }
@@ -1882,20 +1906,27 @@ html.qa-on { overflow: hidden; }
 .sl-car-wrap .apv-car-btn.next { right: 8px; }
 .sl-car-wrap .apv-car-at { position: absolute; right: 8px; bottom: 8px; min-width: 0; background: rgba(0,0,0,.62); color: #fff; font-size: 12.5px; border-radius: 999px; padding: 2px 9px; }
 .sl-earlier { position: absolute; z-index: 1; left: 8px; top: 8px; margin: 0; background: rgba(0,0,0,.66); color: #fff; font-size: 12.5px; font-weight: 600; border-radius: 999px; padding: 3px 10px; }
-.sl-figs { padding-top: 4px; padding-bottom: 4px; }
-.sl-fig { display: grid; grid-template-columns: minmax(0, 9.5em) minmax(0, 1fr); gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.sl-fig:last-child { border-bottom: none; }
-.sl-fk { color: var(--muted); font-size: 14px; }
-.sl-fv { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.sl-figs { padding-top: 4px; padding-bottom: 8px; }
+/* The figures (screen economy pass 4): the property file's two-column facts, one pen, an asterisk on Tim's corrections */
+.sl-figs-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 8px; }
+.sl-figs-head > h2 { flex: 1; min-width: 0; }
+.sl-figs-head > :not(h2):not(.sl-pen) { flex-basis: 100%; margin: 0 0 6px; }
+.sl-pen { display: inline-grid; place-items: center; flex: none; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent); cursor: pointer; }
+.sl-pen:hover { background: var(--accent-soft); }
+.sl-pen:focus-visible, .sl-star:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.sl-figs .pf-fact .v { display: flex; align-items: center; flex-wrap: wrap; gap: 0 2px; }
 .sl-val { font-weight: 600; }
 .sl-fig.corrected .sl-val { color: var(--ok-text, var(--ok)); }
+.sl-star { flex: none; min-width: 44px; min-height: 36px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; font-size: 22px; font-weight: 700; line-height: 1; cursor: pointer; text-align: left; }
+.sl-det { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 2px 0 4px; }
+.sl-det[hidden] { display: none; }
+.sl-det .btn.link { padding-left: 0; }
 .sl-was { color: var(--ink); background: var(--warn-soft); border-radius: 6px; padding: 2px 6px; align-self: flex-start; }
 .sl-src { color: var(--muted); }
-.sl-fbtns { display: flex; flex-wrap: wrap; gap: 4px 12px; }
-.sl-fbtns .btn.link { padding-left: 0; }
-.sl-edit { margin-top: 6px; }
+.sl-figs.editing .pf-fact { border-bottom: none; padding: 4px 0; }
+.sl-figs.editing .pf-fact input { width: 100%; min-width: 0; box-sizing: border-box; }
+.sl-edit { margin-top: 8px; }
 .sl-edit input { width: 100%; }
-@media (max-width: 420px) { .sl-fig { grid-template-columns: minmax(0, 1fr); } }
 .sl-notes { list-style: none; margin: 0 0 6px; padding: 0; }
 .sl-note { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .sl-nbody { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
