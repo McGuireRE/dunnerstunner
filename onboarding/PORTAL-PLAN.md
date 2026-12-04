@@ -8,12 +8,29 @@ Why: the agent side of the onboarding app has grown one tool at a time. Its scre
 "return to dashboard" and "return to property" are confusing. Tim wants one front door with a menu, and an address
 for every page.
 
-## Central plan and order of work
+## The one plan (tidy-up step 2, 4 December 2026)
 
-Tim's central build plan for the portal is the doc "Dunnerstunner portal: central build plan"
-(https://claude.ai/artifact/GQasqhc7aq6M2Y8koiWcmL). Every request is written there first; only the master controller chat
-(this repository's session) builds, tests, reviews and publishes. Other chats add requests there and never change the code,
-the database or the live site. The controller copies each queued request into this file when it schedules it.
+The only plan for the portal is Tim's doc "Dunnerstunner portal: central build plan"
+(https://claude.ai/artifact/GQasqhc7aq6M2Y8koiWcmL). Read its "Current state" section first: it says what is live, what is in
+progress, the order of work and who the master builder is. Before building anything, check its "Shared engines register" and
+"Records map": no new table for people, files, emails, history or signatures without a row there first.
+
+Every request is written in the central plan first; only the master builder chat (this repository's session) builds, tests,
+reviews and publishes. Other chats add requests there and never change the code, the database or the live site.
+
+This file, and `BUILD-PLAN.md`, `OFFERS-PLAN.md` and `APPRAISAL-PLAN.md`, are technical notes only: how each phase was built, its
+database changes, branches and traps. Requests, statuses and the order of work are no longer copied here, so where these files
+and the central plan disagree, the central plan is right. To see what is live, read the applied migrations list on the Supabase
+project and "Live now" in the central plan, not the statuses below.
+
+Technical notes that live elsewhere: the Sales library (SL1) is in `migrations/054_sales_library.sql` and
+`migrations/055_address_letter_fold.sql`; the DwellHub connection (SL4, live 3 December 2026) is in
+`migrations/056_dwellhub_connection.sql`, `fn/dwellhub.ts` and `fn/dwellhub_handler.ts`.
+
+## Order of work as it stood, 24 to 27 November 2026 (history only)
+
+Everything in this list marked "Built, awaiting review" has since gone live (LW0, LW1 and Offers fixes 2 and 3 among them). The
+current order is "Next in the queue" in the central plan.
 
 Order of work (set 24 November 2026, confirmed by Tim; reordered the same evening at his request):
 

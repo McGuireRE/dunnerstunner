@@ -1,5 +1,10 @@
 # Appraisal report (LW3): build plan
 
+> Technical notes only (4 December 2026). The one plan is Tim's central build plan,
+> https://claude.ai/artifact/GQasqhc7aq6M2Y8koiWcmL: its "Current state" section says what is live and what is next, and
+> its "Shared engines register" and "Records map" are checked before anything is built. Requests and statuses are no
+> longer copied into this file.
+
 Drafted 27 November 2026 by the lead builder from the central build plan (rev 104, section "Appraisal page" and LW3 in
 "Listing workflow"). Tim asked for it as soon as possible (27 Nov, 3:39pm). Each phase ships alone, with tests against the
 mock database, a rollback test for any migration, an independent review and Tim's OK before it goes live.

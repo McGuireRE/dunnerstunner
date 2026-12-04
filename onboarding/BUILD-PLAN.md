@@ -1,5 +1,10 @@
 # Onboarding build plan
 
+> Technical notes only (4 December 2026). The one plan is Tim's central build plan,
+> https://claude.ai/artifact/GQasqhc7aq6M2Y8koiWcmL: its "Current state" section says what is live and what is next, and
+> its "Shared engines register" and "Records map" are checked before anything is built. Requests and statuses are no
+> longer copied into this file.
+
 From the audit of 5 November 2026 ("Onboarding audit and plan", Tim's doc). Five phases. Each names its
 builder, and the builder's model is set in its definition, so running a phase uses the right model
 automatically. Run a phase with `/build-phase 1` (and so on). Phases run in order; 2 and 3 may overlap.

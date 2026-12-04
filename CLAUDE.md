@@ -3,6 +3,12 @@
 Tim McGuire's work tools for McGuire Real Estate Limited (Dunedin). Separate from DwellHub and Dwellhub Limited:
 never mix their code, data, AI accounts or billing.
 
+## The one plan
+The only plan for the portal is Tim's central build plan, https://claude.ai/artifact/GQasqhc7aq6M2Y8koiWcmL. Read its
+"Current state" section before any work. Check its "Shared engines register" and "Records map" before building: reuse the
+engine that does the job, and make no new table for people, files, emails, history or signatures without a row there first.
+The plan files in `onboarding/` are technical notes only.
+
 ## What lives here
 - `onboarding/`: the vendor onboarding system at packages.dunnerstunner.co.nz/onboarding (appraisal page,
   pre-listing questionnaire, agency agreement, signing, AML files, variations, notices, dashboard).

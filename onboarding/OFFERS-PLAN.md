@@ -1,5 +1,10 @@
 # Offers and negotiation build plan
 
+> Technical notes only (4 December 2026). The one plan is Tim's central build plan,
+> https://claude.ai/artifact/GQasqhc7aq6M2Y8koiWcmL: its "Current state" section says what is live and what is next, and
+> its "Shared engines register" and "Records map" are checked before anything is built. Requests and statuses are no
+> longer copied into this file.
+
 Agreed with Tim on 23 November 2026. Tim's readable copy is the doc "Offers and negotiation build plan"
 (https://claude.ai/artifact/UeHnyEdA6xhi1fPnyhxtNA). This file is the builder's copy. Build each phase the same way
 as `BUILD-PLAN.md`: builder, tests against the mock database, independent reviewer, then push and deploy.
