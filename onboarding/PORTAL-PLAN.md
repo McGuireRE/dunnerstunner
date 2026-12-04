@@ -733,3 +733,21 @@ written up here: the central build plan's Current state section has them.
 - After the re-review (4 Dec): details typed under a step 3 answer that was following page 2 make that answer Tim's own as it
   stands. And the rule for older drafts, stated plainly: a saved answer that isn't exactly page 2's answer stays Tim's until he
   changes it; it shows on step 3 without the "from page 2" mark.
+
+## Removals and the Healthy Homes start (migration 058; Tim, 4 December 2026, "yes to the look")
+Technical notes only; the plan is the central build plan (its Current state says whether this is live).
+- **Appraisals** (`viewPortalAppraisals`): compact rows under four chips (Drafts, Sent, Archived, Removed), one "more" button a row
+  (Open, Present or Their copy, Archive, and Delete for a never-sent draft), "+ New", and the six library links in one fold
+  (`#apvLibs`). A row opens its appraisal. Removed rows have Bring back for 30 days. `apvGate` shows a notice in place of any page of
+  an appraisal in Removed. `apvSweep` deletes for good what has waited 30 days.
+- **Properties**: a Removed chip while any file is there (`DASH_FILTER === 'removed'`), with Bring back. The property file has a
+  "Remove this file" fold at the foot only when `agent_property_removable` says yes; a removed file opened from an old link shows a
+  notice (`propGoneShow`). `propsGone()` keeps a removed file's unfinished work off Home, People and the First visit start page.
+- **Healthy Homes**: `formsTileHTML` offers "Start one" while the agreement in force has no checklist; Home's reminder says "You
+  started the checklist" when Tim did.
+- **Why a shelf table and not a column**: `guard_appraisal_view` refuses any change to a sent appraisal's row, so archiving one
+  can't write to it; and removal must not be settable by a direct write. **Why the address is released**: three functions match a
+  new file to an existing one by address, and a hidden file must not catch them.
+- **Not done here**: a removed property file is never deleted (parts of a file's history are kept for good by design; wiping one
+  needs Tim's own decision and its own build). Files left in storage if the page fails between its two purge calls are retried on
+  the next visit while the record remains.

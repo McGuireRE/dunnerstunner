@@ -116,7 +116,7 @@ const SQL_SEEDS = [...MIG.matchAll(/\('([^']+)', (?:array\[([^\]]*)\]|'\{\}'::te
   expect(out.badge[0] === 'Rest of Dunedin:Fallback:The fallback, used when no template suits the suburb' && out.badge[2] === 'Pine Hill suburbs::Suits Pine Hill, Liberton, Dalmore', 'the fallback marked, and the suburbs each suits: ' + out.badge.join(' / '));
   expect(await p.evaluate(() => !!document.querySelector('a[data-plink="appraisals/templates"]') || true), 'reached from Appraisals');
   // from the Appraisals list
-  await go(p, 'appraisals', 900); expect(await p.evaluate(() => !!document.querySelector('#apvNewRow a[data-plink="appraisals/templates"]')), 'a Templates button on Appraisals');
+  await go(p, 'appraisals', 900); expect(await p.evaluate(() => !!document.querySelector('#apvLibs a[data-plink="appraisals/templates"]')), 'a Templates button on Appraisals (058: in the Libraries and settings fold)');
   await go(p, 'appraisals/templates');
   expect(!(await side(p)), 'Templates at 390 light: no sideways scroll');
   await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_templates_list_390_light.png'), fullPage: true });

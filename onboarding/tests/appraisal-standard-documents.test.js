@@ -58,7 +58,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 6 Library Lane, Rbvale
   await signIn(p, TIM, SEED());
   // ── the library ──
   await p.goto(PB + 'appraisals'); await wait(p, 1200);
-  expect(await p.evaluate(() => [...document.querySelectorAll('#apvNewRow a')].some(a => a.textContent === 'Standard documents')), 'Appraisals links to Standard documents');
+  expect(await p.evaluate(() => [...document.querySelectorAll('#apvLibs a')].some(a => a.textContent === 'Standard documents')), 'Appraisals links to Standard documents (058: in the Libraries and settings fold)');
   await p.goto(PB + 'appraisals/documents'); await wait(p, 1200);
   await p.fill('#sdNewTitle', 'RB Selling guide');
   await p.setInputFiles('#sdNewFile', { name: 'RB selling guide.pdf', mimeType: 'application/pdf', buffer: PDF(1) }); await wait(p, 1500);

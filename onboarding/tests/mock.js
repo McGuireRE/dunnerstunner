@@ -397,6 +397,8 @@ function q(table){ logCall('from:'+table);
     // 026: the views of what stands (read only; security invoker, so the same rules as the tables they read)
     // migration 032: appraisal views are Tim's alone (is_agent() select, insert and update); nobody deletes a row
     if(table==='appraisal_views'&&(!isAgentMe()||op==='delete')) throw new Error('permission denied for table appraisal_views');
+    // 058: record_shelf: Tim reads it; only the agent_*_shelve functions write it; a vendor sees none of it
+    if(table==='record_shelf'){ if(op!=='select') throw new Error('permission denied for table record_shelf'); if(!isAgentMe()) return {data:single?undefined:[],error:single?{message:'not found'}:null}; }
     // migration 034: guard_appraisal_view (a sent row never changes; 'sent' only by sending; the wording guard on every insert and
     // on any update of title, sections, fields or setup) and the five new agent-only tables with their guards
     if(table==='appraisal_views'&&(op==='insert'||op==='update')) avGuard(op,payload,op==='update'?(DB.appraisal_views||[]).filter(r=>filters.every(f=>f(r))):[]);
@@ -441,6 +443,7 @@ function q(table){ logCall('from:'+table);
       if(table==='agreements') apprLinkGuard(null,r);
       if(table==='property_forms'&&(r.status==='signed'||r.signed_at||r.countersigned_at||r.document_id||r.filing_at)) throw new Error('A document is only signed or filed by signing it'); if(table==='property_forms'&&r.kind==='vendor_declaration') r.data=inspPrefill(r.property_id,r.data||{}); if(table==='property_people'){ r.role=r.role||'owner'; r.name_from=r.name_from||r.source; } if(table==='properties'){ r.ownership=r.ownership||{}; r.description=r.description||{}; r.disclosures=r.disclosures||{}; r.stage=r.stage||'appraisal'; r.stage_at=now(); } if(table==='appraisal_comps') slCompHook(r,null); T.push(r); if(table==='agreements') syncAgreement(r); if(table==='prelistings') syncPrelisting(r); if(table==='agreement_people') personSync(r); return r;}); save(); return {data: single?arr[0]:arr, error:null}; }
     let out=T.filter(r=>filters.every(f=>f(r)));
+    if(table==='properties'&&isAgentMe()) out=out.filter(r=>!propRemoved(r.id));   // 058 prop_agent_not_removed: a file in Removed is out of Tim's own reads (so he can't change it directly either)
     if(op==='select'&&S&&S.user&&!AGENTS.includes(S.user.email)){ if(table==='properties') out=out.filter(r=>propParty(r.id)); if(table==='property_people') out=out.filter(r=>(r.role||'owner')!=='former'&&propParty(r.property_id));
     if(table==='agreements') out=out.filter(r=>partyOf(r.id)); if(AG_TABLES.includes(table)) out=out.filter(r=>partyOf(r.agreement_id));
     if(table==='prelistings') out=out.filter(r=>r.status!=='closed'&&(r.user_id===S.user.id||(r.contact_email||'').toLowerCase()===(S.user.email||'').toLowerCase()));
@@ -511,9 +514,71 @@ function idCheckErr(snap,name,personId){ const c=(snap||{}).id_check; const phot
   if(!(Math.abs(Date.parse(c.at)-Date.now())<=9e5)) return 'Please record the ID check again, at the time you check it';
   if(c.aml_file_id&&!(DB.aml_files||[]).some(f=>f.id===c.aml_file_id&&f.person_id===personId)) return "That AML file isn't this person's"; return null; }
 function ownEmailErr(agreementId,person){ const em=String((person||{}).email||'').trim().toLowerCase(); if(!em||(DB.agreement_people||[]).some(x=>x.agreement_id===agreementId&&x.id!==person.id&&String(x.email||'').trim().toLowerCase()===em)) return 'Each person signs from their own email. Ask Tim to give each person their own email, or sign in person with him'; return null; }
+// ── 058: removals and the Healthy Homes start (mirrors migrations/058_removals_hh_start.sql) ──
+// record_shelf says where a record sits (an archived appraisal; an appraisal or a property file in Removed). Only these functions write
+// it. A removed property file is hidden from Tim's own reads of properties (the restrictive policy) and its address is released.
+const SHELF=()=>(DB.record_shelf||=[]), SHELF_RPCS=['agent_appraisal_shelve','agent_appraisal_purge','agent_property_removable','agent_property_shelve','agent_form_start'];
+const propRemoved=id=>SHELF().some(s=>s.kind==='property'&&s.record_id===id&&s.state==='removed');
+const shelfOld=s=>Date.parse(s.at)<Date.now()-30*864e5;
+function apDeleteBlock(id){ const r=(DB.appraisal_views||[]).find(v=>v.id===id); if(!r) return 'Appraisal not found';
+  if(r.status==='sent'||(DB.appraisal_snapshots||[]).some(s=>s.appraisal_id===id||s.chain_id===id)) return "This appraisal has been sent, so it can't be deleted. Archive it instead: their link and sealed copy stay as they are";
+  if((DB.appraisal_versions||[]).some(v=>v.appraisal_id===id||v.previous_id===id||v.chain_id===id)) return "This is an update of an appraisal already sent, so it can't be deleted. Archive it instead";
+  if(['appraisal_events','appraisal_priorities','appraisal_vendor_plans','appraisal_doc_opens'].some(t=>(DB[t]||[]).some(x=>x.chain_id===id))) return "A vendor has answered or opened something on this appraisal, so it can't be deleted. Archive it instead";
+  if((DB.prelistings||[]).some(l=>l.appraisal_id===id)) return "Questions before we meet were started from this appraisal, so it can't be deleted. Archive it instead";
+  return ''; }
+function propRemoveBlock(id){ const p=PT().find(x=>x.id===id); if(!p) return 'Property not found'; const has=(t,f)=>(DB[t]||[]).some(x=>x.property_id===id&&(!f||f(x)));
+  if(['signed','live','under_offer','sold','settled','withdrawn'].includes(p.stage)) return 'This file has been through signing, so it is kept';
+  if((DB.agreements||[]).some(g=>g.property_id===id&&((g.status||'draft')!=='draft'||g.sent_at||g.signed_at||g.countersigned_at||(DB.agreement_people||[]).some(x=>x.agreement_id===g.id&&(x.signed_at||x.id_verified_at||x.user_id))||['signatures','aml_files','lawyer_links','email_log'].some(t=>(DB[t]||[]).some(x=>x.agreement_id===g.id))))) return 'An agreement on this file has been sent, signed or had an ID check, so the file is kept';
+  if(has('prelistings',l=>(l.status||'appraisal')!=='appraisal'||l.invited_at||l.proceeded_at||l.submitted_at||l.user_id)) return 'Questions before we meet have been sent for this file, so it is kept';
+  if(has('property_people',x=>x.user_id)) return "A client's sign-in is linked to this file, so it is kept";
+  if(has('appraisal_snapshots')||has('appraisal_views',v=>v.status==='sent')) return 'An appraisal has been sent for this file, so it is kept';
+  if(['property_offers','offer_requests','offer_links','offer_drafts','offer_blanks','offer_documents','offer_signings','offer_agreements','offer_rounds','offer_holds','offer_confirm_holds','offer_events','offer_mail_drafts','offer_mail_log','offer_deposit_holders'].some(t=>has(t))) return 'This file has an offer, or its offer form has been set up, so it is kept';
+  if(has('property_forms')) return 'A document after signing is on this file, so it is kept';
+  if(has('property_documents',d=>(d.folder||'')!=='photos'||d.shared_at)) return 'A document is filed on this file, so it is kept';
+  if(has('property_inspections',i=>i.sent_at)) return 'A disclosures check on this file went to the vendors, so it is kept';
+  if(has('property_events',e=>e.kind!=='filed_as_different')) return 'This file has a recorded history, so it is kept';
+  if(has('ql_listings')||has('campaign_stats')||has('buyer_feedback')) return 'Marketing has started for this file, so it is kept';
+  return ''; }
+function shelfRpc(name,a,me){
+  if(!me||!AGENTS.includes(me.email)) return bad('Agent only');
+  const row=(k,id)=>SHELF().find(s=>s.kind===k&&s.record_id===id)||null, drop=(k,id)=>{ DB.record_shelf=SHELF().filter(s=>!(s.kind===k&&s.record_id===id)); };
+  const lblA=v=>{ const t=(v.title||'').trim(); return ((v.address||'').trim()||(/^market appraisal$/i.test(t)?'':t)||'No address yet').slice(0,400); };   // appraisal_shelf_label
+  if(name==='agent_appraisal_shelve'){ if(!['archive','unarchive','remove','restore'].includes(a.p_action)) return bad('Unknown action');
+    const r=(DB.appraisal_views||[]).find(v=>v.id===a.p_id); if(!r) return bad('Appraisal not found'); const s=row('appraisal',a.p_id);
+    if(a.p_action==='archive'){ if(s&&s.state==='removed') return bad('This appraisal is in Removed. Bring it back first'); if(!s) SHELF().push({kind:'appraisal',record_id:a.p_id,state:'archived',at:now(),by:me.email,label:lblA(r),kept:{}}); }
+    else if(a.p_action==='unarchive'){ if(s&&s.state==='removed') return bad('This appraisal is in Removed. Bring it back first'); if(s&&s.state==='archived') drop('appraisal',a.p_id); }
+    else if(a.p_action==='remove'){ if(!s||s.state!=='removed'){ const why=apDeleteBlock(a.p_id); if(why) return bad(why); const was=!!s&&s.state==='archived'; drop('appraisal',a.p_id); SHELF().push({kind:'appraisal',record_id:a.p_id,state:'removed',at:now(),by:me.email,label:lblA(r),kept:{archived:was}}); } }
+    else { if(!s||s.state!=='removed') return bad("This appraisal isn't in Removed"); if((s.kept||{}).with_property&&propRemoved(s.kept.with_property)) return bad('This came off with its property file. Bring the file back from Properties, under Removed');
+      if(shelfOld(s)) return bad('It has been more than 30 days, so this can no longer be brought back'); if((s.kept||{}).archived) Object.assign(s,{state:'archived',at:now(),by:me.email,kept:{}}); else drop('appraisal',a.p_id); }
+    save(); const n=row('appraisal',a.p_id); return ok({id:a.p_id,state:n?n.state:null}); }
+  if(name==='agent_appraisal_purge'){ const s=row('appraisal',a.p_id); if(!s||s.state!=='removed') return bad("This appraisal isn't in Removed"); if(!shelfOld(s)) return bad('A removed appraisal is kept for 30 days first');
+    if((s.kept||{}).held) return ok({purged:false,ready:false,why:s.kept.held});
+    if((DB.appraisal_views||[]).some(v=>v.id===a.p_id)){ const why=apDeleteBlock(a.p_id); if(why){ s.kept=Object.assign({},s.kept,{held:why}); save(); return ok({purged:false,ready:false,why}); }
+      if(a.p_dry) return ok({purged:false,ready:true});
+      DB.appraisal_views=DB.appraisal_views.filter(v=>v.id!==a.p_id); ['appraisal_comps','appraisal_media','appraisal_assets','appraisal_drafts','appraisal_reports','appraisal_buyer_checks'].forEach(t=>{ if(DB[t]) DB[t]=DB[t].filter(x=>x.appraisal_id!==a.p_id); }); }
+    else if(a.p_dry) return ok({purged:false,ready:true});
+    drop('appraisal',a.p_id); save(); return ok({purged:true,ready:false}); }
+  if(name==='agent_property_removable'){ if(propRemoved(a.p_id)) return ok({ok:false,removed:true,why:'This file is in Removed'}); const why=propRemoveBlock(a.p_id); return ok({ok:why==='',removed:false,why}); }
+  if(name==='agent_property_shelve'){ if(!['remove','restore'].includes(a.p_action)) return bad('Unknown action'); const p=PT().find(x=>x.id===a.p_id); if(!p) return bad('Property not found'); const s=row('property',a.p_id);
+    if(a.p_action==='remove'){ if(s) return ok({id:a.p_id,state:'removed',appraisals:0}); const why=propRemoveBlock(a.p_id); if(why) return bad(why); let n=0;
+      (DB.appraisal_views||[]).filter(v=>v.property_id===a.p_id).forEach(v=>{ const x=row('appraisal',v.id); if(x&&x.state==='removed') return; const was=!!x&&x.state==='archived'; drop('appraisal',v.id); SHELF().push({kind:'appraisal',record_id:v.id,state:'removed',at:now(),by:me.email,label:lblA(v),kept:{with_property:a.p_id,archived:was}}); n++; });
+      SHELF().push({kind:'property',record_id:a.p_id,state:'removed',at:now(),by:me.email,label:((p.address||'').trim()||'No address yet').slice(0,400),kept:{address:p.address||''}}); p.address=''; p.updated_at=now(); save(); return ok({id:a.p_id,state:'removed',appraisals:n}); }
+    if(!s) return bad("This file isn't in Removed"); if(shelfOld(s)) return bad('It has been more than 30 days, so this file can no longer be brought back here');
+    const addr=(s.kept||{}).address||'', nm=x=>String(x||'').replace(/\s+/g,' ').trim().toLowerCase();
+    if(addr.trim().length>=3&&PT().some(o=>o.id!==a.p_id&&nm(o.address)===nm(addr))) return bad('Another property file now has this address ('+addr.trim()+'). Use that file, or remove it first');
+    if(!(p.address||'').trim()) p.address=addr; drop('property',a.p_id); let n=0; const back=[];
+    SHELF().filter(x=>x.kind==='appraisal'&&x.state==='removed'&&(x.kept||{}).with_property===a.p_id).forEach(x=>{ if(x.kept.archived) Object.assign(x,{state:'archived',at:now(),by:me.email,kept:{}}); else { back.push(x); n++; } });
+    DB.record_shelf=SHELF().filter(x=>!back.includes(x)); save(); return ok({id:a.p_id,state:null,appraisals:n}); }
+  if(name==='agent_form_start'){ if(a.p_kind!=='healthy_homes') return bad('Only the Healthy Homes checklist is started here'); if(propRemoved(a.p_property)) return bad('This file is in Removed');
+    const g=(DB.agreements||[]).filter(x=>x.property_id===a.p_property&&['signed','countersigned'].includes(x.status)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?1:-1)[0]; if(!g) return bad('This comes after the agreement is signed');
+    const F=(DB.property_forms||=[]); let fm=F.find(x=>x.agreement_id===g.id&&x.kind===a.p_kind);
+    if(!fm){ fm={id:uid(),property_id:g.property_id,agreement_id:g.id,kind:a.p_kind,form_version:'HH-2026-11',status:'draft',data:{},agent_data:{},created_by:me.email,created_at:now(),updated_at:now(),document_id:null}; F.push(fm); (DB.agreement_events||=[]).push({id:uid(),agreement_id:g.id,at:now(),actor:me.email,kind:'form_started',detail:{form:a.p_kind,by:'agent'}}); save(); }
+    return ok(fm.id); }
+  return bad('unknown rpc '+name); }
 function rpc(name,a){ logCall('rpc:'+name); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
   // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)
   try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
+  if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
 if(['agent_repo_add','agent_repo_set','agent_repo_share','agent_repo_archive','vendor_repo_list','agent_property_export'].includes(name)) return repoRpc(name,a); if(localStorage.getItem('trHang')==='1'&&['get_translations','set_my_language'].includes(name)) return new Promise(()=>{}); const before=new Map((DB.agreements||[]).map(x=>[x.id,JSON.parse(JSON.stringify(x))]));
   // mockSaveDelay = ms: the inspection save answers late, as on a slow connection (the work is done when the answer arrives)
   // mockRpcDelay = ms: every function call answers late (the shared records' button notes: "Saving..." while it waits)

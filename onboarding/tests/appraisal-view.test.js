@@ -86,7 +86,8 @@ const SAMPLE = {
   expect(await p.$('#apvList a[data-plink="appraisals/AV1"]') && await p.$('#apvList a[data-plink="appraisals/AV1/present"]'), 'the list links to the appraisal and its presentation');
 
   // ── 2. The appraisal page draws every section ──
-  await p.click('#apvList a[data-plink="appraisals/AV1"]'); await wait(p);
+  // 058: the row's "more" button opens its actions (Open, Present, Archive, Delete)
+  await p.click('#apvList [data-apvmore="AV1"]'); await p.click('#apvList a[data-plink="appraisals/AV1"]'); await wait(p);
   out.path = await p.evaluate(() => location.pathname);
   expect(out.path === '/portal/appraisals/AV1', 'appraisal address: ' + out.path);
   const s = await p.evaluate(() => { const d = document.querySelector('#apvDoc'); return {

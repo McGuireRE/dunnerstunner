@@ -1065,3 +1065,32 @@ Tests: tests/sales-library-rollback.js/.sql on the stand-in chain to 053; browse
 - `tests/address-letter-check.sql`: read only, run before applying: the key changes, the pairs that would share a key and date, and the
   notes, corrections, removals and property-file keys involved.
 Tests: tests/address-letter-rollback.js/.sql on the stand-in chain to 054; tests/sales-library.test.js (the mock folds the same way).
+
+## Removals and the Healthy Homes start (migration 058, 4 December 2026; additive: no existing function, trigger or policy changes)
+- `record_shelf` (`kind` appraisal or property, `record_id`, `state` archived or removed, `at`, `by`, `label`, `kept`): where a record
+  sits, kept beside the records and never on them, so a sent appraisal's row is never written. Agent reads; only the functions below
+  write. A property is only ever `removed`. `label` is what the Removed list calls it. `kept`: for a property, `address` (put back on
+  restore); for an appraisal, `archived` (it goes back to Archived), `with_property` (it came off with that file and comes back only
+  with it) and `held` (why the 30-day delete was refused; a held one is never deleted).
+- `prop_agent_not_removed` on `properties` (restrictive, select, authenticated): Tim's own reads never return a file in Removed, so no
+  list, picker or page shows one and he can't change one directly. Vendors' reads are untouched. Security-definer functions still see
+  every row. `property_is_removed(id)` is the test (callable by a signed-in user, as the policy needs).
+- A removed file's `address` is set to '' (and kept in `record_shelf.kept`), so the address matchers in `agent_inspection_start`,
+  `agent_fv_start` and `agent_appraisal_create` no longer find it and the same address can be started as a new file. Restore puts the
+  address back, and is refused while another file holds it.
+- `agent_appraisal_shelve(id, action)`: archive, unarchive, remove, restore. Archive: any appraisal. Remove: only when
+  `appraisal_delete_block(id)` is '' (never sent, no sealed copy, not an update of a sent one, no vendor answers or opens, no Questions
+  before we meet started from it). Restore: within 30 days; not while its property file is in Removed.
+- `agent_appraisal_purge(id, dry)`: after 30 days in Removed. Dry says whether it may still go (and marks it `held` if not); the page
+  then takes its files out of storage (`appraisal-media`, `appraisal-video`) and calls again, which deletes the `appraisal_views` row
+  (its comparables, photo records, drafts and readings go by the existing cascades). Runs when Tim opens Appraisals (`apvSweep`).
+- `agent_property_removable(id)` and `agent_property_shelve(id, action)` (remove, restore): `property_remove_block(id)` is '' only when
+  nothing is signed, sent or filed: no agreement beyond a never-sent draft (and no signature, ID check, AML file, lawyer link or email on
+  one), no Questions before we meet that were sent or answered, no client sign-in, no sent appraisal, nothing in any offer table, no
+  form, no document other than photos (and no shared photo), no check sent to vendors, no property event other than
+  filed_as_different, no listing, campaign figures or buyer feedback. Removing takes its never-sent appraisal drafts with it. Nothing
+  is deleted: after 30 days a removed file can no longer be restored by the function and stays hidden.
+- `agent_form_start(property, 'healthy_homes')`: Tim's own start, on the newest signed or countersigned agreement of the property; the
+  same `property_forms` row `vendor_form_start` makes (`created_by` his email), logged as `form_started` with `by: agent`. One per
+  agreement, as before. The Vendor Declaration can't be started this way.
+Tests: tests/removals-rollback.js/.sql (on live, rolled back); tests/removals.test.js (the mock mirrors the functions and the policy).

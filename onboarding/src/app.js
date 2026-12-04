@@ -1522,7 +1522,10 @@ function lawyerForm(id, title, blurb) {
   async function viewProperty(id) {
     header('Property file', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const p = await must(sb.from('properties').select('*').eq('id', id).single());
+    // 058: a file in Removed is hidden from Tim's lists, so it doesn't load here: it shows its own notice, with Bring back
+    let p = null;
+    if (PORTAL) { try { const r0 = await sb.from('properties').select('*').eq('id', id).single(); if (!r0.error && r0.data) p = r0.data; } catch (_) { } if (!p && await propGoneShow(id)) return; }
+    if (!p) p = await must(sb.from('properties').select('*').eq('id', id).single());
     const [people, docs, pls, ags] = await Promise.all([
       must(sb.from('property_people').select('*').eq('property_id', id).order('position')),
       must(sb.from('property_documents').select('*').eq('property_id', id).order('created_at', { ascending: false })),
@@ -1538,6 +1541,10 @@ function lawyerForm(id, title, blurb) {
     const OFX = await offersLoad(id);   // the Offers tile (offers phase 1): agent only
     // LW3 phase A: the property's appraisal reports (portal only, Tim only)
     let papr = []; if (PORTAL) { try { const { data, error } = await sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', id).order('updated_at', { ascending: false }); if (!error) papr = (data || []).filter(r => okId(r.id)); } catch (_) { } }
+    // 058: appraisals in Removed are off the tile; and whether this file can itself be removed (nothing on it signed, sent or filed)
+    let canRm = null;
+    if (PORTAL) { if (papr.length) { const off = new Set((await shelfRows('appraisal')).filter(s => s.state === 'removed').map(s => s.record_id)); papr = papr.filter(r => !off.has(r.id)); }
+      try { const { data, error } = await sb.rpc('agent_property_removable', { p_id: id }); if (!error && data && data.ok === true) canRm = data; } catch (_) { } }
     const pl = pls.find(x => x.status !== 'closed' && (!p.cycle_at || x.created_at >= p.cycle_at)) || null;   // only this round's pre-listing
     const byRole = r => people.filter(x => (x.role || 'owner') === r).map(x => Object.assign({ _orig_name: x.legal_name }, x));
     PF = { p, people: byRole('owner'), contacts: byRole('contact'), formers: byRole('former'), docs, pls, ags, liveAgreement: live, removed: [], was: { description: Object.assign({}, p.description), title_ref: p.title_ref || '' } };
@@ -1663,6 +1670,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('imp', 'Drop in their documents', 'Read and suggest', impCard)}
         ${fold('stage', 'Stage and journey', J.where, stgTile + jTile, 'keep-h')}
         ${fold('hist', 'History', hist, histTile)}
+        ${canRm ? fold('rm', 'Remove this file', 'Started by mistake?', `<div class="pfold-b"><div class="card tight"><p class="small" style="margin:0 0 8px">Nothing here is signed, sent or filed, so this file can be removed. It waits in Properties, under Removed, for ${SHELF_DAYS} days, and you can bring it back.${papr.length ? ' Its appraisal drafts go with it, and come back with it.' : ''}</p><div class="toolbar" style="margin:0"><button class="btn ghost btn-danger" type="button" id="pfRemove">Remove this file</button></div></div></div>`, 'no-print') : ''}
       </div>
     </div>`;
       // an explanation that sat in a tile's heading moves up to its folded line, so it can be read without opening the tile
@@ -1670,7 +1678,18 @@ function lawyerForm(id, title, blurb) {
         f.addEventListener('toggle', () => { if (PF_FOLDS.id === id) PF_FOLDS.open[f.open ? 'add' : 'delete'](f.dataset.pfold); }); });
       $$('[data-pfjump]').forEach(b => b.addEventListener('click', () => pfReveal($('#pf-' + b.dataset.pfjump))));
       const mv = $('#pfMove'); if (mv) mv.addEventListener('click', () => pfReveal($('#stgTile')));
+      const rm = $('#pfRemove'); if (rm) rm.addEventListener('click', async () => {
+        rm.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'remove' }); } catch (e) { r = { error: e }; }
+        if (r.error) { rm.disabled = false; atBtn(rm, netErr(r.error) ? 'Not removed. Check you have signal, then try again.' : (r.error.message || 'Not removed. Try again.'), 'err'); return; }
+        JDIRTY = false; toast(`Removed. It waits in Properties, under Removed, for ${SHELF_DAYS} days.`); DASH_FILTER = 'all'; portalNav('properties');
+      });
     }
+    // 058: Tim's own, optional start for the Healthy Homes checklist (only a rental needs one)
+    const hs = $('#hhStart'); if (hs) hs.addEventListener('click', async () => {
+      hs.disabled = true; let r; try { r = await sb.rpc('agent_form_start', { p_property: id, p_kind: 'healthy_homes' }); } catch (e) { r = { error: e }; }
+      if (r.error || !okId(r.data)) { hs.disabled = false; atBtn(hs, netErr(r.error) ? 'Not started. Check you have signal, then try again.' : ((r.error && r.error.message) || 'Not started. Try again.'), 'err'); return; }
+      viewFormAgent(r.data);
+    });
     if (IMPT === PROP_TARGET) wireImport();
     $('#pfBack').addEventListener('click', viewAgentDashboard);
     const jt = $('#jToggle'); if (jt) jt.addEventListener('click', () => { const l = $('#jListA'); const on = !l.classList.contains('open'); l.classList.toggle('open', on); const tl = $('#jTile'); if (tl) tl.classList.toggle('jopen', on); jt.setAttribute('aria-expanded', on); jt.textContent = on ? 'Show the current stop only' : 'Show every stop'; });
@@ -2642,15 +2661,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   async function dashData() {
     const safe = async q => { try { return await must(q); } catch (_) { return []; } };
-    const [props, rows, pls, crs, pans, vars] = await Promise.all([
+    const [props, rows0, pls0, crs, pans, vars] = await Promise.all([
       safe(sb.from('properties').select('id,address,stage,stage_at,updated_at,property_people(legal_name,pref_name,position,role),agreements(id,ref,status,created_at),prelistings(id,status)').order('updated_at', { ascending: false })),
       safe(sb.from('agreements').select('id,ref,address,status,updated_at,created_at,property_id,config,signed_at,agreement_people(legal_name,pref_name,signed_at,id_verified_at)').order('updated_at', { ascending: false })),
-      safe(sb.from('prelistings').select('id,address,contact_name,contact_email,status,proceeded_at,updated_at').order('updated_at', { ascending: false })),
+      safe(sb.from('prelistings').select('id,address,contact_name,contact_email,status,proceeded_at,updated_at,property_id').order('updated_at', { ascending: false })),
       safe(sb.from('cancellation_requests').select('id,agreement_id,requested_by,status').neq('status', 'processed')),
       safe(sb.from('prior_agency_notices').select('id,agreement_id,agency,status').eq('status', 'to_send')),
       safe(sb.from('agreement_variations').select('id,agreement_id,number,status,changes').neq('status', 'withdrawn')),
     ]);
-    const forms = await safe(sb.from('property_forms').select('id,agreement_id,kind,status,document_id,countersigned_at'));
+    // 058: a property file in Removed is off every list, and so is the unfinished work on it (nothing on one is signed, sent or filed)
+    const gone = await propsGone(), rows = rows0.filter(r => !gone.has(r.property_id)), pls = pls0.filter(l => !gone.has(l.property_id));
+    const forms = await safe(sb.from('property_forms').select('id,agreement_id,kind,status,document_id,countersigned_at,created_by'));
     const seen = await safe(sb.from('agreement_events').select('agreement_id,kind,detail,at').in('kind', ['review_checked', 'appraisal_given']));
     const addr = id => (rows.find(r => r.id === id) || {}).address || 'Agreement';
     const needs = [];
@@ -2664,7 +2685,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
     // a party asked Tim to stop or withdraw: urgent, at the top
     (await hdUrgent()).forEach(u => needs.push({ what: `URGENT: ${u.side === 'vendor' ? 'a vendor' : 'a purchaser'} asks to ${u.kind === 'withdraw' ? 'withdraw' : 'stop signing'}`, where: u.address, sub: u.reason, go: () => viewOfferAgent(u.offer_id), hot: true, urgent: true }));
-    const insps = await safe(sb.from('property_inspections').select('id,property_id,status,started_at').eq('status', 'in_progress'));
+    const insps = (await safe(sb.from('property_inspections').select('id,property_id,status,started_at').eq('status', 'in_progress'))).filter(x => !gone.has(x.property_id));
     // offers: emails waiting for Tim to read and send (drafts; nothing goes by itself), one item per signing or agreed copy
     const mds = await safe(sb.from('offer_mail_drafts').select('id,offer_id,property_id,kind,signing_id,status').in('status', ['draft', 'sending']));
     const mdGroups = {}; (mds || []).forEach(m => { const k = /^agreed_/.test(m.kind) ? 'a:' + m.offer_id : /^withdraw_/.test(m.kind) ? 'w:' + m.offer_id : 's:' + m.signing_id; (mdGroups[k] ||= []).push(m); });   // a withdrawal's emails have no signing: grouped by offer
@@ -2729,7 +2750,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     rows.forEach(r => { if (r.status === 'signed') needs.push({ what: 'Countersign', where: r.address, sub: 'Everyone has signed', go: () => viewAgentDetail(r.id) }); });
     // notices to previous agencies not yet sent (only while the agreement is still in force)
     pans.forEach(n => { const g = rows.find(r => r.id === n.agreement_id); if (g && !['signed', 'countersigned'].includes(g.status)) return; needs.push({ what: 'Send the notice to ' + n.agency, where: addr(n.agreement_id), sub: 'Previous agency, not sent yet', go: () => viewAgentDetail(n.agreement_id, false, 'noticePanel') }); });
-    forms.forEach(fm => { if (fm.kind === 'healthy_homes' && fm.status === 'draft') needs.push({ what: 'Do the Healthy Homes measurements', where: addr(fm.agreement_id), sub: 'They asked for the checklist', go: () => viewFormAgent(fm.id) }); if (fm.kind === 'vendor_declaration' && fm.status === 'signed' && !fm.countersigned_at) needs.push({ what: 'Countersign the Vendor Declaration', where: addr(fm.agreement_id), sub: 'Every vendor has signed', go: () => viewFormAgent(fm.id) }); else if (fm.status === 'signed' && !fm.document_id) needs.push({ what: `File the signed ${FORM_LABEL[fm.kind]}`, where: addr(fm.agreement_id), sub: 'The PDF isn\'t on the property yet', go: () => viewFormAgent(fm.id) }); });
+    forms.forEach(fm => { if (fm.kind === 'healthy_homes' && fm.status === 'draft') needs.push({ what: 'Do the Healthy Homes measurements', where: addr(fm.agreement_id), sub: fm.created_by && SESSION && SESSION.user && fm.created_by === SESSION.user.email ? 'You started the checklist' : 'They asked for the checklist', go: () => viewFormAgent(fm.id) }); if (fm.kind === 'vendor_declaration' && fm.status === 'signed' && !fm.countersigned_at) needs.push({ what: 'Countersign the Vendor Declaration', where: addr(fm.agreement_id), sub: 'Every vendor has signed', go: () => viewFormAgent(fm.id) }); else if (fm.status === 'signed' && !fm.document_id) needs.push({ what: `File the signed ${FORM_LABEL[fm.kind]}`, where: addr(fm.agreement_id), sub: 'The PDF isn\'t on the property yet', go: () => viewFormAgent(fm.id) }); });
     vars.filter(v => v.status === 'draft').forEach(v => needs.push({ what: `Finish variation ${v.number}`, where: addr(v.agreement_id), sub: 'Draft, not issued', go: () => viewAgentDetail(v.agreement_id, false, 'varPanel') }));
     // the review date (the end of the fixed period) 7 days ahead, or the end of a variation's extended period; gone once
     // Tim ticks it off, the date moves (a variation is signed), or the agreement ends or the property is sold
@@ -2771,9 +2792,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header(PORTAL ? 'Properties' : 'Dashboard', '', 0); actions(false); setAgentNav('dash');   // in the portal this is Properties: the Needs you list is on Home
     main().innerHTML = '<div class="loading">Loading...</div>';
     const { props, needs } = await dashData();
+    // 058: files in Removed (portal only): their own chip while there are any, with Bring back for 30 days
+    const offs = PORTAL ? (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s)).sort((a, b) => a.at < b.at ? 1 : -1) : [];
+    if (DASH_FILTER === 'removed' && !offs.length) DASH_FILTER = 'all';
+    const inRemoved = DASH_FILTER === 'removed';
     const grp = k => STAGE_GROUPS.find(g => g[0] === k) || STAGE_GROUPS[0];
     const count = k => props.filter(grp(k)[2]).length;
-    const shown = props.filter(grp(DASH_FILTER)[2]);
+    const shown = inRemoved ? [] : props.filter(grp(DASH_FILTER)[2]);
     const latestAg = p => (p.agreements || []).slice().sort((a, b) => a.created_at < b.created_at ? 1 : -1)[0];
     const owners = p => (p.property_people || []).filter(x => (x.role || 'owner') === 'owner').slice().sort((a, b) => a.position - b.position).map(x => callName(x) || x.legal_name).filter(Boolean).join(', ');
     main().innerHTML = `<div class="view-pad">
@@ -2789,8 +2814,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${PORTAL ? '' : `<h2 id="d-needs">Needs you</h2>
       ${needsHTML(needs)}
       <h2 id="d-props">Properties</h2>`}
-      <div class="chip-row" role="tablist">${STAGE_GROUPS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}</div>
-      ${shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
+      <div class="chip-row" role="tablist">${STAGE_GROUPS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${DASH_FILTER === k}" data-filter="${k}" style="${DASH_FILTER === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${count(k)}</span></button>`).join('')}${offs.length ? `<button class="chip" type="button" role="tab" aria-selected="${inRemoved}" data-filter="removed" style="${inRemoved ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">Removed <span class="small">${offs.length}</span></button>` : ''}</div>
+      ${inRemoved ? `<div class="card tight" style="margin-top:10px" id="pOffList"><table class="tbl" style="width:100%"><tbody>${offs.map(s => `<tr><td><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))} · leaves this list on ${esc(shortDay(shelfGoneOn(s.at)))}</span></td><td style="text-align:right"><button class="btn ghost" type="button" style="white-space:nowrap" data-pback="${esc(s.record_id)}">Bring back</button></td></tr>`).join('')}</tbody></table></div>
+      <p class="small" style="margin-top:10px">A removed file waits here for ${SHELF_DAYS} days. After that it can no longer be brought back.</p>` : ''}
+      ${inRemoved ? '' : shown.length ? `<div class="card tight" style="overflow-x:auto;margin-top:10px"><table class="tbl"><thead><tr><th>Property</th><th>Owners</th><th>Where it's up to</th><th class="hide-sm">Updated</th></tr></thead><tbody>
       ${shown.map(r => { const la = latestAg(r);
         // the portal: street in bold on one line, then the rest of the address, owners and reference; the stage on the right
         const a = String(r.address || ''), cut = a.indexOf(','), street = cut > 0 ? a.slice(0, cut) : a, rest = cut > 0 ? a.slice(cut + 1).trim() : '';
@@ -2815,6 +2842,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#newPl').addEventListener('click', () => viewPrelistingAgent(null));
     $('#newInsp').addEventListener('click', viewInspectStart);
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
+    $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
+      if (r.error) { b.disabled = false; atBtn(b, netErr(r.error) ? 'Not brought back. Check you have signal, then try again.' : (r.error.message || 'Not brought back. Try again.'), 'err'); return; }
+      toast('Brought back'); viewAgentDashboard();
+    }));
     top();
   }
   function viewAgentList() { return viewAgentDashboard(); }   // a function, so the portal's addresses follow it too
@@ -4105,9 +4137,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function formsTileHTML(forms, ag) {
     if (!ag || !['signed', 'countersigned'].includes(ag.status)) return '';
     const st = fm => fm.status === 'signed' && fm.kind === 'vendor_declaration' && !fm.countersigned_at ? '<span class="status pending">Vendors signed. Your countersignature next</span>' : fm.status === 'signed' ? `<span class="status done">Signed ${esc(fmtDate(fm.countersigned_at || fm.signed_at))}</span>${fm.document_id ? '' : ` <span class="status pending">PDF not filed yet</span>`}` : fm.status === 'ready' ? '<span class="status pending">Ready to sign</span>' : fm.kind === 'healthy_homes' ? '<span class="status pending">Measurements to do</span>' : (fm.data || {}).complete ? '<span class="status pending">Answered, to sign</span>' : '<span class="status pending">Vendor filling in</span>';
+    // 058 (Tim, 4 December 2026: "yes, optional. not every property is a rental proposition"): his own start for the Healthy Homes
+    // checklist, offered while there is none. Nothing reminds him until he starts one.
+    const has = k => forms.some(fm => fm.kind === k);
     return `<div class="card ptile"><h3>Documents after signing</h3>
-      ${forms.length ? forms.map(fm => `<div class="fact"><div class="k">${esc(FORM_LABEL[fm.kind])}</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${st(fm)}</span><button class="btn link" type="button" data-fopen="${fm.id}">Open</button></div></div>`).join('')
-        : '<p class="small" style="margin:0">The vendor fills in the Vendor Declaration from their agreement page. If they say it\'s tenanted and want one, a Healthy Homes checklist appears here for you.</p>'}
+      ${forms.map(fm => `<div class="fact"><div class="k">${esc(FORM_LABEL[fm.kind])}</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>${st(fm)}</span><button class="btn link" type="button" data-fopen="${fm.id}">Open</button></div></div>`).join('')}
+      ${has('vendor_declaration') ? '' : `<p class="small" style="margin:${forms.length ? '8px' : '0'} 0 8px">The vendor fills in the Vendor Declaration from their agreement page.</p>`}
+      ${has('healthy_homes') ? '' : '<div class="fact" id="hhStartRow"><div class="k">Healthy Homes checklist</div><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span class="small">Only if it is, or will be, a rental</span><button class="btn link" type="button" id="hhStart">Start one</button></div></div>'}
     </div>`;
   }
   async function viewFormAgent(fid) {
@@ -9221,7 +9257,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); if (!error && data) { props = data; try { localStorage.setItem('fvProps', JSON.stringify(data.map(p => ({ id: p.id, address: p.address })))); } catch (_) { } } } catch (_) { }
     if (!props) { try { props = JSON.parse(localStorage.getItem('fvProps') || '[]'); } catch (_) { props = []; } }
     try { const { data, error } = await sb.from('prelistings').select('id,address,contact_name,contact_email,status,property_id,created_at').neq('status', 'closed').order('created_at', { ascending: false }); if (!error && data) pls = data; } catch (_) { }
-    const mine = (await fvAll()).sort((a, b) => (a.updated_at || '') < (b.updated_at || '') ? 1 : -1);
+    const gone = await propsGone();   // 058: nothing from a file in Removed is offered here
+    pls = pls.filter(l => !gone.has(l.property_id));
+    const mine = (await fvAll()).filter(v => !gone.has(v.pid)).sort((a, b) => (a.updated_at || '') < (b.updated_at || '') ? 1 : -1);
     if (pidGiven) { const p = props.find(x => x.id === pidGiven); return fvBegin({ from: 'address', pid: pidGiven, address: p ? p.address : '' }); }
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
     main().innerHTML = `<div class="view-pad" id="fvStart">
@@ -9838,13 +9876,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/templates', 'appraisalTemplates', () => viewTemplates()),
     R('appraisals/templates/:id', 'appraisalTemplate', t => viewAppraisalSetup(t, true)),
     R('appraisals/templates/:id/sections', 'appraisalTemplate', t => viewAppraisalSections(t, false, true)),
-    R('appraisals/:id/setup', 'appraisal', a => viewAppraisalSetup(a)),
-    R('appraisals/:id/sections', 'appraisal', a => viewAppraisalSections(a)),
-    R('appraisals/:id/comps', 'appraisal', a => viewAppraisalComps(a)),
-    R('appraisals/:id/send', 'appraisal', a => viewAppraisalSend(a)),      // LW3 phase E (037): send it to the vendor
-    R('appraisals/:id/copy', 'appraisal', a => viewAppraisalCopy(a)),      // LW3 phase E (037): the copy they were sent, as they see it
-    R('appraisals/:id', 'appraisal', a => viewAppraisalView(a, false)),
-    R('appraisals/:id/present', 'appraisal', a => viewAppraisalView(a, true)),
+    // 058: an appraisal in Removed shows its notice (with Bring back) in place of any of its pages (apvGate)
+    R('appraisals/:id/setup', 'appraisal', a => apvGate(a, () => viewAppraisalSetup(a))),
+    R('appraisals/:id/sections', 'appraisal', a => apvGate(a, () => viewAppraisalSections(a))),
+    R('appraisals/:id/comps', 'appraisal', a => apvGate(a, () => viewAppraisalComps(a))),
+    R('appraisals/:id/send', 'appraisal', a => apvGate(a, () => viewAppraisalSend(a))),      // LW3 phase E (037): send it to the vendor
+    R('appraisals/:id/copy', 'appraisal', a => viewAppraisalCopy(a)),      // LW3 phase E (037): the copy they were sent, as they see it (a sent one is never in Removed)
+    R('appraisals/:id', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, false))),
+    R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
@@ -10054,11 +10093,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('People', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     const safe = async q => { try { return (await must(q)) || []; } catch (_) { return []; } };
-    const [props, people] = await Promise.all([safe(sb.from('properties').select('id,address')), safe(sb.from('property_people').select('id,property_id,legal_name,pref_name,role,position'))]);
+    const [props, people, gone] = await Promise.all([safe(sb.from('properties').select('id,address')), safe(sb.from('property_people').select('id,property_id,legal_name,pref_name,role,position')), propsGone()]);
     if (!$('#main .loading')) return;
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
     const ROLE = { owner: 'Owner', contact: 'Contact', former: 'Earlier owner' };
-    const list = people.filter(x => okId(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))
+    const list = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))   // 058: not the people on a file in Removed
       .map(x => ({ x, name: (x.legal_name || '').trim() || (x.pref_name || '').trim() }))
       .sort((a, b) => a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' }));
     main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People</h1>
@@ -10073,18 +10112,121 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // Appraisal views (migration 032, 27 November 2026): one appraisal on one page, ready to show on screen. Tim edits only the
   // figures he firms up after his walk-through (each range, the bedrooms, the recommended method); the wording comes from the
   // record's sections. Presentation mode drops every editing control and the menu, with large type, and prints cleanly.
-  async function viewPortalAppraisals() {
-    header('Appraisals', '', 0); actions(false);
-    main().innerHTML = '<div class="loading">Loading...</div>';
-    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
-    if (!$('#main .loading')) return;   // Tim has moved on
-    rows = rows.filter(r => okId(r.id));
-    main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span><h1>Appraisals</h1>
-      <div class="toolbar" id="apvNewRow">${plink('appraisals/new', 'New appraisal', 'btn primary')}${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div>
-      ${rows.length ? `<div class="card tight"><ul class="needs">${rows.map(r => `<li><div class="what"><strong translate="no">${esc(r.title || r.address || 'Appraisal')}</strong><span class="small">Updated ${esc(fmtDT(r.updated_at))}</span></div><span class="needbtns">${plink(`appraisals/${r.id}`, 'Open', 'btn ghost')}${plink(`appraisals/${r.id}/present`, 'Present', 'btn primary')}</span></li>`).join('')}</ul></div>`
-        : '<div class="card note tight"><p class="small" style="margin:0">No appraisals here yet.</p></div>'}
-    </div>`;
+  // 058 (Tim, 4 December 2026): where a record sits. An appraisal can be archived (off the list, nothing else changes) or, while it
+  // was never sent, deleted: it waits in Removed for 30 days, where it can be brought back, then it is deleted for good. A property
+  // file started by mistake can be removed the same way while nothing on it is signed, sent or filed. One read of record_shelf; a
+  // failed read is an empty shelf, so no page breaks on it.
+  const SHELF_DAYS = 30;
+  async function shelfRows(kind) { try { const { data, error } = await sb.from('record_shelf').select('kind,record_id,state,at,label,kept').eq('kind', kind); return error || !Array.isArray(data) ? [] : data.filter(r => okId(r.record_id)); } catch (_) { return []; } }
+  async function propsGone() { return new Set((await shelfRows('property')).filter(s => s.state === 'removed').map(s => s.record_id)); }
+  const shelfGoneOn = at => new Date(Date.parse(at) + SHELF_DAYS * 864e5);
+  const shelfDue = s => s.state === 'removed' && Date.now() >= shelfGoneOn(s.at).getTime();
+  // "today", else "1 Dec" (with the year when it isn't this one), in New Zealand time
+  const shortDay = t => { const z = { timeZone: 'Pacific/Auckland' }, d = new Date(t), day = x => x.toLocaleDateString('en-CA', z), now = new Date();
+    if (day(d) === day(now)) return 'today';
+    return d.toLocaleDateString('en-NZ', Object.assign({ day: 'numeric', month: 'short' }, day(d).slice(0, 4) === day(now).slice(0, 4) ? {} : { year: 'numeric' }, z)); };
+  const shelfErr = (e, what) => netErr(e) ? `${what} Check you have signal, then try again.` : ((e && e.message) || `${what} Try again.`);
+  // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
+  async function propGoneShow(id) {
+    const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
+    const late = shelfDue(s);
+    main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>
+      <div class="card note tight"><p class="small" style="margin:0 0 8px">${late ? `This file was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back here.` : `This file is in Removed. You can bring it back until ${esc(shortDay(shelfGoneOn(s.at)))}.`}</p>
+      <div class="toolbar" style="margin:0">${late ? '' : '<button class="btn primary" type="button" id="pfBringBack">Bring back</button>'}${plink('properties', 'Properties', 'btn ghost')}</div></div></div>`;
+    const b = $('#pfBringBack'); if (b) b.addEventListener('click', async () => {
+      b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'restore' }); } catch (e) { r = { error: e }; }
+      if (r.error) { b.disabled = false; atBtn(b, shelfErr(r.error, 'Not brought back.'), 'err'); return; }
+      toast('Brought back'); viewProperty(id);
+    });
+    top(); return true;
+  }
+  // an appraisal in Removed, opened from an old link: the same, before any of its pages draws
+  async function apvGate(id, open) {
+    let s = null; try { const { data, error } = await sb.from('record_shelf').select('state,at,label,kept').eq('kind', 'appraisal').eq('record_id', id); if (!error && Array.isArray(data)) s = data[0] || null; } catch (_) { }
+    if (!s || s.state !== 'removed') return open();
+    header('Appraisal', '', 0); actions(false); document.body.classList.remove('apv-present');
+    const late = shelfDue(s), withFile = !!(s.kept || {}).with_property;
+    main().innerHTML = `<div class="view-pad" id="apvGone"><h1 translate="no">${esc(s.label || 'Appraisal')}</h1>
+      <div class="card note tight"><p class="small" style="margin:0 0 8px">${late ? `This appraisal was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back.` : withFile ? 'This appraisal came off with its property file. Bring the file back from Properties, under Removed, and this comes back with it.' : `This appraisal is in Removed. It is deleted for good on ${esc(shortDay(shelfGoneOn(s.at)))}.`}</p>
+      <div class="toolbar" style="margin:0">${late || withFile ? '' : '<button class="btn primary" type="button" id="apvBringBack">Bring back</button>'}${plink(withFile && !late ? 'properties' : 'appraisals', withFile && !late ? 'Properties' : 'All appraisals', 'btn ghost')}</div></div></div>`;
+    const b = $('#apvBringBack'); if (b) b.addEventListener('click', async () => {
+      b.disabled = true; let r; try { r = await sb.rpc('agent_appraisal_shelve', { p_id: id, p_action: 'restore' }); } catch (e) { r = { error: e }; }
+      if (r.error) { b.disabled = false; atBtn(b, shelfErr(r.error, 'Not brought back.'), 'err'); return; }
+      toast('Brought back'); portalOpen(CUR);
+    });
     top();
+  }
+  // after 30 days in Removed an appraisal draft is deleted for good: the database says it still may be (a dry run), its photo and
+  // header files leave storage, then its record goes. Quietly, when Tim opens Appraisals; anything that fails waits for next time.
+  let APV_SWEEPING = false;
+  async function apvSweep(due) {
+    if (APV_SWEEPING || !due.length) return; APV_SWEEPING = true;
+    try { for (const s of due) { try {
+      const id = s.record_id; if ((s.kept || {}).held) continue;
+      const dry = await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: true }); if (dry.error || !dry.data || dry.data.ready !== true) continue;
+      const m = await sb.from('appraisal_media').select('path').eq('appraisal_id', id), a = await sb.from('appraisal_assets').select('bucket,path,still_path').eq('appraisal_id', id);
+      if (m.error || a.error) continue;
+      const assets = a.data || [], inMedia = (m.data || []).map(x => x.path).concat(assets.filter(x => x.bucket === AMB).map(x => x.path), assets.map(x => x.still_path)).filter(Boolean), inVideo = assets.filter(x => x.bucket === AVB).map(x => x.path).filter(Boolean);
+      if (inMedia.length) { const r = await sb.storage.from(AMB).remove(inMedia); if (r && r.error) continue; }
+      if (inVideo.length) { const r = await sb.storage.from(AVB).remove(inVideo); if (r && r.error) continue; }
+      await sb.rpc('agent_appraisal_purge', { p_id: id, p_dry: false });
+    } catch (_) { } } } finally { APV_SWEEPING = false; }
+  }
+  // Appraisals: compact rows under four chips (Drafts, Sent, Archived, Removed), one "more" button a row, and the libraries in one fold
+  let APV_TAB = 'drafts';
+  async function viewPortalAppraisals(keep) {
+    header('Appraisals', '', 0); actions(false);
+    if (keep !== true) main().innerHTML = '<div class="loading">Loading...</div>';
+    let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
+    const shelf = await shelfRows('appraisal');
+    let snaps = []; try { const { data, error } = await sb.from('appraisal_snapshots').select('appraisal_id,sent_at'); if (!error && Array.isArray(data)) snaps = data; } catch (_) { }
+    if (keep === true ? !$('#apvList') : !$('#main .loading')) return;   // Tim has moved on
+    rows = rows.filter(r => okId(r.id));
+    const on = {}; shelf.forEach(s => { on[s.record_id] = s; });
+    const sentOn = id => snaps.filter(x => x.appraisal_id === id && x.sent_at).map(x => x.sent_at).sort().pop() || null;
+    const lists = { drafts: rows.filter(r => !on[r.id] && r.status !== 'sent'), sent: rows.filter(r => !on[r.id] && r.status === 'sent'), archived: rows.filter(r => (on[r.id] || {}).state === 'archived'),
+      removed: shelf.filter(s => s.state === 'removed' && !shelfDue(s)).sort((a, b) => a.at < b.at ? 1 : -1) };
+    apvSweep(shelf.filter(shelfDue));
+    if (!lists[APV_TAB]) APV_TAB = 'drafts';
+    const TABS = [['drafts', 'Drafts'], ['sent', 'Sent'], ['archived', 'Archived'], ['removed', 'Removed']];
+    const cut = a => { a = String(a || '').trim(); const i = a.indexOf(','); return i > 0 ? [a.slice(0, i).trim(), a.slice(i + 1).split(',')[0].trim()] : [a, '']; };
+    const row = r => { const [street, suburb] = cut(r.address), sent = r.status === 'sent', when = sent && sentOn(r.id) ? 'sent ' + shortDay(sentOn(r.id)) : 'updated ' + shortDay(r.updated_at), arch = APV_TAB === 'archived';
+      const t0 = (r.title || '').trim(), name = street || (/^market appraisal$/i.test(t0) ? '' : t0) || 'No address yet';   // as appraisal_shelf_label names it
+      const acts = [plink(`appraisals/${r.id}`, 'Open', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
+        `<button class="btn ghost" type="button" data-apvdo="${arch ? 'unarchive' : 'archive'}" data-id="${esc(r.id)}">${arch ? 'Back to the list' : 'Archive'}</button>`,
+        sent ? '' : `<button class="btn ghost btn-danger" type="button" data-apvdo="remove" data-id="${esc(r.id)}">Delete</button>`].join('');
+      const why = sent ? `Sent${sentOn(r.id) ? ' ' + esc(shortDay(sentOn(r.id))) : ''}, so it can't be deleted. ${arch ? 'It is archived: off your list, with their link and sealed copy as they are.' : 'Archiving takes it off this list; their link and sealed copy stay as they are.'}`
+        : `Never sent, so it can be deleted. It sits in Removed for ${SHELF_DAYS} days first.`;
+      return `<tr class="click" data-apvrow="${esc(r.id)}"><td><strong translate="no">${esc(name)}</strong><span class="small p-sub">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet', esc(when)].filter(Boolean).join(' · ')}</span></td>
+        <td><span class="pill ${sent ? 'signed' : 'of-draft'}">${sent ? 'Sent' : 'Draft'}</span></td>
+        <td style="text-align:right;white-space:nowrap"><button class="btn ghost apv-more" type="button" aria-label="More for ${esc(name)}" aria-expanded="false" aria-controls="apvAct-${esc(r.id)}" data-apvmore="${esc(r.id)}">&#8943;</button></td></tr>
+        <tr class="apv-act" id="apvAct-${esc(r.id)}" hidden><td colspan="3"><div class="toolbar" style="margin:0">${acts}</div><p class="small" style="margin:8px 0 0">${why}</p></td></tr>`; };
+    const gone = s => { const withFile = !!(s.kept || {}).with_property;
+      return `<tr><td><strong translate="no">${esc(s.label || 'No address yet')}</strong><span class="small p-sub">Removed ${esc(shortDay(s.at))}${withFile ? ' with its property file' : ''} · gone for good on ${esc(shortDay(shelfGoneOn(s.at)))}</span></td>
+        <td style="text-align:right">${withFile ? plink('properties', 'Its file', 'btn link') : `<button class="btn ghost" type="button" style="white-space:nowrap" data-apvdo="restore" data-id="${esc(s.record_id)}">Bring back</button>`}</td></tr>`; };
+    const cur = lists[APV_TAB], body = APV_TAB === 'removed' ? cur.map(gone).join('') : cur.map(row).join('');
+    main().innerHTML = `<div class="view-pad" id="apvList"><span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head" id="apvNewRow"><h1>Appraisals</h1>${plink('appraisals/new', '+ New', 'btn primary')}</div>
+      <div class="chip-row" role="tablist">${TABS.map(([k, l]) => `<button class="chip" type="button" role="tab" aria-selected="${APV_TAB === k}" data-apvtab="${k}" style="${APV_TAB === k ? 'border-color:var(--accent);background:var(--accent-soft)' : ''}">${l} <span class="small">${lists[k].length}</span></button>`).join('')}</div>
+      ${cur.length ? `<div class="card tight" style="margin-top:10px"><table class="tbl" style="width:100%" id="apvRows"><tbody>${body}</tbody></table></div>`
+        : `<div class="card note tight" style="margin-top:10px"><p class="small" style="margin:0">${rows.length || shelf.length ? 'None here.' : 'No appraisals here yet. Start one from + New.'}</p></div>`}
+      ${APV_TAB === 'removed' ? `<p class="small" style="margin-top:10px">Removed appraisals wait here for ${SHELF_DAYS} days, then they are deleted for good.</p>` : ''}
+      <details class="pfold no-print" id="apvLibs" style="margin-top:10px"><summary><span class="pfold-t">Libraries and settings</span><small class="pfold-f">Templates, sales, market, reviews</small></summary>
+        <div class="pfold-b"><div class="toolbar">${plink('appraisals/templates', 'Templates', 'btn ghost')}${plink('appraisals/documents', 'Standard documents', 'btn ghost')}${plink('appraisals/sales', 'Sales library', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('appraisals/reviews', 'Google reviews', 'btn ghost')}${plink('settings/about', 'About and contact', 'btn ghost')}</div></div></details>
+    </div>`;
+    $$('[data-apvtab]').forEach(b => b.addEventListener('click', () => { APV_TAB = b.dataset.apvtab; viewPortalAppraisals(true); }));
+    // a row opens its appraisal; its "more" button opens the row's own actions (one row's at a time)
+    $$('[data-apvmore]').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); const mine = $('#apvAct-' + b.dataset.apvmore), was = !mine.hidden;
+      $$('#apvRows .apv-act').forEach(x => { x.hidden = true; }); $$('[data-apvmore]').forEach(x => x.setAttribute('aria-expanded', 'false'));
+      mine.hidden = was; b.setAttribute('aria-expanded', String(!was)); }));
+    $$('tr[data-apvrow]').forEach(tr => tr.addEventListener('click', e => { if (e.target.closest('button, a')) return; portalNav('appraisals/' + tr.dataset.apvrow); }));
+    const DONE = { archive: 'Archived', unarchive: 'Back on your list', remove: `Removed. You have ${SHELF_DAYS} days to bring it back.`, restore: 'Brought back' };
+    $$('[data-apvdo]').forEach(b => b.addEventListener('click', async () => {
+      b.disabled = true; let r; try { r = await sb.rpc('agent_appraisal_shelve', { p_id: b.dataset.id, p_action: b.dataset.apvdo }); } catch (e) { r = { error: e }; }
+      if (r.error) { b.disabled = false; atBtn(b, shelfErr(r.error, 'Not done.'), 'err'); return; }
+      toast(DONE[b.dataset.apvdo]); viewPortalAppraisals(true);
+    }));
+    if (keep !== true) top();
   }
   // 048 (Tim, 1 December 2026): Appraisals > Templates. A few templates; Tim picks one when he starts an appraisal (suggested from the
   // suburb). Here he makes one from blank defaults, duplicates, renames, sets the suburbs each suits, archives one (never deleted) or
@@ -10219,6 +10361,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (pid && !chosen) return viewPortalMissing();
     if (chosen) {
       let mine = []; try { mine = ((await must(sb.from('appraisal_views').select('id,title,status,updated_at,setup').eq('property_id', pid).order('updated_at', { ascending: false }))) || []).filter(r => okId(r.id)); } catch (_) { mine = []; }
+      if (mine.length) { const off = new Set((await shelfRows('appraisal')).filter(s => s.state === 'removed').map(s => s.record_id)); mine = mine.filter(r => !off.has(r.id)); }   // 058: not the ones in Removed
       if (!$('#main .loading')) return;
       main().innerHTML = `<div class="view-pad" id="apsNew"><span class="agent-flag af-plain">Only you see this</span><h1>New appraisal report</h1>
         <p class="lede">For <strong translate="no">${esc(chosen.address || 'this property')}</strong>, from its property file. What is on the file is used; nothing is sent to anyone.</p>

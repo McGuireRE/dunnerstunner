@@ -901,6 +901,14 @@ body.portal .tbl tr.click td:first-child strong { display: block; }
 body.portal .tbl .p-sub { display: block; }
 body.portal .tbl tr.click td:nth-child(3) { text-align: right; }
 body.portal .tbl tr:last-child td { border-bottom: 0; }
+/* 058: removals. A row's "more" button and the actions it opens (Appraisals), the button that removes, and the Removed lists */
+.apv-more { font-size: 20px; line-height: 1; padding: 6px 12px; min-height: 44px; min-width: 44px; }
+.apv-act[hidden] { display: none; }
+.apv-act > td { background: var(--accent-soft); }
+.apv-act .toolbar { flex-wrap: wrap; }
+.btn.btn-danger { color: var(--accent-fill); border-color: var(--accent-fill); }
+#apvRows td strong, #pOffList td strong { display: block; }
+#apvRows .p-sub, #pOffList .p-sub { display: block; }
 /* empty facts named once, on one line */
 .sum tr.not-given td { color: var(--muted); }
 /* one bar at the foot: the step bar's Home button (the footer menu steps aside on step-by-step pages) */
