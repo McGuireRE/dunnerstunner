@@ -256,6 +256,15 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       expect(JSON.stringify((chosen('extra_spaces') || [])[0]) === '["Sleepout"]', tag + ': extra spaces from the rooms: ' + JSON.stringify(chosen('extra_spaces')));
       expect((chosen('pPark') || [])[0] === 'Double garage' && d.properties.find(x => x.id === 'P1').description.pPark === 'Double garage', tag + ': Parking on the file from the garage: ' + JSON.stringify(chosen('pPark')));
       expect((chosen('pHeat') || [])[0] === 'Heat pump', tag + ': Heating from the rooms\' features: ' + JSON.stringify(chosen('pHeat')));
+      // review, 4 Dec: carried on from another device (the visit read from the server), a change to the garage keeps its cars
+      await p.evaluate(() => new Promise(r => { const q = indexedDB.deleteDatabase('mre-fv'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
+      await p.goto(PB + `properties/P1/first-visit/${vid}/rooms`); await wait(1800);
+      const gid = (d.property_rooms.find(x => x.property_id === 'P1' && x.base === 'garage') || {}).id;
+      await p.click(`.fv-room[data-fvroomid="${gid}"] .fv-roomhead`); await wait(300);
+      out[tag].garageHead = (await p.textContent(`.fv-room[data-fvroomid="${gid}"] .fv-roomhead`)).replace(/\s+/g, ' ');
+      await p.click('.fv-room.open [data-fvchips^="feat_"] input[value="Workbench"] + span'); await wait(2500);
+      d = await db();
+      expect((d.property_rooms.find(x => x.id === gid) || {}).cars === 2 && (chosen('garaging') || [])[0] === '2', tag + ': the garage keeps its cars when the visit is carried on from the server: ' + out[tag].garageHead + ' ' + JSON.stringify((d.property_rooms.find(x => x.id === gid) || {}).cars));
       expect(JSON.stringify((chosen('outlook') || [])[0]) === JSON.stringify(['Harbour views', 'Lighthouse views']), tag + ': outlook with his own item: ' + JSON.stringify(chosen('outlook')));
       expect(JSON.stringify((chosen('chattels_featured') || [])[0]) === JSON.stringify(['Woodburner (2)']), tag + ': chattels with counts: ' + JSON.stringify(chosen('chattels_featured')));
       // one chattels list: the unsigned draft agreement and the file follow; the sent agreement never does

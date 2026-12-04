@@ -4733,10 +4733,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const INSP_FROM_FILE = ['pType', 'pLand', 'pFloor', 'pYear', 'pBed', 'pBath', 'pPark', 'pBuild', 'pHeat', 'chattels', 'chatOther'];
   function inspStartFromFile() {
     if (!INS || !INS.row || INS.offline || INS.row.status !== 'in_progress' || !(INS.profile || []).length) return 0;
-    const stamps = Object.assign({}, INS.row.stamps || {}, INS.pending.t || {}), at = new Date().toISOString(); let n = 0;
+    // stamped as older than any answer he gives (the server keeps the newer of two), so an answer he typed on another device, still on
+    // its way, always wins over a value filled in here (review, 4 December 2026)
+    const stamps = Object.assign({}, INS.row.stamps || {}, INS.pending.t || {}), at = '2000-01-01T00:00:00.000Z'; let n = 0;
     INSP_FROM_FILE.forEach(k => {
       if (!ijblank(INS.facts[k]) || stamps['f:' + k]) return;
-      const x = profileFact(INS.profile, k), f = INSP_F[k]; if (!x || !f) return;
+      // never a value the document reader read that Tim hasn't ticked ("the AI suggests; Tim ticks")
+      const x = profileFact(INS.profile, k), f = INSP_F[k]; if (!x || !f || (x.source === 'reader' && !x.ticked)) return;
       const val = f.kind === 'chips' ? (Array.isArray(x.value) ? x.value.filter(o => f.opts.includes(o)) : null) : Array.isArray(x.value) || typeof x.value === 'object' ? null : String(x.value).slice(0, INSP_MAX);
       if (ijblank(val)) return;
       INS.pending.facts[k] = val; (INS.pending.t ||= {})['f:' + k] = at; INS.facts[k] = val; n++;
@@ -9130,7 +9133,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         for (const rm of v.rooms) if (FVC.dirty(rm)) {
           await call('agent_fv_room', { p_visit: v.id, p_room: { id: rm.id, base: rm.base, label: rm.label, position: rm.position, notes: rm.notes || '', measurements: rm.measurements || '', features: rm.features || [], use_now: rm.use_now || '',
             tim_class: rm.tim_class || '', tim_note: rm.tim_note || '', vendor_view: rm.vendor_view || '', photo_keys: rm.photo_keys || [], archived: !!rm.archived,
-            ...(rm.base === 'garage' ? { cars: +rm.cars > 0 ? +rm.cars : null } : {}) } }, rm);
+            ...(rm.base === 'garage' && 'cars' in rm ? { cars: +rm.cars > 0 ? +rm.cars : null } : {}) } }, rm);   // only what this phone holds: a copy without cars never clears them
         }
         for (const [k, f] of Object.entries(v.facts)) if (FVC.dirty(f)) await call('agent_fv_fact', { p_visit: v.id, p_key: k, p_value: ijblank(f.value) ? null : f.value }, f);
         for (const a of Object.values(v.answers)) if (FVC.dirty(a)) {
@@ -9274,7 +9277,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       safe(sb.from('qa_answers').select('question_key,source,source_ref,value').eq('property_id', r.property_id)), profileLoad(r.property_id)]);
     v.address = (pr[0] || {}).address || '';
     v.people = people.map(x => { const p = pps.find(y => y.id === x.property_person_id) || {}; return { key: x.id, name: p.legal_name || '', email: p.email || '', phone: p.phone || '', owner: (p.role || 'owner') === 'owner', dm: x.decision_maker, here: x.here, rev: 0, srev: 0, sent: true, filed: !!x.property_person_id, pp_id: x.property_person_id, contact_id: x.contact_id }; });
-    v.rooms = rooms.map(x => ({ id: x.id, base: x.base, label: x.label, position: x.position, notes: x.notes || '', measurements: x.measurements || '', features: x.features || [], use_now: x.use_now || '', tim_class: x.tim_class || '', tim_note: x.tim_note || '', vendor_view: x.vendor_view || '', photo_keys: x.photo_keys || [], archived: !!x.archived_at, rev: 0, srev: 0 }));
+    v.rooms = rooms.map(x => ({ id: x.id, base: x.base, label: x.label, position: x.position, notes: x.notes || '', measurements: x.measurements || '', features: x.features || [], use_now: x.use_now || '', tim_class: x.tim_class || '', tim_note: x.tim_note || '', vendor_view: x.vendor_view || '', photo_keys: x.photo_keys || [], cars: x.cars ?? null, archived: !!x.archived_at, rev: 0, srev: 0 }));
     ans.filter(a => a.source === 'first_visit').forEach(a => { const who = a.source_ref === id ? 'all' : a.source_ref; if (who !== 'all' && !v.people.some(p => p.key === who)) return; v.answers[who + ':' + a.question_key] = { person: who === 'all' ? null : who, q: a.question_key, value: a.value, rev: 0, srev: 0 }; });
     facts.filter(f => f.value_id && f.source === 'tim' && f.source_name === 'First visit').forEach(f => { v.facts[f.key] = { value: f.value, rev: 0, srev: 0 }; });
     await fvPut(v);

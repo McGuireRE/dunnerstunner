@@ -111,6 +111,8 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
       await p.waitForTimeout(1200);
       d = await db(); const ins = (d.property_inspections || []).find(x => x.property_id === 'PA');
       expect(ins && String(ins.facts.pLand) === '640', 'saved as the answer, as if he had typed it: ' + (ins && JSON.stringify(ins.facts)));
+      // review, 4 Dec: stamped older than any answer he types, so one typed on another device and still on its way wins
+      expect(ins && String((ins.stamps || {})['f:pLand'] || '').startsWith('2000-01-01'), 'a filled-in answer never beats a typed one: ' + JSON.stringify(ins && ins.stamps));
       // a new answer goes to the profile with its source and date, chosen and ticked
       await p.click('.insp-tab:has-text("Inside")'); await p.waitForTimeout(300);
       await p.click('[data-ik="f:pBed"] input[value="4"] + span'); await p.waitForTimeout(1200);

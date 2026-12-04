@@ -65,6 +65,18 @@ begin
   begin perform public.agent_fv_room(fv1, jsonb_build_object('id', gen_random_uuid(), 'base', 'garage', 'label', 'Garage 2', 'cars', 'lots')); out := out || 'BAD CARS ALLOWED; ';
   exception when others then out := out || 'bad cars refused (' || sqlerrm || '); '; end;
 
+  -- review, 4 Dec: his count holds even when it matched the rooms when he set it
+  perform public.agent_fv_fact(fv1, 'ensuites', '"1"');
+  perform public.agent_fv_room(fv1, jsonb_build_object('id', gen_random_uuid(), 'base', 'ensuite', 'label', 'Ensuite 2', 'position', 15));
+  x := (public.fv_chosen(p1, 'ensuites')).value #>> '{}'; out := out || 'hand ensuites (matched the rooms) after another=' || x || '; ';
+  if x <> '1' then out := out || 'A MATCHING HAND COUNT WAS LOST; '; end if;
+  -- a lounge he calls a bedroom counts as a bedroom only, never also as a living area or an extra space; a study he calls a bedroom likewise
+  perform public.agent_fv_room(fv1, jsonb_build_object('id', gen_random_uuid(), 'base', 'lounge', 'label', 'Lounge 2', 'position', 16, 'tim_class', 'bedroom'));
+  perform public.agent_fv_room(fv1, jsonb_build_object('id', gen_random_uuid(), 'base', 'study', 'label', 'Study', 'position', 17, 'tim_class', 'bedroom'));
+  x := 'beds=' || ((public.fv_chosen(p1, 'pBed')).value #>> '{}') || ' living=' || ((public.fv_chosen(p1, 'living_dining')).value #>> '{}') || ' extra=' || ((public.fv_chosen(p1, 'extra_spaces')).value::text);
+  out := out || 'called a bedroom: ' || x || '; ';
+  if x <> 'beds=4 living=3 extra=["Studio", "Wine cellar"]' then out := out || 'A ROOM COUNTED TWICE; '; end if;
+
   -- the older boxes from his taps
   perform public.agent_fv_fact(fv1, 'cladding', '["Brick", "Weatherboard"]');
   perform public.agent_fv_fact(fv1, 'roofing', '["Decramastic"]');

@@ -2,7 +2,8 @@
 -- pictures: "1 yes 2 yes 3 yes - although allow for open plan and separate, or both 4 yes. Ok").
 --
 -- What changes:
---   * property_rooms gets one new column, cars: how many cars a garage takes (Tim's answer 2). Nothing else on the table changes.
+--   * property_rooms gets one new column, cars: how many cars a garage takes (Tim's answer 2); first_visits gets own_counts, the counts
+--     Tim set by hand on that visit. Nothing else on either table changes.
 --   * The counts and extra spaces are worked out from the rooms (findings 1 and 2): bathrooms, ensuites, toilets, living and dining
 --     areas (living, dining, family room, lounge and open plan, each one area: answer 3), garaging (the cars of each garage) and the
 --     extra spaces. They are recorded as the visit's own entry, named "First visit: from your rooms". A count Tim set by hand on the
@@ -19,8 +20,16 @@
 -- did and add the above. Applying it writes nothing: values are worked out only when a room or a tap is next saved on a visit.
 
 alter table public.property_rooms add column if not exists cars smallint check (cars between 0 and 20);
+-- the counts Tim set by hand on this visit (so his own count holds even when it happens to match what the rooms say; review, 4 Dec)
+alter table public.first_visits add column if not exists own_counts text[] not null default '{}';
 
--- which rooms make which count (the page's FVC.roomCounts says the same)
+-- what a room's sort makes it, as his call: a room whose call differs (a lounge he calls a bedroom, a study he calls a bedroom) is
+-- counted as his call only, never also as a living area or an extra space (review, 4 December 2026)
+create or replace function public.fv_sort_call(p_base text) returns text language sql immutable as $$
+  select '{"bedroom": "bedroom", "living": "living", "open_plan": "living", "family_room": "living", "lounge": "living", "study": "study",
+           "office": "office", "studio": "studio", "sleepout": "sleepout"}'::jsonb ->> p_base
+$$;
+-- which rooms make which count (the page's FVC.roomDerived says the same)
 create or replace function public.fv_room_counts_map() returns jsonb language sql immutable as $$
   select '{"pBath": ["bathroom"], "ensuites": ["ensuite"], "toilets": ["toilet"],
            "living_dining": ["living", "dining", "family_room", "lounge", "open_plan"]}'::jsonb
@@ -43,7 +52,9 @@ create or replace function public.fv_derive(p_property uuid, p_key text, p_value
 language plpgsql security definer set search_path = public as $$
 declare last public.property_fact_values; cv public.property_fact_values; mine boolean;
 begin
+  if p_hand and exists (select 1 from public.first_visits where id = p_visit and p_key = any (own_counts)) then return; end if;   -- his own count holds
   if p_hand then
+    -- a hand count saved before 057 (no own_counts yet): the visit's newest entry is his own tap
     select * into last from public.property_fact_values where property_id = p_property and key = p_key and source = 'tim' and source_ref = p_visit order by recorded_at desc, id desc limit 1;
     if last.id is not null and last.source_name = 'First visit' and last.value is not null then return; end if;   -- his own count holds
   end if;
@@ -134,14 +145,16 @@ begin
   end if;
   -- the counts (none yet is left unsaid, never written as 0)
   for k in select jsonb_object_keys(m) loop
-    select count(*) into n from public.property_rooms where property_id = p_property and archived_at is null and base in (select jsonb_array_elements_text(m -> k));
+    select count(*) into n from public.property_rooms where property_id = p_property and archived_at is null and base in (select jsonb_array_elements_text(m -> k))
+       and (tim_class is null or tim_class = public.fv_sort_call(base));
     perform public.fv_derive(p_property, k, case when n > 0 then to_jsonb(n::text) end, p_visit, 'First visit: from your rooms', true);
   end loop;
   select sum(r.cars) into cars from public.property_rooms r where r.property_id = p_property and r.archived_at is null and r.base = 'garage' and r.cars > 0;
   perform public.fv_derive(p_property, 'garaging', case when cars > 0 then to_jsonb(cars::text) end, p_visit, 'First visit: from your rooms', true);
   select jsonb_agg(x.label order by x.o) into ex from (
     select public.fv_room_extra_map() ->> r.base as label, min(r.position) o from public.property_rooms r
-     where r.property_id = p_property and r.archived_at is null and public.fv_room_extra_map() ? r.base group by 1) x;
+     where r.property_id = p_property and r.archived_at is null and public.fv_room_extra_map() ? r.base
+       and (r.tim_class is null or r.tim_class = public.fv_sort_call(r.base)) group by 1) x;
   perform public.fv_derive(p_property, 'extra_spaces', ex, p_visit, 'First visit: from your rooms', true);
   perform public.fv_compose(p_property, p_visit);
 end $$;
@@ -201,19 +214,23 @@ begin
   perform 1 from public.properties where id = v.property_id for update;
   if public.jblank(val) or (jsonb_typeof(val) = 'array' and jsonb_array_length(val) = 0) or (jsonb_typeof(val) = 'string' and trim(val #>> '{}') = '') then
     cl := public.fv_clear(v.property_id, p_key, v.id, 'First visit');
+    if p_key = any (public.fv_derived_keys()) then update public.first_visits set own_counts = array_remove(own_counts, p_key) where id = v.id; end if;
     if p_key in ('chattels_std', 'chattels_featured', 'chattels_removed') then perform public.fv_chattels_profile(v.property_id, v.id); end if;
     if p_key = any (public.fv_derived_keys()) and exists (select 1 from public.property_rooms where property_id = v.property_id) then perform public.fv_rooms_profile(v.property_id, v.id);
     elsif p_key in ('cladding', 'roofing', 'insulation', 'glazing', 'garaging', 'parking_spaces') then perform public.fv_compose(v.property_id, v.id); end if;
     return jsonb_build_object('key', p_key, 'cleared', cl);
   end if;
   vid := public.fv_record(v.property_id, p_key, val, v.id, 'First visit');
+  if p_key = any (public.fv_derived_keys()) then
+    update public.first_visits set own_counts = array_append(array_remove(own_counts, p_key), p_key) where id = v.id;
+  end if;
   if p_key in ('chattels_std', 'chattels_featured', 'chattels_removed') then perform public.fv_chattels_profile(v.property_id, v.id); end if;   -- one chattels list
   if p_key in ('cladding', 'roofing', 'insulation', 'glazing', 'garaging', 'parking_spaces') then perform public.fv_compose(v.property_id, v.id); end if;
   return jsonb_build_object('key', p_key, 'value_id', vid,
     'chosen', exists (select 1 from public.property_profile where property_id = v.property_id and key = p_key and value_id = vid));
 end $$;
 
-revoke execute on function public.fv_room_counts_map(), public.fv_room_extra_map(), public.fv_derived_keys(), public.fv_composed_keys(),
+revoke execute on function public.fv_sort_call(text), public.fv_room_counts_map(), public.fv_room_extra_map(), public.fv_derived_keys(), public.fv_composed_keys(),
   public.fv_derive(uuid, text, jsonb, uuid, text, boolean), public.fv_cap(text), public.fv_and(text[]), public.fv_list(uuid, text), public.fv_num(uuid, text),
   public.fv_compose(uuid, uuid), public.fv_rooms_profile(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.agent_fv_room(uuid, jsonb), public.agent_fv_fact(uuid, text, jsonb) from public, anon;

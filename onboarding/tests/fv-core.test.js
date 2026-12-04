@@ -70,6 +70,8 @@ const F = [room('bathroom', '', 1), room('bathroom', '', 2), room('ensuite', '',
   room('studio', 'studio', 12), room('wine_cellar', '', 13), room('studio', 'studio', 14), room('bathroom', '', 15, true)];
 out.d = FVC.roomDerived(F, PLISTS);
 expect(JSON.stringify(out.d) === JSON.stringify({ pBath: '2', ensuites: '1', toilets: '1', living_dining: '5', garaging: '3', extra_spaces: ['Studio', 'Wine cellar'] }), 'counts from the rooms: ' + JSON.stringify(out.d));
+out.dc = FVC.roomDerived([room('lounge', 'bedroom', 1), room('study', 'bedroom', 2), room('living', 'living', 3), room('sleepout', 'sleepout', 4)], PLISTS);
+expect(out.dc.living_dining === '1' && JSON.stringify(out.dc.extra_spaces) === '["Sleepout"]', 'a room he calls a bedroom is never also a living area or an extra space: ' + JSON.stringify(out.dc));
 out.d0 = FVC.roomDerived([room('kitchen')], PLISTS); expect(Object.values(out.d0).every(x => x === null), 'nothing yet is left unsaid, never 0: ' + JSON.stringify(out.d0));
 const V = { rooms: F, facts: { toilets: { value: '3' }, pBath: { value: null }, dwellings: { value: '1' } } };
 expect(JSON.stringify(FVC.factShown(V, 'toilets', PLISTS)) === JSON.stringify({ value: '3', own: true, rooms: '1' }), 'his own count wins and says what the rooms say');

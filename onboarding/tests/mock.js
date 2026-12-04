@@ -237,12 +237,14 @@ function fvRoomsProfile(pid,vid,by){ const L=PRM().filter(r=>r.property_id===pid
 const FV_COUNTS={pBath:['bathroom'],ensuites:['ensuite'],toilets:['toilet'],living_dining:['living','dining','family_room','lounge','open_plan']};
 const FV_EXTRAS={flat:'Flat',conservatory:'Conservatory or sunroom',guest_house:'Guest house',study:'Study',gym:'Gym',workshop:'Workshop',rumpus:'Rumpus',sleepout:'Sleepout',sauna:'Sauna',cinema:'Cinema',games_room:'Games room',studio:'Studio',storage:'Storage',attic:'Attic',office:'Office',library:'Library',media_room:'Media room',basement:'Basement',cellar:'Cellar',wine_cellar:'Wine cellar'};
 const FV_DERIVED=['pBath','ensuites','toilets','living_dining','garaging','extra_spaces'];
+const FV_SORT_CALL={bedroom:'bedroom',living:'living',open_plan:'living',family_room:'living',lounge:'living',study:'study',office:'office',studio:'studio',sleepout:'sleepout'};
 function fvDerive(pid,key,val,vid,name,by,hand){ const mine=FV().filter(f=>f.property_id===pid&&f.key===key&&f.source==='tim'&&f.source_ref===vid).sort((a,b)=>a.recorded_at<b.recorded_at?-1:1), last=mine[mine.length-1];
+  if(hand&&((FVT().find(x=>x.id===vid)||{}).own_counts||[]).includes(key)) return;
   if(hand&&last&&last.source_name==='First visit'&&last.value!=null) return;
   const c=PRF().find(x=>x.property_id===pid&&x.key===key), cv=c&&FV().find(f=>f.id===c.value_id), free=!cv||(cv.source==='tim'&&cv.source_ref===vid)||!['tim','agreement','inspection'].includes(cv.source);
   if(val==null||(Array.isArray(val)&&!val.length)){ if(free) fvClear(pid,key,vid,name,by); return; }
   if(free) fvRecord(pid,key,val,vid,name,by); else if(!last||!sameTxt(last.value,val)) profileRecord(pid,key,val,'tim',vid,lwToday(),name,null,by,'never'); }
-function fvRoomCounts(pid,vid,by){ const L=PRM().filter(r=>r.property_id===pid&&!r.archived_at).sort((a,b)=>(a.position||0)-(b.position||0)), nm='First visit: from your rooms';
+function fvRoomCounts(pid,vid,by){ const L=PRM().filter(r=>r.property_id===pid&&!r.archived_at&&(!r.tim_class||r.tim_class===FV_SORT_CALL[r.base])).sort((a,b)=>(a.position||0)-(b.position||0)), nm='First visit: from your rooms';
   Object.keys(FV_COUNTS).forEach(k=>{ const n=L.filter(r=>FV_COUNTS[k].includes(r.base)).length; fvDerive(pid,k,n>0?String(n):null,vid,nm,by,true); });
   const cars=L.filter(r=>r.base==='garage'&&+r.cars>0).reduce((s,r)=>s+ +r.cars,0); fvDerive(pid,'garaging',cars>0?String(cars):null,vid,nm,by,true);
   const ex=[]; L.forEach(r=>{ const t=FV_EXTRAS[r.base]; if(t&&!ex.includes(t)) ex.push(t); }); fvDerive(pid,'extra_spaces',ex.length?ex:null,vid,nm,by,true);
@@ -324,12 +326,13 @@ function fvRpc(name,a,me){
     x.archived_at=r.archived?(x.archived_at||now()):null; fvRoomsProfile(v.property_id,v.id,me.email); save(); return ok(Object.assign({},x)); }
   if(name==='agent_fv_fact'){ if(a.p_key==='pBed') return bad('Bedrooms come only from your call on each room'); if(!FV_FACTS.includes(a.p_key)) return bad('Not a fact the first visit records');
     let val=a.p_value; if(typeof val==='number') val=String(val);
-    if(jblank(val)||(Array.isArray(val)&&!val.length)||(typeof val==='string'&&!val.trim())){ const ours=fvClear(v.property_id,a.p_key,v.id,'First visit',me.email);
+    const own=on=>{ if(!FV_DERIVED.includes(a.p_key)) return; v.own_counts=(v.own_counts||[]).filter(k=>k!==a.p_key).concat(on?[a.p_key]:[]); };
+    if(jblank(val)||(Array.isArray(val)&&!val.length)||(typeof val==='string'&&!val.trim())){ const ours=fvClear(v.property_id,a.p_key,v.id,'First visit',me.email); own(false);
       if(a.p_key.startsWith('chattels_')) fvChattelsProfile(v.property_id,v.id,me.email);
       if(FV_DERIVED.includes(a.p_key)&&PRM().some(r=>r.property_id===v.property_id)) fvRoomsProfile(v.property_id,v.id,me.email);
       else if(['cladding','roofing','insulation','glazing','garaging','parking_spaces'].includes(a.p_key)) fvCompose(v.property_id,v.id,me.email);
       save(); return ok({key:a.p_key,cleared:ours}); }
-    const vid=fvRecord(v.property_id,a.p_key,val,v.id,'First visit',me.email);
+    const vid=fvRecord(v.property_id,a.p_key,val,v.id,'First visit',me.email); own(true);
     if(a.p_key.startsWith('chattels_')) fvChattelsProfile(v.property_id,v.id,me.email);
     if(['cladding','roofing','insulation','glazing','garaging','parking_spaces'].includes(a.p_key)) fvCompose(v.property_id,v.id,me.email); save();
     return ok({key:a.p_key,value_id:vid,chosen:PRF().some(x=>x.property_id===v.property_id&&x.key===a.p_key&&x.value_id===vid)}); }
