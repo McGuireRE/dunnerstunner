@@ -76,6 +76,12 @@ begin
   x := 'beds=' || ((public.fv_chosen(p1, 'pBed')).value #>> '{}') || ' living=' || ((public.fv_chosen(p1, 'living_dining')).value #>> '{}') || ' extra=' || ((public.fv_chosen(p1, 'extra_spaces')).value::text);
   out := out || 'called a bedroom: ' || x || '; ';
   if x <> 'beds=4 living=3 extra=["Studio", "Wine cellar"]' then out := out || 'A ROOM COUNTED TWICE; '; end if;
+  -- a dining room he calls Living is still a living area; a rumpus he calls a flexible room stays an extra space (re-review, 4 Dec)
+  perform public.agent_fv_room(fv1, jsonb_build_object('id', gen_random_uuid(), 'base', 'dining', 'label', 'Dining', 'position', 18, 'tim_class', 'living'));
+  perform public.agent_fv_room(fv1, jsonb_build_object('id', gen_random_uuid(), 'base', 'rumpus', 'label', 'Rumpus', 'position', 19, 'tim_class', 'flexible'));
+  x := 'living=' || ((public.fv_chosen(p1, 'living_dining')).value #>> '{}') || ' extra=' || ((public.fv_chosen(p1, 'extra_spaces')).value::text);
+  out := out || 'living and flexible calls: ' || x || '; ';
+  if x <> 'living=4 extra=["Studio", "Wine cellar", "Rumpus"]' then out := out || 'CALLS COUNTED WRONG; '; end if;
 
   -- the older boxes from his taps
   perform public.agent_fv_fact(fv1, 'cladding', '["Brick", "Weatherboard"]');

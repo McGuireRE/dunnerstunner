@@ -9280,6 +9280,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     v.rooms = rooms.map(x => ({ id: x.id, base: x.base, label: x.label, position: x.position, notes: x.notes || '', measurements: x.measurements || '', features: x.features || [], use_now: x.use_now || '', tim_class: x.tim_class || '', tim_note: x.tim_note || '', vendor_view: x.vendor_view || '', photo_keys: x.photo_keys || [], cars: x.cars ?? null, archived: !!x.archived_at, rev: 0, srev: 0 }));
     ans.filter(a => a.source === 'first_visit').forEach(a => { const who = a.source_ref === id ? 'all' : a.source_ref; if (who !== 'all' && !v.people.some(p => p.key === who)) return; v.answers[who + ':' + a.question_key] = { person: who === 'all' ? null : who, q: a.question_key, value: a.value, rev: 0, srev: 0 }; });
     facts.filter(f => f.value_id && f.source === 'tim' && f.source_name === 'First visit').forEach(f => { v.facts[f.key] = { value: f.value, rev: 0, srev: 0 }; });
+    // a count he set by hand that matched the rooms is his too (057 own_counts), so it shows as his, with Back to your rooms
+    (r.own_counts || []).forEach(k => { const f = facts.find(x => x.key === k && x.value_id && x.source === 'tim'); if (f && !v.facts[k]) v.facts[k] = { value: f.value, rev: 0, srev: 0 }; });
     await fvPut(v);
     return v;
   }

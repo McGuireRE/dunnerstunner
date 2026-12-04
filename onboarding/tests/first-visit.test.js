@@ -265,6 +265,12 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       await p.click('.fv-room.open [data-fvchips^="feat_"] input[value="Workbench"] + span'); await wait(2500);
       d = await db();
       expect((d.property_rooms.find(x => x.id === gid) || {}).cars === 2 && (chosen('garaging') || [])[0] === '2', tag + ': the garage keeps its cars when the visit is carried on from the server: ' + out[tag].garageHead + ' ' + JSON.stringify((d.property_rooms.find(x => x.id === gid) || {}).cars));
+      // review, 4 Dec: a count he set by hand that matched the rooms shows as his after reopening from the server
+      await p.evaluate(([vid]) => { const d = JSON.parse(localStorage.getItem('mockdb')); const v = d.first_visits.find(x => x.id === vid); v.own_counts = ['living_dining']; localStorage.setItem('mockdb', JSON.stringify(d)); }, [vid]);
+      await p.evaluate(() => new Promise(r => { const q = indexedDB.deleteDatabase('mre-fv'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
+      await p.goto(PB + `properties/P1/first-visit/${vid}/property`); await wait(1800);
+      out[tag].ownLiving = (await p.textContent('[data-fvfact="living_dining"]')).replace(/\s+/g, ' ');
+      expect(/2\*/.test(out[tag].ownLiving) && /Yours/.test(out[tag].ownLiving) && /Back to your rooms/.test(out[tag].ownLiving), tag + ': his matching count reads as his after reopening: ' + out[tag].ownLiving);
       expect(JSON.stringify((chosen('outlook') || [])[0]) === JSON.stringify(['Harbour views', 'Lighthouse views']), tag + ': outlook with his own item: ' + JSON.stringify(chosen('outlook')));
       expect(JSON.stringify((chosen('chattels_featured') || [])[0]) === JSON.stringify(['Woodburner (2)']), tag + ': chattels with counts: ' + JSON.stringify(chosen('chattels_featured')));
       // one chattels list: the unsigned draft agreement and the file follow; the sent agreement never does

@@ -244,10 +244,11 @@ function fvDerive(pid,key,val,vid,name,by,hand){ const mine=FV().filter(f=>f.pro
   const c=PRF().find(x=>x.property_id===pid&&x.key===key), cv=c&&FV().find(f=>f.id===c.value_id), free=!cv||(cv.source==='tim'&&cv.source_ref===vid)||!['tim','agreement','inspection'].includes(cv.source);
   if(val==null||(Array.isArray(val)&&!val.length)){ if(free) fvClear(pid,key,vid,name,by); return; }
   if(free) fvRecord(pid,key,val,vid,name,by); else if(!last||!sameTxt(last.value,val)) profileRecord(pid,key,val,'tim',vid,lwToday(),name,null,by,'never'); }
-function fvRoomCounts(pid,vid,by){ const L=PRM().filter(r=>r.property_id===pid&&!r.archived_at&&(!r.tim_class||r.tim_class===FV_SORT_CALL[r.base])).sort((a,b)=>(a.position||0)-(b.position||0)), nm='First visit: from your rooms';
-  Object.keys(FV_COUNTS).forEach(k=>{ const n=L.filter(r=>FV_COUNTS[k].includes(r.base)).length; fvDerive(pid,k,n>0?String(n):null,vid,nm,by,true); });
+function fvRoomCounts(pid,vid,by){ const L=PRM().filter(r=>r.property_id===pid&&!r.archived_at).sort((a,b)=>(a.position||0)-(b.position||0)), nm='First visit: from your rooms';
+  const keeps=r=>!r.tim_class||r.tim_class==='flexible'||r.tim_class===FV_SORT_CALL[r.base];
+  Object.keys(FV_COUNTS).forEach(k=>{ const n=L.filter(r=>(FV_COUNTS[k].includes(r.base)&&keeps(r))||(k==='living_dining'&&r.tim_class==='living')).length; fvDerive(pid,k,n>0?String(n):null,vid,nm,by,true); });
   const cars=L.filter(r=>r.base==='garage'&&+r.cars>0).reduce((s,r)=>s+ +r.cars,0); fvDerive(pid,'garaging',cars>0?String(cars):null,vid,nm,by,true);
-  const ex=[]; L.forEach(r=>{ const t=FV_EXTRAS[r.base]; if(t&&!ex.includes(t)) ex.push(t); }); fvDerive(pid,'extra_spaces',ex.length?ex:null,vid,nm,by,true);
+  const ex=[]; L.forEach(r=>{ const t=FV_EXTRAS[r.base]; if(t&&keeps(r)&&!ex.includes(t)) ex.push(t); }); fvDerive(pid,'extra_spaces',ex.length?ex:null,vid,nm,by,true);
   fvCompose(pid,vid,by); }
 function fvCompose(pid,vid,by){ const ch=k=>{ const c=PRF().find(x=>x.property_id===pid&&x.key===k), f=c&&FV().find(y=>y.id===c.value_id); return f?f.value:null; };
   const list=k=>{ const v=ch(k); return Array.isArray(v)?v.map(x=>String(x).toLowerCase()):[]; }, num=k=>{ const v=ch(k); return /^\d{1,3}$/.test(String(v==null?'':v))?+v:null; };

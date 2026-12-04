@@ -23,11 +23,15 @@ alter table public.property_rooms add column if not exists cars smallint check (
 -- the counts Tim set by hand on this visit (so his own count holds even when it happens to match what the rooms say; review, 4 Dec)
 alter table public.first_visits add column if not exists own_counts text[] not null default '{}';
 
--- what a room's sort makes it, as his call: a room whose call differs (a lounge he calls a bedroom, a study he calls a bedroom) is
--- counted as his call only, never also as a living area or an extra space (review, 4 December 2026)
+-- what a room's sort makes it, as his call. His call decides what a room counts as (review, 4 December 2026): a room he calls a bedroom,
+-- study, office, studio or sleepout when its sort doesn't make it one counts as that only (never also a living area or an extra space);
+-- a room he calls Living counts as a living area (not also an extra space); a flexible room keeps its sort. fv_room_keeps says which.
 create or replace function public.fv_sort_call(p_base text) returns text language sql immutable as $$
   select '{"bedroom": "bedroom", "living": "living", "open_plan": "living", "family_room": "living", "lounge": "living", "study": "study",
            "office": "office", "studio": "studio", "sleepout": "sleepout"}'::jsonb ->> p_base
+$$;
+create or replace function public.fv_room_keeps(p_base text, p_call text) returns boolean language sql immutable as $$
+  select p_call is null or p_call = 'flexible' or p_call = public.fv_sort_call(p_base)
 $$;
 -- which rooms make which count (the page's FVC.roomDerived says the same)
 create or replace function public.fv_room_counts_map() returns jsonb language sql immutable as $$
@@ -145,8 +149,8 @@ begin
   end if;
   -- the counts (none yet is left unsaid, never written as 0)
   for k in select jsonb_object_keys(m) loop
-    select count(*) into n from public.property_rooms where property_id = p_property and archived_at is null and base in (select jsonb_array_elements_text(m -> k))
-       and (tim_class is null or tim_class = public.fv_sort_call(base));
+    select count(*) into n from public.property_rooms where property_id = p_property and archived_at is null
+       and ((base in (select jsonb_array_elements_text(m -> k)) and public.fv_room_keeps(base, tim_class)) or (k = 'living_dining' and tim_class = 'living'));
     perform public.fv_derive(p_property, k, case when n > 0 then to_jsonb(n::text) end, p_visit, 'First visit: from your rooms', true);
   end loop;
   select sum(r.cars) into cars from public.property_rooms r where r.property_id = p_property and r.archived_at is null and r.base = 'garage' and r.cars > 0;
@@ -154,7 +158,7 @@ begin
   select jsonb_agg(x.label order by x.o) into ex from (
     select public.fv_room_extra_map() ->> r.base as label, min(r.position) o from public.property_rooms r
      where r.property_id = p_property and r.archived_at is null and public.fv_room_extra_map() ? r.base
-       and (r.tim_class is null or r.tim_class = public.fv_sort_call(r.base)) group by 1) x;
+       and public.fv_room_keeps(r.base, r.tim_class) group by 1) x;
   perform public.fv_derive(p_property, 'extra_spaces', ex, p_visit, 'First visit: from your rooms', true);
   perform public.fv_compose(p_property, p_visit);
 end $$;
@@ -230,7 +234,7 @@ begin
     'chosen', exists (select 1 from public.property_profile where property_id = v.property_id and key = p_key and value_id = vid));
 end $$;
 
-revoke execute on function public.fv_sort_call(text), public.fv_room_counts_map(), public.fv_room_extra_map(), public.fv_derived_keys(), public.fv_composed_keys(),
+revoke execute on function public.fv_sort_call(text), public.fv_room_keeps(text, text), public.fv_room_counts_map(), public.fv_room_extra_map(), public.fv_derived_keys(), public.fv_composed_keys(),
   public.fv_derive(uuid, text, jsonb, uuid, text, boolean), public.fv_cap(text), public.fv_and(text[]), public.fv_list(uuid, text), public.fv_num(uuid, text),
   public.fv_compose(uuid, uuid), public.fv_rooms_profile(uuid, uuid) from public, anon, authenticated;
 revoke execute on function public.agent_fv_room(uuid, jsonb), public.agent_fv_fact(uuid, text, jsonb) from public, anon;
