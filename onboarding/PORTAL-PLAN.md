@@ -762,3 +762,32 @@ Technical notes only; the plan is the central build plan (its Current state says
   cancelled draft agreement (erring towards keeping); person links (`crm_property_links`, `person_links`) of a removed file stay, so
   the People build (P4) must leave out files in Removed; a client whose email is typed on a removed file and who signs in could
   still read that file with a blank address (the policy narrows only Tim's reads; nothing was ever sent to them).
+
+## Appraisal and address flow (4 December 2026; branch `appraisal-address-flow`; no database change)
+- **One rule for "the latest sealed appraisal"**: `apLatestSent(pid)` in app.js: the newest `appraisal_snapshots` row for the
+  property (by `sent_at`) that is sealed, leaving out any appraisal on `record_shelf` (archived or removed). Used by "Use the latest
+  sealed appraisal" (clause 23.1, which before took the newest snapshot even if archived), the Questions before we meet boxes and
+  agreement page 1 suggestions. A shelf read that fails throws, so an archived copy never slips through. `apFacts(snapshot)` turns a
+  copy into the boxes' words: method (fields.method key to the page's method names), price (one range; two as "<range> in current
+  condition, <range> with preparation", never the parts' own names; three or more with each part's name in brackets), start (the
+  closer section's `start`), marketing (the recommended plan's name and price, never a fee), link (`apVersionUrl(chain, version)`),
+  and each range's middle to the nearest thousand for the commission example.
+- **Questions before we meet** (`viewPrelistingAgent`): a new set on a property fills blank boxes from `apFacts`; a mark
+  ("From your appraisal of <date>", `[data-apfrom]`) shows under each box whose value equals the appraisal's, worked out on the page,
+  nothing stored. A saved set is never changed: a blank box offers "Use from your appraisal" (`[data-apuse]`), saved only by Save.
+- **One "Already on file" picker**: `addrPicker(o)` (the New appraisal picker made shared, same matching, `APPR.addrMatch`).
+  New appraisal now uses it (same ids: `#apsMatches`, `data-aps-prop`, `#apsDiffer`); Questions before we meet from Processes
+  (`#plMatches`, `data-pl-prop`, `#plDiffer`) and Let's agree from Processes or home (`#tMatches`, `data-t-prop`, `#tDiffer`) are new.
+  First visit (`#fvMatches`) and Disclosures check (`#insMatches`) still have their own copies (looser matching, offline cache on
+  First visit): left for later, as folding them changes what they match.
+- **Second files found and fixed in the page**: `prelisting_before` and `agreement_before` (001/002) make a new property whenever a
+  row is inserted without `property_id`, with no address matching, so a typed address made a second file. The page now refuses to
+  save while the typed address is one on file (written the same, or the same by `addrMatch`, until "It's a different property").
+  The database still has no such check: a direct insert without `property_id` still makes a new file.
+- **Agreement page 1** (`tApSugLoad`, `#tApSug`): on a draft nobody signed, with a property file, offers method, each range's middle
+  (sets `askBasis` to median) and start as taps; nothing is written until tapped and then saved.
+- **Offers tile, Chattels buyers see**: confirmed from the code that the list (`offer_links.chattels`) started empty unless Tim typed
+  it or approved a blank's map (019). Now, while it is empty, the box starts from the newest signed or countersigned agreement's
+  ticked chattels (`ofChFromAg`), marked and saved only by Save chattels; "Anything else staying or going?" is shown beside it, not
+  added. Offers keep their own `chattels_listed` as before.
+- Test: `tests/appraisal-address-flow.test.js`.

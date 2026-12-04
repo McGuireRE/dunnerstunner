@@ -376,6 +376,11 @@ hr.soft { border: none; border-top: 1px solid var(--line); margin: 24px 0; }
 .insp .ilink { margin: -2px 0 8px; font-style: italic; }
 .insp-match { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .insp-match > div { min-width: 0; overflow-wrap: anywhere; }
+/* 4 December 2026: the latest sealed appraisal's figures offered on agreement page 1, one row each, Use on the right */
+.ap-sug { margin-top: 10px; }
+.ap-sug-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ap-sug-row > div { min-width: 0; overflow-wrap: anywhere; }
+.ap-sug-row .btn { flex: 0 0 auto; }
 .iconfirm { margin-top: 10px; }
 .insp-badge { color: var(--warn); background: var(--warn-soft); }
 @media (max-width: 420px) { .facts { grid-template-columns: 1fr; } .choices.two { grid-template-columns: 1fr; } }
@@ -13005,7 +13010,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!c.mktMode) c.mktMode = String(c.pkg || '').startsWith('Later') ? 'later' : 'build';
     const SCH = c.schedule ? JSON.parse(JSON.stringify(c.schedule)) : defaultSchedule(c.start || null);
     IMP = null;
-    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
+    let props = null;
+    if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); props = !error && Array.isArray(data) ? data : []; } catch (_) { props = []; } }
+    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     tShow(page || 0);
   }
 
@@ -13035,6 +13043,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   async function tSave() {
     if (!T.ag.address) return tErr('Add the property address first.');
+    // a typed address already on file joins that file: agreement_before makes a new file whenever none is given
+    if (!T.id && !T.ag.property_id && T.pick) { const blk = addrPickerBlock(T.pick.state()); if (blk) return tErr(blk); }
     const row = { address: T.ag.address, config: tConfig(), answers: T.an };
     if (!T.id && T.ag.property_id) row.property_id = T.ag.property_id;
     try {
@@ -13295,7 +13305,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="lede">Fill in what you know before the appointment. At the table, check it together and complete the rest.</p>
       ${importCardHTML()}
       <h2>Property</h2>
-      <label class="f" for="tAddr" style="margin-top:0">Address</label><input type="text" id="tAddr" value="${esc(T.ag.address)}" placeholder="Street, suburb, Dunedin"><div id="crAg"></div>
+      <label class="f" for="tAddr" style="margin-top:0">Address</label><input type="text" id="tAddr" value="${esc(T.ag.address)}" placeholder="Street, suburb, Dunedin">${T.props && !T.id && !T.ag.property_id ? '<div id="tMatches" class="no-print"></div>' : ''}<div id="crAg"></div>
       <div class="row2 stack">${TF.text('c', 'owners', 'Registered owners <span class="opt">(from the title)</span>')}${TF.text('c', 'title', 'Title reference')}</div>
       <h2>Who's selling</h2>
       <p class="small">Everyone on the title signs. An email for each person is needed for their signed copy.</p>
@@ -13314,6 +13324,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div data-treveal="c:appr:done"><div class="row2 stack">${TF.text('c', 'ask', 'Price for the commission example', { im: 'numeric' })}${TF.select('c', 'askBasis', 'Based on', [['asking', 'Client\'s asking price'], ['median', 'Median appraised value']], 'asking')}</div>
         ${TF.text('c', 'apprUrl', 'Appraisal web address <span class="opt">(clause 23.1, optional)</span>', { type: 'url', ph: 'Leave blank if given in writing' })}</div>
       ${tApprLinkHTML()}
+      ${tApprDraft() && T.ag.property_id ? '<div id="tApSug" class="no-print"></div>' : ''}
       <h2>Dates and method</h2>
       <div class="row2 stack">${TF.text('c', 'start', 'Commencement date <span class="opt">(blank = on signing)</span>', { type: 'date' })}${TF.select('c', 'method', 'Method of sale', ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'], '')}</div>
       ${TF.text('c', 'methodDate', 'Auction, tender, deadline or ballot date and time', { opt: true, ph: 'For example: Thu 26 Nov 2026, 4pm' })}
@@ -13356,15 +13367,45 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const use = $('#tApprUse'); if (use) use.addEventListener('click', async () => {
       if (!T.ag.property_id) { atBtn(use, 'Save the agreement on its property file first, then try again.', 'err'); return; }
       use.disabled = true; atBtn(use, 'Finding it...', 'busy');
-      let s = null, bad = null; try { const { data, error } = await sb.from('appraisal_snapshots').select('chain_id,version,sent_at').eq('property_id', T.ag.property_id).order('sent_at', { ascending: false }).limit(1); bad = error; s = !error && data ? data[0] : null; } catch (e) { bad = e; }
+      // the one rule (apLatestSent, 4 December 2026): the newest sealed copy, never an archived or removed appraisal
+      let s = null, bad = null; try { s = await apLatestSent(T.ag.property_id); } catch (e) { bad = e; }
       use.disabled = false;
       if (!s) { atBtn(use, bad ? 'Not found: check you have signal, then try again.' : 'No appraisal has been sent for this property yet.', 'err'); return; }
       tCollect(); T.c.apprUrl = apVersionUrl(s.chain_id, s.version); T.c.appr = 'done'; tShow(0);
       const u = $('#tApprUse'); if (u) atBtn(u, `Version ${s.version}, sent ${fmtDate(s.sent_at)}. It's kept when you save the agreement.`, 'ok');
     });
   }
+  // Page 1 suggestions (Tim, 4 December 2026): the latest sealed appraisal's method, range and proposed start, offered to tap, never
+  // filled by themselves (this is a contract). Only on a draft nobody has signed; a row goes once the box holds that value. The commission
+  // example takes one figure, so each range offers its middle (to the nearest thousand) with "Median appraised value" as the basis.
+  async function tApSugLoad() {
+    const box = $('#tApSug'); if (!box || !tApprDraft() || T.locked) return;
+    let AF = null; try { const s = await apLatestSent(T.ag.property_id); if (s) AF = apFacts(s); } catch (_) { AF = null; }
+    if (!AF || !box.isConnected) return;
+    const val = sel => ($(sel) || {}).value || '';
+    const draw = () => {
+      const rows = [];
+      if (AF.method && val('#t_method') !== AF.method) rows.push(['method', 'Method of sale', AF.method, '']);
+      AF.mids.forEach((m, i) => { if (String(num(val('#t_ask'))) !== m.value) rows.push(['ask' + i, 'Price for the commission example', money(+m.value), `The middle of ${m.range}${m.name ? ' ' + m.name : ''}`]); });
+      if (AF.start && val('#t_start') !== AF.start) rows.push(['start', 'Commencement date', AF.startWords, 'The proposed start in the appraisal']);
+      box.innerHTML = rows.length ? `<div class="card tight ap-sug"><p class="small" style="margin:0 0 4px"><span class="src-badge">${esc(AF.label)}</span> Tap to use. Nothing changes until you do.</p>
+        ${rows.map(([k, l, v, sub]) => `<div class="ap-sug-row"><div><span class="small">${esc(l)}</span><br><strong translate="no">${esc(v)}</strong>${sub ? `<br><span class="small" translate="no">${esc(sub)}</span>` : ''}</div><button class="btn ghost" type="button" data-apsug="${k}">Use</button></div>`).join('')}</div>` : '';
+      $$('[data-apsug]', box).forEach(b => b.addEventListener('click', () => {
+        const k = b.dataset.apsug, set = (sel, v) => { const el = $(sel); if (el) { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); } };
+        if (k === 'method') set('#t_method', AF.method);
+        else if (k === 'start') set('#t_start', AF.start);
+        else { set('#t_ask', AF.mids[+k.slice(3)].value); set('#t_askBasis', 'median'); }
+        tCollect(); draw(); tReveals();
+      }));
+    };
+    draw();
+    ['#t_method', '#t_ask', '#t_start'].forEach(s => { const el = $(s); if (el) el.addEventListener('input', draw); if (el) el.addEventListener('change', draw); });
+  }
   function tBind1() {
     tApprLinkBind();
+    tApSugLoad();
+    const tm = $('#tMatches'); T.pick = tm ? addrPicker({ input: $('#tAddr'), box: tm, props: T.props, attr: 't-prop', pick: 'Use this file', differId: 'tDiffer',
+      onPick: async id2 => viewTable(null, null, 0, await portalPF(id2)), onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Person ${i + 1}</h3>${p.signed_at ? '<span class="signed-badge">Signed</span>' : `<button class="btn link" type="button" data-rm="${i}">Remove</button>`}</div>
@@ -15793,6 +15834,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const ap = pl.appraisal || {}, plan = pl.plan || {};
     const editable = ['appraisal', 'submitted', 'plan', 'question'].includes(pl.status);
+    // 4 December 2026 (Tim: "Sent ones only", "Both, labelled"): the boxes draw on the property's latest sealed appraisal (apLatestSent,
+    // the same rule as clause 23.1). A new set has its blank boxes filled, each marked (to Tim only) with where it came from; anything Tim
+    // types wins and loses the mark. A saved set is never changed by itself: a blank box only offers the appraisal's value to tap.
+    let AF = null;
+    if (editable && okId(pl.property_id)) { try { const s = await apLatestSent(pl.property_id); if (s) AF = apFacts(s); } catch (_) { AF = null; } }
+    const PL_AF = [['method', 'plMethod', 'method'], ['price', 'plPrice', 'price'], ['start', 'plStart', 'startWords'], ['marketing', 'plMkt', 'marketing'], ['link', 'plLink', 'link']];
+    if (AF && !id) PL_AF.forEach(([k, , f]) => { if (AF[f] && !String(ap[k] || '').trim()) ap[k] = AF[f]; });
+    // started from Processes (no property file yet): the shared "Already on file" picker under the address
+    let plProps = null;
+    if (!id && !pl.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); plProps = !error && Array.isArray(data) ? data : []; } catch (_) { plProps = []; } }
     const msg = `Hi ${(pl.contact_name || '').split(/\s+/)[0] || 'there'},\n\nThanks for having me through ${pl.address}. Your appraisal is ready here. Sign in with this email address and you'll get a sign-in link, no password needed:\n\n${APP_URL}\n\nTim`;
     const methods = ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
     let pairs = (plan.pairs || []).slice(); if (!pairs.length) pairs.push({ said: '', changed: '' });
@@ -15812,7 +15863,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${APP_TRANSLATION && ['plan', 'question', 'accepted'].includes(pl.status) ? '<h2>Your plan in other languages</h2><div id="trPlan"></div>' : ''}
       <h2>Appraisal page</h2>
       <div class="card">
-        <label class="f" for="plAddr" style="margin-top:0">Property address</label><input type="text" id="plAddr" value="${esc(pl.address)}" ${editable ? '' : 'disabled'}><div id="crPl" class="no-print"></div>
+        <label class="f" for="plAddr" style="margin-top:0">Property address</label><input type="text" id="plAddr" value="${esc(pl.address)}" ${editable ? '' : 'disabled'}>${plProps ? '<div id="plMatches" class="no-print"></div>' : ''}<div id="crPl" class="no-print"></div>
         <div class="row2 stack"><div><label class="f" for="plCName">Vendor's name</label><input type="text" id="plCName" value="${esc(pl.contact_name || '')}" ${editable ? '' : 'disabled'}></div><div><label class="f" for="plCEmail">Vendor's email</label><input type="email" id="plCEmail" value="${esc(pl.contact_email || '')}" ${pl.status === 'appraisal' ? '' : 'disabled'}></div></div>
         <div class="row2 stack"><div><label class="f" for="plMethod">Sale method</label><select id="plMethod" ${editable ? '' : 'disabled'}>${methods.map(m => `<option ${ap.method === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div><div><label class="f" for="plPrice">Indicative price</label><input type="text" id="plPrice" value="${esc(ap.price || '')}" placeholder="For example: $850,000 to $900,000" ${editable ? '' : 'disabled'}></div></div>
         <div class="row2 stack"><div><label class="f" for="plStart">Start date</label><input type="text" id="plStart" value="${esc(ap.start || '')}" placeholder="For example: early February" ${editable ? '' : 'disabled'}></div><div><label class="f" for="plMkt">Marketing</label><input type="text" id="plMkt" value="${esc(ap.marketing || '')}" placeholder="For example: Premium package, $5,800" ${editable ? '' : 'disabled'}></div></div>
@@ -15829,9 +15880,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     crPrelistingHook(pl, id);
     const ppb = $('#plProp'); if (ppb) ppb.addEventListener('click', () => viewProperty(pl.property_id));
     const readAp = () => ({ address: $('#plAddr').value.trim(), contact_name: $('#plCName').value.trim(), contact_email: $('#plCEmail').value.trim().toLowerCase(), appraisal: { method: $('#plMethod').value, price: $('#plPrice').value.trim(), start: $('#plStart').value.trim(), marketing: $('#plMkt').value.trim(), note: $('#plNote').value.trim(), link: $('#plLink').value.trim() } });
+    // choosing a file opens a new set on that file (its owner, and its latest sealed appraisal's figures, come with it)
+    const plPick = plProps ? addrPicker({ input: $('#plAddr'), box: $('#plMatches'), props: plProps, attr: 'pl-prop', pick: 'Use this file', differId: 'plDiffer',
+      onPick: id2 => viewPrelistingAgent(null, id2), onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+    // the marks: a box holding the appraisal's value says so; a blank box on a saved set offers it
+    const plMarks = () => { if (!AF || !editable) return; PL_AF.forEach(([k, el, f]) => {
+      const box = $('#' + el), v = AF[f]; if (!box || !v) return; let n = $(`[data-apfrom="${k}"]`);
+      if (!n) { box.insertAdjacentHTML('afterend', `<p class="small ifrom no-print" data-apfrom="${k}" style="margin:6px 0 0"></p>`); n = $(`[data-apfrom="${k}"]`); }
+      const cur = box.value.trim();
+      if (cur === v) n.innerHTML = `<span class="src-badge">${esc(AF.label)}</span>`;
+      else if (!cur && id) { n.innerHTML = `<button class="btn link" type="button" data-apuse="${k}">Use from your appraisal: <span translate="no">${esc(k === 'link' ? 'its permanent link' : v)}</span></button>`; $('[data-apuse]', n).addEventListener('click', () => { box.value = v; plMarks(); }); }
+      else n.innerHTML = ''; n.hidden = !n.innerHTML; }); };
+    plMarks(); PL_AF.forEach(([, el]) => { const b = $('#' + el); if (b) { b.addEventListener('input', plMarks); b.addEventListener('change', plMarks); } });
     const sa = $('#plSaveAp'); if (sa) sa.addEventListener('click', async () => {
       const row = readAp(), e = $('#plApErr');
       if (!row.address) return e.textContent = 'Add the property address.';
+      // a typed address already on file joins that file rather than making a second one (prelisting_before makes a new file whenever
+      // none is given)
+      if (plPick) { const blk = addrPickerBlock(plPick.state()); if (blk) return e.textContent = blk; }
       if (!EMAIL_RE.test(row.contact_email)) return e.textContent = 'Add the vendor\'s email. They sign in with it.';
       if (row.appraisal.link && !/^https:\/\//.test(row.appraisal.link)) return e.textContent = 'The appraisal link needs to start with https://';
       if (pl.status !== 'appraisal') delete row.contact_email;
@@ -17081,7 +17147,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function offersLoad(pid) {
     const [lk, ofs, wd] = await Promise.all([ofSafe(sb.from('offer_links').select('*').eq('property_id', pid)), ofSafe(sb.from('property_offers').select('*').eq('property_id', pid).order('received_at', { ascending: false })), ofWording()]);
     const ng = ((await ofSafe(sb.from('offer_settings').select('resign_every_round,link_changes_default'))) || [])[0] || {};
-    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual'), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng };
+    // the signed agreement in force (newest signed or countersigned, not ended or cancelled): its chattels start the buyers' list
+    const sag = ((await ofSafe(sb.from('agreements').select('id,status,answers,signed_at,countersigned_at,created_at').eq('property_id', pid).in('status', ['signed', 'countersigned']).order('created_at', { ascending: false }))) || [])[0] || null;
+    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual'), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng, sag };
   }
   function ofRowHTML(o, X) {
     const d = o.details || {}, chk = OF.checkDates(d, { asAt: o.as_at, province: o.province, ksDays: X.ks }), L = OF.longDate;
@@ -17093,6 +17161,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <span class="small">${esc(fmtDT(o.received_at))}${o.source === 'agent' ? ' · entered by you' : ''}</span>
       ${flags.length ? `<span class="of-flags">${flags.map(([t, c]) => `<span class="pill ${c}">${esc(t)}</span>`).join('')}</span>` : ''}</button></li>`;
   }
+  // Tim's rule of 27 November 2026, one chattels list: while the list buyers see is empty, it starts from the signed agreement's chattels
+  // (the ticked list, one per line), shown in the box and marked, saved only when Tim taps Save chattels. The agreement's "Anything else
+  // staying or going?" words are shown beside it, not added, as they can name things that go. A saved list is never replaced, and an
+  // offer already made keeps the list it was made with (chattels_listed, recorded by the server).
+  const ofChFromAg = X => { const a = X && X.sag, an = (a && a.answers) || {};
+    return { list: (Array.isArray(an.chattels) ? an.chattels : []).map(x => String(x || '').trim()).filter(Boolean).slice(0, 60), other: String(an.chatOther || '').trim(), at: a ? a.countersigned_at || a.signed_at || a.created_at : null }; };
   function offersTileHTML(p, X) {
     const okStage = OFFER_STAGES.includes(p.stage), l = X.link, on = !!(l && l.open && okStage);
     if (!okStage && !l && !X.offers.length) return '';
@@ -17109,7 +17183,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${spam.length ? `<details class="of-more of-spam" id="offSpam"><summary class="small">Possible spam (${spam.length})</summary><p class="small" style="margin:4px 0">Sent with the form's hidden field filled in, which is usually a robot. Kept in case one is real. You weren't emailed about these.</p><ul class="of-list">${spam.map(o => ofRowHTML(o, X)).join('')}</ul></details>` : ''}
       ${drTileHTML(X)}
       <details class="of-more" id="offChD"><summary class="small">Chattels buyers see (${((l && l.chattels) || []).length || 'none yet'})</summary>
-        <label class="f" for="offCh">One chattel per line. With none, buyers see "Tim will confirm the chattels list with you".</label><textarea id="offCh" rows="5">${esc(((l && l.chattels) || []).join('\n'))}</textarea>
+        <label class="f" for="offCh">One chattel per line. With none, buyers see "Tim will confirm the chattels list with you".</label><textarea id="offCh" rows="5">${esc((((l && l.chattels) || []).length ? l.chattels : ofChFromAg(X).list).join('\n'))}</textarea>
+        ${!((l && l.chattels) || []).length && ofChFromAg(X).list.length ? `<p class="small ifrom" id="offChFrom" style="margin:6px 0 0"><span class="src-badge">From the signed agency agreement of ${esc(apDayWords(ofChFromAg(X).at))}</span> Not saved yet: check the list, then tap Save chattels.</p>` : ''}
+        ${!((l && l.chattels) || []).length && ofChFromAg(X).other ? `<p class="small" style="margin:4px 0 0">The agreement also says: "<span translate="no">${esc(ofChFromAg(X).other)}</span>". Add anything from it that stays.</p>` : ''}
         <div class="toolbar"><button class="btn ghost" type="button" id="offChSave">Save chattels</button></div></details>
       <details class="of-more" id="offSetD"><summary class="small">Link and settings</summary>
         ${l ? '<div class="toolbar"><button class="btn ghost" type="button" id="offRegen">Make a new link</button></div><p class="small" style="margin:0">A new link stops the old link and QR code working straight away.</p>' : ''}
@@ -20235,6 +20311,72 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the same, read at most every 20 seconds (asked on every property page); forgotten whenever Tim removes or brings back a file
   let GONE_CACHE = null;
   async function propsGoneQuick() { if (GONE_CACHE && Date.now() - GONE_CACHE.at < 20000) return GONE_CACHE.set; const set = await propsGone(); GONE_CACHE = { at: Date.now(), set }; return set; }
+
+  /* ───────── Appraisal and address flow (Tim, 4 December 2026) ───────── */
+  // THE latest sealed appraisal of a property: one rule for every page that draws on it ("Use the latest sealed appraisal", clause 23.1,
+  // since 037; the Questions before we meet boxes and the agreement's page 1 suggestions since this build). The newest copy sent and
+  // sealed for the property, by when it was sent, leaving out any appraisal Tim has archived or removed (058's shelf). A draft never has
+  // a sealed copy, so it is never the source. null when there is none; throws when it couldn't be read (the shelf too: a failed shelf
+  // read must not let an archived one through).
+  async function apLatestSent(pid) {
+    if (!okId(pid)) return null;
+    const { data, error } = await sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,sent_at,sealed_at,content').eq('property_id', pid).order('sent_at', { ascending: false });
+    if (error) throw error;
+    const rows = (data || []).filter(s => s && s.sealed_at && s.sent_at && s.chain_id && s.version); if (!rows.length) return null;
+    const sh = await sb.from('record_shelf').select('record_id').eq('kind', 'appraisal');
+    if (sh.error) throw sh.error;
+    const off = new Set((sh.data || []).map(x => x.record_id));
+    return rows.find(s => !off.has(s.appraisal_id)) || null;
+  }
+  // what a sealed copy says, in the words the boxes take. Price: one range as it is; two as "<range> in current condition, <range> with
+  // preparation" (Tim: "Both, labelled"; never "as is"); more than two, each with its own part's name. Marketing: the recommended
+  // plan's name and price, never a fee or commission. The link: the copy's own permanent link, as clause 23.1 uses.
+  const AP_METHOD_OF = { deadline: 'Deadline sale', tender: 'Tender', auction: 'Auction', eoi: 'Expressions of interest', negotiation: 'Price by negotiation' };
+  const AP_METHOD_LIST = ['Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
+  const apDayWords = d => { const x = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? d + 'T12:00:00' : d); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
+  function apFacts(s) {
+    const c = (s && s.content) || {}, f = c.fields || {}, secs = Array.isArray(c.sections) ? c.sections : [];
+    const rs = (Array.isArray(f.ranges) ? f.ranges : []).filter(r => r && +r.low > 0 && +r.high > 0), rng = r => APPR.fmtRange(r);
+    const m = f.method || {}, nm = String(m.name || '').trim(), method = AP_METHOD_OF[m.key] || (AP_METHOD_LIST.includes(nm) ? nm : '');
+    const part = r => { const o = String(r.option || '').trim(); return o && !APPR.wordingProblem(o) ? ' (' + o + ')' : ''; };
+    const price = rs.length === 2 ? rng(rs[0]) + ' in current condition, ' + rng(rs[1]) + ' with preparation' : rs.length === 1 ? rng(rs[0]) : rs.map(r => rng(r) + part(r)).join(', ');
+    const cl = secs.find(x => x && x.type === 'closer'), start = cl && /^\d{4}-\d{2}-\d{2}$/.test(String(cl.start || '')) ? cl.start : '';
+    const pl = secs.filter(x => x && x.type === 'plans').map(x => (Array.isArray(x.items) ? x.items : []).find(i => i && i.rec)).find(Boolean);
+    const marketing = pl ? [String(pl.name || '').trim(), +pl.price > 0 ? APPR.dollars(+pl.price) : ''].filter(Boolean).join(', ') : '';
+    // the commission example takes one figure: the middle of each range, to the nearest thousand, offered with its range
+    const mids = rs.map((r, i) => ({ value: String(Math.round((+r.low + +r.high) / 2000) * 1000), range: rng(r), name: rs.length === 2 ? ['in current condition', 'with preparation'][i] : '' }));
+    return { method, price, start, startWords: start ? apDayWords(start) : '', marketing, mids, link: apVersionUrl(s.chain_id, s.version), at: s.sent_at, label: 'From your appraisal of ' + apDayWords(s.sent_at) };
+  }
+
+  // ONE "Already on file" picker. An address box offers the property files it matches, so a property stays on one file: the same address
+  // written the same way, or another way ("Rd" for "Road", extra commas, "Flat 2, 14" for "2/14": 034's matching, APPR.addrMatch), comes
+  // first and stops a new file being made from the box until Tim chooses it or (for the loose match only) says it's a different property.
+  // props: the files as Tim's normal read returns them (058: a file in Removed is never among them). Used by New appraisal, Questions
+  // before we meet and Let's agree. (First visit and Disclosures check still have their own older copies, which match less loosely.)
+  // o: { input, box, props, attr (the button's data attribute), pick (its words), onPick(id, btn), differId, onDiffer, onState(st) }.
+  // Without onDiffer, "It's a different property" just lets the page go ahead. st: { exact, same, differ }.
+  const addrNorm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
+  function addrPicker(o) {
+    let differ = false, st = { exact: null, same: null, differ: false };
+    const draw = () => {
+      const raw = o.input.value, q = addrNorm(raw); let m = [];
+      const exactOf = p => addrNorm(p.address) === q, kind = p => exactOf(p) ? 'same' : APPR.addrMatch(p.address, raw);
+      if (q.length >= 3) m = (o.props || []).filter(p => { const a = addrNorm(p.address); return a && (kind(p) || a.includes(q) || q.includes(a) || (q.split(' ').length > 1 && q.split(' ').slice(0, 2).join(' ') === a.split(' ').slice(0, 2).join(' '))); })
+        .sort((x, y) => ({ same: 2, maybe: 1 }[kind(y)] || 0) - ({ same: 2, maybe: 1 }[kind(x)] || 0)).slice(0, 6);
+      const ex = m.find(exactOf) || null, sm = ex ? null : m.find(p => kind(p) === 'same') || null;
+      st = { exact: ex, same: sm, differ: !ex && !!sm && differ };
+      o.box.innerHTML = m.length ? `<p class="small" style="margin:12px 0 6px">${ex || sm ? 'Already on file. Choose it to keep one record of the property:' : 'Possibly on file. If it is the same property, choose it to keep one record:'}</p>${m.map(p => `<div class="card tight insp-match"><div><strong translate="no">${esc(p.address)}</strong><br>${stagePill(p.stage)}${kind(p) === 'maybe' ? ' <span class="small">possible match</span>' : ''}</div><button class="btn ${kind(p) === 'same' ? 'primary' : 'ghost'}" type="button" data-${o.attr}="${esc(p.id)}">${esc(o.pick)}</button></div>`).join('')}`
+        + (sm && !st.differ ? `<div class="toolbar"><button class="btn ghost" type="button" id="${o.differId}">It's a different property</button></div>` : '') : '';
+      $$(`[data-${o.attr}]`, o.box).forEach(b => b.addEventListener('click', () => o.onPick(b.getAttribute('data-' + o.attr), b)));
+      const df = $('#' + o.differId, o.box); if (df) df.addEventListener('click', () => { if (o.onDiffer) return o.onDiffer(df); differ = true; draw(); });
+      if (o.onState) o.onState(st);
+    };
+    o.input.addEventListener('input', () => { differ = false; draw(); });
+    draw();
+    return { state: () => st, draw };
+  }
+  // the words under a page's save button while a typed address is one already on file
+  const addrPickerBlock = st => st.exact ? 'This address is already on file. Choose it under the address, so the property keeps one file.' : st.same && !st.differ ? 'This address looks like one on file. Choose it under the address, or tap "It\'s a different property".' : '';
   const shelfGoneOn = at => new Date(Date.parse(at) + SHELF_DAYS * 864e5);
   const shelfDue = s => s.state === 'removed' && Date.now() >= shelfGoneOn(s.at).getTime();
   // "today", else "1 Dec" (with the year when it isn't this one), in New Zealand time
@@ -20506,26 +20648,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#apsTplWrap').addEventListener('change', e => { if (e.target && e.target.name === 'apsTpl') tplTapped = true; });
     const tplFollow = () => { const raw = $('#apsAddr').value, same = props.find(x => norm(x.address) === norm(raw) || APPR.addrMatch(x.address, raw) === 'same');
       const sub = String(same ? propSub(same) : APPR.suburbOf(raw)).trim(); if (sub === tplSub) return; tplSub = sub; $('#apsTplWrap').innerHTML = tplPickerHTML(tpls, sub, tplTapped ? tplPicked() : null); };
-    const draw = () => {
-      const raw = $('#apsAddr').value, q = norm(raw); let m = [];
-      // 034: the same property written another way ("Rd" for "Road", extra commas, "Flat 2, 14" for "2/14") counts as on file; one that
-      // leaves out or adds the suburb is a possible match, offered but never a block. A typed address the same as one on file can't be filed
-      // twice; a near-duplicate can, once Tim says it's a different property.
-      const exactOf = p => norm(p.address) === q, kind = p => exactOf(p) ? 'same' : APPR.addrMatch(p.address, raw);
-      if (q.length >= 3) m = props.filter(p => { const a = norm(p.address); return a && (kind(p) || a.includes(q) || q.includes(a) || (q.split(' ').length > 1 && q.split(' ').slice(0, 2).join(' ') === a.split(' ').slice(0, 2).join(' '))); })
-        .sort((x, y) => ({ same: 2, maybe: 1 }[kind(y)] || 0) - ({ same: 2, maybe: 1 }[kind(x)] || 0)).slice(0, 6);
-      const exact = m.some(exactOf), same = !exact && m.some(p => kind(p) === 'same');
-      $('#apsMatches').innerHTML = m.length ? `<p class="small" style="margin:12px 0 6px">${exact || same ? 'Already on file. Choose it to keep one record of the property:' : 'Possibly on file. If it is the same property, choose it to keep one record:'}</p>${m.map(p => `<div class="card tight insp-match"><div><strong translate="no">${esc(p.address)}</strong><br>${stagePill(p.stage)}${kind(p) === 'maybe' ? ' <span class="small">possible match</span>' : ''}</div><button class="btn ${kind(p) === 'same' ? 'primary' : 'ghost'}" type="button" data-aps-prop="${esc(p.id)}">Appraise this one</button></div>`).join('')}`
-        + (same ? `<div class="toolbar"><button class="btn ghost" type="button" id="apsDiffer">It's a different property</button></div>` : '') : '';
-      const nb = $('#apsNewAddr'); nb.disabled = exact || same; atBtn(nb, exact ? 'This address is already on file. Choose it above.' : same ? 'This address looks like one on file. Choose it above, or say it\'s a different property.' : '', 'err');
+    // 034: the same property written another way ("Rd" for "Road", extra commas, "Flat 2, 14" for "2/14") counts as on file; one that
+    // leaves out or adds the suburb is a possible match, offered but never a block. A typed address the same as one on file can't be filed
+    // twice; a near-duplicate can, once Tim says it's a different property. The shared picker (addrPicker) since 4 December 2026.
+    addrPicker({ input: $('#apsAddr'), box: $('#apsMatches'), props, attr: 'aps-prop', pick: 'Appraise this one', differId: 'apsDiffer',
+      onState: st => { const nb = $('#apsNewAddr'), exact = !!st.exact, same = !!st.same; nb.disabled = exact || same; if (exact || same || document.getElementById('bn-apsNewAddr')) atBtn(nb, exact ? 'This address is already on file. Choose it above.' : same ? 'This address looks like one on file. Choose it above, or say it\'s a different property.' : '', 'err'); },
       // a property on file: its own suburb picks the template, unless Tim has picked one himself
-      $$('[data-aps-prop]').forEach(b => b.addEventListener('click', async () => { const pr = props.find(x => x.id === b.dataset.apsProp), sg = pr && !tplTapped ? APPR.suggestTemplate(tpls, propSub(pr)) : null;
-        const d = await apsStart(b.dataset.apsProp, null, b, false, sg ? sg.id : tplPicked()); if (d) apsOpenSetup(d.appraisal_id); }));
-      const df = $('#apsDiffer'); if (df) df.addEventListener('click', async () => { const a = $('#apsAddr').value.replace(/\s+/g, ' ').trim();
+      onPick: async (id, b) => { const pr = props.find(x => x.id === id), sg = pr && !tplTapped ? APPR.suggestTemplate(tpls, propSub(pr)) : null;
+        const d = await apsStart(id, null, b, false, sg ? sg.id : tplPicked()); if (d) apsOpenSetup(d.appraisal_id); },
+      onDiffer: async df => { const a = $('#apsAddr').value.replace(/\s+/g, ' ').trim();
         if (!confirm('Start a new property file for ' + a + '? It will be kept apart from the one that looks the same, and your choice is recorded.')) return;
-        const d = await apsStart(null, a, df, true, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); });
-    };
-    $('#apsAddr').addEventListener('input', draw); $('#apsAddr').addEventListener('input', tplFollow);
+        const d = await apsStart(null, a, df, true, tplPicked()); if (d) apsOpenSetup(d.appraisal_id); } });
+    $('#apsAddr').addEventListener('input', tplFollow);
     $('#apsNewAddr').addEventListener('click', async e => {
       const b = e.currentTarget, a = $('#apsAddr').value.replace(/\s+/g, ' ').trim();
       if (a.length < 3) { atBtn(b, 'Add the address.', 'err'); return; }
