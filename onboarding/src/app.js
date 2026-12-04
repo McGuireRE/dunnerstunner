@@ -1681,7 +1681,7 @@ function lawyerForm(id, title, blurb) {
       const rm = $('#pfRemove'); if (rm) rm.addEventListener('click', async () => {
         rm.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'remove' }); } catch (e) { r = { error: e }; }
         if (r.error) { rm.disabled = false; atBtn(rm, netErr(r.error) ? 'Not removed. Check you have signal, then try again.' : (r.error.message || 'Not removed. Try again.'), 'err'); return; }
-        JDIRTY = false; toast(`Removed. It waits in Properties, under Removed, for ${SHELF_DAYS} days.`); DASH_FILTER = 'all'; portalNav('properties');
+        GONE_CACHE = null; JDIRTY = false; toast(`Removed. It waits in Properties, under Removed, for ${SHELF_DAYS} days.`); DASH_FILTER = 'all'; portalNav('properties');
       });
     }
     // 058: Tim's own, optional start for the Healthy Homes checklist (only a rental needs one)
@@ -2845,7 +2845,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
       if (r.error) { b.disabled = false; atBtn(b, netErr(r.error) ? 'Not brought back. Check you have signal, then try again.' : (r.error.message || 'Not brought back. Try again.'), 'err'); return; }
-      toast('Brought back'); viewAgentDashboard();
+      GONE_CACHE = null; toast('Brought back'); viewAgentDashboard();
     }));
     top();
   }
@@ -9257,9 +9257,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); if (!error && data) { props = data; try { localStorage.setItem('fvProps', JSON.stringify(data.map(p => ({ id: p.id, address: p.address })))); } catch (_) { } } } catch (_) { }
     if (!props) { try { props = JSON.parse(localStorage.getItem('fvProps') || '[]'); } catch (_) { props = []; } }
     try { const { data, error } = await sb.from('prelistings').select('id,address,contact_name,contact_email,status,property_id,created_at').neq('status', 'closed').order('created_at', { ascending: false }); if (!error && data) pls = data; } catch (_) { }
-    const gone = await propsGone();   // 058: nothing from a file in Removed is offered here
+    const gone = await propsGone();   // 058: nothing from a file in Removed is offered here (a visit with notes still on this phone is never hidden)
     pls = pls.filter(l => !gone.has(l.property_id));
-    const mine = (await fvAll()).filter(v => !gone.has(v.pid)).sort((a, b) => (a.updated_at || '') < (b.updated_at || '') ? 1 : -1);
+    const mine = (await fvAll()).filter(v => !gone.has(v.pid) || fvPending(v)).sort((a, b) => (a.updated_at || '') < (b.updated_at || '') ? 1 : -1);
     if (pidGiven) { const p = props.find(x => x.id === pidGiven); return fvBegin({ from: 'address', pid: pidGiven, address: p ? p.address : '' }); }
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
     main().innerHTML = `<div class="view-pad" id="fvStart">
@@ -9896,7 +9896,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     if (!hit) { portalChrome(); return viewPortalMissing(); }
     const tok = {}; ROUTE_OPENING = tok;
-    try { portalChrome(); await hit[2](...hit[0].slice(1)); }
+    try { portalChrome();
+      // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
+      const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
+      if (pm && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;
+      await hit[2](...hit[0].slice(1)); }
     catch (e) { console.error(e); if (CUR === path) viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; portalChrome(); }
   }
@@ -10119,6 +10123,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const SHELF_DAYS = 30;
   async function shelfRows(kind) { try { const { data, error } = await sb.from('record_shelf').select('kind,record_id,state,at,label,kept').eq('kind', kind); return error || !Array.isArray(data) ? [] : data.filter(r => okId(r.record_id)); } catch (_) { return []; } }
   async function propsGone() { return new Set((await shelfRows('property')).filter(s => s.state === 'removed').map(s => s.record_id)); }
+  // the same, read at most every 20 seconds (asked on every property page); forgotten whenever Tim removes or brings back a file
+  let GONE_CACHE = null;
+  async function propsGoneQuick() { if (GONE_CACHE && Date.now() - GONE_CACHE.at < 20000) return GONE_CACHE.set; const set = await propsGone(); GONE_CACHE = { at: Date.now(), set }; return set; }
   const shelfGoneOn = at => new Date(Date.parse(at) + SHELF_DAYS * 864e5);
   const shelfDue = s => s.state === 'removed' && Date.now() >= shelfGoneOn(s.at).getTime();
   // "today", else "1 Dec" (with the year when it isn't this one), in New Zealand time
@@ -10129,6 +10136,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a property file in Removed, opened from an old link: what happened to it, and Bring back while it can be
   async function propGoneShow(id) {
     const s = (await shelfRows('property')).find(x => x.record_id === id && x.state === 'removed'); if (!s) return false;
+    header('Property file', '', 0); actions(false);
     const late = shelfDue(s);
     main().innerHTML = `<div class="view-pad" id="pfGone"><h1 translate="no">${esc(s.label || 'Property file')}</h1>
       <div class="card note tight"><p class="small" style="margin:0 0 8px">${late ? `This file was removed more than ${SHELF_DAYS} days ago, so it can no longer be brought back here.` : `This file is in Removed. You can bring it back until ${esc(shortDay(shelfGoneOn(s.at)))}.`}</p>
@@ -10136,7 +10144,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const b = $('#pfBringBack'); if (b) b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'restore' }); } catch (e) { r = { error: e }; }
       if (r.error) { b.disabled = false; atBtn(b, shelfErr(r.error, 'Not brought back.'), 'err'); return; }
-      toast('Brought back'); viewProperty(id);
+      GONE_CACHE = null; toast('Brought back'); portalOpen(CUR);
     });
     top(); return true;
   }
@@ -10180,6 +10188,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let rows = []; try { rows = (await must(sb.from('appraisal_views').select('id,title,address,status,updated_at,prepared_for').order('updated_at', { ascending: false }))) || []; } catch (_) { rows = []; }
     const shelf = await shelfRows('appraisal');
     let snaps = []; try { const { data, error } = await sb.from('appraisal_snapshots').select('appraisal_id,sent_at'); if (!error && Array.isArray(data)) snaps = data; } catch (_) { }
+    // what the database will refuse to delete even though it was never sent: an update of a sent appraisal, and one that Questions
+    // before we meet were started from. Their rows offer Archive only (the database decides either way).
+    const noDel = new Set(); try { const [v, l] = await Promise.all([sb.from('appraisal_versions').select('appraisal_id'), sb.from('prelistings').select('appraisal_id')]);
+      ((v && v.data) || []).concat((l && l.data) || []).forEach(x => { if (x && x.appraisal_id) noDel.add(x.appraisal_id); }); } catch (_) { }
     if (keep === true ? !$('#apvList') : !$('#main .loading')) return;   // Tim has moved on
     rows = rows.filter(r => okId(r.id));
     const on = {}; shelf.forEach(s => { on[s.record_id] = s; });
@@ -10194,8 +10206,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const t0 = (r.title || '').trim(), name = street || (/^market appraisal$/i.test(t0) ? '' : t0) || 'No address yet';   // as appraisal_shelf_label names it
       const acts = [plink(`appraisals/${r.id}`, 'Open', 'btn ghost'), sent ? plink(`appraisals/${r.id}/copy`, 'Their copy', 'btn ghost') : plink(`appraisals/${r.id}/present`, 'Present', 'btn ghost'),
         `<button class="btn ghost" type="button" data-apvdo="${arch ? 'unarchive' : 'archive'}" data-id="${esc(r.id)}">${arch ? 'Back to the list' : 'Archive'}</button>`,
-        sent ? '' : `<button class="btn ghost btn-danger" type="button" data-apvdo="remove" data-id="${esc(r.id)}">Delete</button>`].join('');
+        sent || noDel.has(r.id) ? '' : `<button class="btn ghost btn-danger" type="button" data-apvdo="remove" data-id="${esc(r.id)}">Delete</button>`].join('');
       const why = sent ? `Sent${sentOn(r.id) ? ' ' + esc(shortDay(sentOn(r.id))) : ''}, so it can't be deleted. ${arch ? 'It is archived: off your list, with their link and sealed copy as they are.' : 'Archiving takes it off this list; their link and sealed copy stay as they are.'}`
+        : noDel.has(r.id) ? 'It can\'t be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it. It can be archived.'
         : `Never sent, so it can be deleted. It sits in Removed for ${SHELF_DAYS} days first.`;
       return `<tr class="click" data-apvrow="${esc(r.id)}"><td><strong translate="no">${esc(name)}</strong><span class="small p-sub">${[suburb ? `<span translate="no">${esc(suburb)}</span>` : '', (r.prepared_for || '').trim() ? `<span translate="no">${esc(r.prepared_for.trim())}</span>` : 'no owner yet', esc(when)].filter(Boolean).join(' · ')}</span></td>
         <td><span class="pill ${sent ? 'signed' : 'of-draft'}">${sent ? 'Sent' : 'Draft'}</span></td>

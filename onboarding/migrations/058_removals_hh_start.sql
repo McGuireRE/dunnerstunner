@@ -17,8 +17,14 @@
 -- Where a record sits is kept in one new table, record_shelf, beside the records (never on them), so a sent appraisal's row never
 -- changes. Only the functions below write it; Tim reads it.
 --
--- Additive: one table, one read policy on properties, new functions. No existing function, trigger or policy is changed or replaced.
--- Applying it moves nothing: record_shelf starts empty.
+-- A removed file takes no new work and never takes its address back by itself (independent review, 4 December 2026): two small new
+-- triggers. One keeps a removed file's address blank whatever writes to it (the triggers that copy a draft agreement's or a
+-- pre-listing's address onto its property still run; their other changes land as before). The other refuses a new first visit,
+-- disclosures check, appraisal, agreement or Questions before we meet on a removed file ("Bring it back first"), so nothing started
+-- from an old link or a phone's saved list can land on a file Tim can't see.
+--
+-- Additive: one table, one read policy on properties, new functions, new triggers. No existing function, trigger or policy is changed
+-- or replaced. Applying it moves nothing: record_shelf starts empty.
 
 create table public.record_shelf (
   kind text not null check (kind in ('appraisal', 'property')),
@@ -54,6 +60,35 @@ create function public.appraisal_shelf_label(p_address text, p_title text) retur
   select left(coalesce(nullif(btrim(p_address), ''), case when lower(btrim(coalesce(p_title, ''))) in ('', 'market appraisal') then null else btrim(p_title) end, 'No address yet'), 400)
 $$;
 revoke all on function public.appraisal_shelf_label(text, text) from public, anon, authenticated;
+
+-- a removed file's address stays released: anything that writes an address onto it while it is in Removed leaves it blank
+-- (agent_property_shelve takes the file off the shelf before it puts the address back)
+create function public.guard_removed_property() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.address is distinct from old.address and btrim(coalesce(new.address, '')) <> '' and public.property_is_removed(old.id) then
+    new.address := '';
+  end if;
+  return new;
+end $$;
+revoke all on function public.guard_removed_property() from public, anon, authenticated;
+create trigger removed_property_address before update of address on public.properties for each row execute function public.guard_removed_property();
+
+-- and it takes no new work
+create function public.guard_removed_file() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.property_id is not null and public.property_is_removed(new.property_id) then
+    raise exception 'This property file is in Removed. Bring it back first';
+  end if;
+  return new;
+end $$;
+revoke all on function public.guard_removed_file() from public, anon, authenticated;
+create trigger removed_file_guard before insert on public.first_visits for each row execute function public.guard_removed_file();
+create trigger removed_file_guard before insert on public.property_inspections for each row execute function public.guard_removed_file();
+create trigger removed_file_guard before insert on public.appraisal_views for each row execute function public.guard_removed_file();
+create trigger removed_file_guard before insert on public.agreements for each row execute function public.guard_removed_file();
+create trigger removed_file_guard before insert on public.prelistings for each row execute function public.guard_removed_file();
 
 -- why an appraisal can't be deleted ('' when it can): only a draft that was never sent and that nothing kept for good points at
 create function public.appraisal_delete_block(p_id uuid) returns text
@@ -232,7 +267,7 @@ grant execute on function public.agent_property_removable(uuid) to authenticated
 -- remove a property file started by mistake, or bring it back within 30 days
 create function public.agent_property_shelve(p_id uuid, p_action text) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare p public.properties; s public.record_shelf; me text := coalesce(auth.jwt()->>'email', ''); why text; addr text; n integer := 0;
+declare p public.properties; s public.record_shelf; me text := coalesce(auth.jwt()->>'email', ''); why text; addr text; other text; n integer := 0;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_action is null or p_action not in ('remove', 'restore') then raise exception 'Unknown action'; end if;
@@ -263,12 +298,15 @@ begin
   if s.state is distinct from 'removed' then raise exception 'This file isn''t in Removed'; end if;
   if s.at < now() - interval '30 days' then raise exception 'It has been more than 30 days, so this file can no longer be brought back here'; end if;
   addr := coalesce(s.kept->>'address', '');
-  if length(btrim(addr)) >= 3 and exists (select 1 from public.properties o where o.id <> p_id
-        and lower(trim(regexp_replace(o.address, '\s+', ' ', 'g'))) = lower(trim(regexp_replace(addr, '\s+', ' ', 'g')))) then
-    raise exception 'Another property file now has this address (%). Use that file, or remove it first', btrim(addr);
+  -- the same address written exactly, or as agent_appraisal_create would match it ("Rd" for "Road")
+  select o.address into other from public.properties o where o.id <> p_id and btrim(o.address) <> ''
+     and (lower(trim(regexp_replace(o.address, '\s+', ' ', 'g'))) = lower(trim(regexp_replace(addr, '\s+', ' ', 'g'))) or public.appraisal_addr_same(o.address, addr))
+   order by o.created_at limit 1;
+  if length(btrim(addr)) >= 3 and other is not null then
+    raise exception 'Another property file now has this address (%). Use that file, or remove it first', btrim(other);
   end if;
-  update public.properties set address = case when btrim(address) = '' then addr else address end where id = p_id;
-  delete from public.record_shelf where kind = 'property' and record_id = p_id;
+  delete from public.record_shelf where kind = 'property' and record_id = p_id;   -- off the shelf first, so its address can go back
+  update public.properties set address = addr where id = p_id;
   -- the appraisal drafts that came off with it come back, as they were (an archived one to Archived)
   update public.record_shelf set state = 'archived', at = now(), by = me, kept = '{}'::jsonb
    where kind = 'appraisal' and state = 'removed' and kept->>'with_property' = p_id::text and coalesce((kept->>'archived')::boolean, false);
@@ -279,8 +317,9 @@ end $$;
 revoke all on function public.agent_property_shelve(uuid, text) from public, anon;
 grant execute on function public.agent_property_shelve(uuid, text) to authenticated;
 
--- Tim starts a Healthy Homes checklist himself, on the newest agreement in force for the property (the record vendor_form_start
--- makes when a vendor asks for one). Only this checklist: the Vendor Declaration stays the vendors' own to start.
+-- Tim starts a Healthy Homes checklist himself, on the property's agreement in force (its newest that isn't ended or cancelled, which
+-- must be signed: with a newer draft under way there is nothing to start it on, as on the page). It is the record vendor_form_start
+-- makes when a vendor asks for one. Only this checklist: the Vendor Declaration stays the vendors' own to start.
 create function public.agent_form_start(p_property uuid, p_kind text) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare ag public.agreements; fid uuid; me text := coalesce(auth.jwt()->>'email', 'agent');
@@ -288,8 +327,8 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if p_kind is distinct from 'healthy_homes' then raise exception 'Only the Healthy Homes checklist is started here'; end if;
   if public.property_is_removed(p_property) then raise exception 'This file is in Removed'; end if;
-  select * into ag from public.agreements where property_id = p_property and status in ('signed', 'countersigned') order by created_at desc limit 1;
-  if not found then raise exception 'This comes after the agreement is signed'; end if;
+  select * into ag from public.agreements where property_id = p_property and status not in ('ended', 'cancelled') order by created_at desc limit 1;
+  if not found or ag.status not in ('signed', 'countersigned') then raise exception 'This comes after the agreement is signed'; end if;
   select id into fid from public.property_forms where agreement_id = ag.id and kind = p_kind;
   if fid is not null then return fid; end if;
   insert into public.property_forms (property_id, agreement_id, kind, form_version, created_by)

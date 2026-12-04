@@ -137,8 +137,16 @@ const seed = () => ({
     expect((await chips(p)) === 'Drafts 3|Sent 1|Archived 0|Removed 0', scheme + ' brought back from the list: ' + (await chips(p)));
     // the database's own refusal shows under the button (Questions before we meet started from the draft)
     await setDb(p, "d.prelistings.push({ id: 'L1', address: 'x', contact_name: 'Owner Two', contact_email: 'owner.two@example.com', status: 'appraisal', property_id: 'P5', appraisal_id: 'AV1', answers: {}, plan: {}, created_at: a, updated_at: a });", now);
-    await go(p, 'appraisals'); await more(p, 'AV1'); await p.click('#apvAct-AV1 [data-apvdo="remove"]'); await wait(p);
-    expect(/Questions before we meet were started from this appraisal, so it can't be deleted\. Archive it instead/.test(await p.textContent('#apvList')) && !(await db(p)).record_shelf.length, scheme + ' a refusal is shown, and nothing moved');
+    await p.click('#apvAct-AV1 [data-apvdo="remove"]').catch(() => null); await go(p, 'appraisals'); await more(p, 'AV1');
+    // the page already knows that one: its row offers Archive only, and says why
+    expect((await actsOf(p, 'AV1')).join('|') === 'Open|Present|Archive' && /It can't be deleted: it is an update of an appraisal already sent, or Questions before we meet were started from it\. It can be archived\./.test(await p.textContent('#apvAct-AV1')), scheme + ' a draft the database would refuse has no Delete: ' + (await actsOf(p, 'AV1')));
+    r = await rpc(p, 'agent_appraisal_shelve', { p_id: 'AV1', p_action: 'remove' });
+    expect(/Questions before we meet were started from this appraisal, so it can't be deleted\. Archive it instead/.test(r.err || '') && !(await db(p)).record_shelf.length, scheme + ' and the database refuses it, moving nothing');
+    // a refusal the page did not expect shows under the button
+    await p.evaluate(() => localStorage.setItem('mockRpcError', JSON.stringify({ name: 'agent_appraisal_shelve', message: 'A vendor has answered or opened something on this appraisal, so it can\'t be deleted. Archive it instead' })));
+    await more(p, 'AV3'); await p.click('#apvAct-AV3 [data-apvdo="remove"]'); await wait(p);
+    expect(/A vendor has answered or opened something on this appraisal/.test(await p.textContent('#apvList')) && !(await db(p)).record_shelf.length, scheme + ' a refusal is shown, and nothing moved');
+    await p.evaluate(() => localStorage.removeItem('mockRpcError'));
     await setDb(p, "d.prelistings = [];");
     // ── 2. The 30 days ──
     await go(p, 'appraisals'); await more(p, 'AV3'); await doIt(p, 'AV3', 'remove');
@@ -202,6 +210,19 @@ const seed = () => ({
     expect(/came off with its property file/.test(r.err || ''), scheme + ' the database says the same');
     await go(q, 'appraisals/AV2');
     expect(/came off with its property file/.test(await q.textContent('#apvGone')) && !(await q.$('#apvBringBack')), scheme + ' and so does its old link');
+    // a removed file takes no new work, from an old link or a phone's saved list
+    for (const [fn, args] of [['agent_fv_start', { p_id: 'FVX', p_property: 'P4', p_address: '', p_from: 'address', p_prelisting: null, p_started_at: now }], ['agent_inspection_start', { p_property: 'P4', p_address: null }], ['agent_appraisal_create', { p_property: 'P4', p_address: null }]]) {
+      r = await rpc(q, fn, args); expect(/This property file is in Removed\. Bring it back first/.test(r.err || ''), scheme + ' ' + fn + ' is refused on a removed file: ' + JSON.stringify(r)); }
+    r = await q.evaluate(async () => { const c = window.supabase.createClient('x', 'y'), o = {}; for (const t of ['agreements', 'prelistings', 'first_visits']) o[t] = ((await c.from(t).insert({ property_id: 'P4', address: '1 Sneak Street' })).error || {}).message || 'ALLOWED'; return o; });
+    expect(Object.values(r).every(x => /in Removed/.test(x)), scheme + ' and so is a new agreement, questions or visit on it: ' + JSON.stringify(r));
+    // and it never takes its address back: a draft agreement on it, changed from an old link, leaves the file's address released
+    await setDb(q, "d.agreements.push({ id: 'A4', ref: 'MRE-2026-1004', property_id: 'P4', status: 'draft', address: '7 Practice Lane, Dalmore, Dunedin', config: {}, answers: {}, legal: {}, created_at: a, updated_at: a });", now);
+    await q.evaluate(async () => { await window.supabase.createClient('x', 'y').from('agreements').update({ address: '7 Practice Lane, Dalmore, Dunedin', config: { title: 'OT1/1' } }).eq('id', 'A4'); });
+    d = await db(q);
+    expect(d.properties.find(x => x.id === 'P4').address === '' && d.properties.find(x => x.id === 'P4').title_ref === 'OT1/1', scheme + ' the address stays released while the rest of the change lands: ' + JSON.stringify(d.properties.find(x => x.id === 'P4').address));
+    for (const a of ['properties/P4/agreement/A4', 'properties/P4/agreement/A4/edit', 'properties/P4/agreement/new', 'properties/P4/first-visit/new', 'properties/P4/offers/new']) { await go(q, a, 1000);
+      expect(!!(await q.$('#pfGone')), scheme + ' ' + a + ' shows the Removed notice'); }
+    await setDb(q, "d.agreements = d.agreements.filter(x => x.id !== 'A4'); d.agreement_people = (d.agreement_people || []).filter(x => x.agreement_id !== 'A4'); d.properties.find(x => x.id === 'P4').title_ref = null;");
     // the address is free again: a new file can start at it
     r = await rpc(q, 'agent_inspection_start', { p_property: null, p_address: '7 Practice Lane, Dalmore, Dunedin' });
     expect(!r.err && r.data && r.data.created_property === true, scheme + ' the same address starts a new file: ' + JSON.stringify(r));
@@ -263,6 +284,11 @@ const seed = () => ({
     expect(!(await h.$('#hhStart')), scheme + ' no Healthy Homes start on a property with no signed agreement');
     r = await rpc(h, 'agent_form_start', { p_property: 'P4', p_kind: 'healthy_homes' });
     expect(/after the agreement is signed/.test(r.err || ''), scheme + ' the database refuses it there');
+    // with a newer draft agreement under way there is nothing to start it on (as on the page)
+    await setDb(h, "d.agreements.push({ id: 'A1b', ref: 'MRE-2026-1009', property_id: 'P1', status: 'draft', address: 'x', config: {}, answers: {}, legal: {}, created_at: a, updated_at: a });", new Date(Date.now() + 60000).toISOString());
+    r = await rpc(h, 'agent_form_start', { p_property: 'P1', p_kind: 'healthy_homes' });
+    expect(/after the agreement is signed/.test(r.err || '') && !(await db(h)).property_forms.length, scheme + ' no start while a newer draft agreement is under way: ' + JSON.stringify(r));
+    await setDb(h, "d.agreements = d.agreements.filter(x => x.id !== 'A1b');");
     r = await rpc(h, 'agent_form_start', { p_property: 'P1', p_kind: 'vendor_declaration' });
     expect(/Only the Healthy Homes checklist/.test(r.err || '') && !(await db(h)).property_forms.length, scheme + ' Tim cannot start the vendors\' declaration this way');
     await go(h, 'properties/P1', 1500);

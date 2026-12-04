@@ -104,7 +104,18 @@ begin
   begin delete from public.record_shelf where record_id = p1; x := x || '/DELETE ALLOWED'; exception when others then x := x || '/refused'; end;
   execute 'reset role';
   out := out || 'tim sees the removed file ' || n || ' times, ' || m || ' others, updates ' || k || ', reads ' || w || ' shelf rows, writes ' || x || '; ';
-  if n <> 0 or m <> props0 or k <> 0 or w < 2 or x <> 'refused/refused/refused' then out := out || 'HIDING OR SHELF PRIVILEGES WRONG; '; end if;
+  -- (the run has made two files of its own by now, p1 and the held draft's, and p1 is the one hidden)
+  if n <> 0 or m <> props0 + 1 or k <> 0 or w < 2 or x <> 'refused/refused/refused' then out := out || 'HIDING OR SHELF PRIVILEGES WRONG; '; end if;
+  -- a removed file takes no new work, and never takes its address back by itself
+  x := '';
+  begin perform public.agent_fv_start(gen_random_uuid(), p1, '', 'address', null, now()); x := x || 'VISIT ALLOWED '; exception when others then x := x || 'visit:' || sqlerrm || ' '; end;
+  begin perform public.agent_inspection_start(p1, null); x := x || 'CHECK ALLOWED '; exception when others then null; end;
+  begin perform public.agent_appraisal_create(p1, null); x := x || 'APPRAISAL ALLOWED '; exception when others then null; end;
+  begin insert into public.agreements (property_id, address) values (p1, '11 Removal Road, Rollbackville'); x := x || 'AGREEMENT ALLOWED '; exception when others then null; end;
+  begin insert into public.prelistings (property_id, address, contact_name, contact_email) values (p1, '11 Removal Road, Rollbackville', 'Owner Rollback', 'owner.rollback@example.com'); x := x || 'QUESTIONS ALLOWED '; exception when others then null; end;
+  update public.properties set address = '11 Removal Road, Rollbackville', title_ref = 'RB1/1' where id = p1;
+  out := out || 'new work on a removed file: ' || x || '; its address after a write: "' || (select address from public.properties where id = p1) || '", title ' || coalesce((select title_ref from public.properties where id = p1), 'none') || '; ';
+  if x like '%ALLOWED%' or (select address from public.properties where id = p1) <> '' or (select title_ref from public.properties where id = p1) is distinct from 'RB1/1' then out := out || 'A REMOVED FILE TOOK NEW WORK OR ITS ADDRESS BACK; '; end if;
   -- a stranger (signed in, not an agent) reads nothing of the shelf and can call none of it
   perform set_config('request.jwt.claims', stranger, true);
   execute 'set local role authenticated';
@@ -129,6 +140,8 @@ begin
   out := out || 'same address, new file=' || (r->>'created_property') || ' ';
   if r->>'created_property' is distinct from 'true' or pnew = p1 then out := out || 'THE ADDRESS WAS NOT FREED; '; end if;
   begin perform public.agent_property_shelve(p1, 'restore'); out := out || 'BROUGHT BACK ONTO A TAKEN ADDRESS; '; exception when others then out := out || 'restore refused (' || sqlerrm || '); '; end;
+  update public.properties set address = '11 Removal Rd, Rollbackville' where id = pnew;   -- written another way, it is still the same address
+  begin perform public.agent_property_shelve(p1, 'restore'); out := out || 'BROUGHT BACK ONTO THE SAME ADDRESS WRITTEN ANOTHER WAY; '; exception when others then null; end;
   r := public.agent_property_shelve(pnew, 'remove');   -- the second file (a check just started on it) is itself removable
   if r->>'state' is distinct from 'removed' then out := out || 'A FILE WITH ONLY A STARTED CHECK WAS NOT REMOVABLE; '; end if;
   r := public.agent_property_shelve(p1, 'restore');
@@ -165,7 +178,7 @@ begin
   -- ── Tim's own Healthy Homes start ──
   select a.property_id, a.id into sprop, sag from public.agreements a where a.status in ('signed', 'countersigned')
      and not exists (select 1 from public.property_forms f where f.agreement_id = a.id and f.kind = 'healthy_homes')
-     and not exists (select 1 from public.agreements b where b.property_id = a.property_id and b.status in ('signed', 'countersigned') and b.created_at > a.created_at)
+     and not exists (select 1 from public.agreements b where b.property_id = a.property_id and b.status not in ('ended', 'cancelled') and b.created_at > a.created_at)
    order by a.created_at desc limit 1;
   if sprop is not null then
     select count(*) into ev0 from public.agreement_events where agreement_id = sag;

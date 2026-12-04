@@ -751,3 +751,14 @@ Technical notes only; the plan is the central build plan (its Current state says
 - **Not done here**: a removed property file is never deleted (parts of a file's history are kept for good by design; wiping one
   needs Tim's own decision and its own build). Files left in storage if the page fails between its two purge calls are retried on
   the next visit while the record remains.
+- **After the independent review (4 Dec):** a removed file takes no new work and never takes its address back by itself (two new
+  triggers, see the database notes); every `properties/<id>/...` page of a removed file shows the notice (`portalOpen` asks
+  `propsGoneQuick`, read at most every 20 seconds); a first visit with notes still on the phone is never hidden; Bring back also
+  refuses an address written another way ("Rd" for "Road"); an appraisal row offers Delete only where the database would allow it;
+  the Healthy Homes start needs the agreement in force to be the signed one. Practice run on live, rolled back: every check passed
+  (4 Dec, guards 760e3d10 and 3d0147db unchanged).
+- **Known and left** (reviewer's notes): appraisals with the older statuses ready, presented or archived all show as Draft under
+  Drafts (none on live); a file is also kept by any recorded stage change, a closed never-sent set of questions, or a parked or
+  cancelled draft agreement (erring towards keeping); person links (`crm_property_links`, `person_links`) of a removed file stay, so
+  the People build (P4) must leave out files in Removed; a client whose email is typed on a removed file and who signs in could
+  still read that file with a blank address (the policy narrows only Tim's reads; nothing was ever sent to them).

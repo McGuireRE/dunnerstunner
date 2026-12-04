@@ -1077,7 +1077,12 @@ Tests: tests/address-letter-rollback.js/.sql on the stand-in chain to 054; tests
   every row. `property_is_removed(id)` is the test (callable by a signed-in user, as the policy needs).
 - A removed file's `address` is set to '' (and kept in `record_shelf.kept`), so the address matchers in `agent_inspection_start`,
   `agent_fv_start` and `agent_appraisal_create` no longer find it and the same address can be started as a new file. Restore puts the
-  address back, and is refused while another file holds it.
+  address back, and is refused while another file holds it (written the same, or the same by `appraisal_addr_same`).
+- Two new triggers keep it that way (after the independent review): `removed_property_address` on `properties` (before update of
+  address) leaves a removed file's address blank whatever writes to it (`agreement_after` and `prelisting_after` copy an address onto
+  a property; the rest of their change still lands), and `removed_file_guard` (before insert on `first_visits`,
+  `property_inspections`, `appraisal_views`, `agreements`, `prelistings`) refuses new work on a removed file: "This property file is
+  in Removed. Bring it back first".
 - `agent_appraisal_shelve(id, action)`: archive, unarchive, remove, restore. Archive: any appraisal. Remove: only when
   `appraisal_delete_block(id)` is '' (never sent, no sealed copy, not an update of a sent one, no vendor answers or opens, no Questions
   before we meet started from it). Restore: within 30 days; not while its property file is in Removed.
@@ -1090,7 +1095,8 @@ Tests: tests/address-letter-rollback.js/.sql on the stand-in chain to 054; tests
   form, no document other than photos (and no shared photo), no check sent to vendors, no property event other than
   filed_as_different, no listing, campaign figures or buyer feedback. Removing takes its never-sent appraisal drafts with it. Nothing
   is deleted: after 30 days a removed file can no longer be restored by the function and stays hidden.
-- `agent_form_start(property, 'healthy_homes')`: Tim's own start, on the newest signed or countersigned agreement of the property; the
+- `agent_form_start(property, 'healthy_homes')`: Tim's own start, on the property's agreement in force (its newest that isn't ended or
+  cancelled), which must be signed or countersigned (so not while a newer draft agreement is under way, as on the page); the
   same `property_forms` row `vendor_form_start` makes (`created_by` his email), logged as `form_started` with `by: agent`. One per
   agreement, as before. The Vendor Declaration can't be started this way.
 Tests: tests/removals-rollback.js/.sql (on live, rolled back); tests/removals.test.js (the mock mirrors the functions and the policy).
