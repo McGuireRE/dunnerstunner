@@ -2887,9 +2887,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pp = (fromProp.people || []).filter(x => x.legal_name || x.email);
       if (pp.length) people = pp.map(x => ({ legal_name: x.legal_name, pref_name: x.pref_name, email: x.email, phone: x.phone }));
     }
-    // never people: the signers are the file's owners, exactly as when opened from the property file (a saved person is merged into
-    // the file's people by the database, so a typed one would change the file)
-    if (!id && carry) { Object.assign(ag.config, carry.c || {}); Object.assign(ag.answers, carry.an || {}); }
+    // carry comes filtered by agCarry: only into boxes the file leaves blank; people only onto a file with no current people (the
+    // signers are otherwise the file's owners, exactly as when opened from the property file)
+    if (!id && carry) {
+      const ff = fromProp ? agFileForm(fromProp.p) : { c: {}, an: {} };
+      Object.keys(carry.c || {}).forEach(k => { if (blankV(ff.c[k])) ag.config[k] = carry.c[k]; });
+      Object.keys(carry.an || {}).forEach(k => { if (blankV(ff.an[k])) ag.answers[k] = carry.an[k]; });
+      const tp = (carry.people || []).filter(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
+      if (tp.length) people = tp.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
+    }
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
     let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null;
     if (CAMP) delete CAMP.snapshot;
@@ -3300,14 +3306,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (tm) { const c0 = JSON.stringify(T.c), a0 = JSON.stringify(T.an); tCollect(); base = { c: JSON.parse(JSON.stringify(T.c)), an: JSON.parse(JSON.stringify(T.an)) }; T.c = JSON.parse(c0); T.an = JSON.parse(a0); }
     const typedOf = (now, was) => { const o = {}; Object.keys(now).forEach(k => { if (k !== 'campaign' && JSON.stringify(now[k]) !== JSON.stringify(was[k])) o[k] = now[k]; }); return o; };
     T.pick = tm ? addrPicker({ input: $('#tAddr'), box: tm, props: T.props, attr: 't-prop', pick: 'Use this file', differId: 'tDiffer',
-      // people are never carried (the file's owners are the signers). Anyone Tim typed who isn't on the file is named, and only them, in
-      // a question to him at the moment he chooses (this page is the one used at the table, so nothing is left on it)
+      // the file's value always wins (agFileForm, AG_FILE_KEYS above): what Tim typed is carried only where the file has nothing, people
+      // only onto a file with no current people. Whatever he typed that isn't used is named, and only that, in a question to him at the
+      // moment he chooses (this page is the one used at the table, so nothing is left on it)
       onPick: async (id2, btn) => { tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an) };
         let pf; try { pf = await portalPF(id2); } catch (_) { atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
-        const lc = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), onFile = x => (pf.people || []).some(o => (lc(x.email) && lc(o.email) === lc(x.email)) || (lc(x.legal_name) && lc(o.legal_name) === lc(x.legal_name)));
-        const extra = T.people.filter(x => (lc(x.legal_name) || lc(x.email)) && !onFile(x)).map(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
-        if (extra.length && !confirm((pf.people || []).length ? `You had typed ${extra.join(', ')}. This file's own owners are used, and saving changes nobody on the file. Add them on the property file if they are an owner too. Use this file?`
-          : `You had typed ${extra.join(', ')}. This file has no owners yet, so the people start blank. Whoever you enter is added to the file when you save. Use this file?`)) return;
+        const ff = agFileForm(pf.p), lost = [], same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+        const typed = T.people.map(x => ({ name: x.legal_name, email: x.email })), nobody = !(pf.current || []).length;
+        if (nobody) carry.people = T.people.map(x => Object.assign({}, x)); else lost.push(...typedPeople(typed, pf.current || []));
+        const LBL = Object.assign({ pLove: 'What buyers will love', chattels: 'Chattels', chatOther: 'Other chattels', hazards: 'Hazards', hazOther: 'Other hazards' }, IMP_LABELS);
+        ['c', 'an'].forEach(s => Object.keys(carry[s]).forEach(k => { if (blankV(ff[s][k])) return; if (!same(ff[s][k], carry[s][k])) lost.push(typedWords(LBL[k] || k, carry[s][k])); delete carry[s][k]; }));
+        // still true after Choose and Save: only a typed value where the file is blank can reach the file
+        const adds = ['c', 'an'].some(s => Object.keys(carry[s]).some(k => AG_FILE_KEYS[s].includes(k) && !blankV(carry[s][k]))) || (nobody && typed.some(x => String(x.name || x.email || '').trim()));
+        if (lost.length && !confirm(`You had typed ${andList(lost)}. The file's own details are used, and ${adds ? 'only what you typed where the file had nothing goes onto it' : 'nothing you typed goes onto the file'}. Use this file?`)) return;
         viewTable(null, T.preset, 0, pf, carry); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
@@ -5731,19 +5742,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewPrelistingAgent(id, propId, carry) {
     header('Questions before we meet', '', 0); actions(false);
     let pl = id ? await must(sb.from('prelistings').select('*').eq('id', id).single()) : { address: '', contact_name: '', contact_email: '', status: 'appraisal', appraisal: {}, answers: {}, plan: {}, property_id: propId || null };
-    let plKept = '';
+    let plKept = '', plLost = [], plAdds = false, plCarryAp = null;
     if (!id && propId) {
       const pr = await must(sb.from('properties').select('address').eq('id', propId).single());
       const ppl = await must(sb.from('property_people').select('*').eq('property_id', propId).neq('role', 'former').order('position')), o1 = ppl[0];
       pl.address = pr.address || ''; if (o1) { pl.contact_name = o1.legal_name || ''; pl.contact_email = o1.email || ''; }
-      // the vendor is never carried: saving merges the contact into the file's people, so the file's own owner is used. Someone Tim typed
-      // who isn't on the file is named (only them) in a note to him; this page is his alone
+      // the file's value always wins (see AG_FILE_KEYS): saving merges the contact into the file's people, so the vendor is the file's own
+      // owner unless the file has no current people, when the vendor Tim typed is kept (saving adds them, as it always would). What he
+      // typed that isn't used is named back to him, and only that, in a note on this page (his alone). The boxes are carried below.
       if (carry) {
-        const lc = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), n = String(carry.contact_name || '').replace(/\s+/g, ' ').trim(), e = lc(carry.contact_email);
-        const known = (n || e) && ppl.some(o => (e && lc(o.email) === e) || (!e && n && lc(o.legal_name) === lc(n)));
-        if ((n || e) && !known) plKept = ppl.length ? `You had typed ${n || e}. This file's own owner is used, and saving changes nobody on the file. Add them on the property file if they are an owner too.`
-          : `You had typed ${n || e}. This file has no owners yet, so the vendor boxes are blank. Whoever you enter there is added to the file when you save.`;
-        const ta = carry.appraisal || {}; pl.appraisal = Object.assign({}, pl.appraisal); Object.keys(ta).forEach(k => { if (String(ta[k] || '').trim()) pl.appraisal[k] = ta[k]; });
+        const n = String(carry.contact_name || '').replace(/\s+/g, ' ').trim(), e = String(carry.contact_email || '').trim().toLowerCase();
+        if (!ppl.length) { if (n) pl.contact_name = n; if (e) pl.contact_email = e; plAdds = !!(n || e); }
+        else plLost.push(...typedPeople([{ name: n, email: e }], ppl));
+        plCarryAp = carry.appraisal || {};
       }
     }
     const ap = pl.appraisal || {}, plan = pl.plan || {};
@@ -5755,6 +5766,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (editable && okId(pl.property_id)) { try { const s = await apLatestSent(pl.property_id); if (s && !s.allArchived) AF = apFacts(s); } catch (_) { AF = null; } }
     const PL_AF = [['method', 'plMethod', 'method'], ['price', 'plPrice', 'price'], ['start', 'plStart', 'startWords'], ['marketing', 'plMkt', 'marketing'], ['link', 'plLink', 'link']];
     if (AF && !id) PL_AF.forEach(([k, , f]) => { if (AF[f] && !String(ap[k] || '').trim()) ap[k] = AF[f]; });
+    // what Tim typed before choosing the file: only into boxes the form, as it opens from the file, leaves blank
+    if (plCarryAp && !id) {
+      const PL_LBL = { method: 'sale method', price: 'price', start: 'start date', marketing: 'marketing', note: 'note', link: 'appraisal link' };
+      Object.keys(PL_LBL).forEach(k => { const v = String(plCarryAp[k] || '').trim(); if (!v) return; if (!String(ap[k] || '').trim()) ap[k] = v; else if (String(ap[k]).trim() !== v) plLost.push(typedWords(PL_LBL[k], k === 'link' || k === 'note' ? '' : v)); });
+    }
+    if (plLost.length) plKept = `You had typed ${andList(plLost)}. The file's own details are used, and ${plAdds ? 'only the vendor you typed goes onto the file, as it has no owners yet' : 'nothing you typed goes onto the file'}.`;
+    else if (plAdds) plKept = 'This file has no owners yet, so the vendor you typed is kept, and is added to the file when you save.';
     // started from Processes (no property file yet): the shared "Already on file" picker under the address
     let plProps = null;
     if (!id && !pl.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); plProps = !error && Array.isArray(data) ? data : []; } catch (_) { plProps = []; } }
@@ -9912,7 +9930,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function portalPF(pid) {
     const p = await must(sb.from('properties').select('*').eq('id', pid).single());
     const [people, docs] = await Promise.all([must(sb.from('property_people').select('*').eq('property_id', pid).order('position')), must(sb.from('property_documents').select('*').eq('property_id', pid).order('created_at', { ascending: false }))]);
-    return { p, docs, people: people.filter(x => (x.role || 'owner') === 'owner') };
+    return { p, docs, people: people.filter(x => (x.role || 'owner') === 'owner'), current: people.filter(x => x.role !== 'former') };
   }
   async function portalPropAt(pid, sel) { await RAW.viewProperty(pid); pfReveal($(sel)); }
   const R = (pat, view, open) => [new RegExp('^' + pat.replace(/:id/g, '([A-Za-z0-9_-]{1,64})') + '$'), view, open];
@@ -10308,6 +10326,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     o.input.addEventListener('input', () => { differ = false; draw(); });
     draw();
     return { state: () => st, draw };
+  }
+  // Choosing a file after typing (the master builder's rule, 5 December 2026): THE FILE'S VALUE ALWAYS WINS. What Tim typed is carried
+  // only into a box the file (and the form as it opens from the file) leaves blank; anything else he typed is dropped and named back to
+  // him, people included. People are carried only onto a file with no current people (a former owner is never brought back or named).
+  // What the database copies from a saved agreement onto the file (agreement_after 002/012, profile_from_agreement 028,
+  // fv_chattels_from_agreement 031, agreement_person_after 001/002): the address, config.title and config.owners, answers capacity and
+  // entity, the description keys and the disclosure keys below, and the people. From a saved Questions before we meet (prelisting_before
+  // and _after 001/002, person_link_after 028, qa_from_prelisting 028): the address, the contact's name and email, and (on submit only)
+  // the questionnaire's owners and answers.
+  const AG_FILE_KEYS = { c: ['title', 'owners'], an: ['capacity', 'entity', 'pType', 'pYear', 'pBed', 'pBath', 'pFloor', 'pLand', 'pBuild', 'pPark', 'pHeat', 'pLove', 'chattels', 'chatOther', 'work', 'workDetail', 'wt', 'wtDetail', 'meth', 'methDetail', 'def', 'defDetail', 'hazards', 'hazOther'] };
+  const blankV = v => v == null || v === false || (typeof v === 'string' && !v.trim()) || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+  // the agreement form's page 1 as it opens from a property file (viewTable's fromProp)
+  const agFileForm = fp => ({ c: { title: fp.title_ref || '', owners: fp.owners_on_title || '' }, an: Object.assign({}, fp.description || {}, fp.disclosures || {}, fp.ownership || {}) });
+  // a typed value in a few words for the message back to Tim: "title reference OT1/2"
+  const typedWords = (label, v) => { const t = Array.isArray(v) ? v.join(', ') : typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : ''; return label.toLowerCase() + (t && t.length <= 40 ? ' ' + t : ''); };
+  const andList = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1] : a[0] || '';
+  // the people Tim typed against the file's current people: who isn't on it (dropped), whose email differs (dropped, said so)
+  function typedPeople(typed, cur) {
+    const lc = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), out = [];
+    typed.filter(x => lc(x.name) || lc(x.email)).forEach(x => {
+      const byEmail = lc(x.email) && cur.find(o => lc(o.email) === lc(x.email)), byName = lc(x.name) && cur.find(o => lc(o.legal_name) === lc(x.name));
+      if (byEmail) return;   // on the file already: the file's own name and details are used
+      if (byName && lc(x.email)) out.push(`the email ${String(x.email).trim()} for ${String(x.name).trim()} (it differs from the one on file)`);
+      else if (!byName) out.push(String(x.name || '').trim() || String(x.email).trim());
+    });
+    return out;
   }
   // the words under a page's save button while a typed address is one already on file
   const addrPickerBlock = st => st.exact ? 'This address is already on file. Choose it under the address, so the property keeps one file.' : st.same && !st.differ ? 'This address looks like one on file. Choose it under the address, or tap "It\'s a different property".' : '';

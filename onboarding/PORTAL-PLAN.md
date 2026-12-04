@@ -809,3 +809,15 @@ Technical notes only; the plan is the central build plan (its Current state says
   we meet in a note on his own page (`#plKept`); on Let's agree, which is used at the table, in a question at the moment he chooses the
   file (Cancel stays put), with nothing left on the page. Non-person typing and a pending campaign are still carried. Saving an
   agreement from the file still marks a name the file already held as confirmed by the agreement (`name_from`), as it always has.
+- **After the third review (5 Dec): the file's value always wins.** Choosing a file carries what Tim typed only into a box the file
+  leaves blank (`agFileForm`: page 1 as it opens from the file; on Questions before we meet the boxes as the file's latest appraisal
+  fills them). Fields the database copies from a saved row onto the file, listed in `AG_FILE_KEYS`: from an agreement (agreement_after
+  002/012, profile_from_agreement 028, fv_chattels_from_agreement 031, agreement_person_after 001/002) the address, config.title and
+  config.owners, answers capacity and entity, the description keys (pType, pYear, pBed, pBath, pFloor, pLand, pBuild, pPark, pHeat,
+  pLove, chattels, chatOther), the disclosure keys (work, wt, meth, def and their details, hazards, hazOther) and the people; from a
+  Questions before we meet (prelisting_before and _after 001/002, person_link_after 028, qa_from_prelisting 028) the address, the
+  contact's name and email, and on submit the questionnaire's owners and answers. People are carried only onto a file with no current
+  people (a former owner is never brought back or named). An owner's name typed with another email: the file's email is used and the
+  message says the typed one differs. The message names only what Tim typed that wasn't used, and says "nothing you typed goes onto the
+  file" (or "only what you typed where the file had nothing"). Saving an agreement still writes page 1's own defaults (Type House, the
+  standard chattels) to blank facts, as it does when opened from the file: existing behaviour, checked by a control in the test.
