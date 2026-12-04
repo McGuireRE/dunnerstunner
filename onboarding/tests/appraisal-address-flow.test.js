@@ -43,6 +43,23 @@ const seed = () => ({
   appraisal_comps: [], appraisal_media: [], appraisal_assets: [],
   record_shelf: [{ kind: 'appraisal', record_id: 'AV2', state: 'archived', at: now, by: AGENT, label: A1, kept: {} }, { kind: 'property', record_id: 'P3', state: 'removed', at: now, by: AGENT, label: '12 Sample Street', kept: {} }],
 });
+// the review's extra cases: a look 2 copy whose two ranges are two parts; three parts, one unnamed; a sent appraisal on the signed
+// property; a sent (unsigned) agreement; a property whose only sent appraisal is archived
+const extra = s => {
+  const add = (k, ...rows) => { s[k] = (s[k] || []).concat(rows); };
+  add('properties', prop('P5', '5 Two Part Lane, Liberton, Dunedin'), prop('P6', '6 Three Part Road, Liberton, Dunedin'), prop('P7', '7 Sent Close, Dalmore, Dunedin', { stage: 'agreement' }), prop('P8', '8 Archive Way, Dalmore, Dunedin'));
+  add('appraisal_views', av('AV5', '5 Two Part Lane', { property_id: 'P5', status: 'sent' }), av('AV6', '6 Three Part Road', { property_id: 'P6', status: 'sent' }), av('AV4', '20 Offer Avenue', { property_id: 'P4', status: 'sent' }), av('AV7', '7 Sent Close', { property_id: 'P7', status: 'sent' }), av('AV8', '8 Archive Way', { property_id: 'P8', status: 'sent' }));
+  add('appraisal_snapshots',
+    snap('S5', 'AV5', 'P5', '2026-10-02T01:00:00Z', { v: 1, look: 2, title: 'P5', fields: { ranges: [{ key: 'A', option: 'House only', low: 400000, high: 450000 }, { key: 'B', option: 'House and back section', low: 520000, high: 560000 }], method: { name: 'Auction', key: 'auction' } }, sections: [] }),
+    snap('S6', 'AV6', 'P6', '2026-11-02T01:00:00Z', { v: 1, look: 10, title: 'P6', fields: { ranges: [{ key: 'A', option: 'House', low: 400000, high: 450000 }, { key: 'B', option: '', low: 100000, high: 120000 }, { key: 'C', option: 'Both', low: 500000, high: 560000 }], method: { name: 'Tender', key: 'tender' } }, sections: [] }),
+    snap('S4', 'AV4', 'P4', '2026-10-20T01:00:00Z', { v: 1, look: 10, title: 'P4', fields: twoRanges, sections: [plans('premium'), { type: 'closer', start: '2027-02-14' }] }),
+    snap('S7', 'AV7', 'P7', '2026-11-10T01:00:00Z', { v: 1, look: 10, title: 'P7', fields: twoRanges, sections: [{ type: 'closer', start: '2027-02-14' }] }),
+    snap('S8', 'AV8', 'P8', '2026-11-11T01:00:00Z', { v: 1, look: 10, title: 'P8', fields: twoRanges, sections: [] }));
+  add('record_shelf', { kind: 'appraisal', record_id: 'AV8', state: 'archived', at: now, by: AGENT, label: 'P8', kept: {} });
+  const dag = (id, pid, addr, status) => ({ id, ref: 'MRE-2026-' + id, address: addr, property_id: pid, status, config: { appr: 'done', ask: '', thr: '250000', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {}, created_at: now, updated_at: now, sent_at: status === 'sent' ? now : null });
+  add('agreements', dag('A5', 'P5', '5 Two Part Lane, Liberton, Dunedin', 'draft'), dag('A6', 'P6', '6 Three Part Road, Liberton, Dunedin', 'draft'), dag('A7', 'P7', '7 Sent Close, Dalmore, Dunedin', 'sent'), dag('A8', 'P8', '8 Archive Way, Dalmore, Dunedin', 'draft'));
+  add('agreement_people', ...['A5', 'A6', 'A7', 'A8'].map(a => ({ id: 'AP' + a, agreement_id: a, position: 1, legal_name: 'Owner Nine', pref_name: '', email: 'owner.nine@example.com', phone: '' })));
+  return s; };
 const PERMA = PK + '/onboarding/?appraisal=AV1&v=1';
 const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 with preparation';
 (async () => {
@@ -64,7 +81,7 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
   };
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const wait = (p, ms) => p.waitForTimeout(ms || 700);
-  const signIn = async (p, s) => { await p.goto(PB); await p.evaluate(([s, e]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([e])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [s || seed(), AGENT]); };
+  const signIn = async (p, s) => { await p.goto(PB); await p.evaluate(([s, e]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([e])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [s || extra(seed()), AGENT]); };
   const go = async (p, a, ms) => { await p.goto(PB + a); await wait(p, ms || 1200); };
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const at = p => p.evaluate(() => location.pathname);
@@ -78,14 +95,18 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     const v0 = await vals(p); out[scheme + 'NewVals'] = v0;
     expect(v0[0] === 'Deadline sale' && v0[1] === PRICE && v0[2] === '14 February 2027' && v0[3] === 'Premium, $5,800' && v0[4] === PERMA, L + 'a new set takes the sent appraisal\'s method, both ranges labelled, start, recommended plan and permanent link: ' + JSON.stringify(v0));
     expect(!/as is|as it is/i.test(v0.join(' ')), L + 'never "as is"');
-    expect(!/commission|fee/i.test(await p.textContent('#main')) || !/\bfee\b/i.test(v0.join(' ')), L + 'no fee in the boxes');
+    expect(!/\b(fee|fees|commission)\b/i.test(v0.join(' ')), L + 'no fee or commission in the boxes: ' + JSON.stringify(v0));
+    out[scheme + 'PriceBox'] = await p.$eval('#plPrice', t => ({ tag: t.tagName, fits: t.scrollHeight <= t.clientHeight + 2, h: t.clientHeight }));
+    expect(out[scheme + 'PriceBox'].tag === 'TEXTAREA' && out[scheme + 'PriceBox'].fits, L + 'the two-range price can be read whole in its box: ' + JSON.stringify(out[scheme + 'PriceBox']));
+    await p.fill('#plPrice', PRICE.replace(', ', ',\n')); await wait(p, 200);
+    expect((await marks(p)).some(x => x.startsWith('price:')), L + 'a line break in the price is a space: still the appraisal\'s value, still marked');
     const m0 = await marks(p); out[scheme + 'NewMarks'] = m0;
     expect(m0.length === 5 && m0.every(x => /From your appraisal of 20 November 2026$/.test(x)), L + 'each filled box is marked with the appraisal\'s date: ' + JSON.stringify(m0));
     expect(!(await p.$('[data-apuse]')), L + 'a new set has nothing to offer: it is filled');
     expect((await p.inputValue('#plCEmail')) === 'owner.one@example.com', L + 'the owner still comes from the file');
     if (scheme === 'light') await p.screenshot({ path: path.join(__dirname, 'out', 'aaf_new_set.png'), fullPage: true });
     // Tim's typing wins and loses the mark
-    await p.fill('#plPrice', 'Offers over $560,000'); await wait(p, 200);
+    await p.fill('#plPrice', 'Offers over\n$560,000'); await wait(p, 200);
     const m1 = await marks(p); expect(m1.length === 4 && !m1.some(x => x.startsWith('price:')), L + 'the price Tim typed loses its mark: ' + JSON.stringify(m1));
     await p.click('#plSaveAp'); await wait(p, 1200);
     const d1 = await db(p), npl = d1.prelistings.find(x => x.id !== 'PL1');
@@ -104,6 +125,15 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     // no sent appraisal (only a draft): nothing filled, nothing marked
     await go(p, 'properties/P2/appraisal/new', 1300);
     expect((await vals(p)).every(x => x === '') && !(await marks(p)).length, L + 'no sent appraisal: nothing filled');
+    // a look 2 copy: its two ranges are two parts, each named by its part
+    await go(p, 'properties/P5/appraisal/new', 1300);
+    out[scheme + 'P5Price'] = await p.inputValue('#plPrice');
+    expect(out[scheme + 'P5Price'] === '$400,000 to $450,000 (House only), $520,000 to $560,000 (House and back section)', L + 'an older two-part copy names its parts, not condition: ' + out[scheme + 'P5Price']);
+    // three parts, one with no name: no price is made up, the rest still fills
+    await go(p, 'properties/P6/appraisal/new', 1300);
+    const v6 = await vals(p); out[scheme + 'P6'] = v6;
+    expect(v6[1] === '' && v6[0] === 'Tender' && !(await marks(p)).some(x => x.startsWith('price:')), L + 'a part with no name leaves the price for Tim: ' + JSON.stringify(v6));
+    expect(!(await side(p)), L + 'no sideways scroll on the two-part page');
     expect(!(await side(p)), L + 'no sideways scroll on Questions before we meet');
 
     // ── 6. Questions before we meet from Processes ──
@@ -121,8 +151,12 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     expect(!!(await p.$('#plDiffer')), L + '"Rd" for "Road" offers "It\'s a different property"');
     await p.click('#plSaveAp'); await wait(p, 700);
     expect(/looks like one on file/.test(await p.textContent('#plApErr')), L + 'and blocks until Tim chooses');
+    await p.fill('#plCName', 'Owner Eight'); await p.fill('#plCEmail', 'owner.eight@example.com'); await p.fill('#plMkt', 'My own plan');
     await p.click('[data-pl-prop="P1"]'); await wait(p, 1500);
     expect((await at(p)) === '/portal/properties/P1/appraisal/new' && (await p.inputValue('#plPrice')) === PRICE, L + 'choosing the file joins it, with its appraisal\'s figures');
+    out[scheme + 'PlCarry'] = [await p.inputValue('#plCName'), await p.inputValue('#plCEmail'), await p.inputValue('#plMkt'), await p.textContent('#plKept').catch(() => '')];
+    expect(out[scheme + 'PlCarry'][0] === 'Owner Eight' && out[scheme + 'PlCarry'][1] === 'owner.eight@example.com' && out[scheme + 'PlCarry'][2] === 'My own plan' && /Owner One/.test(out[scheme + 'PlCarry'][3]) && /nothing on it was changed/.test(out[scheme + 'PlCarry'][3]), L + 'what Tim typed is kept, and he is told the file was not changed: ' + JSON.stringify(out[scheme + 'PlCarry']));
+    expect((await db(p)).property_people.find(x => x.id === 'PP1').legal_name === 'Owner One', L + 'the file\'s owner is untouched');
     // a new address makes a new file, as before
     await go(p, 'processes/appraisal', 1300);
     await p.fill('#plAddr', '99 Fresh Street, Mornington, Dunedin'); await p.fill('#plCName', 'Owner Five'); await p.fill('#plCEmail', 'owner.five@example.com'); await wait(p, 200);
@@ -143,8 +177,11 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     await p.click('#back'); await wait(p, 900);
     out[scheme + 'AgBlock'] = await p.textContent('.err');
     expect(/already on file/.test(out[scheme + 'AgBlock']) && (await db(p)).agreements.length === nAg, L + 'Save and close with the same address typed makes no agreement on a second file: ' + out[scheme + 'AgBlock']);
+    await p.fill('[data-pk="legal_name"]', 'Owner Seven'); await p.fill('#t_title', 'OT123/45');
     await p.click('[data-t-prop="P1"]'); await wait(p, 1500);
     expect((await at(p)) === '/portal/properties/P1/agreement/new' && (await p.inputValue('#tAddr')) === A1, L + 'choosing the file starts the agreement on it');
+    out[scheme + 'AgCarry'] = [await p.inputValue('[data-pk="legal_name"]'), await p.inputValue('#t_title'), await p.textContent('#tKept').catch(() => '')];
+    expect(out[scheme + 'AgCarry'][0] === 'Owner Seven' && out[scheme + 'AgCarry'][1] === 'OT123/45' && /Owner One/.test(out[scheme + 'AgCarry'][2]), L + 'what Tim typed is carried onto the file\'s agreement: ' + JSON.stringify(out[scheme + 'AgCarry']));
     expect(!(await p.$('#tMatches')), L + 'and the picker is gone');
     // "It's a different property" lets a near match go ahead on its own file
     await go(p, 'processes/agreement', 1500);
@@ -172,9 +209,25 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     const c2 = (await db(p)).agreements.find(x => x.id === 'A2').config;
     expect(c2.method === 'Deadline sale' && c2.ask === '605000' && c2.askBasis === 'median' && c2.start === '2027-02-14', L + 'and Save keeps them');
     expect(!(await side(p)), L + 'no sideways scroll on agreement page 1');
-    // a signed agreement offers nothing
+    // a signed agreement offers nothing (P4 has a sent appraisal, so a card would have something to show)
     await go(p, 'properties/P4/agreement/A4/edit', 1500);
-    expect(!(await p.$('#tApSug [data-apsug]')) && !(await p.$('#tApprUse')), L + 'a signed agreement offers nothing');
+    expect(!(await p.$('#tApSug')) && !(await p.$('[data-apsug]')) && !(await p.$('#tApprUse')), L + 'a signed agreement offers nothing');
+    // a sent agreement nobody has signed is not locked, so it is the risky case: still nothing
+    await go(p, 'properties/P7/agreement/A7/edit', 1500);
+    expect(!(await p.$('#tApSug')) && !(await p.$('[data-apsug]')) && !(await p.$('#tApprUse')), L + 'a sent agreement offers nothing');
+    // a look 2 two-part copy on page 1: each middle named by its part
+    await go(p, 'properties/P5/agreement/A5/edit', 1800);
+    out[scheme + 'A5Sug'] = await p.$eval('#tApSug', n => n.innerText.replace(/\s+/g, ' ').trim()).catch(() => '');
+    expect(/The middle of \$400,000 to \$450,000 \(House only\)/.test(out[scheme + 'A5Sug']) && /The middle of \$520,000 to \$560,000 \(House and back section\)/.test(out[scheme + 'A5Sug']) && !/current condition|with preparation/.test(out[scheme + 'A5Sug']), L + 'an older two-part copy names its parts on page 1: ' + out[scheme + 'A5Sug']);
+    // three parts, one unnamed: no price offered, the method still is
+    await go(p, 'properties/P6/agreement/A6/edit', 1800);
+    out[scheme + 'A6Sug'] = await p.$$eval('#tApSug [data-apsug]', n => n.map(x => x.dataset.apsug)).catch(() => []);
+    expect(out[scheme + 'A6Sug'].join() === 'method', L + 'a part with no name: no price offered: ' + out[scheme + 'A6Sug'].join());
+    // every sent appraisal archived: the clause 23.1 button says so
+    await go(p, 'properties/P8/agreement/A8/edit', 1800);
+    await p.click('#tApprUse'); await wait(p, 900);
+    out[scheme + 'ArchivedNote'] = await p.textContent('#bn-tApprUse').catch(() => '');
+    expect(/all archived/.test(out[scheme + 'ArchivedNote']) && (await p.inputValue('#t_apprUrl')) === '', L + 'all archived is said plainly: ' + out[scheme + 'ArchivedNote']);
     // the clause 23.1 button uses the same rule: the archived newer copy is skipped
     await go(p, 'properties/P1/agreement/A2/edit', 1800);
     await p.click('#tApprUse'); await wait(p, 900);
@@ -195,6 +248,10 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     expect(ol && JSON.stringify(ol.chattels) === JSON.stringify(['Blinds', 'Curtains', 'Dishwasher', 'Heat pump']), L + 'Save chattels saves Tim\'s list');
     await p.evaluate(() => { const d = document.getElementById('offChD'); if (d) d.open = true; });
     expect((await p.inputValue('#offCh')) === 'Blinds\nCurtains\nDishwasher\nHeat pump' && !(await p.$('#offChFrom')), L + 'a saved list is kept and no longer marked');
+    // a list cleared on purpose stays empty: it never fills from the agreement again
+    await p.fill('#offCh', ''); await p.click('#offChSave'); await wait(p, 1500);
+    await go(p, 'properties/P4/offers', 1800); await p.evaluate(() => { const d = document.getElementById('offChD'); if (d) d.open = true; });
+    expect((await p.inputValue('#offCh')) === '' && !(await p.$('#offChFrom')) && !(((await db(p)).offer_links || []).find(l => l.property_id === 'P4') || {}).chattels.length, L + 'a list cleared and saved stays empty');
     expect(!(await side(p)), L + 'no sideways scroll on the property page');
     await A.ctx.close();
   }

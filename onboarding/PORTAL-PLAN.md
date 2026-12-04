@@ -791,3 +791,13 @@ Technical notes only; the plan is the central build plan (its Current state says
   ticked chattels (`ofChFromAg`), marked and saved only by Save chattels; "Anything else staying or going?" is shown beside it, not
   added. Offers keep their own `chattels_listed` as before.
 - Test: `tests/appraisal-address-flow.test.js`.
+- **After the independent review (4 Dec):** two ranges read as "current condition / with preparation" only from look 6
+  (`APPR.sealedLook(content) >= 6`, as the appraisal page draws a pair); an older copy's ranges are parts, each named by its part, and
+  if any part of a several-part copy has no usable name nothing is filled or offered for the price. `apLatestSent` reads the light
+  columns, chooses, then reads that one copy's content; when every sent copy is archived it returns `{ allArchived: true }` and the
+  clause 23.1 button says so. The indicative price is a two-row box that grows (`textarea.pl-price`); line breaks save as spaces and
+  the mark compares the same cleaned value. Choosing a file in the picker carries what Tim typed (Let's agree: changed fields, people
+  and a pending campaign preset; Questions before we meet: vendor name, email and boxes); his typing wins and a note says the file
+  was not changed. Chattels: the box starts from the agreement only while no list has ever been saved for the property, told from
+  `offer_events` kind 'chattels' (every save is recorded there by 018's `agent_offer_chattels`, including an empty one); if that read
+  fails nothing is offered.

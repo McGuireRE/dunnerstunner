@@ -2866,7 +2866,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     chips: (k, list, d) => `<div class="chip-row">${list.map(n => `<label class="chip"><input type="checkbox" data-tmulti="${k}" value="${esc(n)}" ${(ta(k, d) || []).includes(n) ? 'checked' : ''}>${esc(n)}</label>`).join('')}</div>`,
   };
 
-  async function viewTable(id, preset, page, fromProp) {
+  // carry (4 December 2026): what Tim had typed on a new agreement before choosing its file in the "Already on file" picker; his typing
+  // wins over the file's values, and the file's owners are used only when he typed no one
+  async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = [];
     if (id) {
@@ -2885,6 +2887,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pp = (fromProp.people || []).filter(x => x.legal_name || x.email);
       if (pp.length) people = pp.map(x => ({ legal_name: x.legal_name, pref_name: x.pref_name, email: x.email, phone: x.phone }));
     }
+    let keptNote = '';
+    if (!id && carry) {
+      Object.assign(ag.config, carry.c || {}); Object.assign(ag.answers, carry.an || {});
+      const typed = (carry.people || []).filter(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
+      if (typed.length) {
+        const fileNames = people.map(x => String(x.legal_name || '').trim()).filter(Boolean), same = n => fileNames.some(f => f.toLowerCase() === String(n || '').trim().toLowerCase());
+        if (fileNames.length && typed.some(x => !same(x.legal_name))) keptNote = `Kept the names you typed. The file has ${fileNames.join(', ')}; nothing on it was changed.`;
+        people = typed.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
+      }
+    }
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
     let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null;
     if (CAMP) delete CAMP.snapshot;
@@ -2899,7 +2911,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); props = !error && Array.isArray(data) ? data : []; } catch (_) { props = []; } }
-    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, keptNote, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     tShow(page || 0);
   }
 
@@ -3194,7 +3206,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <label class="f" for="tAddr" style="margin-top:0">Address</label><input type="text" id="tAddr" value="${esc(T.ag.address)}" placeholder="Street, suburb, Dunedin">${T.props && !T.id && !T.ag.property_id ? '<div id="tMatches" class="no-print"></div>' : ''}<div id="crAg"></div>
       <div class="row2 stack">${TF.text('c', 'owners', 'Registered owners <span class="opt">(from the title)</span>')}${TF.text('c', 'title', 'Title reference')}</div>
       <h2>Who's selling</h2>
-      <p class="small">Everyone on the title signs. An email for each person is needed for their signed copy.</p>
+      <p class="small">Everyone on the title signs. An email for each person is needed for their signed copy.</p>${T.keptNote ? `<p class="small ifrom" id="tKept"><span class="src-badge">${esc(T.keptNote)}</span></p>` : ''}
       <div id="tPeople"></div>
       <button class="btn link" type="button" id="tAddP">Add a person</button>
       <div class="choices" style="margin-top:12px">
@@ -3256,7 +3268,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // the one rule (apLatestSent, 4 December 2026): the newest sealed copy, never an archived or removed appraisal
       let s = null, bad = null; try { s = await apLatestSent(T.ag.property_id); } catch (e) { bad = e; }
       use.disabled = false;
-      if (!s) { atBtn(use, bad ? 'Not found: check you have signal, then try again.' : 'No appraisal has been sent for this property yet.', 'err'); return; }
+      if (!s || s.allArchived) { atBtn(use, bad ? 'Not found: check you have signal, then try again.' : s ? 'The appraisals sent for this property are all archived. Bring one back from Appraisals to use it here.' : 'No appraisal has been sent for this property yet.', 'err'); return; }
       tCollect(); T.c.apprUrl = apVersionUrl(s.chain_id, s.version); T.c.appr = 'done'; tShow(0);
       const u = $('#tApprUse'); if (u) atBtn(u, `Version ${s.version}, sent ${fmtDate(s.sent_at)}. It's kept when you save the agreement.`, 'ok');
     });
@@ -3266,7 +3278,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // example takes one figure, so each range offers its middle (to the nearest thousand) with "Median appraised value" as the basis.
   async function tApSugLoad() {
     const box = $('#tApSug'); if (!box || !tApprDraft() || T.locked) return;
-    let AF = null; try { const s = await apLatestSent(T.ag.property_id); if (s) AF = apFacts(s); } catch (_) { AF = null; }
+    let AF = null; try { const s = await apLatestSent(T.ag.property_id); if (s && !s.allArchived) AF = apFacts(s); } catch (_) { AF = null; }
     if (!AF || !box.isConnected) return;
     const val = sel => ($(sel) || {}).value || '';
     const draw = () => {
@@ -3290,8 +3302,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tBind1() {
     tApprLinkBind();
     tApSugLoad();
-    const tm = $('#tMatches'); T.pick = tm ? addrPicker({ input: $('#tAddr'), box: tm, props: T.props, attr: 't-prop', pick: 'Use this file', differId: 'tDiffer',
-      onPick: async id2 => viewTable(null, null, 0, await portalPF(id2)), onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+    // choosing a file keeps what Tim typed (the form as first drawn is the baseline: only what differs from it is carried) and a pending
+    // campaign brought from the packages page
+    const tm = $('#tMatches'); let base = null;
+    if (tm) { const c0 = JSON.stringify(T.c), a0 = JSON.stringify(T.an); tCollect(); base = { c: JSON.parse(JSON.stringify(T.c)), an: JSON.parse(JSON.stringify(T.an)) }; T.c = JSON.parse(c0); T.an = JSON.parse(a0); }
+    const typedOf = (now, was) => { const o = {}; Object.keys(now).forEach(k => { if (k !== 'campaign' && JSON.stringify(now[k]) !== JSON.stringify(was[k])) o[k] = now[k]; }); return o; };
+    T.pick = tm ? addrPicker({ input: $('#tAddr'), box: tm, props: T.props, attr: 't-prop', pick: 'Use this file', differId: 'tDiffer',
+      onPick: async id2 => { tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), people: T.people.map(x => Object.assign({}, x)) };
+        viewTable(null, T.preset, 0, await portalPF(id2), carry); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Person ${i + 1}</h3>${p.signed_at ? '<span class="signed-badge">Signed</span>' : `<button class="btn link" type="button" data-rm="${i}">Remove</button>`}</div>
@@ -5710,13 +5728,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <tr><td>Meeting preference</td><td>${esc((a.meet || []).join(', ') || 'None given')}</td></tr>
     </table>`;
   }
-  async function viewPrelistingAgent(id, propId) {
+  // carry (4 December 2026): what Tim typed before choosing the file in the "Already on file" picker; his typing wins over the file
+  async function viewPrelistingAgent(id, propId, carry) {
     header('Questions before we meet', '', 0); actions(false);
     let pl = id ? await must(sb.from('prelistings').select('*').eq('id', id).single()) : { address: '', contact_name: '', contact_email: '', status: 'appraisal', appraisal: {}, answers: {}, plan: {}, property_id: propId || null };
+    let plKept = '';
     if (!id && propId) {
       const pr = await must(sb.from('properties').select('address').eq('id', propId).single());
       const o1 = (await must(sb.from('property_people').select('*').eq('property_id', propId).neq('role', 'former').order('position')))[0];
       pl.address = pr.address || ''; if (o1) { pl.contact_name = o1.legal_name || ''; pl.contact_email = o1.email || ''; }
+      if (carry) {
+        const n = String(carry.contact_name || '').trim(), e = String(carry.contact_email || '').trim().toLowerCase();
+        if ((n && o1 && n.toLowerCase() !== String(o1.legal_name || '').trim().toLowerCase()) || (e && o1 && e !== String(o1.email || '').trim().toLowerCase())) plKept = `Kept the vendor you typed. The file has ${[o1.legal_name, o1.email].filter(Boolean).join(', ')}; nothing on it was changed.`;
+        if (n) pl.contact_name = n; if (e) pl.contact_email = e;
+        const ta = carry.appraisal || {}; pl.appraisal = Object.assign({}, pl.appraisal); Object.keys(ta).forEach(k => { if (String(ta[k] || '').trim()) pl.appraisal[k] = ta[k]; });
+      }
     }
     const ap = pl.appraisal || {}, plan = pl.plan || {};
     const editable = ['appraisal', 'submitted', 'plan', 'question'].includes(pl.status);
@@ -5750,8 +5776,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>Appraisal page</h2>
       <div class="card">
         <label class="f" for="plAddr" style="margin-top:0">Property address</label><input type="text" id="plAddr" value="${esc(pl.address)}" ${editable ? '' : 'disabled'}>${plProps ? '<div id="plMatches" class="no-print"></div>' : ''}<div id="crPl" class="no-print"></div>
-        <div class="row2 stack"><div><label class="f" for="plCName">Vendor's name</label><input type="text" id="plCName" value="${esc(pl.contact_name || '')}" ${editable ? '' : 'disabled'}></div><div><label class="f" for="plCEmail">Vendor's email</label><input type="email" id="plCEmail" value="${esc(pl.contact_email || '')}" ${pl.status === 'appraisal' ? '' : 'disabled'}></div></div>
-        <div class="row2 stack"><div><label class="f" for="plMethod">Sale method</label><select id="plMethod" ${editable ? '' : 'disabled'}>${methods.map(m => `<option ${ap.method === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div><div><label class="f" for="plPrice">Indicative price</label><input type="text" id="plPrice" value="${esc(ap.price || '')}" placeholder="For example: $850,000 to $900,000" ${editable ? '' : 'disabled'}></div></div>
+        <div class="row2 stack"><div><label class="f" for="plCName">Vendor's name</label><input type="text" id="plCName" value="${esc(pl.contact_name || '')}" ${editable ? '' : 'disabled'}></div><div><label class="f" for="plCEmail">Vendor's email</label><input type="email" id="plCEmail" value="${esc(pl.contact_email || '')}" ${pl.status === 'appraisal' ? '' : 'disabled'}></div></div>${plKept ? `<p class="small ifrom no-print" id="plKept" style="margin:6px 0 0"><span class="src-badge">${esc(plKept)}</span></p>` : ''}
+        <div class="row2 stack"><div><label class="f" for="plMethod">Sale method</label><select id="plMethod" ${editable ? '' : 'disabled'}>${methods.map(m => `<option ${ap.method === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div><div><label class="f" for="plPrice">Indicative price</label><textarea id="plPrice" rows="2" class="pl-price" placeholder="For example: $850,000 to $900,000" ${editable ? '' : 'disabled'}>${esc(ap.price || '')}</textarea></div></div>
         <div class="row2 stack"><div><label class="f" for="plStart">Start date</label><input type="text" id="plStart" value="${esc(ap.start || '')}" placeholder="For example: early February" ${editable ? '' : 'disabled'}></div><div><label class="f" for="plMkt">Marketing</label><input type="text" id="plMkt" value="${esc(ap.marketing || '')}" placeholder="For example: Premium package, $5,800" ${editable ? '' : 'disabled'}></div></div>
         <label class="f" for="plNote">A note to them <span class="opt">(optional)</span></label><textarea id="plNote" rows="3" ${editable ? '' : 'disabled'}>${esc(ap.note || '')}</textarea>
         <label class="f" for="plLink">Link to your full appraisal <span class="opt">(optional)</span></label><input type="url" id="plLink" value="${esc(ap.link || '')}" placeholder="https://" ${editable ? '' : 'disabled'}>
@@ -5765,17 +5791,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $('#plBack').addEventListener('click', viewAgentList);
     crPrelistingHook(pl, id);
     const ppb = $('#plProp'); if (ppb) ppb.addEventListener('click', () => viewProperty(pl.property_id));
-    const readAp = () => ({ address: $('#plAddr').value.trim(), contact_name: $('#plCName').value.trim(), contact_email: $('#plCEmail').value.trim().toLowerCase(), appraisal: { method: $('#plMethod').value, price: $('#plPrice').value.trim(), start: $('#plStart').value.trim(), marketing: $('#plMkt').value.trim(), note: $('#plNote').value.trim(), link: $('#plLink').value.trim() } });
+    // the price box is a two-row box that grows with its words (two ranges don't fit one line at 390 px); a line break is a space
+    const plOne = v => String(v || '').replace(/\s+/g, ' ').trim();
+    const plGrow = () => { const t = $('#plPrice'); if (t && t.tagName === 'TEXTAREA') { t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; } };
+    plGrow(); { const t = $('#plPrice'); if (t) t.addEventListener('input', plGrow); }
+    const readAp = () => ({ address: $('#plAddr').value.trim(), contact_name: $('#plCName').value.trim(), contact_email: $('#plCEmail').value.trim().toLowerCase(), appraisal: { method: $('#plMethod').value, price: plOne($('#plPrice').value), start: $('#plStart').value.trim(), marketing: $('#plMkt').value.trim(), note: $('#plNote').value.trim(), link: $('#plLink').value.trim() } });
     // choosing a file opens a new set on that file (its owner, and its latest sealed appraisal's figures, come with it)
     const plPick = plProps ? addrPicker({ input: $('#plAddr'), box: $('#plMatches'), props: plProps, attr: 'pl-prop', pick: 'Use this file', differId: 'plDiffer',
-      onPick: id2 => viewPrelistingAgent(null, id2), onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+      onPick: id2 => { const r = readAp(); viewPrelistingAgent(null, id2, { contact_name: r.contact_name, contact_email: r.contact_email, appraisal: r.appraisal }); }, onState: () => { const e = $('#plApErr'); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     // the marks: a box holding the appraisal's value says so; a blank box on a saved set offers it
     const plMarks = () => { if (!AF || !editable) return; PL_AF.forEach(([k, el, f]) => {
       const box = $('#' + el), v = AF[f]; if (!box || !v) return; let n = $(`[data-apfrom="${k}"]`);
       if (!n) { box.insertAdjacentHTML('afterend', `<p class="small ifrom no-print" data-apfrom="${k}" style="margin:6px 0 0"></p>`); n = $(`[data-apfrom="${k}"]`); }
-      const cur = box.value.trim();
+      const cur = plOne(box.value);
       if (cur === v) n.innerHTML = `<span class="src-badge">${esc(AF.label)}</span>`;
-      else if (!cur && id) { n.innerHTML = `<button class="btn link" type="button" data-apuse="${k}">Use from your appraisal: <span translate="no">${esc(k === 'link' ? 'its permanent link' : v)}</span></button>`; $('[data-apuse]', n).addEventListener('click', () => { box.value = v; plMarks(); }); }
+      else if (!cur && id) { n.innerHTML = `<button class="btn link" type="button" data-apuse="${k}">Use from your appraisal: <span translate="no">${esc(k === 'link' ? 'its permanent link' : v)}</span></button>`; $('[data-apuse]', n).addEventListener('click', () => { box.value = v; plMarks(); plGrow(); }); }
       else n.innerHTML = ''; n.hidden = !n.innerHTML; }); };
     plMarks(); PL_AF.forEach(([, el]) => { const b = $('#' + el); if (b) { b.addEventListener('input', plMarks); b.addEventListener('change', plMarks); } });
     const sa = $('#plSaveAp'); if (sa) sa.addEventListener('click', async () => {
@@ -7035,7 +7065,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ng = ((await ofSafe(sb.from('offer_settings').select('resign_every_round,link_changes_default'))) || [])[0] || {};
     // the signed agreement in force (newest signed or countersigned, not ended or cancelled): its chattels start the buyers' list
     const sag = ((await ofSafe(sb.from('agreements').select('id,status,answers,signed_at,countersigned_at,created_at').eq('property_id', pid).in('status', ['signed', 'countersigned']).order('created_at', { ascending: false }))) || [])[0] || null;
-    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual'), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng, sag };
+    // has a list ever been saved for this property? Every save (typed, or set by approving a blank) is recorded in offer_events as
+    // kind 'chattels' (018 agent_offer_chattels), so a list Tim cleared on purpose is never filled again. Unknown (the read failed): treat
+    // as saved, so nothing is offered rather than undoing his choice.
+    let chSaved = true; try { const { data, error } = await sb.from('offer_events').select('id').eq('property_id', pid).eq('kind', 'chattels').limit(1); chSaved = !!error || !Array.isArray(data) || data.length > 0; } catch (_) { chSaved = true; }
+    return { link: (lk || [])[0] || null, offers: (ofs || []).filter(o => o.source && o.source !== 'manual'), ks: await ofKs(), wording: wd, blanks: await drLoadBlanks(pid), ng, sag: chSaved ? null : sag };
   }
   function ofRowHTML(o, X) {
     const d = o.details || {}, chk = OF.checkDates(d, { asAt: o.as_at, province: o.province, ksDays: X.ks }), L = OF.longDate;
@@ -7047,7 +7081,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <span class="small">${esc(fmtDT(o.received_at))}${o.source === 'agent' ? ' · entered by you' : ''}</span>
       ${flags.length ? `<span class="of-flags">${flags.map(([t, c]) => `<span class="pill ${c}">${esc(t)}</span>`).join('')}</span>` : ''}</button></li>`;
   }
-  // Tim's rule of 27 November 2026, one chattels list: while the list buyers see is empty, it starts from the signed agreement's chattels
+  // Tim's rule of 27 November 2026, one chattels list: until a list has ever been saved for the property (offersLoad leaves X.sag out
+  // once one has, even one saved empty on purpose), it starts from the signed agreement's chattels
   // (the ticked list, one per line), shown in the box and marked, saved only when Tim taps Save chattels. The agreement's "Anything else
   // staying or going?" words are shown beside it, not added, as they can name things that go. A saved list is never replaced, and an
   // offer already made keeps the list it was made with (chattels_listed, recorded by the server).
@@ -10206,16 +10241,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // read must not let an archived one through).
   async function apLatestSent(pid) {
     if (!okId(pid)) return null;
-    const { data, error } = await sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,sent_at,sealed_at,content').eq('property_id', pid).order('sent_at', { ascending: false });
+    // the light columns first, then the one chosen copy's content (a property can have many sent copies)
+    const { data, error } = await sb.from('appraisal_snapshots').select('id,appraisal_id,chain_id,version,sent_at,sealed_at').eq('property_id', pid).order('sent_at', { ascending: false });
     if (error) throw error;
     const rows = (data || []).filter(s => s && s.sealed_at && s.sent_at && s.chain_id && s.version); if (!rows.length) return null;
     const sh = await sb.from('record_shelf').select('record_id').eq('kind', 'appraisal');
     if (sh.error) throw sh.error;
     const off = new Set((sh.data || []).map(x => x.record_id));
-    return rows.find(s => !off.has(s.appraisal_id)) || null;
+    const pick = rows.find(s => !off.has(s.appraisal_id));
+    if (!pick) return { allArchived: true };   // sent copies exist, but every one is archived or removed
+    const one = await sb.from('appraisal_snapshots').select('content').eq('id', pick.id);
+    if (one.error) throw one.error;
+    return Object.assign({}, pick, { content: ((one.data || [])[0] || {}).content || {} });
   }
-  // what a sealed copy says, in the words the boxes take. Price: one range as it is; two as "<range> in current condition, <range> with
-  // preparation" (Tim: "Both, labelled"; never "as is"); more than two, each with its own part's name. Marketing: the recommended
+  // what a sealed copy says, in the words the boxes take. Price: one range as it is. Two ranges from look 6 (047: a pair is the home in
+  // current condition and with preparation) as "<range> in current condition, <range> with preparation" (Tim: "Both, labelled"; never
+  // "as is"). Otherwise several ranges are different parts of the property, each named by its own part ("<range> (House only)"); if any
+  // part has no usable name, nothing is filled or offered for the price (Tim types it: no name is made up). Marketing: the recommended
   // plan's name and price, never a fee or commission. The link: the copy's own permanent link, as clause 23.1 uses.
   const AP_METHOD_OF = { deadline: 'Deadline sale', tender: 'Tender', auction: 'Auction', eoi: 'Expressions of interest', negotiation: 'Price by negotiation' };
   const AP_METHOD_LIST = ['Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
@@ -10224,13 +10266,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const c = (s && s.content) || {}, f = c.fields || {}, secs = Array.isArray(c.sections) ? c.sections : [];
     const rs = (Array.isArray(f.ranges) ? f.ranges : []).filter(r => r && +r.low > 0 && +r.high > 0), rng = r => APPR.fmtRange(r);
     const m = f.method || {}, nm = String(m.name || '').trim(), method = AP_METHOD_OF[m.key] || (AP_METHOD_LIST.includes(nm) ? nm : '');
-    const part = r => { const o = String(r.option || '').trim(); return o && !APPR.wordingProblem(o) ? ' (' + o + ')' : ''; };
-    const price = rs.length === 2 ? rng(rs[0]) + ' in current condition, ' + rng(rs[1]) + ' with preparation' : rs.length === 1 ? rng(rs[0]) : rs.map(r => rng(r) + part(r)).join(', ');
+    const partName = r => { const o = String(r.option || '').replace(/\s+/g, ' ').trim(); return o && !APPR.wordingProblem(o) ? o : ''; };
+    const pair = rs.length === 2 && APPR.sealedLook(c) >= 6, parts = rs.length > 1 && !pair, named = !parts || rs.every(r => partName(r));
+    const names = rs.map((r, i) => pair ? ['in current condition', 'with preparation'][i] : parts ? '(' + partName(r) + ')' : '');
+    const price = named ? rs.map((r, i) => rng(r) + (names[i] ? ' ' + names[i] : '')).join(', ') : '';
     const cl = secs.find(x => x && x.type === 'closer'), start = cl && /^\d{4}-\d{2}-\d{2}$/.test(String(cl.start || '')) ? cl.start : '';
     const pl = secs.filter(x => x && x.type === 'plans').map(x => (Array.isArray(x.items) ? x.items : []).find(i => i && i.rec)).find(Boolean);
     const marketing = pl ? [String(pl.name || '').trim(), +pl.price > 0 ? APPR.dollars(+pl.price) : ''].filter(Boolean).join(', ') : '';
     // the commission example takes one figure: the middle of each range, to the nearest thousand, offered with its range
-    const mids = rs.map((r, i) => ({ value: String(Math.round((+r.low + +r.high) / 2000) * 1000), range: rng(r), name: rs.length === 2 ? ['in current condition', 'with preparation'][i] : '' }));
+    const mids = named ? rs.map((r, i) => ({ value: String(Math.round((+r.low + +r.high) / 2000) * 1000), range: rng(r), name: names[i] })) : [];
     return { method, price, start, startWords: start ? apDayWords(start) : '', marketing, mids, link: apVersionUrl(s.chain_id, s.version), at: s.sent_at, label: 'From your appraisal of ' + apDayWords(s.sent_at) };
   }
 
