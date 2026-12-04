@@ -15,7 +15,7 @@ const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
 const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/';
-const out = {}; const errs = [];
+const out = {}; const errs = []; const dialogs = [];
 const now = new Date().toISOString(), ago = d => new Date(Date.now() - d * 864e5).toISOString();
 const AGENT = 'agent-test@example.com';
 const prop = (id, address, extra) => Object.assign({ id, address, title_ref: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, created_at: now, updated_at: now }, extra || {});
@@ -55,6 +55,8 @@ const extra = s => {
     snap('S4', 'AV4', 'P4', '2026-10-20T01:00:00Z', { v: 1, look: 10, title: 'P4', fields: twoRanges, sections: [plans('premium'), { type: 'closer', start: '2027-02-14' }] }),
     snap('S7', 'AV7', 'P7', '2026-11-10T01:00:00Z', { v: 1, look: 10, title: 'P7', fields: twoRanges, sections: [{ type: 'closer', start: '2027-02-14' }] }),
     snap('S8', 'AV8', 'P8', '2026-11-11T01:00:00Z', { v: 1, look: 10, title: 'P8', fields: twoRanges, sections: [] }));
+  add('property_people', { id: 'PP1b', property_id: 'P1', position: 2, legal_name: 'Owner Two', pref_name: '', email: 'owner.two@example.com', phone: '', user_id: null, role: 'owner', source: 'agent', name_from: 'agent' });
+  add('prelistings', { id: 'PL8', address: '8 Archive Way, Dalmore, Dunedin', contact_name: 'Owner Nine', contact_email: 'owner.nine@example.com', status: 'appraisal', appraisal: { method: '', price: '', start: '', marketing: '', note: '', link: '' }, answers: {}, plan: {}, property_id: 'P8', created_at: ago(1), updated_at: ago(1) });
   add('record_shelf', { kind: 'appraisal', record_id: 'AV8', state: 'archived', at: now, by: AGENT, label: 'P8', kept: {} });
   const dag = (id, pid, addr, status) => ({ id, ref: 'MRE-2026-' + id, address: addr, property_id: pid, status, config: { appr: 'done', ask: '', thr: '250000', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {}, created_at: now, updated_at: now, sent_at: status === 'sent' ? now : null });
   add('agreements', dag('A5', 'P5', '5 Two Part Lane, Liberton, Dunedin', 'draft'), dag('A6', 'P6', '6 Three Part Road, Liberton, Dunedin', 'draft'), dag('A7', 'P7', '7 Sent Close, Dalmore, Dunedin', 'sent'), dag('A8', 'P8', '8 Archive Way, Dalmore, Dunedin', 'draft'));
@@ -76,17 +78,19 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Failed to fetch|not found/.test(m.text())) errs.push('console: ' + m.text().slice(0, 300)); });
-    p.on('dialog', d => d.accept());
+    p.on('dialog', d => { dialogs.push(d.message()); d.accept(); });
     return { ctx, p };
   };
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const wait = (p, ms) => p.waitForTimeout(ms || 700);
   const signIn = async (p, s) => { await p.goto(PB); await p.evaluate(([s, e]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([e])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [s || extra(seed()), AGENT]); };
-  const go = async (p, a, ms) => { await p.goto(PB + a); await wait(p, ms || 1200); };
+  // no box anywhere may ever hold "undefined" (a broken appraisal link once did)
+  const undef = async (p, where) => { const bad = await p.$$eval('#main input, #main textarea, #main select', n => n.map(x => x.id + '=' + x.value).filter(v => /undefined/.test(v))).catch(() => []); if (bad.length) errs.push('"undefined" in a box at ' + where + ': ' + bad.join(' | ')); };
+  const go = async (p, a, ms) => { await p.goto(PB + a); await wait(p, ms || 1200); await undef(p, a); };
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const at = p => p.evaluate(() => location.pathname);
   const marks = p => p.$$eval('[data-apfrom]', n => n.filter(x => !x.hidden).map(x => x.getAttribute('data-apfrom') + ':' + x.textContent.replace(/\s+/g, ' ').trim()));
-  const vals = p => p.evaluate(() => ['plMethod', 'plPrice', 'plStart', 'plMkt', 'plLink'].map(i => document.getElementById(i).value));
+  const vals = async p => { const v = await p.evaluate(() => ['plMethod', 'plPrice', 'plStart', 'plMkt', 'plLink'].map(i => document.getElementById(i).value)); if (v.some(x => /undefined/.test(x))) errs.push('a box holds "undefined": ' + JSON.stringify(v)); return v; };
 
   for (const scheme of ['light', 'dark']) {
     const A = await mk(390, scheme), p = A.p; const L = scheme + ' ';
@@ -109,7 +113,7 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     await p.fill('#plPrice', 'Offers over\n$560,000'); await wait(p, 200);
     const m1 = await marks(p); expect(m1.length === 4 && !m1.some(x => x.startsWith('price:')), L + 'the price Tim typed loses its mark: ' + JSON.stringify(m1));
     await p.click('#plSaveAp'); await wait(p, 1200);
-    const d1 = await db(p), npl = d1.prelistings.find(x => x.id !== 'PL1');
+    const d1 = await db(p), npl = d1.prelistings.find(x => !['PL1', 'PL8'].includes(x.id));
     expect(npl && npl.property_id === 'P1' && npl.appraisal.price === 'Offers over $560,000' && npl.appraisal.method === 'Deadline sale' && npl.appraisal.link === PERMA && npl.appraisal.marketing === 'Premium, $5,800' && npl.appraisal.start === '14 February 2027', L + 'saved on the same file with Tim\'s price and the appraisal\'s other values: ' + JSON.stringify(npl && npl.appraisal));
     const m2 = await marks(p); out[scheme + 'SavedMarks'] = m2;
     expect(m2.length === 4 && !m2.some(x => x.startsWith('price:')), L + 'after saving the marks stay on the appraisal\'s values only: ' + JSON.stringify(m2));
@@ -134,6 +138,13 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     const v6 = await vals(p); out[scheme + 'P6'] = v6;
     expect(v6[1] === '' && v6[0] === 'Tender' && !(await marks(p)).some(x => x.startsWith('price:')), L + 'a part with no name leaves the price for Tim: ' + JSON.stringify(v6));
     expect(!(await side(p)), L + 'no sideways scroll on the two-part page');
+    // every sent appraisal archived: no appraisal at all, on a new set and a saved one
+    await go(p, 'properties/P8/appraisal/new', 1300);
+    out[scheme + 'P8New'] = await vals(p);
+    expect(out[scheme + 'P8New'].every(x => x === '') && !(await marks(p)).length && !(await p.$('[data-apuse]')), L + 'all archived: a new set fills nothing, marks nothing: ' + JSON.stringify(out[scheme + 'P8New']));
+    await go(p, 'properties/P8/appraisal/PL8', 1300);
+    out[scheme + 'P8Saved'] = await vals(p);
+    expect(out[scheme + 'P8Saved'].every(x => x === '') && !(await marks(p)).length && !(await p.$('[data-apuse]')), L + 'all archived: a saved set offers nothing: ' + JSON.stringify(out[scheme + 'P8Saved']));
     expect(!(await side(p)), L + 'no sideways scroll on Questions before we meet');
 
     // ── 6. Questions before we meet from Processes ──
@@ -146,17 +157,30 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     const before = (await db(p)).properties.length;
     await p.fill('#plAddr', A1); await wait(p, 300); await p.click('#plSaveAp'); await wait(p, 900);
     out[scheme + 'PlBlock'] = await p.textContent('#plApErr');
-    expect(/already on file/.test(out[scheme + 'PlBlock']) && (await db(p)).properties.length === before && (await db(p)).prelistings.length === 2, L + 'the same address typed by hand makes no second file: ' + out[scheme + 'PlBlock']);
+    expect(/already on file/.test(out[scheme + 'PlBlock']) && (await db(p)).properties.length === before && (await db(p)).prelistings.length === 3, L + 'the same address typed by hand makes no second file: ' + out[scheme + 'PlBlock']);
     await p.fill('#plAddr', '12 Sample Rd, Liberton, Dunedin'); await wait(p, 300);
     expect(!!(await p.$('#plDiffer')), L + '"Rd" for "Road" offers "It\'s a different property"');
     await p.click('#plSaveAp'); await wait(p, 700);
     expect(/looks like one on file/.test(await p.textContent('#plApErr')), L + 'and blocks until Tim chooses');
-    await p.fill('#plCName', 'Owner Eight'); await p.fill('#plCEmail', 'owner.eight@example.com'); await p.fill('#plMkt', 'My own plan');
+    const pp0 = JSON.stringify((await db(p)).property_people.filter(x => x.property_id === 'P1'));
+    await p.fill('#plCName', 'Bobby Typed'); await p.fill('#plCEmail', 'bobby.typed@example.com'); await p.fill('#plMkt', 'My own plan');
     await p.click('[data-pl-prop="P1"]'); await wait(p, 1500);
     expect((await at(p)) === '/portal/properties/P1/appraisal/new' && (await p.inputValue('#plPrice')) === PRICE, L + 'choosing the file joins it, with its appraisal\'s figures');
-    out[scheme + 'PlCarry'] = [await p.inputValue('#plCName'), await p.inputValue('#plCEmail'), await p.inputValue('#plMkt'), await p.textContent('#plKept').catch(() => '')];
-    expect(out[scheme + 'PlCarry'][0] === 'Owner Eight' && out[scheme + 'PlCarry'][1] === 'owner.eight@example.com' && out[scheme + 'PlCarry'][2] === 'My own plan' && /Owner One/.test(out[scheme + 'PlCarry'][3]) && /nothing on it was changed/.test(out[scheme + 'PlCarry'][3]), L + 'what Tim typed is kept, and he is told the file was not changed: ' + JSON.stringify(out[scheme + 'PlCarry']));
-    expect((await db(p)).property_people.find(x => x.id === 'PP1').legal_name === 'Owner One', L + 'the file\'s owner is untouched');
+    out[scheme + 'PlPick'] = [await p.inputValue('#plCName'), await p.inputValue('#plCEmail'), await p.inputValue('#plMkt'), await p.textContent('#plKept').catch(() => '')];
+    expect(out[scheme + 'PlPick'][0] === 'Owner One' && out[scheme + 'PlPick'][1] === 'owner.one@example.com', L + 'the vendor is the file\'s own owner, not the one typed: ' + JSON.stringify(out[scheme + 'PlPick']));
+    expect(out[scheme + 'PlPick'][2] === 'My own plan', L + 'the boxes Tim typed are carried');
+    expect(/You had typed Bobby Typed\./.test(out[scheme + 'PlPick'][3]) && /saving changes nobody on the file/.test(out[scheme + 'PlPick'][3]) && !/Owner One|Owner Two|owner\.one/.test(out[scheme + 'PlPick'][3]), L + 'the note names only the person Tim typed: ' + out[scheme + 'PlPick'][3]);
+    await p.click('#plSaveAp'); await wait(p, 1500);
+    const dq = await db(p);
+    expect(JSON.stringify(dq.property_people.filter(x => x.property_id === 'P1')) === pp0, L + 'saving changes nobody on the file: ' + JSON.stringify(dq.property_people.filter(x => x.property_id === 'P1').map(x => x.legal_name)));
+    expect(dq.prelistings.some(x => x.property_id === 'P1' && x.contact_email === 'owner.one@example.com' && x.appraisal.marketing === 'My own plan'), L + 'and the set is saved on the file with its owner');
+    // typed with the owner's own email but another name: the file's name is kept, and nothing is said (that person is on the file)
+    await go(p, 'processes/appraisal', 1300);
+    await p.fill('#plAddr', A1); await p.fill('#plCName', 'Rob Typedname'); await p.fill('#plCEmail', 'owner.one@example.com'); await wait(p, 300);
+    await p.click('[data-pl-prop="P1"]'); await wait(p, 1500);
+    expect((await p.inputValue('#plCName')) === 'Owner One' && !(await p.$('#plKept')), L + 'the file\'s name is kept for its own owner');
+    await p.click('#plSaveAp'); await wait(p, 1500);
+    expect(JSON.stringify((await db(p)).property_people.filter(x => x.property_id === 'P1')) === pp0, L + 'and the owner\'s name on the file is not overwritten');
     // a new address makes a new file, as before
     await go(p, 'processes/appraisal', 1300);
     await p.fill('#plAddr', '99 Fresh Street, Mornington, Dunedin'); await p.fill('#plCName', 'Owner Five'); await p.fill('#plCEmail', 'owner.five@example.com'); await wait(p, 200);
@@ -177,11 +201,31 @@ const PRICE = '$540,000 to $600,000 in current condition, $580,000 to $630,000 w
     await p.click('#back'); await wait(p, 900);
     out[scheme + 'AgBlock'] = await p.textContent('.err');
     expect(/already on file/.test(out[scheme + 'AgBlock']) && (await db(p)).agreements.length === nAg, L + 'Save and close with the same address typed makes no agreement on a second file: ' + out[scheme + 'AgBlock']);
-    await p.fill('[data-pk="legal_name"]', 'Owner Seven'); await p.fill('#t_title', 'OT123/45');
+    // the people on the file as a person sees them (rows, names, emails, phones, roles). The agreement's own save marks a name the file
+    // already held as confirmed by the agreement (name_from), exactly as when it is opened from the property file; that is not a change
+    // to anyone
+    const ppOf = d => JSON.stringify(d.property_people.filter(x => x.property_id === 'P1').map(x => [x.id, x.position, x.legal_name, x.pref_name, x.email, x.phone, x.role, x.user_id]));
+    const pa0 = ppOf(await db(p));
+    await p.fill('[data-pk="legal_name"]', 'Rob Typedname'); await p.fill('[data-pk="email"]', 'rob.typed@example.com'); await p.fill('#t_title', 'OT123/45');
+    dialogs.length = 0;
     await p.click('[data-t-prop="P1"]'); await wait(p, 1500);
     expect((await at(p)) === '/portal/properties/P1/agreement/new' && (await p.inputValue('#tAddr')) === A1, L + 'choosing the file starts the agreement on it');
-    out[scheme + 'AgCarry'] = [await p.inputValue('[data-pk="legal_name"]'), await p.inputValue('#t_title'), await p.textContent('#tKept').catch(() => '')];
-    expect(out[scheme + 'AgCarry'][0] === 'Owner Seven' && out[scheme + 'AgCarry'][1] === 'OT123/45' && /Owner One/.test(out[scheme + 'AgCarry'][2]), L + 'what Tim typed is carried onto the file\'s agreement: ' + JSON.stringify(out[scheme + 'AgCarry']));
+    out[scheme + 'AgAsk'] = dialogs.slice();
+    expect(dialogs.length === 1 && /^You had typed Rob Typedname\./.test(dialogs[0]) && /saving changes nobody on the file/.test(dialogs[0]) && !/Owner One|Owner Two/.test(dialogs[0]), L + 'Tim is asked once, naming only the person he typed: ' + JSON.stringify(dialogs));
+    out[scheme + 'AgPick'] = [await p.$$eval('[data-pk="legal_name"]', n => n.map(x => x.value)), await p.inputValue('#t_title'), !!(await p.$('#tKept'))];
+    expect(out[scheme + 'AgPick'][0].join() === 'Owner One,Owner Two' && out[scheme + 'AgPick'][1] === 'OT123/45' && !out[scheme + 'AgPick'][2], L + 'the signers are all the file\'s owners; other typing is carried; nothing is left on the page: ' + JSON.stringify(out[scheme + 'AgPick']));
+    await p.click('#back'); await wait(p, 1800);
+    const da = await db(p), sag = da.agreements.find(x => x.property_id === 'P1' && x.id !== 'A2');
+    expect(sag && sag.config.title === 'OT123/45' && da.agreement_people.filter(x => x.agreement_id === sag.id).map(x => x.legal_name).join() === 'Owner One,Owner Two', L + 'saved with every owner of the file as a signer');
+    expect(ppOf(da) === pa0, L + 'saving the agreement changes nobody on the file: ' + ppOf(da) + ' was ' + pa0);
+    // a pending campaign from the packages page is carried when a file is chosen
+    await signIn(p); await p.evaluate(() => localStorage.setItem('pendingCampaign', JSON.stringify({ address: '12 Sample Road, Liberton', sel: { odtfull: 2, photosign: 1, TM: 1 }, band: 'tm_mid' })));
+    await go(p, '', 2000);
+    expect((await p.inputValue('#tAddr').catch(() => '')) === '12 Sample Road, Liberton' && !!(await p.$('[data-t-prop="P1"]')), L + 'a pending campaign opens Let\'s agree with the picker');
+    await p.click('[data-t-prop="P1"]'); await wait(p, 1500); await p.click('#back'); await wait(p, 1800);
+    const dc = await db(p), cag = dc.agreements.find(x => x.property_id === 'P1' && x.id !== 'A2');
+    out[scheme + 'CampItems'] = cag && cag.config.campaign ? cag.config.campaign.items : null;
+    expect(cag && cag.config.campaign && cag.config.campaign.items.odtfull === 2, L + 'the pending campaign is kept on the file\'s agreement: ' + JSON.stringify(out[scheme + 'CampItems']));
     expect(!(await p.$('#tMatches')), L + 'and the picker is gone');
     // "It's a different property" lets a near match go ahead on its own file
     await go(p, 'processes/agreement', 1500);

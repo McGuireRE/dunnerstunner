@@ -2866,8 +2866,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     chips: (k, list, d) => `<div class="chip-row">${list.map(n => `<label class="chip"><input type="checkbox" data-tmulti="${k}" value="${esc(n)}" ${(ta(k, d) || []).includes(n) ? 'checked' : ''}>${esc(n)}</label>`).join('')}</div>`,
   };
 
-  // carry (4 December 2026): what Tim had typed on a new agreement before choosing its file in the "Already on file" picker; his typing
-  // wins over the file's values, and the file's owners are used only when he typed no one
+  // carry (4 December 2026): what Tim had typed on a new agreement before choosing its file in the "Already on file" picker, other than
+  // people; his typing wins over the file's values. The people are always the file's owners.
   async function viewTable(id, preset, page, fromProp, carry) {
     let ag = { address: '', status: 'draft', config: { appr: 'done', ask: '', flat: '', thr: '250000', pct: '', aml: 'Manual', approach: 'invited' }, answers: {}, legal: {} };
     let people = [];
@@ -2887,16 +2887,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const pp = (fromProp.people || []).filter(x => x.legal_name || x.email);
       if (pp.length) people = pp.map(x => ({ legal_name: x.legal_name, pref_name: x.pref_name, email: x.email, phone: x.phone }));
     }
-    let keptNote = '';
-    if (!id && carry) {
-      Object.assign(ag.config, carry.c || {}); Object.assign(ag.answers, carry.an || {});
-      const typed = (carry.people || []).filter(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
-      if (typed.length) {
-        const fileNames = people.map(x => String(x.legal_name || '').trim()).filter(Boolean), same = n => fileNames.some(f => f.toLowerCase() === String(n || '').trim().toLowerCase());
-        if (fileNames.length && typed.some(x => !same(x.legal_name))) keptNote = `Kept the names you typed. The file has ${fileNames.join(', ')}; nothing on it was changed.`;
-        people = typed.map(x => ({ legal_name: x.legal_name || '', pref_name: x.pref_name || '', email: x.email || '', phone: x.phone || '' }));
-      }
-    }
+    // never people: the signers are the file's owners, exactly as when opened from the property file (a saved person is merged into
+    // the file's people by the database, so a typed one would change the file)
+    if (!id && carry) { Object.assign(ag.config, carry.c || {}); Object.assign(ag.answers, carry.an || {}); }
     const c = Object.assign({}, ag.config || {}), an = Object.assign({}, ag.answers || {});
     let CAMP = c.campaign ? JSON.parse(JSON.stringify(c.campaign)) : null;
     if (CAMP) delete CAMP.snapshot;
@@ -2911,7 +2904,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
     if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at').order('updated_at', { ascending: false }); props = !error && Array.isArray(data) ? data : []; } catch (_) { props = []; } }
-    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, keptNote, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
+    T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     tShow(page || 0);
   }
 
@@ -3206,8 +3199,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <label class="f" for="tAddr" style="margin-top:0">Address</label><input type="text" id="tAddr" value="${esc(T.ag.address)}" placeholder="Street, suburb, Dunedin">${T.props && !T.id && !T.ag.property_id ? '<div id="tMatches" class="no-print"></div>' : ''}<div id="crAg"></div>
       <div class="row2 stack">${TF.text('c', 'owners', 'Registered owners <span class="opt">(from the title)</span>')}${TF.text('c', 'title', 'Title reference')}</div>
       <h2>Who's selling</h2>
-      <p class="small">Everyone on the title signs. An email for each person is needed for their signed copy.</p>${T.keptNote ? `<p class="small ifrom" id="tKept"><span class="src-badge">${esc(T.keptNote)}</span></p>` : ''}
-      <div id="tPeople"></div>
+      <p class="small">Everyone on the title signs. An email for each person is needed for their signed copy.</p>      <div id="tPeople"></div>
       <button class="btn link" type="button" id="tAddP">Add a person</button>
       <div class="choices" style="margin-top:12px">
         ${TF.radio('an', 'capacity', 'Owners', 'They own it personally', '', 'Owners')}${TF.radio('an', 'capacity', 'Trustee', 'As trustees of a trust', '', 'Owners')}${TF.radio('an', 'capacity', 'Director', 'As directors of a company', '', 'Owners')}${TF.radio('an', 'capacity', 'Authorised signatory, agent or attorney', 'On someone else\'s behalf', 'For example as attorney, executor or authorised signatory', 'Owners')}
@@ -3308,8 +3300,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (tm) { const c0 = JSON.stringify(T.c), a0 = JSON.stringify(T.an); tCollect(); base = { c: JSON.parse(JSON.stringify(T.c)), an: JSON.parse(JSON.stringify(T.an)) }; T.c = JSON.parse(c0); T.an = JSON.parse(a0); }
     const typedOf = (now, was) => { const o = {}; Object.keys(now).forEach(k => { if (k !== 'campaign' && JSON.stringify(now[k]) !== JSON.stringify(was[k])) o[k] = now[k]; }); return o; };
     T.pick = tm ? addrPicker({ input: $('#tAddr'), box: tm, props: T.props, attr: 't-prop', pick: 'Use this file', differId: 'tDiffer',
-      onPick: async id2 => { tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an), people: T.people.map(x => Object.assign({}, x)) };
-        viewTable(null, T.preset, 0, await portalPF(id2), carry); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
+      // people are never carried (the file's owners are the signers). Anyone Tim typed who isn't on the file is named, and only them, in
+      // a question to him at the moment he chooses (this page is the one used at the table, so nothing is left on it)
+      onPick: async (id2, btn) => { tCollect(); const carry = { c: typedOf(T.c, base.c), an: typedOf(T.an, base.an) };
+        let pf; try { pf = await portalPF(id2); } catch (_) { atBtn(btn, 'Not opened: check you have signal, then try again.', 'err'); return; }
+        const lc = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), onFile = x => (pf.people || []).some(o => (lc(x.email) && lc(o.email) === lc(x.email)) || (lc(x.legal_name) && lc(o.legal_name) === lc(x.legal_name)));
+        const extra = T.people.filter(x => (lc(x.legal_name) || lc(x.email)) && !onFile(x)).map(x => String(x.legal_name || '').trim() || String(x.email || '').trim());
+        if (extra.length && !confirm((pf.people || []).length ? `You had typed ${extra.join(', ')}. This file's own owners are used, and saving changes nobody on the file. Add them on the property file if they are an owner too. Use this file?`
+          : `You had typed ${extra.join(', ')}. This file has no owners yet, so the people start blank. Whoever you enter is added to the file when you save. Use this file?`)) return;
+        viewTable(null, T.preset, 0, pf, carry); }, onState: () => { const e = $('.err', main()); if (e && /on file/.test(e.textContent)) e.textContent = ''; } }) : null;
     const draw = () => {
       $('#tPeople').innerHTML = T.people.map((p, i) => `<div class="card tight" data-i="${i}">
         <div style="display:flex;justify-content:space-between;align-items:baseline"><h3 style="margin:0">Person ${i + 1}</h3>${p.signed_at ? '<span class="signed-badge">Signed</span>' : `<button class="btn link" type="button" data-rm="${i}">Remove</button>`}</div>
@@ -5735,12 +5734,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let plKept = '';
     if (!id && propId) {
       const pr = await must(sb.from('properties').select('address').eq('id', propId).single());
-      const o1 = (await must(sb.from('property_people').select('*').eq('property_id', propId).neq('role', 'former').order('position')))[0];
+      const ppl = await must(sb.from('property_people').select('*').eq('property_id', propId).neq('role', 'former').order('position')), o1 = ppl[0];
       pl.address = pr.address || ''; if (o1) { pl.contact_name = o1.legal_name || ''; pl.contact_email = o1.email || ''; }
+      // the vendor is never carried: saving merges the contact into the file's people, so the file's own owner is used. Someone Tim typed
+      // who isn't on the file is named (only them) in a note to him; this page is his alone
       if (carry) {
-        const n = String(carry.contact_name || '').trim(), e = String(carry.contact_email || '').trim().toLowerCase();
-        if ((n && o1 && n.toLowerCase() !== String(o1.legal_name || '').trim().toLowerCase()) || (e && o1 && e !== String(o1.email || '').trim().toLowerCase())) plKept = `Kept the vendor you typed. The file has ${[o1.legal_name, o1.email].filter(Boolean).join(', ')}; nothing on it was changed.`;
-        if (n) pl.contact_name = n; if (e) pl.contact_email = e;
+        const lc = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), n = String(carry.contact_name || '').replace(/\s+/g, ' ').trim(), e = lc(carry.contact_email);
+        const known = (n || e) && ppl.some(o => (e && lc(o.email) === e) || (!e && n && lc(o.legal_name) === lc(n)));
+        if ((n || e) && !known) plKept = ppl.length ? `You had typed ${n || e}. This file's own owner is used, and saving changes nobody on the file. Add them on the property file if they are an owner too.`
+          : `You had typed ${n || e}. This file has no owners yet, so the vendor boxes are blank. Whoever you enter there is added to the file when you save.`;
         const ta = carry.appraisal || {}; pl.appraisal = Object.assign({}, pl.appraisal); Object.keys(ta).forEach(k => { if (String(ta[k] || '').trim()) pl.appraisal[k] = ta[k]; });
       }
     }
@@ -5750,7 +5752,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the same rule as clause 23.1). A new set has its blank boxes filled, each marked (to Tim only) with where it came from; anything Tim
     // types wins and loses the mark. A saved set is never changed by itself: a blank box only offers the appraisal's value to tap.
     let AF = null;
-    if (editable && okId(pl.property_id)) { try { const s = await apLatestSent(pl.property_id); if (s) AF = apFacts(s); } catch (_) { AF = null; } }
+    if (editable && okId(pl.property_id)) { try { const s = await apLatestSent(pl.property_id); if (s && !s.allArchived) AF = apFacts(s); } catch (_) { AF = null; } }
     const PL_AF = [['method', 'plMethod', 'method'], ['price', 'plPrice', 'price'], ['start', 'plStart', 'startWords'], ['marketing', 'plMkt', 'marketing'], ['link', 'plLink', 'link']];
     if (AF && !id) PL_AF.forEach(([k, , f]) => { if (AF[f] && !String(ap[k] || '').trim()) ap[k] = AF[f]; });
     // started from Processes (no property file yet): the shared "Already on file" picker under the address
@@ -10263,6 +10265,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const AP_METHOD_LIST = ['Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
   const apDayWords = d => { const x = new Date(/^\d{4}-\d{2}-\d{2}$/.test(String(d)) ? d + 'T12:00:00' : d); return isNaN(x) ? '' : x.toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' }); };
   function apFacts(s) {
+    // only a real sealed copy (its chain, version and sent date): anything else, such as apLatestSent's { allArchived }, is no appraisal
+    if (!s || s.allArchived || !s.chain_id || !(+s.version >= 1) || !s.sent_at || !apDayWords(s.sent_at)) return null;
     const c = (s && s.content) || {}, f = c.fields || {}, secs = Array.isArray(c.sections) ? c.sections : [];
     const rs = (Array.isArray(f.ranges) ? f.ranges : []).filter(r => r && +r.low > 0 && +r.high > 0), rng = r => APPR.fmtRange(r);
     const m = f.method || {}, nm = String(m.name || '').trim(), method = AP_METHOD_OF[m.key] || (AP_METHOD_LIST.includes(nm) ? nm : '');

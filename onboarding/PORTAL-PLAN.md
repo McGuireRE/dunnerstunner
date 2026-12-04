@@ -801,3 +801,11 @@ Technical notes only; the plan is the central build plan (its Current state says
   was not changed. Chattels: the box starts from the agreement only while no list has ever been saved for the property, told from
   `offer_events` kind 'chattels' (every save is recorded there by 018's `agent_offer_chattels`, including an empty one); if that read
   fails nothing is offered.
+- **After the re-review (4 Dec):** `apFacts` returns null unless given a real sealed copy (chain, version, sent date), and every caller
+  treats `{ allArchived }` as no appraisal, so a property whose sent appraisals are all archived fills and offers nothing (it once
+  filled a link ending "appraisal=undefined"). People are never carried through the picker (the master builder's decision): saving
+  merges agreement people and the Questions before we meet contact into the file's people, so the form always starts from the file's
+  owners, as when opened from the property file. Someone Tim typed who isn't on the file is named, and only them: on Questions before
+  we meet in a note on his own page (`#plKept`); on Let's agree, which is used at the table, in a question at the moment he chooses the
+  file (Cancel stays put), with nothing left on the page. Non-person typing and a pending campaign are still carried. Saving an
+  agreement from the file still marks a name the file already held as confirmed by the agreement (`name_from`), as it always has.
