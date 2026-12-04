@@ -56,5 +56,20 @@
     const other = [extra.length ? 'Also staying: ' + extra.join(', ') + '.' : '', gone.length ? 'Going with the vendors: ' + gone.join(', ') + '.' : ''].filter(Boolean).join(' ');
     return { chattels: AGREEMENT_CHATTELS.filter(c => chips.includes(c)), chatOther: other || null };
   }
-  root.FVC = { bedrooms, wording, nextLabel, chattelText, chattelRead, dirty, pending, chattelsAgreement, CHATTEL_MAP, AGREEMENT_CHATTELS };
+  // Facts flow (057): what the rooms say for the counts and extra spaces, as the database works it out (fv_rooms_profile). P: PLISTS.
+  // Nothing yet is left unsaid (null), never 0. A garage counts its cars; extra spaces in the order the rooms were added.
+  function roomDerived(rooms, P) {
+    const L = live(rooms).slice().sort((a, b) => (a.position || 0) - (b.position || 0)), out = {};
+    Object.keys(P.ROOM_COUNTS).forEach(k => { const n = L.filter(r => P.ROOM_COUNTS[k].includes(r.base)).length; out[k] = n > 0 ? String(n) : null; });
+    const cars = L.filter(r => r.base === 'garage' && +r.cars > 0).reduce((s, r) => s + +r.cars, 0); out.garaging = cars > 0 ? String(cars) : null;
+    const ex = []; L.forEach(r => { const t = P.ROOM_EXTRAS[r.base]; if (t && !ex.includes(t)) ex.push(t); }); out.extra_spaces = ex.length ? ex : null;
+    return out;
+  }
+  // what a count or the extra spaces show: his own value where he set one on this visit (it wins), else what the rooms say
+  function factShown(v, k, P) {
+    const f = (v.facts || {})[k], own = f && f.value != null && !(Array.isArray(f.value) && !f.value.length) && String(f.value).trim() !== '';
+    if (own || !P.ROOM_DERIVED.includes(k)) return { value: own ? f.value : null, own: !!own, rooms: P.ROOM_DERIVED.includes(k) ? roomDerived(v.rooms, P)[k] : null };
+    return { value: roomDerived(v.rooms, P)[k], own: false, rooms: roomDerived(v.rooms, P)[k] };
+  }
+  root.FVC = { bedrooms, wording, nextLabel, roomDerived, factShown, chattelText, chattelRead, dirty, pending, chattelsAgreement, CHATTEL_MAP, AGREEMENT_CHATTELS };
 })(typeof window !== 'undefined' ? window : globalThis);

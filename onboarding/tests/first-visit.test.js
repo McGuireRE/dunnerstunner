@@ -98,43 +98,64 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       await p.click('#fvAddPerson'); await wait(300);
       await p.fill('#fvp2n', 'Bron'); await p.fill('#fvp2e', 'bron@example.com'); await p.click('[data-fvperson]:nth-of-type(3) [data-fvpb="dm"] + span');
 
-      // Room by room: tap to add, Tim's call on each habitable room
+      // Room by room (Facts flow, 4 December 2026): + Add a room, then what sort; picking the sort is his call
       await step('rooms');
       expect(/not called yet/.test(await p.textContent('#fvBeds')), tag + ': no bedroom count before Tim makes a call');
-      const addRoom = async (base, n) => { await p.click(`#fvAddRooms [data-fvaddroom="${base}"]`); await wait(250); };
+      expect(await p.isHidden('#fvAddRooms'), tag + ': the list of sorts is folded until + Add a room');
+      const addRoom = async base => { await p.click('#fvAddRoom'); await wait(150); await p.click(`#fvAddRooms [data-fvaddroom="${base}"]`); await wait(250); };
+      const common = await p.$$eval('#fvAddRooms .fv-addrooms:first-of-type [data-fvaddroom]', bs => bs.map(b => b.dataset.fvaddroom));
+      expect(common.slice(0, 4).join() === 'bedroom,bathroom,living,kitchen' && common.includes('open_plan'), tag + ': the most common sorts first, open plan among them: ' + common.join());
       await addRoom('bedroom');
-      expect(/Bedroom added/.test(await noteNear('#fvAddRooms [data-fvaddroom="bedroom"]') || ''), tag + ': adding a room says so under its button');
+      expect(/Bedroom added and counted as a bedroom/.test(await note('fvAddRoom') || ''), tag + ': adding a room says so under + Add a room: ' + (await note('fvAddRoom')));
+      expect(await p.isHidden('#fvAddRooms'), tag + ': the list folds again once a sort is picked');
       const openRoom = () => p.evaluate(() => document.querySelector('.fv-room.open').dataset.fvroomid);
       const r1 = await openRoom();
-      const callIt = async c => { await p.click(`.fv-room.open [data-fvchips^="class_"] input[value="${c}"] + span`); await wait(150); };
-      await callIt('bedroom');
+      expect(/What it is: Bedroom, so it counts as a bedroom/.test(await p.textContent('.fv-room.open')), tag + ': the new room says what it is');
+      const callIt = async c => { const f = await p.$('.fv-room.open details[id$="call"]:not([open]) summary'); if (f) { await f.click(); await wait(100); } await p.click(`.fv-room.open [data-fvchips^="class_"] input[value="${c}"] + span`); await wait(150); };
       await p.click('.fv-room.open [data-fvchips^="feat_"] input[value="Heat pump"] + span'); await p.click('.fv-room.open [data-fvchips^="feat_"] input[value="Built-in wardrobe"] + span');
-      await p.fill('.fv-room.open [data-fvrf="notes"]', 'Sunny, looks over the garden');
+      await p.click('.fv-room.open summary:has-text("Name, notes and measurements")'); await p.fill('.fv-room.open [data-fvrf="notes"]', 'Sunny, looks over the garden');
       await p.fill('.fv-room.open [data-fvcap]', 'View from the window');
       await p.setInputFiles('.fv-room.open [data-fvphoto]', [{ name: 'room.png', mimeType: 'image/png', buffer: PNG }]); await wait(900);
       out[tag].photoNote = await noteNear('.fv-room.open [data-fvphoto]');
       expect(/1 photo added\. Kept on this phone/.test(out[tag].photoNote || ''), tag + ': the photo says it is kept on the phone, under its button: ' + out[tag].photoNote);
       expect((await p.$$('.fv-room.open .fv-thumbs img')).length === 1, tag + ': the photo shows in its room');
-      await addRoom('bedroom'); await callIt('bedroom');
+      await addRoom('bedroom');
+      expect((await p.$$('.fv-room.open')).length === 1 && (await openRoom()) !== r1, tag + ': the new room opens and the one before folds');
       await addRoom('bedroom'); const r3 = await openRoom();
       expect((await p.inputValue('.fv-room.open [data-fvrf="label"]')) === 'Bedroom 3', tag + ': rooms number themselves');
       await callIt('study');
       await p.fill('.fv-room.open [data-fvrf="tim_note"]', 'No window that opens'); await p.fill('.fv-room.open [data-fvrf="vendor_view"]', 'They call it the third bedroom');
-      await p.click('#fvAddRooms [data-fvaddroom="living"]'); await wait(250);
-      await p.click('summary:has-text("More spaces")'); await p.click('.fv-more [data-fvaddroom="sleepout"]'); await wait(250); await callIt('sleepout');
-      await p.click('.fv-more summary').catch(() => null);
-      await p.click('#fvAddRooms [data-fvaddroom="kitchen"]'); await wait(250);
+      await addRoom('living'); await addRoom('sleepout');
+      await addRoom('kitchen');
       expect(!(await p.$('.fv-room.open [data-fvchips^="class_"]')), tag + ': a kitchen gets no bedroom call');
       out[tag].beds = (await p.textContent('#fvBeds')).replace(/\s+/g, ' ');
       expect(/your call: 2/.test(out[tag].beds) && /"2 bedrooms plus study and sleepout"/.test(out[tag].beds), tag + ': the count and wording from Tim\'s calls only: ' + out[tag].beds);
+      // open plan beside separate living, a garage's cars, a room he names himself
+      await addRoom('open_plan'); await addRoom('garage');
+      await p.click('.fv-room.open [data-fvcar="2"]'); await wait(200);
+      expect(/Garage for 2/.test(await noteNear('.fv-room.open [data-fvcars]') || ''), tag + ': the cars say so under them');
+      await p.click('#fvAddRoom'); await p.fill('#fvOtherRoom', 'Boat shed'); await p.click('#fvOtherAdd'); await wait(250);
+      expect((await p.inputValue('.fv-room.open [data-fvrf="label"]')) === 'Boat shed', tag + ': a sort he types himself');
+      out[tag].beds2 = (await p.textContent('#fvBeds')).replace(/\s+/g, ' ');
+      expect(/Also counted from your rooms: 2 living areas, garage for 2\./.test(out[tag].beds2) && /Extra spaces: Study, Sleepout\./.test(out[tag].beds2) === false && /Extra spaces: Sleepout\./.test(out[tag].beds2), tag + ': the top box counts the rest from the rooms: ' + out[tag].beds2);
       await sideAll('rooms');
 
       // The property: Appendix D tap lists; bedrooms are not a tap list
       await step('property');
       expect(!(await p.$('[data-fvfact="pBed"]')), tag + ': bedrooms are never a tap list');
       await p.click('[data-fvfact="pType"] input[value="House"] + span');
+      out[tag].living = (await p.textContent('[data-fvfact="living_dining"]')).replace(/\s+/g, ' ');
+      expect(/From your rooms/.test(out[tag].living) && (await p.textContent('[data-fvfact="living_dining"] output')) === '2', tag + ': living areas from the rooms: ' + out[tag].living);
+      expect((await p.textContent('[data-fvfact="garaging"] output')) === '2' && /From the garage/.test(await p.textContent('[data-fvfact="garaging"]')), tag + ': garaging from the garage');
+      expect(!(await p.$('[data-fvfact="living_dining"] [data-fvcnt="0"]')), tag + ': nothing to clear while the rooms say it');
       await p.click('[data-fvfact="pBath"] [data-fvcnt="1"]'); await p.click('[data-fvfact="pBath"] [data-fvcnt="1"]');
-      expect((await p.textContent('[data-fvfact="pBath"] output')) === '2', tag + ': a count steps up');
+      expect((await p.textContent('[data-fvfact="pBath"] output')) === '2*', tag + ': a count steps up, his own marked *');
+      await p.click('[data-fvfact="living_dining"] [data-fvcnt="1"]');
+      expect((await p.textContent('[data-fvfact="living_dining"] output')) === '3*' && /Yours \(rooms say 2\)/.test(await p.textContent('[data-fvfact="living_dining"]')), tag + ': his change wins over the rooms and says what they say');
+      await p.click('[data-fvfact="living_dining"] [data-fvcnt="0"]');
+      expect((await p.textContent('[data-fvfact="living_dining"] output')) === '2', tag + ': Back to your rooms');
+      await p.click('summary:has-text("Extra spaces")');
+      expect(await p.isChecked('[data-fvfact="extra_spaces"] input[value="Sleepout"]') && /From your rooms/.test(await p.textContent('[data-fvfact="extra_spaces"]')), tag + ': extra spaces tick themselves from the rooms');
       await p.click('summary:has-text("Outdoors and outlook")'); await p.click('[data-fvfact="outlook"] input[value="Harbour views"] + span');
       await p.click('summary:has-text("Chattels")'); await p.click('[data-fvfact="chattels_std"] input[value="Heat pumps"] + span'); await wait(200);
       await p.click('[data-fvfact="chattels_featured"] input[value="Woodburner"] + span'); await wait(200);
@@ -181,7 +202,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       expect((await at()) === `/portal/processes/first-visit/${vid}/finish`, tag + ': the reload opens the same visit and step: ' + (await at()));
       expect((await p.inputValue('#fvNextNote')) === 'Tuesday 4pm, with Jo there' && (await p.getAttribute('#fvBook', 'class')).includes('primary'), tag + ': the choice and note survived the reload');
       await step(''); expect(/garden gets sun all day/.test(await p.inputValue('#fvNotes')), tag + ': the notes survived the reload');
-      await step('rooms'); expect((await p.$$('.fv-room')).length === 6, tag + ': the six rooms survived the reload');
+      await step('rooms'); expect((await p.$$('.fv-room')).length === 9, tag + ': the nine rooms survived the reload');
       // the address, still without signal: it is on file already (this phone kept the list), so the visit will file there
       await step('');
       await p.fill('#fvAddrEdit', '12 pine hill road, dunedin'); await p.click('#fvAddrSave'); await wait(600);
@@ -218,7 +239,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       expect(qa.every(a => a.by_vendor === false), tag + ': Tim\'s notes, never the vendor\'s own words');
       // rooms, and the bedroom count only from Tim's calls
       const rooms = (d.property_rooms || []).filter(x => x.property_id === 'P1');
-      expect(rooms.length === 6 && (rooms.find(x => x.id === r3) || {}).tim_class === 'study' && (rooms.find(x => x.id === r3) || {}).tim_note === 'No window that opens' && (rooms.find(x => x.id === r3) || {}).vendor_view === 'They call it the third bedroom', tag + ': the rooms, his call, his note and the vendor\'s view');
+      expect(rooms.length === 9 && (rooms.find(x => x.id === r3) || {}).tim_class === 'study' && (rooms.find(x => x.id === r3) || {}).tim_note === 'No window that opens' && (rooms.find(x => x.id === r3) || {}).vendor_view === 'They call it the third bedroom', tag + ': the rooms, his call, his note and the vendor\'s view');
       const room1 = rooms.find(x => x.id === r1) || {};
       expect(JSON.stringify(room1.features) === JSON.stringify(['Built-in wardrobe', 'Heat pump']) || JSON.stringify(room1.features) === JSON.stringify(['Heat pump', 'Built-in wardrobe']), tag + ': features on the room: ' + JSON.stringify(room1.features));
       const chosen = k => { const c = (d.property_profile || []).find(x => x.property_id === 'P1' && x.key === k); const f = c && d.property_fact_values.find(v => v.id === c.value_id); return f ? [f.value, f.source, f.source_name, c.ticked] : null; };
@@ -229,7 +250,12 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       expect(out[tag].words && out[tag].words[0] === '2 bedrooms plus study and sleepout', tag + ': the room wording: ' + JSON.stringify(out[tag].words));
       // tap lists on the profile as his own
       expect(JSON.stringify(chosen('pType')) === JSON.stringify(['House', 'tim', 'First visit', true]) && d.properties.find(x => x.id === 'P1').description.pType === 'House', tag + ': property type on the profile and the file: ' + JSON.stringify(chosen('pType')));
-      expect((chosen('pBath') || [])[0] === '2', tag + ': bathrooms counted');
+      expect(JSON.stringify(chosen('pBath')) === JSON.stringify(['2', 'tim', 'First visit', true]), tag + ': bathrooms: his own count: ' + JSON.stringify(chosen('pBath')));
+      expect(JSON.stringify(chosen('living_dining')) === JSON.stringify(['2', 'tim', 'First visit: from your rooms', true]), tag + ': living areas from the rooms (living and open plan), after Back to your rooms: ' + JSON.stringify(chosen('living_dining')));
+      expect((chosen('garaging') || [])[0] === '2' && (rooms.find(x => x.base === 'garage') || {}).cars === 2, tag + ': the garage\'s cars and garaging: ' + JSON.stringify(chosen('garaging')));
+      expect(JSON.stringify((chosen('extra_spaces') || [])[0]) === '["Sleepout"]', tag + ': extra spaces from the rooms: ' + JSON.stringify(chosen('extra_spaces')));
+      expect((chosen('pPark') || [])[0] === 'Double garage' && d.properties.find(x => x.id === 'P1').description.pPark === 'Double garage', tag + ': Parking on the file from the garage: ' + JSON.stringify(chosen('pPark')));
+      expect((chosen('pHeat') || [])[0] === 'Heat pump', tag + ': Heating from the rooms\' features: ' + JSON.stringify(chosen('pHeat')));
       expect(JSON.stringify((chosen('outlook') || [])[0]) === JSON.stringify(['Harbour views', 'Lighthouse views']), tag + ': outlook with his own item: ' + JSON.stringify(chosen('outlook')));
       expect(JSON.stringify((chosen('chattels_featured') || [])[0]) === JSON.stringify(['Woodburner (2)']), tag + ': chattels with counts: ' + JSON.stringify(chosen('chattels_featured')));
       // one chattels list: the unsigned draft agreement and the file follow; the sent agreement never does
@@ -291,8 +317,7 @@ const expect = (c, m) => { if (!c) errs.push(m); };
       await p.evaluate(() => localStorage.setItem('mockOffline', '1'));
       await p.click('#fvStartNone'); await wait(700);
       const v3 = await p.getAttribute('#fvPage', 'data-visit');
-      await step('rooms'); await p.click('#fvAddRooms [data-fvaddroom="bedroom"]'); await wait(250);
-      await p.click('.fv-room.open [data-fvchips^="class_"] input[value="bedroom"] + span'); await wait(150);
+      await step('rooms'); await p.click('#fvAddRoom'); await p.click('#fvAddRooms [data-fvaddroom="bedroom"]'); await wait(250);
       await p.setInputFiles('.fv-room.open [data-fvphoto]', [{ name: 'held.png', mimeType: 'image/png', buffer: PNG }]); await wait(900);
       await step(''); await p.fill('#fvAddrEdit', '5 Roslyn Terrace, Dunedin'); await p.click('#fvAddrSave'); await wait(600);
       // the start reaches the database, but the page closes before the photo is let go

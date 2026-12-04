@@ -235,7 +235,9 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
   expect(/MRE-2026-1003 has been sent, so it wasn't changed. Recall it, or raise the change with the vendors/.test(out.sentNote), 'Tim is told to recall it or raise it: ' + out.sentNote);
   await p.click('[data-iresolve="pBath"][data-use="agreement"]'); await p.waitForTimeout(800);
   out.factCount = (await p.textContent('.view-pad.insp')).match(/(\d+) details? (?:is|are) on the property file/);
-  expect(out.factCount && out.factCount[1] === '2', 'facts kept as the agreement\'s aren\'t counted: ' + (out.factCount && out.factCount[0]));
+  // 3 since Facts flow (4 December 2026): the check started from the file's land area (500), so that is on the file too; pBath, kept
+  // as the agreement's, still isn't counted
+  expect(out.factCount && out.factCount[1] === '3', 'facts kept as the agreement\'s aren\'t counted: ' + (out.factCount && out.factCount[0]));
 
   // 10. after listing: a signed agreement on the property (Jane and Rob). 3 bedrooms signed; Tim notes 4
   ({ pr, i } = await insp('9 Test Road, Roslyn'));

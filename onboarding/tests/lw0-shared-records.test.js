@@ -104,11 +104,13 @@ const TIM = ['agent-1', 'hello@timmcguire.co.nz'];
       expect(!(await sideways()), 'the property page fits 390 px (' + tag + ')');
       if (tag === 'light') await p.screenshot({ path: path.join(__dirname, 'out', 'lw0_profile.png'), fullPage: true });
       await p.click('#inspNewP'); await p.waitForTimeout(900);
-      out[tag].hint = await p.textContent('[data-ik="f:pLand"] .iprof').catch(() => '');
-      expect(/On the property profile: 640 m²/.test(out[tag].hint) && /Council records/.test(out[tag].hint), 'the disclosures check offers the profile value: ' + out[tag].hint);
-      await p.click('[data-iprof="pLand"]'); await p.waitForTimeout(1200);
+      // Facts flow (Tim, 4 December 2026): the check starts from what the file holds, each answer marked with where it came from
+      out[tag].hint = await p.textContent('[data-ik="f:pLand"] .ifrom').catch(() => '');
+      expect((await p.inputValue('#if_pLand')) === '640' && /From the file: Council records, 2026-2027 rating year/.test(out[tag].hint), 'the disclosures check starts from the profile value, marked: ' + out[tag].hint);
+      expect(!(await p.$('[data-ik="f:pLand"] .iprof')), 'nothing left to offer once it is filled in');
+      await p.waitForTimeout(1200);
       d = await db(); const ins = (d.property_inspections || []).find(x => x.property_id === 'PA');
-      expect(ins && String(ins.facts.pLand) === '640', 'Use this: saved as the answer: ' + (ins && JSON.stringify(ins.facts)));
+      expect(ins && String(ins.facts.pLand) === '640', 'saved as the answer, as if he had typed it: ' + (ins && JSON.stringify(ins.facts)));
       // a new answer goes to the profile with its source and date, chosen and ticked
       await p.click('.insp-tab:has-text("Inside")'); await p.waitForTimeout(300);
       await p.click('[data-ik="f:pBed"] input[value="4"] + span'); await p.waitForTimeout(1200);

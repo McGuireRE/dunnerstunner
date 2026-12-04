@@ -16,6 +16,31 @@
     ['gym', 'Gym', 1], ['conservatory', 'Conservatory or sunroom', 1], ['guest_house', 'Guest house', 1], ['games_room', 'Games room', 1], ['cinema', 'Cinema', 1],
     ['storage', 'Storage', 0], ['attic', 'Attic', 1], ['other', 'Other space', 1],
   ];
+  // Facts flow (Tim, 4 December 2026: "start with room, and then choose what sort ... with the most common room types most accessible/up
+  // the top"; open plan beside separate living, or both). One list of every sort: [base key, label, habitable, his call it makes, common].
+  // Picking the sort is his call (answer 1): a sort with a call sends it as tim_class, so "Bedroom" counts as a bedroom with no second tap.
+  // The database counts the rooms with the same keys (057: fv_room_counts_map, fv_room_extra_map).
+  const ROOM_SORTS = [
+    ['bedroom', 'Bedroom', 1, 'bedroom', 1], ['bathroom', 'Bathroom', 0, '', 1], ['living', 'Living', 1, 'living', 1], ['kitchen', 'Kitchen', 0, '', 1],
+    ['open_plan', 'Open plan kitchen, dining and living', 1, 'living', 1], ['dining', 'Dining', 1, '', 1], ['ensuite', 'Ensuite', 0, '', 1],
+    ['toilet', 'Toilet', 0, '', 1], ['laundry', 'Laundry', 0, '', 1], ['garage', 'Garage', 0, '', 1], ['study', 'Study', 1, 'study', 1],
+    ['attic', 'Attic', 1, '', 0], ['basement', 'Basement', 0, '', 0], ['cellar', 'Cellar', 0, '', 0], ['cinema', 'Cinema', 1, '', 0],
+    ['conservatory', 'Conservatory or sunroom', 1, '', 0], ['family_room', 'Family room', 1, 'living', 0], ['flat', 'Flat', 1, '', 0],
+    ['games_room', 'Games room', 1, '', 0], ['guest_house', 'Guest house', 1, '', 0], ['gym', 'Gym', 1, '', 0], ['hallway', 'Hallway or entry', 0, '', 0],
+    ['library', 'Library', 1, '', 0], ['lounge', 'Lounge', 1, 'living', 0], ['media_room', 'Media room', 1, '', 0], ['mudroom', 'Mudroom', 0, '', 0],
+    ['nursery', 'Nursery', 1, '', 0], ['office', 'Office', 1, 'office', 0], ['rumpus', 'Rumpus', 1, '', 0], ['sauna', 'Sauna', 0, '', 0],
+    ['scullery', 'Scullery', 0, '', 0], ['sleepout', 'Sleepout', 1, 'sleepout', 0], ['storage', 'Storage', 0, '', 0], ['studio', 'Studio', 1, 'studio', 0],
+    ['wine_cellar', 'Wine cellar', 0, '', 0], ['workshop', 'Workshop', 0, '', 0],
+  ];
+  // a room from before Facts flow keeps its sort: every base ever tapped is in ROOM_SORTS, plus 'other' (a name he typed)
+  const roomSort = base => ROOM_SORTS.find(s => s[0] === base) || [base, base === 'other' ? 'Something else' : base, 1, '', 0];
+  // which rooms make which count, and a room's sort as the extra space it is (the same as the database's, 057)
+  const ROOM_COUNTS = { pBath: ['bathroom'], ensuites: ['ensuite'], toilets: ['toilet'], living_dining: ['living', 'dining', 'family_room', 'lounge', 'open_plan'] };
+  const ROOM_EXTRAS = { flat: 'Flat', conservatory: 'Conservatory or sunroom', guest_house: 'Guest house', study: 'Study', gym: 'Gym', workshop: 'Workshop',
+    rumpus: 'Rumpus', sleepout: 'Sleepout', sauna: 'Sauna', cinema: 'Cinema', games_room: 'Games room', studio: 'Studio', storage: 'Storage', attic: 'Attic',
+    office: 'Office', library: 'Library', media_room: 'Media room', basement: 'Basement', cellar: 'Cellar', wine_cellar: 'Wine cellar' };
+  // the counts the rooms work out, so the page shows what the profile will say
+  const ROOM_DERIVED = ['pBath', 'ensuites', 'toilets', 'living_dining', 'garaging', 'extra_spaces'];
   // what Tim calls a room: his judgement alone; the bedroom count comes only from these
   const ROOM_CLASSES = [['bedroom', 'Bedroom'], ['study', 'Study'], ['office', 'Office'], ['living', 'Living'], ['studio', 'Studio'], ['sleepout', 'Sleepout'], ['flexible', 'Flexible room']];
   // features to tap in a room
@@ -37,7 +62,7 @@
   const GLAZING = ['Single', 'Double', 'Thermal break', 'Retrofit double', 'Mixed'];
   const LEVELS = ['Single level', 'Two levels', 'Three levels', 'Split level', 'Basement'];
   const EXTRA_SPACES = ['Flat', 'Conservatory or sunroom', 'Guest house', 'Study', 'Gym', 'Workshop', 'Rumpus', 'Sleepout', 'Pool', 'Sauna', 'Carport', 'Cinema',
-    'Games room', 'Studio', 'Storage', 'Attic'];
+    'Games room', 'Studio', 'Storage', 'Attic', 'Office', 'Library', 'Media room', 'Basement', 'Cellar', 'Wine cellar'];
   const STANDARD_CHATTELS = ['Stove', 'Rangehood', 'Oven', 'Cooktop', 'Dishwasher', 'Waste disposal', 'Light fittings', 'Smoke detectors', 'Alarm', 'Heated towel rails',
     'Heat pumps', 'Garage door remote', 'Fixed floor coverings', 'Extractor fan', 'Shed', 'Blinds', 'Curtains', 'Drapes'];
   const FEATURED_CHATTELS = ['Air conditioning', 'Broadband modem', 'Clothesline', 'Door monitor', 'Doorbell', 'Ducted heat pump', 'Electric gate', 'EV charger',
@@ -81,6 +106,6 @@
   const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR };
   FACTS.forEach(f => { if (f[3]) LISTS[f[0]] = f[3]; });
 
-  root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
+  root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
     PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
 })(typeof window !== 'undefined' ? window : globalThis);

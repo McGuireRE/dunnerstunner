@@ -64,7 +64,32 @@ const qs = new Set([...mig.matchAll(/\('([a-z_]+)', '[^']*(?:''[^']*)*', '(?:tex
 L.STORY.concat(L.IDEAL_BUYER).map(x => x[0]).concat(['ideal_for', 'why_talk', 'client_heart']).forEach(k => expect(qs.has(k), 'in the question bank (031): ' + k));
 expect(['why_talk', 'client_heart'].every(k => mig.split('\n').some(l => l.trim().startsWith(`('${k}',`) && /, false\),?$/.test(l.trim()))), 'why they want to talk and the client heart are never for vendors');
 // wording rules in the new files
-for (const f of [path.join(SRC, 'property-lists.js'), path.join(SRC, 'fv-core.js'), path.join(__dirname, '..', 'migrations', '031_first_visit.sql')]) {
+// Facts flow (057): the counts and extra spaces from the rooms, the same keys as the database
+const F = [room('bathroom', '', 1), room('bathroom', '', 2), room('ensuite', '', 3), room('toilet', '', 4), room('living', 'living', 5), room('open_plan', 'living', 6),
+  room('lounge', 'living', 7), room('dining', '', 8), room('family_room', 'living', 9), Object.assign(room('garage', '', 10), { cars: 2 }), Object.assign(room('garage', '', 11), { cars: 1 }),
+  room('studio', 'studio', 12), room('wine_cellar', '', 13), room('studio', 'studio', 14), room('bathroom', '', 15, true)];
+out.d = FVC.roomDerived(F, PLISTS);
+expect(JSON.stringify(out.d) === JSON.stringify({ pBath: '2', ensuites: '1', toilets: '1', living_dining: '5', garaging: '3', extra_spaces: ['Studio', 'Wine cellar'] }), 'counts from the rooms: ' + JSON.stringify(out.d));
+out.d0 = FVC.roomDerived([room('kitchen')], PLISTS); expect(Object.values(out.d0).every(x => x === null), 'nothing yet is left unsaid, never 0: ' + JSON.stringify(out.d0));
+const V = { rooms: F, facts: { toilets: { value: '3' }, pBath: { value: null }, dwellings: { value: '1' } } };
+expect(JSON.stringify(FVC.factShown(V, 'toilets', PLISTS)) === JSON.stringify({ value: '3', own: true, rooms: '1' }), 'his own count wins and says what the rooms say');
+expect(JSON.stringify(FVC.factShown(V, 'pBath', PLISTS)) === JSON.stringify({ value: '2', own: false, rooms: '2' }), 'cleared: the rooms say it');
+expect(JSON.stringify(FVC.factShown(V, 'dwellings', PLISTS)) === JSON.stringify({ value: '1', own: true, rooms: null }), 'a count the rooms never say is as before');
+// every sort: a unique key; every call one the database accepts; every sort ever tapped before is still known; the most common first
+const keys = PLISTS.ROOM_SORTS.map(s => s[0]), CLASSES = PLISTS.ROOM_CLASSES.map(c => c[0]);
+expect(new Set(keys).size === keys.length && PLISTS.ROOM_SORTS.every(s => !s[3] || CLASSES.includes(s[3])), 'sorts unique and their calls valid');
+expect(PLISTS.ROOMS.concat(PLISTS.EXTRA_ROOMS).every(r => r[0] === 'other' || keys.includes(r[0])), 'every older sort still known');
+expect(PLISTS.ROOM_SORTS.findIndex(s => !s[4]) > 0 && PLISTS.ROOM_SORTS.slice(PLISTS.ROOM_SORTS.findIndex(s => !s[4])).every(s => !s[4]), 'the common sorts come first');
+const az = PLISTS.ROOM_SORTS.filter(s => !s[4]).map(s => s[1]); expect(az.join('|') === az.slice().sort((a, b) => a.localeCompare(b)).join('|'), 'everything else A to Z: ' + az.join(', '));
+expect(Object.values(PLISTS.ROOM_EXTRAS).every(t => PLISTS.FACTS.find(f => f[0] === 'extra_spaces')[3].includes(t)), 'each extra space a room makes is on the Extra spaces list');
+expect(PLISTS.ROOM_SORTS.every(s => s[3] !== 'bedroom' || s[0] === 'bedroom'), 'only Bedroom counts as a bedroom by itself');
+// the same maps as the database
+const m57 = fs.readFileSync(path.join(__dirname, '..', 'migrations', '057_facts_flow.sql'), 'utf8');
+const sqlJson = name => JSON.parse(new RegExp(name + "\\(\\) returns jsonb language sql immutable as \\$\\$\\s*select '([^']*)'", 's').exec(m57)[1]);
+expect(JSON.stringify(sqlJson('fv_room_counts_map')) === JSON.stringify(PLISTS.ROOM_COUNTS), 'the counts map matches 057');
+expect(JSON.stringify(sqlJson('fv_room_extra_map')) === JSON.stringify(PLISTS.ROOM_EXTRAS), 'the extra spaces map matches 057');
+expect(/array\['pBath', 'ensuites', 'toilets', 'living_dining', 'garaging', 'extra_spaces'\]/.test(m57) && PLISTS.ROOM_DERIVED.join() === 'pBath,ensuites,toilets,living_dining,garaging,extra_spaces', 'the worked-out keys match 057');
+for (const f of [path.join(SRC, 'property-lists.js'), path.join(SRC, 'fv-core.js'), path.join(__dirname, '..', 'migrations', '031_first_visit.sql'), path.join(__dirname, '..', 'migrations', '057_facts_flow.sql')]) {
   const t = fs.readFileSync(f, 'utf8');
   expect(!/—/.test(t), 'no em dash in ' + path.basename(f));
   expect(!/\bSt\.? Clair\b/.test(t), 'Saint Clair, never the short form, in ' + path.basename(f));

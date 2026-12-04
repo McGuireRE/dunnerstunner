@@ -4663,7 +4663,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!row) INS_STATE[id] = { kind: 'net' };
     // LW0: the property profile is read first; its values are offered, never copied in by themselves. Opened from the phone's copy with
     // no signal, the page doesn't wait for it: it is read in the background and offered once it arrives.
-    if (row) INS.profile = await profileLoad(base.property_id);
+    if (row) { INS.profile = await profileLoad(base.property_id); if (inspStartFromFile()) setTimeout(() => { if (INS && INS.id === id) inspSyncOne(id); }, 0); }
     else { INS.profile = []; const me = INS; profileLoad(base.property_id).then(f => { if (INS === me && f.length) { me.profile = f; if ($('.view-pad.insp [data-ik]')) inspDraw(); } }).catch(() => { }); }
     return INS;
   }
@@ -4726,6 +4726,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!x || Array.isArray(x.value)) return '';
     return `<p class="small iprof" style="margin:6px 0 0">On the property profile: <strong>${esc(profileVal(x))}</strong> <span class="src-badge">${esc(profileWhen(x))}</span> <button class="btn link" type="button" data-iprof="${esc(k)}">Use this</button></p>`;
   }
+  // Facts flow (Tim, 4 December 2026, walk-through finding 7): a new check starts from what the file holds, each answer marked with where
+  // it came from, for Tim to confirm or change. Only the property description facts; only where the check has no answer yet and Tim
+  // has never answered or cleared that fact on this check; never the declaration questions. Filled in as his answers (saved like
+  // typing them), so the walk-round counts them and the property file and agreement read them as before.
+  const INSP_FROM_FILE = ['pType', 'pLand', 'pFloor', 'pYear', 'pBed', 'pBath', 'pPark', 'pBuild', 'pHeat', 'chattels', 'chatOther'];
+  function inspStartFromFile() {
+    if (!INS || !INS.row || INS.offline || INS.row.status !== 'in_progress' || !(INS.profile || []).length) return 0;
+    const stamps = Object.assign({}, INS.row.stamps || {}, INS.pending.t || {}), at = new Date().toISOString(); let n = 0;
+    INSP_FROM_FILE.forEach(k => {
+      if (!ijblank(INS.facts[k]) || stamps['f:' + k]) return;
+      const x = profileFact(INS.profile, k), f = INSP_F[k]; if (!x || !f) return;
+      const val = f.kind === 'chips' ? (Array.isArray(x.value) ? x.value.filter(o => f.opts.includes(o)) : null) : Array.isArray(x.value) || typeof x.value === 'object' ? null : String(x.value).slice(0, INSP_MAX);
+      if (ijblank(val)) return;
+      INS.pending.facts[k] = val; (INS.pending.t ||= {})['f:' + k] = at; INS.facts[k] = val; n++;
+    });
+    if (n) inspKeep(INS.id);
+    return n;
+  }
+  // where an answer on the check came from, while it still says what that source says (the first visit, the council, his agreement)
+  function inspFromFile(k, v) {
+    if (ijblank(v) || !INS || !INSP_FROM_FILE.includes(k)) return '';
+    const x = (INS.profile || []).find(f => f.key === k); if (!x) return '';
+    const same = o => o && o.value_id && o.source !== 'inspection' && isame(Array.isArray(o.value) ? o.value.filter(c => (INSP_F[k].opts || o.value).includes(c)) : String(o.value), v);
+    const o = [x].concat(x.others || []).find(same); if (!o) return '';
+    return `<p class="small ifrom" style="margin:6px 0 0">From the file: <span class="src-badge">${esc(profileWhen(o))}</span>. Change it if it isn't right.</p>`;
+  }
   // the property file's Property profile card: each fact with its source and date; where sources differ, both, and Tim chooses
   function profileCardHTML(facts) {
     if (!facts.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
@@ -4779,13 +4805,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const radios = (name, opts, cur, cls) => `<div class="ipick ${cls || ''}">${opts.map(([v, l]) => `<label class="ichip"><input type="radio" name="${name}" value="${esc(v)}" ${cur === v ? 'checked' : ''}><span>${esc(l)}</span></label>`).join('')}</div>`;
     const conf = `<div data-iconf="${esc(k)}"></div>`;
     if (t === 'f') {
-      const f = INSP_F[k], v = INS.facts[k];
-      if (f.kind === 'pick') { const opts = f.opts.concat(v && !f.opts.includes(v) ? [v] : []); return `<div class="card tight iq" data-ik="${ik}"><h3>${esc(f.l)}</h3>${radios('if_' + k, opts.map(o => [o, o]), v)}<button class="btn link iclr" type="button" data-iclear="${ik}">Clear</button>${conf}</div>`; }
-      if (f.kind === 'chips') return `<div class="card tight iq" data-ik="${ik}"><h3>${esc(f.l)}</h3><div class="ipick">${f.opts.map(o => `<label class="ichip"><input type="checkbox" data-ichip="${esc(k)}" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>${conf}</div>`;
+      const f = INSP_F[k], v = INS.facts[k], from = inspFromFile(k, v);
+      if (f.kind === 'pick') { const opts = f.opts.concat(v && !f.opts.includes(v) ? [v] : []); return `<div class="card tight iq" data-ik="${ik}"><h3>${esc(f.l)}</h3>${radios('if_' + k, opts.map(o => [o, o]), v)}<button class="btn link iclr" type="button" data-iclear="${ik}">Clear</button>${from}${conf}</div>`; }
+      if (f.kind === 'chips') return `<div class="card tight iq" data-ik="${ik}"><h3>${esc(f.l)}</h3><div class="ipick">${f.opts.map(o => `<label class="ichip"><input type="checkbox" data-ichip="${esc(k)}" value="${esc(o)}" ${(v || []).includes(o) ? 'checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>${from}${conf}</div>`;
       if (f.kind === 'yn') { const y = INSP_YN[k]; return `<div class="card tight iq" data-ik="${ik}"><h3>${esc(f.l)}</h3>${radios('if_' + k, [['no', y[1]], ['yes', 'Yes']], v, 'two')}<button class="btn link iclr" type="button" data-iclear="${ik}">Clear</button>
         <div data-ireveal="${esc(k)}" ${v === 'yes' || INS.facts[k + 'Detail'] ? '' : 'hidden'}><label class="f" for="ifd_${k}">${esc(y[2])}</label><textarea id="ifd_${k}" maxlength="${INSP_MAX}" data-itext="f:${esc(k)}Detail">${esc(INS.facts[k + 'Detail'] || '')}</textarea></div>${conf}</div>`; }
       const inp = f.kind === 'area' ? `<textarea id="if_${k}" maxlength="${INSP_MAX}" data-itext="${ik}">${esc(v || '')}</textarea>` : `<input type="text" id="if_${k}" maxlength="${f.kind === 'num' ? 20 : INSP_MAX}" data-itext="${ik}" value="${esc(v || '')}" ${f.kind === 'num' ? 'inputmode="numeric"' : ''}>`;
-      return `<div class="card tight iq" data-ik="${ik}"><label class="f" for="if_${k}" style="margin-top:0;font-weight:600">${esc(f.l)}</label>${inp}${inspProfileHint(k, v)}${conf}</div>`;
+      return `<div class="card tight iq" data-ik="${ik}"><label class="f" for="if_${k}" style="margin-top:0;font-weight:600">${esc(f.l)}</label>${inp}${inspProfileHint(k, v)}${from}${conf}</div>`;
     }
     const v = INS.decl[k] || {};
     if (k === 'tenanted') return `<div class="card tight iq" data-ik="${ik}"><h3>${esc(INSP_TEN_Q)}</h3>${radios('id_tenanted', INSP_TEN, v.a)}<button class="btn link iclr" type="button" data-iclear="${ik}">Clear</button></div>`;
@@ -9103,7 +9129,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         }
         for (const rm of v.rooms) if (FVC.dirty(rm)) {
           await call('agent_fv_room', { p_visit: v.id, p_room: { id: rm.id, base: rm.base, label: rm.label, position: rm.position, notes: rm.notes || '', measurements: rm.measurements || '', features: rm.features || [], use_now: rm.use_now || '',
-            tim_class: rm.tim_class || '', tim_note: rm.tim_note || '', vendor_view: rm.vendor_view || '', photo_keys: rm.photo_keys || [], archived: !!rm.archived } }, rm);
+            tim_class: rm.tim_class || '', tim_note: rm.tim_note || '', vendor_view: rm.vendor_view || '', photo_keys: rm.photo_keys || [], archived: !!rm.archived,
+            ...(rm.base === 'garage' ? { cars: +rm.cars > 0 ? +rm.cars : null } : {}) } }, rm);
         }
         for (const [k, f] of Object.entries(v.facts)) if (FVC.dirty(f)) await call('agent_fv_fact', { p_visit: v.id, p_key: k, p_value: ijblank(f.value) ? null : f.value }, f);
         for (const a of Object.values(v.answers)) if (FVC.dirty(a)) {
@@ -9329,12 +9356,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div id="fvOnFile"></div>`;
     if (sec === 'rooms') {
       const L = v.rooms.filter(r => !r.archived).sort((a, b) => a.position - b.position), w = FVC.wording(v.rooms);
+      // Facts flow (Tim, 4 December 2026): one "+ Add a room", then what sort, the most common first; the top box counts the rest
+      const chip = s => `<button class="btn ghost fv-chipbtn" type="button" data-fvaddroom="${esc(s[0])}">${esc(s[1])}</button>`;
       return `
       <h2>Room by room</h2>
-      <div class="card tight fv-beds" id="fvBeds"><strong>Bedrooms, your call:</strong> ${nb == null ? 'not called yet. Make your call on each bedroom below.' : esc(String(nb))}${w ? `<br><span class="small">On the profile and the listing: "${esc(w)}"</span>` : ''}</div>
-      <p class="small">Tap a room to add it, then tap it in the list to note it. Add more as you find them.</p>
-      <div class="fv-addrooms" id="fvAddRooms">${PLISTS.ROOMS.map(([b, l]) => `<button class="btn ghost fv-chipbtn" type="button" data-fvaddroom="${b}">${esc(l)}</button>`).join('')}</div>
-      <details class="fv-more"><summary>More spaces</summary><div class="fv-addrooms">${PLISTS.EXTRA_ROOMS.map(([b, l]) => `<button class="btn ghost fv-chipbtn" type="button" data-fvaddroom="${b}">${esc(l)}</button>`).join('')}</div></details>
+      <div class="card tight fv-beds" id="fvBeds">${fvBedsHTML(v)}</div>
+      <div class="toolbar"><button class="btn primary fv-addroom" type="button" id="fvAddRoom" aria-expanded="${FVS.picking ? 'true' : 'false'}">+ Add a room</button></div>
+      <div class="card fv-pick" id="fvAddRooms" ${FVS.picking ? '' : 'hidden'}>
+        <h3>What sort of room?</h3>
+        <p class="small">Most common</p><div class="fv-addrooms">${PLISTS.ROOM_SORTS.filter(s => s[4]).map(chip).join('')}</div>
+        <p class="small">Everything else, A to Z</p><div class="fv-addrooms">${PLISTS.ROOM_SORTS.filter(s => !s[4]).map(chip).join('')}</div>
+        <label class="f" for="fvOtherRoom">Something else</label>
+        <div class="fv-own"><input type="text" id="fvOtherRoom" maxlength="60" placeholder="Type its name, for example Wine room"><div class="toolbar"><button class="btn ghost" type="button" id="fvOtherAdd">Add</button></div></div>
+        <div class="toolbar"><button class="btn link" type="button" id="fvPickCancel">Cancel</button></div>
+      </div>
       <div id="fvRoomMsg"></div>
       <div id="fvRooms">${L.map(r => fvRoomHTML(v, r)).join('') || '<p class="small">No rooms yet.</p>'}</div>`;
     }
@@ -9406,22 +9441,34 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${p.err ? `<p class="small rq-err">${esc(p.err)}</p>` : p.sent && !p.filed ? '<p class="small">Add a name or email to file them to the person record.</p>' : ''}
     </div>`;
   }
-  const fvHabitable = base => !!(PLISTS.ROOMS.concat(PLISTS.EXTRA_ROOMS).find(r => r[0] === base) || [0, 0, 1])[2];
+  const fvHabitable = base => !!PLISTS.roomSort(base)[2];
+  // the top box: bedrooms (his call), the listing's wording, and what else the rooms count (Facts flow)
+  function fvBedsHTML(v) {
+    const nb = FVC.bedrooms(v.rooms), w = FVC.wording(v.rooms), d = FVC.roomDerived(v.rooms, PLISTS), n = (k, one, many) => d[k] ? `${d[k]} ${+d[k] === 1 ? one : many}` : '';
+    const also = [n('pBath', 'bathroom', 'bathrooms'), n('ensuites', 'ensuite', 'ensuites'), n('toilets', 'toilet', 'toilets'), n('living_dining', 'living area', 'living areas'),
+      d.garaging ? `garage for ${d.garaging}` : ''].filter(Boolean);
+    return `<strong>Bedrooms, your call:</strong> ${nb == null ? 'not called yet. Make your call on each bedroom below.' : esc(String(nb))}${w ? `<br><span class="small">On the profile and the listing: "${esc(w)}"</span>` : ''}${also.length || d.extra_spaces ? `<br><span class="small">${also.length ? `Also counted from your rooms: ${esc(also.join(', '))}.` : ''}${d.extra_spaces ? ` Extra spaces: ${esc(d.extra_spaces.join(', '))}.` : ''}</span>` : ''}`;
+  }
   function fvRoomHTML(v, r) {
-    const open = FVS.openRoom === r.id, cls = (PLISTS.ROOM_CLASSES.find(c => c[0] === r.tim_class) || [])[1];
+    const open = FVS.openRoom === r.id, cls = (PLISTS.ROOM_CLASSES.find(c => c[0] === r.tim_class) || [])[1], sort = PLISTS.roomSort(r.base);
     const local = [...RQ.items.values()].filter(x => (r.photo_keys || []).includes(x.key));
-    const head = `<button type="button" class="fv-roomhead" data-fvroom="${esc(r.id)}" aria-expanded="${open}"><strong>${esc(r.label)}</strong><span class="small">${[cls ? 'Your call: ' + cls : fvHabitable(r.base) ? 'Not called yet' : '', (r.features || []).length ? r.features.length + ' feature' + (r.features.length === 1 ? '' : 's') : '', (r.photo_keys || []).length ? r.photo_keys.length + ' photo' + (r.photo_keys.length === 1 ? '' : 's') : '', r.notes ? 'notes' : ''].filter(Boolean).join(' · ') || 'Tap to note it'}</span></button>`;
+    // the sort, and his call where it differs from it ("Sleepout · your call: Bedroom"); a room from before with no call yet says so
+    // the sort only where the name doesn't already say it; his call only where it differs from what the sort makes it
+    const named = String(r.label || '').toLowerCase().startsWith(String(sort[1]).toLowerCase()) || (r.base === 'open_plan' && /^open plan/i.test(r.label || ''));
+    const what = [named ? '' : sort[1], r.tim_class && r.tim_class !== (sort[3] || '') ? 'your call: ' + cls : '', !r.tim_class && r.base === 'bedroom' ? 'Not called yet' : ''].filter(Boolean).join(' · ');
+    const head = `<button type="button" class="fv-roomhead" data-fvroom="${esc(r.id)}" aria-expanded="${open}"><strong>${esc(r.label)}</strong><span class="small">${[what, r.base === 'garage' && +r.cars > 0 ? r.cars + ' car' + (+r.cars === 1 ? '' : 's') : '', (r.features || []).length ? r.features.length + ' feature' + (r.features.length === 1 ? '' : 's') : '', (r.photo_keys || []).length ? r.photo_keys.length + ' photo' + (r.photo_keys.length === 1 ? '' : 's') : '', r.notes ? 'notes' : ''].filter(Boolean).join(' · ') || 'Tap to note it'}</span></button>`;
     if (!open) return `<div class="card tight fv-room" data-fvroomid="${esc(r.id)}">${head}</div>`;
-    const id = 'fvr_' + r.id.slice(0, 8);
+    const id = 'fvr_' + r.id.slice(0, 8), uncalled = fvHabitable(r.base) && r.base === 'bedroom' && !r.tim_class;
     return `<div class="card tight fv-room open" data-fvroomid="${esc(r.id)}">${head}
-      <label class="f" for="${id}l">Name of the room</label><input type="text" id="${id}l" data-fvrf="label" maxlength="60" value="${esc(r.label)}">
-      ${fvField(id + 'n', 'Notes', r.notes, { attrs: 'data-fvrf="notes"', rows: 3, max: 20000 })}
-      ${fvHabitable(r.base) ? `<h3>What you call it</h3><p class="small">Your judgement alone. The bedroom count comes only from these calls.</p>
+      ${r.base === 'garage' ? `<h3>How many cars?</h3><div class="fv-addrooms" data-fvcars="${esc(r.id)}">${[1, 2, 3, 4].map(c => `<button class="btn ${+r.cars === c || (c === 4 && +r.cars > 4) ? 'primary' : 'ghost'} fv-chipbtn" type="button" data-fvcar="${c}" aria-pressed="${+r.cars === c || (c === 4 && +r.cars > 4)}">${c === 4 ? '4 or more' : c}</button>`).join('')}</div>` : ''}
+      ${fvHabitable(r.base) ? `<p class="small fv-what"><strong>What it is:</strong> ${esc(r.tim_class ? cls : sort[1])}${r.tim_class === 'bedroom' ? ', so it counts as a bedroom.' : '.'}</p>
+        <details class="fv-more" id="${id}call" ${uncalled ? 'open' : ''}><summary>${r.tim_class === 'bedroom' ? 'Not really a bedroom? Change your call' : 'Change your call'}</summary>
+        <p class="small">Your judgement alone. The bedroom count comes only from these calls.</p>
         ${fvChips('class_' + r.id, PLISTS.ROOM_CLASSES, r.tim_class || '', { one: true })}
         <div class="toolbar"><button class="btn link" type="button" data-fvclear="${esc(r.id)}" id="${id}cc">Clear your call</button></div>
         ${fvField(id + 'u', 'How it is used now', r.use_now, { attrs: 'data-fvrf="use_now"', area: false, max: 500, dict: false })}
         ${fvField(id + 't', 'Your compliance note <span class="opt">(why it isn\'t called a bedroom)</span>', r.tim_note, { attrs: 'data-fvrf="tim_note"', rows: 2 })}
-        ${fvField(id + 'v', 'The vendor\'s view', r.vendor_view, { attrs: 'data-fvrf="vendor_view"', rows: 2 })}` : ''}
+        ${fvField(id + 'v', 'The vendor\'s view', r.vendor_view, { attrs: 'data-fvrf="vendor_view"', rows: 2 })}</details>` : ''}
       <h3>Features</h3>
       ${fvChips('feat_' + r.id, fvList('room_features', PLISTS.ROOM_FEATURES), r.features || [])}
       ${fvOwn('room_features')}
@@ -9429,21 +9476,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <label class="f" for="${id}c">Caption for the next photos <span class="opt">(optional)</span></label><input type="text" id="${id}c" maxlength="200" data-fvcap placeholder="For example the view from the window">
       <div class="toolbar"><label class="btn ghost fv-file" id="${id}p"><input type="file" accept="image/*" multiple data-fvphoto="${esc(r.id)}" hidden>Add photos</label></div>
       ${local.length ? `<div class="fv-thumbs">${local.map(x => { const t = rqThumb(x); return t ? `<img src="${esc(t)}" alt="${esc(x.caption || r.label)}">` : ''; }).join('')}</div>` : ''}
-      ${fvField(id + 'm', 'Measurements <span class="opt">(optional, any time)</span>', r.measurements, { attrs: 'data-fvrf="measurements"', area: false, max: 500, dict: false })}
+      <details class="fv-more" ${r.notes || r.measurements ? 'open' : ''}><summary>Name, notes and measurements</summary>
+        <label class="f" for="${id}l">Name of the room</label><input type="text" id="${id}l" data-fvrf="label" maxlength="60" value="${esc(r.label)}">
+        ${fvField(id + 'n', 'Notes', r.notes, { attrs: 'data-fvrf="notes"', rows: 3, max: 20000 })}
+        ${fvField(id + 'm', 'Measurements <span class="opt">(optional, any time)</span>', r.measurements, { attrs: 'data-fvrf="measurements"', area: false, max: 500, dict: false })}</details>
       ${r.err ? `<p class="small rq-err">${esc(r.err)}</p>` : ''}
       <div class="toolbar"><button class="btn link" type="button" data-fvarch="${esc(r.id)}" id="${id}x">Take this room off the list</button></div>
     </div>`;
   }
   function fvFactHTML(v, k) {
     const f = PLISTS.FACTS.find(x => x[0] === k); if (!f) return '';
-    const [, label, kind, list] = f, cur = (v.facts[k] || {}).value;
-    if (kind === 'count') return `<div class="fv-count" data-fvfact="${k}"><span class="fv-count-l">${esc(label)}</span><span class="fv-step-ctl"><button class="btn ghost" type="button" data-fvcnt="-1" aria-label="One fewer ${esc(label)}">−</button><output aria-live="polite">${ijblank(cur) ? 'not noted' : esc(String(cur))}</output><button class="btn ghost" type="button" data-fvcnt="1" aria-label="One more ${esc(label)}">+</button><button class="btn link" type="button" data-fvcnt="0">Clear</button></span></div>`;
+    const [, label, kind, list] = f, sh = FVC.factShown(v, k, PLISTS), cur = sh.value, fromRooms = PLISTS.ROOM_DERIVED.includes(k);
+    // Facts flow: a count the rooms work out shows where it came from; his own change wins and shows a * (only he sees the portal)
+    const src = !fromRooms ? '' : sh.own ? `Yours${sh.rooms != null && String(sh.rooms) !== String(cur) ? ` (rooms say ${esc(Array.isArray(sh.rooms) ? sh.rooms.join(', ') : sh.rooms)})` : ''}` : sh.rooms != null ? (k === 'garaging' ? 'From the garage' : 'From your rooms') : '';
+    if (kind === 'count') return `<div class="fv-count" data-fvfact="${k}"><span class="fv-count-l">${esc(label)}${src ? `<br><span class="small fv-src">${src}</span>` : ''}</span><span class="fv-step-ctl"><button class="btn ghost" type="button" data-fvcnt="-1" aria-label="One fewer ${esc(label)}">−</button><output aria-live="polite">${ijblank(cur) ? 'not noted' : esc(String(cur)) + (sh.own && fromRooms ? '*' : '')}</output><button class="btn ghost" type="button" data-fvcnt="1" aria-label="One more ${esc(label)}">+</button>${!fromRooms || sh.own ? `<button class="btn link" type="button" data-fvcnt="0">${fromRooms ? 'Back to your rooms' : 'Clear'}</button>` : ''}</span></div>`;
     if (kind === 'chattels') {
       const have = (cur || []).map(FVC.chattelRead);
       return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${fvChips(k, fvList(k, list), have.map(x => x[0]))}
         <div class="fv-chatn">${have.map(([nm, n]) => `<span class="fv-chat" data-fvchat="${esc(nm)}">${esc(nm)} <button class="btn link" type="button" data-fvchn="-1" aria-label="One fewer">−</button><output>${n}</output><button class="btn link" type="button" data-fvchn="1" aria-label="One more">+</button></span>`).join('')}</div>${fvOwn(k)}</div>`;
     }
-    return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${fvChips(k, fvList(k, list), kind === 'one' ? (cur || '') : (cur || []), { one: kind === 'one' })}${kind === 'one' ? `<div class="toolbar"><button class="btn link" type="button" data-fvoneclear="${k}" id="fvoc_${k}">Clear</button></div>` : ''}${fvOwn(k)}</div>`;
+    return `<div class="fv-fact" data-fvfact="${k}"><h3>${esc(label)}</h3>${src ? `<p class="small fv-src">${src}${sh.own ? '*' : ''}${sh.own ? ` <button class="btn link" type="button" data-fvback="${k}">Back to your rooms</button>` : ''}</p>` : ''}${fvChips(k, fvList(k, list), kind === 'one' ? (cur || '') : (cur || []), { one: kind === 'one' })}${kind === 'one' ? `<div class="toolbar"><button class="btn link" type="button" data-fvoneclear="${k}" id="fvoc_${k}">Clear</button></div>` : ''}${fvOwn(k)}</div>`;
   }
 
   function fvWire(v, sec) {
@@ -9491,13 +9543,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       })();
     }
     if (sec === 'rooms') {
-      $$('[data-fvaddroom]').forEach(b => b.addEventListener('click', () => {
-        const base = b.dataset.fvaddroom, def = PLISTS.ROOMS.concat(PLISTS.EXTRA_ROOMS).find(x => x[0] === base);
-        const r = { id: fvUid(), base, label: FVC.nextLabel(v.rooms, base, def[1]), position: v.rooms.reduce((m, x) => Math.max(m, x.position || 0), 0) + 1, notes: '', measurements: '', features: [], use_now: '', tim_class: '', tim_note: '', vendor_view: '', photo_keys: [], archived: false, rev: 0, srev: 0 };
-        v.rooms.push(r); FVS.openRoom = r.id; fvTouch(v, r, true); fvDraw(v);
-        const nb = $(`[data-fvaddroom="${base}"]`); atBtn(nb, `${r.label} added. Note it below.`, 'ok');
+      // + Add a room opens the list of sorts; picking one adds the room, already carrying his call, and opens it (the one before folds)
+      const pick = $('#fvAddRooms'), add = $('#fvAddRoom');
+      const showPick = on => { FVS.picking = on; pick.hidden = !on; add.setAttribute('aria-expanded', on ? 'true' : 'false'); if (on) pick.scrollIntoView({ block: 'start' }); };
+      add.addEventListener('click', () => showPick(pick.hidden));
+      $('#fvPickCancel').addEventListener('click', () => showPick(false));
+      const addRoom = (base, name) => {
+        const s = PLISTS.roomSort(base), label0 = name || (base === 'open_plan' ? 'Open plan living' : s[1]);
+        const r = { id: fvUid(), base, label: name ? label0.slice(0, 60) : FVC.nextLabel(v.rooms, base, label0), position: v.rooms.reduce((m, x) => Math.max(m, x.position || 0), 0) + 1, notes: '', measurements: '', features: [], use_now: '', tim_class: s[3] || '', tim_note: '', vendor_view: '', photo_keys: [], cars: null, archived: false, rev: 0, srev: 0 };
+        v.rooms.push(r); FVS.openRoom = r.id; FVS.picking = false; fvTouch(v, r, true); fvDraw(v);
+        atBtn($('#fvAddRoom'), `${r.label} added${r.tim_class === 'bedroom' ? ' and counted as a bedroom' : ''}. Note it below.`, 'ok');
         const el = $(`[data-fvroomid="${r.id}"]`); if (el) el.scrollIntoView({ block: 'start' });
-      }));
+      };
+      $$('[data-fvaddroom]').forEach(b => b.addEventListener('click', () => addRoom(b.dataset.fvaddroom)));
+      $('#fvOtherAdd').addEventListener('click', () => { const t = $('#fvOtherRoom').value.replace(/\s+/g, ' ').trim(); if (!t) return atBtn($('#fvOtherAdd'), 'Type its name first.', 'err'); addRoom('other', t); });
       $$('[data-fvroom]').forEach(b => b.addEventListener('click', () => { FVS.openRoom = FVS.openRoom === b.dataset.fvroom ? null : b.dataset.fvroom; fvDraw(v); const el = $(`[data-fvroomid="${b.dataset.fvroom}"]`); if (el) el.scrollIntoView({ block: 'start' }); }));
       const card = $('.fv-room.open'); const r = card && v.rooms.find(x => x.id === card.dataset.fvroomid);
       if (r) {
@@ -9507,6 +9566,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const cc = $('[data-fvclear]', card); if (cc) cc.addEventListener('click', () => { r.tim_class = ''; $$('input', cls).forEach(i => { i.checked = false; }); fvTouch(v, r, true); fvBedsPaint(v); atBtn(cc, 'Your call on this room is cleared.', 'ok'); });
         const ft = $(`[data-fvchips="feat_${CSS.escape(r.id)}"]`, card);
         $$('input', ft).forEach(i => i.addEventListener('change', () => { r.features = $$('input:checked', ft).map(x => x.value); fvTouch(v, r, true); }));
+        // a garage's cars (Tim's answer 2): fills Garaging (cars) on the property step; tap the chosen one again to clear it
+        $$('[data-fvcar]', card).forEach(b => b.addEventListener('click', () => { const c = +b.dataset.fvcar; r.cars = +r.cars === c ? null : c; fvTouch(v, r, true); fvDraw(v);
+          atBtn($(`[data-fvcars="${CSS.escape(r.id)}"]`), r.cars ? `Garage for ${r.cars}${c === 4 ? ' or more' : ''}.` : 'Cars cleared.', 'ok'); }));
         const ph = $('[data-fvphoto]', card);
         ph.addEventListener('change', async () => {
           const lab = ph.closest('label'), files = Array.from(ph.files || []); if (!files.length) return;
@@ -9518,7 +9580,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         });
         const ar = $('[data-fvarch]', card); ar.addEventListener('click', () => {
           if (ar.dataset.armed !== '1') { ar.dataset.armed = '1'; ar.textContent = 'Yes, take it off'; return atBtn(ar, 'It is kept on file, just off the list. Tap again to take it off.', 'ok'); }
-          r.archived = true; FVS.openRoom = null; fvTouch(v, r, true); fvDraw(v); atBtn($('#fvAddRooms button'), `${r.label} taken off the list.`, 'ok');
+          r.archived = true; FVS.openRoom = null; fvTouch(v, r, true); fvDraw(v); atBtn($('#fvAddRoom'), `${r.label} taken off the list.`, 'ok');
         });
         fvOwnWire(card, (name, it) => { if (name === 'room_features') { r.features = (r.features || []).concat([it]); fvTouch(v, r, true); fvDraw(v); } });
       }
@@ -9526,8 +9588,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (sec === 'property') {
       $$('[data-fvfact]').forEach(box => {
         const k = box.dataset.fvfact, f = PLISTS.FACTS.find(x => x[0] === k), kind = f[2], st = v.facts[k] || (v.facts[k] = { value: null, rev: 0, srev: 0 });
-        if (kind === 'count') { $$('[data-fvcnt]', box).forEach(b => b.addEventListener('click', () => { const d = +b.dataset.fvcnt, c = ijblank(st.value) ? 0 : +st.value || 0;
-          st.value = d === 0 ? null : String(Math.max(0, Math.min(99, c + d))); $('output', box).textContent = ijblank(st.value) ? 'not noted' : st.value; fvTouch(v, st, true); })); return; }
+        // a count starts from what is shown (his own, or what the rooms say); a change makes it his. "Back to your rooms" lets the rooms say it again
+        if (kind === 'count') return fvWireCount(v, box);
         fvWireFactsOnly(v, box);
       });
     }
@@ -9566,9 +9628,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       viewPrelistingAgent(null, v.pid);
     });
   }
-  function fvRedrawFact(v, k) { const box = $(`[data-fvfact="${k}"]`); if (!box) return; box.outerHTML = fvFactHTML(v, k); const nb = $(`[data-fvfact="${k}"]`); if (nb) fvWireFactsOnly(v, nb); }
+  function fvRedrawFact(v, k) { const box = $(`[data-fvfact="${k}"]`); if (!box) return; box.outerHTML = fvFactHTML(v, k); const nb = $(`[data-fvfact="${k}"]`); if (!nb) return;
+    if ((PLISTS.FACTS.find(x => x[0] === k) || [])[2] === 'count') fvWireCount(v, nb); else fvWireFactsOnly(v, nb); }
+  // a count starts from what is shown (his own, or what the rooms say); a change makes it his. "Back to your rooms" lets the rooms say it again
+  function fvWireCount(v, box) {
+    const k = box.dataset.fvfact, st = v.facts[k] || (v.facts[k] = { value: null, rev: 0, srev: 0 });
+    $$('[data-fvcnt]', box).forEach(b => b.addEventListener('click', () => { const d = +b.dataset.fvcnt, shown = FVC.factShown(v, k, PLISTS).value, c = ijblank(shown) ? 0 : +shown || 0;
+      st.value = d === 0 ? null : String(Math.max(0, Math.min(99, c + d))); fvTouch(v, st, true); fvRedrawFact(v, k); }));
+  }
   function fvWireFactsOnly(v, box) {
     const k = box.dataset.fvfact, f = PLISTS.FACTS.find(x => x[0] === k), kind = f[2], st = v.facts[k] || (v.facts[k] = { value: null, rev: 0, srev: 0 });
+    const bk = $('[data-fvback]', box); if (bk) bk.addEventListener('click', () => { st.value = null; fvTouch(v, st, true); fvRedrawFact(v, k); });
     const chips = $('[data-fvchips]', box); if (!chips) return;
     $$('input', chips).forEach(i => i.addEventListener('change', () => { const on = $$('input:checked', chips).map(x => x.value);
       if (kind === 'one') st.value = on[0] || null; else if (kind === 'chattels') { const had = new Map((st.value || []).map(FVC.chattelRead)); st.value = on.map(nm => FVC.chattelText(nm, had.get(nm) || 1)); } else st.value = on;
@@ -9585,8 +9655,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const res = await fvAddExtra(name, it, b); if (!res) return; inp.value = ''; const keep = b.id; after(name, it); const nb = keep && document.getElementById(keep); if (nb && nb !== b) atBtn(nb, res.msg, res.kind);   // the page redrew: the message follows the button
     }); });
   }
-  function fvBedsPaint(v) { const el = $('#fvBeds'); if (!el) return; const nb = FVC.bedrooms(v.rooms), w = FVC.wording(v.rooms);
-    el.innerHTML = `<strong>Bedrooms, your call:</strong> ${nb == null ? 'not called yet. Make your call on each bedroom below.' : esc(String(nb))}${w ? `<br><span class="small">On the profile and the listing: "${esc(w)}"</span>` : ''}`; }
+  function fvBedsPaint(v) { const el = $('#fvBeds'); if (el) el.innerHTML = fvBedsHTML(v); }
 
   // the property file's First visit tile: this property's visits, and a way to start one here
   function fvTileHTML(pid, visits) {
