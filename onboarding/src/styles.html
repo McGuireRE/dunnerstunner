@@ -1010,6 +1010,12 @@ body.portal .needs li:has(.rowgo):not(:has([data-needdone], [data-needgive])) { 
 .home-tile.soon:hover { transform: none; border-color: var(--line); }
 .p-short { display: flex; flex-wrap: wrap; gap: 8px; }
 .p-short a { display: inline-block; border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 999px; padding: 8px 14px; font-weight: 600; font-size: 15px; text-decoration: none; }
+/* Home's Start row: each of the seven steps is one pill, number then name then its question mark (Tim, 4 December 2026) */
+.p-start-note { margin: -4px 0 10px; }
+.p-short .p-step { display: inline-flex; align-items: center; max-width: 100%; border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding-right: 8px; }
+.p-short .p-step a { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; border-radius: 999px 0 0 999px; padding: 8px 6px 8px 12px; min-height: 38px; box-sizing: border-box; }
+.p-short .p-step a:hover { color: var(--accent); }
+.p-step .n { flex: none; font-size: 13px; font-weight: 600; color: var(--muted); min-width: 1ch; }
 /* old "back to" buttons: the up link replaces them in the portal */
 body.portal #pfBack, body.portal #toList, body.portal #toProp, body.portal #fBack, body.portal #plBack, body.portal #plProp, body.portal #ofBackP, body.portal #drBack, body.portal #drBk, body.portal #drLibBack, body.portal #drRvBack, body.portal #insProp { display: none !important; }
 @media print { .pnav, .p-up-row { display: none !important; } }

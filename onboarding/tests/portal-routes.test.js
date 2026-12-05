@@ -213,6 +213,52 @@ const out = {}; const errs = [];
   expect(out.leaveWalk === '/portal/properties/P1', 'back from the walk-round goes to the page before it: ' + out.leaveWalk);
   await A.ctx.close();
 
+  // ── 3b. Home takes Processes (4 December 2026): the seven live steps as pills under Start, in listing order, each with its number and question mark ──
+  process.stderr.write('step 3b\n');
+  const STEPS = [['First visit', 'processes/first-visit', 'homeFirst'], ['Appraisal report', 'appraisals/new', 'homeReport'], ['Questions before we meet', 'processes/appraisal', 'homeBegin'], ['Disclosures check', 'processes/inspection', 'homeInspect'],
+    ["Let's agree", 'processes/agreement', 'homeAgree'], ['Forms', 'processes/forms', 'homeForms'], ['Draft an offer', 'processes/offer', 'homeOffer']];
+  out.homeSteps = {};
+  for (const scheme of ['light', 'dark']) {
+    A = await mk(390, scheme); p = A.p; await signIn(p, PB);
+    // what the Processes page holds today: each tile's name, description and where it goes
+    await open(p, 'processes');
+    const tiles = await p.$$eval('#pProc button.home-tile', l => l.map(t => ({ id: t.id, name: t.querySelector('.ttl').textContent, desc: t.querySelector('.txt').textContent })));
+    const tileGo = {};
+    for (const t of tiles) { await open(p, 'processes'); await p.click('#' + t.id); await wait(p, 600); tileGo[t.id] = await at(p); }
+    await open(p, '');
+    const home = await p.$$eval('#pStart .p-step', l => l.map(s => { const a = s.querySelector('a'), q = s.querySelector('.qm'); return { name: a.textContent.replace(/^\d+/, ''), n: a.querySelector('.n').textContent, path: a.getAttribute('data-plink'), desc: q ? q.dataset.qm : null, qmAfter: !!q && a.nextElementSibling === q }; }));
+    const o = out.homeSteps[scheme] = { home, tileGo };
+    expect(JSON.stringify(home.map(h => [h.name, h.path])) === JSON.stringify(STEPS.map(s => [s[0], s[1]])), `${scheme} Home: seven Start buttons, in listing order, with the Processes names: ${JSON.stringify(home.map(h => h.name))}`);
+    expect(home.every((h, i) => h.n === String(i + 1) && h.qmAfter), `${scheme} Home: each has its step number first and its question mark after`);
+    expect(tiles.length === 7 && tiles.every((t, i) => t.name === STEPS[i][0] && t.id === STEPS[i][2] && home[i] && home[i].desc === t.desc && t.desc.length > 20), `${scheme} Home: each question mark holds the Processes tile's description: ${JSON.stringify(tiles.map(t => t.id))}`);
+    expect(/Listing, in order\. Tap a question mark for what each one does\./.test(await p.textContent('#pStartNote')) && (await p.$$eval('#pHome h2', l => l.map(h => h.textContent))).join('|') === 'Needs you|Start', `${scheme} Home: the short line under Start, and only the Needs you and Start headings`);
+    // each button opens what its Processes tile opens
+    for (let i = 0; i < 7; i++) {
+      await open(p, ''); await p.click(`#pStart .p-step:nth-child(${i + 1}) a`); await wait(p, 600);
+      expect((await at(p)) === '/portal/' + STEPS[i][1] && (await at(p)) === tileGo[STEPS[i][2]], `${scheme} Home: "${STEPS[i][0]}" opens what its Processes tile opens: ${await at(p)} vs ${tileGo[STEPS[i][2]]}`);
+    }
+    // the question mark shows the description in a balloon and does not open the step
+    await open(p, ''); await p.tap('#pStart .p-step:nth-child(4) .qm'); await wait(p, 200);
+    const tip = await p.evaluate(() => { const t = document.getElementById('qmTip'); if (!t) return null; const r = t.getBoundingClientRect(); return { text: t.textContent, left: r.left, right: r.right }; });
+    expect(tip && tip.text === tiles[3].desc && tip.left >= 8 && tip.right <= 382 && (await at(p)) === '/portal/', `${scheme} Home: the question mark shows the tile's description inside the screen and stays on Home: ${JSON.stringify(tip)}`);
+    // the coming-soon items are not on Home, and the pills wrap with no sideways scroll
+    const homeText = await p.textContent('#pHome');
+    expect(!/Coming soon|Improvements and preparation|Desktop analysis/.test(homeText) && !(await p.$('#pHome .soon')), `${scheme} Home: no Coming soon items`);
+    expect(!(await side(p)), `${scheme} Home: no sideways scroll at 390 px`);
+    o.rows = await p.$$eval('#pStart .p-step', l => new Set(l.map(s => Math.round(s.getBoundingClientRect().top))).size);
+    expect(o.rows >= 3 && o.rows <= 5, `${scheme} Home: the pills wrap onto a few rows (${o.rows})`);
+    expect(await p.$$eval('#pStart .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390 && s.getBoundingClientRect().left >= 0)), `${scheme} Home: every pill sits inside the screen`);
+    // Needs you is untouched, and the footer menu is as it was
+    expect(/Write their updated plan/.test(await p.textContent('#pNeeds')) && !!(await p.$('#pNeeds [data-need]')), `${scheme} Home: Needs you still lists what needs Tim`);
+    out.menuText = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()));
+    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Processes', 'Appraisals']), `${scheme} the footer menu is unchanged: ${JSON.stringify(out.menuText)}`);
+    // the Processes page itself is unchanged: nine tiles in order, two Coming soon, a question mark each
+    await open(p, 'processes');
+    const proc = await p.evaluate(() => ({ ids: Array.from(document.querySelectorAll('#pProc .home-tile')).map(e => e.id), qms: document.querySelectorAll('#pProc .qm').length, h2: Array.from(document.querySelectorAll('#pProc h2')).map(h => h.textContent), soon: document.querySelectorAll('#pProc .home-tile.soon').length }));
+    expect(JSON.stringify(proc.ids) === JSON.stringify([...STEPS.map(s => s[2]), 'soonPrep', 'soonDesk']) && proc.qms === 9 && proc.soon === 2 && proc.h2.join('|') === 'Listing, in order|Separate from listing' , `${scheme} Processes page unchanged: ${JSON.stringify(proc)}`);
+    await A.ctx.close();
+  }
+
   // ── 4. Unsaved work: asked on the menu, a link, back and forward; staying put keeps the page and its address ──
   process.stderr.write('step 4\n');
   A = await mk(390, 'light'); p = A.p; await signIn(p, PB); await open(p, 'properties'); await p.click('tr[data-prop="P3"]'); await wait(p, 700);

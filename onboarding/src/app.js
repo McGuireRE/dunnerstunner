@@ -2637,6 +2637,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const TILE_INSPECT = `<button class="home-tile" type="button" id="homeInspect"><span class="kick">For the listing</span><span class="ttl">Disclosures check</span><span class="txt">Walk round with your phone and note the property facts and the Vendor Declaration answers. Only the address is needed.</span><span class="go">Start a disclosures check →</span></button>`;
   const TILE_AGREE = `<button class="home-tile primary" type="button" id="homeAgree"><span class="kick">Listing</span><span class="ttl">Let's agree</span><span class="txt">Go through the agency agreement together, then sign here or send it to their phones.</span><span class="go">Start the agreement →</span></button>`;
   const TILE_OFFER = `<button class="home-tile" type="button" id="homeOffer"><span class="kick">When a buyer is ready</span><span class="ttl">Draft an offer</span><span class="txt">Fill in an offer for a buyer, see the offers received, or share a property's offer link and QR code.</span><span class="go">Choose the property →</span></button>`;
+  const TILE_FIRST = `<button class="home-tile" type="button" id="homeFirst"><span class="kick">At the property</span><span class="ttl">First visit</span><span class="txt">Loose notes, rooms, photos and client details from the walk-through and the conversation. Nothing compulsory, and it works without signal.</span><span class="go">Start or carry on →</span></button>`;
+  const TILE_REPORT = `<button class="home-tile" type="button" id="homeReport"><span class="kick">After the first visit</span><span class="ttl">Appraisal report</span><span class="txt">Your written opinion of price, from a property on file or an address: your range, the campaign, the method and the marketing, written in the agreed order.</span><span class="go">Start an appraisal →</span></button>`;
+  const TILE_FORMS = `<button class="home-tile" type="button" id="homeForms"><span class="kick">After signing</span><span class="ttl">Forms</span><span class="txt">The Vendor Declaration and the Healthy Homes checklist for each property: fill in, countersign and file.</span><span class="go">Choose the form →</span></button>`;
+  // the seven live Processes steps, in listing order: [button id, portal address, tile]. The Processes page and Home's Start row both read this,
+  // so the order, the addresses and the descriptions have one copy. (The two Coming soon tiles are on the Processes page only.)
+  const PROC_STEPS = [['homeFirst', 'processes/first-visit', TILE_FIRST], ['homeReport', 'appraisals/new', TILE_REPORT], ['homeBegin', 'processes/appraisal', TILE_BEGIN], ['homeInspect', 'processes/inspection', TILE_INSPECT],
+    ['homeAgree', 'processes/agreement', TILE_AGREE], ['homeForms', 'processes/forms', TILE_FORMS], ['homeOffer', 'processes/offer', TILE_OFFER]];
+  const procStepText = tile => { const t = document.createElement('template'); t.innerHTML = tile; const g = s => ((t.content.querySelector(s) || {}).textContent || '').trim(); return { name: g('.ttl'), desc: g('.txt') }; };
   const HOME_TILES = [TILE_BEGIN, TILE_INSPECT, TILE_AGREE, TILE_OFFER].join('\n        ');
   function viewAgentHome() {
     header('', '', 0); actions(false); setAgentNav('home');
@@ -10167,7 +10175,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2 id="d-needs">Needs you</h2>
       <div id="pNeeds"><div class="loading">Loading...</div></div>
       <h2>Start</h2>
-      <div class="p-short">${plink('processes/first-visit', 'First visit')}${plink('appraisals/new', 'Appraisal report')}${plink('processes/inspection', 'Disclosures check')}</div>
+      <p class="small p-start-note" id="pStartNote">Listing, in order. Tap a question mark for what each one does.</p>
+      <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
     </div>`;
     top();
     const { needs } = await dashData();
@@ -10182,13 +10191,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h1>Processes</h1>
       <h2 id="pProcList">Listing, in order</h2>
       <div class="home-tiles">
-        <button class="home-tile" type="button" id="homeFirst"><span class="kick">At the property</span><span class="ttl">First visit</span><span class="txt">Loose notes, rooms, photos and client details from the walk-through and the conversation. Nothing compulsory, and it works without signal.</span><span class="go">Start or carry on →</span></button>
-        <button class="home-tile" type="button" id="homeReport"><span class="kick">After the first visit</span><span class="ttl">Appraisal report</span><span class="txt">Your written opinion of price, from a property on file or an address: your range, the campaign, the method and the marketing, written in the agreed order.</span><span class="go">Start an appraisal →</span></button>
-        ${TILE_BEGIN}
-        ${TILE_INSPECT}
-        ${TILE_AGREE}
-        <button class="home-tile" type="button" id="homeForms"><span class="kick">After signing</span><span class="ttl">Forms</span><span class="txt">The Vendor Declaration and the Healthy Homes checklist for each property: fill in, countersign and file.</span><span class="go">Choose the form →</span></button>
-        ${TILE_OFFER}
+        ${PROC_STEPS.map(s => s[2]).join('\n        ')}
         <div class="home-tile soon" id="soonPrep" aria-disabled="true"><span class="kick">Coming soon</span><span class="ttl">Improvements and preparation assessment</span><span class="txt">What to improve and prepare before selling. Not built yet.</span></div>
       </div>
       <h2 id="pProcApart">Separate from listing</h2>
@@ -10196,8 +10199,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="home-tile soon" id="soonDesk" aria-disabled="true"><span class="kick">Coming soon</span><span class="ttl">Desktop analysis</span><span class="txt">For someone weighing up the market who hasn't decided to sell: a lighter look from the information they supply, less in depth than a market value opinion. Not built yet.</span></div>
       </div>
     </div>`;
-    [['homeFirst', 'processes/first-visit'], ['homeReport', 'appraisals/new'], ['homeBegin', 'processes/appraisal'], ['homeInspect', 'processes/inspection'], ['homeAgree', 'processes/agreement'], ['homeOffer', 'processes/offer'], ['homeForms', 'processes/forms']]
-      .forEach(([id, p]) => $('#' + id).addEventListener('click', () => portalNav(p)));
+    PROC_STEPS.forEach(([id, p]) => $('#' + id).addEventListener('click', () => portalNav(p)));
     // one row each: the name and when it is used; what it does folds under its question mark
     $$('#pProc .home-tile').forEach(t => { const x = $('.txt', t); if (x) t.insertAdjacentHTML('afterend', qm(x.textContent)); });
     top();

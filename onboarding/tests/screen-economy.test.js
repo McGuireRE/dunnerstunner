@@ -64,11 +64,11 @@ const out = {}; const errs = [];
     // Home: no label, whole rows open, three Start links
     await open(p, ''); await p.waitForSelector('#pNeeds .needs li, #pNeeds .okc');
     o.homeFlags = await plainFlags(p); o.homeSide = await side(p);
-    o.start = await p.$$eval('#pHome .p-short a', l => l.map(a => [a.textContent, a.getAttribute('data-plink')]));
+    o.start = await p.$$eval('#pHome .p-short a', l => l.map(a => [a.textContent.replace(/^\d/, ''), a.getAttribute('data-plink')]));   // the step number comes first (Home takes Processes)
     o.needs = await p.$$eval('#pNeeds .needs li', l => l.map(li => { const g = li.querySelector('.rowgo'), cs = g && getComputedStyle(g); return { what: li.querySelector('.what strong').textContent, go: !!g, name: g ? g.textContent : '', fs: cs ? cs.fontSize : '', h: Math.round(li.getBoundingClientRect().height) }; }));
     await shot(p, `home_${scheme}`);
     expect(o.homeFlags === 0, scheme + ' Home: the plain label is gone: ' + o.homeFlags);
-    expect(JSON.stringify(o.start) === JSON.stringify([['First visit', 'processes/first-visit'], ['Appraisal report', 'appraisals/new'], ['Disclosures check', 'processes/inspection']]), scheme + ' Home: three Start links: ' + JSON.stringify(o.start));
+    expect(JSON.stringify(o.start) === JSON.stringify([['First visit', 'processes/first-visit'], ['Appraisal report', 'appraisals/new'], ['Questions before we meet', 'processes/appraisal'], ['Disclosures check', 'processes/inspection'], ["Let's agree", 'processes/agreement'], ['Forms', 'processes/forms'], ['Draft an offer', 'processes/offer']]), scheme + ' Home: seven Start links: ' + JSON.stringify(o.start));
     expect(o.needs.length >= 2 && o.needs.every(n => n.go && n.name === 'Open' && n.fs === '0px'), scheme + ' Home: each item keeps its Open button for screen readers, shown as a chevron: ' + JSON.stringify(o.needs));
     expect(!o.homeSide, scheme + ' Home: no sideways scroll');
     // a tap on the words of a row (not on the chevron) opens it
