@@ -4889,6 +4889,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const profAcceptTxt = n => n ? `${n} council value${n === 1 ? '' : 's'} ticked` : 'No council values ticked';
   const profAcceptBar = facts => { const n = facts.filter(profCouncil).length; return n ? `<div class="pf-accept" id="pfAccept"><span class="small" id="pfAcceptN" role="status">${profAcceptTxt(n)}</span><button class="btn primary" type="button" id="pfAcceptGo">Accept</button></div>` : ''; };
   const profTick = (x, o) => profCouncil(x) === o ? `<label class="pf-ct"><input type="checkbox" data-pfct="${esc(x.key)}" data-vid="${esc(o.value_id)}" data-lbl="${esc(x.label)}" aria-label="Use the council value for ${esc(x.label)}" checked></label>` : '';
+  // a row the Accept bar covers: tick, label, the value at its normal size, then one small source line ("Council records, 6 Dec 2026");
+  // no "No value chosen" and no per-row "Use this" (Accept does that; unticking leaves one out). Dates always read "6 Dec 2026".
+  const profDay = t => /^\d{4}-\d{2}-\d{2}/.test(String(t || '')) ? crDay(String(t).length > 10 ? t : t + 'T12:00:00+13:00') : String(t || '');
+  const profCouncilSrc = o => `${esc(profileSrcName(o))}, ${esc(profDay(o.as_of || o.recorded_at))}`;
+  const profCouncilVal = o => esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)));
   // after(used, failed): the caller redraws and says it. A failure leaves the rest as they were (still waiting, ticked again on redraw).
   function profAcceptWire(box, pid, after) {
     const go = $('#pfAcceptGo', box); if (!go) return;
@@ -4905,8 +4910,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function profileCardHTML(facts) {
     if (!facts.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
     const unticked = facts.filter(x => x.value_id && !x.ticked).length;
-    return `${profAcceptBar(facts)}<table class="sum" id="pfProfTbl">${facts.map(x => `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${esc(x.label)}</td><td style="white-space:normal">${x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
-        ${(x.others || []).map(o => `<div class="small pfother" style="margin-top:4px">${profTick(x, o)}${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`).join('')}</table>
+    return `${profAcceptBar(facts)}<table class="sum" id="pfProfTbl">${facts.map(x => { const c = profCouncil(x); return `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${c ? profTick(x, c) : ''}${esc(x.label)}</td><td style="white-space:normal">${c ? `${profCouncilVal(c)}<br><span class="small pf-src">${profCouncilSrc(c)}</span>` : x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
+        ${(x.others || []).filter(o => o !== c).map(o => `<div class="small pfother" style="margin-top:4px">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`; }).join('')}</table>
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
   }
   // The portal's Property tile (screen economy pass 2): each fact once, in two columns. The profile's value where it has one, else
@@ -4920,11 +4925,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const none = facts.filter(x => !x.value_id && !(x.others || []).length).map(x => x.label + (x.cleared ? ' (cleared by you)' : '')).concat((legacy || []).filter(([k, , v]) => !inProf.has(k) && blank(v)).map(x => x[1]));
     const tally = {}; valued.forEach(x => { const w = profileWhen(x); tally[w] = (tally[w] || 0) + 1; });
     const common = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0], once = common && tally[common] >= 2 ? common : '';
-    const others = x => (x.others || []).map(o => `<span class="small pfother">${profTick(x, o)}${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
+    const others = (x, list) => (list || x.others || []).map(o => `<span class="small pfother">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
     const cell = (k, label, v, more, wide) => `<div class="pf-fact${wide || String(v).length > 24 ? ' w' : ''}" data-prof="${esc(k)}"><span class="k">${esc(label)}</span><span class="v">${v}</span>${more || ''}</div>`;
     const unticked = valued.filter(x => !x.ticked).length;
     const cells = valued.map(x => { const w = profileWhen(x); return cell(x.key, x.label, `${esc(profileVal(x))}${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}`, (w && w !== once ? `<span class="small pf-src">${esc(w)}</span>` : '') + others(x), !!(x.others || []).length); })
-      .concat(choose.map(x => cell(x.key, x.label, '<span class="small">No value chosen</span>', others(x), true)), extra.map(([k, l, v]) => cell(k, l, esc(v))));
+      .concat(choose.map(x => { const c = profCouncil(x); if (!c) return cell(x.key, x.label, '<span class="small">No value chosen</span>', others(x), true);
+        return `<div class="pf-fact w pf-cw" data-prof="${esc(x.key)}"><div class="pf-cwl">${profTick(x, c)}<span class="k">${esc(x.label)}</span><span class="v">${profCouncilVal(c)}</span></div><span class="small pf-src">${profCouncilSrc(c)}</span>${others(x, (x.others || []).filter(o => o !== c))}</div>`; }), extra.map(([k, l, v]) => cell(k, l, esc(v))));
     if (!cells.length && !none.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
     return `${profAcceptBar(facts)}${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
       ${none.length ? `<p class="small pf-none">Not given: ${esc(none.map((l, i) => { const t = l.replace(/ \(m²\)$/, ''); return i ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', '))}</p>` : ''}

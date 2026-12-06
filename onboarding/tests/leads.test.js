@@ -106,7 +106,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(cv.length === 3 && !ticked.length && !chosenCouncil.length, '(review) council values recorded beside, none chosen or ticked for him: ' + JSON.stringify(out.council));
   expect(out.council.row.every(v => v == null), '(review) the property row is unchanged: no title, legal description or land area written by itself: ' + JSON.stringify(out.council.row));
   out.profileText = await txt(p, '#ldProfile');
-  expect(/OT1A\/100/.test(out.profileText) && /Council records/.test(out.profileText) && /Use this/.test(out.profileText) && /Capital value/.test(out.profileText), 'the profile still shows what came back, with "Council records" and Use this: ' + out.profileText.slice(0, 200));
+  expect(/OT1A\/100/.test(out.profileText) && /Council records, \d{1,2} [A-Z][a-z]{2} \d{4}/.test(out.profileText) && !/Use this|No value chosen|\d{4}-\d{2}-\d{2}/.test(out.profileText) && /Capital value/.test(out.profileText), 'the profile still shows what came back, one source line in "6 Dec 2026" form, no per-row Use this or "No value chosen" (Accept does that): ' + out.profileText.slice(0, 200));
   expect(/Public records: 3 found, none used yet/.test(await txt(p, '#ldCouncilSum')) && !!(await p.$('#ldCouncil [data-cr-use]')), 'one "Use these" step, folded under what came back');
   expect(/Found, not given\. Call, letter or message first\./.test(await txt(p, '#ppCard')), 'the found email shows Tim\'s hint');
   expect(!!(await p.$('#ldPage .agent-flag')), 'Only you see this');
@@ -444,7 +444,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.uncheck('#ldProfile [data-pfct="capital_value"]'); out.acc1 = await acc();
   expect(out.acc1.on === 2 && /^2 council values ticked$/.test(out.acc1.bar), '(7 Dec) the count follows the ticks: ' + JSON.stringify(out.acc1));
   await p.click('#pfAcceptGo'); await wait(p, 1500); d = await db(p); out.acc2 = await acc();
-  expect(JSON.stringify(chosenFor(ra.property_id)) === JSON.stringify(['pLand', 'title_ref']) && !!(await p.$('#ldProfile [data-prof="capital_value"] [data-profuse]')) && out.acc2.n === 1 && out.acc2.on === 1, '(7 Dec) Accept used the two ticked and left the unticked one waiting: ' + JSON.stringify([chosenFor(ra.property_id), out.acc2]));
+  expect(JSON.stringify(chosenFor(ra.property_id)) === JSON.stringify(['pLand', 'title_ref']) && !!(await p.$('#ldProfile [data-prof="capital_value"] [data-pfct]')) && !(await p.$('#ldProfile [data-prof="capital_value"] [data-profuse]')) && out.acc2.n === 1 && out.acc2.on === 1, '(7 Dec) Accept used the two ticked and left the unticked one waiting: ' + JSON.stringify([chosenFor(ra.property_id), out.acc2]));
   await p.uncheck('#ldProfile [data-pfct="capital_value"]'); out.acc3 = await acc();
   expect(out.acc3.dis === true && /No council values ticked/.test(out.acc3.bar), '(7 Dec) with none ticked Accept is off');
   expect(!(await side(p)), '(7 Dec) no sideways scroll with the Accept bar and ticks at 390 px');
