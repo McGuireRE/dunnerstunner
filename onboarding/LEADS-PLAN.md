@@ -1,0 +1,128 @@
+# Leads pass 1, with full contact and property profiles (technical notes)
+
+Technical notes only. The plan is Tim's central build plan (its Current state says whether this is live). Brief: "Leads pass 1, with
+full contact and property profiles", 6 December 2026, from the master builder. Branch `leads-pass-1` from main 09f8831. Migration
+`migrations/059_leads.sql` (NOT applied; tested on the local stand-in chain, see the end).
+
+## Checked against the code and the live database (read only, 6 December 2026)
+
+- The person tables `crm_contacts`, `crm_contact_methods`, `crm_property_links`, `crm_profiles`, `crm_relationships`,
+  `crm_communications`, `crm_communication_links`, `crm_tasks` (and `crm_tags`, `crm_contact_tags`) were made on 18 November straight on
+  live. Their SQL is not in `migrations/`. The stand-in chain had the first four (`tests/lw0-standin-030.sql`); the other four are
+  brought to their live definitions in `tests/leads-standin.sql` (columns, checks, keys, indexes, Row Level Security, policies,
+  grants, triggers, read from live with SELECTs only). Every crm table: RLS on, one policy `is_agent()` for all commands, so Tim can
+  write them directly; vendors and anon see nothing. Live counts: 12 contacts, 0 profiles, 0 tasks, 0 communications, 0 relationships,
+  0 property notes, 6 properties.
+- `person_find`, `person_link` and `profile_record` on live differ from 028's file only by the comment lines inside their bodies
+  (fingerprints equal once comment lines are stripped). Every other function 059 calls has the same fingerprint locally and on live,
+  except the ones the stand-in adds word for word from live (council and address matching helpers, 058's guards).
+- `is_property_party` (vendor access) reads `property_people`, `agreements` (through `is_party`) and `prelistings`. `repo_party` reads
+  `property_people` and `agreement_people`. A lead writes none of these, so a lead's property has no party and no vendor, buyer or
+  lawyer can read it, its profile, its documents or its notes.
+- Address matching on live: `agent_inspection_start` and `agent_fv_start` match the exact address (`lower(trim(...)) = lower(addr)`,
+  addr at least 3 characters); `agent_appraisal_create` the exact address and `appraisal_addr_same` (034's parts: an empty address has
+  no number, so never "same"). `sales_prop_key('')` is null (no sale has a null or empty key). The page's `addrPicker` skips a file
+  with an empty address. So a profile-only property with an empty address (a lead with only a place) is never matched, exactly as a
+  removed file (058) is not.
+- Security-definer functions that read `properties` (listed by a catalog search for `from/join properties`): every one works on one
+  property given by id, or matches an address, except `sales_library_read`, which ties each sale to the property file at its address
+  key. Of its callers only `agent_sales_library` (Tim only) returns that `property_id`; `appraisal_suburb_sales`, `sales_medians`,
+  `sales_export` and `dwellhub_current` return no property. No vendor-callable function lists properties.
+
+## The design as built (brief sections A to L)
+
+A. `leads`: id, kind (seller, buyer), status (open, closed), place, property_id (a seller's always; a buyer's always null), contact_id,
+   came_from, link, told_by, told_by_contact_id, said, notes, connected_at, lockedon_added_at, became_file_at, closed_at,
+   closed_reason (sold_other, not_selling, no_reply, other), closed_note, created_at, updated_at, created_by. RLS on, Tim reads,
+   nobody writes directly; only the `agent_lead_*` functions write (security definer, `is_agent()`, closed to PUBLIC and anon).
+
+B. `properties.profile_only boolean not null default false`. A lead's property, and each property Tim records a person as owning, is a
+   real `properties` row marked profile only. It reuses the property profile, the council lookup, the photos and documents store and the
+   notes unchanged.
+   - Kept out of every list of property files in the page (see "Lists filtered" below).
+   - It becomes a file in one place: trigger `lead_becomes_file` (after insert on `first_visits`, `property_inspections`,
+     `appraisal_views`, `agreements`, `prelistings`) clears the flag and stamps the property's open leads `became_file_at`. Nothing is
+     copied; the same row and everything on it is the file.
+   - `profile_only_guard` (before insert or update of profile_only on properties): the flag can only be set by the lead functions
+     (a transaction setting), never by a direct write, and never turned back on once cleared. So a file can't be hidden by a direct
+     write.
+   - `record_shelf_profile_only` (before insert on record_shelf): a profile-only property can't be put in Removed (058). A removed file
+     can't take a lead either (`agent_lead_create` refuses it; its address is empty so nothing matches it). The two never collide.
+   - A lead with only a place gets its profile-only property with an empty address; the address goes on when Tim knows it
+     (`agent_lead_save`), refused while another property holds the same address.
+
+C. Nothing on a lead gives access or sends. A lead's people are only in the agent-only person record: `crm_contacts` (found or made by
+   `person_find`, the LW0 matching), `crm_contact_methods`, `crm_relationships`, `crm_property_links`, `crm_profiles`, and one
+   `person_links` row (new source `lead`, source_id = the lead) for the person to connect with. Nothing here writes `property_people`,
+   `prelistings`, `agreement_people` or anything that emails. The first `property_people` row for a lead's person is written only when
+   Tim taps Add on a lead's person in the First visit's "Who's here" step ("From your lead"); that is `agent_fv_person` as today. The
+   offer carries the name, the phone and an email only if it was given (a found email is never carried). Every other way a person
+   reaches `property_people` (typing them on Questions before we meet, an agreement or the property file) is unchanged.
+
+D. `crm_contacts.relationship` (lead, contact, customer, client; default contact) and `temperature` (dormant, warming, timeframe,
+   in_transaction; default dormant). A person `person_find` newly makes for a lead is set to lead; a matched existing person keeps theirs.
+   Shown read only. Customer and client are not worked out in pass 1.
+
+E. `crm_contact_methods.got` (given, found; null for the existing rows, shown as nothing), `found_where`, `found_on`. `opted_out_at`
+   and `crm_contacts.marketing_consent` are untouched. A found email on a lead shows Tim's hint "Found, not given. Call, letter or
+   message first."
+
+F. People around them: `crm_relationships` (partner, family, referred_by, lawyer, neighbour, friend, other), each their own contact.
+   Everything they own: `crm_property_links` role owner, `is_current`, `started_on`, `ended_on`, `notes`, source `relab_tim` ("Relab,
+   typed by Tim", with the date it was typed), the property a profile-only property found or made by address. What they want:
+   `crm_profiles` (seller: motivation, timeframe, price_expectation; buyer: price_min, price_max, suburbs, bedrooms_min, criteria.note),
+   source `lead`, property_id always null (see qa_from_profile below).
+
+G. Touches: `crm_communications` (channel check gains door_knock, direct_message, sighting) with `crm_communication_links` (new
+   `lead_id`; the existing check that a link names a person or a property is kept, so a buyer lead logs touches once its person is
+   added). Next step: `crm_tasks.lead_id`, one open step per lead (unique index), finished steps kept as history. Home's Needs you lists
+   each open step due today or earlier.
+
+H. Notes: `property_notes` (private) for the place, keyed by the address (`sales_prop_key`), only when the address gives a key; the
+   lead's own notes for the sighting; the contact's notes for the person. Files: the one store, `property_documents`, on the lead's
+   property; new kind "Post or listing screenshot" (folder agency, never shareable, never exported). A buyer lead has no property, so it
+   takes a link and pasted words only (said on the page).
+
+I. Past sales: `agent_sales_library` (read only) for the street, keeping the rows tied to this property; a link to the Sales library.
+
+J. One shared profile page: `profPropHTML` / `profPersonHTML` in app.js. `leads/:id` draws the property half and the person half;
+   `people/:id` the person half. People's list keeps its rows (names now open `people/:id` when linked) and gains contacts who are not
+   leads and not only on removed files.
+
+K. Pages: `leads` (chips Sellers I spot and Buyers, Connected marks, Closed fold), `leads/new` (quick capture), `leads/:id`. Footer:
+   Home, Properties, People, Leads, Appraisals. `processes` opens Home; every process page keeps its address and goes up to Home.
+   `PROC_STEPS` keeps one copy. The two Coming soon items are in a fold at the foot of Home's Start.
+
+L. Every page here carries "Only you see this". No vendor-readable function returns a lead, a lead's person or a profile-only property.
+
+## Where this departs from the brief, and why
+
+1. No restrictive read policy hiding profile-only properties from Tim (058 hid removed files that way). The pages that start work
+   (First visit, Questions before we meet, Let's agree, Disclosures check, New appraisal) read the property row by id before the work
+   row exists, so a hidden row would stop a lead becoming a file. The lists are filtered in the page instead, and the database matchers
+   are left to find it (as the brief wants). The property page itself sends a profile-only property's address to its lead.
+2. "Council facts fill themselves": the lookup runs by itself on the lead page once there is a street address (the stored lookup when
+   there is one), and `agent_lead_council` records its values on the profile as council values with source and date, chosen only where
+   nothing else stands and never ticked (profile_record's `auto`). Tim's "Use these" on the Public records card is unchanged.
+3. qa_from_profile (see below): a lead's wants are saved with no property, so its seller notes never reach a property's answers.
+4. A touch needs a person or a property (the live check on `crm_communication_links` is kept rather than widened).
+5. Quick capture never blocks on a loose address match: an exact match is used, a possible one is offered in the picker.
+
+## qa_from_profile, traced
+
+`qa_from_profile` (028) copies a seller profile's motivation, timeframe and price expectation into `qa_answers` as source
+`seller_profile`, `by_vendor` false, with the profile's `property_id`. Vendors read answers only through `qa_vendor` (needs
+`by_vendor`), so they never read these. `appraisal_priorities_inputs` (Your priorities prefill) takes only questionnaire, appointment
+confirmation and Quiet List answers. BUT `fn/doc_prefill.ts` `draftInputs` reads every answer on the property with Tim's token, and the
+"What I heard from you" draft (`fn/prefill_shared.ts`) rewrites them to the sellers as "you" (Tim's notes marked "Tim's note"). So a lead's
+second-hand seller notes saved on its property could be drafted into a vendor-facing appraisal paragraph. Here: a lead's profile is saved
+with `property_id` null, so its answers carry no property and `draftInputs` never reads them. Live has 0 crm_profiles, so nothing is
+affected today. For Tim: whether his own seller-profile notes should ever feed "What I heard from you".
+
+## Lists filtered for profile-only properties
+
+Recorded in the report as built (the page code marks each with `// 059`).
+
+## Tests
+
+`tests/leads-rollback.js` (+ `.sql`, the practice run, built like 058's), `tests/leads-standin.sql`, `tests/leads.test.js`.
