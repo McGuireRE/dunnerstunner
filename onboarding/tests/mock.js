@@ -754,7 +754,9 @@ function leadRpcSync(name,a,me){ try{
     if(!CRR().some(r=>r.from_contact_id===of&&r.to_contact_id===cid&&r.relationship===as)) CRR().push({id:uid(),from_contact_id:of,to_contact_id:cid,relationship:as,notes:lTxt(p,'note',500)||null,started_on:now().slice(0,10),created_at:stamp()}); }
   l.updated_at=now(); return {data:{contact_id:cid,matched_by:mb,doubt:dbt,kept_found:kf}};
   }catch(e){ return {error:e.message}; } }
-function rpc(name,a){ logCall('rpc:'+name); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
+function rpc(name,a){ logCall('rpc:'+name); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}
+  // mockFailNth = '<function name>:<n>': only the n-th call to it since it was set fails (the signal drops for one call); it clears itself after
+  try{ const f=(localStorage.getItem('mockFailNth')||'').split(':'); if(f[0]===name){ const c=(+localStorage.getItem('mockFailNthSeen')||0)+1; localStorage.setItem('mockFailNthSeen',String(c)); if(c===+f[1]){ localStorage.removeItem('mockFailNth'); localStorage.removeItem('mockFailNthSeen'); return bad('Failed to fetch'); } } }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
   // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)
   try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058

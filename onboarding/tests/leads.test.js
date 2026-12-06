@@ -107,7 +107,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(out.council.row.every(v => v == null), '(review) the property row is unchanged: no title, legal description or land area written by itself: ' + JSON.stringify(out.council.row));
   out.profileText = await txt(p, '#ldProfile');
   expect(/OT1A\/100/.test(out.profileText) && /Council records, \d{1,2} [A-Z][a-z]{2} \d{4}/.test(out.profileText) && !/Use this|No value chosen|\d{4}-\d{2}-\d{2}/.test(out.profileText) && /Capital value/.test(out.profileText), 'the profile still shows what came back, one source line in "6 Dec 2026" form, no per-row Use this or "No value chosen" (Accept does that): ' + out.profileText.slice(0, 200));
-  expect(/Public records: 3 found, none used yet/.test(await txt(p, '#ldCouncilSum')) && !!(await p.$('#ldCouncil [data-cr-use]')), 'one "Use these" step, folded under what came back');
+  expect(/Public records: 3 found, none used yet/.test(await txt(p, '#ldCouncilSum')) && !!(await p.$('#ldCouncil [data-cr-use]')), 'one Accept step, folded under what came back');
   expect(/Found, not given\. Call, letter or message first\./.test(await txt(p, '#ppCard')), 'the found email shows Tim\'s hint');
   expect(!!(await p.$('#ldPage .agent-flag')), 'Only you see this');
   await shot(p, 'lead_390');
@@ -368,17 +368,20 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   out.shotAtFile = { kept: await txt(p, '#ldShotKept'), img: !!(await p.$('#ldShotKept img')), link: !!(await p.$('#ldShotKept a[data-plink="properties/P1"]')), docs: (d.property_documents || []).filter(x => x.property_id === 'P1').length - docs0, leads: d.leads.length - nL, at: await at(p) };
   const lf = d.leads[d.leads.length - 1];
   expect(/property file/.test(out.shotAtFile.kept) && out.shotAtFile.img && out.shotAtFile.link && out.shotAtFile.docs === 0 && out.shotAtFile.leads === 1 && lf.property_id === 'P1' && !!lf.became_file_at, '(third review) at a file\'s address: lead saved, no document on the file, the screenshot kept on the page with the link: ' + JSON.stringify(out.shotAtFile));
-  // (7 Dec) after the kept view Save is off, and changing the address turns it on again; the next capture saves normally with no screenshot carried over
-  expect(await p.isDisabled('#ldSave'), '(7 Dec) the kept view leaves Save off for that lead');
+  // (7 Dec) the kept view clears the form at once (the saved lead's words, address and picture are gone; the card keeps its own copy), Save is off
+  // until his first input anywhere; nothing he then types or picks is ever cleared; the next capture carries only the new words
+  expect(await p.isDisabled('#ldSave') && !!(await p.$('#ldShotKept img')), '(7 Dec) the kept view leaves Save off for that lead, and the card keeps its picture and links');
+  const emptyNow = await p.evaluate(() => ['ldPlace', 'ldNotes', 'ldLink', 'ldFrom', 'ldName', 'ldPhone', 'ldShotName'].every(i => (document.getElementById(i).value || document.getElementById(i).textContent || '') === '') && !document.getElementById('ldShot').files.length);
+  expect(emptyNow, '(7 Dec) after the kept view every field is already empty: the saved lead\'s words, address and file input');
+  await p.fill('#ldNotes', 'New words only'); await wait(p, 200);
+  expect(!(await p.isDisabled('#ldSave')) && !(await p.$('#ldShotKept')), '(7 Dec) his first input on any field (here notes) turns Save on and removes only the kept card');
   await p.fill('#ldPlace', '70 Fresh Street, Kenmure, Dunedin'); await p.dispatchEvent('#ldPlace', 'input'); await wait(p, 300);
-  expect(!(await p.isDisabled('#ldSave')) && !(await p.$('#ldShotKept')) && !(await p.textContent('#ldShotName')), '(7 Dec) a new address: Save is on again, the kept view and screenshot are gone');
-  const oldGone = await p.evaluate(() => ['ldNotes', 'ldLink', 'ldFrom', 'ldName', 'ldPhone'].every(i => document.getElementById(i).value === ''));
-  expect(oldGone && (await p.inputValue('#ldPlace')) === '70 Fresh Street, Kenmure, Dunedin', '(7 Dec) leaving the kept view clears the saved lead\'s words and keeps the new address');
+  expect((await p.inputValue('#ldNotes')) === 'New words only' && (await p.inputValue('#ldPlace')) === '70 Fresh Street, Kenmure, Dunedin', '(7 Dec) notes typed first, address second: nothing he typed is cleared');
   const nL2 = (await db(p)).leads.length, docs1 = ((await db(p)).property_documents || []).length;
   await p.click('#ldSave'); await wait(p, 1800); d = await db(p);
   expect(d.leads.length === nL2 + 1 && ((d.property_documents || []).length === docs1) && /\/portal\/leads\//.test(await at(p)), '(7 Dec) the next capture saves normally, and the earlier screenshot went nowhere');
   const l2 = d.leads[d.leads.length - 1];
-  expect(!l2.notes && !l2.link && !l2.came_from && !l2.contact_id, '(7 Dec) the second lead carries none of the first capture\'s words or person: ' + JSON.stringify([l2.notes, l2.link, l2.came_from, l2.contact_id]));
+  expect(l2.notes === 'New words only' && !l2.link && !l2.came_from && !l2.contact_id && l2.property_id !== 'P1', '(7 Dec) the second lead carries only the new words, none of the first capture\'s: ' + JSON.stringify([l2.notes, l2.link, l2.came_from, l2.contact_id]));
   // a former owner named on a lead at the file's address stays a former owner
   await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.crm_contacts.push({ id: 'FO', kind: 'person', display_name: 'Former Owner', relationship: 'contact', created_at: t, updated_at: t });
     d.crm_property_links.push({ id: 'FOL', contact_id: 'FO', property_id: 'P1', role: 'owner', is_current: false, started_on: '2010-01-01', ended_on: '2020-01-01', source: 'property_people', created_at: t, updated_at: t }); localStorage.setItem('mockdb', JSON.stringify(d)); });
@@ -428,7 +431,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
 
   // ── 9b. (7 Dec, Tim: "create an accept button, ticks for each - all selected by default") council values waiting on a lead's profile ──
   await p.evaluate(([k, v]) => { const m = JSON.parse(localStorage.getItem('councilResults') || '{}'); m[k] = v; localStorage.setItem('councilResults', JSON.stringify(m)); },
-    ['14 accept road kenmure dunedin', Object.assign({}, COUNCIL, { asked: '14 Accept Road, Kenmure, Dunedin', matched_address: '14 Accept Road, Kenmure, Dunedin' })]);
+    ['14 accept road kenmure dunedin', Object.assign({}, COUNCIL, { asked: '14 Accept Road, Kenmure, Dunedin', matched_address: '14 Accept Road, Kenmure, Dunedin', values: COUNCIL.values.map(v => v.key === 'capital_value' ? Object.assign({}, v, { as_of_label: undefined, as_of: '2025-09-01' }) : v) })]);
   const ra = await cap({ kind: 'seller', address: '14 Accept Road, Kenmure, Dunedin' });
   await p.evaluate(pid => { const d = window.__mockDB, t = new Date().toISOString(); (d.property_fact_values = d.property_fact_values || []).push({ id: 'FVR1', property_id: pid, key: 'pYear', value: '1974', display: '1974', source: 'reader', source_name: 'Sample document', source_ref: null, as_of: null, recorded_at: t, recorded_by: 'agent' }); localStorage.setItem('mockdb', JSON.stringify(d)); }, ra.property_id);
   await go(p, 'leads/' + ra.id, 2200);
@@ -436,6 +439,10 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   out.acc0 = await acc();
   expect(out.acc0.n === 3 && out.acc0.on === 3 && out.acc0.btns === 1 && /^3 council values ticked$/.test(out.acc0.bar) && out.acc0.dis === false, '(7 Dec) three waiting council values: three ticked boxes, one Accept, the count: ' + JSON.stringify(out.acc0));
   expect(!(await p.$('#ldProfile [data-prof="pYear"] [data-pfct]')) && !!(await p.$('#ldProfile [data-prof="pYear"] [data-profuse]')), '(7 Dec) a value from a document is not ticked and keeps its own Use this');
+  // (7 Dec) the day shown: the NZ day it was found (not the UTC date the server kept), and a real calendar as-at date unshifted
+  const nzDay = new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Pacific/Auckland' });
+  out.srcLines = [await txt(p, '#ldProfile [data-prof="pLand"]'), await txt(p, '#ldProfile [data-prof="capital_value"]')];
+  expect(out.srcLines[0].includes('Council records, ' + nzDay) && out.srcLines[1].includes('Council records, 1 Sep 2025'), '(7 Dec) source line: the NZ day found, and a calendar date as it is: ' + JSON.stringify(out.srcLines) + ' ' + nzDay);
   await p.click('#ldCouncilFold summary'); await wait(p, 300);
   out.crAll = await p.$$eval('#ldCouncil [data-cr-tick]', l => [l.length, l.filter(x => x.checked).length]); out.crBtn = await txt(p, '#ldCouncil [data-cr-use]');
   expect(out.crAll[0] === 3 && out.crAll[1] === 3 && out.crBtn === 'Accept', '(7 Dec) the public records card starts with every value ticked, and its button is Accept: ' + JSON.stringify([out.crAll, out.crBtn]));
@@ -444,10 +451,53 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.uncheck('#ldProfile [data-pfct="capital_value"]'); out.acc1 = await acc();
   expect(out.acc1.on === 2 && /^2 council values ticked$/.test(out.acc1.bar), '(7 Dec) the count follows the ticks: ' + JSON.stringify(out.acc1));
   await p.click('#pfAcceptGo'); await wait(p, 1500); d = await db(p); out.acc2 = await acc();
-  expect(JSON.stringify(chosenFor(ra.property_id)) === JSON.stringify(['pLand', 'title_ref']) && !!(await p.$('#ldProfile [data-prof="capital_value"] [data-pfct]')) && !(await p.$('#ldProfile [data-prof="capital_value"] [data-profuse]')) && out.acc2.n === 1 && out.acc2.on === 1, '(7 Dec) Accept used the two ticked and left the unticked one waiting: ' + JSON.stringify([chosenFor(ra.property_id), out.acc2]));
-  await p.uncheck('#ldProfile [data-pfct="capital_value"]'); out.acc3 = await acc();
-  expect(out.acc3.dis === true && /No council values ticked/.test(out.acc3.bar), '(7 Dec) with none ticked Accept is off');
+  expect(JSON.stringify(chosenFor(ra.property_id)) === JSON.stringify(['pLand', 'title_ref']) && out.acc2.n === 1, '(7 Dec) Accept used the two ticked: ' + JSON.stringify([chosenFor(ra.property_id), out.acc2]));
+  expect(out.acc2.on === 0 && /^No council values ticked$/.test(out.acc2.bar) && out.acc2.dis === true, '(7 Dec) the one he left out stays unticked after the redraw and the bar does not count it: ' + JSON.stringify(out.acc2));
   expect(!(await side(p)), '(7 Dec) no sideways scroll with the Accept bar and ticks at 390 px');
+  // ── 9c. a cleared fact and a chosen fact are never swept up by Accept; a failed one is said once and stays ticked, an unticked one stays unticked ──
+  const councilFor = addr => p.evaluate(([k, v]) => { const m = JSON.parse(localStorage.getItem('councilResults') || '{}'); m[k] = v; localStorage.setItem('councilResults', JSON.stringify(m)); },
+    [addr.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim(), Object.assign({}, COUNCIL, { asked: addr, matched_address: addr })]);
+  await councilFor('18 Accept Road, Kenmure, Dunedin');
+  const rc = await cap({ kind: 'seller', address: '18 Accept Road, Kenmure, Dunedin' });
+  await p.evaluate(pid => { const d = window.__mockDB, t = new Date().toISOString(); (d.property_fact_values = d.property_fact_values || []); d.property_profile = d.property_profile || [];
+    d.property_fact_values.push({ id: 'FVC1', property_id: pid, key: 'pLand', value: null, display: null, source: 'tim', source_name: 'Property file', recorded_at: t, recorded_by: 'agent' },
+      { id: 'FVC2', property_id: pid, key: 'title_ref', value: 'X9 chosen', display: 'X9 chosen', source: 'tim', source_name: 'You', recorded_at: t, recorded_by: 'agent' });
+    d.property_profile.push({ property_id: pid, key: 'pLand', value_id: 'FVC1', chosen_by: 'tim', chosen_at: t, ticked: true }, { property_id: pid, key: 'title_ref', value_id: 'FVC2', chosen_by: 'tim', chosen_at: t, ticked: true });
+    localStorage.setItem('mockdb', JSON.stringify(d)); }, rc.property_id);
+  await go(p, 'leads/' + rc.id, 2200);
+  out.accC = { n: await p.$$eval('#ldProfile [data-pfct]', l => l.map(x => x.dataset.pfct)), bar: await txt(p, '#pfAcceptN'), landUse: !!(await p.$('#ldProfile [data-prof="pLand"] [data-profuse]')), titleUse: !!(await p.$('#ldProfile [data-prof="title_ref"] [data-profuse]')) };
+  expect(JSON.stringify(out.accC.n) === '["capital_value"]' && /^1 council value ticked$/.test(out.accC.bar) && out.accC.landUse && out.accC.titleUse, '(7 Dec) a cleared fact and a fact with a chosen value are not ticked or counted, and keep their own Use this: ' + JSON.stringify(out.accC));
+  await p.click('#pfAcceptGo'); await wait(p, 1500); d = await db(p);
+  const prC = d.property_profile.filter(x => x.property_id === rc.property_id).reduce((m, x) => (m[x.key] = x.value_id, m), {});
+  expect(prC.pLand === 'FVC1' && prC.title_ref === 'FVC2' && !!prC.capital_value, '(7 Dec) Accept left the cleared and the chosen fact alone and used only the waiting one: ' + JSON.stringify(prC));
+  await councilFor('20 Accept Road, Kenmure, Dunedin');
+  const rd = await cap({ kind: 'seller', address: '20 Accept Road, Kenmure, Dunedin' });
+  await go(p, 'leads/' + rd.id, 2200);
+  await p.uncheck('#ldProfile [data-pfct="capital_value"]');
+  await p.evaluate(() => { localStorage.setItem('mockFailNth', 'agent_profile_choose:2'); localStorage.removeItem('mockFailNthSeen'); });
+  await p.click('#pfAcceptGo'); await wait(p, 2000); d = await db(p);
+  const body = () => p.evaluate(() => document.body.textContent.replace(/\s+/g, ' '));
+  const said = (await body()).split('Used 1 of 2. Not used: Title reference. Tap Accept to try those again.').length - 1;
+  const stateD = await p.$$eval('#ldProfile [data-pfct]', l => l.map(x => [x.dataset.pfct, x.checked]));
+  const prD = () => d.property_profile.filter(x => x.property_id === rd.property_id).map(x => x.key).sort();
+  expect(said === 1, '(7 Dec) a partial failure is said honestly and once: ' + said);
+  expect(JSON.stringify(stateD) === '[["title_ref",true],["capital_value",false]]' && JSON.stringify(prD()) === '["pLand"]', '(7 Dec) the failed one stays ticked, the unticked one stays unticked, the used one is used: ' + JSON.stringify([stateD, prD()]));
+  expect(/^1 council value ticked$/.test(await txt(p, '#pfAcceptN')), '(7 Dec) the bar counts only what is ticked after a failure');
+  await p.click('#pfAcceptGo'); await wait(p, 1800); d = await db(p);
+  expect(JSON.stringify(prD()) === '["pLand","title_ref"]', '(7 Dec) a second tap uses only what is ticked: ' + JSON.stringify(prD()));
+
+  // ── 9d. Accept on the property file's own view (a lead that has become a file) uses the ticked values ──
+  await councilFor('22 Accept Road, Kenmure, Dunedin');
+  const re = await cap({ kind: 'seller', address: '22 Accept Road, Kenmure, Dunedin' });
+  await go(p, 'leads/' + re.id, 2200);   // the lookup records the values beside
+  await p.evaluate(pid => { const d = window.__mockDB; d.properties.find(x => x.id === pid).profile_only = false; localStorage.setItem('mockdb', JSON.stringify(d)); }, re.property_id);
+  await go(p, 'properties/' + re.property_id, 2500);
+  await p.evaluate(() => { const e = document.querySelector('#pfProfile'); const f = e && e.closest('details'); if (f) f.open = true; });
+  const fileTicks = await p.$$eval('#pfProfile [data-pfct]', l => l.map(x => x.dataset.pfct));
+  expect(fileTicks.length === 3, '(7 Dec) the property file shows the waiting council values ticked: ' + JSON.stringify(fileTicks));
+  await p.uncheck('#pfProfile [data-pfct="capital_value"]'); await p.click('#pfProfile #pfAcceptGo'); await wait(p, 2000); d = await db(p);
+  expect(JSON.stringify(d.property_profile.filter(x => x.property_id === re.property_id).map(x => x.key).sort()) === '["pLand","title_ref"]', '(7 Dec) Accept on the property file used the two ticked values through the file\'s own view');
+
   await go(p, '', 800);
 
   // ── 10. The database refuses what would hide a file or open a lead ──

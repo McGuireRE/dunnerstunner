@@ -4885,20 +4885,31 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // no value chosen starts ticked, and one Accept uses every ticked one, each through the same server call as that row's "Use this"
   // (agent_profile_choose, which takes the value from the stored record, never from the page). Nothing is used before the tap. Values from
   // any other source, and a council value beside a value already chosen, keep only their own "Use this".
-  const profCouncil = x => (!x.value_id && (x.others || []).find(o => o.source === 'council' && o.value_id)) || null;
+  // A fact he cleared on the file has a value chosen (the clear itself), so it is never covered by Accept: it says "Cleared by you" and its
+  // council value keeps its own "Use this". The facts he unticked stay unticked across redraws for as long as the same property is shown.
+  const profCouncil = x => (!x.value_id && !x.cleared && (x.others || []).find(o => o.source === 'council' && o.value_id)) || null;
+  let PF_OFF = { pid: null, keys: new Set() };
+  const profOff = pid => { if (PF_OFF.pid !== pid) PF_OFF = { pid, keys: new Set() }; return PF_OFF.keys; };
   const profAcceptTxt = n => n ? `${n} council value${n === 1 ? '' : 's'} ticked` : 'No council values ticked';
-  const profAcceptBar = facts => { const n = facts.filter(profCouncil).length; return n ? `<div class="pf-accept" id="pfAccept"><span class="small" id="pfAcceptN" role="status">${profAcceptTxt(n)}</span><button class="btn primary" type="button" id="pfAcceptGo">Accept</button></div>` : ''; };
-  const profTick = (x, o) => profCouncil(x) === o ? `<label class="pf-ct"><input type="checkbox" data-pfct="${esc(x.key)}" data-vid="${esc(o.value_id)}" data-lbl="${esc(x.label)}" aria-label="Use the council value for ${esc(x.label)}" checked></label>` : '';
+  const profAcceptBar = (facts, pid) => { const off = profOff(pid), w = facts.filter(profCouncil), n = w.filter(x => !off.has(x.key)).length; return w.length ? `<div class="pf-accept" id="pfAccept"><span class="small" id="pfAcceptN" role="status">${profAcceptTxt(n)}</span><button class="btn primary" type="button" id="pfAcceptGo" ${n ? '' : 'disabled'}>Accept</button></div>` : ''; };
+  const profTick = (x, o, pid) => profCouncil(x) === o ? `<label class="pf-ct"><input type="checkbox" data-pfct="${esc(x.key)}" data-vid="${esc(o.value_id)}" data-lbl="${esc(x.label)}" aria-label="Use the council value for ${esc(x.label)}" ${profOff(pid).has(x.key) ? '' : 'checked'}></label>` : '';
   // a row the Accept bar covers: tick, label, the value at its normal size, then one small source line ("Council records, 6 Dec 2026");
   // no "No value chosen" and no per-row "Use this" (Accept does that; unticking leaves one out). Dates always read "6 Dec 2026".
-  const profDay = t => /^\d{4}-\d{2}-\d{2}/.test(String(t || '')) ? crDay(String(t).length > 10 ? t : t + 'T12:00:00+13:00') : String(t || '');
-  const profCouncilSrc = o => `${esc(profileSrcName(o))}, ${esc(profDay(o.as_of || o.recorded_at))}`;
+  // The day shown: a real "as at" label from the council as it is; a plain calendar date as that same date (never shifted); and where the
+  // server only kept the UTC date the value was found (no as-at given), the NZ day it was actually found, from the value's own timestamp.
+  const PF_MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  const profDay = o => { const a = String(o.as_of || '').trim(), m = a.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!a) return o.recorded_at ? crDay(o.recorded_at) : '';
+    if (m) return o.recorded_at && a === String(o.recorded_at).slice(0, 10) ? crDay(o.recorded_at) : `${+m[3]} ${PF_MON[+m[2] - 1] || ''} ${m[1]}`;
+    return a; };
+  const profCouncilSrc = o => `${esc(profileSrcName(o))}, ${esc(profDay(o))}`;
   const profCouncilVal = o => esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)));
-  // after(used, failed): the caller redraws and says it. A failure leaves the rest as they were (still waiting, ticked again on redraw).
+  // after(msg, bad): the caller redraws and says it, once. A failure leaves the failed ones waiting and still ticked; the ones he unticked
+  // stay unticked (PF_OFF).
   function profAcceptWire(box, pid, after) {
     const go = $('#pfAcceptGo', box); if (!go) return;
-    const ticks = () => $$('[data-pfct]', box), sync = () => { const n = ticks().filter(t => t.checked).length; $('#pfAcceptN', box).textContent = profAcceptTxt(n); go.disabled = !n; };
-    ticks().forEach(t => t.addEventListener('change', sync)); sync();
+    const ticks = () => $$('[data-pfct]', box), off = profOff(pid), sync = () => { const n = ticks().filter(t => t.checked).length; $('#pfAcceptN', box).textContent = profAcceptTxt(n); go.disabled = !n; };
+    ticks().forEach(t => t.addEventListener('change', () => { if (t.checked) off.delete(t.dataset.pfct); else off.add(t.dataset.pfct); sync(); })); sync();
     go.addEventListener('click', async () => {
       const todo = ticks().filter(t => t.checked).map(t => ({ key: t.dataset.pfct, vid: t.dataset.vid, label: t.dataset.lbl })); if (!todo.length) return;
       go.disabled = true; atBtn(go, 'Saving...', 'busy'); const used = [], failed = [];
@@ -4907,10 +4918,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       await after(msg, !!failed.length);
     });
   }
-  function profileCardHTML(facts) {
+  function profileCardHTML(facts, pid) {
     if (!facts.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
     const unticked = facts.filter(x => x.value_id && !x.ticked).length;
-    return `${profAcceptBar(facts)}<table class="sum" id="pfProfTbl">${facts.map(x => { const c = profCouncil(x); return `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${c ? profTick(x, c) : ''}${esc(x.label)}</td><td style="white-space:normal">${c ? `${profCouncilVal(c)}<br><span class="small pf-src">${profCouncilSrc(c)}</span>` : x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
+    return `${profAcceptBar(facts, pid)}<table class="sum" id="pfProfTbl">${facts.map(x => { const c = profCouncil(x); return `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${c ? profTick(x, c, pid) : ''}${esc(x.label)}</td><td style="white-space:normal">${c ? `${profCouncilVal(c)}<br><span class="small pf-src">${profCouncilSrc(c)}</span>` : x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
         ${(x.others || []).filter(o => o !== c).map(o => `<div class="small pfother" style="margin-top:4px">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`; }).join('')}</table>
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
   }
@@ -4918,7 +4929,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what the file itself holds (legacy: [key, label, value]). The usual source is said once at the foot and only a different one is
   // shown beside its fact; facts with nothing against them are named on one "Not given" line. Look-only: the same values, the
   // same Use this and Tick all buttons.
-  function profileGridHTML(facts, legacy) {
+  function profileGridHTML(facts, legacy, pid) {
     const blank = v => v == null || String(v).trim() === '', inProf = new Set(facts.map(x => x.key));
     const valued = facts.filter(x => x.value_id), choose = facts.filter(x => !x.value_id && (x.others || []).length);
     const extra = (legacy || []).filter(([k, , v]) => !inProf.has(k) && !blank(v));
@@ -4930,9 +4941,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const unticked = valued.filter(x => !x.ticked).length;
     const cells = valued.map(x => { const w = profileWhen(x); return cell(x.key, x.label, `${esc(profileVal(x))}${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}`, (w && w !== once ? `<span class="small pf-src">${esc(w)}</span>` : '') + others(x), !!(x.others || []).length); })
       .concat(choose.map(x => { const c = profCouncil(x); if (!c) return cell(x.key, x.label, '<span class="small">No value chosen</span>', others(x), true);
-        return `<div class="pf-fact w pf-cw" data-prof="${esc(x.key)}"><div class="pf-cwl">${profTick(x, c)}<span class="k">${esc(x.label)}</span><span class="v">${profCouncilVal(c)}</span></div><span class="small pf-src">${profCouncilSrc(c)}</span>${others(x, (x.others || []).filter(o => o !== c))}</div>`; }), extra.map(([k, l, v]) => cell(k, l, esc(v))));
+        return `<div class="pf-fact w pf-cw" data-prof="${esc(x.key)}"><div class="pf-cwl">${profTick(x, c, pid)}<span class="k">${esc(x.label)}</span><span class="v">${profCouncilVal(c)}</span></div><span class="small pf-src">${profCouncilSrc(c)}</span>${others(x, (x.others || []).filter(o => o !== c))}</div>`; }), extra.map(([k, l, v]) => cell(k, l, esc(v))));
     if (!cells.length && !none.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
-    return `${profAcceptBar(facts)}${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
+    return `${profAcceptBar(facts, pid)}${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
       ${none.length ? `<p class="small pf-none">Not given: ${esc(none.map((l, i) => { const t = l.replace(/ \(m²\)$/, ''); return i ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', '))}</p>` : ''}
       ${once ? `<p class="small pf-foot">Source: ${esc(once)}, unless shown under a fact.</p>` : ''}
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
@@ -4940,7 +4951,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function profileCardDraw(pid) {
     const box = $('#pfProfile'); if (!box) return;
     const facts = await profileLoad(pid); if (!$('#pfProfile')) return;
-    box.innerHTML = PORTAL ? profileGridHTML(facts, PF && PF.p && PF.p.id === pid ? PF.legacy : []) : profileCardHTML(facts);
+    box.innerHTML = PORTAL ? profileGridHTML(facts, PF && PF.p && PF.p.id === pid ? PF.legacy : [], pid) : profileCardHTML(facts, pid);
     $$('[data-profuse]', box).forEach(b => b.addEventListener('click', async () => {
       const k = b.dataset.profuse; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { error } = await sb.rpc('agent_profile_choose', { p_property: pid, p_key: k, p_value_id: b.dataset.vid });
@@ -10425,21 +10436,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // (weak signal): the records are read again and the match shown, and "It's a different property" is offered beside the refusal
     let forceDiff = false;
     const refRow = $('#ldRefDiffRow');
-    // after the "screenshot kept" view Save is off (that lead is saved). Changing the address starts the next capture: Save is on again, the kept
-    // view and its screenshot go (a screenshot is never carried to another lead, and never uploaded onto a file)
+    // After the "screenshot kept" view appears, that lead is saved and the form is cleared at once (a normal save leaves the page, so
+    // nothing of it carries on): the address, notes, link, who, screenshot and chosen match all go, so the next capture starts empty.
+    // The kept card keeps its own copy of the screenshot. From then on nothing he types or picks is cleared: his first input on any
+    // field turns Save back on and removes only the kept card. A screenshot is never uploaded onto a property file.
     let keptView = false;
-    // The saved lead's words go too (a normal save leaves the page, so nothing of it carries on): only what he is typing now stays.
-    const leaveKept = clearPlace => { if (!keptView) return; keptView = false; shot = null; chosen = null; $('#ldShot').value = ''; $('#ldShotName').textContent = ''; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false;
-      ['ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
-      if (clearPlace) { $('#ldPlace').value = ''; wasFile(); pick.draw(); } };
-    $('#ldPlace').addEventListener('input', () => { leaveKept(); chosen = null; forceDiff = false; refRow.style.display = 'none'; wasFile(); });
+    const clearForm = () => { shot = null; chosen = null; $('#ldShot').value = ''; $('#ldShotName').textContent = '';
+      ['ldPlace', 'ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
+      forceDiff = false; refRow.style.display = 'none'; wasFile(); pick.draw(); };
+    const leaveKept = () => { if (!keptView) return; keptView = false; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
+    $('#ldNew').addEventListener('input', leaveKept); $('#ldNew').addEventListener('change', leaveKept);
+    $('#ldPlace').addEventListener('input', () => { chosen = null; forceDiff = false; refRow.style.display = 'none'; wasFile(); });
     const readProps = async () => { try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps(d || []); return true; } catch (_) { return false; } };
     (async () => {
       await readProps();
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
-    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { leaveKept(true); const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
+    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
     $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
@@ -10462,7 +10476,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
         box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}">`;
-        b.closest('.toolbar').after(box); return;
+        b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
       const kept = r.person && r.person.kept_found;
@@ -10482,7 +10496,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${file ? `<p class="small">This is a property file now. ${plink('properties/' + p.id, 'Open the property file')}</p>` : ''}
       <div class="pf-facts"><div class="pf-fact w"><span class="k">Address</span><span class="v" translate="no" id="ldAddrV">${esc(p.address || 'Not known yet')}</span></div></div>
       ${file ? '' : `<details class="pf-edit" id="ldAddrFold"><summary>${p.address ? 'Change the address' : 'Add the street address'}</summary><label class="f" for="ldAddr">Street address</label><input type="text" id="ldAddr" maxlength="300" value="${esc(p.address || '')}" placeholder="Street, suburb, Dunedin"><div class="toolbar"><button class="btn primary" type="button" id="ldAddrSave">Save the address</button></div></details>`}
-      <div id="ldProfile">${profileGridHTML(facts, [])}</div>
+      <div id="ldProfile">${profileGridHTML(facts, [], p.id)}</div>
       <details class="pf-edit" id="ldCouncilFold"><summary id="ldCouncilSum">${crAddrOk(String(p.address || '')) ? 'Public records' : 'Public records: looked up once there is a street address'}</summary><div id="ldCouncil"></div></details>
       <div class="pf-facts">
         <div class="pf-fact w"><span class="k">Past sales here</span><span class="v ld-v" id="ldSales">Looking...</span></div>
@@ -10499,13 +10513,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const box = $('#ldProfile'), wireProf = () => {
       $$('[data-profuse]', box).forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_profile_choose', { p_property: p.id, p_key: b.dataset.profuse, p_value_id: b.dataset.vid })) redraw('Used.'); }));
       const t = $('#pfProfTick', box); if (t) t.addEventListener('click', async () => { if (await leadCall(t, 'agent_profile_tick', { p_property: p.id, p_keys: null, p_on: true })) redraw('All ticked as checked.'); });
-      profAcceptWire(box, p.id, async (msg, bad) => { await redraw(msg); if (bad) { const tb = $('#pfProfGrid') || $('#ldProfile'); if (tb) atBtn(tb, msg, 'err'); } });
+      profAcceptWire(box, p.id, async (msg, bad) => { if (!bad) return redraw(msg); await redraw(); const tb = $('#pfProfGrid') || $('#ldProfile'); if (tb) atBtn(tb, msg, 'err'); });
     };
     wireProf();
     repoWire(p.id, REPO_VIEW && REPO_VIEW.pid === p.id ? REPO_VIEW.docs : []);
     // public records (after the review): with a street address, the lookup runs by itself (the stored one when there is one). While
-    // this is a lead's profile, what came back is recorded on the profile BESIDE (never chosen, never written onto the property row),
-    // as a property file keeps council values Tim hasn't used: he uses them with "Use this" on the profile or the card's "Use these".
+    // this is a lead's profile, what came back is recorded on the profile BESIDE (never chosen). Nothing is written to the property
+    // until Tim uses a value, with Accept or "Use this" on the profile (agent_profile_choose writes it, as on any file), or the card's Accept.
     const cb = $('#ldCouncil');
     if (cb && crAddrOk(String(p.address || ''))) {
       (async () => {
@@ -10515,7 +10529,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             const r = await crFetch(p.address, p.id, false, false);
             if (r && r.lookup_id && r.result && r.result.status === 'ok') {
               let x; try { x = await sb.rpc('agent_lead_council', { p_id: d.id, p_lookup: r.lookup_id }); } catch (e) { x = { error: e }; }
-              if (!x.error && x.data && x.data.recorded && $('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), []); wireProf(); }
+              if (!x.error && x.data && x.data.recorded && $('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), [], p.id); wireProf(); }
             }
           }
         }
@@ -10641,7 +10655,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
       <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · captured ${esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
-      ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file on ${esc(shortDay(d.became_file_at))}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
+      ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
       <section class="card tight ld-work" id="ldWork">
         <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
         ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
