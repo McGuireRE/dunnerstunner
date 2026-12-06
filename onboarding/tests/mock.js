@@ -591,7 +591,7 @@ function shelfRpc(name,a,me){
 // writes property_people, prelistings or agreement_people.
 const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks'];
 const LD=()=>(DB.leads||=[]), CRR=()=>(DB.crm_relationships||=[]), CCM=()=>(DB.crm_communications||=[]), CCL=()=>(DB.crm_communication_links||=[]), CTK=()=>(DB.crm_tasks||=[]);
-const LEAD_RPCS=['agent_lead_met','agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for'];
+const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for'];
 const ctRel=c=>(c&&c.relationship)||'contact', ctTemp=c=>(c&&c.temperature)||'dormant';
 // lead_becomes_file(): each new first visit, check, appraisal, agreement or Questions before we meet on a profile-only property makes it the file
 function leadFileSync(){ const first=!DB._lfs; const seen=(DB._lfs||={});
@@ -620,7 +620,11 @@ function leadRpc(name,a,me){
   try{
   const L=id=>{ const l=LD().find(x=>x.id===id); if(!l) throw new Error('Lead not found'); return l; };
   const ownerLink=(cid,pid,src)=>{ let x=CPL().find(y=>y.contact_id===cid&&y.property_id===pid&&y.role==='owner'); if(!x) CPL().push(x={id:uid(),contact_id:cid,property_id:pid,role:'owner',is_current:true,started_on:now().slice(0,10),ended_on:null,notes:null,source:src,created_at:stamp(),updated_at:now()}); else if(x.source==='lead'){ x.is_current=true; x.ended_on=null; } return x; };   // a link a file ended stays ended
-  if(name==='agent_lead_create'){ const p=a.p||{}, k=p.kind; if(!['seller','buyer'].includes(k)) return bad('Choose seller or buyer');
+  if(name==='agent_lead_create'){ const p=a.p||{}, k=p.kind;
+    // 060: the phone's key. The same key again is that lead, in the same shape plus already_saved, and nothing is made or changed
+    const ck=String(p.client_key||'').trim()||null; if(ck&&!/^[A-Za-z0-9_-]{8,64}$/.test(ck)) return bad('That capture key is not right');
+    if(ck){ const o=LD().find(x=>x.client_key===ck); if(o) return ok({id:o.id,property_id:o.property_id,matched:!!o.property_id,made:false,person:o.contact_id?{contact_id:o.contact_id,matched_by:'record',doubt:null,kept_found:false}:null,file:!!o.property_id&&!(PT().find(x=>x.id===o.property_id)||{}).profile_only,already_saved:true}); }
+    if(!['seller','buyer'].includes(k)) return bad('Choose seller or buyer');
     let pl=lTxt(p,'place',300); const ad=leadAddr(p.address);
     if(!pl&&!ad&&!p.property_id&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
     const link=lTxt(p,'link',1000); if(link&&!/^https?:\/\//i.test(link)) return bad('A link starts with https://');
@@ -632,10 +636,12 @@ function leadRpc(name,a,me){
         const f=leadPropertyFor(ad); pid=f.id; made=f.made; matched=!f.made; }
       if(!pl) pl=(PT().find(x=>x.id===pid)||{}).address||ad; }
     else if(ad&&!pl) pl=ad.slice(0,300);
-    const l={id:uid(),kind:k,status:'open',place:pl.slice(0,300),property_id:pid,contact_id:null,came_from:lTxt(p,'came_from',200),link,told_by:lTxt(p,'told_by',200),told_by_contact_id:null,said:lTxt(p,'said',4000),notes:lTxt(p,'notes',20000),connected_at:null,lockedon_added_at:null,became_file_at:null,closed_at:null,closed_reason:null,closed_note:'',created_at:stamp(),updated_at:now(),created_by:me.email};
+    const l={id:uid(),kind:k,status:'open',place:pl.slice(0,300),property_id:pid,contact_id:null,came_from:lTxt(p,'came_from',200),link,told_by:lTxt(p,'told_by',200),told_by_contact_id:null,said:lTxt(p,'said',4000),notes:lTxt(p,'notes',20000),connected_at:null,lockedon_added_at:null,became_file_at:null,closed_at:null,closed_reason:null,closed_note:'',created_at:stamp(),updated_at:now(),created_by:me.email,client_key:ck};
     LD().push(l); let person=null;
     if(pid&&!(PT().find(x=>x.id===pid)||{}).profile_only) l.became_file_at=now();   // Leads holds only what has no file yet
-    if(String(p.name||'').trim()||String(p.email||'').trim()||String(p.phone||'').trim()||String(p.social||'').trim()){ const r=leadRpcSync('agent_lead_person',{p_id:l.id,p:{as:'main',name:p.name,email:p.email,email_got:p.email_got||'given',email_where:p.email_where,phone:p.phone,phone_got:p.phone_got||'given',phone_where:p.phone_where,social:p.social,social_label:p.social_label,social_got:p.social_got||p.email_got||'given',social_where:p.social_where||p.email_where}},me); if(r.error) return bad(r.error); person=r.data; }
+    if(String(p.name||'').trim()||String(p.email||'').trim()||String(p.phone||'').trim()||String(p.social||'').trim()){ const r=leadRpcSync('agent_lead_person',{p_id:l.id,p:{as:'main',name:p.name,email:p.email,email_got:p.email_got||'given',email_where:p.email_where,phone:p.phone,phone_got:p.phone_got||'given',phone_where:p.phone_where,social:p.social,social_label:p.social_label,social_got:p.social_got||p.email_got||'given',social_where:p.social_where||p.email_where}},me);
+      // 060: a refusal here undoes the whole save, as the database's one transaction does (the lead, and a place made for it)
+      if(r.error){ DB.leads=LD().filter(x=>x!==l); if(made) DB.properties=PT().filter(x=>x.id!==pid); return bad(r.error); } person=r.data; }
     save(); return ok({id:l.id,property_id:pid,matched,made,person,file:!!pid&&!(PT().find(x=>x.id===pid)||{}).profile_only}); }
   if(name==='agent_lead_person'){ const r=leadRpcSync(name,a,me); return r.error?bad(r.error):(save(),ok(r.data)); }
   if(name==='agent_lead_save'){ const l=L(a.p_id), p=a.p||{};
@@ -724,9 +730,7 @@ function leadRpc(name,a,me){
   if(name==='agent_lead_people_for'){ const ids=[]; LD().filter(l=>l.property_id===a.p_property&&l.status==='open').forEach(l=>CPL().filter(x=>x.property_id===l.property_id&&x.role==='owner'&&x.is_current&&x.source==='lead').forEach(x=>{ if(!ids.some(y=>y.c===x.contact_id)) ids.push({c:x.contact_id,l:l.id}); }));
     return ok(ids.map(({c,l})=>{ const ct=CT().find(x=>x.id===c); if(!ct||ct.archived_at) return null; const ms=CM().filter(m=>m.contact_id===c).sort((x,y)=>(y.is_primary-x.is_primary)||(x.created_at<y.created_at?-1:1));
       const em=ms.find(m=>m.kind==='email'&&m.got!=='found'&&!m.opted_out_at), ph=ms.find(m=>['mobile','phone'].includes(m.kind)); return {contact_id:c,name:ctName(ct),email:em?em.value:null,phone:ph?ph.value:null,lead_id:l}; }).filter(Boolean)); }
-  // a lead's person met at the First visit ("Here"): a contact, dormant, as "I've connected" makes them
-  if(name==='agent_lead_met'){ const c=CT().find(x=>x.id===a.p_contact); const on=!!c&&ctRel(c)==='lead'&&LD().some(l=>l.property_id===a.p_property&&l.status==='open'&&CPL().some(x=>x.property_id===l.property_id&&x.contact_id===c.id&&x.role==='owner'&&x.is_current&&x.source==='lead'));
-    if(on){ c.relationship='contact'; c.temperature='dormant'; save(); } return ok({contact:on}); }
+  // (060: agent_lead_met is dropped; a call to it is an unknown function, as on the database)
   return bad('unknown rpc '+name);
   }catch(e){ return bad(e.message); } }
 // agent_lead_person, as a plain call (agent_lead_create calls it inside its own work)
@@ -760,7 +764,11 @@ function rpc(name,a){ logCall('rpc:'+name); try{ if(localStorage.getItem('mockFa
   // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)
   try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
-  if(LEAD_RPCS.includes(name)) return leadRpc(name,a||{},S&&S.user);   // 059
+  if(LEAD_RPCS.includes(name)){ if(offline()) return bad('Failed to fetch');   // 060: no signal, the lead functions fail as they would
+    const r=leadRpc(name,a||{},S&&S.user);   // 059
+    // 060: mockLoseReply = a function name: the next call to it is done by the database, but its reply is lost on the way back (clears itself)
+    try{ if(localStorage.getItem('mockLoseReply')===name){ localStorage.removeItem('mockLoseReply'); return r.then(()=>({data:null,error:{message:'Failed to fetch'}})); } }catch(_){}
+    return r; }
   if(['agent_fv_start','agent_inspection_start','agent_appraisal_create'].includes(name)&&a&&a.p_property&&propRemoved(a.p_property)) return bad('This property file is in Removed. Bring it back first');   // 058 removed_file_guard
 if(['agent_repo_add','agent_repo_set','agent_repo_share','agent_repo_archive','vendor_repo_list','agent_property_export'].includes(name)) return repoRpc(name,a); if(localStorage.getItem('trHang')==='1'&&['get_translations','set_my_language'].includes(name)) return new Promise(()=>{}); const before=new Map((DB.agreements||[]).map(x=>[x.id,JSON.parse(JSON.stringify(x))]));
   // mockSaveDelay = ms: the inspection save answers late, as on a slow connection (the work is done when the answer arrives)
@@ -3133,7 +3141,8 @@ window.supabase={createClient(){ return {
     if(n==='notify'&&o.body.type==='contact') return contactNotify(o.body);
     return ok({ok:true});}},
   storage:{from(b){ if(b===RB) return repoBucket(); if(b===AMB) return apprBucket(); if(b===AVB) return videoBucket(); if(b===SPB) return sitePublicBucket(); if(b===HLB_M) return headerLibBucket(); if(b===SLB) return salesBucket(); return{upload:(p)=>ok({path:p}),createSignedUrl:()=>ok({signedUrl:PNG1})}}},
-  auth:{getSession:()=>ok({session:S}),onAuthStateChange(){},signInWithOtp:o=>{ try{ const l=JSON.parse(localStorage.getItem('otpLog')||'[]'); l.push(o||null); localStorage.setItem('otpLog',JSON.stringify(l)); }catch(_){} return ok({}); },   // otpLog: each sign-in link asked for, with where it brings the person back to
+  auth:{storageKey:'mocksession',   // 060: where the sign-in is kept on the device (the real client's own key), read by the portal opening with no signal
+    getSession:()=>ok({session:S}),onAuthStateChange(){},signInWithOtp:o=>{ try{ const l=JSON.parse(localStorage.getItem('otpLog')||'[]'); l.push(o||null); localStorage.setItem('otpLog',JSON.stringify(l)); }catch(_){} return ok({}); },   // otpLog: each sign-in link asked for, with where it brings the person back to
  signOut:async()=>{localStorage.removeItem('mocksession');}}
 };}};
 })();

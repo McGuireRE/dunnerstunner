@@ -148,6 +148,24 @@ __THEME_JS__
   }
   window.MRE_PORTAL = true;
   document.title = 'Portal · McGuire Real Estate';
+  // 060 (Tim, 7 December 2026): the portal installs as an app and opens with no signal. Its app label (manifest) and its offline
+  // helper (sw.js, in portal/ beside this file) are added here, in the portal branch only: never on the vendors' pages, and never
+  // on a "Page not found" address. Its scope is the portal's own base, so it controls nothing else on the site.
+  var base = host.indexOf('portal.') === 0 ? '/' : '/portal/';
+  [['link', { rel: 'manifest', href: base + 'manifest.webmanifest' }], ['meta', { name: 'theme-color', content: '#F7F5F2' }], ['link', { rel: 'apple-touch-icon', href: base + 'icon-192.png' }]]
+    .forEach(function (x) { var el = document.createElement(x[0]); for (var k in x[1]) el.setAttribute(k, x[1][k]); document.head.appendChild(el); });
+  if ('serviceWorker' in navigator) {
+    try { navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(function () { }); } catch (e) { }
+    // the kept copy was used because the newest was slow to arrive, and the newest has now come: one line offers it
+    navigator.serviceWorker.addEventListener('message', function (e) {
+      if (!e.data || e.data.type !== 'portal-updated' || document.getElementById('swNew')) return;
+      var d = document.createElement('div'); d.id = 'swNew'; d.setAttribute('role', 'status');
+      d.style.cssText = 'position:fixed;left:8px;right:8px;top:8px;z-index:9999;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 12px;border-radius:10px;font-size:15px;background:var(--surface,#fff);color:var(--ink,#2B2A28);border:1px solid var(--line,#E4E0DA);box-shadow:0 2px 10px rgba(0,0,0,.15)';
+      d.innerHTML = '<span>A new version is ready.</span><button type="button" style="font:inherit;padding:6px 14px;border-radius:8px;border:0;background:var(--accent-fill,#C23A25);color:#fff">Reload</button>';
+      d.querySelector('button').addEventListener('click', function () { location.reload(); });
+      document.body.appendChild(d);
+    });
+  }
   var failed = false;
   var fail = function () { if (failed) return; failed = true; document.body.insertAdjacentHTML('beforeend', '<div class="shell-msg" id="shellFail"><h1>Something went wrong</h1><p>The portal could not load. Check your connection and try again.</p><p><a href="">Try again</a></p></div>'); };
   var src = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js',

@@ -1,0 +1,80 @@
+// The portal's offline helper (060, "Works with no signal", 7 December 2026). It controls the portal only: it is registered by the
+// portal shell alone, with the portal's own scope (/ on portal.dunnerstunner.co.nz, /portal/ on packages.dunnerstunner.co.nz), so it
+// never controls the vendors' pages, the Quiet List, wellbeing or quantlet.
+// It keeps a copy of what the portal needs to start (the shell, the built portal script, the shared catalogue, the Supabase library,
+// the site's fonts, the app label and icons) and gives the newest when there is signal and the kept copy when there is not.
+// It NEVER keeps or answers a database, sign-in, storage or edge-function call: anything to the Supabase project goes straight to the
+// network and fails honestly with no signal. It answers only the addresses listed below; everything else is left to the browser.
+const CACHE = "portal-v1";
+const PK = "https://packages.dunnerstunner.co.nz";
+const LIB = "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js";
+const CODE = [PK + "/onboarding/portal.js", PK + "/catalogue.js", LIB];   // what the shell loads, in its order
+const NEVER = /(^|\.)supabase\.(co|in|net)$/i;                              // the database, sign-in, storage and functions
+const WAIT_MS = 8000;   // with a kept copy, a reply slower than this is served from the copy while the newest still downloads
+const scopeUrl = () => self.registration.scope;
+const OWN = ["manifest.webmanifest", "icon-192.png", "icon-512.png", "icon-maskable-192.png", "icon-maskable-512.png"];
+
+// what this helper answers; null for anything it must leave alone
+function kindOf(req) {
+  if (req.method !== "GET") return null;
+  const u = new URL(req.url);
+  if (NEVER.test(u.hostname)) return null;
+  if (req.mode === "navigate") return u.href.startsWith(scopeUrl()) ? "page" : null;
+  const bare = u.origin + u.pathname;
+  if (CODE.includes(bare)) return "code";
+  if (u.origin === PK && /^\/onboarding\/assets\/fonts\/[a-z0-9-]+\.woff2$/.test(u.pathname)) return "font";
+  if (u.origin === location.origin && OWN.some(f => bare === new URL(f, scopeUrl()).href)) return "own";
+  return null;
+}
+// the key a response is kept under: every portal address opens the same shell, so pages share one copy
+const keyOf = (req, kind) => kind === "page" ? scopeUrl() : (new URL(req.url).origin + new URL(req.url).pathname);
+// from the network, always checked against the server (cache: no-cache), so a normal open with signal gets the newest build; another
+// address is asked for openly (CORS) so the copy can be compared, and plainly if that is refused
+function fromNet(req, kind) {
+  const u = kind === "page" ? req.url : keyOf(req, kind);
+  if (kind === "page") return fetch(req, { cache: "no-cache" });
+  return fetch(new Request(u, { mode: "cors", credentials: "omit", cache: "no-cache" })).catch(() => fetch(req, { cache: "no-cache" }));
+}
+const sig = r => r ? [r.headers.get("last-modified"), r.headers.get("content-length"), r.headers.get("etag")].join("|") : "";
+async function keep(key, res, kind) {
+  // a deep portal address is the same shell, served by the site's not-found page: kept as an ordinary page
+  const ok = res.ok || res.type === "opaque" || (kind === "page" && res.status === 404 && /html/.test(res.headers.get("content-type") || ""));
+  if (!ok) return false;
+  const copy = kind === "page" ? new Response(await res.clone().blob(), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Last-Modified": res.headers.get("last-modified") || "" } }) : res.clone();
+  const c = await caches.open(CACHE); await c.put(key, copy); return true;
+}
+async function told(kind) {
+  if (kind !== "code") return;   // the built script (and the library and catalogue): the shell itself only loads them
+  const cs = await self.clients.matchAll({ type: "window" }); cs.forEach(c => c.postMessage({ type: "portal-updated" }));
+}
+
+self.addEventListener("install", e => {
+  e.waitUntil((async () => {
+    const c = await caches.open(CACHE);
+    await Promise.allSettled([scopeUrl()].concat(OWN.map(f => new URL(f, scopeUrl()).href)).map(u => fetch(u, { cache: "no-cache" }).then(r => r.ok || r.status === 404 ? keep(u, r, u === scopeUrl() ? "page" : "own") : null)));
+    await Promise.allSettled(CODE.map(u => fetch(new Request(u, { mode: "cors", credentials: "omit", cache: "no-cache" })).then(r => r.ok ? c.put(u, r) : null)));
+    await self.skipWaiting();
+  })());
+});
+// a new helper takes over: older copies are cleared
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("portal-") && k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim()));
+});
+// fresh copy when online, saved copy when not
+self.addEventListener("fetch", e => {
+  const req = e.request, kind = kindOf(req);
+  if (!kind) return;   // not ours: the browser does as it always does (every Supabase call among them)
+  const key = keyOf(req, kind);
+  e.respondWith((async () => {
+    const kept = await caches.match(key);
+    const net = fromNet(req, kind).then(async res => { await keep(key, res, kind).catch(() => false); return res; });
+    if (!kept) return net.catch(() => Response.error());
+    let late = false;
+    const timer = new Promise(r => setTimeout(() => { late = true; r(null); }, WAIT_MS));
+    const first = await Promise.race([net.catch(() => null), timer]);
+    if (first && (first.ok || first.type === "opaque" || (kind === "page" && first.status === 404))) return first;
+    // no signal (or a reply too slow): the kept copy; if the newest arrives later and differs, the page offers a reload
+    if (late && kind === "code") e.waitUntil(net.then(res => { if (sig(res) !== sig(kept)) return told(kind); }).catch(() => null));
+    return kept;
+  })());
+});

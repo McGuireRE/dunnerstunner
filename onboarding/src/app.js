@@ -725,6 +725,11 @@
 
   /* ───────── auth ───────── */
   let SESSION = null, IS_AGENT = false;
+  // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
+  // read from the database: pages work from the phone's own stores or say they need signal. AGENT_MARK: the sign-in last confirmed here
+  // as the agent (by the database, with signal), so a stored sign-in of anyone else never opens the portal offline.
+  const OFF = { on: false, resuming: false, needed: false, t: null };
+  const AGENT_MARK = 'mrePortalAgent';
 
   /* ───────── language (phase 4) ─────────
      The choice is remembered in this browser, and on the person's own record once they are signed in. Tim's screens
@@ -777,7 +782,12 @@
   }
   function agentEnglish() { if (I18N.lang !== 'en') { LAYERS = {}; I18N.setLang('en'); } const w = $('#langWrap'); if (w) w.hidden = true; }
   async function boot() {
-    const { data } = await sb.auth.getSession();
+    // 060: no signal, and this phone holds the sign-in last confirmed here as the agent: the portal opens from the phone (portalOffline)
+    if (PORTAL && !OFF.on && navigator.onLine === false && offSession()) return portalOffline();
+    // a phone that says it has signal but gets no answer: after 12 seconds the same, rather than a wait that never ends
+    const got = PORTAL && !OFF.on && offSession() ? await within(sb.auth.getSession(), 12000, null) : await sb.auth.getSession();
+    if (!got) return portalOffline();
+    const { data } = got;
     SESSION = data.session;
     $('#signOut').hidden = !SESSION;
     siteReady();   // 038: Tim's picture in the header and his About, public (no property data is read), never waited on
@@ -787,6 +797,7 @@
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
     IS_AGENT = !!(await must(sb.rpc('is_agent'))); JREADY = true; setAgentNav();
+    try { if (PORTAL && IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
     if (IS_AGENT) rqSignedIn();   // photos and documents waiting on this phone for this sign-in carry on sending
     if (IS_AGENT) agentEnglish(); else await within(syncLangRecord(), 3000);   // never wait on the language: English first, the translation arrives when it does
@@ -807,10 +818,15 @@
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
     const files = rqWaiting();
     if (files && !window.confirm(`${files} ${files === 1 ? 'photo or document is' : 'photos or documents are'} still to send. ${files === 1 ? 'It stays' : 'They stay'} on this phone and ${files === 1 ? 'sends' : 'send'} next time you sign in. Sign out now?`)) return;
+    // 060: quick captures kept on this phone stay there (as photos waiting do) and save next time he signs in here
+    const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
+    if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
-    try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); } catch (_) { }
+    try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
-    IS_AGENT = false; setAgentNav(); await sb.auth.signOut(); location.hash = ''; });
+    const wasOff = OFF.on || navigator.onLine === false; OFF.on = false; offBar();
+    // with no signal the sign-in is taken off this phone only (the server is told next time it signs out with signal)
+    IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
 
   function viewLogin() {
     header('', '', 0); actions(false);
@@ -823,6 +839,7 @@
         <label class="f" for="loginEmail">Email</label>
         <input type="email" id="loginEmail" autocomplete="email" inputmode="email">
         <button class="btn primary" type="button" id="loginBtn" style="width:100%;margin-top:14px">Email me a sign-in link</button>
+        ${PORTAL ? `<p class="small" id="loginOff" role="status"${navigator.onLine === false ? '' : ' hidden'}>No signal. Signing in needs signal: try again when you have it.</p>` : ''}
         <div class="err" id="loginErr"></div>
         <div class="card okc tight" id="loginSent" hidden><p class="small" style="margin:0">Check your email for a link from McGuire Real Estate. Open it on this device. It can take a minute to arrive, and may land in junk mail.</p></div>
         <p class="small" style="margin-top:24px">Questions? Call or text Tim on <strong>027 562 7207</strong>.</p>
@@ -830,6 +847,7 @@
     $('#loginBtn').addEventListener('click', async () => {
       const email = $('#loginEmail').value.trim();
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { $('#loginErr').textContent = 'Please check your email address.'; return; }
+      if (PORTAL && navigator.onLine === false) { $('#loginErr').textContent = 'No signal. Signing in needs signal: try again when you have it.'; return; }   // 060
       $('#loginErr').textContent = ''; $('#loginBtn').disabled = true;
       if (PORTAL) portalRemember();
       const { error } = await sb.auth.signInWithOtp({ email, options: { emailRedirectTo: SIGNIN_URL } });
@@ -1862,7 +1880,7 @@ function lawyerForm(id, title, blurb) {
   }
   // sends what is waiting, one at a time; a second call while one runs makes it go round again
   async function rqPump() {
-    if (!IS_AGENT) return;
+    if (!IS_AGENT || OFF.on) return;   // 060: opened with no signal, it sends once the sign-in is refreshed (portalResume)
     await rqLoad();
     if (RQ.running) { RQ.again = true; return; }
     RQ.running = true;
@@ -2797,7 +2815,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 059: a lead's next step, due today or earlier (open leads that are not files yet), from the same list as Leads
     if (PORTAL) { (await leadsLoad()).filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
       what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
-      go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } })); }
+      go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
+      (await capNeeds()).forEach(n => needs.push(n)); }   // 060: kept quick captures that need his tap (they live on this phone)
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
   }
 
@@ -9304,7 +9323,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     atBtn(b2, (lead || '') + (st === 'ok' ? 'Saved to the property.' : st === 'err' ? 'Saved on this phone, but it didn\'t upload. The reason is at the top.' : st === 'busy' ? 'Saved on this phone. Uploading...' : st === 'noaddr' ? 'Saved on this phone. It files to the property once you add the address.' : 'Saved on this phone. It uploads by itself when the signal returns.'), st === 'err' ? 'err' : 'ok');
   }
   function fvSyncSoon(v, ms) { clearTimeout(FVS.syncT); FVS.syncT = setTimeout(() => fvSync(v), ms == null ? 900 : ms); }
-  const fvOffline = () => !navigator.onLine;
+  const fvOffline = () => !navigator.onLine || OFF.on;   // 060: opened with no signal, it sends once the sign-in is refreshed
   // the visit's photos and documents waiting in the upload queue: moved to the property on file, then let go
   async function fvRelease(v) {
     if (!v.server || !v.pid) return;
@@ -9312,10 +9331,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let n = 0;
     for (const it of RQ.items.values()) {
       if (it.hold !== v.id) continue;
-      if (it.pid !== v.pid) { const p = REPO.paths(v.pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = v.pid; it.path = p.path; it.thumb_path = p.thumb; }
-      it.hold = null; n++; try { await rqPut(it); } catch (_) { }
+      await rqRehome(it, v.pid); n++;
     }
     if (n) { rqPaint(); rqPump(); }
+  }
+  // an item held on this phone goes to its property now on file: the property id and the paths corrected, then it may send (the First
+  // visit's photos, and 060's quick capture screenshot)
+  async function rqRehome(it, pid) {
+    if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
+    it.hold = null; try { await rqPut(it); } catch (_) { }
   }
   // send what has changed, one item at a time. A network failure stops it (it tries again when the signal returns); any other answer
   // is kept with that item, said on the page, and not tried again until Tim changes it or taps Try again.
@@ -9405,6 +9429,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (FVS.extras) return FVS.extras;
     let L = null; try { L = JSON.parse(localStorage.getItem('fvExtras') || 'null'); } catch (_) { }
     FVS.extras = L || {};
+    if (OFF.on) return FVS.extras;   // 060: opened with no signal: the phone's own copy
     try { const { data, error } = await sb.from('tap_list_extras').select('list,item,archived_at'); if (!error && Array.isArray(data)) { const o = {}; data.filter(x => !x.archived_at).forEach(x => { (o[x.list] ||= []).push(x.item); }); FVS.extras = o; localStorage.setItem('fvExtras', JSON.stringify(o)); } } catch (_) { }
     return FVS.extras;
   }
@@ -9448,10 +9473,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('First visit', '', 0); actions(false); FVS.cur = null;
     main().innerHTML = '<div class="loading">Loading...</div>';
     let props = null, pls = [];
-    try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); if (!error && data) { props = await markLeadProps(data); try { localStorage.setItem('fvProps', JSON.stringify(data.map(p => ({ id: p.id, address: p.address, profile_only: !!p.profile_only, on_lead: p.on_lead })))); } catch (_) { } } } catch (_) { }   // 059: a lead's property shows "On your leads"
+    if (!OFF.on) try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); if (!error && data) { props = await markLeadProps(data); try { localStorage.setItem('fvProps', JSON.stringify(data.map(p => ({ id: p.id, address: p.address, profile_only: !!p.profile_only, on_lead: p.on_lead })))); } catch (_) { } } } catch (_) { }   // 059: a lead's property shows "On your leads"
     if (!props) { try { props = JSON.parse(localStorage.getItem('fvProps') || '[]'); } catch (_) { props = []; } }
-    try { const { data, error } = await sb.from('prelistings').select('id,address,contact_name,contact_email,status,property_id,created_at').neq('status', 'closed').order('created_at', { ascending: false }); if (!error && data) pls = data; } catch (_) { }
-    const gone = await propsGone();   // 058: nothing from a file in Removed is offered here (a visit with notes still on this phone is never hidden)
+    if (!OFF.on) try { const { data, error } = await sb.from('prelistings').select('id,address,contact_name,contact_email,status,property_id,created_at').neq('status', 'closed').order('created_at', { ascending: false }); if (!error && data) pls = data; } catch (_) { }
+    const gone = OFF.on ? new Set() : await propsGone();   // 060: opened with no signal, the phone's own list only. 058: nothing from a file in Removed is offered here (a visit with notes still on this phone is never hidden)
     pls = pls.filter(l => !gone.has(l.property_id));
     const mine = (await fvAll()).filter(v => !gone.has(v.pid) || fvPending(v)).sort((a, b) => (a.updated_at || '') < (b.updated_at || '') ? 1 : -1);
     if (pidGiven) { const p = props.find(x => x.id === pidGiven); return fvBegin({ from: 'address', pid: pidGiven, address: p ? p.address : '' }); }
@@ -9535,10 +9560,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('First visit', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
     let v = await fvGet(id);
-    if (!v && navigator.onLine) v = await fvFromServer(id).catch(() => null);
+    if (!v && navigator.onLine && !OFF.on) v = await fvFromServer(id).catch(() => null);
     if (!v) { main().innerHTML = `<div class="view-pad" id="fvMissing"><h1>First visit not found</h1><p class="lede">It isn't on this phone, and it couldn't be read from the property. Check you have signal, then try again.</p><div class="toolbar"><button class="btn primary" type="button" id="fvMissStart">Start a first visit</button></div></div>`; $('#fvMissStart').addEventListener('click', () => viewFirstVisitStart()); return; }
     await fvExtras();
-    if (v.server && navigator.onLine) await fvFromProfile(v);
+    if (v.server && navigator.onLine && !OFF.on) await fvFromProfile(v);
     FVS.cur = v.id; FVS.sec = FV_SECS.some(s => s[0] === sec) ? sec : '';
     fvDraw(v);
     if (fvPending(v)) fvSync(v);
@@ -10119,6 +10144,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     if (!hit) { portalChrome(); return viewPortalMissing(); }
+    // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
+    OFF.needed = OFF.on && !offOk(path);
+    if (OFF.needed) { portalChrome(); return viewNeedsSignal(); }
     const tok = {}; ROUTE_OPENING = tok;
     try { portalChrome();
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
@@ -10245,7 +10273,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // after sign-in: the address on screen, or the one asked for before the sign-in link, or an unfinished inspection, or Home
   async function portalBoot() {
-    inspSyncAll(); fvSyncAll();
+    inspSyncAll(); fvSyncAll(); capSendAll();   // 060: quick captures kept on this phone send when the portal opens
     let path = portalPath();
     const back = portalReturnTake();
     if (!path && back) { path = back; try { history.replaceState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { } }
@@ -10256,6 +10284,67 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return portalOpen(path);
   }
 
+  /* ───────── 060: the portal opens with no signal (Tim, 7 December 2026: "With no signal too. I would like portal to install as an app") ─────────
+     Only when this phone already holds Tim's sign-in: the stored session, whose email is the one this phone last confirmed as the agent
+     with the database (AGENT_MARK). Nothing is read from the database while it is on, and no database answers are kept to make pages
+     work: Home, quick capture (kept on the phone) and the First visit (its own copy on the phone) work; every other page says it needs
+     signal. When the signal returns the sign-in is refreshed and checked again, then everything kept on the phone sends, without a reload.
+     No stored sign-in and no signal: the sign-in page, which says it needs signal. Sign-in itself is unchanged. */
+  function offSession() {
+    if (!PORTAL) return null;
+    try {
+      const k = sb.auth && sb.auth.storageKey, s = k ? JSON.parse(localStorage.getItem(k) || 'null') : null;
+      const who = String((s && s.user && s.user.email) || '').toLowerCase(), mark = localStorage.getItem(AGENT_MARK) || '';
+      return who && mark && who === mark ? s : null;
+    } catch (_) { return null; }
+  }
+  // pages that work from the phone alone
+  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path);
+  // the one line at the top of every page while it is on
+  function offBar() {
+    let b = $('#offBar');
+    if (!OFF.on) { if (b) b.remove(); return; }
+    if (!b) { b = document.createElement('p'); b.id = 'offBar'; b.className = 'off-bar no-print'; b.setAttribute('role', 'status'); main().parentNode.insertBefore(b, main()); }
+    b.textContent = 'No signal. Quick capture and the First visit work; the rest opens when the signal returns.';
+  }
+  function viewNeedsSignal() {
+    header('', '', 0); actions(false);
+    main().innerHTML = `<div class="view-pad" id="pNeedsSignal"><span class="agent-flag af-plain">Only you see this</span>
+      <p class="lede">This needs signal. It opens by itself when the signal returns.</p>
+      <div class="toolbar">${plink('leads/new', '+ New lead', 'btn primary')}${plink('', 'Home', 'btn ghost')}</div></div>`;
+    top();
+  }
+  async function portalOffline() {
+    const s = offSession(); if (!s) return viewLogin();
+    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true;
+    $('#signOut').hidden = false; setAgentNav(); offBar();
+    clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
+    CUR = null;
+    await portalOpen(portalPath());
+    capPaint();
+  }
+  // the signal is back: the sign-in is refreshed and checked; then it carries on as if it had opened with signal
+  async function portalResume() {
+    if (!OFF.on || OFF.resuming || navigator.onLine === false) return;
+    OFF.resuming = true;
+    try {
+      const g = await within(sb.auth.getSession(), 15000, null);
+      if (!OFF.on || !g) return;   // no answer yet: tried again on the next online event or in 30 seconds
+      const s = g.data && g.data.session;
+      if (!s) { OFF.on = false; clearInterval(OFF.t); offBar(); SESSION = null; IS_AGENT = false; return boot(); }   // the sign-in has gone: the sign-in page
+      const a = await within(bgRpc('is_agent'), 15000, { error: { message: 'timeout' } });
+      if (!OFF.on || a.error) return;
+      OFF.on = false; clearInterval(OFF.t); offBar();
+      SESSION = s; IS_AGENT = !!a.data;
+      if (!IS_AGENT) return boot();
+      try { localStorage.setItem(AGENT_MARK, String(s.user.email || '').toLowerCase()); } catch (_) { }
+      setAgentNav(); siteReady(); rqSignedIn(); fvSyncAll(); inspSyncAll(); capSendAll();
+      // a page that needed signal, Home and the Leads list open again with the records; work on screen stays as it is
+      if (OFF.needed || CUR === '' || CUR === 'leads') { OFF.needed = false; portalOpen(CUR || ''); }
+    } finally { OFF.resuming = false; }
+  }
+  ['online', 'offline'].forEach(t => window.addEventListener(t, () => { const l = $('#loginOff'); if (l) l.hidden = navigator.onLine !== false; if (t === 'online' && OFF.on) portalResume(); }));
+
   // Home: what needs Tim, and today's shortcuts
   async function viewPortalHome() {
     header('', '', 0); actions(false);
@@ -10263,6 +10352,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad" id="pHome">
       <span class="agent-flag af-plain">Only you see this</span>
       <h1>${h < 12 ? 'Morning' : h < 17 ? 'Afternoon' : 'Evening'}, Tim</h1>
+      ${OFF.on ? `<div class="toolbar" id="pOffNew">${plink('leads/new', '+ New lead', 'btn primary')}</div><div data-capbox></div>` : ''}
       <h2 id="d-needs">Needs you</h2>
       <div id="pNeeds"><div class="loading">Loading...</div></div>
       <h2>Start</h2>
@@ -10271,6 +10361,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
     </div>`;
     top();
+    if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
+      capPaint(); const mine = await capNeeds(); const box = $('#pNeeds'); if (!box) return;
+      box.innerHTML = (mine.length ? needsHTML(mine) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>'; needsWire(mine, viewAgentHome); return;
+    }
     const { needs } = await dashData();
     const box = $('#pNeeds'); if (!box) return;   // Tim has moved on
     box.innerHTML = needsHTML(needs);
@@ -10380,6 +10474,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let LEADS_TAB = 'seller';
   async function viewLeads() {
     header('Leads', '', 0); actions(false);
+    const head = `<span class="agent-flag af-plain">Only you see this</span>
+      <div class="p-head"><h1>Leads ${qm('Sellers you spot and buyers looking, kept here before they go in your CRM. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
+      <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
+    if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
     main().innerHTML = '<div class="loading">Loading...</div>';
     const all = await leadsLoad(); if (!$('#main .loading')) return;
     const open = all.filter(l => l.status === 'open' && !l.became_file_at), done = all.filter(l => l.status !== 'open' || l.became_file_at);
@@ -10388,26 +10486,31 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const shown = open.filter(l => l.kind === LEADS_TAB).sort(order);
     const who = l => l.name ? `<span translate="no">${esc(l.name)}</span>` : l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known';
     const row = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`, 'ld-go')}<span class="small">${who(l)}${l.connected_at ? ' <span class="pill okp ld-conn">Connected</span>' : ''}</span></div><span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span></li>`;
-    main().innerHTML = `<div class="view-pad" id="ldList"><span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head"><h1>Leads ${qm('Sellers you spot and buyers looking, kept here before they go in your CRM. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
+    main().innerHTML = `<div class="view-pad" id="ldList">${head}
       <div class="chip-row ld-tabs" role="tablist">${[['seller', 'Sellers I spot'], ['buyer', 'Buyers']].map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k)}</span></button>`).join('')}</div>
       ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(row).join('')}</ul></div>` : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : 'No sellers yet.'} Capture one with + New.</p></div>`}
       ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
-    top();
+    capPaint(); top();
   }
 
   // Quick capture (Tim: "Quick capture, enrich later"): seller or buyer, a place or address, a line of notes, a link, a screenshot.
   // Saved in seconds, one hand; nothing else needed, and the owner may be unknown. The council lookup runs on the lead page after.
   async function viewLeadNew() {
     // weak signal (after the review): the form is there at once; the records on file arrive when they arrive, and only then are matches
-    // offered. A failed save leaves every typed word on the page. (No offline queue for the save in this pass.)
+    // offered. A failed save leaves every typed word on the page. 060 (Tim, 7 December 2026: "Yes. Save offline"): with no signal, or
+    // when the send fails for want of signal, the capture is kept on this phone (with its screenshot) and sends by itself later; every
+    // Save carries a fresh key made here, so a send repeated after a lost reply is the same lead.
     header('New lead', '', 0); actions(false);
-    let chosen = null, shot = null;
+    let chosen = null, shot = null, fromCap = null;
+    const from = CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it")
     main().innerHTML = `<div class="view-pad" id="ldNew"><span class="agent-flag af-plain">Only you see this</span><h1>New lead</h1>
+      <div data-capbox></div>
+      ${from ? `<p class="small ld-fromcap" id="ldFromCap">From a capture kept on this phone${from.reason ? ` (it didn't save: ${esc(from.reason)})` : ''}. It stays kept until you save it here.</p>` : ''}
       <div class="chip-row" role="radiogroup" aria-label="Seller or buyer"><label class="chip"><input type="radio" name="ldKind" value="seller" checked>A seller I spotted</label><label class="chip"><input type="radio" name="ldKind" value="buyer">A buyer looking</label></div>
       <label class="f" for="ldPlace">Place or address</label><input type="text" id="ldPlace" maxlength="300" autocomplete="off" placeholder="12 Sample Place, Kenmure, or just Kenmure">
+      <p class="small" id="ldNoSig"${navigator.onLine === false || OFF.on ? '' : ' hidden'}>No signal. Matches are checked when it sends.</p>
       <div id="ldMatches"></div><p class="small ld-was" id="ldWasFile" hidden></p>
       <label class="f" for="ldNotes">A line of notes</label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
       <label class="f" for="ldLink">Link to the post or listing <span class="opt">(optional)</span></label><input type="url" id="ldLink" maxlength="1000" inputmode="url" placeholder="https://">
@@ -10449,13 +10552,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const leaveKept = () => { if (!keptView) return; keptView = false; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
     $('#ldNew').addEventListener('input', leaveKept); $('#ldNew').addEventListener('change', leaveKept);
     $('#ldPlace').addEventListener('input', () => { chosen = null; forceDiff = false; refRow.style.display = 'none'; wasFile(); });
-    const readProps = async () => { try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps(d || []); return true; } catch (_) { return false; } };
+    // 060: with no signal the records can't be read, so no matches are offered (said under the place); they are checked when it sends
+    const readProps = async () => { if (OFF.on || navigator.onLine === false) return false; try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps(d || []); return true; } catch (_) { return false; } };
+    const sigLine = () => { const n = $('#ldNoSig'); if (n) n.hidden = !(navigator.onLine === false || OFF.on); };
+    ['online', 'offline'].forEach(t => window.addEventListener(t, sigLine));
+    if (from) {   // 060: everything the kept capture held, back in the form; it stays kept on the phone until this saves or is kept again
+      const q = from.p || {}, set = (id, x) => { const el = $('#' + id); if (el && x != null) el.value = x; };
+      const kr = $(`input[name="ldKind"][value="${q.kind === 'buyer' ? 'buyer' : 'seller'}"]`); if (kr) kr.checked = true;
+      set('ldPlace', from.place || q.address || q.place || ''); set('ldNotes', q.notes); set('ldLink', q.link); set('ldFrom', q.came_from); set('ldTold', q.told_by);
+      set('ldName', q.name); set('ldEmail', q.email); set('ldPhone', q.phone); set('ldSocial', q.social); set('ldSocialL', q.social_label); set('ldWhere', q.email_where);
+      const gr = $(`input[name="ldGot"][value="${q.email_got === 'found' ? 'found' : 'given'}"]`); if (gr) gr.checked = true;
+      if (q.name || q.email || q.phone || q.social || q.came_from || q.told_by) $('#ldWho').open = true;
+      if (okId(q.property_id)) chosen = q.property_id;
+      fromCap = from.key;
+      const it = from.shot ? RQ.items.get(from.shot) : null;
+      if (it && it.blob) { try { shot = new File([it.blob], it.name || 'screenshot', { type: it.mime }); $('#ldShotName').textContent = shot.name; } catch (_) { } }
+    }
     (async () => {
       await readProps();
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
     $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
+    if (from && kind() === 'buyer') { $('#ldShotRow').style.display = 'none'; $('#ldBuyerNote').hidden = false; $('#ldMatches').hidden = true; }
     $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
@@ -10466,7 +10585,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (k === 'seller' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
       else p.place = v;
       if (p.link && !/^https?:\/\//i.test(p.link)) return atBtn(b, 'A link starts with https://', 'err');
+      // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
+      p.client_key = crypto.randomUUID();
+      const keepIt = async () => {
+        b.disabled = true; atBtn(b, 'Keeping it on this phone...', 'busy');
+        try { await capKeep(p, k === 'seller' ? shot : null, v || p.name || p.notes.slice(0, 60)); }
+        catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
+        if (fromCap) { await capDrop(fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
+        b.disabled = false; JDIRTY = false; clearForm(); capPaint();
+        atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); $('#ldPlace').focus();
+      };
+      if (navigator.onLine === false || OFF.on) return keepIt();
       const r = await leadCall(b, 'agent_lead_create', { p });
+      if (!r && netErr(leadCall.last)) return keepIt();   // the signal dropped: it may or may not have saved; sent later with its key, it is one lead
+      if (r && fromCap) { await capDrop(fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
       if (!r && /looks like one on record/i.test(String((leadCall.last || {}).message || ''))) {
         refRow.style.display = ''; refRow.dataset.on = '1';
         if (await readProps() && $('#ldNew')) pick.draw();
@@ -10485,8 +10617,151 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (kept && $('#ldPage')) toast('You already have this as found. It stays found until you mark it given.'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
-    top(); $('#ldPlace').focus();
+    capPaint(); top(); $('#ldPlace').focus();
   }
+
+  /* ───────── 060: quick captures kept on this phone (Tim, 7 December 2026: "Yes. Save offline") ─────────
+     The First visit's pattern (IndexedDB 'mre-fv': kept on the phone first, sent by itself on the online event, every 30 seconds, when
+     the portal opens and on "Send now", each with its own key so a retry never files twice), in a sibling store of the same shape,
+     IndexedDB 'mre-capture', so the First visit's own store is untouched. Where a browser has no IndexedDB the captures are kept in this
+     tab's memory and the page says so plainly, as the First visit does. A screenshot waits in the one upload queue ('mre-repo'), held
+     ('cap:<key>') until its lead exists; then it goes to the lead's property, never onto a property file (Tim's standing rule): at a
+     file's address it stays here, shown with the same line as the kept view, until he taps Done. Kept captures belong to the sign-in
+     that made them and stay on the phone at sign-out (as photos waiting do), sending next time that sign-in opens the portal.
+     States: waiting (for signal), sending, tap (the database found a place that looks the same: "Same place" or "It's a different
+     property"), refused (another reason, said plainly, with "Open it"), file (saved; its screenshot stays here). */
+  let CAP_OPEN = null;
+  const CAP = { db: null, mem: new Map(), running: false, again: false, noStore: false, urls: new Map() };
+  const capMe = () => String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase();
+  function capDb() {
+    if (!CAP.db) CAP.db = new Promise((res, rej) => {
+      try { const r = indexedDB.open('mre-capture', 1); r.onupgradeneeded = () => { if (!r.result.objectStoreNames.contains('captures')) r.result.createObjectStore('captures', { keyPath: 'key' }); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }
+      catch (e) { rej(e); }
+    });
+    return CAP.db;
+  }
+  async function capStore(mode, fn) {
+    const db = await capDb();
+    return new Promise((res, rej) => { const tx = db.transaction('captures', mode); let out; const q = fn(tx.objectStore('captures')); if (q) q.onsuccess = () => { out = q.result; }; tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); });
+  }
+  async function capPut(c) { CAP.mem.set(c.key, c); try { await capStore('readwrite', s => s.put(JSON.parse(JSON.stringify(c)))); c.memOnly = false; } catch (_) { c.memOnly = true; CAP.noStore = true; } }
+  async function capDel(key) { CAP.mem.delete(key); try { await capStore('readwrite', s => s.delete(key)); } catch (_) { CAP.noStore = true; } }
+  // the phone's copy, read afresh (another tab may have sent one); one being sent here keeps its place
+  async function capAll() {
+    let L = null; try { L = (await capStore('readonly', s => s.getAll())) || []; } catch (_) { CAP.noStore = true; }
+    if (L) { const m = new Map(); L.forEach(c => { const here = CAP.mem.get(c.key); m.set(c.key, here || (c.state === 'sending' ? Object.assign(c, { state: 'waiting' }) : c)); }); CAP.mem.forEach((c, k) => { if (c.memOnly) m.set(k, c); }); CAP.mem = m; }
+    return [...CAP.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.at < b.at ? -1 : 1);
+  }
+  async function capKeep(p, shot, place) {
+    const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null };
+    if (shot) { const r = await rqAdd([shot], { pid: null, kind: LEAD_SHOT, hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
+    await capPut(c); capPaint(); return c;
+  }
+  // taken off the phone with its screenshot (saved again from quick capture, Done after a file's screenshot, or Don't keep)
+  async function capDrop(key) {
+    const c = CAP.mem.get(key); await capDel(key);
+    if (c && c.shot) { const it = RQ.items.get(c.shot); if (it && it.hold === 'cap:' + key) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } } const u = CAP.urls.get(c.shot); if (u) { try { URL.revokeObjectURL(u); } catch (_) { } CAP.urls.delete(c.shot); } }
+    capPaint();
+  }
+  // one send; 'net' stops the round (no signal), anything else lets the next one go
+  async function capSend(c) {
+    c.state = 'sending'; c.reason = ''; capPaint();
+    let r; try { r = await bgRpc('agent_lead_create', { p: c.p }); } catch (e) { r = { error: e }; }
+    if (r.error) {
+      const m = String(r.error.message || r.error || '');
+      if (netErr(r.error)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'net'; }
+      if (authErr(r.error)) { c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
+      const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
+      if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
+      else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }
+      await capPut(c); capPaint(); return 'fail';
+    }
+    const d = r.data || {};
+    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; await capPut(c); capPaint(); return 'fail'; }
+    await rqLoad();
+    const it = c.shot ? RQ.items.get(c.shot) : null, held = it && it.hold === 'cap:' + c.key;
+    if (held && d.file && okId(d.property_id)) {   // never onto a property file: the screenshot stays here until he taps Done
+      c.state = 'file'; c.lead = d.id; c.pid = d.property_id; c.reason = ''; await capPut(c);
+    } else {
+      if (held && okId(d.property_id)) { await rqRehome(it, d.property_id); rqPaint(); rqPump(); }   // to the lead's property; it uploads by itself
+      else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
+      await capDel(c.key);
+    }
+    capPaint(); capSavedOne(); return 'ok';
+  }
+  // a capture saved while the Leads list is on screen: the list is read again
+  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(); }, 400); }
+  // every kept capture waiting, one at a time; a second call while one runs makes it go round again
+  async function capSendAll() {
+    if (!IS_AGENT || OFF.on) return;
+    if (CAP.running) { CAP.again = true; return; }
+    CAP.running = true;
+    try {
+      do {
+        CAP.again = false;
+        for (const c of await capAll()) {
+          if (c.state !== 'waiting') continue;
+          if (navigator.onLine === false) break;
+          if ((await capSend(c)) === 'net') break;
+        }
+      } while (CAP.again && navigator.onLine !== false);
+    } finally { CAP.running = false; capPaint(); }
+  }
+  // Home's Needs you: kept captures that need his tap (or didn't save), from this phone
+  async function capNeeds() {
+    if (!IS_AGENT) return [];
+    return (await capAll()).filter(c => c.state === 'tap' || c.state === 'refused').map(c => ({ what: c.state === 'tap' ? 'Kept capture: same place or a different property?' : 'Kept capture didn\'t save', where: c.place || 'Place not noted', sub: 'On this phone, ' + fmtDT(c.at), hot: true, capture: c.key, go: () => portalNav('leads') }));
+  }
+  const capWhen = c => fmtDT(c.at);
+  const capSay = c => c.state === 'sending' ? 'Saving' : c.state === 'tap' ? 'Needs your tap' : c.state === 'refused' ? 'Didn\'t save' : c.state === 'file' ? 'Saved' : navigator.onLine === false || OFF.on ? 'Waiting for signal' : 'Waiting';
+  // the line, the fold of kept captures, and those that need him, shown open
+  function capPaint() {
+    const boxes = $$('[data-capbox]'); if (!boxes.length || !IS_AGENT) return;
+    (async () => {
+      const L = await capAll(); await rqLoad();
+      const wait = L.filter(c => c.state === 'waiting' || c.state === 'sending'), tap = L.filter(c => c.state === 'tap'), bad = L.filter(c => c.state === 'refused'), file = L.filter(c => c.state === 'file');
+      const off = navigator.onLine === false || OFF.on, n = wait.length, w1 = n === 1;
+      const parts = [];
+      if (n) parts.push(CAP.running && !off ? `Saving ${n} kept ${w1 ? 'capture' : 'captures'}...` : `${n} ${w1 ? 'capture' : 'captures'} kept on this phone. ${w1 ? 'It saves' : 'They save'} when the signal returns.`);
+      if (tap.length) parts.push(`${tap.length} ${tap.length === 1 ? 'needs' : 'need'} your tap.`);
+      if (bad.length) parts.push(`${bad.length} didn't save.`);
+      if (file.length) parts.push(`${file.length} saved, with a screenshot to add on the file.`);
+      if (CAP.noStore && L.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
+      const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your screenshot" src="${esc(u)}">`; };
+      const where = c => `<strong translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`;
+      const card = c => c.state === 'tap' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)} looks like one on record as "<span translate="no">${esc(c.match)}</span>". Is it the same place?</p>
+          <div class="toolbar"><button class="btn primary" type="button" data-cap-same="${esc(c.key)}" id="capSame_${esc(c.key)}">Same place</button><button class="btn ghost" type="button" data-cap-diff="${esc(c.key)}" id="capDiff_${esc(c.key)}">It's a different property</button></div></div>`
+        : c.state === 'refused' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: <span class="rq-err">${esc(c.reason)}</span></p>
+          <div class="toolbar"><button class="btn primary" type="button" data-cap-open="${esc(c.key)}" id="capOpen_${esc(c.key)}">Open it</button><button class="btn link" type="button" data-cap-drop="${esc(c.key)}" id="capDrop_${esc(c.key)}">Don't keep</button></div></div>`
+        : `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + c.pid, 'Open the property file')} · ${plink('leads/' + c.lead, 'Open the lead')}</p>${pic(c)}
+          <div class="toolbar"><button class="btn ghost" type="button" data-cap-done="${esc(c.key)}" id="capDone_${esc(c.key)}">Done</button></div></div>`;
+      const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
+        <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
+        ${tap.concat(bad, file).map(card).join('')}
+        <details class="cap-fold"><summary>Kept on this phone <span class="small">${L.length}</span></summary><ul class="cap-list">${L.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller'} · ${esc(capWhen(c))}${c.shot ? ' · with a screenshot' : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details></div>`;
+      $$('[data-capbox]').forEach(box => { const open = !!$('details.cap-fold[open]', box); box.innerHTML = html; if (open) { const f = $('details.cap-fold', box); if (f) f.open = true; } });
+    })();
+  }
+  document.addEventListener('click', async e => {
+    const t = e.target.closest && e.target.closest('[data-cap-send],[data-cap-same],[data-cap-diff],[data-cap-open],[data-cap-drop],[data-cap-done]'); if (!t || !IS_AGENT) return;
+    if (t.dataset.capSend !== undefined) return capSendAll();
+    const key = t.dataset.capSame || t.dataset.capDiff || t.dataset.capOpen || t.dataset.capDrop || t.dataset.capDone, c = CAP.mem.get(key); if (!c || c.by !== capMe()) return;
+    if (t.dataset.capOpen) { CAP_OPEN = c; return portalNav('leads/new'); }
+    if (t.dataset.capDone) return capDrop(key);
+    if (t.dataset.capDrop) { if (!window.confirm('Don\'t keep this capture? It is taken off this phone and isn\'t saved.')) return; return capDrop(key); }
+    if (navigator.onLine === false || OFF.on) return atBtn(t, 'This needs signal. It waits here until you have it.', 'err');
+    if (t.dataset.capDiff) { c.p.different = true; c.state = 'waiting'; c.match = ''; await capPut(c); atBtn(t, 'Saving as a different property...', 'busy'); return capSendAll(); }
+    // "Same place": the record the database named, chosen exactly as the picker chooses it (the lead uses that record, not the typed address)
+    atBtn(t, 'Finding that record...', 'busy');
+    let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', c.match); if (!error) rows = data || []; } catch (_) { }
+    if (rows == null) return atBtn(t, 'Not saved. Check you have signal, then try again.', 'err');
+    const pr = rows.find(x => okId(x.id)); if (!pr) return atBtn(t, 'That record isn\'t there now. Tap "It\'s a different property", or open your Leads again.', 'err');
+    c.p.property_id = pr.id; delete c.p.address; delete c.p.place; delete c.p.different; c.place = pr.address || c.place; c.state = 'waiting'; c.match = '';
+    await capPut(c); atBtn(t, 'Saving with that record...', 'busy'); capSendAll();
+  });
+  window.addEventListener('online', () => { capPaint(); if (IS_AGENT && !OFF.on) capSendAll(); });
+  window.addEventListener('offline', capPaint);
+  setInterval(() => { if (IS_AGENT && !OFF.on && navigator.onLine !== false) capSendAll(); }, 30000);
 
   // the property half of the profile page (written so the property file can adopt it): the address, the property profile, public records
   // (the lookup runs by itself and its values land on the profile as council values; Tim's ticking is unchanged), past sales from the
