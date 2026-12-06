@@ -2378,7 +2378,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   /* ═════════ PUBLIC COUNCIL RECORDS (Tim, 18 November 2026; migration 013, fn/property_lookup.ts) ═════════
      Tim looks a property up on the public records of the Otago Regional Council, the district council and LINZ. Nothing is used
-     until he ticks it and taps "Use these", and the server takes each value from the stored lookup, never from this page. A value
+     until he taps Accept (Tim, 7 Dec 2026: council values start ticked, he can untick any, and one Accept uses the ticked ones; before
+     that, he had to tick each one and tap "Use these"). The server takes each value from the stored lookup, never from this page. A value
      already on the file or an agreement is never replaced without his choice, and a signed agreement is never changed. The lookup
      never holds anything up: with no signal, or if the function doesn't answer in time, the card says so and the page goes on. */
   const CR_WAIT = 20000;   // a little longer than the lookup's own deadline (DEADLINE_MS in fn/property_lookup_core.ts, 12 s) and a cold start
@@ -2423,6 +2424,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (run !== S.run || !el.isConnected) return;
       S.data = d; S.conf = {}; S.ticks = new Set(); S.choice = {};
       if (d && d.result && d.result.status === 'ok') (d.result.values || []).forEach(v => { const cur = (ctx.cur || {})[v.field]; if (v.field && String(cur ?? '').trim() && !crSame(v.field, cur, v.value)) S.conf[v.key] = { current: cur, where: 'file' }; });
+      if (d && d.result && d.result.status === 'ok') S.ticks = new Set((d.result.values || []).map(v => v.key));   // all ticked to start (Tim, 7 Dec 2026)
       draw();
     };
     S.go = go;
@@ -2432,7 +2434,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function crHTML(S) {
     const { ctx, data: d } = S;
-    const intro = '<p class="small" style="margin:0 0 8px">Title, land area, the council\'s rating valuation and rates, zone and hazards, from the councils\' own public records. Nothing is used until you tick it.</p>';
+    const intro = '<p class="small" style="margin:0 0 8px">Title, land area, the council\'s rating valuation and rates, zone and hazards, from the councils\' own public records. Nothing is used until you tap Accept.</p>';
     const goBtn = (l, cls) => `<button class="btn ${cls || 'ghost'}" type="button" data-cr-go>${esc(l)}</button>`;
     const shell = (inner, cls) => `<div class="card tight cr-card ${cls || ''}" data-cr-card>${inner}</div>`;
     if (!d) return shell(PORTAL ? `<h3>Public records ${qm(intro.replace(/<[^>]+>/g, '').replace(/&#39;|\\'/g, "'"))}</h3><div class="toolbar">${goBtn('Look up public records')}</div>` : `<h3>Public records</h3>${intro}<div class="toolbar">${goBtn('Look up public records')}</div>`);
@@ -2474,7 +2476,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${downNames.length ? `<p class="small cr-down">Didn't answer this time: ${esc(downNames.join(', '))}. What they hold isn't shown; look again later.</p>` : ''}
       ${groups || '<p class="small">Nothing usable came back.</p>'}
       ${(r.info || []).map(i => `<p class="small cr-info">${esc(i)}</p>`).join('')}${links}
-      <div class="toolbar"><button class="btn primary" type="button" data-cr-use ${ctx.canUse === false ? 'disabled' : ''}>${esc(ctx.useLabel || 'Use these')}</button></div>
+      <div class="toolbar"><button class="btn primary" type="button" data-cr-use ${ctx.canUse === false ? 'disabled' : ''}>${esc(ctx.useLabel || 'Accept')}</button></div>
       ${ctx.useNote ? `<p class="small" style="margin:4px 0 0">${esc(ctx.useNote)}</p>` : ''}
       <div class="err" data-cr-err role="alert"></div>
       <p class="small cr-credit">${(r.credits || []).map(esc).join('. ')}.</p>`, 'cr-found');
@@ -2507,7 +2509,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (conf.length) {
         // some differ from what's held: those wait for a choice; the rest were used
         S.ticks = new Set(conf.map(c => c.key)); conf.forEach(c => { S.conf[c.key] = { current: c.current, where: c.where, ref: c.ref }; delete S.choice[c.key]; });
-        draw(); const e2 = q('[data-cr-err]'); if (e2) e2.textContent = `${(res.stored || []).length ? `Used ${res.stored.length}. ` : ''}${conf.length === 1 ? 'One value differs' : 'Some values differ'} from what you have. Choose which to keep, then tap ${ctx.useLabel || 'Use these'} again.`;
+        draw(); const e2 = q('[data-cr-err]'); if (e2) e2.textContent = `${(res.stored || []).length ? `Used ${res.stored.length}. ` : ''}${conf.length === 1 ? 'One value differs' : 'Some values differ'} from what you have. Choose which to keep, then tap ${ctx.useLabel || 'Accept'} again.`;
         return;
       }
       const left = (res.agreement_left || [])[0];
@@ -4879,11 +4881,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<p class="small ifrom" style="margin:6px 0 0">From the file: <span class="src-badge">${esc(profileWhen(o))}</span>. Change it if it isn't right.</p>`;
   }
   // the property file's Property profile card: each fact with its source and date; where sources differ, both, and Tim chooses
+  // Accept (Tim, 7 Dec 2026: "create an accept button, ticks for each - all selected by default"): a council value waiting on a fact with
+  // no value chosen starts ticked, and one Accept uses every ticked one, each through the same server call as that row's "Use this"
+  // (agent_profile_choose, which takes the value from the stored record, never from the page). Nothing is used before the tap. Values from
+  // any other source, and a council value beside a value already chosen, keep only their own "Use this".
+  const profCouncil = x => (!x.value_id && (x.others || []).find(o => o.source === 'council' && o.value_id)) || null;
+  const profAcceptTxt = n => n ? `${n} council value${n === 1 ? '' : 's'} ticked` : 'No council values ticked';
+  const profAcceptBar = facts => { const n = facts.filter(profCouncil).length; return n ? `<div class="pf-accept" id="pfAccept"><span class="small" id="pfAcceptN" role="status">${profAcceptTxt(n)}</span><button class="btn primary" type="button" id="pfAcceptGo">Accept</button></div>` : ''; };
+  const profTick = (x, o) => profCouncil(x) === o ? `<label class="pf-ct"><input type="checkbox" data-pfct="${esc(x.key)}" data-vid="${esc(o.value_id)}" data-lbl="${esc(x.label)}" aria-label="Use the council value for ${esc(x.label)}" checked></label>` : '';
+  // after(used, failed): the caller redraws and says it. A failure leaves the rest as they were (still waiting, ticked again on redraw).
+  function profAcceptWire(box, pid, after) {
+    const go = $('#pfAcceptGo', box); if (!go) return;
+    const ticks = () => $$('[data-pfct]', box), sync = () => { const n = ticks().filter(t => t.checked).length; $('#pfAcceptN', box).textContent = profAcceptTxt(n); go.disabled = !n; };
+    ticks().forEach(t => t.addEventListener('change', sync)); sync();
+    go.addEventListener('click', async () => {
+      const todo = ticks().filter(t => t.checked).map(t => ({ key: t.dataset.pfct, vid: t.dataset.vid, label: t.dataset.lbl })); if (!todo.length) return;
+      go.disabled = true; atBtn(go, 'Saving...', 'busy'); const used = [], failed = [];
+      for (const it of todo) { let r; try { r = await sb.rpc('agent_profile_choose', { p_property: pid, p_key: it.key, p_value_id: it.vid }); } catch (e) { r = { error: e }; } (r && r.error ? failed : used).push(it); }
+      const msg = failed.length ? `Used ${used.length} of ${todo.length}. Not used: ${failed.map(f => f.label).join(', ')}. Tap Accept to try those again.` : `Used ${used.length}. Each one says where it came from.`;
+      await after(msg, !!failed.length);
+    });
+  }
   function profileCardHTML(facts) {
     if (!facts.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
     const unticked = facts.filter(x => x.value_id && !x.ticked).length;
-    return `<table class="sum" id="pfProfTbl">${facts.map(x => `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${esc(x.label)}</td><td style="white-space:normal">${x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
-        ${(x.others || []).map(o => `<div class="small pfother" style="margin-top:4px">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`).join('')}</table>
+    return `${profAcceptBar(facts)}<table class="sum" id="pfProfTbl">${facts.map(x => `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${esc(x.label)}</td><td style="white-space:normal">${x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
+        ${(x.others || []).map(o => `<div class="small pfother" style="margin-top:4px">${profTick(x, o)}${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`).join('')}</table>
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
   }
   // The portal's Property tile (screen economy pass 2): each fact once, in two columns. The profile's value where it has one, else
@@ -4897,13 +4920,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const none = facts.filter(x => !x.value_id && !(x.others || []).length).map(x => x.label + (x.cleared ? ' (cleared by you)' : '')).concat((legacy || []).filter(([k, , v]) => !inProf.has(k) && blank(v)).map(x => x[1]));
     const tally = {}; valued.forEach(x => { const w = profileWhen(x); tally[w] = (tally[w] || 0) + 1; });
     const common = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0], once = common && tally[common] >= 2 ? common : '';
-    const others = x => (x.others || []).map(o => `<span class="small pfother">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
+    const others = x => (x.others || []).map(o => `<span class="small pfother">${profTick(x, o)}${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
     const cell = (k, label, v, more, wide) => `<div class="pf-fact${wide || String(v).length > 24 ? ' w' : ''}" data-prof="${esc(k)}"><span class="k">${esc(label)}</span><span class="v">${v}</span>${more || ''}</div>`;
     const unticked = valued.filter(x => !x.ticked).length;
     const cells = valued.map(x => { const w = profileWhen(x); return cell(x.key, x.label, `${esc(profileVal(x))}${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}`, (w && w !== once ? `<span class="small pf-src">${esc(w)}</span>` : '') + others(x), !!(x.others || []).length); })
       .concat(choose.map(x => cell(x.key, x.label, '<span class="small">No value chosen</span>', others(x), true)), extra.map(([k, l, v]) => cell(k, l, esc(v))));
     if (!cells.length && !none.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
-    return `${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
+    return `${profAcceptBar(facts)}${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
       ${none.length ? `<p class="small pf-none">Not given: ${esc(none.map((l, i) => { const t = l.replace(/ \(m²\)$/, ''); return i ? t.charAt(0).toLowerCase() + t.slice(1) : t; }).join(', '))}</p>` : ''}
       ${once ? `<p class="small pf-foot">Source: ${esc(once)}, unless shown under a fact.</p>` : ''}
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
@@ -4920,6 +4943,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       LAST_BTN = null; await viewProperty(pid);
       for (let i = 0; i < 40; i++) { const td = $(`#pfProfTbl tr[data-prof="${CSS.escape(k)}"] td:last-child`) || $(`#pfProfGrid [data-prof="${CSS.escape(k)}"] .v`); if (td) { atBtn(td, 'Used. The property file has it now.', 'ok'); break; } await new Promise(r => setTimeout(r, 100)); }
     }));
+    profAcceptWire(box, pid, async (msg, bad) => {
+      LAST_BTN = null; await viewProperty(pid);
+      for (let i = 0; i < 40; i++) { const tb = $('#pfProfTbl') || $('#pfProfGrid'); if (tb) { atBtn(tb, msg, bad ? 'err' : 'ok'); break; } await new Promise(r => setTimeout(r, 100)); } });
     const t = $('#pfProfTick'); if (t) t.addEventListener('click', async () => { t.disabled = true; atBtn(t, 'Saving...', 'busy');
       const { error } = await sb.rpc('agent_profile_tick', { p_property: pid, p_keys: null, p_on: true });
       if (error) { t.disabled = false; return atBtn(t, 'Not saved yet. Check you have signal, then try again.', 'err'); }
@@ -10396,7 +10422,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // after the "screenshot kept" view Save is off (that lead is saved). Changing the address starts the next capture: Save is on again, the kept
     // view and its screenshot go (a screenshot is never carried to another lead, and never uploaded onto a file)
     let keptView = false;
-    const leaveKept = () => { if (!keptView) return; keptView = false; shot = null; $('#ldShot').value = ''; $('#ldShotName').textContent = ''; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
+    // The saved lead's words go too (a normal save leaves the page, so nothing of it carries on): only what he is typing now stays.
+    const leaveKept = clearPlace => { if (!keptView) return; keptView = false; shot = null; chosen = null; $('#ldShot').value = ''; $('#ldShotName').textContent = ''; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false;
+      ['ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
+      if (clearPlace) { $('#ldPlace').value = ''; wasFile(); pick.draw(); } };
     $('#ldPlace').addEventListener('input', () => { leaveKept(); chosen = null; forceDiff = false; refRow.style.display = 'none'; wasFile(); });
     const readProps = async () => { try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps(d || []); return true; } catch (_) { return false; } };
     (async () => {
@@ -10404,7 +10433,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
-    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { leaveKept(); const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
+    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { leaveKept(true); const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
     $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
@@ -10425,7 +10454,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
       if (shot && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
-        const box = document.createElement('div'); box.className = 'card note tight'; box.id = 'ldShotKept';
+        const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
         box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}">`;
         b.closest('.toolbar').after(box); return;
       }
@@ -10464,6 +10493,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const box = $('#ldProfile'), wireProf = () => {
       $$('[data-profuse]', box).forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_profile_choose', { p_property: p.id, p_key: b.dataset.profuse, p_value_id: b.dataset.vid })) redraw('Used.'); }));
       const t = $('#pfProfTick', box); if (t) t.addEventListener('click', async () => { if (await leadCall(t, 'agent_profile_tick', { p_property: p.id, p_keys: null, p_on: true })) redraw('All ticked as checked.'); });
+      profAcceptWire(box, p.id, async (msg, bad) => { await redraw(msg); if (bad) { const tb = $('#pfProfGrid') || $('#ldProfile'); if (tb) atBtn(tb, msg, 'err'); } });
     };
     wireProf();
     repoWire(p.id, REPO_VIEW && REPO_VIEW.pid === p.id ? REPO_VIEW.docs : []);
@@ -10487,7 +10517,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const S = crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: 'cached', onUsed: () => redraw('Used. Each one says where it came from.') });
         // the fold's line says what came back and that nothing is used until he ticks it
         const sum = () => { const el = $('#ldCouncilSum'); if (!el || !S) return; const n = S.data && S.data.result && S.data.result.status === 'ok' ? (S.data.result.values || []).length : 0; const used = Object.keys(p.found || {}).length;
-          el.textContent = n ? `Public records: ${n} found${used ? `, ${used} used` : ', none used yet'}. Tick what to use` : 'Public records'; };
+          el.textContent = n ? `Public records: ${n} found${used ? `, ${used} used` : ', none used yet'}. Accept what to use` : 'Public records'; };
         for (let i = 0; i < 30 && S && S.data && S.data.loading; i++) await new Promise(r => setTimeout(r, 200));
         sum();
       })();
@@ -10605,7 +10635,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
       <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · captured ${esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
-      ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file on ${esc(shortDay(d.became_file_at))}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file. ${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</p></div>` : ''}
+      ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file on ${esc(shortDay(d.became_file_at))}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
       <section class="card tight ld-work" id="ldWork">
         <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
         ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>

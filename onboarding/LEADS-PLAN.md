@@ -173,3 +173,14 @@ The page selects `properties.profile_only`, so 059 must be applied before the ne
 ## Tests
 
 `tests/leads-rollback.js` (+ `.sql`, the practice run, built like 058's), `tests/leads-standin.sql`, `tests/leads.test.js`.
+
+## Follow-up, 7 December 2026 (page only, no database change)
+
+- "Here" at the First visit only marks the person present; they stay a lead until Tim taps "I've connected" (works on a lead that has
+  become a property file too). Quick capture's Save comes back after the "screenshot kept" view when the address or kind changes, and
+  the saved lead's words are cleared at that moment.
+- Council Accept (Tim: "create an accept button, ticks for each - all selected by default"): on the property profile, a council value
+  waiting on a fact with no value chosen starts ticked; one Accept bar uses every ticked one, calling `agent_profile_choose` once per value
+  in order (the same call as that row's "Use this"). A partial failure says how many were used and which were not. A council value beside
+  a value already chosen, and values from any other source, keep only their own "Use this". The Found on public records card starts all
+  ticked and its default button is Accept; nothing is used before the tap; the which-to-keep choice for a differing value is unchanged.

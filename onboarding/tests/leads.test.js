@@ -362,6 +362,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const docs0 = ((await db(p)).property_documents || []).filter(x => x.property_id === 'P1').length, nL = (await db(p)).leads.length;
   await go(p, 'leads/new', 1500); await p.fill('#ldPlace', '3 Example Road, Pine Hill, Dunedin'); await p.dispatchEvent('#ldPlace', 'input'); await wait(p, 300);
   await p.click('[data-ld-prop="P1"]'); await wait(p, 200);
+  await p.fill('#ldNotes', 'Words of the first capture'); await p.fill('#ldLink', 'https://example.com/post/first'); 
+  await p.click('#ldWho summary'); await p.fill('#ldFrom', 'First group'); await p.fill('#ldName', 'Owner First'); await p.fill('#ldPhone', '021 555 0123');
   await p.setInputFiles('#ldShot', { name: 'post.png', mimeType: 'image/png', buffer: png }); await p.click('#ldSave'); await wait(p, 2500); d = await db(p);
   out.shotAtFile = { kept: await txt(p, '#ldShotKept'), img: !!(await p.$('#ldShotKept img')), link: !!(await p.$('#ldShotKept a[data-plink="properties/P1"]')), docs: (d.property_documents || []).filter(x => x.property_id === 'P1').length - docs0, leads: d.leads.length - nL, at: await at(p) };
   const lf = d.leads[d.leads.length - 1];
@@ -370,9 +372,13 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(await p.isDisabled('#ldSave'), '(7 Dec) the kept view leaves Save off for that lead');
   await p.fill('#ldPlace', '70 Fresh Street, Kenmure, Dunedin'); await p.dispatchEvent('#ldPlace', 'input'); await wait(p, 300);
   expect(!(await p.isDisabled('#ldSave')) && !(await p.$('#ldShotKept')) && !(await p.textContent('#ldShotName')), '(7 Dec) a new address: Save is on again, the kept view and screenshot are gone');
+  const oldGone = await p.evaluate(() => ['ldNotes', 'ldLink', 'ldFrom', 'ldName', 'ldPhone'].every(i => document.getElementById(i).value === ''));
+  expect(oldGone && (await p.inputValue('#ldPlace')) === '70 Fresh Street, Kenmure, Dunedin', '(7 Dec) leaving the kept view clears the saved lead\'s words and keeps the new address');
   const nL2 = (await db(p)).leads.length, docs1 = ((await db(p)).property_documents || []).length;
   await p.click('#ldSave'); await wait(p, 1800); d = await db(p);
   expect(d.leads.length === nL2 + 1 && ((d.property_documents || []).length === docs1) && /\/portal\/leads\//.test(await at(p)), '(7 Dec) the next capture saves normally, and the earlier screenshot went nowhere');
+  const l2 = d.leads[d.leads.length - 1];
+  expect(!l2.notes && !l2.link && !l2.came_from && !l2.contact_id, '(7 Dec) the second lead carries none of the first capture\'s words or person: ' + JSON.stringify([l2.notes, l2.link, l2.came_from, l2.contact_id]));
   // a former owner named on a lead at the file's address stays a former owner
   await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.crm_contacts.push({ id: 'FO', kind: 'person', display_name: 'Former Owner', relationship: 'contact', created_at: t, updated_at: t });
     d.crm_property_links.push({ id: 'FOL', contact_id: 'FO', property_id: 'P1', role: 'owner', is_current: false, started_on: '2010-01-01', ended_on: '2020-01-01', source: 'property_people', created_at: t, updated_at: t }); localStorage.setItem('mockdb', JSON.stringify(d)); });
@@ -418,6 +424,30 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(!!(await p.$('#ldFileCard')) && (await p.isEnabled('#ldConnect')), '(7 Dec) on a lead that became a property file, "I\'ve connected" is still there');
   await p.click('#ldConnect'); await wait(p, 900); d = await db(p);
   expect((d.crm_contacts.find(c => c.id === qc) || {}).relationship === 'contact' && !!d.leads.find(l => l.id === rq.id).connected_at, '(7 Dec) "I\'ve connected" then makes them a contact');
+  await go(p, '', 800);
+
+  // ── 9b. (7 Dec, Tim: "create an accept button, ticks for each - all selected by default") council values waiting on a lead's profile ──
+  await p.evaluate(([k, v]) => { const m = JSON.parse(localStorage.getItem('councilResults') || '{}'); m[k] = v; localStorage.setItem('councilResults', JSON.stringify(m)); },
+    ['14 accept road kenmure dunedin', Object.assign({}, COUNCIL, { asked: '14 Accept Road, Kenmure, Dunedin', matched_address: '14 Accept Road, Kenmure, Dunedin' })]);
+  const ra = await cap({ kind: 'seller', address: '14 Accept Road, Kenmure, Dunedin' });
+  await p.evaluate(pid => { const d = window.__mockDB, t = new Date().toISOString(); (d.property_fact_values = d.property_fact_values || []).push({ id: 'FVR1', property_id: pid, key: 'pYear', value: '1974', display: '1974', source: 'reader', source_name: 'Sample document', source_ref: null, as_of: null, recorded_at: t, recorded_by: 'agent' }); localStorage.setItem('mockdb', JSON.stringify(d)); }, ra.property_id);
+  await go(p, 'leads/' + ra.id, 2200);
+  const acc = async () => ({ n: await p.$$eval('#ldProfile [data-pfct]', l => l.length), on: await p.$$eval('#ldProfile [data-pfct]', l => l.filter(x => x.checked).length), bar: await txt(p, '#pfAcceptN'), btns: await p.$$eval('#ldProfile #pfAcceptGo', l => l.length), dis: await p.isDisabled('#pfAcceptGo').catch(() => null) });
+  out.acc0 = await acc();
+  expect(out.acc0.n === 3 && out.acc0.on === 3 && out.acc0.btns === 1 && /^3 council values ticked$/.test(out.acc0.bar) && out.acc0.dis === false, '(7 Dec) three waiting council values: three ticked boxes, one Accept, the count: ' + JSON.stringify(out.acc0));
+  expect(!(await p.$('#ldProfile [data-prof="pYear"] [data-pfct]')) && !!(await p.$('#ldProfile [data-prof="pYear"] [data-profuse]')), '(7 Dec) a value from a document is not ticked and keeps its own Use this');
+  await p.click('#ldCouncilFold summary'); await wait(p, 300);
+  out.crAll = await p.$$eval('#ldCouncil [data-cr-tick]', l => [l.length, l.filter(x => x.checked).length]); out.crBtn = await txt(p, '#ldCouncil [data-cr-use]');
+  expect(out.crAll[0] === 3 && out.crAll[1] === 3 && out.crBtn === 'Accept', '(7 Dec) the public records card starts with every value ticked, and its button is Accept: ' + JSON.stringify([out.crAll, out.crBtn]));
+  d = await db(p); const chosenFor = pid => (d.property_profile || []).filter(x => x.property_id === pid).map(x => x.key).sort();
+  expect(chosenFor(ra.property_id).length === 0, '(7 Dec) nothing is used before the tap');
+  await p.uncheck('#ldProfile [data-pfct="capital_value"]'); out.acc1 = await acc();
+  expect(out.acc1.on === 2 && /^2 council values ticked$/.test(out.acc1.bar), '(7 Dec) the count follows the ticks: ' + JSON.stringify(out.acc1));
+  await p.click('#pfAcceptGo'); await wait(p, 1500); d = await db(p); out.acc2 = await acc();
+  expect(JSON.stringify(chosenFor(ra.property_id)) === JSON.stringify(['pLand', 'title_ref']) && !!(await p.$('#ldProfile [data-prof="capital_value"] [data-profuse]')) && out.acc2.n === 1 && out.acc2.on === 1, '(7 Dec) Accept used the two ticked and left the unticked one waiting: ' + JSON.stringify([chosenFor(ra.property_id), out.acc2]));
+  await p.uncheck('#ldProfile [data-pfct="capital_value"]'); out.acc3 = await acc();
+  expect(out.acc3.dis === true && /No council values ticked/.test(out.acc3.bar), '(7 Dec) with none ticked Accept is off');
+  expect(!(await side(p)), '(7 Dec) no sideways scroll with the Accept bar and ticks at 390 px');
   await go(p, '', 800);
 
   // ── 10. The database refuses what would hide a file or open a lead ──

@@ -67,6 +67,8 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   const card = () => p.textContent('[data-cr-card]');
   const openProp = async addr => { await p.click('#navDash'); await p.waitForTimeout(500); await p.click(`tr[data-prop]:has-text("${addr}")`); await p.waitForTimeout(600); };
   const useBtn = '[data-cr-use]';
+  // council values start ticked (7 Dec 2026); a test that wants only some of them unticks the rest
+  const only = async ks => { for (const b of await p.$$('[data-cr-tick]')) { const k = await b.getAttribute('data-cr-tick'); await (ks.includes(k) ? b.check() : b.uncheck()); } };
 
   await go();
   await p.evaluate(results => { localStorage.clear();
@@ -118,6 +120,9 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   await p.screenshot({ path: path.join(__dirname, 'out', 'council_card.png'), fullPage: false });
 
   // nothing used until ticked, and a choice is needed where the file differs
+  // (7 Dec 2026, Tim: council values start ticked and one Accept uses them; this used to start with nothing ticked)
+  expect((await p.$$eval('[data-cr-tick]', l => l.length > 0 && l.every(x => x.checked))) && (await p.textContent(useBtn)) === 'Accept', 'every value starts ticked and the button is Accept');
+  for (const b of await p.$$('[data-cr-tick]')) await b.uncheck();
   await p.click(useBtn); await p.waitForTimeout(200);
   expect((await p.textContent('[data-cr-err]')) === 'Tick what you want to use.', 'nothing ticked: nothing used');
   for (const k of ['title_ref', 'land_area', 'capital_value', 'zone', 'legal_description']) await p.check(`[data-cr-tick="${k}"]`);
@@ -208,7 +213,7 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   await openProp('24 Tarbert Street, Alexandra');
   await p.click('#crStart'); await p.waitForTimeout(500);
   expect(/Central Otago District Council doesn't publish its zone map/.test(await card()) && await p.isVisible('a[href="https://www.codc.govt.nz/do-it-online/rating-and-property-search"]'), 'Central Otago: note and the council\'s search page');
-  await p.check('[data-cr-tick="land_area"]'); await p.check('input[data-cr-ch="land_area"][value="replace"]');
+  await only(['land_area']); await p.check('input[data-cr-ch="land_area"][value="replace"]');
   await p.click(useBtn); await p.waitForTimeout(500);
   out.signed = (await row('land_area')).slice(0, 300);
   expect(/The signed agreement MRE-2026-1003 says 2000\. It stays as it is\./.test(out.signed) && !(await p.$('input[data-cr-ch="land_area"][value="replace"]')), 'signed agreement: only keep offered');
@@ -248,7 +253,7 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   expect((await p.$$eval('[data-cr-cand]', e => e.map(x => x.textContent))).join('|') === '12 High Street (Dunedin City)|12 High Street (Clutha District)', 'two towns labelled');
   await p.click('[data-cr-cand="1"]'); await p.waitForTimeout(500);
   expect(/Found on public records/.test(await card()), 'second place chosen');
-  await p.check('[data-cr-tick="capital_value"]'); await p.click(useBtn); await p.waitForTimeout(500);
+  await only(['capital_value']); await p.click(useBtn); await p.waitForTimeout(500);
   expect(/That lookup is for .* but the property file says 100 Gladstone Road, Dunedin/.test(await p.textContent('[data-cr-err]')), 'refused: the lookup doesn\'t fit the property\'s address');
 
   // 7d. Remove: a used value comes back out; the field gets back what it held (blank here)
