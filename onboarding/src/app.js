@@ -2867,7 +2867,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('tr[data-prop]').forEach(tr => tr.addEventListener('click', () => viewProperty(tr.dataset.prop)));
     $$('[data-pback]').forEach(b => b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: b.dataset.pback, p_action: 'restore' }); } catch (e) { r = { error: e }; }
-      if (r.error) { b.disabled = false; atBtn(b, netErr(r.error) ? 'Not brought back. Check you have signal, then try again.' : (r.error.message || 'Not brought back. Try again.'), 'err'); return; }
+      if (r.error) { b.disabled = false; await backRefused(b, r.error, ((offs.find(x => x.record_id === b.dataset.pback) || {}).kept || {}).address); return; }
       GONE_CACHE = null; toast('Brought back'); viewAgentDashboard();
     }));
     top();
@@ -2932,7 +2932,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     IMP = null;
     // started without a property file (Processes, or the home page): the files on record, for the shared "Already on file" picker
     let props = null;
-    if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = !error && Array.isArray(data) ? data : []; } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
+    if (!id && !ag.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); props = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { props = []; } }   // 059: a lead's property is offered as "On your leads"
     T = { id, ag, c, an, people, CAMP, SCH, del: [], pads: {}, props, pick: null, preset: preset || null, locked: !!id && !['draft', 'sent', 'parked'].includes(ag.status) || people.some(p => p.signed_at) };
     tShow(page || 0);
   }
@@ -4802,7 +4802,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewInspectStart() {
     header('Disclosures check', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    let props = []; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []; } catch (_) { }   // 059: a lead's property shows "On your leads"
+    let props = []; try { props = await markLeadProps((await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []); } catch (_) { }   // 059: a lead's property shows "On your leads"
     const norm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
     main().innerHTML = `<div class="view-pad">
       <span class="agent-flag af-plain">Only you see this</span>
@@ -5798,7 +5798,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     else if (plAdds) plKept = 'This file has no owners yet, so the vendor you typed is kept, and is added to the file when you save.';
     // started from Processes (no property file yet): the shared "Already on file" picker under the address
     let plProps = null;
-    if (!id && !pl.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); plProps = !error && Array.isArray(data) ? data : []; } catch (_) { plProps = []; } }
+    if (!id && !pl.property_id) { try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); plProps = await markLeadProps(!error && Array.isArray(data) ? data : []); } catch (_) { plProps = []; } }
     const msg = `Hi ${(pl.contact_name || '').split(/\s+/)[0] || 'there'},\n\nThanks for having me through ${pl.address}. Your appraisal is ready here. Sign in with this email address and you'll get a sign-in link, no password needed:\n\n${APP_URL}\n\nTim`;
     const methods = ['', 'Auction', 'Tender', 'Deadline sale', 'Price by negotiation', 'Fixed price', 'Expressions of interest', 'Timed sale', 'Ballot'];
     let pairs = (plan.pairs || []).slice(); if (!pairs.length) pairs.push({ said: '', changed: '' });
@@ -9403,7 +9403,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('First visit', '', 0); actions(false); FVS.cur = null;
     main().innerHTML = '<div class="loading">Loading...</div>';
     let props = null, pls = [];
-    try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); if (!error && data) { props = data; try { localStorage.setItem('fvProps', JSON.stringify(data.map(p => ({ id: p.id, address: p.address, profile_only: !!p.profile_only })))); } catch (_) { } } } catch (_) { }   // 059: a lead's property shows "On your leads"
+    try { const { data, error } = await sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }); if (!error && data) { props = await markLeadProps(data); try { localStorage.setItem('fvProps', JSON.stringify(data.map(p => ({ id: p.id, address: p.address, profile_only: !!p.profile_only, on_lead: p.on_lead })))); } catch (_) { } } } catch (_) { }   // 059: a lead's property shows "On your leads"
     if (!props) { try { props = JSON.parse(localStorage.getItem('fvProps') || '[]'); } catch (_) { props = []; } }
     try { const { data, error } = await sb.from('prelistings').select('id,address,contact_name,contact_email,status,property_id,created_at').neq('status', 'closed').order('created_at', { ascending: false }); if (!error && data) pls = data; } catch (_) { }
     const gone = await propsGone();   // 058: nothing from a file in Removed is offered here (a visit with notes still on this phone is never hidden)
@@ -9428,7 +9428,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const draw = () => {
       const q = norm($('#fvAddr').value); let m = [];
       if (q.length >= 3) m = props.filter(p => { const a = norm(p.address); return a && (a.includes(q) || q.includes(a)); }).slice(0, 6);
-      $('#fvMatches').innerHTML = m.length ? `<p class="small" style="margin:12px 0 6px">Already on file. Choose it to keep one record of the property:</p>${m.map(p => `<div class="card tight fv-carry"><div><strong>${esc(p.address)}</strong>${p.profile_only ? '<br><span class="pill lead-pill">On your leads</span>' : ''}</div><button class="btn ${norm(p.address) === q ? 'primary' : 'ghost'}" type="button" data-fvprop="${esc(p.id)}">Start here</button></div>`).join('')}` : '';
+      $('#fvMatches').innerHTML = m.length ? `<p class="small" style="margin:12px 0 6px">Already on file. Choose it to keep one record of the property:</p>${m.map(p => `<div class="card tight fv-carry"><div><strong>${esc(p.address)}</strong>${p.profile_only ? '<br>' + propMark(p) : ''}</div><button class="btn ${norm(p.address) === q ? 'primary' : 'ghost'}" type="button" data-fvprop="${esc(p.id)}">Start here</button></div>`).join('')}` : '';
       $$('[data-fvprop]').forEach(b => b.addEventListener('click', () => { const p = props.find(x => x.id === b.dataset.fvprop); fvBegin({ from: 'address', pid: p.id, address: p.address }, b); }));
     };
     $('#fvAddr').addEventListener('input', draw);
@@ -9743,6 +9743,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         box.innerHTML = `<h3>From your lead</h3><p class="small">Tap anyone who is here. Their name and number come with them; an email only if they gave it to you.</p>${lp.map(x => `<div class="card tight fv-carry"><div><strong translate="no">${esc(x.name || 'Someone')}</strong><br><span class="small">Owner, from your lead</span></div><button class="btn ghost" type="button" data-fvlead="${esc(x.contact_id)}">Here</button></div>`).join('')}`;
         $$('[data-fvlead]', box).forEach(b => b.addEventListener('click', () => { const x = lp.find(y => y.contact_id === b.dataset.fvlead);
           v.people.push({ key: fvUid(), name: x.name || '', email: x.email || '', phone: x.phone || '', owner: true, dm: null, here: true, lead_contact: x.contact_id, rev: 1, srev: 0 });
+          // he has met them: a contact now, dormant, as "I've connected" makes them (after the review)
+          sb.rpc('agent_lead_met', { p_property: v.pid, p_contact: x.contact_id }).then(() => null, () => null);
           fvTouch(v, null, true); atBtn(b, 'Added as here.', 'ok'); setTimeout(() => fvDraw(v), 400); }));
       })();
     }
@@ -10267,6 +10269,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
     const lead = new Set(props.filter(p => p.profile_only).map(p => p.id)), notLead = new Set(cts.map(c => c.id));
+    // a name on a file opens its person's profile, unless that person is still a lead (the list itself is what it was)
+    const ppIds = [...new Set(people.map(x => x.contact_id).filter(okId))];
+    if (ppIds.length) { try { const { data, error } = await sb.from('crm_contacts').select('id,relationship').in('id', ppIds); if (!error && Array.isArray(data)) data.forEach(c => { if ((c.relationship || 'contact') !== 'lead') notLead.add(c.id); }); } catch (_) { } }
     const ROLE = { owner: 'Owner', contact: 'Contact', former: 'Earlier owner' }, REL = { contact: 'Contact', customer: 'Customer', client: 'Client' };
     const list = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))   // 058: not the people on a file in Removed
       .map(x => ({ x, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), cid: okId(x.contact_id) && notLead.has(x.contact_id) ? x.contact_id : null }));
@@ -10325,7 +10330,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const n = k => open.filter(l => l.kind === k).length;
     const order = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? (a.step.due_at < b.step.due_at ? -1 : 1) : 0) || (a.created_at < b.created_at ? 1 : -1);
     const shown = open.filter(l => l.kind === LEADS_TAB).sort(order);
-    const who = l => l.name ? `<span translate="no">${esc(l.name)}</span>` : l.kind === 'buyer' ? 'Name not known' : 'Owner not known';
+    const who = l => l.name ? `<span translate="no">${esc(l.name)}</span>` : l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known';
     const row = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`, 'ld-go')}<span class="small">${who(l)}${l.connected_at ? ' <span class="pill okp ld-conn">Connected</span>' : ''}</span></div><span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span></li>`;
     main().innerHTML = `<div class="view-pad" id="ldList"><span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head"><h1>Leads ${qm('Sellers you spot and buyers looking, kept here before they go in your CRM. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
@@ -10340,15 +10345,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // Quick capture (Tim: "Quick capture, enrich later"): seller or buyer, a place or address, a line of notes, a link, a screenshot.
   // Saved in seconds, one hand; nothing else needed, and the owner may be unknown. The council lookup runs on the lead page after.
   async function viewLeadNew() {
+    // weak signal (after the review): the form is there at once; the records on file arrive when they arrive, and only then are matches
+    // offered. A failed save leaves every typed word on the page. (No offline queue for the save in this pass.)
     header('New lead', '', 0); actions(false);
-    main().innerHTML = '<div class="loading">Loading...</div>';
-    let props = []; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []; } catch (_) { props = []; }
-    if (!$('#main .loading')) return;
     let chosen = null, shot = null;
     main().innerHTML = `<div class="view-pad" id="ldNew"><span class="agent-flag af-plain">Only you see this</span><h1>New lead</h1>
       <div class="chip-row" role="radiogroup" aria-label="Seller or buyer"><label class="chip"><input type="radio" name="ldKind" value="seller" checked>A seller I spotted</label><label class="chip"><input type="radio" name="ldKind" value="buyer">A buyer looking</label></div>
       <label class="f" for="ldPlace">Place or address</label><input type="text" id="ldPlace" maxlength="300" autocomplete="off" placeholder="12 Sample Place, Kenmure, or just Kenmure">
-      <div id="ldMatches"></div>
+      <div id="ldMatches"></div><p class="small ld-was" id="ldWasFile" hidden></p>
       <label class="f" for="ldNotes">A line of notes</label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
       <label class="f" for="ldLink">Link to the post or listing <span class="opt">(optional)</span></label><input type="url" id="ldLink" maxlength="1000" inputmode="url" placeholder="https://">
       <div class="toolbar" id="ldShotRow"><label class="btn ghost file-btn">Add a screenshot<input type="file" accept="image/*" id="ldShot"></label><span class="small" id="ldShotName"></span></div>
@@ -10356,6 +10360,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <details class="pf-edit" id="ldWho"><summary>Who, if you know</summary>
         <label class="f" for="ldName">Name</label><input type="text" id="ldName" maxlength="200" autocomplete="off">
         <div class="row2 stack"><div><label class="f" for="ldEmail">Email</label><input type="email" id="ldEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPhone">Phone</label><input type="tel" id="ldPhone" maxlength="40" autocomplete="off"></div></div>
+        <div class="row2 stack"><div><label class="f" for="ldSocial">Message them on</label><input type="text" id="ldSocial" maxlength="300" autocomplete="off" placeholder="Their profile name or link"></div><div><label class="f" for="ldSocialL">Platform</label><input type="text" id="ldSocialL" maxlength="60" list="ldSocialList" placeholder="Messenger"><datalist id="ldSocialList">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
         <div class="chip-row" role="radiogroup" aria-label="How you got their details"><label class="chip"><input type="radio" name="ldGot" value="given" checked>They gave me these</label><label class="chip"><input type="radio" name="ldGot" value="found">I found these</label></div>
         <label class="f" for="ldWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldWhere" maxlength="200" placeholder="Facebook profile, Relab, a letterbox">
         <div class="row2 stack"><div><label class="f" for="ldFrom">Where it came from</label><input type="text" id="ldFrom" maxlength="200" placeholder="Facebook group, Trade Me, word of mouth"></div><div><label class="f" for="ldTold">Who told you</label><input type="text" id="ldTold" maxlength="200"></div></div>
@@ -10363,23 +10368,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="toolbar"><button class="btn primary" type="button" id="ldSave">Save lead</button></div>
     </div>`;
     const kind = () => ($('input[name="ldKind"]:checked') || {}).value || 'seller';
-    const pick = addrPicker({ input: $('#ldPlace'), box: $('#ldMatches'), props, attr: 'ld-prop', pick: 'Use this one', differId: 'ldDiffer',
-      onPick: (id, b) => { chosen = id; const p = props.find(x => x.id === id); $('#ldPlace').value = (p && p.address) || $('#ldPlace').value; atBtn(b, 'This lead will use that record, so the place keeps one record.', 'ok'); } });
-    $('#ldPlace').addEventListener('input', () => { chosen = null; });
+    // the same matching as the later save and the Appraisal and address flow: an exact or loose match is offered, and a second record is
+    // saved only after "It's a different property"
+    const po = { input: $('#ldPlace'), box: $('#ldMatches'), props: [], attr: 'ld-prop', pick: 'Use this one', differId: 'ldDiffer',
+      onPick: (id, b) => { chosen = id; const p = po.props.find(x => x.id === id); $('#ldPlace').value = (p && p.address) || $('#ldPlace').value; atBtn(b, 'This lead will use that record, so the place keeps one record.', 'ok'); } };
+    const pick = addrPicker(po);
+    let removed = [];
+    // a Removed file's old address, still within its 30 days: said with the date before he saves (he can carry on)
+    const wasFile = () => { const box = $('#ldWasFile'); if (!box) return; const a = addrNorm($('#ldPlace').value), s = a.length >= 3 && kind() === 'seller' ? removed.find(x => addrNorm((x.kept || {}).address) === a || APPR.addrMatch((x.kept || {}).address || '', $('#ldPlace').value) === 'same') : null;
+      box.hidden = !s; box.textContent = s ? `This address was a property file you removed on ${shortDay(s.at)}. You can bring it back from Properties, under Removed, until ${shortDay(shelfGoneOn(s.at))}. Saving here starts a lead instead, and the file then can't come back while the lead has the address.` : ''; };
+    $('#ldPlace').addEventListener('input', () => { chosen = null; wasFile(); });
+    (async () => {
+      try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps(d || []); } catch (_) { po.props = []; }
+      removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
+      if ($('#ldNew')) { pick.draw(); wasFile(); }
+    })();
     $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
     $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
       const p = { kind: k, notes: $('#ldNotes').value.trim(), link: $('#ldLink').value.trim(), came_from: $('#ldFrom').value.trim(), told_by: $('#ldTold').value.trim(),
-        name: $('#ldName').value.trim(), email: $('#ldEmail').value.trim(), phone: $('#ldPhone').value.trim() };
-      const got = ($('input[name="ldGot"]:checked') || {}).value || 'given'; p.email_got = got; p.phone_got = got; if (got === 'found') p.email_where = p.phone_where = $('#ldWhere').value.trim();
-      if (k === 'seller' && chosen) p.property_id = chosen; else if (k === 'seller' && looksLikeAddress(v)) p.address = v; else p.place = v;
+        name: $('#ldName').value.trim(), email: $('#ldEmail').value.trim(), phone: $('#ldPhone').value.trim(), social: $('#ldSocial').value.trim(), social_label: $('#ldSocialL').value.trim() };
+      const got = ($('input[name="ldGot"]:checked') || {}).value || 'given'; p.email_got = p.phone_got = p.social_got = got; if (got === 'found') p.email_where = p.phone_where = p.social_where = $('#ldWhere').value.trim();
+      if (k === 'seller' && chosen) p.property_id = chosen;
+      else if (k === 'seller' && looksLikeAddress(v)) { const st = pick.state(), blk = addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ) p.different = true; }
+      else p.place = v;
       if (p.link && !/^https?:\/\//i.test(p.link)) return atBtn(b, 'A link starts with https://', 'err');
       const r = await leadCall(b, 'agent_lead_create', { p }); if (!r || !okId(r.id)) return;
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
       JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id);
     });
-    void pick; top(); $('#ldPlace').focus();
+    top(); $('#ldPlace').focus();
   }
 
   // the property half of the profile page (written so the property file can adopt it): the address, the property profile, public records
@@ -10392,14 +10411,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${file ? `<p class="small">This is a property file now. ${plink('properties/' + p.id, 'Open the property file')}</p>` : ''}
       <div class="pf-facts"><div class="pf-fact w"><span class="k">Address</span><span class="v" translate="no" id="ldAddrV">${esc(p.address || 'Not known yet')}</span></div></div>
       ${file ? '' : `<details class="pf-edit" id="ldAddrFold"><summary>${p.address ? 'Change the address' : 'Add the street address'}</summary><label class="f" for="ldAddr">Street address</label><input type="text" id="ldAddr" maxlength="300" value="${esc(p.address || '')}" placeholder="Street, suburb, Dunedin"><div class="toolbar"><button class="btn primary" type="button" id="ldAddrSave">Save the address</button></div></details>`}
-      <h3>Property profile</h3><div id="ldProfile">${profileGridHTML(facts, [])}</div>
-      <div id="ldCouncil"></div>
-      <h3>Past sales here</h3><div id="ldSales"><p class="small">Looking...</p></div>
-      <h3>Notes on the place ${qm('Private notes on this address, kept in the one home for notes on an address (the Sales library shows them too). Needs a street address.')}</h3>
-      <div id="ldPNotes">${(d.place_notes || []).map(n => `<p class="small ld-note"><span class="ld-when">${esc(shortDay(n.created_at))}</span> ${esc(n.body)}</p>`).join('') || '<p class="small">None yet.</p>'}</div>
+      <div id="ldProfile">${profileGridHTML(facts, [])}</div>
+      <details class="pf-edit" id="ldCouncilFold"><summary id="ldCouncilSum">${crAddrOk(String(p.address || '')) ? 'Public records' : 'Public records: looked up once there is a street address'}</summary><div id="ldCouncil"></div></details>
+      <div class="pf-facts">
+        <div class="pf-fact w"><span class="k">Past sales here</span><span class="v ld-v" id="ldSales">Looking...</span></div>
+        <div class="pf-fact w"><span class="k">Notes on the place ${qm('Private notes on this address, kept in the one home for notes on an address (the Sales library shows them too). Needs a street address.')}</span><span class="v ld-v" id="ldPNotes">${(d.place_notes || []).map(n => `<span class="ld-note"><span class="ld-when">${esc(shortDay(n.created_at))}</span> ${esc(n.body)}</span>`).join('') || 'None yet'}</span></div>
+      </div>
       ${d.note_key ? `<details class="pf-edit" id="ldPNoteFold"><summary>Add a note on the place</summary><textarea id="ldPNote" rows="2" maxlength="4000"></textarea><div class="toolbar"><button class="btn primary" type="button" id="ldPNoteSave">Save the note</button></div></details>` : ''}
     </section>
-    <div class="ld-repo">${repoSectionHTML(p.id, docs, { lead: true })}</div>`;
+    <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${(docs || []).filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML(p.id, docs, { lead: true })}</details>`;
   }
   async function profPropWire(d, redraw) {
     const p = d.property; if (!p) return;
@@ -10411,8 +10431,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     };
     wireProf();
     repoWire(p.id, REPO_VIEW && REPO_VIEW.pid === p.id ? REPO_VIEW.docs : []);
-    // public records: with a street address, the lookup runs by itself (the stored one when there is one) and, while this is a lead's
-    // profile, its values are recorded on the profile as council values (chosen, never ticked). The card under it is the usual one.
+    // public records (after the review): with a street address, the lookup runs by itself (the stored one when there is one). While
+    // this is a lead's profile, what came back is recorded on the profile BESIDE (never chosen, never written onto the property row),
+    // as a property file keeps council values Tim hasn't used: he uses them with "Use this" on the profile or the card's "Use these".
     const cb = $('#ldCouncil');
     if (cb && crAddrOk(String(p.address || ''))) {
       (async () => {
@@ -10422,24 +10443,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             const r = await crFetch(p.address, p.id, false, false);
             if (r && r.lookup_id && r.result && r.result.status === 'ok') {
               let x; try { x = await sb.rpc('agent_lead_council', { p_id: d.id, p_lookup: r.lookup_id }); } catch (e) { x = { error: e }; }
-              if (!x.error && x.data && x.data.recorded && $('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), []); wireProf(); atBtn($('#ldProfile'), `Filled from public records: ${x.data.recorded} ${x.data.recorded === 1 ? 'fact' : 'facts'}, not ticked.`, 'ok'); }
+              if (!x.error && x.data && x.data.recorded && $('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), []); wireProf(); }
             }
           }
         }
         if (!$('#ldCouncil')) return;
-        crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: null, onUsed: () => redraw('Used. Each one says where it came from.') });
+        const S = crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: 'cached', onUsed: () => redraw('Used. Each one says where it came from.') });
+        // the fold's line says what came back and that nothing is used until he ticks it
+        const sum = () => { const el = $('#ldCouncilSum'); if (!el || !S) return; const n = S.data && S.data.result && S.data.result.status === 'ok' ? (S.data.result.values || []).length : 0; const used = Object.keys(p.found || {}).length;
+          el.textContent = n ? `Public records: ${n} found${used ? `, ${used} used` : ', none used yet'}. Tick what to use` : 'Public records'; };
+        for (let i = 0; i < 30 && S && S.data && S.data.loading; i++) await new Promise(r => setTimeout(r, 200));
+        sum();
       })();
-    } else if (cb) cb.innerHTML = '<p class="small">Public records are looked up once there is a street address.</p>';
+    }
     // past sales of this address, from the Sales library (read only), and a way into the library
     (async () => {
       const box2 = $('#ldSales'); if (!box2) return;
       const street = String(p.address || '').split(',')[0].trim();
-      if (!street || !/\d/.test(street)) { box2.innerHTML = '<p class="small">Add the street address to see its past sales.</p>'; return; }
+      if (!street || !/\d/.test(street)) { box2.textContent = 'Once there is a street address'; return; }
       let rows = []; try { const { data, error } = await sb.rpc('agent_sales_library', { p_filter: { q: street } }); if (!error && data) rows = (data.rows || []).filter(r => r.property_id === p.id); } catch (_) { }
       if (!$('#ldSales')) return;
       const sub = String(APPR.suburbOf(p.address) || '').trim();
-      box2.innerHTML = (rows.length ? `<ul class="needs">${rows.map(r => `<li><div class="what"><strong>${esc(money(+r.price))}</strong><span class="small">${esc(dayText(r.sold_on))}${r.method ? ' · ' + esc(r.method) : ''}</span></div><span class="needbtns">${plink('appraisals/sales/' + r.id, 'Open', 'btn ghost')}</span></li>`).join('')}</ul>` : '<p class="small">No sales of this address in the Sales library.</p>')
-        + `<p class="small">${plink('appraisals/sales', 'Open the Sales library' + (sub ? ' for ' + esc(sub) : ''))}</p>`;
+      box2.innerHTML = (rows.length ? rows.map(r => `${plink('appraisals/sales/' + r.id, esc(money(+r.price)))} <span class="small">${esc(dayText(r.sold_on))}${r.method ? ', ' + esc(r.method) : ''}</span>`).join('<br>') : 'None in the Sales library')
+        + ` <span class="small">· ${plink('appraisals/sales', 'Sales library' + (sub ? ' for ' + esc(sub) : ''))}</span>`;
     })();
   }
 
@@ -10458,10 +10484,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<section class="card tight ld-person" id="ppCard" data-contact="${esc(c.id)}">
       <h2>${o.page ? 'Contact' : 'Person to connect with'} ${qm('One person record, shared by Leads and People. Every way to reach them is marked given or found. Nothing here sends anything.')}</h2>
       <div class="pf-facts">
-        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name)}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name)}</span>`)}</span></div>
+        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)}</span></div>
         <div class="pf-fact"><span class="k">Relationship</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
         <div class="pf-fact"><span class="k">Temperature</span><span class="v" id="ppTemp">${esc(LEAD_TEMP[c.temperature] || 'Dormant')}</span></div>
-        ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)}</span><span class="small">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${['lead', 'tim'].includes(m.source) ? `<button class="btn link" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</div>`).join('')}
+        ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${['lead', 'tim'].includes(m.source) ? ` <button class="btn link ld-rm" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}</div>`).join('')}
         ${c.notes ? `<div class="pf-fact w"><span class="k">Notes</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(c.notes)}</span></div>` : ''}
         ${wantFacts.map(([k, v]) => `<div class="pf-fact"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
       </div>
@@ -10481,7 +10507,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="ppWish">Wish-list</label><input type="text" id="ppWish" maxlength="2000" value="${esc(wb.note || '')}">
         <div class="toolbar"><button class="btn primary" type="button" id="ppSave">Save</button></div></details>
       <h3>Everything they own ${qm('Now or before, from your Relab lookups typed in for now. Each place is kept as a profile, never a property file, until you start work on it.')}</h3>
-      ${owns.length ? `<ul class="needs" id="ppOwns">${owns.map(x => `<li data-own="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.address || 'No address yet')}</strong><span class="small">${x.is_current ? 'Owns now' : 'Owned before'}${x.started_on || x.ended_on ? ' · ' + esc([x.started_on, x.ended_on].map(v => v ? dayText(v) : '').join(' to ')) : ''}${x.source === 'relab_tim' ? ' · Relab, typed by you ' + esc(shortDay(x.created_at)) : x.source === 'lead' ? ' · From your lead' : ''}${x.notes ? ' · ' + esc(x.notes) : ''}</span></div><span class="needbtns">${x.profile_only ? (okId(x.lead_id) ? plink('leads/' + x.lead_id, 'Lead', 'btn ghost') : '') : plink('properties/' + x.property_id, 'Property file', 'btn ghost')}${x.source === 'relab_tim' ? `<button class="btn link" type="button" data-ownrm="${esc(x.id)}">Remove</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="small">Nothing recorded yet.</p>'}
+      ${owns.length ? `<ul class="needs" id="ppOwns">${owns.map(x => `<li data-own="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.address || 'No address yet')}</strong><span class="small">${x.is_current ? 'Owns now' : 'Owned before'}${x.started_on || x.ended_on ? ' · ' + esc([x.started_on, x.ended_on].map(v => v ? dayText(v) : '').join(' to ')) : ''}${x.source === 'relab_tim' ? ' · Relab, typed by you ' + esc(shortDay(x.created_at)) : x.source === 'lead' ? ' · From your lead' : ''}${x.notes ? ' · ' + esc(x.notes) : ''}</span></div><span class="needbtns">${x.profile_only ? (okId(x.lead_id) && x.lead_id !== o.leadId ? plink('leads/' + x.lead_id, 'Lead', 'btn ghost') : '') : plink('properties/' + x.property_id, 'Property file', 'btn ghost')}${x.source === 'relab_tim' ? `<button class="btn link" type="button" data-ownrm="${esc(x.id)}">Remove</button>` : ''}</span></li>`).join('')}</ul>` : '<p class="small">Nothing recorded yet.</p>'}
       <details class="pf-edit" id="ppAddOwn"><summary>Add a property they own or owned</summary>
         <label class="f" for="ppOAddr">Address</label><input type="text" id="ppOAddr" maxlength="300" autocomplete="off">
         <label class="chip" style="margin-top:10px"><input type="checkbox" id="ppONow" checked>They own it now</label>
@@ -10497,7 +10523,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h3>Touches</h3>${leadTouchesHTML(c.touches || [])}
       ${(c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}`;
   }
-  const leadTouchesHTML = ts => ts.length ? `<ul class="needs ld-touches">${ts.map(t => `<li><div class="what"><strong>${esc(lbl(LEAD_CH, t.channel))}</strong><span class="small">${esc(fmtDT(t.occurred_at))}${t.summary ? ' · ' + esc(t.summary) : ''}</span></div></li>`).join('')}</ul>` : '<p class="small">No touches yet.</p>';
+  // one line a touch: how, when, the line about it
+  const leadTouchesHTML = ts => ts.length ? `<ul class="ld-touches">${ts.map(t => `<li><strong>${esc(lbl(LEAD_CH, t.channel))}</strong> <span class="small">${esc(shortDay(t.occurred_at))}${t.summary ? ' · ' + esc(t.summary) : ''}</span></li>`).join('')}</ul>` : '<p class="small">No touches yet.</p>';
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
@@ -10532,30 +10559,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CUR !== 'leads/' + id) return;   // Tim has moved on
     const open = d.status === 'open', file = !!d.became_file_at || (p && !p.profile_only), step = (d.steps || []).find(s => !s.done_at) || null;
     const placeOk = p && crAddrOk(String(p.address || ''));
-    const who = x => `<li><div class="what">${plink('people/' + x.id, `<strong translate="no">${esc(x.name || 'Someone')}</strong>`)}<span class="small">${esc(x.as ? lbl(LEAD_AROUND, x.as) : 'Owner')} · ${esc(LEAD_REL[x.relationship] || 'Contact')}${(x.methods || []).length ? ' · ' + esc(x.methods.map(m => m.value).join(', ')) : ''}</span></div></li>`;
+    const who = x => `<li><div class="what">${plink('people/' + x.id, `<strong translate="no">${esc(x.name || 'Name not known')}</strong>`)}<span class="small">${esc(x.as ? lbl(LEAD_AROUND, x.as) : 'Owner')} · ${esc(LEAD_REL[x.relationship] || 'Contact')}${(x.methods || []).length ? ' · ' + esc(x.methods.map(m => m.value).join(', ')) : ''}</span></div></li>`;
     REPO_VIEW = p ? { pid: p.id, docs } : null;
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
       <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · captured ${esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
       ${d.became_file_at && p ? `<div class="card okc tight"><p class="small" style="margin:0">This lead became a property file on ${esc(shortDay(d.became_file_at))}. ${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</p></div>` : ''}
       <section class="card tight ld-work" id="ldWork">
-        <div class="pf-facts">
-          <div class="pf-fact w"><span class="k">Next step</span><span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span></div>
-        </div>
-        ${open ? `<div class="toolbar ld-step-acts">${step ? '<button class="btn ghost" type="button" id="ldStepDone">Done</button>' : ''}</div>
-        <details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
-          <label class="f" for="ldStepT">What</label><input type="text" id="ldStepT" maxlength="200" value="${esc(step ? step.title : '')}" placeholder="Call after the weekend">
-          <label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}">
+        <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
+        ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
+          <div class="row2 stack"><div><label class="f" for="ldStepT">What</label><input type="text" id="ldStepT" maxlength="200" value="${esc(step ? step.title : '')}" placeholder="Call after the weekend"></div>
+          <div><label class="f" for="ldStepD">When</label><input type="date" id="ldStepD" value="${esc(step ? nzDayOf(step.due_at) : nzDayOf(Date.now()))}"></div></div>
           <div class="toolbar"><button class="btn primary" type="button" id="ldStepSave">Save the step</button></div></details>
-        <h3>Log a touch ${qm('One tap logs it now. Add a line first if you want. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</h3>
-        <input type="text" id="ldTouchSum" maxlength="2000" placeholder="A line about it (optional)" aria-label="A line about the touch">
-        <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details></div>` : ''}
-        ${open && !file ? `<h3>Start</h3><div class="toolbar ld-start">${d.kind === 'seller' && p ? `${plink('properties/' + p.id + '/first-visit/new', 'First visit', 'btn primary')}${placeOk ? plink('appraisals/new/' + p.id, 'Appraisal report', 'btn ghost') : '<span class="small">An appraisal needs the street address.</span>'}` : '<span class="small">A buyer lead has no property to start on.</span>'}</div>` : ''}
-        ${open && !d.connected_at ? `<div class="toolbar"><button class="btn ghost" type="button" id="ldConnect" ${c ? '' : 'disabled'}>I've connected with them</button>${c ? '' : '<span class="small">Add the person first.</span>'}</div>` : ''}
-        ${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}
+        <input type="text" id="ldTouchSum" maxlength="2000" placeholder="Log a touch: a line about it (optional), then tap how" aria-label="A line about the touch">
+        <div class="chip-row ld-touch">${LEAD_CH.slice(0, 5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}<details class="ld-more"><summary class="chip">More</summary>${LEAD_CH.slice(5).map(([k, t]) => `<button class="chip" type="button" data-touch="${k}">${t}</button>`).join('')}</details>${qm('One tap logs a touch now. Nothing is sent: this is your record. To a lead, email only if they started it or invited it; otherwise call, knock, write or message.')}</div>` : ''}
+        ${open ? `<div class="toolbar ld-start">${!file && d.kind === 'seller' && p ? `<button class="btn primary" type="button" data-ldstart="fv">First visit</button>${placeOk ? '<button class="btn ghost" type="button" data-ldstart="ap">Appraisal report</button>' : ''}` : ''}${!d.connected_at ? `<button class="btn ghost" type="button" id="ldConnect" ${c ? '' : 'disabled'}>I've connected</button>` : ''}</div>
+        ${!file && d.kind === 'seller' && p && !placeOk ? '<p class="small ld-line">An appraisal needs the street address.</p>' : ''}${!d.connected_at && !c ? '<p class="small ld-line">Add the person before you say you have connected.</p>' : ''}
+        <div class="card note tight ld-ask" id="ldStartAsk" hidden><p class="small" style="margin:0 0 6px" id="ldStartQ"></p><div class="toolbar" style="margin:0"><button class="btn primary" type="button" id="ldStartGo">Start</button><button class="btn ghost" type="button" id="ldStartNo">Not yet</button></div></div>` : ''}
+        <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
-          <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>`
-          : `<div class="toolbar"><button class="btn ghost" type="button" id="ldReopen">Reopen</button></div>`}
+          <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
       </section>
       <section class="card tight ld-seen" id="ldSeen"><h2>The sighting</h2>
         <div class="pf-facts">
@@ -10574,9 +10597,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="toolbar"><button class="btn primary" type="button" id="ldESave">Save</button></div></details>
       </section>
       ${p ? profPropHTML(d, facts, docs) : '<div class="card note tight"><p class="small" style="margin:0">A buyer has no property yet, so this lead keeps a link and their words, not files.</p></div>'}
-      ${pc ? profPersonHTML(pc, { lead: true }) : `<section class="card tight ld-person" id="ppNone"><h2>Person to connect with</h2><p class="small">${d.kind === 'buyer' ? 'Name not known yet.' : 'Owner not known yet.'}</p></section>`}
-      <section class="card tight" id="ldPeople"><h2>People ${qm('Everyone on this lead is their own person: the owners of the place and the people around the person you are connecting with. They live only in your person record; nothing opens a page for them.')}</h2>
-        ${(d.owners || []).length || (d.around || []).length ? `<ul class="needs">${(d.owners || []).map(who).concat((d.around || []).map(who)).join('')}</ul>` : '<p class="small">Nobody else yet.</p>'}
+      ${pc ? profPersonHTML(pc, { lead: true, leadId: d.id }) : ''}
+      <section class="card tight" id="ldPeople">
+        ${pc ? '' : `<p class="small ld-line" id="ppNone"><strong>Person to connect with:</strong> ${d.kind === 'buyer' ? 'name not known yet' : 'owner not known yet'}</p>`}
+        ${(d.owners || []).length || (d.around || []).length ? `<h2>People ${qm('Everyone on this lead is their own person: the owners of the place and the people around the person you are connecting with. They live only in your person record; nothing opens a page for them.')}</h2><ul class="needs">${(d.owners || []).map(who).concat((d.around || []).map(who)).join('')}</ul>` : (pc ? '<p class="small ld-line"><strong>People:</strong> nobody else yet</p>' : '')}
         <details class="pf-edit" id="ldAddP"><summary>${c ? 'Add someone' : 'Add the person to connect with'}</summary>
           ${c ? `<label class="f" for="ldPAs">Who are they</label><select id="ldPAs">${d.kind === 'seller' ? '<option value="owner">Another owner</option>' : ''}${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}<option value="told_by">Told you about it</option><option value="main">The person to connect with instead</option></select>` : '<input type="hidden" id="ldPAs" value="main">'}
           <label class="f" for="ldPName">Name</label><input type="text" id="ldPName" maxlength="200" autocomplete="off">
@@ -10584,15 +10608,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ldPGot" value="given" checked>They gave these</label><label class="chip"><input type="radio" name="ldPGot" value="found">I found these</label></div>
           <label class="f" for="ldPWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldPWhere" maxlength="200">
           <div class="toolbar"><button class="btn primary" type="button" id="ldPSave">Add</button></div></details>
+        <div id="ldTouches">${(d.touches || []).length ? `<h2>Touches</h2>${leadTouchesHTML(d.touches)}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
+        ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>
       </section>
-      <section class="card tight" id="ldTouches"><h2>Touches</h2>${leadTouchesHTML(d.touches || [])}
-        ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</section>
     </div>`;
     const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
     const sd = $('#ldStepDone'); if (sd) sd.addEventListener('click', async () => { if (await leadCall(sd, 'agent_lead_step', { p_id: id, p: { done: true } })) redraw('Ticked off.'); });
     const ss = $('#ldStepSave'); if (ss) ss.addEventListener('click', async () => { const t = $('#ldStepT').value.trim(); if (!t) return atBtn(ss, 'Say what the step is.', 'err'); if (await leadCall(ss, 'agent_lead_step', { p_id: id, p: { title: t, due_on: $('#ldStepD').value } })) redraw('Next step saved.'); });
     $$('[data-touch]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_touch', { p_id: id, p: { channel: b.dataset.touch, summary: $('#ldTouchSum').value.trim() } }, 'Logging...')) redraw(lbl(LEAD_CH, b.dataset.touch) + ' logged.'); }));
+    // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
+    const ask = $('#ldStartAsk'); let goTo = null;
+    $$('[data-ldstart]').forEach(b => b.addEventListener('click', () => { const fv = b.dataset.ldstart === 'fv';
+      goTo = fv ? 'properties/' + p.id + '/first-visit/new' : 'appraisals/new/' + p.id;
+      $('#ldStartQ').textContent = fv ? 'Start a first visit? This makes it a property file.' : 'Start an appraisal report? This makes it a property file.';
+      ask.hidden = false; $('#ldStartGo').focus(); }));
+    const sg = $('#ldStartGo'); if (sg) sg.addEventListener('click', () => { if (goTo) portalNav(goTo); });
+    const sn = $('#ldStartNo'); if (sn) sn.addEventListener('click', () => { ask.hidden = true; goTo = null; });
     const cn = $('#ldConnect'); if (cn) cn.addEventListener('click', async () => { if (await leadCall(cn, 'agent_lead_connect', { p_id: id })) redraw('Connected. They are a contact now, and on People.'); });
     const lo = $('#ldLocked'); if (lo) lo.addEventListener('change', async () => { if (await leadCall(lo, 'agent_lead_lockedon', { p_id: id, p_on: lo.checked })) redraw(lo.checked ? 'Ticked: added to LockedOn.' : 'Unticked.'); });
     const cg = $('#ldCloseGo'); if (cg) cg.addEventListener('click', async () => { const why = ($('input[name="ldWhy"]:checked') || {}).value; if (!why) return atBtn(cg, 'Choose why.', 'err'); if (await leadCall(cg, 'agent_lead_close', { p_id: id, p_reason: why, p_note: $('#ldWhyNote').value.trim() })) redraw('Closed. It is under Closed on Leads.'); });
@@ -10614,7 +10646,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let c = null; try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: cid }); if (!error && data) c = data; } catch (_) { }
     if (!c || c.archived) return viewPortalMissing();
     if (CUR !== 'people/' + cid) return;
-    main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Person')}</h1>
+    main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
       ${c.relationship === 'lead' ? `<div class="card note tight"><p class="small" style="margin:0">Still a lead. ${(c.leads || []).length ? plink('leads/' + c.leads[0].id, 'Open their lead') : ''}</p></div>` : ''}
       ${profPersonHTML(c, { page: true })}</div>`;
     profPersonWire(c, m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); }));
@@ -10702,7 +10734,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // Without onDiffer, "It's a different property" just lets the page go ahead. st: { exact, same, differ }.
   const addrNorm = s => String(s || '').toLowerCase().replace(/[,.]/g, ' ').replace(/\s+/g, ' ').trim();
   // 059: where a match is from: a lead's property (profile only, not a file yet) says "On your leads"; choosing it starts its file
-  const propMark = p => p && p.profile_only ? '<span class="pill lead-pill">On your leads</span>' : stagePill(p.stage);
+  // (after the review) a profile-only place that is only on someone's "Everything they own" says so instead (p.on_lead false)
+  const propMark = p => p && p.profile_only ? `<span class="pill lead-pill">${p.on_lead === false ? 'On a person\'s profile' : 'On your leads'}</span>` : stagePill(p.stage);
+  // marks which profile-only places have a lead (one read, only when there are any); a failed read leaves the plain "On your leads"
+  async function markLeadProps(props) {
+    if (!(props || []).some(p => p && p.profile_only)) return props;
+    try { const { data, error } = await sb.rpc('agent_leads'); if (error || !Array.isArray(data)) return props; const on = new Set(data.map(l => l.property_id).filter(Boolean)); props.forEach(p => { if (p && p.profile_only) p.on_lead = on.has(p.id); }); } catch (_) { }
+    return props;
+  }
   function addrPicker(o) {
     let differ = false, st = { exact: null, same: null, differ: false };
     const draw = () => {
@@ -10767,10 +10806,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="toolbar" style="margin:0">${late ? '' : '<button class="btn primary" type="button" id="pfBringBack">Bring back</button>'}${plink('properties', 'Properties', 'btn ghost')}</div></div></div>`;
     const b = $('#pfBringBack'); if (b) b.addEventListener('click', async () => {
       b.disabled = true; let r; try { r = await sb.rpc('agent_property_shelve', { p_id: id, p_action: 'restore' }); } catch (e) { r = { error: e }; }
-      if (r.error) { b.disabled = false; atBtn(b, shelfErr(r.error, 'Not brought back.'), 'err'); return; }
+      if (r.error) { b.disabled = false; await backRefused(b, r.error, (s.kept || {}).address); return; }
       GONE_CACHE = null; toast('Brought back'); portalOpen(CUR);
     });
     top(); return true;
+  }
+  // (059, after the review) Bring back refused because a lead's profile now holds the address: say so truly, and link the lead
+  async function backRefused(btn, err, kept) {
+    let l = null;
+    if (kept && !netErr(err)) { const a = addrNorm(kept); l = (await leadsLoad()).find(x => x.profile_only && x.address && (addrNorm(x.address) === a || APPR.addrMatch(x.address, kept) === 'same')) || null; }
+    if (!l) return atBtn(btn, shelfErr(err, 'Not brought back.'), 'err');
+    atBtn(btn, 'Not brought back. A lead now has this address, so the place keeps one record there.', 'err');
+    const old = btn.parentNode.querySelector('.ld-back'); if (old) old.remove();
+    btn.insertAdjacentHTML('afterend', `<span class="small ld-back">${plink('leads/' + l.id, 'Open the lead')}</span>`);
   }
   // an appraisal in Removed, opened from an old link: the same, before any of its pages draws
   async function apvGate(id, open) {
@@ -10988,7 +11036,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewAppraisalNew(pid) {
     header('New appraisal', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
-    let props = []; try { props = (await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []; } catch (_) { props = []; }   // 059: a lead's property is offered as "On your leads"
+    let props = []; try { props = await markLeadProps((await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false }))) || []); } catch (_) { props = []; }   // 059: a lead's property is offered as "On your leads"
     const tpls = (await tplList(false)) || [];
     // a property's suburb for the suggestion: Tim's choice on its latest appraisal, else the one in its address (the review of dd83f29)
     let subs = []; try { subs = (await must(sb.from('appraisal_views').select('property_id,setup,updated_at').order('updated_at', { ascending: false }))) || []; } catch (_) { subs = []; }

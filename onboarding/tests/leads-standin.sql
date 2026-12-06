@@ -13,7 +13,8 @@
 --     sales_key_of, sales_prop_key from 054 and 055), word for word from live;
 --   * appraisal_views with its live columns, checks and key (its guards and policies are left out: 059 only adds a trigger to it and
 --     the test inserts one row as the owner), and property_notes with its live columns, checks and policies.
--- Known differences, none of which 059 reads or writes: person_find, person_link and profile_record here are 028's text, which differs
+-- Known differences, none of which 059 reads or writes: person_find, person_link, profile_record and agent_person_link_resolve here are 028's
+-- text (qa_mine, which 059 replaces, has live's fingerprint exactly), which differs
 -- from live only by the comment lines inside the bodies (the fingerprints match with comment lines stripped, checked at the end).
 set check_function_bodies = off;
 
@@ -298,7 +299,7 @@ revoke insert, update, delete, truncate on public.property_notes from anon, auth
 -- the stand-in must match live where 059 leans on it: these fingerprints were read from live on 6 December 2026
 do $chk$
 declare want jsonb := '{"council_norm":"39802992608d1b29cd025c26c6762684","council_addr_key":"f8baf6144f6c271c544a0ae240802405","council_addr_towns":"3febcd9f764507e6615b426edcb1167c","council_addr_fits":"a5870d62493c5eab4bff7654f2f146d7","council_lookup_fits":"9d65b57d1ac0266ad4898b09bef91b1a","appraisal_addr_parts":"5f0fe71627754d74c8a6103570fe428d","appraisal_addr_match":"7ca2077097ad5dee133fa6a275b19759","appraisal_addr_same":"e9a6cc2f2e2057f520b39d9da4ffcadd","sales_addr_fold":"3b80d2597a137351f0db6c025c7a3f01","sales_key_of":"fa1b91997254f21ee3a1e59f58ca5581","sales_prop_key":"e499fd7f23ac1c3a62ef4dfcf8caa06d","is_agent":"861ed6ee5d819f8e3b21387775ef053e","jblank":"dee0cf7ebbe5899270139a51e835c283","touch_updated":"05a815bdf8eb39f6d190da40c9565c86","shared_note":"c876b2ad187a6dc116779f05457bff5b","crm_norm_value":"59c3c5eb514fcd982571b0d08fa0e611","crm_methods_before":"7d5901e2fc3c784bc089425180c02023","person_name_fits":"28b2c84f8e4e28e585369221982bb619","qa_from_profile":"90938e68bdfccb95e41dccb81f82cf3a","qa_put":"355f6fcbab834254962f4c154b365c21","profile_sync_file":"9d210e761f942fbeccebd47eabb3de32","profile_write_back":"bb1f78e93352cdda9e9c131ab21d346b","profile_file_value":"469112adeb21ed16a727cd2a9ce68804","profile_sync_draft":"18682bfd3c688ed7645414adae114d2a","agent_fv_start":"11421372d2fc7b4c0fa7d9549aaf6248","agent_fv_person":"9c0e2479397fad2f4a782ce678c0ca54","agent_inspection_start":"96c72e3624ca69a26565d36214005981","merge_property_person":"1d249954fbe2206235f2dde3e458e636"}';
-  want_stripped jsonb := '{"person_find":"43da41ed3903b5148bf943907972af93","person_link":"e9f527bb0dabfe6229732524f64d2a1f","profile_record":"7b293771bae0735fb557dbb3d0e385b2"}';
+  want_stripped jsonb := '{"person_find":"43da41ed3903b5148bf943907972af93","person_link":"e9f527bb0dabfe6229732524f64d2a1f","profile_record":"7b293771bae0735fb557dbb3d0e385b2","qa_mine":"244d3899f090e9ecd331198c9cafc412","agent_person_link_resolve":"d7ec5e833f7b434551fb440da5b927b0"}';
   k text; bad text := '';
 begin
   for k in select jsonb_object_keys(want) loop

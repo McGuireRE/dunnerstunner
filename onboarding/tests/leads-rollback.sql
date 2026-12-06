@@ -7,13 +7,31 @@ declare out text := ''; r jsonb; x text; n int; m int; b boolean;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := json_build_object('email', 'owner.one@example.com', 'sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text;
   sig0 bigint; sigsha text; sig1 bigint; sigsha1 text; g0 text; g1 text; props0 bigint; c0 bigint; rel0 bigint;
+  k bigint; qm0 text; rs0 text; qm1 text; rs1 text; vp uuid; vc uuid; vpl uuid; vq uuid; ca uuid; cb uuid; lnk uuid;
+  vendor_claims text := json_build_object('email', 'given.one@example.com', 'sub', '44444444-4444-4444-4444-444444444444', 'role', 'authenticated')::text;
+  found_claims text := json_build_object('email', 'found.one@example.com', 'sub', '55555555-5555-5555-5555-555555555555', 'role', 'authenticated')::text;
+  found2_claims text := json_build_object('email', 'found.two@example.com', 'sub', '66666666-6666-6666-6666-666666666666', 'role', 'authenticated')::text;
+  given2_claims text := json_build_object('email', 'given.two@example.com', 'sub', '77777777-7777-7777-7777-777777777777', 'role', 'authenticated')::text;
+  plv_claims text := json_build_object('email', 'pl.vendor@example.com', 'sub', '88888888-8888-8888-8888-888888888888', 'role', 'authenticated')::text;
   l1 uuid; l2 uuid; l3 uuid; l4 uuid; l5 uuid; p1 uuid; p3 uuid; p4 uuid; p5 uuid; c1 uuid; c2 uuid; c3 uuid; fv uuid; lk uuid; t1 uuid; ow uuid; fid uuid;
 begin
   select count(*), md5(coalesce(string_agg(snapshot_sha256, ',' order by id), '')) into sig0, sigsha from public.signatures;
   select md5(pg_get_functiondef('public.guard_signed_agreement()'::regprocedure)) into g0;
   select count(*) into props0 from public.properties; select count(*) into c0 from public.crm_contacts;
+  -- the two existing functions 059 tightens, as they stand before (comment lines left out)
+  select regexp_replace(prosrc, E'\\n[ ]*--[^\\n]*', '', 'g') into qm0 from pg_proc where oid = 'public.qa_mine(text,uuid,uuid)'::regprocedure;
+  select regexp_replace(prosrc, E'\\n[ ]*--[^\\n]*', '', 'g') into rs0 from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure;
 
   execute $mig$__MIGRATION__$mig$;
+
+  -- each is now what the file says, and differs from before only by the one marked change
+  select regexp_replace(prosrc, E'\\n[ ]*--[^\\n]*', '', 'g') into qm1 from pg_proc where oid = 'public.qa_mine(text,uuid,uuid)'::regprocedure;
+  select regexp_replace(prosrc, E'\\n[ ]*--[^\\n]*', '', 'g') into rs1 from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure;
+  if md5(qm1) <> md5($b$__QA_MINE__$b$) then out := out || 'QA_MINE IS NOT THE FILE''S; '; end if;
+  if md5(rs1) <> md5($b$__RESOLVE__$b$) then out := out || 'AGENT_PERSON_LINK_RESOLVE IS NOT THE FILE''S; '; end if;
+  if md5(replace(qm1, ' and m.got is distinct from ''found''', '')) <> md5(qm0) then out := out || 'QA_MINE CHANGED MORE THAN THE FOUND RULE; '; end if;
+  if md5(replace(replace(rs1, ', source, got, found_where, found_on)', ', source)'), ', m.source, m.got, m.found_where, m.found_on from', ', m.source from')) <> md5(rs0) then out := out || 'AGENT_PERSON_LINK_RESOLVE CHANGED MORE THAN THE THREE COLUMNS; '; end if;
+  out := out || 'qa_mine ' || left(md5(qm1), 8) || ', resolve ' || left(md5(rs1), 8) || '; ';
 
   perform set_config('request.jwt.claims', agent, true);
   -- applying it changes nothing anyone sees
@@ -148,9 +166,10 @@ begin
   r := public.agent_lead_council(l1, lk);
   out := out || 'council recorded ' || (r->>'recorded') || '; ';
   if (r->>'recorded')::int <> 3 then out := out || 'COUNCIL VALUES NOT RECORDED; '; end if;
-  if exists (select 1 from public.property_profile where property_id = p1 and ticked) then out := out || 'A COUNCIL VALUE WAS TICKED FOR TIM; '; end if;
-  if not exists (select 1 from public.property_fact_values where property_id = p1 and key = 'pLand' and source = 'council' and value = '612'::jsonb) then out := out || 'NO COUNCIL LAND AREA; '; end if;
-  if (select title_ref from public.properties where id = p1) is distinct from 'OT1A/100' then out := out || 'THE TITLE DIDN''T FILL; '; end if;
+  if exists (select 1 from public.property_profile pr join public.property_fact_values f on f.id = pr.value_id where pr.property_id = p1 and f.source = 'council') then out := out || 'A COUNCIL VALUE WAS CHOSEN FOR TIM; '; end if;
+  if not exists (select 1 from public.property_fact_values where property_id = p1 and key = 'pLand' and source = 'council' and value = '612'::jsonb) then out := out || 'NO COUNCIL LAND AREA BESIDE; '; end if;
+  if (select title_ref from public.properties where id = p1) is not null or (select legal_description from public.properties where id = p1) is not null
+     or (select description->>'pLand' from public.properties where id = p1) is not null then out := out || 'A COUNCIL VALUE WAS WRITTEN ONTO THE PROPERTY ROW; '; end if;
   begin perform public.agent_lead_council(l3, lk); out := out || 'A LOOKUP FOR ANOTHER ADDRESS WAS USED; '; exception when others then null; end;
 
   -- ── the First visit offers the lead's owners (given email only); the property becomes the file; then property_people is written ──
@@ -193,6 +212,46 @@ begin
   r := public.agent_leads(); out := out || 'leads ' || jsonb_array_length(r) || '; ';
   r := public.agent_contact_owns(c1, jsonb_build_object('remove', true, 'id', (select id from public.crm_property_links where contact_id = c1 and property_id = ow)));
   begin perform public.agent_contact_owns(c1, jsonb_build_object('remove', true, 'id', (select id from public.crm_property_links where contact_id = c1 and property_id = p1))); out := out || 'A LEAD''S OWNER LINK WAS REMOVED AS TYPED; '; exception when others then null; end;
+
+  -- ── a found email reads nothing; a given email and an email with no mark read what they read before ──
+  perform set_config('request.jwt.claims', agent, true);
+  insert into public.properties (address) values ('20 Vendor Way, Kenmure, Dunedin') returning id into vp;
+  insert into public.property_people (property_id, position, legal_name, email, role, source) values (vp, 1, 'Vendor One', 'given.one@example.com', 'owner', 'agent');
+  select contact_id into vc from public.property_people where property_id = vp;
+  if vc is null then select contact_id into vc from public.person_links where source = 'property_people' and property_id = vp; end if;
+  insert into public.qa_answers (question_key, property_id, contact_id, value, source, source_ref, by_vendor) values ('motivation', vp, vc, '"Ready to move"', 'quiet_list_seller_form', gen_random_uuid(), true);
+  insert into public.prelistings (address, contact_name, contact_email, property_id) values ('20 Vendor Way, Kenmure, Dunedin', 'Vendor Pl', 'pl.vendor@example.com', vp) returning id into vpl;
+  insert into public.qa_answers (question_key, property_id, contact_id, value, source, source_ref, by_vendor) values ('other_agents_spoken', vp, (select contact_id from public.person_links where source = 'prelisting' and source_id = vpl), '"No"', 'questionnaire', vpl, true)
+    on conflict (question_key, source, source_ref) do nothing;
+  insert into public.property_documents (property_id, kind, name, path, source, bucket) values (vp, 'LIM report', 'lim.pdf', 'properties/' || vp || '/docs/x-lim.pdf', 'uploaded', 'property-files') returning id into vq;
+  perform public.agent_repo_share(vq, true);   -- shared with the vendors, so a vendor's list has it
+  perform public.agent_contact_method(vc, '{"kind":"email","value":"found.one@example.com","got":"found","where":"Relab"}');
+  perform public.agent_contact_method(vc, '{"kind":"email","value":"given.two@example.com","got":"given"}');
+  perform public.agent_contact_method((select contact_id from public.person_links where source = 'prelisting' and source_id = vpl), '{"kind":"email","value":"found.two@example.com","got":"found"}');
+  -- as each email signs in: the answers they read, whether the property is theirs, its profile, its documents
+  foreach x in array array[vendor_claims, given2_claims, found_claims, found2_claims, plv_claims] loop
+    perform set_config('request.jwt.claims', x, true);
+    execute 'set local role authenticated';
+    select count(*) into n from public.qa_answers where property_id = vp; select count(*) into m from public.properties where id = vp;
+    execute 'reset role';
+    b := public.is_property_party(vp);
+    begin select count(*) into k from public.vendor_repo_list(vp); exception when others then k := 0; end;
+    if (x::jsonb->>'email') like 'found%' and k <> 0 then out := out || 'A FOUND EMAIL LISTED THE DOCUMENTS; '; end if;
+    out := out || (x::jsonb->>'email') || ' answers ' || n || ' property ' || m || ' party ' || b || ' docs ' || k || '; ';
+    if (x::jsonb->>'email') like 'found%' and (n <> 0 or m <> 0 or b) then out := out || 'A FOUND EMAIL READ ' || upper(x::jsonb->>'email') || '''S ANSWERS OR PROPERTY; '; end if;
+    if (x::jsonb->>'email') like 'found%' then begin if jsonb_array_length(coalesce(public.my_property_profile(vp)->'facts', '[]')) > 0 then out := out || 'A FOUND EMAIL READ THE PROFILE; '; end if; exception when others then null; end; end if;
+    if (x::jsonb->>'email') in ('given.one@example.com', 'given.two@example.com') and n <> 1 then out := out || 'A GIVEN OR UNMARKED EMAIL LOST ITS ANSWERS (' || upper(x::jsonb->>'email') || ' ' || n || '); '; end if;
+    if (x::jsonb->>'email') = 'pl.vendor@example.com' and n < 1 then out := out || 'THE QUESTIONNAIRE CONTACT LOST THEIR ANSWERS; '; end if;
+  end loop;
+  perform set_config('request.jwt.claims', agent, true);
+  -- joining two records keeps a found email marked found
+  insert into public.crm_contacts (display_name) values ('Doubt One') returning id into ca;
+  insert into public.crm_contacts (display_name) values ('Doubt Two') returning id into cb;
+  perform public.agent_contact_method(ca, '{"kind":"email","value":"doubt.one@example.com","got":"found","where":"Facebook"}');
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (ca, 'lead', gen_random_uuid(), 'new', 'Check', cb) returning id into lnk;
+  perform public.agent_person_link_resolve(lnk, true);
+  if (select got from public.crm_contact_methods where contact_id = cb and value_norm = 'doubt.one@example.com') is distinct from 'found'
+     or (select found_where from public.crm_contact_methods where contact_id = cb and value_norm = 'doubt.one@example.com') is distinct from 'Facebook' then out := out || 'JOINING LOST THE FOUND MARK; '; end if;
 
   -- signed records untouched
   select count(*), md5(coalesce(string_agg(snapshot_sha256, ',' order by id), '')) into sig1, sigsha1 from public.signatures;

@@ -119,10 +119,33 @@ second-hand seller notes saved on its property could be drafted into a vendor-fa
 with `property_id` null, so its answers carry no property and `draftInputs` never reads them. Live has 0 crm_profiles, so nothing is
 affected today. For Tim: whether his own seller-profile notes should ever feed "What I heard from you".
 
+## After the independent review of b035910 (6 December 2026)
+
+- Found emails and access: `qa_mine` (the vendor policy on `qa_answers`) now ignores a method marked found; `agent_person_link_resolve`
+  carries `got`, `found_where`, `found_on` when it joins two records. Both are replaced in 059 from their live definitions with only that
+  change (the rollback test compares). Searched on live and in the migrations for anything else that reads `crm_contact_methods`, or an
+  email from the person record, to grant or widen access: only `qa_mine` does. `is_property_party`, `repo_party`, `qa_priorities_mine`,
+  `ap_pri_owners`, `ap_pri_row`, `vendor_priorities_save` and `pl_party_read` read `property_people`, `prelistings`, `agreement_people`
+  or `appraisal_priorities` emails, never the person record; `person_find`, `person_link`, `crm_aml_sync` and the 059 functions are
+  internal or Tim only. No edge function reads the person tables.
+- People: what the list showed before (from `property_people`), plus only people who came through a lead and are now contacts.
+- "The person to connect with instead" ends the first person's owner link from the lead.
+- A person with no name (only a phone, an email or a message handle) is "Name not known" (`display_name` ''), never named after it.
+- Starting a First visit or an appraisal from a lead asks once, in the page.
+- Quick capture uses the same matching as the later save: exact or loose matches are offered; a second record only after "It's a
+  different property" (the database refuses a loose match without `different`). Place notes written from a lead
+  (`property_notes.lead_id`) move with its property when the address is corrected; older notes stay.
+- A lead at an address that is already a file is "Now a property file" at once. A place only on someone's "Everything they own" is
+  marked "On a person's profile". "Here" at the First visit makes a lead's person a contact (`agent_lead_met`).
+- Bring back refused because a lead now holds the address says so and links the lead; quick capture says when the typed address was a
+  Removed file still within its 30 days.
+- Weak signal: quick capture shows at once and offers matches when the records arrive; a failed save keeps every typed word. There is
+  no offline queue for the save in this pass (a lead needs a signal to save; photos queue as before).
+
 ## Lists filtered for profile-only properties (page code marked `// 059`)
 
 Left out: `dashData` (Properties page and Home's Needs you, from one read), Draft an offer's property list (`viewOfferPick`), People
-(property_people rows on one are skipped; contacts come from `agent_people`, never a lead). Forms needs no filter (a form needs a
+(property_people rows on one are skipped; contacts from `agent_people` are only people from a lead who are now contacts). Forms needs no filter (a form needs a
 signed agreement, which a profile-only property never has; any agreement makes it a file). Offered with the mark "On your leads"
 (`propMark`), because choosing one is how it becomes the file: the shared `addrPicker` (New appraisal, Questions before we meet,
 Let's agree), the Disclosures check start and the First visit start (also its offline copy `fvProps`). The property page itself

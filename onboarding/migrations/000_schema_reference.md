@@ -1126,5 +1126,12 @@ policy changed. Applying it changes nothing anyone sees (every property stays a 
   profile_record 'auto', never ticked; only while profile only), `agent_lead_note` (property_notes on the address key), reads
   `agent_leads`, `agent_lead_get`, `agent_person_get`, `agent_people`, `agent_lead_people_for(property)` (given emails only).
   Internal: `lead_text`, `lead_addr`, `lead_property_for` (exact address match, the first visit's lock), `lead_method`, `lead_person_json`.
+- After the independent review: two existing functions are tightened, each replaced from its live definition with only one change:
+  `qa_mine` ignores an email method marked found (so a found email never reads a vendor's answers); `agent_person_link_resolve` carries
+  `got`, `found_where`, `found_on`. `agent_lead_council` records council values beside (`never`), never chosen or written onto the
+  property row. `property_notes.lead_id` (notes written from a lead move with its property's address). `agent_lead_met(property,
+  contact)` (a lead's person met at the First visit becomes a contact). `agent_lead_create` refuses a loose address match unless
+  `different`, and stamps `became_file_at` at once at a file's address. A person with no name has `display_name` ''. `agent_people`
+  adds only people from a lead; `agent_person_get` owns lists owner links only. "Instead" ends the first person's owner link.
 Tests: tests/leads-standin.sql (the live crm tables and helpers 059 builds on), tests/leads-rollback.js/.sql (local stand-in: every check
 passed; also the practice run on live); tests/leads.test.js (the mock mirrors the functions and triggers).
