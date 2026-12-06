@@ -310,6 +310,81 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   out.backMsg = await txt(p, '#pOffList');
   expect(/A lead now has this address/.test(out.backMsg) && !!(await p.$('#pOffList a[data-plink^="leads/"]')), '(review) Bring back says a lead now has the address, and links it: ' + out.backMsg);
 
+  // ── 9c. Second review: a found mark never lands on a vendor's own email; a former owner stays former; the lead page of a file;
+  //       the weak-signal way out at capture; a nameless person met at the First visit; "since" ──
+  // a vendor on a file, their email unmarked (it came from the file): what they read before
+  await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString();
+    d.crm_contacts.push({ id: 'VV', kind: 'person', display_name: 'Vendor Four', legal_name: 'Vendor Four', status: 'active', marketing_consent: 'unknown', aml_status: 'none', relationship: 'contact', created_at: t, updated_at: t });
+    d.crm_contact_methods.push({ id: 'VVM', contact_id: 'VV', kind: 'email', value: 'vendor.four@example.com', value_norm: 'vendor.four@example.com', is_primary: true, source: 'property_people', got: null, created_at: t });
+    d.property_people.push({ id: 'PPV', property_id: 'P1', position: 2, legal_name: 'Vendor Four', pref_name: '', email: 'vendor.four@example.com', phone: '', user_id: null, role: 'owner', source: 'agreement', name_from: 'agreement', contact_id: 'VV' });
+    (d.qa_answers ||= []).push({ id: 'VQ', question_key: 'motivation', property_id: 'P1', contact_id: 'VV', value: 'Moving north', source: 'prelisting', by_vendor: true, answered_at: t, recorded_by: 'vendor.four@example.com' });
+    localStorage.setItem('mockdb', JSON.stringify(d)); });
+  const vendorReads = async () => { const V = await mk(390, 'light'); const snap = await db(p); await signIn(V.p, 'vendor.four@example.com', snap); await go(V.p, '', 800);
+    const n = await V.p.evaluate(async () => { const c = window.supabase.createClient('x', 'y'); const q = await c.from('qa_answers').select('id'), pr = await c.from('properties').select('id'); return JSON.stringify([(q.data || []).map(x => x.id).sort(), (pr.data || []).map(x => x.id).sort()]); }); await V.ctx.close(); return n; };
+  const vBefore = await vendorReads();
+  const vMark = async () => ((await db(p)).crm_contact_methods.find(m => m.contact_id === 'VV' && m.value_norm === 'vendor.four@example.com') || {}).got ?? null;
+  // by capture: Tim names them on a lead with that email marked "I found these"
+  const rv = await cap({ kind: 'seller', place: 'Vendor Four tip', name: 'Vendor Four', email: 'vendor.four@example.com', email_got: 'found', email_where: 'Facebook' });
+  out.vCapture = { contact: rv.person && rv.person.contact_id, mark: await vMark() };
+  expect(out.vCapture.mark === null, '(second review) capture leaves the vendor\'s unmarked email unmarked: ' + JSON.stringify(out.vCapture));
+  if (rv.person && rv.person.contact_id === 'VV') { await go(p, 'leads/' + rv.id, 1200); expect(!(await p.$('#ppCard .ld-hint')), '(second review) an unmarked email shows no "Found, not given" hint'); }
+  // by "Add a way to reach them" on their page
+  await go(p, 'people/VV', 1200); await p.click('#ppAddM summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'vendor.four@example.com');
+  await p.check('input[name="ppMGot"][value="found"]'); await p.fill('#ppMWhere', 'Relab'); await p.click('#ppMSave'); await wait(p, 1000);
+  expect((await vMark()) === null, '(second review) "Add a way to reach them" leaves it unmarked: ' + (await vMark()));
+  // after a join: a lead record holding the same email marked found, joined into theirs
+  await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.crm_contacts.push({ id: 'VJ', display_name: 'Vendor Four', relationship: 'lead', created_at: t });
+    d.crm_contact_methods.push({ id: 'VJM', contact_id: 'VJ', kind: 'email', value: 'vendor.four@example.com', value_norm: 'vendor.four@example.com', is_primary: true, source: 'lead', got: 'found', found_where: 'Facebook', found_on: '2026-12-01', created_at: t });
+    d.person_links.push({ id: 'VJL', contact_id: 'VJ', source: 'lead', source_id: 'LV', property_id: null, role: null, matched_by: 'new', doubt: 'Check', doubt_contact_id: 'VV' }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  r0 = await rpc(p, 'agent_person_link_resolve', { p_link: 'VJL', p_same: true });
+  expect(!r0.err && (await vMark()) === null, '(second review) a join leaves it unmarked: ' + (r0.err || await vMark()));
+  const vAfter = await vendorReads(); out.vendorReads = [vBefore, vAfter];
+  expect(/P1/.test(vBefore) && vAfter === vBefore, '(second review) the vendor reads exactly what they read before: ' + JSON.stringify(out.vendorReads));
+  // found becomes given when Tim says they gave it
+  const rg = await cap({ kind: 'buyer', place: 'Given later', name: 'Given Later', email: 'given.later@example.com', email_got: 'found', email_where: 'Facebook' });
+  r0 = await rpc(p, 'agent_contact_method', { p_contact: rg.person.contact_id, p: { kind: 'email', value: 'given.later@example.com', got: 'given' } });
+  expect(!r0.err && ((await db(p)).crm_contact_methods.find(m => m.contact_id === rg.person.contact_id && m.value_norm === 'given.later@example.com') || {}).got === 'given', '(second review) found becomes given when they give it');
+  // a former owner named on a lead at the file's address stays a former owner
+  await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.crm_contacts.push({ id: 'FO', kind: 'person', display_name: 'Former Owner', relationship: 'contact', created_at: t, updated_at: t });
+    d.crm_property_links.push({ id: 'FOL', contact_id: 'FO', property_id: 'P1', role: 'owner', is_current: false, started_on: '2010-01-01', ended_on: '2020-01-01', source: 'property_people', created_at: t, updated_at: t }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  const rf = await cap({ kind: 'seller', address: '3 Example Road, Pine Hill, Dunedin', notes: 'Former owner says it may sell' });
+  r0 = await rpc(p, 'agent_lead_person', { p_id: rf.id, p: { as: 'main', contact_id: 'FO' } });
+  const fol = (await db(p)).crm_property_links.find(x => x.id === 'FOL');
+  expect(!r0.err && fol.is_current === false && fol.ended_on === '2020-01-01', '(second review) a link the file ended stays ended: ' + JSON.stringify([r0.err, fol]));
+  await go(p, 'people/FO', 1200); out.foOwns = await txt(p, '#ppOwns');
+  expect(/Owned before · 1 Jan 2010 to 1 Jan 2020|Owned before · .*2010 to .*2020/.test(out.foOwns) && !/Owns now/.test(out.foOwns), '(second review) "Owned before", from and to: ' + out.foOwns);
+  // the lead page of a place that is a file: the sighting, its people and touches, and one link to the file
+  await go(p, 'leads/' + rf.id, 1200);
+  out.fileLead = { card: await txt(p, '#ldFileCard'), links: await p.$$eval('#ldPage a[data-plink="properties/P1"]', l => l.filter(a => !a.closest('#ppCard')).length), prop: !!(await p.$('#ldProp')), repo: !!(await p.$('#ldRepo')), seen: !!(await p.$('#ldSeen')), person: !!(await p.$('#ppCard')), touch: !!(await p.$('[data-touch="call"]')) };
+  expect(out.fileLead.links === 1 && !out.fileLead.prop && !out.fileLead.repo && out.fileLead.seen && out.fileLead.person && out.fileLead.touch, '(second review) a file\'s lead page: no photos, documents, notes or profile; the sighting, people, touches and one link: ' + JSON.stringify(out.fileLead));
+  r0 = await rpc(p, 'agent_lead_note', { p_id: rf.id, p_body: 'A note' }); expect(r0.err && /property file now/.test(r0.err), '(second review) a place note from a file\'s lead is refused: ' + r0.err);
+  // "since": owns now, with a start and no end
+  r0 = await rpc(p, 'agent_contact_owns', { p_contact: 'FO', p: { address: '50 Since Street, Kenmure, Dunedin', current: true, started_on: '2015-03-01' } });
+  await go(p, 'people/FO', 1200); out.since = await txt(p, '#ppOwns');
+  expect(/Owns now · since 1 Mar 2015|Owns now · since .*2015/.test(out.since) && !/ to( ·|$)/.test(out.since), '(second review) "Owns now · since <date>", no dangling "to": ' + out.since);
+  // weak signal at capture: the records on file never arrived, the database refuses a loose match; the way out is right there
+  await go(p, 'leads/new', 1500);
+  await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.properties.push({ id: 'PW', address: '5 Weak Road, Kenmure, Dunedin', ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', created_at: t, updated_at: t }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  await p.fill('#ldPlace', '5 Weak Rd, Kenmure, Dunedin'); await p.fill('#ldNotes', 'Words typed on a weak signal');
+  const nW = (await db(p)).leads.length; await p.click('#ldSave'); await wait(p, 1200);
+  out.weak = { msg: await txt(p, '#ldNew'), way: await p.isVisible('#ldRefDiff'), matches: await txt(p, '#ldMatches'), notes: await p.inputValue('#ldNotes'), n: (await db(p)).leads.length - nW };
+  expect(/looks like one on record/.test(out.weak.msg) && out.weak.way && /5 Weak Road/.test(out.weak.matches) && out.weak.notes === 'Words typed on a weak signal' && out.weak.n === 0, '(second review) a refused loose match: re-read, the match shown, "It\'s a different property" beside it, nothing lost: ' + JSON.stringify(out.weak));
+  await p.click('#ldRefDiff'); await wait(p, 1500); d = await db(p);
+  const lw = d.leads.length > nW ? d.leads[d.leads.length - 1] : null;
+  expect(lw && lw.property_id !== 'PW' && /\/portal\/leads\//.test(await at(p)), '(second review) "It\'s a different property" saves it as its own place, no reload: ' + JSON.stringify(lw && lw.property_id));
+  // a lead's person with no name, met at the First visit: their name first, the phone carried; nothing filed without a name
+  const rq = await cap({ kind: 'seller', address: '60 Nameless Street, Kenmure, Dunedin', phone: '021 555 0199' });
+  await go(p, 'leads/' + rq.id, 1200); await p.click('[data-ldstart="fv"]'); await wait(p, 200); await p.click('#ldStartGo'); await wait(p, 2500);
+  await p.click('[data-fvsec="who"]'); await wait(p, 1500);
+  const qc = rq.person.contact_id; await p.click(`[data-fvlead="${qc}"]`); await wait(p, 300);
+  expect(await p.isVisible(`[data-fvleadname="${qc}"]`), '(second review) "Here" on a person with no name asks for their name');
+  await p.click(`[data-fvleadname="${qc}"]`); await wait(p, 300); await p.click('#fvSendNow').catch(() => null); await wait(p, 1500); d = await db(p);
+  expect(/Add their name first/.test(await txt(p, '#fvFromLead')) && !(d.property_people || []).some(x => x.property_id === rq.property_id), '(second review) nothing is filed without a name');
+  await p.fill(`#fvLN-${qc}`, 'Met At Door'); await p.click(`[data-fvleadname="${qc}"]`); await wait(p, 800); await p.click('#fvSendNow').catch(() => null); await wait(p, 2500); d = await db(p);
+  out.nameless = (d.property_people || []).filter(x => x.property_id === rq.property_id).map(x => [x.legal_name, x.phone]);
+  expect(out.nameless.length === 1 && out.nameless[0][0] === 'Met At Door' && /555 ?0199/.test(out.nameless[0][1]) && (d.crm_contacts.find(c => c.id === qc) || {}).display_name === 'Met At Door', '(second review) named at the door, filed with the phone carried: ' + JSON.stringify(out.nameless));
+  await go(p, '', 800);
+
   // ── 10. The database refuses what would hide a file or open a lead ──
   let r = await rpc(p, 'agent_property_shelve', { p_id: L2.property_id, p_action: 'remove' });
   expect(r.err && /lead's property/.test(r.err), 'a lead\'s property is never put in Removed: ' + r.err);

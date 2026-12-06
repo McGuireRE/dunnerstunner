@@ -24,8 +24,9 @@
 -- found email never reads a vendor's answers; agent_person_link_resolve carries got, found_where and found_on when it joins two records,
 -- so a found email stays marked found.
 --
--- Additive: one table, new columns, two widened checks (person_links.source gains 'lead'; crm_communications.channel gains three
--- channels), one new kind, new functions and triggers. No existing function, trigger or policy is changed or replaced. Signed records,
+-- Otherwise additive: one table, new columns, two widened checks (person_links.source gains 'lead'; crm_communications.channel gains
+-- three channels), one new kind, new functions and triggers. Apart from the two functions above (qa_mine and agent_person_link_resolve,
+-- each tightened, never loosened), no existing function, trigger or policy is changed or replaced. Signed records,
 -- signatures and fingerprints are not touched. Applying it moves nothing: every existing property stays a file, every existing person
 -- stays a contact, and the leads table starts empty.
 
@@ -161,7 +162,9 @@ begin
   perform set_config('app.lead_make', 'off', true);
   made := true;
 end $$;
--- one way to reach a person (email, mobile, phone, address, website, social), with how Tim got it: given wins over found
+-- one way to reach a person (email, mobile, phone, address, website, social), with how Tim got it. The mark only ever moves towards
+-- given (second review, 6 December 2026): found is set only on a row made here as found; a row with no mark (it came from a file or a
+-- form) or marked given is never made found; a found row becomes given when Tim says they gave it.
 create or replace function public.lead_method(p_contact uuid, p_kind text, p_value text, p_label text, p_got text, p_where text, p_on date) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare v text := btrim(coalesce(p_value, '')); mid uuid; k text := p_kind;
@@ -177,8 +180,10 @@ begin
           not exists (select 1 from public.crm_contact_methods x where x.contact_id = p_contact and (x.kind = k or (k in ('mobile', 'phone') and x.kind in ('mobile', 'phone')))),
           'lead', p_got, case when p_got = 'found' then nullif(btrim(coalesce(p_where, '')), '') end, case when p_got = 'found' then coalesce(p_on, current_date) end)
   on conflict (contact_id, kind, value_norm) do update set
-    got = case when m.got = 'given' or excluded.got = 'given' then 'given' else coalesce(m.got, excluded.got) end,
-    label = coalesce(m.label, excluded.label), found_where = coalesce(m.found_where, excluded.found_where), found_on = coalesce(m.found_on, excluded.found_on)
+    got = case when excluded.got = 'given' then 'given' else m.got end,
+    label = coalesce(m.label, excluded.label),
+    found_where = case when m.got = 'found' then coalesce(m.found_where, excluded.found_where) else m.found_where end,
+    found_on = case when m.got = 'found' then coalesce(m.found_on, excluded.found_on) else m.found_on end
   returning id into mid;
   return mid;
 end $$;
@@ -321,9 +326,12 @@ begin
       matched_by = excluded.matched_by, doubt = excluded.doubt, doubt_contact_id = excluded.doubt_contact_id, resolved_at = null, resolved_by = null, updated_at = now();
   end if;
   if (a = 'main' and l.property_id is not null and coalesce((p->>'owner')::boolean, true)) or a = 'owner' then
+    -- only a link that came from a lead is made or reopened here; a link a file ended (a former owner) stays ended
     insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source)
     values (cid, l.property_id, 'owner', true, current_date, 'lead')
-    on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null;
+    on conflict (contact_id, property_id, role) do update set
+      is_current = case when x.source = 'lead' then true else x.is_current end,
+      ended_on = case when x.source = 'lead' then null else x.ended_on end;
   end if;
   if a = 'told_by' then update public.leads set told_by_contact_id = cid where id = l.id; end if;
   if a not in ('main', 'owner', 'told_by') then
@@ -558,6 +566,7 @@ begin
   if l.id is null then raise exception 'Lead not found'; end if;
   if length(btrim(coalesce(p_body, ''))) = 0 then raise exception 'Write the note first'; end if;
   if length(p_body) > 4000 then raise exception 'That note is too long'; end if;
+  if exists (select 1 from public.properties where id = l.property_id and not profile_only) then raise exception 'This place is a property file now. Add notes on the property file'; end if;
   k := public.sales_prop_key((select address from public.properties where id = l.property_id));
   if k is null then raise exception 'Add the street address first. Until then, keep notes in the lead''s own notes'; end if;
   insert into public.property_notes (prop_key, body, audience, created_by, lead_id) values (k, btrim(p_body), 'private', left(coalesce(auth.jwt()->>'email', 'agent'), 254), l.id) returning * into n;

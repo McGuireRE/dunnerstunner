@@ -1102,8 +1102,9 @@ Tests: tests/address-letter-rollback.js/.sql on the stand-in chain to 054; tests
 Tests: tests/removals-rollback.js/.sql (on live, rolled back); tests/removals.test.js (the mock mirrors the functions and the policy).
 
 ## 059_leads (Leads pass 1, with full contact and property profiles, 6 December 2026; written and tested on the local stand-in chain only, NOT applied)
-Additive: one table, new columns, two widened checks, one new document kind, new functions and triggers; no existing function, trigger or
-policy changed. Applying it changes nothing anyone sees (every property stays a file, every person a contact, `leads` starts empty).
+One table, new columns, two widened checks, one new document kind, new functions and triggers; two existing functions are replaced,
+each tightened (never loosened) from its live definition with one change: `qa_mine` and `agent_person_link_resolve` (see below). No other
+existing function, trigger or policy is changed. Applying it changes nothing anyone sees (every property stays a file, every person a contact, `leads` starts empty).
 - `leads` (kind seller or buyer, status open or closed, place, property_id (a seller's always, a buyer's never), contact_id, came_from,
   link (http or https), told_by, told_by_contact_id, said, notes, connected_at, lockedon_added_at, became_file_at, closed_at,
   closed_reason sold_other, not_selling, no_reply or other, closed_note, created_at, updated_at, created_by). RLS: Tim reads; nobody writes.
@@ -1126,6 +1127,9 @@ policy changed. Applying it changes nothing anyone sees (every property stays a 
   profile_record 'auto', never ticked; only while profile only), `agent_lead_note` (property_notes on the address key), reads
   `agent_leads`, `agent_lead_get`, `agent_person_get`, `agent_people`, `agent_lead_people_for(property)` (given emails only).
   Internal: `lead_text`, `lead_addr`, `lead_property_for` (exact address match, the first visit's lock), `lead_method`, `lead_person_json`.
+- A contact avenue's mark only ever moves towards given (`lead_method`): found is set only on a row 059 makes as found; a row with no mark
+  or marked given is never made found; a found one becomes given when Tim says so. Owner links from a lead are reopened only when the link
+  came from a lead (a link a file ended stays ended). `agent_lead_note` refuses once the place is a property file.
 - After the independent review: two existing functions are tightened, each replaced from its live definition with only one change:
   `qa_mine` ignores an email method marked found (so a found email never reads a vendor's answers); `agent_person_link_resolve` carries
   `got`, `found_where`, `found_on`. `agent_lead_council` records council values beside (`never`), never chosen or written onto the

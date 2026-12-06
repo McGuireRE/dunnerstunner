@@ -2,7 +2,8 @@
 
 Technical notes only. The plan is Tim's central build plan (its Current state says whether this is live). Brief: "Leads pass 1, with
 full contact and property profiles", 6 December 2026, from the master builder. Branch `leads-pass-1` from main 09f8831. Migration
-`migrations/059_leads.sql` (NOT applied; tested on the local stand-in chain, see the end).
+`migrations/059_leads.sql` (NOT applied; tested on the local stand-in chain, see the end). 059 is additive except for two existing
+functions it replaces, each tightened from its live definition with one change: `qa_mine` and `agent_person_link_resolve`.
 
 ## Checked against the code and the live database (read only, 6 December 2026)
 
@@ -139,8 +140,16 @@ affected today. For Tim: whether his own seller-profile notes should ever feed "
   marked "On a person's profile". "Here" at the First visit makes a lead's person a contact (`agent_lead_met`).
 - Bring back refused because a lead now holds the address says so and links the lead; quick capture says when the typed address was a
   Removed file still within its 30 days.
+- Second review: a contact avenue's mark only moves towards given (never onto an email that came from a file or a form, so a vendor
+  never loses their own answers); a former owner's ended link is never revived by a lead; a lead whose place is already a property file
+  shows the sighting, its people and touches, and one link to the file for photos, documents, notes and the profile. A screenshot added
+  at quick capture at an address that is already a file lands on that file as an agency paper ("Post or listing screenshot", never
+  shared or exported), so it counts as a document on it (and so keeps that file from 058's Remove). A lead's person with no name is asked
+  for their name when Tim taps "Here" at the First visit (the First visit files nobody without a name or email).
 - Weak signal: quick capture shows at once and offers matches when the records arrive; a failed save keeps every typed word. There is
-  no offline queue for the save in this pass (a lead needs a signal to save; photos queue as before).
+  no offline queue for the save in this pass (a lead needs a signal to save; photos queue as before). If the records never arrived and
+  the database refuses a loose match, the page reads them again, shows the match, and offers "It's a different property" beside the
+  refusal (second review). An owner link with a start and no end reads "since <date>"; one with only an end, "until <date>".
 
 ## Lists filtered for profile-only properties (page code marked `// 059`)
 

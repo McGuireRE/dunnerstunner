@@ -243,6 +243,33 @@ begin
     if (x::jsonb->>'email') in ('given.one@example.com', 'given.two@example.com') and n <> 1 then out := out || 'A GIVEN OR UNMARKED EMAIL LOST ITS ANSWERS (' || upper(x::jsonb->>'email') || ' ' || n || '); '; end if;
     if (x::jsonb->>'email') = 'pl.vendor@example.com' and n < 1 then out := out || 'THE QUESTIONNAIRE CONTACT LOST THEIR ANSWERS; '; end if;
   end loop;
+  -- (second review) a found mark never lands on a vendor's own email: by capture, by "Add a way to reach them", or by a join
+  perform set_config('request.jwt.claims', agent, true);
+  r := public.agent_lead_create(jsonb_build_object('kind', 'seller', 'property_id', vp, 'name', 'Vendor One', 'email', 'given.one@example.com', 'email_got', 'found', 'email_where', 'Facebook'));
+  if (r->'person'->>'contact_id')::uuid is distinct from vc then out := out || 'THE CAPTURE DID NOT FIND THE VENDOR''S RECORD; '; end if;
+  perform public.agent_contact_method(vc, '{"kind":"email","value":"given.one@example.com","got":"found","where":"Relab"}');
+  insert into public.crm_contacts (display_name) values ('Vendor One') returning id into ca;
+  perform public.agent_contact_method(ca, '{"kind":"email","value":"given.one@example.com","got":"found","where":"Facebook"}');
+  insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values (ca, 'lead', gen_random_uuid(), 'new', 'Check', vc) returning id into lnk;
+  perform public.agent_person_link_resolve(lnk, true);
+  x := (select coalesce(got, 'no mark') from public.crm_contact_methods where contact_id = vc and value_norm = 'given.one@example.com');
+  out := out || 'vendor email after capture, add and join: ' || x || '; ';
+  if x <> 'no mark' then out := out || 'A FOUND MARK LANDED ON A VENDOR''S EMAIL; '; end if;
+  perform set_config('request.jwt.claims', vendor_claims, true); execute 'set local role authenticated';
+  select count(*) into n from public.qa_answers where property_id = vp; execute 'reset role';
+  if n <> 1 then out := out || 'THE VENDOR LOST THEIR ANSWERS (' || n || '); '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- found becomes given when Tim says they gave it
+  perform public.agent_contact_method(vc, '{"kind":"email","value":"found.one@example.com","got":"given"}');
+  if (select got from public.crm_contact_methods where contact_id = vc and value_norm = 'found.one@example.com') <> 'given' then out := out || 'FOUND DID NOT BECOME GIVEN; '; end if;
+  -- a former owner named on a lead: the link the file ended stays ended
+  insert into public.crm_contacts (display_name) values ('Former Owner') returning id into cb;
+  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (cb, vp, 'owner', false, '2010-01-01', '2020-01-01', 'property_people');
+  perform public.agent_lead_person((r->>'id')::uuid, jsonb_build_object('as', 'owner', 'contact_id', cb));
+  if (select is_current from public.crm_property_links where contact_id = cb and property_id = vp and role = 'owner') then out := out || 'A FORMER OWNER WAS MADE CURRENT AGAIN; '; end if;
+  -- a place that is a file takes no place note from its lead
+  begin perform public.agent_lead_note((r->>'id')::uuid, 'x'); out := out || 'A FILE TOOK A NOTE FROM ITS LEAD; '; exception when others then null; end;
+
   perform set_config('request.jwt.claims', agent, true);
   -- joining two records keeps a found email marked found
   insert into public.crm_contacts (display_name) values ('Doubt One') returning id into ca;
