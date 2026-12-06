@@ -467,9 +467,15 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await go(p, 'leads/' + rc.id, 2200);
   out.accC = { n: await p.$$eval('#ldProfile [data-pfct]', l => l.map(x => x.dataset.pfct)), bar: await txt(p, '#pfAcceptN'), landUse: !!(await p.$('#ldProfile [data-prof="pLand"] [data-profuse]')), titleUse: !!(await p.$('#ldProfile [data-prof="title_ref"] [data-profuse]')) };
   expect(JSON.stringify(out.accC.n) === '["capital_value"]' && /^1 council value ticked$/.test(out.accC.bar) && out.accC.landUse && out.accC.titleUse, '(7 Dec) a cleared fact and a fact with a chosen value are not ticked or counted, and keep their own Use this: ' + JSON.stringify(out.accC));
+  out.clearedLead = await txt(p, '#ldProfile [data-prof="pLand"]');
+  expect(/Cleared by you on the property file/.test(out.clearedLead) && !/No value chosen/.test(out.clearedLead) && /Council records says 612 m² \(\d{1,2} [A-Z][a-z]{2} \d{4}\)/.test(out.clearedLead) && !/\d{4}-\d{2}-\d{2}/.test(out.clearedLead), '(7 Dec) a cleared row on the lead page says so, and its "says" line has a formatted date: ' + out.clearedLead);
   await p.click('#pfAcceptGo'); await wait(p, 1500); d = await db(p);
   const prC = d.property_profile.filter(x => x.property_id === rc.property_id).reduce((m, x) => (m[x.key] = x.value_id, m), {});
   expect(prC.pLand === 'FVC1' && prC.title_ref === 'FVC2' && !!prC.capital_value, '(7 Dec) Accept left the cleared and the chosen fact alone and used only the waiting one: ' + JSON.stringify(prC));
+  await p.evaluate(pid => { const d = window.__mockDB; d.properties.find(x => x.id === pid).profile_only = false; localStorage.setItem('mockdb', JSON.stringify(d)); }, rc.property_id);
+  await go(p, 'properties/' + rc.property_id, 2500); await p.evaluate(() => { const e = document.querySelector('#pfProfile'); const f = e && e.closest('details'); if (f) f.open = true; });
+  out.clearedFile = await txt(p, '#pfProfile [data-prof="pLand"]');
+  expect(/Cleared by you on the property file/.test(out.clearedFile) && !/\d{4}-\d{2}-\d{2}/.test(out.clearedFile) && !(await p.$('#pfProfile [data-prof="pLand"] [data-pfct]')), '(7 Dec) a cleared row on the property file says so, with a formatted date: ' + out.clearedFile);
   await councilFor('20 Accept Road, Kenmure, Dunedin');
   const rd = await cap({ kind: 'seller', address: '20 Accept Road, Kenmure, Dunedin' });
   await go(p, 'leads/' + rd.id, 2200);
@@ -495,8 +501,31 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.evaluate(() => { const e = document.querySelector('#pfProfile'); const f = e && e.closest('details'); if (f) f.open = true; });
   const fileTicks = await p.$$eval('#pfProfile [data-pfct]', l => l.map(x => x.dataset.pfct));
   expect(fileTicks.length === 3, '(7 Dec) the property file shows the waiting council values ticked: ' + JSON.stringify(fileTicks));
-  await p.uncheck('#pfProfile [data-pfct="capital_value"]'); await p.click('#pfProfile #pfAcceptGo'); await wait(p, 2000); d = await db(p);
-  expect(JSON.stringify(d.property_profile.filter(x => x.property_id === re.property_id).map(x => x.key).sort()) === '["pLand","title_ref"]', '(7 Dec) Accept on the property file used the two ticked values through the file\'s own view');
+  const keysOf = pid => () => d.property_profile.filter(x => x.property_id === pid).map(x => x.key).sort();
+  const reKeys = keysOf(re.property_id);
+  d = await db(p); expect(reKeys().length === 0, '(7 Dec) nothing is used on the file before the tap');
+  await p.uncheck('#pfProfile [data-pfct="capital_value"]'); await p.click('#pfProfile #pfAcceptGo'); await wait(p, 3000); d = await db(p);
+  const fileSaid = async t => (await body()).split(t).length - 1;
+  const fileState = () => p.$$eval('#pfProfile [data-pfct]', l => l.map(x => [x.dataset.pfct, x.checked]));
+  expect(JSON.stringify(reKeys()) === '["pLand","title_ref"]', '(7 Dec) Accept on the property file used the two ticked values through the file\'s own view: ' + JSON.stringify(reKeys()));
+  expect(JSON.stringify(await fileState()) === '[["capital_value",false]]' && /^No council values ticked$/.test(await txt(p, '#pfProfile #pfAcceptN')), '(7 Dec) on the file the unticked one is still unticked after the redraw and the bar counts right: ' + JSON.stringify(await fileState()));
+  expect((await fileSaid('Used 2. Each one says where it came from.')) === 1, '(7 Dec) the success message shows exactly once on the property file: ' + (await fileSaid('Used 2. Each one says where it came from.')));
+  // a partial failure on the file
+  await councilFor('24 Accept Road, Kenmure, Dunedin');
+  const rf2 = await cap({ kind: 'seller', address: '24 Accept Road, Kenmure, Dunedin' });
+  await go(p, 'leads/' + rf2.id, 2200);
+  await p.evaluate(pid => { const d = window.__mockDB; d.properties.find(x => x.id === pid).profile_only = false; localStorage.setItem('mockdb', JSON.stringify(d)); }, rf2.property_id);
+  await go(p, 'properties/' + rf2.property_id, 2500); await p.evaluate(() => { const e = document.querySelector('#pfProfile'); const f = e && e.closest('details'); if (f) f.open = true; });
+  const rfKeys = keysOf(rf2.property_id);
+  await p.uncheck('#pfProfile [data-pfct="capital_value"]');
+  await p.evaluate(() => { localStorage.setItem('mockFailNth', 'agent_profile_choose:2'); localStorage.removeItem('mockFailNthSeen'); });
+  d = await db(p); expect(rfKeys().length === 0, '(7 Dec) before the file\'s partial failure nothing is used');
+  await p.click('#pfProfile #pfAcceptGo'); await wait(p, 3000); d = await db(p);
+  const failMsg = 'Used 1 of 2. Not used: Title reference. Tap Accept to try those again.';
+  expect((await fileSaid(failMsg)) === 1, '(7 Dec) the failure message shows exactly once on the property file: ' + (await fileSaid(failMsg)));
+  expect(JSON.stringify(await fileState()) === '[["title_ref",true],["capital_value",false]]' && JSON.stringify(rfKeys()) === '["pLand"]', '(7 Dec) on the file the failed one stays ticked, the unticked one stays unticked, only the first was used: ' + JSON.stringify([await fileState(), rfKeys()]));
+  await p.click('#pfProfile #pfAcceptGo'); await wait(p, 3000); d = await db(p);
+  expect(JSON.stringify(rfKeys()) === '["pLand","title_ref"]', '(7 Dec) on the file a second tap uses only what is ticked: ' + JSON.stringify(rfKeys()));
 
   await go(p, '', 800);
 

@@ -1663,7 +1663,7 @@ function lawyerForm(id, title, blurb) {
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
-        ${fold('prop', `Property ${qm(profWhy)}`, propFact, `<div class="pfold-b"><div id="pfProfile">${profileGridHTML([], PF.legacy)}</div>
+        ${fold('prop', `Property ${qm(profWhy)}`, propFact, `<div class="pfold-b"><div id="pfProfile">${profileGridHTML([], PF.legacy, id)}</div>
           ${locked ? '' : `<details class="pf-edit" id="pfEdit"${hasFacts ? '' : ' open'}><summary>Edit the address, title and details</summary>${propBody}</details>`}</div>`)}
         ${fold('own', 'Owners', ownFact, `<div class="pfold-b">${ownersBody}</div>`)}
         ${saveBar}
@@ -4889,7 +4889,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // council value keeps its own "Use this". The facts he unticked stay unticked across redraws for as long as the same property is shown.
   const profCouncil = x => (!x.value_id && !x.cleared && (x.others || []).find(o => o.source === 'council' && o.value_id)) || null;
   let PF_OFF = { pid: null, keys: new Set() };
-  const profOff = pid => { if (PF_OFF.pid !== pid) PF_OFF = { pid, keys: new Set() }; return PF_OFF.keys; };
+  const profOff = pid => { if (!pid) return new Set(); if (PF_OFF.pid !== pid) PF_OFF = { pid, keys: new Set() }; return PF_OFF.keys; };   // no property: a throwaway set, never the memory
   const profAcceptTxt = n => n ? `${n} council value${n === 1 ? '' : 's'} ticked` : 'No council values ticked';
   const profAcceptBar = (facts, pid) => { const off = profOff(pid), w = facts.filter(profCouncil), n = w.filter(x => !off.has(x.key)).length; return w.length ? `<div class="pf-accept" id="pfAccept"><span class="small" id="pfAcceptN" role="status">${profAcceptTxt(n)}</span><button class="btn primary" type="button" id="pfAcceptGo" ${n ? '' : 'disabled'}>Accept</button></div>` : ''; };
   const profTick = (x, o, pid) => profCouncil(x) === o ? `<label class="pf-ct"><input type="checkbox" data-pfct="${esc(x.key)}" data-vid="${esc(o.value_id)}" data-lbl="${esc(x.label)}" aria-label="Use the council value for ${esc(x.label)}" ${profOff(pid).has(x.key) ? '' : 'checked'}></label>` : '';
@@ -4922,7 +4922,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!facts.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
     const unticked = facts.filter(x => x.value_id && !x.ticked).length;
     return `${profAcceptBar(facts, pid)}<table class="sum" id="pfProfTbl">${facts.map(x => { const c = profCouncil(x); return `<tr data-prof="${esc(x.key)}"><td style="white-space:normal">${c ? profTick(x, c, pid) : ''}${esc(x.label)}</td><td style="white-space:normal">${c ? `${profCouncilVal(c)}<br><span class="small pf-src">${profCouncilSrc(c)}</span>` : x.value_id ? `${esc(profileVal(x))} <span class="src-badge">${esc(profileWhen(x))}</span>${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}` : `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`}
-        ${(x.others || []).filter(o => o !== c).map(o => `<div class="small pfother" style="margin-top:4px">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`; }).join('')}</table>
+        ${(x.others || []).filter(o => o !== c).map(o => `<div class="small pfother" style="margin-top:4px">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(profDay(o))})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></div>`).join('')}</td></tr>`; }).join('')}</table>
       ${unticked ? `<div class="toolbar"><button class="btn ghost" type="button" id="pfProfTick">Tick all ${unticked} as checked</button></div>` : ''}`;
   }
   // The portal's Property tile (screen economy pass 2): each fact once, in two columns. The profile's value where it has one, else
@@ -4936,11 +4936,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const none = facts.filter(x => !x.value_id && !(x.others || []).length).map(x => x.label + (x.cleared ? ' (cleared by you)' : '')).concat((legacy || []).filter(([k, , v]) => !inProf.has(k) && blank(v)).map(x => x[1]));
     const tally = {}; valued.forEach(x => { const w = profileWhen(x); tally[w] = (tally[w] || 0) + 1; });
     const common = Object.keys(tally).sort((a, b) => tally[b] - tally[a])[0], once = common && tally[common] >= 2 ? common : '';
-    const others = (x, list) => (list || x.others || []).map(o => `<span class="small pfother">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(o.as_of)})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
+    const others = (x, list) => (list || x.others || []).map(o => `<span class="small pfother">${esc(profileSrcName(o))} says <strong>${esc(o.display || (Array.isArray(o.value) ? o.value.join(', ') : String(o.value)))}</strong>${o.as_of ? ` (${esc(profDay(o))})` : ''} <button class="btn link" type="button" data-profuse="${esc(x.key)}" data-vid="${esc(o.value_id)}">Use this</button></span>`).join('');
     const cell = (k, label, v, more, wide) => `<div class="pf-fact${wide || String(v).length > 24 ? ' w' : ''}" data-prof="${esc(k)}"><span class="k">${esc(label)}</span><span class="v">${v}</span>${more || ''}</div>`;
     const unticked = valued.filter(x => !x.ticked).length;
     const cells = valued.map(x => { const w = profileWhen(x); return cell(x.key, x.label, `${esc(profileVal(x))}${x.ticked ? ' <span class="small" title="Ticked by you">✓</span>' : ''}`, (w && w !== once ? `<span class="small pf-src">${esc(w)}</span>` : '') + others(x), !!(x.others || []).length); })
-      .concat(choose.map(x => { const c = profCouncil(x); if (!c) return cell(x.key, x.label, '<span class="small">No value chosen</span>', others(x), true);
+      .concat(choose.map(x => { const c = profCouncil(x); if (!c) return cell(x.key, x.label, `<span class="small">${x.cleared ? 'Cleared by you on the property file' : 'No value chosen'}</span>`, others(x), true);
         return `<div class="pf-fact w pf-cw" data-prof="${esc(x.key)}"><div class="pf-cwl">${profTick(x, c, pid)}<span class="k">${esc(x.label)}</span><span class="v">${profCouncilVal(c)}</span></div><span class="small pf-src">${profCouncilSrc(c)}</span>${others(x, (x.others || []).filter(o => o !== c))}</div>`; }), extra.map(([k, l, v]) => cell(k, l, esc(v))));
     if (!cells.length && !none.length) return '<p class="small" style="margin:0">Nothing on the profile yet. Council records, the disclosures check and the agreement fill it as they are used.</p>';
     return `${profAcceptBar(facts, pid)}${cells.length ? `<div class="pf-facts" id="pfProfGrid">${cells.join('')}</div>` : ''}
@@ -4952,6 +4952,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const box = $('#pfProfile'); if (!box) return;
     const facts = await profileLoad(pid); if (!$('#pfProfile')) return;
     box.innerHTML = PORTAL ? profileGridHTML(facts, PF && PF.p && PF.p.id === pid ? PF.legacy : [], pid) : profileCardHTML(facts, pid);
+    box.dataset.pfLoaded = '1';   // the real facts are drawn (the placeholder before them has no mark)
     $$('[data-profuse]', box).forEach(b => b.addEventListener('click', async () => {
       const k = b.dataset.profuse; b.disabled = true; atBtn(b, 'Saving...', 'busy');
       const { error } = await sb.rpc('agent_profile_choose', { p_property: pid, p_key: k, p_value_id: b.dataset.vid });
@@ -4962,7 +4963,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }));
     profAcceptWire(box, pid, async (msg, bad) => {
       LAST_BTN = null; await viewProperty(pid);
-      for (let i = 0; i < 40; i++) { const tb = $('#pfProfTbl') || $('#pfProfGrid'); if (tb) { atBtn(tb, msg, bad ? 'err' : 'ok'); break; } await new Promise(r => setTimeout(r, 100)); } });
+      // wait for the real facts (the page draws them a moment after its placeholder), then say it once
+      for (let i = 0; i < 60; i++) { const pf = $('#pfProfile[data-pf-loaded]'); if (pf) { atBtn($('#pfProfTbl') || $('#pfProfGrid') || pf, msg, bad ? 'err' : 'ok'); break; } await new Promise(r => setTimeout(r, 100)); } });
     const t = $('#pfProfTick'); if (t) t.addEventListener('click', async () => { t.disabled = true; atBtn(t, 'Saving...', 'busy');
       const { error } = await sb.rpc('agent_profile_tick', { p_property: pid, p_keys: null, p_on: true });
       if (error) { t.disabled = false; return atBtn(t, 'Not saved yet. Check you have signal, then try again.', 'err'); }
