@@ -137,7 +137,7 @@ affected today. For Tim: whether his own seller-profile notes should ever feed "
   different property" (the database refuses a loose match without `different`). Place notes written from a lead
   (`property_notes.lead_id`) move with its property when the address is corrected; older notes stay.
 - A lead at an address that is already a file is "Now a property file" at once. A place only on someone's "Everything they own" is
-  marked "On a person's profile". "Here" at the First visit makes a lead's person a contact (`agent_lead_met`).
+  marked "On a person's profile". "Here" at the First visit no longer makes a lead's person a contact (7 Dec 2026, Tim's rule: "Here" marks them present only; they stay a lead until he taps "I've connected"). `agent_lead_met` is unused and due to be dropped in the next migration.
 - Bring back refused because a lead now holds the address says so and links the lead; quick capture says when the typed address was a
   Removed file still within its 30 days.
 - Second review: a contact avenue's mark only moves towards given (never onto an email that came from a file or a form, so a vendor

@@ -218,11 +218,13 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   const offered = (await rpc(p, 'agent_lead_people_for', { p_property: P1L })).data || [];
   expect(offered.find(x => x.name === 'Owner One').email === null && offered.find(x => x.name === 'Owner Two').email === 'owner.two@example.com', 'a found email is never carried; a given one is');
   const ownerTwo = offered.find(x => x.name === 'Owner Two');
+  const relBefore2 = (await db(p)).crm_contacts.find(c => c.id === ownerTwo.contact_id).relationship;
+  await p.evaluate(() => localStorage.removeItem('callLog'));
   await p.click(`[data-fvlead="${ownerTwo.contact_id}"]`); await wait(p, 600);
   await p.click('#fvSendNow').catch(() => null); await wait(p, 2500);
   d = await db(p);
   out.pp = (d.property_people || []).filter(x => x.property_id === P1L).map(x => [x.legal_name, x.email]);
-  expect(d.crm_contacts.find(c => c.id === ownerTwo.contact_id).relationship === 'contact' && d.crm_contacts.find(c => c.id === ownerTwo.contact_id).temperature === 'dormant', '(review) "Here" at the First visit: he has met them, so a contact, dormant');
+  expect(d.crm_contacts.find(c => c.id === ownerTwo.contact_id).relationship === relBefore2 && !(await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'))).includes('rpc:agent_lead_met'), '(7 Dec, Tim\'s rule) "Here" at the First visit changes nothing about who they are and makes no agent_lead_met call')
   expect(out.pp.length === 1 && out.pp[0][1] === 'owner.two@example.com', 'Tim\'s tap is the moment a property_people row is first written: ' + JSON.stringify(out.pp));
   await go(p, 'leads'); expect(!(await p.$(`#ldRows li[data-lead="${L1.id}"]`)) && /Now a property file/.test(await txt(p, `#ldClosed li[data-lead="${L1.id}"]`)) && !!(await p.$(`#ldClosed li[data-lead="${L1.id}"] a[data-plink="properties/${P1L}"]`)), 'the lead leaves the list and points at the file');
   await go(p, 'properties', 1200); expect((await p.$$eval('tr[data-prop]', l => l.map(x => x.dataset.prop))).includes(P1L), 'and the file is on Properties');
@@ -364,6 +366,13 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   out.shotAtFile = { kept: await txt(p, '#ldShotKept'), img: !!(await p.$('#ldShotKept img')), link: !!(await p.$('#ldShotKept a[data-plink="properties/P1"]')), docs: (d.property_documents || []).filter(x => x.property_id === 'P1').length - docs0, leads: d.leads.length - nL, at: await at(p) };
   const lf = d.leads[d.leads.length - 1];
   expect(/property file/.test(out.shotAtFile.kept) && out.shotAtFile.img && out.shotAtFile.link && out.shotAtFile.docs === 0 && out.shotAtFile.leads === 1 && lf.property_id === 'P1' && !!lf.became_file_at, '(third review) at a file\'s address: lead saved, no document on the file, the screenshot kept on the page with the link: ' + JSON.stringify(out.shotAtFile));
+  // (7 Dec) after the kept view Save is off, and changing the address turns it on again; the next capture saves normally with no screenshot carried over
+  expect(await p.isDisabled('#ldSave'), '(7 Dec) the kept view leaves Save off for that lead');
+  await p.fill('#ldPlace', '70 Fresh Street, Kenmure, Dunedin'); await p.dispatchEvent('#ldPlace', 'input'); await wait(p, 300);
+  expect(!(await p.isDisabled('#ldSave')) && !(await p.$('#ldShotKept')) && !(await p.textContent('#ldShotName')), '(7 Dec) a new address: Save is on again, the kept view and screenshot are gone');
+  const nL2 = (await db(p)).leads.length, docs1 = ((await db(p)).property_documents || []).length;
+  await p.click('#ldSave'); await wait(p, 1800); d = await db(p);
+  expect(d.leads.length === nL2 + 1 && ((d.property_documents || []).length === docs1) && /\/portal\/leads\//.test(await at(p)), '(7 Dec) the next capture saves normally, and the earlier screenshot went nowhere');
   // a former owner named on a lead at the file's address stays a former owner
   await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.crm_contacts.push({ id: 'FO', kind: 'person', display_name: 'Former Owner', relationship: 'contact', created_at: t, updated_at: t });
     d.crm_property_links.push({ id: 'FOL', contact_id: 'FO', property_id: 'P1', role: 'owner', is_current: false, started_on: '2010-01-01', ended_on: '2020-01-01', source: 'property_people', created_at: t, updated_at: t }); localStorage.setItem('mockdb', JSON.stringify(d)); });
@@ -403,6 +412,12 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.fill(`#fvLN-${qc}`, 'Met At Door'); await p.click(`[data-fvleadname="${qc}"]`); await wait(p, 800); await p.click('#fvSendNow').catch(() => null); await wait(p, 2500); d = await db(p);
   out.nameless = (d.property_people || []).filter(x => x.property_id === rq.property_id).map(x => [x.legal_name, x.phone]);
   expect(out.nameless.length === 1 && out.nameless[0][0] === 'Met At Door' && /555 ?0199/.test(out.nameless[0][1]) && (d.crm_contacts.find(c => c.id === qc) || {}).display_name === 'Met At Door', '(second review) named at the door, filed with the phone carried: ' + JSON.stringify(out.nameless));
+  // (7 Dec, Tim's rule) "Here" did not make them a contact: still a lead, with the lead now a property file; "I've connected" is there and works
+  expect((d.crm_contacts.find(c => c.id === qc) || {}).relationship === 'lead' && !(await p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'))).includes('rpc:agent_lead_met'), '(7 Dec) after "Here" the person is still a lead, and the page made no agent_lead_met call');
+  await go(p, 'leads/' + rq.id, 1200);
+  expect(!!(await p.$('#ldFileCard')) && (await p.isEnabled('#ldConnect')), '(7 Dec) on a lead that became a property file, "I\'ve connected" is still there');
+  await p.click('#ldConnect'); await wait(p, 900); d = await db(p);
+  expect((d.crm_contacts.find(c => c.id === qc) || {}).relationship === 'contact' && !!d.leads.find(l => l.id === rq.id).connected_at, '(7 Dec) "I\'ve connected" then makes them a contact');
   await go(p, '', 800);
 
   // ── 10. The database refuses what would hide a file or open a lead ──

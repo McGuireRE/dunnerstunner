@@ -19914,8 +19914,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         box.innerHTML = `<h3>From your lead</h3><p class="small">Tap anyone who is here. Their name and number come with them; an email only if they gave it to you.</p>${lp.map(x => `<div class="card tight fv-carry"><div><strong translate="no">${esc(x.name || 'Someone')}</strong><br><span class="small">Owner, from your lead</span></div><button class="btn ghost" type="button" data-fvlead="${esc(x.contact_id)}">Here</button></div>`).join('')}`;
         const here = (b, x, name) => {
           v.people.push({ key: fvUid(), name, email: x.email || '', phone: x.phone || '', owner: true, dm: null, here: true, lead_contact: x.contact_id, rev: 1, srev: 0 });
-          // he has met them: a contact now, dormant, as "I've connected" makes them (after the review)
-          sb.rpc('agent_lead_met', { p_property: v.pid, p_contact: x.contact_id }).then(() => null, () => null);
+          // Tim, 7 Dec 2026: "Here" marks them present only; a person stays a lead until he taps "I've connected".
           fvTouch(v, null, true); atBtn(b, 'Added as here.', 'ok'); setTimeout(() => fvDraw(v), 400); };
         $$('[data-fvlead]', box).forEach(b => b.addEventListener('click', () => { const x = lp.find(y => y.contact_id === b.dataset.fvlead);
           if (String(x.name || '').trim()) return here(b, x, x.name);
@@ -20565,14 +20564,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // (weak signal): the records are read again and the match shown, and "It's a different property" is offered beside the refusal
     let forceDiff = false;
     const refRow = $('#ldRefDiffRow');
-    $('#ldPlace').addEventListener('input', () => { chosen = null; forceDiff = false; refRow.style.display = 'none'; wasFile(); });
+    // after the "screenshot kept" view Save is off (that lead is saved). Changing the address starts the next capture: Save is on again, the kept
+    // view and its screenshot go (a screenshot is never carried to another lead, and never uploaded onto a file)
+    let keptView = false;
+    const leaveKept = () => { if (!keptView) return; keptView = false; shot = null; $('#ldShot').value = ''; $('#ldShotName').textContent = ''; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
+    $('#ldPlace').addEventListener('input', () => { leaveKept(); chosen = null; forceDiff = false; refRow.style.display = 'none'; wasFile(); });
     const readProps = async () => { try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps(d || []); return true; } catch (_) { return false; } };
     (async () => {
       await readProps();
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
-    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
+    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { leaveKept(); const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
     $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
@@ -20592,7 +20595,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!r || !okId(r.id)) return;
       // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
       if (shot && r.file && okId(r.property_id)) {
-        JDIRTY = false; b.disabled = true; $('#ldRefDiffRow').style.display = 'none';
+        JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card note tight'; box.id = 'ldShotKept';
         box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}">`;
         b.closest('.toolbar').after(box); return;
