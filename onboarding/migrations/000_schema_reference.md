@@ -1128,7 +1128,9 @@ existing function, trigger or policy is changed. Applying it changes nothing any
   `agent_leads`, `agent_lead_get`, `agent_person_get`, `agent_people`, `agent_lead_people_for(property)` (given emails only).
   Internal: `lead_text`, `lead_addr`, `lead_property_for` (exact address match, the first visit's lock), `lead_method`, `lead_person_json`.
 - A contact avenue's mark only ever moves towards given (`lead_method`): found is set only on a row 059 makes as found; a row with no mark
-  or marked given is never made found; a found one becomes given when Tim says so. Owner links from a lead are reopened only when the link
+  or marked given is never made found; a found one is never changed by a capture or an add, whatever is sent, and becomes given only by
+  `agent_contact_method` with `given_now` (Tim's "They've given me this now" on that avenue). `agent_lead_person` and
+  `agent_contact_method` say `kept_found` when an avenue sent was already found; `agent_lead_create` says `file` when the place is a file. Owner links from a lead are reopened only when the link
   came from a lead (a link a file ended stays ended). `agent_lead_note` refuses once the place is a property file.
 - After the independent review: two existing functions are tightened, each replaced from its live definition with only one change:
   `qa_mine` ignores an email method marked found (so a found email never reads a vendor's answers); `agent_person_link_resolve` carries

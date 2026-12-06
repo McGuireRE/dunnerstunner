@@ -3,7 +3,7 @@
 -- case; a line in CAPITALS means a value was wrong or something that should have been refused was allowed. The agent is simulated with
 -- request.jwt.claims. Made-up names and addresses only ("Owner One", "12 Sample Place"); nothing sends email.
 do $t$
-declare out text := ''; r jsonb; x text; n int; m int; b boolean;
+declare out text := ''; r jsonb; r2 jsonb; x text; n int; m int; b boolean;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := json_build_object('email', 'owner.one@example.com', 'sub', '33333333-3333-3333-3333-333333333333', 'role', 'authenticated')::text;
   sig0 bigint; sigsha text; sig1 bigint; sigsha1 text; g0 text; g1 text; props0 bigint; c0 bigint; rel0 bigint;
@@ -114,7 +114,7 @@ begin
   r := public.agent_contact_method(c1, '{"kind":"social","label":"Messenger","value":"owner.one.sample","got":"found","where":"Facebook group"}');
   if r->>'label' <> 'Messenger' or r->>'got' <> 'found' then out := out || 'A SOCIAL AVENUE WRONG; '; end if;
   r := public.agent_contact_method(c1, '{"kind":"email","value":"owner.one@example.com","got":"given"}');
-  if r->>'got' <> 'given' then out := out || 'GIVEN DIDN''T WIN OVER FOUND; '; end if;
+  if r->>'got' <> 'found' or not (r->>'kept_found')::boolean then out := out || 'A FOUND EMAIL ADDED AGAIN AS GIVEN TURNED GIVEN; '; end if;   -- (third review)
   update public.crm_contact_methods set got = 'found' where contact_id = c1 and kind = 'email';   -- back to found for the First visit check below
   r := public.agent_contact_owns(c1, '{"address":"3 Former Street, Liberton, Dunedin","current":false,"started_on":"2015-02-01","ended_on":"2020-06-30","notes":"Sold 2020"}'); ow := (r->>'property_id')::uuid;
   if not (select profile_only from public.properties where id = ow) or r->>'source' <> 'relab_tim' or (r->>'is_current')::boolean then out := out || 'AN OWNED PROPERTY WRONG ' || r::text || '; '; end if;
@@ -259,9 +259,27 @@ begin
   select count(*) into n from public.qa_answers where property_id = vp; execute 'reset role';
   if n <> 1 then out := out || 'THE VENDOR LOST THEIR ANSWERS (' || n || '); '; end if;
   perform set_config('request.jwt.claims', agent, true);
-  -- found becomes given when Tim says they gave it
-  perform public.agent_contact_method(vc, '{"kind":"email","value":"found.one@example.com","got":"given"}');
+  -- (third review) found never turns given by a capture or an add, whatever is sent: only Tim's own act on that avenue
+  r2 := public.agent_lead_person((r->>'id')::uuid, jsonb_build_object('as', 'owner', 'contact_id', vc, 'email', 'found.one@example.com'));   -- default: given
+  if not coalesce((r2->>'kept_found')::boolean, false) then out := out || 'ADD SOMEONE DID NOT SAY IT WAS ALREADY FOUND; '; end if;
+  r2 := public.agent_contact_method(vc, '{"kind":"email","value":"found.one@example.com","got":"given"}');
+  if not coalesce((r2->>'kept_found')::boolean, false) then out := out || 'ADD A WAY DID NOT SAY IT WAS ALREADY FOUND; '; end if;
+  x := (select got from public.crm_contact_methods where contact_id = vc and value_norm = 'found.one@example.com');
+  out := out || 'found after capture and add as given: ' || x || '; ';
+  if x <> 'found' then out := out || 'A FOUND EMAIL TURNED GIVEN WITHOUT TIM CHOOSING IT; '; end if;
+  perform set_config('request.jwt.claims', found_claims, true); execute 'set local role authenticated';
+  select count(*) into n from public.qa_answers where property_id = vp; execute 'reset role';
+  if n <> 0 then out := out || 'THE FOUND EMAIL READ ANSWERS (' || n || '); '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  begin perform public.agent_contact_method(vc, jsonb_build_object('given_now', true, 'id', (select id from public.crm_contact_methods where contact_id = vc and value_norm = 'given.one@example.com')));
+    out := out || 'AN UNMARKED AVENUE WAS MARKED GIVEN BY THE FOUND-ONLY ACT; '; exception when others then null; end;
+  perform public.agent_contact_method(vc, jsonb_build_object('given_now', true, 'id', (select id from public.crm_contact_methods where contact_id = vc and value_norm = 'found.one@example.com')));
   if (select got from public.crm_contact_methods where contact_id = vc and value_norm = 'found.one@example.com') <> 'given' then out := out || 'FOUND DID NOT BECOME GIVEN; '; end if;
+  perform set_config('request.jwt.claims', found_claims, true); execute 'set local role authenticated';
+  select count(*) into n from public.qa_answers where property_id = vp; execute 'reset role';
+  out := out || 'found.one after "given now" reads ' || n || '; ';
+  if n < 1 then out := out || 'GIVEN NOW, THE EMAIL STILL READS NOTHING; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
   -- a former owner named on a lead: the link the file ended stays ended
   insert into public.crm_contacts (display_name) values ('Former Owner') returning id into cb;
   insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, source) values (cb, vp, 'owner', false, '2010-01-01', '2020-01-01', 'property_people');

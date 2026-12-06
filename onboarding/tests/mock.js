@@ -609,7 +609,7 @@ function leadMethod(cid,kind,value,label,got,where,on){ let v=String(value||'').
   if(k==='email'){ v=v.toLowerCase(); if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v)) throw new Error('Check the email address'); }
   const vn=k==='email'?v:['mobile','phone'].includes(k)?digits:v.toLowerCase(); let m=CM().find(x=>x.contact_id===cid&&x.kind===k&&x.value_norm===vn);
   if(!m){ m={id:uid(),contact_id:cid,kind:k,label:(label||'').trim()||null,value:v,value_norm:vn,is_primary:!CM().some(x=>x.contact_id===cid&&(x.kind===k||(['mobile','phone'].includes(k)&&['mobile','phone'].includes(x.kind)))),opted_out_at:null,bounced_at:null,source:'lead',got,found_where:got==='found'?((where||'').trim()||null):null,found_on:got==='found'?(on||now().slice(0,10)):null,created_at:stamp()}; CM().push(m); }
-  else { m.got=got==='given'?'given':m.got; m.label=m.label||((label||'').trim()||null); if(got==='found'&&m.got==='found'){ m.found_where=m.found_where||((where||'').trim()||null); m.found_on=m.found_on||(on||now().slice(0,10)); } }
+  else { m.got=m.got==null&&got==='given'?'given':m.got; m.label=m.label||((label||'').trim()||null); if(got==='found'&&m.got==='found'){ m.found_where=m.found_where||((where||'').trim()||null); m.found_on=m.found_on||(on||now().slice(0,10)); } }
   return m.id; }
 const ctName=c=>(c&&(c.display_name||c.legal_name||c.preferred_name))||'';   // '' is "Name not known"
 const leadPersonJson=cid=>{ const c=CT().find(x=>x.id===cid); if(!c) return null; return {id:c.id,name:ctName(c),legal_name:c.legal_name||null,preferred_name:c.preferred_name||null,relationship:ctRel(c),temperature:ctTemp(c),notes:c.notes||null,last_contacted_at:c.last_contacted_at||null,marketing_consent:c.marketing_consent||'unknown',
@@ -636,7 +636,7 @@ function leadRpc(name,a,me){
     LD().push(l); let person=null;
     if(pid&&!(PT().find(x=>x.id===pid)||{}).profile_only) l.became_file_at=now();   // Leads holds only what has no file yet
     if(String(p.name||'').trim()||String(p.email||'').trim()||String(p.phone||'').trim()||String(p.social||'').trim()){ const r=leadRpcSync('agent_lead_person',{p_id:l.id,p:{as:'main',name:p.name,email:p.email,email_got:p.email_got||'given',email_where:p.email_where,phone:p.phone,phone_got:p.phone_got||'given',phone_where:p.phone_where,social:p.social,social_label:p.social_label,social_got:p.social_got||p.email_got||'given',social_where:p.social_where||p.email_where}},me); if(r.error) return bad(r.error); person=r.data; }
-    save(); return ok({id:l.id,property_id:pid,matched,made,person}); }
+    save(); return ok({id:l.id,property_id:pid,matched,made,person,file:!!pid&&!(PT().find(x=>x.id===pid)||{}).profile_only}); }
   if(name==='agent_lead_person'){ const r=leadRpcSync(name,a,me); return r.error?bad(r.error):(save(),ok(r.data)); }
   if(name==='agent_lead_save'){ const l=L(a.p_id), p=a.p||{};
     ['place','came_from','link','told_by','said','notes'].forEach(k=>{ if(k in p) l[k]=lTxt(p,k,{place:300,came_from:200,link:1000,told_by:200,said:4000,notes:20000}[k]); });
@@ -661,7 +661,9 @@ function leadRpc(name,a,me){
     c.updated_at=now(); save(); return ok(c); }
   if(name==='agent_contact_method'){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) return bad('Person not found'); const p=a.p||{};
     if(p.remove){ const m=CM().find(x=>x.id===p.id&&x.contact_id===c.id); if(!m) return bad('Not found'); if(!['lead','tim'].includes(m.source)) return bad('This came from a property file or a form, so it stays'); DB.crm_contact_methods=CM().filter(x=>x!==m); save(); return ok({removed:m.id}); }
-    const id=leadMethod(c.id,p.kind||'',p.value,p.label,p.got,p.where,/^\d{4}-\d{2}-\d{2}$/.test(String(p.on||''))?p.on:null); if(!id) return bad('Type it first'); save(); return ok(CM().find(x=>x.id===id)); }
+    if(p.given_now){ const m=CM().find(x=>x.id===p.id&&x.contact_id===c.id&&x.got==='found'); if(!m) return bad('Only a found way to reach them can be marked given'); m.got='given'; save(); return ok(m); }   // the one way found becomes given
+    const fnd=CM().filter(x=>x.contact_id===c.id&&x.got==='found').map(x=>x.id);
+    const id=leadMethod(c.id,p.kind||'',p.value,p.label,p.got,p.where,/^\d{4}-\d{2}-\d{2}$/.test(String(p.on||''))?p.on:null); if(!id) return bad('Type it first'); save(); return ok(Object.assign({},CM().find(x=>x.id===id),{kept_found:fnd.includes(id)})); }
   if(name==='agent_contact_owns'){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) return bad('Person not found'); const p=a.p||{};
     if(p.remove){ const x=CPL().find(y=>y.id===p.id&&y.contact_id===c.id); if(!x) return bad('Not found'); if(x.source!=='relab_tim') return bad('This link came from a property file or a lead, so it stays'); DB.crm_property_links=CPL().filter(y=>y!==x); save(); return ok({removed:x.id}); }
     if(leadAddr(p.address).length<3) return bad('Add the address'); const d=v=>/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))?v:null, s=d(p.started_on), e=d(p.ended_on); if(s&&e&&e<s) return bad('The end comes before the start');
@@ -738,9 +740,10 @@ function leadRpcSync(name,a,me){ try{
     if(!nm&&!em){ const c={id:uid(),kind:'person',display_name:'',legal_name:null,preferred_name:null,lead_source:'lead',marketing_consent:'unknown',status:'active',aml_status:'none',relationship:'lead',temperature:'dormant',created_at:stamp(),updated_at:now()}; CT().push(c); cid=c.id; mb='new'; }   // "Name not known", never named after the number
     else { const f=personFind(nm,null,em,l.property_id,true,'lead'); if(!f) return {error:'Add a name or an email'}; cid=f.id; mb=f.by; dbt=f.doubt||null;
       if(mb==='new'){ const c=CT().find(x=>x.id===cid); c.relationship='lead'; c.temperature='dormant'; if(!nm) c.display_name=''; } } }
-  if(em) leadMethod(cid,'email',em,null,p.email_got||'given',p.email_where,null);
-  if(ph) leadMethod(cid,'phone',ph,null,p.phone_got||'given',p.phone_where,null);
-  if(so) leadMethod(cid,'social',so,p.social_label,p.social_got||'given',p.social_where,null);
+  const fnd=CM().filter(x=>x.contact_id===cid&&x.got==='found').map(x=>x.id); let kf=false;
+  if(em) kf=fnd.includes(leadMethod(cid,'email',em,null,p.email_got||'given',p.email_where,null))||kf;
+  if(ph) kf=fnd.includes(leadMethod(cid,'phone',ph,null,p.phone_got||'given',p.phone_where,null))||kf;
+  if(so) kf=fnd.includes(leadMethod(cid,'social',so,p.social_label,p.social_got||'given',p.social_where,null))||kf;
   const owner=p.owner!==false;
   // "the person to connect with instead": the first person's owner link from this lead ends
   if(as==='main'&&l.contact_id&&l.contact_id!==cid&&l.property_id) CPL().filter(x=>x.contact_id===l.contact_id&&x.property_id===l.property_id&&x.role==='owner'&&x.source==='lead').forEach(x=>{ x.is_current=false; x.ended_on=x.ended_on||now().slice(0,10); });
@@ -749,7 +752,7 @@ function leadRpcSync(name,a,me){ try{
   if(as==='told_by') l.told_by_contact_id=cid;
   if(!['main','owner','told_by'].includes(as)){ const of=p.of_contact||l.contact_id; if(!of) return {error:'Add the person to connect with first'}; if(of===cid) return {error:'That is the same person'};
     if(!CRR().some(r=>r.from_contact_id===of&&r.to_contact_id===cid&&r.relationship===as)) CRR().push({id:uid(),from_contact_id:of,to_contact_id:cid,relationship:as,notes:lTxt(p,'note',500)||null,started_on:now().slice(0,10),created_at:stamp()}); }
-  l.updated_at=now(); return {data:{contact_id:cid,matched_by:mb,doubt:dbt}};
+  l.updated_at=now(); return {data:{contact_id:cid,matched_by:mb,doubt:dbt,kept_found:kf}};
   }catch(e){ return {error:e.message}; } }
 function rpc(name,a){ logCall('rpc:'+name); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
   // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)

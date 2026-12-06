@@ -340,10 +340,30 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(!r0.err && (await vMark()) === null, '(second review) a join leaves it unmarked: ' + (r0.err || await vMark()));
   const vAfter = await vendorReads(); out.vendorReads = [vBefore, vAfter];
   expect(/P1/.test(vBefore) && vAfter === vBefore, '(second review) the vendor reads exactly what they read before: ' + JSON.stringify(out.vendorReads));
-  // found becomes given when Tim says they gave it
+  // (third review) found never turns given by a capture or an add, whatever is sent; only "They've given me this now" on that avenue
   const rg = await cap({ kind: 'buyer', place: 'Given later', name: 'Given Later', email: 'given.later@example.com', email_got: 'found', email_where: 'Facebook' });
-  r0 = await rpc(p, 'agent_contact_method', { p_contact: rg.person.contact_id, p: { kind: 'email', value: 'given.later@example.com', got: 'given' } });
-  expect(!r0.err && ((await db(p)).crm_contact_methods.find(m => m.contact_id === rg.person.contact_id && m.value_norm === 'given.later@example.com') || {}).got === 'given', '(second review) found becomes given when they give it');
+  const gc = rg.person.contact_id, gMark = async () => ((await db(p)).crm_contact_methods.find(m => m.contact_id === gc && m.value_norm === 'given.later@example.com') || {}).got;
+  const rg2 = await cap({ kind: 'buyer', place: 'Given later again', name: 'Given Later', email: 'given.later@example.com' });   // the default: given
+  expect(rg2.person && rg2.person.contact_id === gc && rg2.person.kept_found === true && (await gMark()) === 'found', '(third review) captured again with the default, it stays found and says so: ' + JSON.stringify([rg2.person, await gMark()]));
+  r0 = await rpc(p, 'agent_contact_method', { p_contact: gc, p: { kind: 'email', value: 'given.later@example.com', got: 'given' } });
+  expect(!r0.err && r0.data.kept_found === true && (await gMark()) === 'found', '(third review) added again as given, it stays found: ' + (await gMark()));
+  await go(p, 'people/' + gc, 1200); await p.click('#ppAddM summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'given.later@example.com'); await p.click('#ppMSave');
+  await p.waitForFunction(() => /You already have this as found/.test(document.body.textContent), null, { timeout: 4000 }).catch(() => null);
+  expect(/You already have this as found/.test(await p.evaluate(() => document.body.textContent)) && (await gMark()) === 'found', '(third review) the page says "You already have this as found"');
+  await wait(p, 600); const gm = (await db(p)).crm_contact_methods.find(m => m.contact_id === gc && m.value_norm === 'given.later@example.com');
+  expect(!!(await p.$(`[data-mgiven="${gm.id}"]`)), '(third review) a found avenue has "They\'ve given me this now"');
+  await p.click(`[data-mgiven="${gm.id}"]`); await wait(p, 1000);
+  expect((await gMark()) === 'given' && !(await p.$(`[data-mgiven="${gm.id}"]`)), '(third review) Tim\'s own act makes it given: ' + (await gMark()));
+  r0 = await rpc(p, 'agent_contact_method', { p_contact: 'VV', p: { given_now: true, id: 'VVM' } });
+  expect(r0.err && (await vMark()) === null, '(third review) the act is for found avenues only: an unmarked one is left alone');
+  // (third review) quick capture never writes onto a property file: the screenshot stays on the page, with the link
+  const docs0 = ((await db(p)).property_documents || []).filter(x => x.property_id === 'P1').length, nL = (await db(p)).leads.length;
+  await go(p, 'leads/new', 1500); await p.fill('#ldPlace', '3 Example Road, Pine Hill, Dunedin'); await p.dispatchEvent('#ldPlace', 'input'); await wait(p, 300);
+  await p.click('[data-ld-prop="P1"]'); await wait(p, 200);
+  await p.setInputFiles('#ldShot', { name: 'post.png', mimeType: 'image/png', buffer: png }); await p.click('#ldSave'); await wait(p, 2500); d = await db(p);
+  out.shotAtFile = { kept: await txt(p, '#ldShotKept'), img: !!(await p.$('#ldShotKept img')), link: !!(await p.$('#ldShotKept a[data-plink="properties/P1"]')), docs: (d.property_documents || []).filter(x => x.property_id === 'P1').length - docs0, leads: d.leads.length - nL, at: await at(p) };
+  const lf = d.leads[d.leads.length - 1];
+  expect(/property file/.test(out.shotAtFile.kept) && out.shotAtFile.img && out.shotAtFile.link && out.shotAtFile.docs === 0 && out.shotAtFile.leads === 1 && lf.property_id === 'P1' && !!lf.became_file_at, '(third review) at a file\'s address: lead saved, no document on the file, the screenshot kept on the page with the link: ' + JSON.stringify(out.shotAtFile));
   // a former owner named on a lead at the file's address stays a former owner
   await p.evaluate(() => { const d = window.__mockDB, t = new Date().toISOString(); d.crm_contacts.push({ id: 'FO', kind: 'person', display_name: 'Former Owner', relationship: 'contact', created_at: t, updated_at: t });
     d.crm_property_links.push({ id: 'FOL', contact_id: 'FO', property_id: 'P1', role: 'owner', is_current: false, started_on: '2010-01-01', ended_on: '2020-01-01', source: 'property_people', created_at: t, updated_at: t }); localStorage.setItem('mockdb', JSON.stringify(d)); });

@@ -164,7 +164,8 @@ begin
 end $$;
 -- one way to reach a person (email, mobile, phone, address, website, social), with how Tim got it. The mark only ever moves towards
 -- given (second review, 6 December 2026): found is set only on a row made here as found; a row with no mark (it came from a file or a
--- form) or marked given is never made found; a found row becomes given when Tim says they gave it.
+-- form) or marked given is never made found. A found row is never changed here, whatever is sent (third review): it becomes given only
+-- by Tim's own act on that avenue (agent_contact_method with given_now). An unmarked row may take "given".
 create or replace function public.lead_method(p_contact uuid, p_kind text, p_value text, p_label text, p_got text, p_where text, p_on date) returns uuid
 language plpgsql security definer set search_path = public as $$
 declare v text := btrim(coalesce(p_value, '')); mid uuid; k text := p_kind;
@@ -180,7 +181,9 @@ begin
           not exists (select 1 from public.crm_contact_methods x where x.contact_id = p_contact and (x.kind = k or (k in ('mobile', 'phone') and x.kind in ('mobile', 'phone')))),
           'lead', p_got, case when p_got = 'found' then nullif(btrim(coalesce(p_where, '')), '') end, case when p_got = 'found' then coalesce(p_on, current_date) end)
   on conflict (contact_id, kind, value_norm) do update set
-    got = case when excluded.got = 'given' then 'given' else m.got end,
+    -- (third review) an existing mark is never changed here: found stays found whatever is sent (it becomes given only by Tim's own
+    -- act on that avenue, agent_contact_method with given_now); only an unmarked row may take "given"
+    got = case when m.got is null and excluded.got = 'given' then 'given' else m.got end,
     label = coalesce(m.label, excluded.label),
     found_where = case when m.got = 'found' then coalesce(m.found_where, excluded.found_where) else m.found_where end,
     found_on = case when m.got = 'found' then coalesce(m.found_on, excluded.found_on) else m.found_on end
@@ -238,7 +241,9 @@ begin
       'email_where', p->>'email_where', 'phone', p->>'phone', 'phone_got', coalesce(p->>'phone_got', 'given'), 'phone_where', p->>'phone_where',
       'social', p->>'social', 'social_label', p->>'social_label', 'social_got', coalesce(p->>'social_got', p->>'email_got', 'given'), 'social_where', coalesce(p->>'social_where', p->>'email_where')));
   end if;
-  return jsonb_build_object('id', lid, 'property_id', pid, 'matched', matched, 'made', made, 'person', person);
+  -- file: the place is already a property file (the page then keeps a screenshot off it and says where to add it)
+  return jsonb_build_object('id', lid, 'property_id', pid, 'matched', matched, 'made', made, 'person', person,
+    'file', pid is not null and not coalesce((select profile_only from public.properties where id = pid), false));
 end $$;
 
 -- the lead's own words and notes; a seller's address while its property is still a profile
@@ -282,7 +287,7 @@ end $$;
 -- main person (partner, family, referred_by, lawyer, neighbour, friend, other). Found or made through the LW0 matching (person_find);
 -- a person made here is a lead until Tim connects. Never written to property_people, prelistings or agreement_people.
 create or replace function public.agent_lead_person(p_id uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare l public.leads; a text := coalesce(p->>'as', ''); cid uuid; mb text; dbt text; dc uuid; nm text; em text; ph text; so text; ofc uuid;
+declare l public.leads; a text := coalesce(p->>'as', ''); cid uuid; mb text; dbt text; dc uuid; nm text; em text; ph text; so text; ofc uuid; kf boolean := false; fnd uuid[];
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into l from public.leads where id = p_id for update;
@@ -309,9 +314,11 @@ begin
       if mb = 'new' then update public.crm_contacts set relationship = 'lead', display_name = case when nm = '' then '' else display_name end where id = cid; end if;
     end if;
   end if;
-  if em <> '' then perform public.lead_method(cid, 'email', em, null, coalesce(p->>'email_got', 'given'), p->>'email_where', null); end if;
-  if ph <> '' then perform public.lead_method(cid, 'phone', ph, null, coalesce(p->>'phone_got', 'given'), p->>'phone_where', null); end if;
-  if so <> '' then perform public.lead_method(cid, 'social', so, p->>'social_label', coalesce(p->>'social_got', 'given'), p->>'social_where', null); end if;
+  -- an avenue sent that the person already has marked found keeps that mark; the page says so
+  fnd := array(select x.id from public.crm_contact_methods x where x.contact_id = cid and x.got = 'found');
+  if em <> '' then kf := public.lead_method(cid, 'email', em, null, coalesce(p->>'email_got', 'given'), p->>'email_where', null) = any(fnd); end if;
+  if ph <> '' then kf := public.lead_method(cid, 'phone', ph, null, coalesce(p->>'phone_got', 'given'), p->>'phone_where', null) = any(fnd) or kf; end if;
+  if so <> '' then kf := public.lead_method(cid, 'social', so, p->>'social_label', coalesce(p->>'social_got', 'given'), p->>'social_where', null) = any(fnd) or kf; end if;
   if a = 'main' then
     -- "the person to connect with instead": the first person's owner link from this lead ends, so they are no longer offered at the First
     -- visit or made a contact on connect (Tim adds them back as another owner if they still own it)
@@ -341,7 +348,7 @@ begin
     insert into public.crm_relationships (from_contact_id, to_contact_id, relationship, notes, started_on)
     values (ofc, cid, a, nullif(public.lead_text(p, 'note', 500), ''), current_date) on conflict (from_contact_id, to_contact_id, relationship) do nothing;
   end if;
-  return jsonb_build_object('contact_id', cid, 'matched_by', mb, 'doubt', dbt);
+  return jsonb_build_object('contact_id', cid, 'matched_by', mb, 'doubt', dbt, 'kept_found', kf);
 end $$;
 
 -- a person's own details: their notes and the name Tim shows them by; and what they want (one seller and one buyer want each,
@@ -385,10 +392,17 @@ end $$;
 
 -- add or take away one way to reach a person (Tim's own and the lead's only; a method another list wrote stays)
 create or replace function public.agent_contact_method(p_contact uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare mid uuid; m public.crm_contact_methods;
+declare mid uuid; m public.crm_contact_methods; kf boolean; fnd uuid[];
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
+  -- (third review) the one way a found avenue becomes given: Tim says, on that avenue, that they have given it to him now
+  if coalesce((p->>'given_now')::boolean, false) then
+    begin mid := (p->>'id')::uuid; exception when others then raise exception 'Not found'; end;
+    update public.crm_contact_methods set got = 'given' where id = mid and contact_id = p_contact and got = 'found' returning * into m;
+    if m.id is null then raise exception 'Only a found way to reach them can be marked given'; end if;
+    return to_jsonb(m);
+  end if;
   if coalesce((p->>'remove')::boolean, false) then
     begin mid := (p->>'id')::uuid; exception when others then raise exception 'Not found'; end;
     select * into m from public.crm_contact_methods where id = mid and contact_id = p_contact;
@@ -397,10 +411,13 @@ begin
     delete from public.crm_contact_methods where id = m.id;
     return jsonb_build_object('removed', m.id);
   end if;
+  -- the avenues already marked found before this call: one sent again keeps its mark, and the page says "You already have this as found"
+  fnd := array(select x.id from public.crm_contact_methods x where x.contact_id = p_contact and x.got = 'found');
   mid := public.lead_method(p_contact, coalesce(p->>'kind', ''), p->>'value', p->>'label', p->>'got', p->>'where',
     case when coalesce(p->>'on', '') ~ '^\d{4}-\d{2}-\d{2}$' then (p->>'on')::date end);
   if mid is null then raise exception 'Type it first'; end if;
-  return (select to_jsonb(x) from public.crm_contact_methods x where x.id = mid);
+  kf := mid = any(fnd);
+  return (select to_jsonb(x) || jsonb_build_object('kept_found', coalesce(kf, false)) from public.crm_contact_methods x where x.id = mid);
 end $$;
 
 -- everything a person owns now or owned before, from Tim's Relab lookups typed in: each a profile-only property (or the property on

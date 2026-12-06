@@ -142,10 +142,13 @@ affected today. For Tim: whether his own seller-profile notes should ever feed "
   Removed file still within its 30 days.
 - Second review: a contact avenue's mark only moves towards given (never onto an email that came from a file or a form, so a vendor
   never loses their own answers); a former owner's ended link is never revived by a lead; a lead whose place is already a property file
-  shows the sighting, its people and touches, and one link to the file for photos, documents, notes and the profile. A screenshot added
-  at quick capture at an address that is already a file lands on that file as an agency paper ("Post or listing screenshot", never
-  shared or exported), so it counts as a document on it (and so keeps that file from 058's Remove). A lead's person with no name is asked
+  shows the sighting, its people and touches, and one link to the file for photos, documents, notes and the profile. Quick capture never
+  writes onto a property file (third review): at an address that is already a file the lead is saved ("Now a property file") but a
+  screenshot is not uploaded; it stays on the capture page with a line saying the address is a property file and a link to add it there. A lead's person with no name is asked
   for their name when Tim taps "Here" at the First visit (the First visit files nobody without a name or email).
+- Third review: a found avenue never turns given by a capture or an add, whatever is sent (the page says "You already have this as
+  found"); it becomes given only when Tim taps "They've given me this now" on that avenue (`agent_contact_method` with `given_now`).
+  An unmarked row may still take "given"; nothing ever becomes found except a row made as found.
 - Weak signal: quick capture shows at once and offers matches when the records arrive; a failed save keeps every typed word. There is
   no offline queue for the save in this pass (a lead needs a signal to save; photos queue as before). If the records never arrived and
   the database refuses a loose match, the page reads them again, shows the match, and offers "It's a different property" beside the

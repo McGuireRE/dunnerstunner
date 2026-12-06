@@ -10419,8 +10419,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         return;
       }
       if (!r || !okId(r.id)) return;
+      // (third review) quick capture never writes onto a property file: at a file's address the screenshot stays here, with where to add it
+      if (shot && r.file && okId(r.property_id)) {
+        JDIRTY = false; b.disabled = true; $('#ldRefDiffRow').style.display = 'none';
+        const box = document.createElement('div'); box.className = 'card note tight'; box.id = 'ldShotKept';
+        box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}">`;
+        b.closest('.toolbar').after(box); return;
+      }
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
-      JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id);
+      const kept = r.person && r.person.kept_found;
+      JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (kept && $('#ldPage')) toast('You already have this as found. It stays found until you mark it given.'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
     top(); $('#ldPlace').focus();
@@ -10512,7 +10520,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)}</span></div>
         <div class="pf-fact"><span class="k">Relationship</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
         <div class="pf-fact"><span class="k">Temperature</span><span class="v" id="ppTemp">${esc(LEAD_TEMP[c.temperature] || 'Dormant')}</span></div>
-        ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${['lead', 'tim'].includes(m.source) ? ` <button class="btn link ld-rm" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}</div>`).join('')}
+        ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${['lead', 'tim'].includes(m.source) ? ` <button class="btn link ld-rm" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}</div>`).join('')}
         ${c.notes ? `<div class="pf-fact w"><span class="k">Notes</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(c.notes)}</span></div>` : ''}
         ${wantFacts.map(([k, v]) => `<div class="pf-fact"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
       </div>
@@ -10556,7 +10564,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ms = $('#ppMSave'); if (ms) ms.addEventListener('click', async () => {
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
       const r = await leadCall(ms, 'agent_contact_method', { p_contact: c.id, p: { kind: $('#ppMKind').value, label: $('#ppMLabel').value.trim(), value: $('#ppMValue').value.trim(), got, where: got === 'found' ? $('#ppMWhere').value.trim() : '' } });
-      if (r) redraw('Added.'); });
+      if (r) redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.'); });
+    // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
+    $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
     $$('[data-mrm]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: b.dataset.mrm } })) redraw('Removed.'); }));
     const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
       const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
@@ -10661,7 +10671,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (await leadCall(es, 'agent_lead_save', { p_id: id, p: { place: $('#ldEPlace').value.trim(), came_from: $('#ldEFrom').value.trim(), told_by: $('#ldETold').value.trim(), link, said: $('#ldESaid').value.trim(), notes: $('#ldENotes').value.trim() } })) redraw('Saved.'); });
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
       const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where } });
-      if (r) redraw(r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
+      if (r) redraw(r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
     if (p && !pFile) await profPropWire(d, redraw);
     if (pc) profPersonWire(pc, redraw);
     if (msg !== true && typeof msg !== 'string') top();
