@@ -155,7 +155,11 @@ __THEME_JS__
   [['link', { rel: 'manifest', href: base + 'manifest.webmanifest' }], ['meta', { name: 'theme-color', content: '#F7F5F2' }], ['link', { rel: 'apple-touch-icon', href: base + 'icon-192.png' }]]
     .forEach(function (x) { var el = document.createElement(x[0]); for (var k in x[1]) el.setAttribute(k, x[1][k]); document.head.appendChild(el); });
   if ('serviceWorker' in navigator) {
-    try { navigator.serviceWorker.register(base + 'sw.js', { scope: base }).catch(function () { }); } catch (e) { }
+    // registered only when the helper file is really there (where it isn't yet, the address gives the not-found page, and the browser
+    // would log a failed registration); with no signal the check fails and the helper already installed carries on as it is
+    fetch(base + 'sw.js', { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+      if (r.ok && /javascript/.test(r.headers.get('content-type') || '')) return navigator.serviceWorker.register(base + 'sw.js', { scope: base });
+    }).catch(function () { });
     // the kept copy was used because the newest was slow to arrive, and the newest has now come: one line offers it
     navigator.serviceWorker.addEventListener('message', function (e) {
       if (!e.data || e.data.type !== 'portal-updated' || document.getElementById('swNew')) return;

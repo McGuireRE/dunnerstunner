@@ -184,3 +184,91 @@ The page selects `properties.profile_only`, so 059 must be applied before the ne
   in order (the same call as that row's "Use this"). A partial failure says how many were used and which were not. A council value beside
   a value already chosen, and values from any other source, keep only their own "Use this". The Found on public records card starts all
   ticked and its default button is Accept; nothing is used before the tap; the which-to-keep choice for a differing value is unchanged.
+
+## Works with no signal (part 2 of the follow-up, 7 December 2026; migration 060, NOT applied)
+
+Tim: "Yes. Save offline" (quick capture saves with no signal; storyboard "1. Fine") and "With no signal too. I would like portal to
+install as an app on android too" (first asked 29 November). The installed app goes ahead on the phone's own screen lock; the portal's
+auto-lock (P3) keeps its later place. Branch `works-no-signal` from c97778e.
+
+### Quick capture kept on the phone
+- Every Save makes a fresh key on the phone (`crypto.randomUUID()`) and sends it as `p.client_key`. With no signal (`navigator.onLine`
+  false, or the portal opened offline), or when the send fails for a network reason (`netErr`), the capture is kept on the phone: "Kept on
+  this phone. It saves by itself when the signal returns." under Save, and the form is cleared for the next one (as after the kept view).
+  If the reply was lost after the database saved it, the same key sent later returns that lead (060), so nothing is made twice.
+- The store: IndexedDB `mre-capture` (store `captures`, key = the capture key), a sibling of the First visit's `mre-fv` with the same shape
+  (kept first, then sent), so the First visit's own store is untouched. Each record: key, by (the sign-in's email), at, p (exactly what is
+  sent), place, state, reason, match, shot. With no IndexedDB the captures are kept in this tab's memory and the line says "This browser
+  can't keep them if the page closes, so keep it open until they are saved" (the First visit's and the uploader's own wording and rule).
+- The screenshot: the one upload queue (`mre-repo`), held with `hold: 'cap:<key>'` and no property until its lead exists; then moved to the
+  lead's property (`rqRehome`, now shared with the First visit's `fvRelease`) and it uploads by itself. Never onto a property file: if the
+  lead landed on a file's address the capture stays on the phone as "Saved" with the kept view's line ("the screenshot stays here: add it
+  on the file") and the picture, until Done. A buyer has no property, so no screenshot (as before).
+- Sending (`capSendAll`): the online event, every 30 seconds, when the portal opens (`portalBoot`), when the portal resumes after opening
+  offline, and "Send now". One at a time (never the same capture twice at once); a network failure stops the round; any other answer is
+  kept with that capture and the next one goes. Outcomes: saved (taken off the phone, then the screenshot as above); a loose address match
+  refused without `different`: "Needs your tap", showing the record the database named, with "Same place" (sent again with that record's
+  id, found by its exact address, exactly as the picker chooses: `property_id`, no address) and "It's a different property" (sent again
+  with `different`); any other refusal: "Didn't save" with the database's reason, "Open it" (back into quick capture with everything,
+  the screenshot too; the kept copy stays until that saves or is kept again) and "Don't keep" (asks first). A sign-in error waits ("Sign in
+  again to send it").
+- Where he sees them: one compact line on quick capture and at the top of the Leads list ("2 captures kept on this phone. They save when
+  the signal returns." with "Send now" when there is signal), those that need him shown open beneath, and a fold "Kept on this phone"
+  listing each (place, kind, when, with a screenshot, its state). Home's Needs you lists each capture that needs his tap or didn't save
+  (the list takes page-side items, so it was simple). With no signal quick capture offers no matches and says "No signal. Matches are
+  checked when it sends." All these views carry the existing "Only you see this" flag (the portal hides it, as on every lead view).
+- Sign-out: kept captures stay on the phone (as photos waiting do) with a question first ("They stay on this phone and save next time you
+  sign in"); each belongs to the sign-in that made it, as First visits and queued photos do.
+
+### The key (060)
+`leads.client_key` (nullable, `^[A-Za-z0-9_-]{8,64}$`, unique where not null). `agent_lead_create` from its live body with lines marked
+060: the key's advisory lock, then a lead holding the key is returned (same shape plus `already_saved`) with nothing made or changed;
+otherwise the key is written onto the new lead; a unique violation on the key undoes the whole save (an inner block) and returns the
+existing lead. Go-live check: the stored body's md5 equals the body between the `$$` marks of `agent_lead_create` in 060
+(3364efa0c0736dc92c971e201350f76c); before applying, the live body's md5 is 059's (3710ea71a0191d261227b5bdd5a33010). `agent_lead_met`
+dropped (nothing calls it: page, functions, mock).
+
+### The portal as an app that opens with no signal
+- How it is served: `portal/index.html` is a small shell written by `build.py` (also as the root `404.html`). It loads, in order, the
+  Supabase library from jsDelivr (`@supabase/supabase-js@2.45.4`), `packages.dunnerstunner.co.nz/catalogue.js` and
+  `packages.dunnerstunner.co.nz/onboarding/portal.js` (the built app, about 2.7 MB: styles, page markup with the logos inline as data
+  addresses, and every script). Fonts come from `packages.dunnerstunner.co.nz/onboarding/assets/fonts/`. It is served at
+  packages.dunnerstunner.co.nz/portal/ (this repository's Pages, CNAME packages.dunnerstunner.co.nz) and at portal.dunnerstunner.co.nz
+  (the separate tiny repository `McGuireRE/portal`, holding a copy of the shell as index.html and 404.html with its CNAME). The vendors'
+  pages are onboarding/index.html at packages.dunnerstunner.co.nz/onboarding, a different file that registers nothing.
+- App label: `portal/manifest.webmanifest`, "McGuire Portal" / "Portal", standalone, start and scope `./` (so /portal/ here and / on the
+  portal address), colours the portal's light page (#F7F5F2), icons 192 and 512 (any: the McGuire "M" circle; maskable: the "M" on the
+  logo's orange to the edges), made from `onboarding/src/logo-light.png` (the M figure, cut out of the circle in the logo, filled white).
+- Offline helper: `portal/sw.js`, registered only by the shell, only in its portal branch, with scope = the portal's base (`/` or
+  `/portal/`). It answers only: portal pages (navigations within its scope, all served by the one shell), the built script, the
+  catalogue, the Supabase library, the site's fonts, its own label and icons. It never answers anything to a Supabase host (database,
+  sign-in, storage, functions) and caches nothing from there. Fresh copy when online, kept copy when not: every answer is fetched with
+  `cache: 'no-cache'`, so the browser checks with the server each time (a 304 when unchanged, so the 2.7 MB script downloads only when it
+  has changed); with signal a normal open always gets the newest build. One exception, said on screen: when a kept copy exists and the
+  network takes more than 8 seconds (very weak signal), the kept copy is used so the portal opens, the newest keeps downloading and is
+  kept, and if it differs the page shows "A new version is ready. Reload". A new helper clears older `portal-` copies and takes over at
+  once (skipWaiting, clients.claim), as wellbeing's does.
+- For portal.dunnerstunner.co.nz: `sw.js`, `manifest.webmanifest` and the four icons must be copied to the root of the portal repository
+  beside index.html and 404.html (the shell registers `/sw.js` there). Until they are, the portal there works exactly as before (the
+  registration fails quietly) and installs as a plain shortcut.
+- Opening from closed with no signal (`portalOffline`): only when the phone holds a stored sign-in (the Supabase client's own storage
+  key) whose email is the one this phone last confirmed as the agent with the database (`mrePortalAgent`, set at each sign-in with
+  signal, removed at sign-out). Then Home shows "No signal. Quick capture and the First visit work; the rest opens when the signal
+  returns." at the top of every page, "+ New lead", the kept captures, and Needs you from the phone only ("The rest of this list needs
+  signal."). Quick capture keeps; the First visit works from its own phone copy (its reads of the database are skipped while opened
+  offline); Leads shows the kept captures and "Your leads need signal"; every other page is "This needs signal. It opens by itself when
+  the signal returns." Nothing is read from the database while offline (every database call a page makes answers at once as "no signal",
+  rather than waiting on the sign-in refresh), and no database answer is kept anywhere to make pages work.
+  A phone that says it has signal but gets no answer to the sign-in check within 12 seconds opens the same way, tried again every 30
+  seconds. No stored sign-in and no signal: the sign-in page says "No signal. Signing in needs signal". Sign-in itself is unchanged.
+- When the signal returns (`portalResume`): the sign-in is refreshed and checked with the database (is_agent) before anything is sent;
+  then the line goes, the photos, First visits, inspections and kept captures send, and a page that needed signal (or Home, or Leads)
+  opens again with the records, without a reload. A sign-in that has gone shows the sign-in page.
+
+### Known limits
+- Opened offline after the sign-in has expired, the stored sign-in is trusted only for what the phone already holds; anything sent waits
+  for the refresh. If the refresh fails for good (signed out elsewhere), the sign-in page shows and kept captures wait for the next sign-in.
+- The worker keeps the starting files only: a page that needs records, a PDF tool or an image on a property is not available offline.
+- Lost signal while the portal is already open behaves as before (pages that need records fail with their own message); only opening
+  from closed is handled by `portalOffline`.
+- Two tabs on one phone could both send one kept capture; the key makes that one lead.

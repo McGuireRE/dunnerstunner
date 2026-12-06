@@ -1141,3 +1141,15 @@ existing function, trigger or policy is changed. Applying it changes nothing any
   adds only people from a lead; `agent_person_get` owns lists owner links only. "Instead" ends the first person's owner link.
 Tests: tests/leads-standin.sql (the live crm tables and helpers 059 builds on), tests/leads-rollback.js/.sql (local stand-in: every check
 passed; also the practice run on live); tests/leads.test.js (the mock mirrors the functions and triggers).
+
+## 060_capture_key.sql (Works with no signal, 7 December 2026; written, NOT applied)
+- `leads.client_key text` (nullable; `^[A-Za-z0-9_-]{8,64}$`), unique index `leads_client_key` where it is not null. Existing leads keep
+  none. Quick capture makes a fresh key on the phone for every Save and sends it again unchanged from the phone's kept copy.
+- `agent_lead_create(p)` replaced from its live definition (body md5 before 3710ea71a0191d261227b5bdd5a33010, the same as 059's file)
+  with the lines marked 060 only: `p.client_key` checked; the key's advisory lock taken; a lead already holding the key is returned in the
+  same shape as a fresh save plus `already_saved: true`, and nothing is made or changed; otherwise the key is stored on the new lead; a
+  unique violation on the key (a write the lock never saw) undoes everything the call made and returns the existing lead. No key: as
+  before. Same grants and security (Tim only, security definer, search_path public, closed to PUBLIC and anon).
+- `agent_lead_met(uuid, uuid)` dropped (unused since the 7 December follow-up: "Here" at the First visit only marks a person present).
+Tests: tests/capture-key-rollback.js/.sql (local stand-in chain with 059 applied), tests/capture-key-race.js (two connections),
+tests/no-signal.test.js (the mock mirrors the key and the repeat).

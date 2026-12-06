@@ -10233,11 +10233,21 @@ window.JOURNEY_MEDIA_HINTS = {
   // counted from now until it settles; a query builder (the real client) from when it is awaited. bgRpc is the same call, never counted:
   // background work (the disclosures check saving, the upload queue) uses it and reports in its own place.
   const bgRpc = sb.rpc.bind(sb);
+  // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
+  // read from the database: every call the pages make answers at once as "no signal" (it would otherwise wait on the sign-in refresh),
+  // and pages work from the phone's own stores or say they need signal. bgRpc is left as it is: only the return of the signal
+  // (portalResume) uses it while this is on. AGENT_MARK: the sign-in last confirmed on this phone as the agent (by the database, with
+  // signal), so a stored sign-in of anyone else never opens the portal offline.
+  const OFF = { on: false, resuming: false, needed: false, t: null };
+  const AGENT_MARK = 'mrePortalAgent';
+  const offAns = () => ({ data: null, error: { message: 'Failed to fetch (no signal)' } });
+  const offQuery = () => { const q = new Proxy(function () { }, { get: (t, k) => k === 'then' ? (ok, no) => Promise.resolve(offAns()).then(ok, no) : () => q, apply: () => q }); return q; };
+  { const from0 = sb.from.bind(sb); sb.from = (...a) => OFF.on ? offQuery() : from0(...a); }
   (() => { const wrap = r => { if (!r || typeof r.then !== 'function') return r;
       if (r instanceof Promise) { const c = busyTrack(true); return r.finally(() => busyTrack(false, c)); }
       const t = r.then.bind(r); r.then = (ok, no) => { const c = busyTrack(true); return t(v => { busyTrack(false, c); return ok ? ok(v) : v; }, e => { busyTrack(false, c); if (no) return no(e); throw e; }); }; return r; };
-    sb.rpc = (...a) => wrap(bgRpc(...a));
-    if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => wrap(inv(...a)); } })();
+    sb.rpc = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(bgRpc(...a));
+    if (sb.functions && sb.functions.invoke) { const inv = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = (...a) => OFF.on ? Promise.resolve(offAns()) : wrap(inv(...a)); } })();
 
   /* ───────── helpers ───────── */
   const $ = (s, el = document) => el.querySelector(s);
@@ -10920,11 +10930,6 @@ window.JOURNEY_MEDIA_HINTS = {
 
   /* ───────── auth ───────── */
   let SESSION = null, IS_AGENT = false;
-  // 060: the portal opened from closed with no signal, on a phone that already holds Tim's sign-in (portalOffline). While on, nothing is
-  // read from the database: pages work from the phone's own stores or say they need signal. AGENT_MARK: the sign-in last confirmed here
-  // as the agent (by the database, with signal), so a stored sign-in of anyone else never opens the portal offline.
-  const OFF = { on: false, resuming: false, needed: false, t: null };
-  const AGENT_MARK = 'mrePortalAgent';
 
   /* ───────── language (phase 4) ─────────
      The choice is remembered in this browser, and on the person's own record once they are signed in. Tim's screens
@@ -20346,7 +20351,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { portalChrome();
       // 058: every page of a property file in Removed (its agreement, its questions, a new check) shows the file's notice instead
       const pm = /^properties\/([A-Za-z0-9_-]{1,64})(?:\/|$)/.exec(path);
-      if (pm && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;
+      if (pm && !OFF.on && (await propsGoneQuick()).has(pm[1]) && await propGoneShow(pm[1])) return;   // (060: opened with no signal, a First visit on the phone opens as it is)
       await hit[2](...hit[0].slice(1)); }
     catch (e) { console.error(e); if (CUR === path) viewPortalMissing('This page didn\'t open. Check you have signal, then try again.'); }
     finally { if (ROUTE_OPENING === tok) ROUTE_OPENING = null; portalChrome(); }
@@ -20764,7 +20769,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (it && it.blob) { try { shot = new File([it.blob], it.name || 'screenshot', { type: it.mime }); $('#ldShotName').textContent = shot.name; } catch (_) { } }
     }
     (async () => {
-      await readProps();
+      if (!(await readProps()) && (OFF.on || navigator.onLine === false)) return;   // 060: no signal, nothing to read
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
