@@ -119,9 +119,21 @@ second-hand seller notes saved on its property could be drafted into a vendor-fa
 with `property_id` null, so its answers carry no property and `draftInputs` never reads them. Live has 0 crm_profiles, so nothing is
 affected today. For Tim: whether his own seller-profile notes should ever feed "What I heard from you".
 
-## Lists filtered for profile-only properties
+## Lists filtered for profile-only properties (page code marked `// 059`)
 
-Recorded in the report as built (the page code marks each with `// 059`).
+Left out: `dashData` (Properties page and Home's Needs you, from one read), Draft an offer's property list (`viewOfferPick`), People
+(property_people rows on one are skipped; contacts come from `agent_people`, never a lead). Forms needs no filter (a form needs a
+signed agreement, which a profile-only property never has; any agreement makes it a file). Offered with the mark "On your leads"
+(`propMark`), because choosing one is how it becomes the file: the shared `addrPicker` (New appraisal, Questions before we meet,
+Let's agree), the Disclosures check start and the First visit start (also its offline copy `fvProps`). The property page itself
+(`viewProperty`) opens the lead instead (`leadPropShow`). Not changed, with reason: the vendor journey and pitch reads (`openJourney`,
+`pLoad`) read properties through the vendor's party policy, which a profile-only property never passes; the Sales library links a
+sale to the property at its address (`sales_library_read`, Tim only), and that link now opens the lead.
+Database functions: none needed a filter (see "Checked" above); the address matchers are meant to find a lead's property.
+
+## Start order
+
+The page selects `properties.profile_only`, so 059 must be applied before the new page goes live.
 
 ## Tests
 

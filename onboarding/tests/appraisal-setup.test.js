@@ -100,9 +100,10 @@ function renderWith(src, rec) { const vm = require('vm'); const ctx = { window: 
   expect(out.newUp === 'appraisals', 'its up link goes to Appraisals: ' + out.newUp);
   expect(!(await side(p)), 'chooser: no sideways scroll at 390 light'); await shot(p, 'new_390_light');
   await p.goto(PB + 'processes'); await wait(p);
-  out.tile = await p.evaluate(() => { const t = document.getElementById('homeReport'); return t ? [t.tagName, t.querySelector('.ttl').textContent, t.classList.contains('soon')] : null; });
-  expect(out.tile && out.tile[0] === 'BUTTON' && out.tile[1] === 'Appraisal report' && !out.tile[2], 'Processes: the Appraisal report tile is live: ' + JSON.stringify(out.tile));
-  await p.click('#homeReport'); await wait(p); expect((await at(p)) === '/portal/appraisals/new', 'the tile opens New appraisal');
+  // 059: the Processes address opens Home; the step is one of Home's Start pills
+  out.tile = await p.evaluate(() => { const t = document.querySelector('#pStart [data-step="homeReport"] a'); return t ? [t.tagName, t.textContent.replace(/^\d+/, ''), !!t.closest('.soon')] : null; });
+  expect(out.tile && out.tile[0] === 'A' && out.tile[1] === 'Appraisal report' && !out.tile[2], 'Home: the Appraisal report step is live: ' + JSON.stringify(out.tile));
+  await p.click('#pStart [data-step="homeReport"] a'); await wait(p); expect((await at(p)) === '/portal/appraisals/new', 'the step opens New appraisal');
   await p.goto(PB + 'properties/P1'); await wait(p, 900);
   expect(!!(await p.$('#apsTile a[data-plink="appraisals/new/P1"]')), 'the property file has an Appraisal report entry');
   await p.click('#pf-apr > summary'); await p.click('#apsTile a[data-plink="appraisals/new/P1"]'); await wait(p);

@@ -23,7 +23,8 @@
   ];
   // kinds filed only from their own screen, never from the general uploader: the REINZ agreement blank (Offers tile, migration 019) and
   // a comparables or market report (an appraisal's Comparables screen, migration 035)
-  const SPECIAL_KINDS = [['REINZ agreement blank', 'agency', 0, 0], ['Comparables or market report', 'agency', 0, 0]];
+  // and (059) a screenshot of the post or listing that started a lead, filed from the lead's quick capture or page; never shared or exported
+  const SPECIAL_KINDS = [['REINZ agreement blank', 'agency', 0, 0], ['Comparables or market report', 'agency', 0, 0], ['Post or listing screenshot', 'agency', 0, 0]];
   const FOLDERS = [['photos', 'Photos'], ['title', 'Title and legal'], ['council', 'Council'], ['plans', 'Plans'], ['reports', 'Reports and checks'],
     ['work', 'Work done'], ['systems', 'Appliances and systems'], ['insurance', 'Insurance'], ['rental', 'Rental'], ['valuation', 'Rates and valuation'],
     ['other', 'Other'], ['agency', 'Agency papers']];

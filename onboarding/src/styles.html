@@ -1976,4 +1976,31 @@ html.qa-on { overflow: hidden; }
 #slMedians .what > .small { display: block; }
 .sl-mlist { color: var(--muted); }
 a.pill.sl-pill { text-decoration: none; color: inherit; border: 1px solid var(--line); }
+/* 059: Leads and the shared profile page. Phone first: rows wrap, nothing wider than the screen */
+.pill.lead-pill { background: var(--accent-soft); color: var(--ink); }
+.ld-tabs .chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 40px; }
+.ld-tabs .chip[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.ld-rows li .what, .ld-page .needs li .what { min-width: 0; overflow-wrap: anywhere; }
+.ld-step { text-align: right; max-width: 45%; overflow-wrap: anywhere; }
+.ld-step.due { color: var(--accent); font-weight: 600; }
+@media (max-width: 480px) { .ld-step { text-align: left; max-width: none; } }
+.ld-sub { margin: -4px 0 10px; }
+.ld-page .card h2 { margin-top: 0; }
+.ld-touch { align-items: center; }
+.ld-touch .chip, .ld-more > summary.chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 40px; }
+.ld-more { display: contents; }
+.ld-more > summary { list-style: none; }
+.ld-more > summary::-webkit-details-marker { display: none; }
+.ld-more[open] > summary { border-color: var(--accent); }
+#ldTouchSum { margin-top: 6px; }
+.ld-hint { color: var(--warn); font-weight: 600; }
+.ld-note { margin: 4px 0; overflow-wrap: anywhere; }
+.ld-when { color: var(--muted); }
+.ld-lo { margin-top: 10px; }
+.ld-start .btn, .ld-start .small { flex: none; }
+.p-soon { margin-top: 10px; }
+.p-soon > summary { cursor: pointer; color: var(--muted); min-height: 36px; display: flex; align-items: center; }
+.p-soon p { margin: 4px 0; }
+a.p-person { text-decoration: none; color: inherit; }
+a.p-person strong { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 </style>

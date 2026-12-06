@@ -76,27 +76,26 @@ const out = {}; const errs = [];
     await p.mouse.click(fb.x + 10, fb.y + fb.height / 2); await wait(p, 900); o.afterRow = await at(p);
     expect(o.afterRow !== '/portal/', scheme + ' Home: tapping a row opens it: ' + o.firstNeed + ' -> ' + o.afterRow);
 
-    // Processes: one row each, explanations under question marks
+    // 059: the Processes page is gone (its address opens Home); its question marks are on Home's Start pills, the balloons as before
     await open(p, 'processes');
-    o.proc = await p.evaluate(() => { const m = document.getElementById('pProc'), tiles = Array.from(m.querySelectorAll('.home-tile'));
-      return { flags: 0, h: Math.round(m.getBoundingClientRect().height), tiles: tiles.length, qms: m.querySelectorAll('.qm').length, pairs: tiles.every(t => t.nextElementSibling && t.nextElementSibling.classList.contains('qm') && t.nextElementSibling.dataset.qm === t.querySelector('.txt').textContent),
-        txtShown: tiles.filter(t => getComputedStyle(t.querySelector('.txt')).display !== 'none').length, maxRow: Math.max(...tiles.map(t => Math.round(t.getBoundingClientRect().height))), intro: !!m.querySelector(':scope > p.small'),
-        qmSize: (() => { const r = m.querySelector('.qm').getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; })() }; });
-    o.procFlags = await plainFlags(p); o.procSide = await side(p);
+    o.proc = await p.evaluate(() => { const m = document.getElementById('pStart'), steps = Array.from(m.querySelectorAll('.p-step'));
+      return { steps: steps.length, qms: m.querySelectorAll('.qm').length, pairs: steps.every(s => { const q = s.querySelector('.qm'); return !!q && q.previousElementSibling && q.previousElementSibling.tagName === 'A' && q.dataset.qm.length > 20; }), home: !!document.getElementById('pHome'), proc: !!document.getElementById('pProc') }; });
+    o.procSide = await side(p);
     await shot(p, `processes_${scheme}`);
-    expect(o.proc.tiles === 9 && o.proc.qms === 9 && o.proc.pairs && o.proc.txtShown === 0 && !o.proc.intro, scheme + ' Processes: nine rows, each with its question mark holding its explanation: ' + JSON.stringify(o.proc));
-    expect(o.proc.h <= 844 && o.proc.maxRow <= 84, scheme + ' Processes: about one phone screen (it was 3.4), no row taller than two lines of title: ' + JSON.stringify(o.proc));
-    expect(!o.procSide && o.procFlags === 0, scheme + ' Processes: no sideways scroll, no label');
-    await p.tap('#homeInspect + .qm'); await wait(p, 200); o.tip1 = await tip(p); await shot(p, `processes_tip_${scheme}`);
-    expect(o.tip1 && /Vendor Declaration answers/.test(o.tip1.text) && o.tip1.left >= 8 && o.tip1.right <= 382 && (await at(p)) === '/portal/processes', scheme + ' the question mark opens its balloon inside the screen and does not start the process: ' + JSON.stringify(o.tip1));
-    o.expanded = await p.getAttribute('#homeInspect + .qm', 'aria-expanded');
-    await p.tap('#homeInspect + .qm'); await wait(p, 200); expect(o.expanded === 'true' && (await tip(p)) === null, scheme + ' a second tap closes it');
-    await p.tap('#homeAgree + .qm'); await wait(p, 200); await p.tap('#homeFirst + .qm'); await wait(p, 200); o.tip2 = await tip(p);
-    expect(o.tip2 && /Loose notes/.test(o.tip2.text) && (await p.$$('.qm-tip')).length === 1 && (await p.getAttribute('#homeAgree + .qm', 'aria-expanded')) === 'false', scheme + ' one balloon at a time: ' + JSON.stringify(o.tip2));
+    expect(o.proc.home && !o.proc.proc && o.proc.steps === 7 && o.proc.qms === 7 && o.proc.pairs && (await at(p)) === '/portal/', scheme + ' /processes opens Home: seven steps, each with its question mark holding its explanation: ' + JSON.stringify(o.proc));
+    expect(!o.procSide, scheme + ' Home: no sideways scroll');
+    const qmOf = id => `#pStart [data-step="${id}"] .qm`;
+    await p.$eval('#pStart', e => e.scrollIntoView({ block: 'center' })); await wait(p, 300);   // Home is longer than the old page: in view first, as a scroll closes a balloon
+    await p.tap(qmOf('homeInspect')); await wait(p, 200); o.tip1 = await tip(p); await p.screenshot({ path: path.join(__dirname, 'out', `screen-economy_processes_tip_${scheme}.png`) });   // the screen only: a full-page picture scrolls, which closes a balloon
+    expect(o.tip1 && /Vendor Declaration answers/.test(o.tip1.text) && o.tip1.left >= 8 && o.tip1.right <= 382 && (await at(p)) === '/portal/', scheme + ' the question mark opens its balloon inside the screen and does not start the process: ' + JSON.stringify(o.tip1));
+    o.expanded = await p.getAttribute(qmOf('homeInspect'), 'aria-expanded');
+    await p.tap(qmOf('homeInspect')); await wait(p, 200); expect(o.expanded === 'true' && (await tip(p)) === null, scheme + ' a second tap closes it');
+    await p.tap(qmOf('homeAgree')); await wait(p, 200); await p.tap(qmOf('homeFirst')); await wait(p, 200); o.tip2 = await tip(p);
+    expect(o.tip2 && /Loose notes/.test(o.tip2.text) && (await p.$$('.qm-tip')).length === 1 && (await p.getAttribute(qmOf('homeAgree'), 'aria-expanded')) === 'false', scheme + ' one balloon at a time: ' + JSON.stringify(o.tip2));
     await p.keyboard.press('Escape'); await wait(p, 150); expect((await tip(p)) === null, scheme + ' Escape closes it');
-    await p.tap('#soonDesk + .qm'); await wait(p, 200); o.tip3 = await tip(p); expect(o.tip3 && /Not built yet/.test(o.tip3.text) && o.tip3.bottom <= 844, scheme + ' a balloon near the foot stays on screen: ' + JSON.stringify(o.tip3));
-    await p.tap('#pProc h1'); await wait(p, 200); expect((await tip(p)) === null, scheme + ' a tap elsewhere closes it');
-    await p.tap('#homeFirst + .qm'); await wait(p, 150); await p.tap('#homeInspect'); await wait(p, 900); o.rowGo = await at(p);
+    await p.tap(qmOf('homeOffer')); await wait(p, 200); o.tip3 = await tip(p); expect(o.tip3 && /offer/.test(o.tip3.text) && o.tip3.bottom <= 844, scheme + ' the last step\'s balloon stays on screen: ' + JSON.stringify(o.tip3));
+    await p.tap('#pHome h1'); await wait(p, 200); expect((await tip(p)) === null, scheme + ' a tap elsewhere closes it');
+    await p.tap(qmOf('homeFirst')); await wait(p, 150); await p.tap('#pStart [data-step="homeInspect"] a'); await wait(p, 900); o.rowGo = await at(p);
     expect(o.rowGo === '/portal/processes/inspection' && (await tip(p)) === null, scheme + ' the row still starts its process, and the balloon goes with the page: ' + o.rowGo);
 
     // Forms: rows open; the explanation is under a question mark beside the title

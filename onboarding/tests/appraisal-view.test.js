@@ -68,10 +68,10 @@ const SAMPLE = {
   await signIn(p, 'agent-test@example.com'); await p.goto(PB); await wait(p);
   out.homeLink = await p.$$eval('#pHome a[data-plink="appraisals/new"]', a => a.length);
   expect(out.homeLink === 1, 'Home has an Appraisal report start link');
-  // the Appraisals tile in the portal menu, beside Home, Properties, People and Processes, all fitting at 390 px
+  // the Appraisals tile in the portal menu, beside Home, Properties, People and Leads (059: Leads takes the Processes place), all fitting at 390 px
   out.tile = await p.evaluate(() => { const n = document.getElementById('pNav'), as = Array.from(n.querySelectorAll('a'));
     return { names: as.map(a => a.textContent).join('|'), fit: as.every(a => a.scrollWidth <= a.clientWidth + 1 && a.getBoundingClientRect().right <= innerWidth + 0.5), shown: !n.hidden }; });
-  expect(out.tile.shown && out.tile.names === 'Home|Properties|People|Processes|Appraisals' && out.tile.fit, 'Appraisals tile in the menu, all five fit: ' + JSON.stringify(out.tile));
+  expect(out.tile.shown && out.tile.names === 'Home|Properties|People|Leads|Appraisals' && out.tile.fit, 'Appraisals tile in the menu, all five fit: ' + JSON.stringify(out.tile));
   expect(!(await side(p)), 'Home with five menu tiles: no sideways scroll at 390');
   await p.click('#pNav a[data-plink="appraisals"]'); await wait(p);
   out.tileHere = await p.evaluate(() => [location.pathname, document.querySelector('#pNav a[data-plink="appraisals"]').getAttribute('aria-current')]);

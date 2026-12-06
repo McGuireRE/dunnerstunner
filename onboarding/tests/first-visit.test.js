@@ -63,10 +63,10 @@ const expect = (c, m) => { if (!c) errs.push(m); };
     await p.evaluate(s => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify(['agent-test@example.com'])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: 'agent-test@example.com' } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, seed());
     await p.evaluate(() => new Promise(r => { const q = indexedDB.deleteDatabase('mre-fv'); q.onsuccess = q.onerror = q.onblocked = () => r(); }));
     try {
-      // ── 1. Processes: First visit is real now, and opens its start page ──
+      // ── 1. Home's Start (059: the Processes page is gone, its address opens Home): First visit is real, and opens its start page ──
       await p.goto(PB + 'processes'); await wait(800);
-      expect(!(await p.$('#soonFirst')) && !!(await p.$('#homeFirst')), tag + ': the First visit tile is real, not "Coming soon"');
-      await p.click('#homeFirst'); await wait(700);
+      expect(!(await p.$('#soonFirst')) && !!(await p.$('#pStart [data-step="homeFirst"] a')), tag + ': the First visit step is real, not "Coming soon"');
+      await p.click('#pStart [data-step="homeFirst"] a'); await wait(700);
       expect((await at()) === '/portal/processes/first-visit' && !!(await p.$('#fvStartNone')), tag + ': processes/first-visit opens the start: ' + (await at()));
       expect(/From an appointment/.test(await p.textContent('#fvStart')) && !!(await p.$('[data-fvpl="L2"]')), tag + ': an appointment to start from');
       await sideAll('start');

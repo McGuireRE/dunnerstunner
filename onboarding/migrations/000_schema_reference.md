@@ -1100,3 +1100,31 @@ Tests: tests/address-letter-rollback.js/.sql on the stand-in chain to 054; tests
   same `property_forms` row `vendor_form_start` makes (`created_by` his email), logged as `form_started` with `by: agent`. One per
   agreement, as before. The Vendor Declaration can't be started this way.
 Tests: tests/removals-rollback.js/.sql (on live, rolled back); tests/removals.test.js (the mock mirrors the functions and the policy).
+
+## 059_leads (Leads pass 1, with full contact and property profiles, 6 December 2026; written and tested on the local stand-in chain only, NOT applied)
+Additive: one table, new columns, two widened checks, one new document kind, new functions and triggers; no existing function, trigger or
+policy changed. Applying it changes nothing anyone sees (every property stays a file, every person a contact, `leads` starts empty).
+- `leads` (kind seller or buyer, status open or closed, place, property_id (a seller's always, a buyer's never), contact_id, came_from,
+  link (http or https), told_by, told_by_contact_id, said, notes, connected_at, lockedon_added_at, became_file_at, closed_at,
+  closed_reason sold_other, not_selling, no_reply or other, closed_note, created_at, updated_at, created_by). RLS: Tim reads; nobody writes.
+- `properties.profile_only` (default false): a lead's property, or a place someone owns recorded on their profile. Trigger
+  `profile_only_guard` (only the lead functions, through the transaction setting `app.lead_make`, make one; a file is never made profile
+  only). Trigger `record_shelf_profile_only` (058's Removed never takes one). Trigger `lead_becomes_file` (after insert on first_visits,
+  property_inspections, appraisal_views, agreements, prelistings): clears the mark and stamps the property's open leads `became_file_at`.
+  No read policy hides it: the page leaves it out of its lists of files (LEADS-PLAN.md lists them).
+- `crm_contacts.relationship` (lead, contact, customer, client; default contact) and `temperature` (dormant, warming, timeframe,
+  in_transaction; default dormant). `crm_contact_methods.got` (given or found; null on existing rows), `found_where`, `found_on`.
+- `person_links.source` gains 'lead'. `crm_communications.channel` gains door_knock, direct_message, sighting. `crm_communication_links.lead_id`.
+  `crm_tasks.lead_id`, one open step per lead (`crm_tasks_one_open_per_lead`). `repo_kinds` gains 'Post or listing screenshot' (agency,
+  never shared, never exported; in repo-core's SPECIAL_KINDS).
+- Tim's functions (security definer, is_agent, closed to PUBLIC and anon): `agent_lead_create(p)`, `agent_lead_save(id, p)`,
+  `agent_lead_person(id, p)` (person_find matching; a new person is a lead; never property_people, prelistings or agreement_people),
+  `agent_contact_save(contact, p)` (notes, name shown; wants saved with no property, so qa_from_profile's answers carry none),
+  `agent_contact_method(contact, p)`, `agent_contact_owns(contact, p)` (crm_property_links owner, source relab_tim),
+  `agent_lead_touch`, `agent_lead_step`, `agent_lead_close`, `agent_lead_reopen`, `agent_lead_connect` (lead people become contacts,
+  dormant), `agent_lead_lockedon`, `agent_lead_council(id, lookup)` (a fitting stored lookup's values onto the profile as council values,
+  profile_record 'auto', never ticked; only while profile only), `agent_lead_note` (property_notes on the address key), reads
+  `agent_leads`, `agent_lead_get`, `agent_person_get`, `agent_people`, `agent_lead_people_for(property)` (given emails only).
+  Internal: `lead_text`, `lead_addr`, `lead_property_for` (exact address match, the first visit's lock), `lead_method`, `lead_person_json`.
+Tests: tests/leads-standin.sql (the live crm tables and helpers 059 builds on), tests/leads-rollback.js/.sql (local stand-in: every check
+passed; also the practice run on live); tests/leads.test.js (the mock mirrors the functions and triggers).
