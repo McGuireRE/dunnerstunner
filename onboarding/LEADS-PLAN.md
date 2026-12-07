@@ -234,7 +234,7 @@ dropped (nothing calls it: page, functions, mock).
   `packages.dunnerstunner.co.nz/onboarding/portal.js` (the built app, about 2.7 MB: styles, page markup with the logos inline as data
   addresses, and every script). Fonts come from `packages.dunnerstunner.co.nz/onboarding/assets/fonts/`. It is served at
   packages.dunnerstunner.co.nz/portal/ (this repository's Pages, CNAME packages.dunnerstunner.co.nz) and at portal.dunnerstunner.co.nz
-  (the separate tiny repository `McGuireRE/portal`, holding a copy of the shell as index.html and 404.html with its CNAME). The vendors'
+  (the separate tiny repository `McGuireRE/portal`, holding a copy of the 24 November shell as index.html and 404.html with its CNAME and .nojekyll; see the copy step below). The vendors'
   pages are onboarding/index.html at packages.dunnerstunner.co.nz/onboarding, a different file that registers nothing.
 - App label: `portal/manifest.webmanifest`, "McGuire Portal" / "Portal", standalone, start and scope `./` (so /portal/ here and / on the
   portal address), colours the portal's light page (#F7F5F2), icons 192 and 512 (any: the McGuire "M" circle; maskable: the "M" on the
@@ -248,9 +248,15 @@ dropped (nothing calls it: page, functions, mock).
   network takes more than 8 seconds (very weak signal), the kept copy is used so the portal opens, the newest keeps downloading and is
   kept, and if it differs the page shows "A new version is ready. Reload". A new helper clears older `portal-` copies and takes over at
   once (skipWaiting, clients.claim), as wellbeing's does.
-- For portal.dunnerstunner.co.nz: `sw.js`, `manifest.webmanifest` and the four icons must be copied to the root of the portal repository
-  beside index.html and 404.html (the shell registers `/sw.js` there). Until they are, the portal there works exactly as before (the
-  registration fails quietly) and installs as a plain shortcut.
+- Go-live copy step for portal.dunnerstunner.co.nz (corrected after the independent review: the repository `McGuireRE/portal` holds only
+  `CNAME`, `.nojekyll`, `index.html` and `404.html`, and both html files are the 24 November shell, with no app label and no worker):
+  copy the NEW `portal/index.html` from this repository into the root of `McGuireRE/portal` as BOTH `index.html` and `404.html`, plus
+  `portal/sw.js`, `portal/manifest.webmanifest` and the four icons (`icon-192.png`, `icon-512.png`, `icon-maskable-192.png`,
+  `icon-maskable-512.png`). Leave its `CNAME` and `.nojekyll` alone. Copying only the worker, label and icons is not enough: the old shell
+  never registers them, so there would be no install and no opening offline, with nothing on screen to say so. If nothing is copied, the
+  portal there works exactly as today. The built script (`onboarding/portal.js`), the catalogue and the fonts are always served from
+  packages.dunnerstunner.co.nz for both addresses, so ordinary page changes need no copy; only a change to the shell, the worker, the
+  label or the icons does.
 - Opening from closed with no signal (`portalOffline`): only when the phone holds a stored sign-in (the Supabase client's own storage
   key) whose email is the one this phone last confirmed as the agent with the database (`mrePortalAgent`, set at each sign-in with
   signal, removed at sign-out). Then Home shows "No signal. Quick capture and the First visit work; the rest opens when the signal

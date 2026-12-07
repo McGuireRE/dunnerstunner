@@ -10336,6 +10336,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const g = await within(sb.auth.getSession(), 15000, null);
       if (!OFF.on || !g) return;   // no answer yet: tried again on the next online event or in 30 seconds
       const s = g.data && g.data.session;
+      // (after the review) no session because the refresh itself failed (a shaky signal just after the online event): still offline,
+      // tried again on the next online event or the 30 second tick. Only a plain "no session" answer, with signal, goes to sign-in.
+      if (!s && (g.error || navigator.onLine === false)) return;
       if (!s) { OFF.on = false; clearInterval(OFF.t); offBar(); SESSION = null; IS_AGENT = false; return boot(); }   // the sign-in has gone: the sign-in page
       const a = await within(bgRpc('is_agent'), 15000, { error: { message: 'timeout' } });
       if (!OFF.on || a.error) return;
@@ -10591,12 +10594,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else p.place = v;
       if (p.link && !/^https?:\/\//i.test(p.link)) return atBtn(b, 'A link starts with https://', 'err');
       // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
-      p.client_key = crypto.randomUUID();
+      // (after the review) a capture back from the phone ("Open it") keeps ITS key: if its first send had in fact saved (an answer that
+      // was not a lost signal, after the database had finished), this Save is that same lead, never a second one
+      p.client_key = fromCap || crypto.randomUUID();
       const keepIt = async () => {
         b.disabled = true; atBtn(b, 'Keeping it on this phone...', 'busy');
-        try { await capKeep(p, k === 'seller' ? shot : null, v || p.name || p.notes.slice(0, 60)); }
+        const old = fromCap ? CAP.mem.get(fromCap) : null;
+        let c; try { c = await capKeep(p, k === 'seller' ? shot : null, v || p.name || p.notes.slice(0, 60)); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
-        if (fromCap) { await capDrop(fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
+        if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
         atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); $('#ldPlace').focus();
       };
@@ -10618,8 +10624,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
       if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
-      const kept = r.person && r.person.kept_found;
-      JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (kept && $('#ldPage')) toast('You already have this as found. It stays found until you mark it given.'); });
+      const kept = r.person && r.person.kept_found, again = !!r.already_saved;
+      JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (!$('#ldPage')) return;
+        if (again) toast('This capture had already saved, so this is that lead. Any change you made just now is not on it: change it here.');
+        else if (kept) toast('You already have this as found. It stays found until you mark it given.'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
     capPaint(); top(); $('#ldPlace').focus();
@@ -10660,12 +10668,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function capKeep(p, shot, place) {
     const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null };
     if (shot) { const r = await rqAdd([shot], { pid: null, kind: LEAD_SHOT, hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
+    // (after the review) the browser is asked to keep this site's storage, so kept captures are less likely to be cleared when the phone
+    // runs short of space (as the upload queue asks when a file is added)
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
     await capPut(c); capPaint(); return c;
+  }
+  // a kept capture's screenshot taken off the phone (only while it is still held for that capture)
+  async function capShotGone(shotKey, key) {
+    const it = RQ.items.get(shotKey); if (it && it.hold === 'cap:' + key) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }
+    const u = CAP.urls.get(shotKey); if (u) { try { URL.revokeObjectURL(u); } catch (_) { } CAP.urls.delete(shotKey); }
   }
   // taken off the phone with its screenshot (saved again from quick capture, Done after a file's screenshot, or Don't keep)
   async function capDrop(key) {
     const c = CAP.mem.get(key); await capDel(key);
-    if (c && c.shot) { const it = RQ.items.get(c.shot); if (it && it.hold === 'cap:' + key) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } } const u = CAP.urls.get(c.shot); if (u) { try { URL.revokeObjectURL(u); } catch (_) { } CAP.urls.delete(c.shot); } }
+    if (c && c.shot) await capShotGone(c.shot, key);
     capPaint();
   }
   // one send; 'net' stops the round (no signal), anything else lets the next one go
@@ -10759,7 +10775,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (t.dataset.capDiff) { c.p.different = true; c.state = 'waiting'; c.match = ''; await capPut(c); atBtn(t, 'Saving as a different property...', 'busy'); return capSendAll(); }
     // "Same place": the record the database named, chosen exactly as the picker chooses it (the lead uses that record, not the typed address)
     atBtn(t, 'Finding that record...', 'busy');
-    let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', c.match); if (!error) rows = data || []; } catch (_) { }
+    // (after the review) the oldest at that address, as the database chose it (order by created_at limit 1)
+    let rows = null; try { const { data, error } = await sb.from('properties').select('id,address').eq('address', c.match).order('created_at', { ascending: true }).limit(1); if (!error) rows = data || []; } catch (_) { }
     if (rows == null) return atBtn(t, 'Not saved. Check you have signal, then try again.', 'err');
     const pr = rows.find(x => okId(x.id)); if (!pr) return atBtn(t, 'That record isn\'t there now. Tap "It\'s a different property", or open your Leads again.', 'err');
     c.p.property_id = pr.id; delete c.p.address; delete c.p.place; delete c.p.different; c.place = pr.address || c.place; c.state = 'waiting'; c.match = '';

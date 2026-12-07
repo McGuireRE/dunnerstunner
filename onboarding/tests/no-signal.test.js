@@ -38,6 +38,8 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     await ctx.addInitScript(FAKE_ONLINE);
+    // counts the asks for lasting storage (navigator.storage.persist)
+    await ctx.addInitScript(() => { try { const s = navigator.storage; if (s && s.persist) { const f = s.persist.bind(s); s.persist = () => { window.__persist = (window.__persist || 0) + 1; return f(); }; } } catch (_) { } });
     if (o.noIdb) await ctx.addInitScript(() => { Object.defineProperty(window, 'indexedDB', { configurable: true, get() { throw new Error('IndexedDB is blocked here'); } }); });
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Failed to fetch|not found|ServiceWorker|service worker/i.test(m.text())) errs.push('console: ' + m.text().slice(0, 300)); });
@@ -184,6 +186,41 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await ctx.close();
   } catch (e) { errs.push('5 crashed: ' + e.message); }
 
+  // ── 5b. (after the review) a first send that saved, but came back as an error that is not a lost signal (a gateway error after the
+  // database had finished): "Didn't save"; "Open it", a change, Save: the capture's own key, so the same lead, never a second ──
+  try {
+    const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads', 1500);
+    await noSignal(ctx, p, true); await p.click('#ldList a[data-plink="leads/new"]'); await wait(p, 1200);
+    await fillCapture(p, { place: 'Glenleith', notes: 'Gateway one', name: 'Owner Gate', phone: '021 555 0155' }); await p.click('#ldSave'); await wait(p, 1000);
+    expect((await p.evaluate(() => window.__persist || 0)) >= 1, '5b: a kept capture (no screenshot) asks the browser to keep its storage');
+    const key = (await kept(p))[0].key;
+    await p.evaluate(() => { localStorage.setItem('mockLoseReply', 'agent_lead_create'); localStorage.setItem('mockLoseReplyMsg', 'Bad gateway (502)'); });
+    await noSignal(ctx, p, false); await wait(p, 3000);
+    let d = await db(p), k = await kept(p);
+    expect((d.leads || []).filter(l => l.client_key === key).length === 1 && k.length === 1 && k[0].state === 'refused' && /502/.test(k[0].reason), '5b: saved on the server, "Didn\'t save" on the phone: ' + JSON.stringify(k.map(c => [c.state, c.reason])));
+    await p.click('[data-capbox] [data-cap-open]'); await wait(p, 1500);
+    await p.fill('#ldNotes', 'Gateway one, changed'); await p.click('#ldSave'); await wait(p, 2200);
+    d = await db(p);
+    out.gateway = { leads: (d.leads || []).filter(l => /Gateway one/.test(l.notes)).length, sameKey: (d.leads || []).filter(l => l.client_key === key).length, people: (d.crm_contacts || []).filter(c => c.display_name === 'Owner Gate').length, page: !!(await p.$('#ldPage')) };
+    expect(out.gateway.leads === 1 && out.gateway.sameKey === 1 && out.gateway.people === 1 && out.gateway.page && (await kept(p)).length === 0, '5b: Open it and Save gave the same lead, not two: ' + JSON.stringify(out.gateway));
+    await ctx.close();
+  } catch (e) { errs.push('5b crashed: ' + e.message); }
+
+  // ── 3b. (after the review) "Same place" chooses the record the database named: the oldest of two at that address ──
+  try {
+    const s = seed(), t0 = '2026-01-01T00:00:00.000Z', t1 = '2026-06-01T00:00:00.000Z';
+    s.properties.push(prop('PNEW', '7 Twin Road, Kenmure, Dunedin', { created_at: t1, updated_at: t1 }), prop('POLD', '7 Twin Road, Kenmure, Dunedin', { created_at: t0, updated_at: t0 }));   // the newer first, so no order would pick it
+    const { ctx, p } = await mk(); await signIn(p, s); await go(p, 'leads', 1500);
+    await noSignal(ctx, p, true); await p.click('#ldList a[data-plink="leads/new"]'); await wait(p, 1200);
+    await fillCapture(p, { place: '7 Twin Rd, Kenmure, Dunedin', notes: 'Twin one' }); await p.click('#ldSave'); await wait(p, 1000);
+    await noSignal(ctx, p, false); await wait(p, 3000);
+    const k = await kept(p); expect(k.length === 1 && k[0].state === 'tap', '3b: waits for his tap');
+    await p.click('[data-cap-same]'); await wait(p, 2500);
+    const l = ((await db(p)).leads || []).find(x => x.notes === 'Twin one');
+    expect(l && l.property_id === 'POLD', '3b: "Same place" used the oldest record, as the database named it: ' + JSON.stringify(l && l.property_id));
+    await ctx.close();
+  } catch (e) { errs.push('3b crashed: ' + e.message); }
+
   // ── 6. no IndexedDB: said plainly; the online save still works; a capture with no signal is kept in this tab ──
   try {
     const { ctx, p } = await mk({ noIdb: true }); await signIn(p); await go(p, 'leads/new', 1500);
@@ -225,8 +262,13 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     expect(!!(await p.$('#fvStart')) && !(await p.$('#main .loading')), '7: the First visit opens');
     await p.click('#fvStartNone'); await wait(p, 1500); expect(!!(await p.$('#fvPage')), '7: a First visit starts on the phone');
     await p.click('#pNav a[data-plink="properties"]'); await wait(p, 800);
+    // (after the review) a shaky signal: the online event comes, but the sign-in refresh fails for want of signal: it stays as opened
+    // offline (no sign-in page), and tries again on the next online event
+    await p.evaluate(() => { window.__noReload = 1; localStorage.setItem('mockSessionNetErr', '1'); localStorage.removeItem('fakeOffline'); localStorage.removeItem('mockOffline'); window.dispatchEvent(new Event('online')); });
+    await wait(p, 1500);
+    expect(!!(await p.$('#offBar')) && !(await p.$('#loginEmail')) && !!(await p.$('#pNeedsSignal')), '7: a refresh that fails on a shaky signal keeps it as opened offline, not the sign-in page');
     // the signal returns: it carries on without a reload
-    await p.evaluate(() => { window.__noReload = 1; localStorage.removeItem('fakeOffline'); localStorage.removeItem('mockOffline'); window.dispatchEvent(new Event('online')); });
+    await p.evaluate(() => { localStorage.removeItem('mockSessionNetErr'); window.dispatchEvent(new Event('online')); });
     await wait(p, 3500);
     expect((await p.evaluate(() => window.__noReload)) === 1, '7: no reload');
     expect(!(await p.$('#offBar')) && !(await p.$('#pNeedsSignal')) && !!(await p.$('#main .view-pad, #main h1')), '7: the No signal line goes and the page that needed signal opens');
@@ -240,6 +282,13 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     await p.evaluate(() => { localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'someone.else@example.com' } })); });
     await go(p, '', 1500);
     expect(!(await p.$('#offBar')) && !(await p.$('#pHome')), '7: someone else\'s stored sign-in does not open it offline');
+    // (after the review) opened offline, then with signal the answer is a plain "no session" (signed out elsewhere): the sign-in page
+    await p.evaluate(ag => { localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mrePortalAgent', ag); localStorage.setItem('fakeOffline', '1'); localStorage.setItem('mockOffline', '1'); }, AGENT);
+    await go(p, '', 1500); expect(!!(await p.$('#offBar')), '7: opened offline again');
+    await p.evaluate(() => { localStorage.setItem('mockSessionGone', '1'); localStorage.removeItem('fakeOffline'); localStorage.removeItem('mockOffline'); window.dispatchEvent(new Event('online')); });
+    await wait(p, 2000);
+    expect(!!(await p.$('#loginEmail')) && !(await p.$('#offBar')), '7: with signal and no session, the sign-in page');
+    await p.evaluate(() => localStorage.removeItem('mockSessionGone'));
     await ctx.close();
   } catch (e) { errs.push('7 crashed: ' + e.message); }
 

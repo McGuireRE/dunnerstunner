@@ -35,11 +35,15 @@ function fromNet(req, kind) {
   if (kind === "page") return fetch(req, { cache: "no-cache" });
   return fetch(new Request(u, { mode: "cors", credentials: "omit", cache: "no-cache" })).catch(() => fetch(req, { cache: "no-cache" }));
 }
-const sig = r => r ? [r.headers.get("last-modified"), r.headers.get("content-length"), r.headers.get("etag")].join("|") : "";
-async function keep(key, res, kind) {
+// what a reply says about its version; null when it can't tell (an opaque reply hides its headers, or none were sent), and two replies
+// count as the same only when both can tell and agree, so "cannot tell" never hides a new version
+const sig = r => { if (!r || r.type === "opaque") return null; const v = [r.headers.get("last-modified"), r.headers.get("content-length"), r.headers.get("etag")]; return v.some(Boolean) ? v.join("|") : null; };
+const same = (a, b) => { const x = sig(a); return x !== null && x === sig(b); };
+async function keep(key, res, kind, kept) {
   // a deep portal address is the same shell, served by the site's not-found page: kept as an ordinary page
   const ok = res.ok || res.type === "opaque" || (kind === "page" && res.status === 404 && /html/.test(res.headers.get("content-type") || ""));
   if (!ok) return false;
+  if (kind !== "page" && kept && same(res, kept)) return true;   // the server says nothing changed: the kept copy is already this one
   const copy = kind === "page" ? new Response(await res.clone().blob(), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8", "Last-Modified": res.headers.get("last-modified") || "" } }) : res.clone();
   const c = await caches.open(CACHE); await c.put(key, copy); return true;
 }
@@ -52,7 +56,9 @@ self.addEventListener("install", e => {
   e.waitUntil((async () => {
     const c = await caches.open(CACHE);
     await Promise.allSettled([scopeUrl()].concat(OWN.map(f => new URL(f, scopeUrl()).href)).map(u => fetch(u, { cache: "no-cache" }).then(r => r.ok || r.status === 404 ? keep(u, r, u === scopeUrl() ? "page" : "own") : null)));
-    await Promise.allSettled(CODE.map(u => fetch(new Request(u, { mode: "cors", credentials: "omit", cache: "no-cache" })).then(r => r.ok ? c.put(u, r) : null)));
+    // the page that registered this helper has just loaded these, so the browser's own copy is used where it has one (no second download
+    // of the 2.7 MB script); this kept copy is only the no-signal fallback, and every open with signal still asks the server first
+    await Promise.allSettled(CODE.map(u => fetch(new Request(u, { mode: "cors", credentials: "omit" })).then(r => r.ok ? c.put(u, r) : null)));
     await self.skipWaiting();
   })());
 });
@@ -67,14 +73,14 @@ self.addEventListener("fetch", e => {
   const key = keyOf(req, kind);
   e.respondWith((async () => {
     const kept = await (await caches.open(CACHE)).match(key);   // only this helper's own copies (wellbeing keeps its own on the same site)
-    const net = fromNet(req, kind).then(async res => { await keep(key, res, kind).catch(() => false); return res; });
+    const net = fromNet(req, kind).then(async res => { await keep(key, res, kind, kept).catch(() => false); return res; });
     if (!kept) return net.catch(() => Response.error());
     let late = false;
     const timer = new Promise(r => setTimeout(() => { late = true; r(null); }, WAIT_MS));
     const first = await Promise.race([net.catch(() => null), timer]);
     if (first && (first.ok || first.type === "opaque" || (kind === "page" && first.status === 404))) return first;
     // no signal (or a reply too slow): the kept copy; if the newest arrives later and differs, the page offers a reload
-    if (late && kind === "code") e.waitUntil(net.then(res => { if (sig(res) !== sig(kept)) return told(kind); }).catch(() => null));
+    if (late && kind === "code") e.waitUntil(net.then(res => { if (!same(res, kept)) return told(kind); }).catch(() => null));
     return kept;
   })());
 });
