@@ -284,7 +284,14 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // a failed save keeps every word
   await go(p, 'leads/new', 1000); await p.fill('#ldPlace', 'Signal test'); await p.fill('#ldNotes', 'Typed on a weak signal');
   await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_lead_create')); await p.click('#ldSave'); await wait(p, 600); await p.evaluate(() => localStorage.removeItem('mockFailRpc'));
-  expect((await p.inputValue('#ldNotes')) === 'Typed on a weak signal' && /Check you have signal/.test(await txt(p, '#ldNew')), '(review) a failed save keeps what was typed and says why');
+  // (060, Tim 7 Dec 2026 "Yes. Save offline") a save that fails for want of signal is kept on this phone with every word, said plainly,
+  // and the form is ready for the next one (no-signal.test.js covers the sending); here it is then taken off the phone
+  const keptNow = await p.evaluate(() => new Promise(res => { const r = indexedDB.open('mre-capture', 1); r.onsuccess = () => { try { const q = r.result.transaction('captures').objectStore('captures').getAll(); q.onsuccess = () => res(q.result); } catch (_) { res([]); } }; r.onerror = () => res([]); }));
+  expect(keptNow.length === 1 && keptNow[0].p.notes === 'Typed on a weak signal' && /Kept on this phone/.test(await txt(p, '#ldNew')) && (await p.inputValue('#ldNotes')) === '', '(review, 060) a failed save keeps every word on the phone and says so');
+  await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_lead_create'));   // so it does not send by itself while it is taken off
+  if (await p.$('[data-capbox] details.cap-fold')) { await p.click('[data-capbox] details.cap-fold summary'); }
+  await p.evaluate(k => { const b = document.createElement('button'); b.dataset.capDrop = k; b.hidden = true; document.body.appendChild(b); b.click(); }, keptNow[0] && keptNow[0].key); await wait(p, 500);
+  await p.evaluate(() => localStorage.removeItem('mockFailRpc'));
   // a lead captured at an address that is already a property file is "Now a property file" at once, and points at it
   r0 = await cap({ kind: 'seller', address: '3 Example Road, Pine Hill, Dunedin', notes: 'Neighbour says they might sell again' });
   d = await db(p); expect(!!d.leads.find(l => l.id === r0.id).became_file_at && r0.property_id === 'P1', '(review) a lead at a file is "Now a property file" at once');
