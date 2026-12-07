@@ -10975,7 +10975,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 061: "Same person?" (Tim: a possible match always waits for his tap; nothing joins two people by itself). One compact row: the
   // person saved as someone new, the person already on record, "Same person" (the goal, its step and its touches move to the one on
   // record) and "Someone else" (both stay). Used on the lead, on quick capture's saved view and from Home.
-  const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone on record')}</span>?</strong> <span translate="no">${esc(x.name || 'Name not known')}</span> was saved as someone new. ${esc(x.doubt || '')}</p>
+  const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone on record')}</span>?</strong> ${qm((x.doubt || 'They may be someone already on record.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches to the one on record; "Someone else" keeps them as two people.')}</p>
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
@@ -11155,7 +11155,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (step && !due) return atBtn(b, 'Choose the day for the next step.', 'err');
       let want = null;
       if (k === 'seller') { const pl = place();
-        if (okId(pl)) q.property_id = pl;
+        if (pl !== 'other' && pl !== 'unknown' && okId(pl)) q.property_id = pl;
         else if (pl === 'other') { const a = $('#pgAddr').value.replace(/\s+/g, ' ').trim(); if (a.length < 3) return atBtn(b, 'Type the address, or choose "Address not known yet".', 'err'); q.address = a; if (diff) q.different = true; }
         else q.place = $('#pgPlaceT').value.trim() || 'Address not known yet'; }
       else { const areas = $('#pgBArea').value.split(',').map(x => x.trim()).filter(Boolean), beds = num($('#pgBBeds').value);

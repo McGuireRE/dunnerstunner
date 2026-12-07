@@ -678,7 +678,7 @@ begin
         'step', (select jsonb_build_object('id', t.id, 'title', t.title, 'due_at', t.due_at) from public.crm_tasks t where t.lead_id = l.id and t.done_at is null),
         'others', (select coalesce(jsonb_agg(jsonb_build_object('contact_id', o.id, 'name', coalesce(nullif(o.display_name, ''), o.legal_name, o.preferred_name, ''), 'part', q.part, 'connect_first', q.connect_first) order by q.connect_first desc, q.created_at), '[]'::jsonb)
             from public.lead_people q join public.crm_contacts o on o.id = q.contact_id where q.lead_id = l.id and q.contact_id <> c.id))
-        order by (l.status = 'open' and l.became_file_at is null) desc, l.created_at desc), '[]'::jsonb)
+        order by (l.status = 'open' and l.became_file_at is null) desc, l.created_at), '[]'::jsonb)
         from public.leads l join public.lead_people lp on lp.lead_id = l.id and lp.contact_id = c.id left join public.properties pr on pr.id = l.property_id),
     'archived_by_you', c.archived_by is not null);
 end $$;

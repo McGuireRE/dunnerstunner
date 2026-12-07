@@ -294,3 +294,84 @@ dropped (nothing calls it: page, functions, mock).
 - Lost signal while the portal is already open behaves as before (pages that need records fail with their own message); only opening
   from closed is handled by `portalOffline`.
 - Two tabs on one phone could both send one kept capture; the key makes that one lead.
+
+## Several leads, one contact (8 December 2026; migration 061, NOT applied)
+
+Tim, 8 December 2026: one person can carry several goals, each its own lead ("Never assume. People are fickle"); a touch is logged once on
+the person and shows on all their goals; "I've connected" is about the person; Leads shows one card per person; people working together
+on one goal are one lead with each person's part and one marked to connect with first, and connecting one does not connect the others; a
+person is never typed twice and a possible match always waits for his tap. Look approved in four pictures (Leads list, a person's goals,
+Add a goal, people working together). Branch `several-leads-one-contact` from 56e6d8b.
+
+### The database (`migrations/061_several_leads.sql`)
+- `lead_people` (lead, person, part, connect_first; unique per lead and person; one connect_first per lead). Parts and their words in the
+  page: owner (Owner), co_owner (Owner, selling together), buyer (Buyer), co_buyer (Buying together), developer (Developer, wants to buy),
+  neighbour (Neighbour, selling together), family, adviser, other. No contact details. Tim reads it; only the agent_lead_* functions write.
+  `leads.contact_id` stays and always equals the connect_first person. Backfill: one row per lead with a person (owner for a seller, buyer
+  for a buyer), connect first.
+- Each person on a lead has their own `person_links` row, new source `lead_person` (source_id = their lead_people row; role empty). That is
+  what lets the First visit's own matching (person_find, unchanged) file "another owner" by their existing record: person_find matches a
+  name among the person_links of the property. The source check is widened; the unique rule (source, source_id) is unchanged.
+- `crm_contacts.archived_by`: set only by Tim's own archiving, so a record joined to another person (archived by the existing resolve rule)
+  is never offered "Bring back".
+- `agent_lead_create` (live 060 body plus lines marked 061): `p.contact_id` makes the goal for that person (no person_find, nothing
+  retyped; a seller goal with no address is allowed). A new person made from a name is checked against unarchived people: same normalised
+  name and a shared phone, mobile or message handle, or the same name with no contact details on either side. A match is recorded as a
+  doubt on the lead's `person_links` row (doubt words, doubt_contact_id); the lead and the new person are made exactly as before, and a
+  capture is never refused for it (offline captures unchanged).
+- `agent_person_link_resolve` (live 059 body plus one branch for sources lead and lead_person): "Same person" moves the lead
+  (contact_id, told_by), its lead_people row (merged if the person on record is already on the goal), its steps (crm_tasks) and its touches
+  (crm_communication_links of that lead) to the person on record, and its owner link; the methods are carried as before, and the existing
+  rule archives the duplicate only when no person_links or AML file is left. "Someone else" clears the doubt as before.
+- `agent_person_connect(p_contact)`: lead to contact, dormant, and connected_at stamped on every open goal of theirs.
+  `agent_lead_connect` now connects only the connect_first person through the same code (it no longer makes the lead's other owners contacts).
+- `agent_lead_people_add(p_id, p)` (an existing person by contact_id, or new details given or found; a part; optional connect_first; the
+  first person on a lead is connect first) and `agent_lead_people_set(p_id, p_contact, p)` (part, connect_first, remove). Remove refuses the
+  connect-first person and the last person and never deletes a person; connect first is refused while the lead's own "Same person?" waits.
+  `agent_lead_person` keeps every role; "main" now also puts the person on lead_people connect first (and takes the replaced one off),
+  "owner" puts them on as co_owner.
+- `agent_lead_touch`: optional `contact_id`, one of the goal's people (default the connect-first person).
+- `agent_lead_save`: an address held by another place that is NOT a property file now says "... a place that is not a property file. Use
+  that record ..."; a property file's address keeps the 059 words. `agent_lead_use_record(p_id, p_property, p_address)` points the lead at
+  that record on his tap. Allowed only from a seller lead whose own place is still not a file and holds no photos, documents or profile
+  values (they can't move; then it says to close and capture again, as 059 does), not shared with another lead, onto a place that is not a
+  property file and not in Removed, whose address is the one typed (exact or the loose match). The lead's person_links rows, owner links,
+  steps, touches and its own place notes move; the old record, left with nothing current, loses its address so nothing matches it again.
+- `agent_person_archive` / `agent_person_restore` / `agent_people_archived`: refused with a plain reason when the person is on a property
+  file, agreement, offer, Questions before we meet, lawyer link or Quiet List record, has an AML file, owns a property file now, or has an
+  open goal that is not yet a file. Nothing is deleted.
+- Reading (fields added, none removed or renamed): `agent_leads` + relationship, people, doubts; `agent_lead_get` + people (with part,
+  connect_first, row_id), doubts, and touches now include every touch with any of its people (each with contact_id and lead_id);
+  `agent_person_get` + goals (open first, then oldest first; step, state, part, the others on it), owns[].goal_id, archived_by_you;
+  `agent_lead_people_for` returns every person on the open leads at the place (+ part), as well as the old owner links.
+
+### The page
+- Leads: one card per person (chips All, Selling, Buying, counted in people), their goals inside (Sell or Buy tag, place, next step, due in
+  the accent colour), "N goals", the Connected mark, a shared goal once under the connect-first person "With A and B", a goal with no
+  person yet its own card headed by the place, "Same person? Check on the lead" on a goal waiting for that. Closed fold and the kept
+  captures line unchanged.
+- Lead: "People on this goal" directly under the work card: each person, part, Connect first, Lead or Contact, their own "I've connected"
+  (the connect-first one keeps the id `ldConnect`) or Connected; per person "Change" (part, connect with them first, take off) when there
+  are several; "Same person?" rows; "Add someone and their part" (a person on record, or new details given or found); "Connecting with one
+  person does not connect the others." when several. The single "I've connected" in the work card is gone. Touch chips gain "With" when
+  there are several people. The people around them, the touches and steps done sit inside this card (one card fewer); their fold is now
+  "Add someone around them" (partner, family and the rest, told by); another owner and "connect with instead" are on the goal now. An
+  address held by a place that is not a file offers "Use that record".
+- Person (people/<id>): "Their goals" above Contact with "Add a goal" (Sell a place: each place they own with no goal, Another address,
+  Address not known yet; Buy with what they want; optional next step and date). Everything they own: "Goal" or "Start a lead". The old
+  Leads list at the foot is gone. Banner "Still a lead. N goals open." (a link when one). "Each touch is logged once and shows on all N
+  goals." Fold "Archive this person".
+- People: a folded "Archived" group with "Bring back".
+- Home's Needs you: steps unchanged; "Same person as X?" items. Quick capture: unchanged, plus a toast (or, on the screenshot-kept view,
+  the row itself) when the new person may be someone on record. First visit "From your lead": every person with their part; a person whose
+  part is not an owner is filed as in touch.
+
+### Go-live order and the live page
+061 first, then the page. The live page (56e6d8b) after 061: every function it calls keeps its arguments and every field it reads;
+agent_lead_connect connects only the connect-first person; another owner added from it also lands on lead_people; a place that is not a
+file at a typed address gives the new "Use that record" words (the old page has no button for it, so Tim would close and capture again).
+
+### Tests
+`tests/several-leads-rollback.js` (+ `.sql`; run on the local stand-in chain to 060 with every check clean), `tests/several-leads.test.js`,
+`tests/several-leads-screens.test.js` (pictures in /tmp/shots3). Changed in `tests/leads.test.js`: another owner is added through "Add
+someone and their part"; the "nothing written to vendor lists" check allows the agent-only `lead_person` person_links rows.

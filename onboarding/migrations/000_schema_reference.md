@@ -1153,3 +1153,20 @@ passed; also the practice run on live); tests/leads.test.js (the mock mirrors th
 - `agent_lead_met(uuid, uuid)` dropped (unused since the 7 December follow-up: "Here" at the First visit only marks a person present).
 Tests: tests/capture-key-rollback.js/.sql (local stand-in chain with 059 applied), tests/capture-key-race.js (two connections),
 tests/no-signal.test.js (the mock mirrors the key and the repeat).
+
+## 061_several_leads.sql (Several leads, one contact, 8 December 2026; written and tested on the local stand-in chain only, NOT applied)
+- New table `lead_people` (id, lead_id fk leads on delete cascade, contact_id fk crm_contacts on delete cascade, part in owner, co_owner,
+  buyer, co_buyer, developer, neighbour, family, adviser, other; connect_first; created_at, updated_at; unique (lead_id, contact_id);
+  partial unique index one connect_first per lead). RLS on, `is_agent()` reads, nobody writes directly, closed to anon. Backfilled with
+  one connect-first row per lead with a person. `leads.contact_id` always equals the connect_first person.
+- `person_links.source` gains `lead_person` (one row per lead_people row; how the First visit files a lead's people by their record).
+- `crm_contacts.archived_by` (set only by `agent_person_archive`).
+- Replaced from live with lines marked 061: `agent_lead_create`, `agent_lead_save`, `agent_lead_person`, `agent_lead_touch`,
+  `agent_person_link_resolve` (one branch). Replaced with fields added: `agent_leads`, `agent_lead_get`, `agent_person_get`,
+  `agent_lead_people_for`. Changed: `agent_lead_connect` (connect-first person only).
+- New (Tim's, security definer, `is_agent()`): `agent_lead_people_add`, `agent_lead_people_set`, `agent_lead_use_record`,
+  `agent_person_connect`, `agent_person_archive`, `agent_person_restore`, `agent_people_archived`. New helpers (nobody may call):
+  `lead_people_put`, `lead_possible_same`, `lead_doubt_words`, `lead_connect_person`, `lead_person_join`, `lead_people_json`, `lead_doubts_json`.
+- Not changed: person_find, person_link, the person_links unique rule, the First visit's functions, any trigger on signed records
+  (guard fingerprint 760e3d102c39745128881f89f0bf8534 before and after in the rollback test).
+Tests: tests/several-leads-rollback.js/.sql, tests/several-leads.test.js, tests/several-leads-screens.test.js. Notes: LEADS-PLAN.md.
