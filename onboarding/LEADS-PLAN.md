@@ -375,3 +375,30 @@ file at a typed address gives the new "Use that record" words (the old page has 
 `tests/several-leads-rollback.js` (+ `.sql`; run on the local stand-in chain to 060 with every check clean), `tests/several-leads.test.js`,
 `tests/several-leads-screens.test.js` (pictures in /tmp/shots3). Changed in `tests/leads.test.js`: another owner is added through "Add
 someone and their part"; the "nothing written to vendor lists" check allows the agent-only `lead_person` person_links rows.
+
+### After the independent review of 56e6d8b..2d0a9b5 (8 December 2026; 061 still NOT applied)
+- F1, "Same person" never puts what Tim typed out of sight: `lead_person_join` moves this goal's own wants with the goal, and when the
+  duplicate is left with nothing (the resolve's own archive test) carries the people around them both ways (never onto the kept person
+  themself, never repeating one), their own wants, their notes (appended under "From <name>'s record, joined <date>: "), tags (the union),
+  the places typed from Relab, touches, steps and "told you about it" anywhere. A person-level want of a kind the kept person already has
+  goes onto this goal if the goal has none; otherwise the join is refused: "Both A and B have their own 'what they want' as a seller.
+  Put what you need from A into B's record first, then answer Same person". The archived record keeps `custom.joined_to`, and its page
+  says "This record was joined to <name>" with a link. The existing resolve branches are unchanged; found and given marks are carried
+  by the existing code.
+- F2, `lead_possible_same` (now returns the person and the words): the same normalised name as an unarchived person's legal, display or
+  preferred name, whatever the details ("Same name as X"); or a phone, mobile, email or message handle shared with someone of another name
+  ("Same number as X", "Same email as X"); both ("Same name and the same number as X"). Run when a new person is made by quick capture,
+  "Add the person to connect with" ('main', the new page and the live one), another owner ('owner') and "Add someone and their part".
+  Not run for the people around them (partner, family and so on) or "told you about it": they are not on the goal. person_find unchanged.
+- F3, a duplicate's lead-source owner link at the place ends when their row moves, unless another goal of theirs is at the same place.
+- F4, each goal keeps its own wants: `crm_profiles.lead_id` (null = the person's own, as today; one per goal), `agent_lead_want`; the lead
+  shows them under The sighting and edits them inside "Edit the sighting"; the person page shows "Wants: ..." under each goal; Add a goal
+  (Buy) saves them on the new goal. `agent_contact_save` (live body plus one marked line) edits only the person's own row; agent_person_get's
+  `wants` lists only the person's own. Every want is saved with no property, so qa_from_profile still never gives a property answers.
+- F5, a goal counts as connected only when its person to connect with first is a contact: `lead_connect_person` stamps only those goals
+  (the one line to change, if Tim wants anyone on a shared goal to count, is said in its comment); changing connect first sets or clears
+  connected_at to match. A shared goal not yet connected shows "N of M connected" on the lead and its Leads card.
+- F6, `agent_lead_reopen` (live body plus marked lines) refuses "Bring <name> back from Archived first"; someone who told you about an open
+  lead is not archived.
+- F8, the practice script prints the live counts before and after, the backfill expected from the data, the doubts not on leads untouched,
+  and a short list of changed bodies. It needs `tests/several-leads-standin.sql` (the live crm_tags and crm_contact_tags) on the stand-in.

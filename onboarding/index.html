@@ -20698,6 +20698,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 061: a person's part on a goal (lead_people.part), in plain words
   const LEAD_PART = [['owner', 'Owner'], ['co_owner', 'Owner, selling together'], ['buyer', 'Buyer'], ['co_buyer', 'Buying together'], ['developer', 'Developer, wants to buy'], ['neighbour', 'Neighbour, selling together'], ['family', 'Family'], ['adviser', 'Adviser'], ['other', 'Other']];
   const leadTag = k => `<span class="ld-tag">${k === 'buyer' ? 'Buy' : 'Sell'}</span>`;
+  // 061 (review F4): one goal's own "what they want", in a few words
+  const wantWords = w => { if (!w) return ''; const m = v => v == null || v === '' ? '' : money(+v);
+    return [w.motivation, w.timeframe, w.price_expectation != null ? 'hopes ' + m(w.price_expectation) : '', (w.price_min != null || w.price_max != null) ? [m(w.price_min), m(w.price_max)].filter(Boolean).join(' to ') : '', (w.suburbs || []).join(', '), w.bedrooms_min != null ? w.bedrooms_min + '+ bedrooms' : '', w.note].filter(Boolean).join(' · '); };
+  // 061 (review F5): a shared goal is connected only when its person to connect with first is a contact; until then, how many are
+  const leadConnN = people => { const n = (people || []).length, k = (people || []).filter(x => x.relationship && x.relationship !== 'lead').length; return n > 1 && k ? `${k} of ${n} connected` : ''; };
   // the others (andList is the shared one below) on a shared goal, by name ("With Ned Neighbour and Dev Builder")
   const leadWith = (people, me) => { const o = (people || []).filter(x => x.contact_id !== me).map(x => x.name || 'Name not known'); return o.length ? 'With ' + andList(o) : ''; };
   const lbl = (list, k) => (list.find(x => x[0] === k) || [k, k || ''])[1];
@@ -20742,7 +20747,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const n = k => cards.filter(c => has(c, k)).length;
     const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => LEADS_TAB === 'all' || g.kind === LEADS_TAB).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
-    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}</span>` : ''}</li>`;
+    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</li>`;
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     main().innerHTML = `<div class="view-pad" id="ldList">${head}
@@ -21229,7 +21234,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     REPO_VIEW = p && !pFile ? { pid: p.id, docs } : null;
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
-      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
+      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
       ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
       <section class="card tight ld-work" id="ldWork">
         <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
@@ -21265,6 +21270,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${gp.length > 1 ? '<p class="small ld-goalsfoot">Connecting with one person does not connect the others.</p>' : ''}
         <div id="ldPeople" class="ld-around">${aroundOf()}</div></section>` : ''}
       <section class="card tight ld-seen" id="ldSeen"><h2>The sighting</h2>
+        ${c && wantWords(d.want) ? `<div class="pf-facts"><div class="pf-fact w"><span class="k">What they want for this goal ${qm('Each goal keeps its own. Changing it never changes another goal of theirs or what is on their own record. Change it under Edit the sighting.')}</span><span class="v ld-v" id="ldWantV">${esc(wantWords(d.want))}</span></div></div>` : ''}
         <div class="pf-facts">
           ${d.came_from ? `<div class="pf-fact"><span class="k">Where it came from</span><span class="v">${esc(d.came_from)}</span></div>` : ''}
           ${d.told_by || d.told_by_person ? `<div class="pf-fact"><span class="k">Who told you</span><span class="v">${d.told_by_person ? plink('people/' + d.told_by_person.id, esc(d.told_by_person.name)) : esc(d.told_by)}</span></div>` : ''}
@@ -21278,7 +21284,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <label class="f" for="ldELink">Link</label><input type="url" id="ldELink" maxlength="1000" value="${esc(d.link || '')}">
           <label class="f" for="ldESaid">What they said <span class="opt">(paste their words)</span></label><textarea id="ldESaid" rows="3" maxlength="4000">${esc(d.said || '')}</textarea>
           <label class="f" for="ldENotes">Your notes</label><textarea id="ldENotes" rows="4" maxlength="20000">${esc(d.notes || '')}</textarea>
-          <div class="toolbar"><button class="btn primary" type="button" id="ldESave">Save</button></div></details>
+          <div class="toolbar"><button class="btn primary" type="button" id="ldESave">Save</button></div>
+          ${c ? (() => { const w = d.want || {}, sel = d.kind === 'seller', v = (k, x) => esc(x != null ? String(x) : '');
+          return `<h3 id="ldWantH">What they want for this goal</h3>
+          ${sel ? `<div class="row2 stack"><div><label class="f" for="lwMot">Motivation</label><input type="text" id="lwMot" maxlength="1000" value="${v(0, w.motivation)}"></div><div><label class="f" for="lwTime">Timeframe</label><input type="text" id="lwTime" maxlength="200" value="${v(0, w.timeframe)}"></div></div>
+            <label class="f" for="lwHope">Price hopes ($)</label><input type="text" id="lwHope" inputmode="numeric" maxlength="12" value="${v(0, w.price_expectation)}">`
+          : `<div class="row2 stack"><div><label class="f" for="lwMin">Price from ($)</label><input type="text" id="lwMin" inputmode="numeric" maxlength="12" value="${v(0, w.price_min)}"></div><div><label class="f" for="lwMax">Price to ($)</label><input type="text" id="lwMax" inputmode="numeric" maxlength="12" value="${v(0, w.price_max)}"></div></div>
+            <div class="row2 stack"><div><label class="f" for="lwAreas">Areas</label><input type="text" id="lwAreas" maxlength="400" value="${esc((w.suburbs || []).join(', '))}"></div><div><label class="f" for="lwBeds">Bedrooms at least</label><input type="text" id="lwBeds" inputmode="numeric" maxlength="2" value="${v(0, w.bedrooms_min)}"></div></div>`}
+          <label class="f" for="lwNote">${sel ? 'A note' : 'Wish-list'}</label><input type="text" id="lwNote" maxlength="2000" value="${v(0, w.note)}">
+          <div class="toolbar"><button class="btn primary" type="button" id="lwSave">Save for this goal</button></div>`; })() : ''}
+        </details>
       </section>
       ${pFile ? '' : p ? profPropHTML(d, facts, docs) : '<div class="card note tight"><p class="small" style="margin:0">A buyer has no property yet, so this lead keeps a link and their words, not files.</p></div>'}
       ${pc ? profPersonHTML(pc, { lead: true, leadId: d.id }) : ''}
@@ -21317,6 +21332,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-pfirst]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.pfirst, p: { connect_first: true } })) redraw('They are the one to connect with first now.'); }));
     $$('[data-poff]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to take them off'; return; } if (await leadCall(b, 'agent_lead_people_set', { p_id: id, p_contact: b.dataset.poff, p: { remove: true } })) redraw('Taken off this goal. Their record stays.'); }));
     doubtWire($('#ldGoalPeople') || document, m => redraw(m));
+    const lw = $('#lwSave'); if (lw) lw.addEventListener('click', async () => { const num = x => String(($('#' + x) || {}).value || '').replace(/[$,\s]/g, '');
+      const q = d.kind === 'seller' ? { motivation: $('#lwMot').value.trim(), timeframe: $('#lwTime').value.trim(), price_expectation: num('lwHope'), note: $('#lwNote').value.trim() }
+        : { price_min: num('lwMin'), price_max: num('lwMax'), suburbs: $('#lwAreas').value.split(',').map(x => x.trim()).filter(Boolean), bedrooms_min: num('lwBeds'), note: $('#lwNote').value.trim() };
+      if (await leadCall(lw, 'agent_lead_want', { p_id: id, p: q })) redraw('Saved for this goal.'); });
     const ga = $('#ldGpAdd'); if (ga) {
       // the person picker: people already on record (contacts on People, and people on your other leads), read when the fold opens
       ga.addEventListener('toggle', async () => { const sel = $('#lgpWho'); if (!ga.open || sel.dataset.loaded) return; sel.dataset.loaded = '1';
@@ -21350,7 +21369,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const state = g => g.became_file_at ? 'Now a property file' : g.status === 'closed' ? 'Closed' + (g.closed_reason ? ': ' + lbl(LEAD_CLOSE, g.closed_reason) : '') : 'Open';
     const free = (c.owns || []).filter(x => x.is_current && x.profile_only && !okId(x.goal_id) && String(x.address || '').trim());
     const row = g => { const due = g.status === 'open' && leadDue(g); const others = (g.others || []).map(o => o.name || 'Name not known');
-      return `<li data-goal="${esc(g.id)}"><div class="what ld-gl">${leadTag(g.kind)}${plink('leads/' + g.id, `<strong translate="no">${esc(leadPlace(g))}</strong>`)}<span class="small${due ? ' due' : ''}">${esc(state(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length ? `<span class="small" translate="no">With ${esc(andList(others))}</span>` : ''}</div></li>`; };
+      return `<li data-goal="${esc(g.id)}"><div class="what ld-gl">${leadTag(g.kind)}${plink('leads/' + g.id, `<strong translate="no">${esc(leadPlace(g))}</strong>`)}<span class="small${due ? ' due' : ''}">${esc(state(g))}${g.status === 'open' && !g.became_file_at ? ' · ' + leadStepTxt(g) : ''}</span>${others.length ? `<span class="small" translate="no">With ${esc(andList(others))}</span>` : ''}${g.want && wantWords(g.want) ? `<span class="small pp-gwant">Wants: ${esc(wantWords(g.want))}</span>` : ''}</div></li>`; };
     return `<section class="card tight" id="ppGoals"><h2>Their goals ${qm('Each goal is its own lead: a place they may sell or what they want to buy, with its own next step and its own ending. Closing one never touches the others. A touch is logged once on the person and shows on all their goals.')}</h2>
       ${goals.length ? `<ul class="needs">${goals.map(row).join('')}</ul>` : '<p class="small">No goals yet.</p>'}
       <details class="pf-edit" id="ppAddGoal"><summary>Add a goal</summary>
@@ -21389,7 +21408,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         want = { type: 'buyer', price_min: num($('#pgBMin').value), price_max: num($('#pgBMax').value), suburbs: areas, bedrooms_min: beds, note: $('#pgBWish').value.trim() }; }
       const r = await leadCall(b, 'agent_lead_create', { p: q });
       if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) $('#pgDiffRow').hidden = false; return; }
-      if (want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note)) await leadCall(b, 'agent_contact_save', { p_contact: c.id, p: { want } });
+      // (review F4) saved on this goal only: another goal's wants and their own record's stay as they are
+      if (want && (want.price_min || want.price_max || want.suburbs.length || want.bedrooms_min || want.note) && okId(r.id)) await leadCall(b, 'agent_lead_want', { p_id: r.id, p: want });
       if (step && okId(r.id)) await leadCall(b, 'agent_lead_step', { p_id: r.id, p: { title: step, due_on: due } });
       diff = false; redraw(r.file ? 'Goal added. That address is a property file, so it shows as one.' : 'Goal added.');
     };
@@ -21404,6 +21424,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('Person', '', 0); actions(false);
     if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
     let c = null; try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: cid }); if (!error && data) c = data; } catch (_) { }
+    // (review F1) a record joined to another person says so and links there, in place of opening as missing
+    if (c && c.archived && c.joined_to && okId(c.joined_to.id) && CUR === 'people/' + cid) { main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
+      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person on record')}</span>`)} when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
     if (!c || c.archived) return viewPortalMissing();
     if (CUR !== 'people/' + cid) return;
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one

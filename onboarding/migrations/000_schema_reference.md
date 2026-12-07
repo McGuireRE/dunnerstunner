@@ -1170,3 +1170,6 @@ tests/no-signal.test.js (the mock mirrors the key and the repeat).
 - Not changed: person_find, person_link, the person_links unique rule, the First visit's functions, any trigger on signed records
   (guard fingerprint 760e3d102c39745128881f89f0bf8534 before and after in the rollback test).
 Tests: tests/several-leads-rollback.js/.sql, tests/several-leads.test.js, tests/several-leads-screens.test.js. Notes: LEADS-PLAN.md.
+- After the review (same file): `crm_profiles.lead_id` (fk leads, on delete cascade; unique where not null): a goal's own wants.
+  New `agent_lead_want`, helper `lead_want_json`; `agent_contact_save` and `agent_lead_reopen` replaced from live with lines marked 061;
+  `lead_possible_same` returns (contact_id, words); `lead_doubt_words` gone. Stand-in: tests/several-leads-standin.sql (crm_tags, crm_contact_tags).

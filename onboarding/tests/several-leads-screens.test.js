@@ -75,6 +75,12 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await p.click('#ldGpAdd summary'); await wait(p, 300); await snap('4b-add-someone', '#ldGpAdd');
     await go('leads/' + dd.id, 1500); await snap('5-same-person', '.ld-doubt');
     await go('', 1500); await snap('5b-home-same-person', '#pNeeds');
+    // (review) a goal's own wants, a shared goal "1 of 3 connected", and a record joined to another person
+    await rpc('agent_lead_want', { p_id: a2.id, p: { price_max: '650000', suburbs: ['Mosgiel'], bedrooms_min: '3', note: 'Garage' } });
+    await go('leads/' + a2.id, 1500); await snap('7-goal-wants', '#ldSeen'); await p.click('#ldSeenFold summary'); await wait(p, 300); await snap('7c-goal-wants-edit', '#ldWantH');
+    await go('leads', 1200); await snap('7b-leads-connected-count', `#ldRows li[data-lead="${o1.id}"]`);
+    const lk = (await rpc('agent_lead_get', { p_id: dd.id })).doubts[0].link_id; await rpc('agent_person_link_resolve', { p_link: lk, p_same: true });
+    await go('people/' + dd.person.contact_id); await snap('8-joined-record', '#ppJoined');
     await go('people/' + ana); await p.click('#ppArchive summary'); await wait(p, 300); await snap('6-archive-fold', '#ppArchive');
     await go('people'); await p.click('#pArchived summary').catch(() => null); await wait(p, 300); await snap('6b-people-archived', '#pArchived');
     await ctx.close();
