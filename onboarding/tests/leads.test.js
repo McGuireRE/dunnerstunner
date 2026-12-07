@@ -89,7 +89,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(c1 && c1.relationship === 'lead' && c1.display_name === 'Owner One', 'the person is in the person record, as a lead');
   const em = d.crm_contact_methods.find(m => m.contact_id === c1.id && m.kind === 'email');
   expect(em && em.got === 'found' && em.found_where === 'Facebook profile', 'the email is marked found, with where');
-  expect(accessRows(d, P1L) === 0 && !(d.person_links || []).some(l => l.source !== 'lead' && l.property_id === P1L), 'NOTHING on the lead is written to the lists that open a vendor page');
+  // (061) a lead's people each have their own agent-only person_links row ('lead_person'), so the First visit files them by their record
+  expect(accessRows(d, P1L) === 0 && !(d.person_links || []).some(l => !['lead', 'lead_person'].includes(l.source) && l.property_id === P1L), 'NOTHING on the lead is written to the lists that open a vendor page');
   // the screenshot went to the one store, on the lead's property, as a never-shared kind
   await p.waitForFunction(pid => (JSON.parse(localStorage.getItem('mockdb')).property_documents || []).some(x => x.property_id === pid), P1L, { timeout: 15000 }).catch(() => null);
   d = await db(p); const shotDoc = (d.property_documents || []).find(x => x.property_id === P1L);
@@ -125,7 +126,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(!(d.qa_answers || []).some(a => a.source === 'seller_profile' && a.property_id), 'qa_from_profile: nothing second-hand reaches the property\'s answers');
   await p.click('#ldAddP summary'); await p.selectOption('#ldPAs', 'partner'); await p.fill('#ldPName', 'Partner One'); await p.fill('#ldPPhone', '021 555 0101'); await p.click('#ldPSave'); await wait(p, 900);
   expect(/Partner One/.test(await txt(p, '#ldPeople')) && /Partner/.test(await txt(p, '#ldPeople')), 'the partner is their own person on the lead');
-  await p.click('#ldAddP summary'); await p.selectOption('#ldPAs', 'owner'); await p.fill('#ldPName', 'Owner Two'); await p.fill('#ldPEmail', 'owner.two@example.com'); await p.click('#ldPSave'); await wait(p, 900);
+  // (061) another owner is added on the goal with their part ("Add someone and their part"), no longer in the people-around fold
+  await p.click('#ldGpAdd summary'); await p.selectOption('#lgpPart', 'co_owner'); await p.fill('#lgpName', 'Owner Two'); await p.fill('#lgpEmail', 'owner.two@example.com'); await p.click('#lgpSave'); await wait(p, 900);
   await p.click('#ppAddOwn summary'); await p.fill('#ppOAddr', '3 Former Street, Liberton, Dunedin'); await p.uncheck('#ppONow'); await p.fill('#ppOFrom', '2015-02-01'); await p.fill('#ppOTo', '2020-06-30'); await p.click('#ppOSave'); await wait(p, 900);
   out.owns = await txt(p, '#ppOwns');
   expect(/3 Former Street/.test(out.owns) && /Owned before/.test(out.owns) && /Relab, typed by you/.test(out.owns), 'everything they own, with the source: ' + out.owns);

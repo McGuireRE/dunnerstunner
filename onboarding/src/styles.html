@@ -2048,4 +2048,35 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-fromcap { color: var(--warn); }
 #pOffNew { margin: 0 0 10px; }
 #pNeedsOff { margin: 6px 0 0; }
+/* 061: several leads, one contact. Leads: one card per person, their goals inside; People on this goal; Their goals */
+.needs li.ld-card { display: block; }
+.ld-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.ld-head .ld-who { min-width: 0; overflow-wrap: anywhere; }
+.ld-meta { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 8px; align-items: baseline; flex: none; max-width: 55%; }
+.needs .ld-goals { list-style: none; margin: 4px 0 0; padding: 0; }
+.needs .ld-goals > li { display: block; padding: 5px 0 1px; border: 0; }
+.ld-g { display: block; min-width: 0; overflow-wrap: anywhere; }
+.ld-g strong, .ld-gl strong { display: inline; }
+.needs .ld-goals .ld-step { display: block; max-width: none; text-align: left; margin: 1px 0 0; }
+.ld-with, .ld-doubtmark { display: block; margin: 2px 0 0; }
+.ld-doubtmark { color: var(--warn); }
+.ld-tag { display: inline-block; font-size: 12.5px; font-weight: 600; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-right: 6px; color: var(--muted); vertical-align: 1px; }
+.needs li.ld-pp { display: block; }
+.ld-pp .ld-head .btn.link { padding: 0; min-height: 0; flex: none; }
+.ld-pp .ld-pline { display: block; margin-top: 2px; }
+.ld-pmore { margin-top: 4px; }
+.ld-pmore > summary { cursor: pointer; color: var(--accent); font-size: 14px; min-height: 32px; display: inline-flex; align-items: center; }
+.ld-doubt { margin: 6px 0 2px; padding: 8px 10px; border-radius: 10px; background: var(--warn-soft); }
+.ld-doubt p { margin: 0 0 4px; overflow-wrap: anywhere; }
+.ld-doubt .toolbar { margin: 0; }
+.ld-twho { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.ld-twho select { width: auto; min-width: 0; max-width: 70%; }
+.ld-gl .small { display: block; }
+.ld-gl .due { color: var(--accent); font-weight: 600; }
+.pp-goalnote { margin: 2px 0 0; }
+#ppGoals .chip-row, #ppAddGoal .chip-row { flex-wrap: wrap; }
+#ppAddGoal .chip { max-width: 100%; overflow-wrap: anywhere; }
+.ld-goalsfoot { margin: 6px 0 0; }
+.ld-around h2 { font-size: 18px; margin: 12px 0 4px; }
+.ld-around > .pf-edit:first-child { margin-top: 4px; }
 </style>

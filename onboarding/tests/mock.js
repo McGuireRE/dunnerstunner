@@ -361,6 +361,8 @@ function sharedRpc(name,a,me){
       if(l.source==='property_people') PP().filter(x=>x.id===l.source_id&&x.contact_id===old).forEach(x=>{ x.contact_id=to; });
       if(l.source==='agreement_people') (DB.agreement_people||[]).filter(x=>x.id===l.source_id&&!x.signed_at&&x.contact_id===old).forEach(x=>{ x.contact_id=to; });
       if(l.source==='prelisting') QA().filter(x=>x.source==='questionnaire'&&x.source_ref===l.source_id&&x.contact_id===old).forEach(x=>{ x.contact_id=to; });
+      // 061: a lead's doubt: the lead, its person on it, its steps and its touches move to the person on record
+      if(l.source==='lead'||l.source==='lead_person') leadPersonJoin(l.source==='lead'?l.source_id:((DB.lead_people||[]).find(x=>x.id===l.source_id)||{}).lead_id,old,to);
       if(l.property_id&&l.role){ if(!CPL().some(x=>x.contact_id===to&&x.property_id===l.property_id&&x.role===l.role)) CPL().push({id:uid(),contact_id:to,property_id:l.property_id,role:l.role,is_current:true,started_on:now().slice(0,10),ended_on:null,source:l.source,created_at:now(),updated_at:now()});
         if(!PLK().some(x=>x.contact_id===old&&x.property_id===l.property_id&&x.role===l.role)) CPL().filter(x=>x.contact_id===old&&x.property_id===l.property_id&&x.role===l.role).forEach(x=>{ x.is_current=false; x.ended_on=x.ended_on||now().slice(0,10); }); }
       if(!PLK().some(x=>x.contact_id===old)){ const c=CT().find(x=>x.id===old); if(c){ c.archived_at=now(); c.status='archived'; } CPL().filter(x=>x.contact_id===old).forEach(x=>{ x.is_current=false; }); } }
@@ -589,9 +591,11 @@ function shelfRpc(name,a,me){
 // A lead's property is a property row marked profile_only; it becomes the file when a first visit, disclosures check, appraisal,
 // agreement or Questions before we meet is started on it (leadFileSync, from save(), as the after-insert trigger does). Nothing here
 // writes property_people, prelistings or agreement_people.
-const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks'];
+const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks','lead_people'];   // 061: lead_people
 const LD=()=>(DB.leads||=[]), CRR=()=>(DB.crm_relationships||=[]), CCM=()=>(DB.crm_communications||=[]), CCL=()=>(DB.crm_communication_links||=[]), CTK=()=>(DB.crm_tasks||=[]);
-const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for'];
+const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for',
+  // 061
+  'agent_lead_people_add','agent_lead_people_set','agent_person_connect','agent_lead_use_record','agent_person_archive','agent_person_restore','agent_people_archived'];
 const ctRel=c=>(c&&c.relationship)||'contact', ctTemp=c=>(c&&c.temperature)||'dormant';
 // lead_becomes_file(): each new first visit, check, appraisal, agreement or Questions before we meet on a profile-only property makes it the file
 function leadFileSync(){ const first=!DB._lfs; const seen=(DB._lfs||={});
@@ -615,20 +619,59 @@ const ctName=c=>(c&&(c.display_name||c.legal_name||c.preferred_name))||'';   // 
 const leadPersonJson=cid=>{ const c=CT().find(x=>x.id===cid); if(!c) return null; return {id:c.id,name:ctName(c),legal_name:c.legal_name||null,preferred_name:c.preferred_name||null,relationship:ctRel(c),temperature:ctTemp(c),notes:c.notes||null,last_contacted_at:c.last_contacted_at||null,marketing_consent:c.marketing_consent||'unknown',
   methods:CM().filter(m=>m.contact_id===cid).sort((a,b)=>a.kind<b.kind?-1:a.kind>b.kind?1:(a.created_at<b.created_at?-1:1)).map(m=>({id:m.id,kind:m.kind,label:m.label||null,value:m.value,got:m.got||null,found_where:m.found_where||null,found_on:m.found_on||null,source:m.source||null,opted_out:!!m.opted_out_at}))}; };
 const nzDue=d=>new Date(Date.parse(d+'T09:00:00+13:00')).toISOString();   // 9am in Dunedin (summer time, as the tests run in December)
+// ── 061: Several leads, one contact (mirrors migrations/061_several_leads.sql) ──
+// lead_people: the people on a lead, each with a part, one connect_first (always leads.contact_id); each has its own person_links row
+// (source 'lead_person'), which is how the First visit files them by their existing record. Tim reads it; only these functions write.
+const LPP=()=>(DB.lead_people||=[]);
+const LEAD_PARTS=['owner','co_owner','buyer','co_buyer','developer','neighbour','family','adviser','other'];
+// the migration's backfill (one row per lead with a person), done before each lead call so a seeded lead behaves as on the database
+function leadPeopleBackfill(){ LD().forEach(l=>{ if(l.contact_id&&!LPP().some(x=>x.lead_id===l.id&&x.contact_id===l.contact_id)) leadPeoplePut(l.id,l.contact_id,null,!LPP().some(x=>x.lead_id===l.id&&x.connect_first)); }); }
+function leadPeoplePut(lid,cid,part,first){ const l=LD().find(x=>x.id===lid); if(!l) throw new Error('Lead not found'); if(part&&!LEAD_PARTS.includes(part)) throw new Error('Choose their part');
+  if(first) LPP().filter(x=>x.lead_id===lid&&x.connect_first&&x.contact_id!==cid).forEach(x=>{ x.connect_first=false; x.updated_at=now(); });
+  let r=LPP().find(x=>x.lead_id===lid&&x.contact_id===cid);
+  if(!r) LPP().push(r={id:uid(),lead_id:lid,contact_id:cid,part:part||(l.kind==='seller'?'owner':'buyer'),connect_first:!!first,created_at:stamp(),updated_at:now()});
+  else { if(part) r.part=part; r.connect_first=r.connect_first||!!first; r.updated_at=now(); }
+  let k=PLK().find(x=>x.source==='lead_person'&&x.source_id===r.id); if(!k) PLK().push(k={id:uid(),source:'lead_person',source_id:r.id,role:null,matched_by:'record',doubt:null,doubt_contact_id:null,created_at:stamp()});
+  k.contact_id=cid; k.property_id=l.property_id; k.updated_at=now(); return r.id; }
+// a possible match for a person just made: the same name and a shared phone or message handle, or the same name and no details on either side
+function leadPossibleSame(cid){ const me=CT().find(x=>x.id===cid); const nm=norm(ctName(me)); if(!nm) return null;
+  const mine=CM().filter(m=>m.contact_id===cid), grp=k=>['mobile','phone'].includes(k)?'phone':k;
+  const o=CT().filter(c=>c.id!==cid&&!c.archived_at&&[c.display_name,c.legal_name,c.preferred_name].some(x=>x&&norm(x)===nm)).sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).find(c=>{ const theirs=CM().filter(m=>m.contact_id===c.id);
+    return mine.some(a=>['mobile','phone','social'].includes(a.kind)&&a.value_norm&&theirs.some(b=>b.value_norm===a.value_norm&&grp(b.kind)===grp(a.kind)))||(!mine.length&&!theirs.length); });
+  return o?o.id:null; }
+const leadDoubtWords=cid=>CM().some(m=>m.contact_id===cid)?'Same name and the same number or message handle as someone already on record. Check whether they are the same person.':'Same name as someone already on record, and neither has a number or email to tell them apart. Check whether they are the same person.';
+// one person goes lead to contact, and every open goal of theirs is marked connected; nobody else changes
+function leadConnectPerson(cid){ const c=CT().find(x=>x.id===cid); if(c&&ctRel(c)==='lead'){ c.relationship='contact'; c.temperature='dormant'; }
+  let n=0; LD().filter(l=>l.status==='open'&&(l.contact_id===cid||LPP().some(x=>x.lead_id===l.id&&x.contact_id===cid))).forEach(l=>{ if(!l.connected_at) l.connected_at=now(); l.updated_at=now(); n++; }); return n; }
+// "Same person" on a lead's doubt: the lead, its person, steps and touches move to the person on record
+function leadPersonJoin(lid,dup,to){ if(!lid||!dup||!to||dup===to) return; const d=LPP().find(x=>x.lead_id===lid&&x.contact_id===dup), t=LPP().find(x=>x.lead_id===lid&&x.contact_id===to);
+  if(d&&t){ DB.person_links=PLK().filter(x=>!(x.source==='lead_person'&&x.source_id===t.id)); DB.lead_people=LPP().filter(x=>x!==t); Object.assign(d,{contact_id:to,part:t.part,connect_first:d.connect_first||t.connect_first}); }
+  else if(d) d.contact_id=to;
+  PLK().filter(x=>((x.source==='lead_person'&&d&&x.source_id===d.id)||(x.source==='lead'&&x.source_id===lid))&&x.contact_id===dup).forEach(x=>{ x.contact_id=to; x.updated_at=now(); });
+  const l=LD().find(x=>x.id===lid); if(l){ if(l.contact_id===dup) l.contact_id=to; if(l.told_by_contact_id===dup) l.told_by_contact_id=to; }
+  CTK().filter(x=>x.lead_id===lid&&x.contact_id===dup).forEach(x=>{ x.contact_id=to; });
+  CCL().filter(x=>x.lead_id===lid&&x.contact_id===dup&&!CCL().some(y=>y.communication_id===x.communication_id&&y.contact_id===to&&(y.property_id||null)===(x.property_id||null)&&y.role===x.role)).forEach(x=>{ x.contact_id=to; });
+  if(l&&l.property_id&&CPL().some(o=>o.contact_id===dup&&o.property_id===l.property_id&&o.role==='owner'&&o.is_current&&o.source==='lead')){ const x=CPL().find(y=>y.contact_id===to&&y.property_id===l.property_id&&y.role==='owner'); if(!x) CPL().push({id:uid(),contact_id:to,property_id:l.property_id,role:'owner',is_current:true,started_on:now().slice(0,10),ended_on:null,source:'lead',created_at:stamp(),updated_at:now()}); else if(x.source==='lead'){ x.is_current=true; x.ended_on=null; } } }
+const leadPeopleJson=lid=>LPP().filter(x=>x.lead_id===lid).sort((a,b)=>(b.connect_first-a.connect_first)||(a.created_at<b.created_at?-1:1)).map(x=>{ const c=CT().find(y=>y.id===x.contact_id)||{}; return {contact_id:x.contact_id,name:ctName(c),part:x.part,connect_first:x.connect_first,relationship:ctRel(c),archived:!!c.archived_at}; });
+const leadDoubtsJson=lid=>{ const rows=LPP().filter(x=>x.lead_id===lid).map(x=>x.id); return PLK().filter(x=>x.doubt&&((x.source==='lead'&&x.source_id===lid)||(x.source==='lead_person'&&rows.includes(x.source_id)))).sort((a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1).map(x=>({link_id:x.id,contact_id:x.contact_id,name:ctName(CT().find(c=>c.id===x.contact_id)),doubt:x.doubt,other_id:x.doubt_contact_id||null,other_name:x.doubt_contact_id?ctName(CT().find(c=>c.id===x.doubt_contact_id)):''})); };
+const ownerLinkLead=(cid,pid)=>{ let x=CPL().find(y=>y.contact_id===cid&&y.property_id===pid&&y.role==='owner'); if(!x) CPL().push({id:uid(),contact_id:cid,property_id:pid,role:'owner',is_current:true,started_on:now().slice(0,10),ended_on:null,source:'lead',created_at:stamp(),updated_at:now()}); else if(x.source==='lead'){ x.is_current=true; x.ended_on=null; } };
 function leadRpc(name,a,me){
   if(!me||!AGENTS.includes(me.email)) return bad('Agent only');
   try{
+  leadPeopleBackfill();   // 061
   const L=id=>{ const l=LD().find(x=>x.id===id); if(!l) throw new Error('Lead not found'); return l; };
   const ownerLink=(cid,pid,src)=>{ let x=CPL().find(y=>y.contact_id===cid&&y.property_id===pid&&y.role==='owner'); if(!x) CPL().push(x={id:uid(),contact_id:cid,property_id:pid,role:'owner',is_current:true,started_on:now().slice(0,10),ended_on:null,notes:null,source:src,created_at:stamp(),updated_at:now()}); else if(x.source==='lead'){ x.is_current=true; x.ended_on=null; } return x; };   // a link a file ended stays ended
   if(name==='agent_lead_create'){ const p=a.p||{}, k=p.kind;
     // 060: the phone's key. The same key again is that lead, in the same shape plus already_saved, and nothing is made or changed
     const ck=String(p.client_key||'').trim()||null; if(ck&&!/^[A-Za-z0-9_-]{8,64}$/.test(ck)) return bad('That capture key is not right');
     if(ck){ const o=LD().find(x=>x.client_key===ck); if(o) return ok({id:o.id,property_id:o.property_id,matched:!!o.property_id,made:false,person:o.contact_id?{contact_id:o.contact_id,matched_by:'record',doubt:null,kept_found:false}:null,file:!!o.property_id&&!(PT().find(x=>x.id===o.property_id)||{}).profile_only,already_saved:true}); }
+    // 061: "Add a goal" and "Start a lead": a goal for a person already on record, by their record (nothing retyped, no matching)
+    let cid0=null; if(p.contact_id){ if(!CT().some(x=>x.id===p.contact_id&&!x.archived_at)) return bad('Person not found'); cid0=p.contact_id; }
     if(!['seller','buyer'].includes(k)) return bad('Choose seller or buyer');
     let pl=lTxt(p,'place',300); const ad=leadAddr(p.address);
-    if(!pl&&!ad&&!p.property_id&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
+    if(!cid0&&!pl&&!ad&&!p.property_id&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
     const link=lTxt(p,'link',1000); if(link&&!/^https?:\/\//i.test(link)) return bad('A link starts with https://');
-    if(!pl&&!ad&&!p.property_id&&!String(p.social||'').trim()&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
+    if(!cid0&&!pl&&!ad&&!p.property_id&&!String(p.social||'').trim()&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
     let pid=null, made=false, matched=false;
     if(k==='seller'){ if(p.property_id){ if(!PT().some(x=>x.id===p.property_id)) return bad('Property not found'); if(propRemoved(p.property_id)) return bad('This property file is in Removed. Bring it back first'); pid=p.property_id; matched=true; }
       else { // the same matching as the later save: exact is that record; written another way, refused until chosen or "different"
@@ -639,9 +682,12 @@ function leadRpc(name,a,me){
     const l={id:uid(),kind:k,status:'open',place:pl.slice(0,300),property_id:pid,contact_id:null,came_from:lTxt(p,'came_from',200),link,told_by:lTxt(p,'told_by',200),told_by_contact_id:null,said:lTxt(p,'said',4000),notes:lTxt(p,'notes',20000),connected_at:null,lockedon_added_at:null,became_file_at:null,closed_at:null,closed_reason:null,closed_note:'',created_at:stamp(),updated_at:now(),created_by:me.email,client_key:ck};
     LD().push(l); let person=null;
     if(pid&&!(PT().find(x=>x.id===pid)||{}).profile_only) l.became_file_at=now();   // Leads holds only what has no file yet
-    if(String(p.name||'').trim()||String(p.email||'').trim()||String(p.phone||'').trim()||String(p.social||'').trim()){ const r=leadRpcSync('agent_lead_person',{p_id:l.id,p:{as:'main',name:p.name,email:p.email,email_got:p.email_got||'given',email_where:p.email_where,phone:p.phone,phone_got:p.phone_got||'given',phone_where:p.phone_where,social:p.social,social_label:p.social_label,social_got:p.social_got||p.email_got||'given',social_where:p.social_where||p.email_where}},me);
+    if(cid0){ person=leadRpcSync('agent_lead_person',{p_id:l.id,p:{as:'main',contact_id:cid0}},me).data; }   // 061
+    else if(String(p.name||'').trim()||String(p.email||'').trim()||String(p.phone||'').trim()||String(p.social||'').trim()){ const r=leadRpcSync('agent_lead_person',{p_id:l.id,p:{as:'main',name:p.name,email:p.email,email_got:p.email_got||'given',email_where:p.email_where,phone:p.phone,phone_got:p.phone_got||'given',phone_where:p.phone_where,social:p.social,social_label:p.social_label,social_got:p.social_got||p.email_got||'given',social_where:p.social_where||p.email_where}},me);
       // 060: a refusal here undoes the whole save, as the database's one transaction does (the lead, and a place made for it)
       if(r.error){ DB.leads=LD().filter(x=>x!==l); if(made) DB.properties=PT().filter(x=>x.id!==pid); return bad(r.error); } person=r.data; }
+    // 061: a new person who may be someone already on record: the doubt waits on this lead for Tim's tap; nothing is joined
+    if(person&&person.matched_by==='new'&&!person.doubt){ const dc=leadPossibleSame(person.contact_id); if(dc){ const w=leadDoubtWords(person.contact_id); const k=PLK().find(x=>x.source==='lead'&&x.source_id===l.id); if(k) Object.assign(k,{doubt:w,doubt_contact_id:dc,resolved_at:null,updated_at:now()}); person=Object.assign({},person,{doubt:w,doubt_contact:dc}); } }
     save(); return ok({id:l.id,property_id:pid,matched,made,person,file:!!pid&&!(PT().find(x=>x.id===pid)||{}).profile_only}); }
   if(name==='agent_lead_person'){ const r=leadRpcSync(name,a,me); return r.error?bad(r.error):(save(),ok(r.data)); }
   if(name==='agent_lead_save'){ const l=L(a.p_id), p=a.p||{};
@@ -650,6 +696,7 @@ function leadRpc(name,a,me){
     if('address' in p){ if(!l.property_id) return bad('A buyer lead has no property address'); const pr=PT().find(x=>x.id===l.property_id); if(!pr.profile_only) return bad('This property is a file now. Change its address on the property file');
       const ad=leadAddr(p.address); if(ad&&ad.length<3) return bad('Add the address'); if(ad.length>300) return bad('That address is too long');
       const o=ad&&PT().find(x=>x.id!==pr.id&&x.address&&(leadAddr(x.address).toLowerCase()===ad.toLowerCase()||(window.APPR&&APPR.addrMatch(x.address,ad)==='same')));
+      if(o&&o.profile_only) return bad(`That address is already on record as "${o.address}", a place that is not a property file. Use that record, so the place keeps one record`);   // 061
       if(o) return bad(`That address is already on record as "${o.address}". Close this lead and capture it again from that address, so the place keeps one record`);
       const k0=slPropKey(pr.address), k1=slPropKey(ad); pr.address=ad; pr.updated_at=now(); if(!l.place) l.place=ad.slice(0,300);
       if(k0&&k1&&k0!==k1) PNT().filter(n=>n.lead_id===l.id&&n.prop_key===k0).forEach(n=>{ n.prop_key=k1; n.updated_at=now(); }); }   // notes from this lead move with it
@@ -676,7 +723,10 @@ function leadRpc(name,a,me){
     const pid=leadPropertyFor(p.address).id; if(propRemoved(pid)) return bad('That address is a property file in Removed'); const cur=p.current!==false&&!e;
     let x=CPL().find(y=>y.contact_id===c.id&&y.property_id===pid&&y.role==='owner'); if(!x) CPL().push(x={id:uid(),contact_id:c.id,property_id:pid,role:'owner',source:'relab_tim',created_at:stamp()});
     if(x.source==='relab_tim') Object.assign(x,{is_current:cur,started_on:s,ended_on:cur?null:(e||now().slice(0,10)),notes:lTxt(p,'notes',1000)||null,updated_at:now()}); save(); return ok(x); }
-  if(name==='agent_lead_touch'){ const l=L(a.p_id), p=a.p||{}, ch=p.channel; if(!['call','letter','door_knock','direct_message','sighting','meeting','email','sms','note','other'].includes(ch)) return bad('Choose how');
+  if(name==='agent_lead_touch'){ const l0=L(a.p_id), p=a.p||{}, ch=p.channel;
+    // 061: with whom: one of this goal's people (by default the person to connect with first)
+    if(p.contact_id&&p.contact_id!==l0.contact_id&&!LPP().some(x=>x.lead_id===l0.id&&x.contact_id===p.contact_id)) return bad('That person is not on this goal');
+    const l=Object.assign({},l0,{contact_id:p.contact_id||l0.contact_id}); if(!['call','letter','door_knock','direct_message','sighting','meeting','email','sms','note','other'].includes(ch)) return bad('Choose how');
     let at=now(); if(p.at){ if(isNaN(Date.parse(p.at))) return bad('Check the date'); if(Date.parse(p.at)>Date.now()+864e5) return bad('That date is in the future'); at=new Date(p.at).toISOString(); }
     if(!l.contact_id&&!l.property_id) return bad('Add the person first, then log the touch');
     const m={id:uid(),channel:ch,direction:['sighting','note'].includes(ch)?'internal':(p.direction||'out'),occurred_at:at,summary:lTxt(p,'summary',2000)||null,source:'lead',created_at:stamp()}; CCM().push(m);
@@ -692,8 +742,58 @@ function leadRpc(name,a,me){
     Object.assign(l,{status:'closed',closed_at:now(),closed_reason:a.p_reason,closed_note:String(a.p_note||'').trim(),updated_at:now()}); save(); return ok(l); }
   if(name==='agent_lead_reopen'){ const l=LD().find(x=>x.id===a.p_id&&x.status==='closed'); if(!l) return bad('Lead not found, or not closed'); Object.assign(l,{status:'open',closed_at:null,closed_reason:null,closed_note:'',updated_at:now()}); save(); return ok(l); }
   if(name==='agent_lead_connect'){ const l=L(a.p_id); if(!l.contact_id) return bad('Add the person you connected with first'); l.connected_at=l.connected_at||now(); l.updated_at=now();
-    const ids=[l.contact_id].concat(l.property_id?CPL().filter(x=>x.property_id===l.property_id&&x.role==='owner'&&x.is_current&&x.source==='lead').map(x=>x.contact_id):[]);
-    CT().filter(c=>ids.includes(c.id)&&ctRel(c)==='lead').forEach(c=>{ c.relationship='contact'; c.temperature='dormant'; }); save(); return ok(l); }
+    leadConnectPerson(l.contact_id); save(); return ok(l); }   // 061: only the person to connect with first; the lead's other people stay as they are
+  if(name==='agent_person_connect'){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) return bad('Person not found'); const n=leadConnectPerson(c.id); save(); return ok({contact_id:c.id,relationship:ctRel(c),temperature:ctTemp(c),goals:n}); }
+  if(name==='agent_lead_people_add'){ const l=L(a.p_id), p=a.p||{}; if(!LEAD_PARTS.includes(p.part)) return bad('Choose their part');
+    const nm=lTxt(p,'name',200), em=lTxt(p,'email',200).toLowerCase(), ph=lTxt(p,'phone',40), so=lTxt(p,'social',300); let cid, mb, dbt=null, dc=null;
+    if(p.contact_id){ if(!CT().some(x=>x.id===p.contact_id&&!x.archived_at)) return bad('Person not found'); cid=p.contact_id; mb='record'; }
+    else { if(!nm&&!em&&!ph&&!so) return bad('Add a name, an email, a number or where to message them'); if(em&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return bad('Check the email address');
+      if(!nm&&!em){ const c={id:uid(),kind:'person',display_name:'',legal_name:null,preferred_name:null,lead_source:'lead',marketing_consent:'unknown',status:'active',aml_status:'none',relationship:'lead',temperature:'dormant',created_at:stamp(),updated_at:now()}; CT().push(c); cid=c.id; mb='new'; }
+      else { const f=personFind(nm,null,em,l.property_id,true,'lead'); cid=f.id; mb=f.by; dbt=f.doubt||null; dc=f.dc||null; if(mb==='new'){ const c=CT().find(x=>x.id===cid); c.relationship='lead'; c.temperature='dormant'; if(!nm) c.display_name=''; } } }
+    const fnd=CM().filter(x=>x.contact_id===cid&&x.got==='found').map(x=>x.id); let kf=false;
+    if(em) kf=fnd.includes(leadMethod(cid,'email',em,null,p.email_got||'given',p.email_where,null))||kf;
+    if(ph) kf=fnd.includes(leadMethod(cid,'phone',ph,null,p.phone_got||'given',p.phone_where,null))||kf;
+    if(so) kf=fnd.includes(leadMethod(cid,'social',so,p.social_label,p.social_got||'given',p.social_where,null))||kf;
+    if(mb==='new'&&!dbt){ dc=leadPossibleSame(cid); if(dc) dbt=leadDoubtWords(cid); }
+    const first=!l.contact_id||!!p.connect_first; const rid=leadPeoplePut(l.id,cid,p.part,false);
+    if(dbt){ const k=PLK().find(x=>x.source==='lead_person'&&x.source_id===rid); Object.assign(k,{doubt:dbt,doubt_contact_id:dc,matched_by:mb}); }
+    if(['owner','co_owner'].includes(p.part)&&l.property_id) ownerLinkLead(cid,l.property_id);
+    if(first) leadRpc('agent_lead_people_set',{p_id:l.id,p_contact:cid,p:{connect_first:true}},me);
+    l.updated_at=now(); save(); return ok({contact_id:cid,matched_by:mb,doubt:dbt,doubt_contact:dc,kept_found:kf,connect_first:first}); }
+  if(name==='agent_lead_people_set'){ const l=L(a.p_id), p=a.p||{}; const r=LPP().find(x=>x.lead_id===l.id&&x.contact_id===a.p_contact); if(!r) return bad('That person is not on this goal');
+    if(p.remove){ if(r.connect_first) return bad('Mark someone else to connect with first, then take this person off'); if(!LPP().some(x=>x.lead_id===l.id&&x!==r)) return bad('They are the only person on this goal');
+      DB.person_links=PLK().filter(x=>!(x.source==='lead_person'&&x.source_id===r.id)); DB.lead_people=LPP().filter(x=>x!==r);
+      if(l.property_id&&!LPP().some(x=>x.contact_id===a.p_contact&&LD().some(o=>o.id===x.lead_id&&o.property_id===l.property_id&&o.status==='open'))) CPL().filter(x=>x.contact_id===a.p_contact&&x.property_id===l.property_id&&x.role==='owner'&&x.source==='lead').forEach(x=>{ x.is_current=false; x.ended_on=x.ended_on||now().slice(0,10); });
+      save(); return ok({removed:a.p_contact}); }
+    if('part' in p){ if(!LEAD_PARTS.includes(p.part)) return bad('Choose their part'); r.part=p.part; r.updated_at=now(); if(['owner','co_owner'].includes(p.part)&&l.property_id) ownerLinkLead(a.p_contact,l.property_id); }
+    if(p.connect_first&&!r.connect_first){ if(PLK().some(x=>x.source==='lead'&&x.source_id===l.id&&x.doubt)) return bad('Answer "Same person?" on this goal first');
+      leadPeoplePut(l.id,a.p_contact,null,true); l.contact_id=a.p_contact; l.updated_at=now();
+      let k=PLK().find(x=>x.source==='lead'&&x.source_id===l.id); if(!k) PLK().push(k={id:uid(),source:'lead',source_id:l.id,created_at:stamp()});
+      Object.assign(k,{contact_id:a.p_contact,property_id:l.property_id,role:l.property_id&&['owner','co_owner'].includes(r.part)?'owner':null,matched_by:'record',doubt:null,doubt_contact_id:null,updated_at:now()}); }
+    save(); return ok(r); }
+  if(name==='agent_lead_use_record'){ const l=L(a.p_id); if(!l.property_id) return bad('A buyer lead has no property address'); const old=PT().find(x=>x.id===l.property_id); if(!old.profile_only) return bad('This property is a file now. Change its address on the property file');
+    const tg=PT().find(x=>x.id===a.p_property); if(!tg||tg.id===old.id) return bad('That record is not there now'); if(!tg.profile_only) return bad('That address is a property file. Close this lead and capture it again from that address, so the place keeps one record');
+    const ad=leadAddr(a.p_address); if(ad.length<3||!(leadAddr(tg.address).toLowerCase()===ad.toLowerCase()||(window.APPR&&APPR.addrMatch(tg.address,ad)==='same'))) return bad('That record is for another address');
+    if((DB.property_documents||[]).some(d=>d.property_id===old.id)) return bad("This lead's place has its own photos or documents, so it keeps its own record. Close this lead and capture it again from that address");
+    if(FV().some(f=>f.property_id===old.id)) return bad("This lead's place has its own profile, so it keeps its own record. Close this lead and capture it again from that address");
+    if(LD().some(o=>o.property_id===old.id&&o.id!==l.id)) return bad('Another lead shares this place, so it keeps its own record');
+    if(!l.place||l.place===old.address) l.place=String(tg.address).slice(0,300); l.property_id=tg.id; l.updated_at=now();
+    const rows=LPP().filter(x=>x.lead_id===l.id).map(x=>x.id); PLK().filter(x=>x.property_id===old.id&&((x.source==='lead'&&x.source_id===l.id)||(x.source==='lead_person'&&rows.includes(x.source_id)))).forEach(x=>{ x.property_id=tg.id; });
+    CPL().filter(o=>o.property_id===old.id&&o.role==='owner'&&o.is_current&&o.source==='lead').forEach(o=>ownerLinkLead(o.contact_id,tg.id)); CPL().filter(o=>o.property_id===old.id&&o.source==='lead').forEach(o=>{ o.is_current=false; o.ended_on=o.ended_on||now().slice(0,10); });
+    CTK().filter(x=>x.lead_id===l.id&&x.property_id===old.id).forEach(x=>{ x.property_id=tg.id; }); CCL().filter(x=>x.lead_id===l.id&&x.property_id===old.id).forEach(x=>{ x.property_id=tg.id; });
+    const k0=slPropKey(old.address), k1=slPropKey(tg.address); if(k0&&k1&&k0!==k1) PNT().filter(n=>n.lead_id===l.id&&n.prop_key===k0).forEach(n=>{ n.prop_key=k1; n.updated_at=now(); });
+    if(old.address&&!CPL().some(x=>x.property_id===old.id&&x.is_current)) old.address='';
+    save(); return ok(l); }
+  if(name==='agent_person_archive'){ const c=CT().find(x=>x.id===a.p_contact); if(!c) return bad('Person not found'); if(c.archived_at) return bad('Already archived');
+    const src=(PLK().filter(x=>x.contact_id===c.id&&!['lead','lead_person'].includes(x.source)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:1)[0]||{}).source;
+    if(src) return bad({property_people:'They are on a property file, so they stay',agreement_people:'They are on an agreement, so they stay',offer_signer:'They are on an offer, so they stay',prelisting:'They are on a Questions before we meet, so they stay',lawyer_link:'They are a lawyer on a file, so they stay'}[src]||'They are on The Quiet List, so they stay');
+    if(PP().some(x=>x.contact_id===c.id)||CPL().some(x=>x.contact_id===c.id&&x.is_current&&!(PT().find(y=>y.id===x.property_id)||{}).profile_only)) return bad('They are on a property file, so they stay');
+    if((DB.aml_files||[]).some(x=>x.contact_id===c.id)) return bad('They have an AML file, so they stay');
+    if(LD().some(l=>l.status==='open'&&!l.became_file_at&&(l.contact_id===c.id||LPP().some(x=>x.lead_id===l.id&&x.contact_id===c.id)))) return bad('They have an open goal. Close it first');
+    Object.assign(c,{archived_at:now(),status:'archived',archived_by:me.email,updated_at:now()}); save(); return ok({id:c.id,archived_at:c.archived_at}); }
+  if(name==='agent_person_restore'){ const c=CT().find(x=>x.id===a.p_contact); if(!c) return bad('Person not found'); if(!c.archived_at) return bad('They are not archived'); if(!c.archived_by) return bad('This record was joined to another person, so it stays archived');
+    Object.assign(c,{archived_at:null,archived_by:null,status:c.status==='archived'?'active':c.status,updated_at:now()}); save(); return ok({id:c.id,archived_at:null}); }
+  if(name==='agent_people_archived') return ok(CT().filter(c=>c.archived_at&&c.archived_by).sort((x,y)=>x.archived_at<y.archived_at?1:-1).map(c=>({id:c.id,name:ctName(c),relationship:ctRel(c),archived_at:c.archived_at})));
   if(name==='agent_lead_lockedon'){ const l=L(a.p_id); l.lockedon_added_at=a.p_on?(l.lockedon_added_at||now()):null; l.updated_at=now(); save(); return ok(l); }
   if(name==='agent_lead_council'){ const l=L(a.p_id); if(!l.property_id) return bad('Lead not found'); const pr=PT().find(x=>x.id===l.property_id); if(!pr.profile_only) return ok({recorded:0,file:true});
     const lk=CL().find(x=>x.id===a.p_lookup); if(!lk) return bad('Lookup not found'); if(lk.property_id&&lk.property_id!==pr.id) return bad('That lookup is for another property'); if(lk.status!=='ok') return ok({recorded:0});
@@ -707,29 +807,42 @@ function leadRpc(name,a,me){
     const k=slPropKey((lp||{}).address); if(!k) return bad("Add the street address first. Until then, keep notes in the lead's own notes");
     const n={id:uid(),prop_key:k,body:b.trim(),audience:'private',created_by:me.email,created_at:stamp(),updated_at:now(),removed_at:null,lead_id:l.id}; PNT().push(n); save(); return ok({id:n.id,body:n.body,created_at:n.created_at}); }
   if(name==='agent_leads') return ok(LD().slice().sort((x,y)=>x.created_at<y.created_at?1:-1).map(l=>{ const p=PT().find(x=>x.id===l.property_id), c=CT().find(x=>x.id===l.contact_id), t=CTK().find(x=>x.lead_id===l.id&&!x.done_at);
-    return {id:l.id,kind:l.kind,status:l.status,place:l.place,property_id:l.property_id,address:p?p.address:null,profile_only:p?!!p.profile_only:null,contact_id:l.contact_id,name:c?ctName(c):null,connected_at:l.connected_at,lockedon_added_at:l.lockedon_added_at,became_file_at:l.became_file_at,closed_at:l.closed_at,closed_reason:l.closed_reason,created_at:l.created_at,updated_at:l.updated_at,step:t?{id:t.id,title:t.title,due_at:t.due_at}:null}; }));
+    return {id:l.id,kind:l.kind,status:l.status,place:l.place,property_id:l.property_id,address:p?p.address:null,profile_only:p?!!p.profile_only:null,contact_id:l.contact_id,name:c?ctName(c):null,connected_at:l.connected_at,lockedon_added_at:l.lockedon_added_at,became_file_at:l.became_file_at,closed_at:l.closed_at,closed_reason:l.closed_reason,created_at:l.created_at,updated_at:l.updated_at,step:t?{id:t.id,title:t.title,due_at:t.due_at}:null,
+      relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id)}; }));   // 061
   if(name==='agent_lead_get'){ const l=L(a.p_id), p=PT().find(x=>x.id===l.property_id), k=p?slPropKey(p.address):null;
     return ok(Object.assign({},l,{property:p?{id:p.id,address:p.address,profile_only:!!p.profile_only,stage:p.stage,title_ref:p.title_ref,found:p.found||{},description:p.description||{}}:null,person:l.contact_id?leadPersonJson(l.contact_id):null,
       told_by_person:l.told_by_contact_id?{id:l.told_by_contact_id,name:ctName(CT().find(x=>x.id===l.told_by_contact_id))}:null,
       owners:l.property_id?CPL().filter(x=>x.property_id===l.property_id&&x.role==='owner'&&x.is_current&&x.contact_id!==l.contact_id).map(x=>Object.assign(leadPersonJson(x.contact_id)||{},{link_id:x.id})):[],
       around:CRR().filter(r=>r.from_contact_id===l.contact_id).map(r=>Object.assign(leadPersonJson(r.to_contact_id)||{},{relationship_id:r.id,as:r.relationship})),
-      touches:CCM().filter(m=>CCL().some(x=>x.communication_id===m.id&&x.lead_id===l.id)).sort((x,y)=>x.occurred_at<y.occurred_at?1:-1).map(m=>({id:m.id,channel:m.channel,direction:m.direction,occurred_at:m.occurred_at,summary:m.summary})),
+      // 061: this goal's own touches and every touch with any of its people (logged once on a person, shown on all their goals)
+      touches:(()=>{ const ppl=LPP().filter(x=>x.lead_id===l.id).map(x=>x.contact_id).concat(l.contact_id?[l.contact_id]:[]); return CCM().filter(m=>CCL().some(x=>x.communication_id===m.id&&(x.lead_id===l.id||ppl.includes(x.contact_id)))).sort((x,y)=>x.occurred_at<y.occurred_at?1:-1)
+        .map(m=>{ const ls=CCL().filter(x=>x.communication_id===m.id); const c1=ls.filter(x=>x.contact_id).sort((x,y)=>(y.lead_id===l.id)-(x.lead_id===l.id))[0]; return {id:m.id,channel:m.channel,direction:m.direction,occurred_at:m.occurred_at,summary:m.summary,contact_id:c1?c1.contact_id:null,lead_id:(ls.find(x=>x.lead_id)||{}).lead_id||null}; }); })(),
+      people:LPP().filter(x=>x.lead_id===l.id).sort((a,b)=>(b.connect_first-a.connect_first)||(a.created_at<b.created_at?-1:1)).map(x=>Object.assign(leadPersonJson(x.contact_id)||{},{part:x.part,connect_first:x.connect_first,row_id:x.id})),
+      doubts:leadDoubtsJson(l.id),
       steps:CTK().filter(t=>t.lead_id===l.id).sort((x,y)=>(!x.done_at?-1:!y.done_at?1:x.done_at<y.done_at?1:-1)).map(t=>({id:t.id,title:t.title,due_at:t.due_at,done_at:t.done_at})),
       place_notes:k?PNT().filter(n=>n.prop_key===k&&!n.removed_at).sort((x,y)=>x.created_at<y.created_at?1:-1).map(n=>({id:n.id,body:n.body,created_at:n.created_at})):[],note_key:k})); }
   if(name==='agent_person_get'){ const c=CT().find(x=>x.id===a.p_contact); if(!c) return bad('Person not found');
     return ok(Object.assign(leadPersonJson(c.id),{archived:!!c.archived_at,
       around:CRR().filter(r=>r.from_contact_id===c.id||r.to_contact_id===c.id).map(r=>{ const o=CT().find(x=>x.id===(r.from_contact_id===c.id?r.to_contact_id:r.from_contact_id))||{}; return {id:r.id,as:r.relationship,other_id:o.id,other_name:o.display_name,from_me:r.from_contact_id===c.id}; }),
       owns:CPL().filter(x=>x.contact_id===c.id&&x.role==='owner'&&!propRemoved(x.property_id)).sort((x,y)=>(y.is_current-x.is_current)||(x.created_at<y.created_at?-1:1)).map(x=>{ const p=PT().find(y=>y.id===x.property_id)||{}; const ld=LD().filter(l=>l.property_id===p.id).sort((m,n)=>m.created_at<n.created_at?1:-1)[0];
-        return {id:x.id,property_id:x.property_id,address:p.address,profile_only:!!p.profile_only,role:x.role,is_current:x.is_current,started_on:x.started_on||null,ended_on:x.ended_on||null,notes:x.notes||null,source:x.source,created_at:x.created_at,removed:false,lead_id:ld?ld.id:null}; }),
+        const gl=LD().filter(l=>l.property_id===p.id&&l.status==='open'&&LPP().some(q=>q.lead_id===l.id&&q.contact_id===c.id)).sort((m,n)=>m.created_at<n.created_at?1:-1)[0];
+        return {id:x.id,property_id:x.property_id,address:p.address,profile_only:!!p.profile_only,role:x.role,is_current:x.is_current,started_on:x.started_on||null,ended_on:x.ended_on||null,notes:x.notes||null,source:x.source,created_at:x.created_at,removed:false,lead_id:ld?ld.id:null,goal_id:gl?gl.id:null}; }),
       wants:(DB.crm_profiles||[]).filter(w=>w.contact_id===c.id&&(w.status||'active')==='active').map(w=>({id:w.id,type:w.profile_type,motivation:w.motivation,timeframe:w.timeframe,price_expectation:w.price_expectation,price_min:w.price_min,price_max:w.price_max,suburbs:w.suburbs||[],bedrooms_min:w.bedrooms_min,note:(w.criteria||{}).note||w.notes||null,source:w.source})),
       touches:CCM().filter(m=>CCL().some(x=>x.communication_id===m.id&&x.contact_id===c.id)).sort((x,y)=>x.occurred_at<y.occurred_at?1:-1).map(m=>({id:m.id,channel:m.channel,direction:m.direction,occurred_at:m.occurred_at,summary:m.summary})),
-      leads:LD().filter(l=>l.contact_id===c.id||l.told_by_contact_id===c.id).map(l=>({id:l.id,kind:l.kind,place:l.place,status:l.status,connected_at:l.connected_at,became_file_at:l.became_file_at,property_id:l.property_id}))})); }
+      leads:LD().filter(l=>l.contact_id===c.id||l.told_by_contact_id===c.id).map(l=>({id:l.id,kind:l.kind,place:l.place,status:l.status,connected_at:l.connected_at,became_file_at:l.became_file_at,property_id:l.property_id})),
+      // 061: their goals (every lead they are on, open first), with the place, next step, state, their part and the others on it
+      goals:LPP().filter(x=>x.contact_id===c.id).map(x=>({x,l:LD().find(l=>l.id===x.lead_id)})).filter(g=>g.l).sort((a,b)=>((b.l.status==='open'&&!b.l.became_file_at)-(a.l.status==='open'&&!a.l.became_file_at))||(a.l.created_at<b.l.created_at?1:-1)).map(({x,l})=>{ const t=CTK().find(y=>y.lead_id===l.id&&!y.done_at), pr=PT().find(y=>y.id===l.property_id);
+        return {id:l.id,kind:l.kind,place:l.place,status:l.status,property_id:l.property_id,address:pr?pr.address:null,connected_at:l.connected_at,became_file_at:l.became_file_at,closed_reason:l.closed_reason,part:x.part,connect_first:x.connect_first,created_at:l.created_at,
+          step:t?{id:t.id,title:t.title,due_at:t.due_at}:null,others:leadPeopleJson(l.id).filter(o=>o.contact_id!==c.id).map(o=>({contact_id:o.contact_id,name:o.name,part:o.part,connect_first:o.connect_first}))}; }),
+      archived_by_you:!!c.archived_by})); }
   // People adds only people who came through a lead and are now contacts (P4 brings the rest)
   if(name==='agent_people') return ok(CT().filter(c=>!c.archived_at&&ctRel(c)!=='lead'&&(c.lead_source==='lead'||LD().some(l=>l.contact_id===c.id)||CPL().some(x=>x.contact_id===c.id&&x.source==='lead'))&&!(PLK().some(x=>x.contact_id===c.id)&&!PLK().some(x=>x.contact_id===c.id&&(!x.property_id||!propRemoved(x.property_id)))))
     .sort((x,y)=>ctName(x).toLowerCase()<ctName(y).toLowerCase()?-1:1).map(c=>({id:c.id,name:ctName(c),legal_name:c.legal_name||null,preferred_name:c.preferred_name||null,relationship:ctRel(c),temperature:ctTemp(c)})));
   if(name==='agent_lead_people_for'){ const ids=[]; LD().filter(l=>l.property_id===a.p_property&&l.status==='open').forEach(l=>CPL().filter(x=>x.property_id===l.property_id&&x.role==='owner'&&x.is_current&&x.source==='lead').forEach(x=>{ if(!ids.some(y=>y.c===x.contact_id)) ids.push({c:x.contact_id,l:l.id}); }));
-    return ok(ids.map(({c,l})=>{ const ct=CT().find(x=>x.id===c); if(!ct||ct.archived_at) return null; const ms=CM().filter(m=>m.contact_id===c).sort((x,y)=>(y.is_primary-x.is_primary)||(x.created_at<y.created_at?-1:1));
-      const em=ms.find(m=>m.kind==='email'&&m.got!=='found'&&!m.opted_out_at), ph=ms.find(m=>['mobile','phone'].includes(m.kind)); return {contact_id:c,name:ctName(ct),email:em?em.value:null,phone:ph?ph.value:null,lead_id:l}; }).filter(Boolean)); }
+    // 061: every person on the open leads here, with their part
+    LD().filter(l=>l.property_id===a.p_property&&l.status==='open').forEach(l=>LPP().filter(x=>x.lead_id===l.id).forEach(x=>{ const y=ids.find(z=>z.c===x.contact_id); if(!y) ids.push({c:x.contact_id,l:l.id,part:x.part}); else if(!y.part) y.part=x.part; }));
+    return ok(ids.map(({c,l,part})=>{ const ct=CT().find(x=>x.id===c); if(!ct||ct.archived_at) return null; const ms=CM().filter(m=>m.contact_id===c).sort((x,y)=>(y.is_primary-x.is_primary)||(x.created_at<y.created_at?-1:1));
+      const em=ms.find(m=>m.kind==='email'&&m.got!=='found'&&!m.opted_out_at), ph=ms.find(m=>['mobile','phone'].includes(m.kind)); return {contact_id:c,name:ctName(ct),email:em?em.value:null,phone:ph?ph.value:null,lead_id:l,part:part||null}; }).filter(Boolean)); }
   // (060: agent_lead_met is dropped; a call to it is an unknown function, as on the database)
   return bad('unknown rpc '+name);
   }catch(e){ return bad(e.message); } }
@@ -742,7 +855,7 @@ function leadRpcSync(name,a,me){ try{
   if(p.contact_id){ if(!CT().some(x=>x.id===p.contact_id&&!x.archived_at)) return {error:'Person not found'}; cid=p.contact_id; mb='record'; }
   else { if(!nm&&!em&&!ph&&!so) return {error:'Add a name, an email, a number or where to message them'}; if(em&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(em)) return {error:'Check the email address'};
     if(!nm&&!em){ const c={id:uid(),kind:'person',display_name:'',legal_name:null,preferred_name:null,lead_source:'lead',marketing_consent:'unknown',status:'active',aml_status:'none',relationship:'lead',temperature:'dormant',created_at:stamp(),updated_at:now()}; CT().push(c); cid=c.id; mb='new'; }   // "Name not known", never named after the number
-    else { const f=personFind(nm,null,em,l.property_id,true,'lead'); if(!f) return {error:'Add a name or an email'}; cid=f.id; mb=f.by; dbt=f.doubt||null;
+    else { const f=personFind(nm,null,em,l.property_id,true,'lead'); if(!f) return {error:'Add a name or an email'}; cid=f.id; mb=f.by; dbt=f.doubt||null; var dcx=f.dc||null;
       if(mb==='new'){ const c=CT().find(x=>x.id===cid); c.relationship='lead'; c.temperature='dormant'; if(!nm) c.display_name=''; } } }
   const fnd=CM().filter(x=>x.contact_id===cid&&x.got==='found').map(x=>x.id); let kf=false;
   if(em) kf=fnd.includes(leadMethod(cid,'email',em,null,p.email_got||'given',p.email_where,null))||kf;
@@ -751,7 +864,11 @@ function leadRpcSync(name,a,me){ try{
   const owner=p.owner!==false;
   // "the person to connect with instead": the first person's owner link from this lead ends
   if(as==='main'&&l.contact_id&&l.contact_id!==cid&&l.property_id) CPL().filter(x=>x.contact_id===l.contact_id&&x.property_id===l.property_id&&x.role==='owner'&&x.source==='lead').forEach(x=>{ x.is_current=false; x.ended_on=x.ended_on||now().slice(0,10); });
-  if(as==='main'){ l.contact_id=cid; let k=PLK().find(x=>x.source==='lead'&&x.source_id===l.id); if(!k) PLK().push(k={id:uid(),source:'lead',source_id:l.id,created_at:now()}); Object.assign(k,{contact_id:cid,property_id:l.property_id,role:l.property_id&&owner?'owner':null,matched_by:mb,doubt:dbt,doubt_contact_id:null,updated_at:now()}); }
+  // 061: the person to connect with instead comes off this lead's people; the new one is on it, connect first. Another owner is on it too.
+  if(as==='main'&&l.contact_id&&l.contact_id!==cid){ const old=LPP().filter(x=>x.lead_id===l.id&&x.contact_id===l.contact_id).map(x=>x.id); DB.person_links=PLK().filter(x=>!(x.source==='lead_person'&&old.includes(x.source_id))); DB.lead_people=LPP().filter(x=>!old.includes(x.id)); }
+  if(as==='main') leadPeoplePut(l.id,cid,null,true);
+  if(as==='owner') leadPeoplePut(l.id,cid,'co_owner',false);
+  if(as==='main'){ l.contact_id=cid; let k=PLK().find(x=>x.source==='lead'&&x.source_id===l.id); if(!k) PLK().push(k={id:uid(),source:'lead',source_id:l.id,created_at:now()}); Object.assign(k,{contact_id:cid,property_id:l.property_id,role:l.property_id&&owner?'owner':null,matched_by:mb,doubt:dbt,doubt_contact_id:dbt?(typeof dcx!=='undefined'?dcx:null):null,resolved_at:null,updated_at:now()}); }
   if((as==='main'&&l.property_id&&owner)||as==='owner'){ let x=CPL().find(y=>y.contact_id===cid&&y.property_id===l.property_id&&y.role==='owner'); if(!x) CPL().push({id:uid(),contact_id:cid,property_id:l.property_id,role:'owner',is_current:true,started_on:now().slice(0,10),ended_on:null,source:'lead',created_at:stamp(),updated_at:now()}); else if(x.source==='lead'){ x.is_current=true; x.ended_on=null; } }   // never revive a link a file ended
   if(as==='told_by') l.told_by_contact_id=cid;
   if(!['main','owner','told_by'].includes(as)){ const of=p.of_contact||l.contact_id; if(!of) return {error:'Add the person to connect with first'}; if(of===cid) return {error:'That is the same person'};
