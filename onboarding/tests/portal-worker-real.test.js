@@ -1,0 +1,107 @@
+// 060, after the independent review: the real portal/sw.js and the real built shell in a real Chromium, against a local HTTPS stand-in
+// for GitHub Pages at both portal addresses (packages.dunnerstunner.co.nz/portal/ and portal.dunnerstunner.co.nz) and jsDelivr, with a
+// stand-in script whose text says its version. Nothing leaves this machine: the browser's address lookups are mapped to the stand-in.
+// Covers: install keeps the shell, label, icons, library, catalogue and script; a new build shows on the next open with signal (the
+// stand-in sends GitHub's 10 minute cache time, so this also shows the server is asked each time); opening from closed with no signal
+// at both addresses; a 10 second reply uses the kept copy and shows "A new version is ready"; a vendor page and an unknown vendor
+// address are never controlled; the old (24 November) shell with the worker files beside it gives no worker; the new shell without the
+// files still works, with no worker. (Based on the reviewer's probe in /tmp/rv/probe.)
+const { chromium } = require('playwright');
+const https = require('https'), fs = require('fs'), path = require('path'), os = require('os');
+const { execFileSync } = require('child_process');
+const ROOT = path.join(__dirname, '..', '..');
+const errs = [], out = {}; const expect = (c, m) => { if (!c) errs.push(m); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const NEW_SHELL = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+let OLD_SHELL = ''; try { OLD_SHELL = execFileSync('git', ['-C', ROOT, 'show', 'c97778e:portal/index.html'], { encoding: 'utf8' }); } catch (_) { }
+if (!OLD_SHELL || /serviceWorker/.test(OLD_SHELL)) OLD_SHELL = NEW_SHELL.replace(/  \/\/ 060 \(Tim, 7 December 2026\)[\s\S]*?\n  }\n/, '');   // the shell as it was before 060
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pwr-'));
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1', '-subj', '/CN=stand-in', '-keyout', path.join(tmp, 'k.pem'), '-out', path.join(tmp, 'c.pem'),
+  '-addext', 'subjectAltName=DNS:packages.dunnerstunner.co.nz,DNS:portal.dunnerstunner.co.nz,DNS:cdn.jsdelivr.net'], { stdio: 'ignore' });
+const S = { down: 0, ver: 1, delay: 0, copy: 1, oldShell: 0, hits: [] };
+const send = (res, status, type, body) => { res.writeHead(status, { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'ETag': '"v' + S.ver + '"', 'Last-Modified': new Date(Date.UTC(2026, 11, S.ver)).toUTCString(), 'Cache-Control': 'max-age=600' }); res.end(body); };
+const file = (res, f) => send(res, 200, f.endsWith('.js') ? 'application/javascript; charset=utf-8' : f.endsWith('.png') ? 'image/png' : 'application/manifest+json', fs.readFileSync(f));
+const server = https.createServer({ key: fs.readFileSync(path.join(tmp, 'k.pem')), cert: fs.readFileSync(path.join(tmp, 'c.pem')) }, (req, res) => {
+  const host = (req.headers.host || '').split(':')[0], p = new URL(req.url, 'https://' + host).pathname;
+  S.hits.push(req.method + ' ' + host + p); if (process.env.PWR_DEBUG) console.error(S.ver, req.method, host + p, req.headers['sec-fetch-mode'], 'inm=' + (req.headers['if-none-match'] || ''), 'cc=' + (req.headers['cache-control'] || ''), 'sw=' + (req.headers['service-worker'] || ''));
+  if (S.down) return req.socket.destroy();
+  setTimeout(() => {
+    if (host === 'cdn.jsdelivr.net') return send(res, 200, 'application/javascript; charset=utf-8', 'window.supabase={createClient(){return{}}};');
+    if (host === 'packages.dunnerstunner.co.nz') {
+      if (p === '/onboarding/portal.js') return send(res, 200, 'application/javascript; charset=utf-8', `document.body.insertAdjacentHTML('beforeend','<p id="ver">PORTAL v${S.ver}</p>');`);
+      if (p === '/catalogue.js') return send(res, 200, 'application/javascript; charset=utf-8', '/* catalogue */');
+      if (/^\/onboarding\/assets\/fonts\//.test(p)) return send(res, 200, 'font/woff2', 'x');
+      if (p === '/onboarding/') return send(res, 200, 'text/html; charset=utf-8', '<!doctype html><title>Vendor</title><body><p id="vendor">VENDOR PAGE</p></body>');
+      if (p === '/portal/') return send(res, 200, 'text/html; charset=utf-8', NEW_SHELL);
+      const f = path.join(ROOT, 'portal', p.replace(/^\/portal\//, ''));
+      if (p.startsWith('/portal/') && p !== '/portal/index.html' && fs.existsSync(f) && fs.statSync(f).isFile()) return file(res, f);
+      return send(res, 404, 'text/html; charset=utf-8', NEW_SHELL);   // the site's not-found page is the shell
+    }
+    if (host === 'portal.dunnerstunner.co.nz') {
+      const sh = S.oldShell ? OLD_SHELL : NEW_SHELL;
+      if (p === '/' || p === '/index.html') return send(res, 200, 'text/html; charset=utf-8', sh);
+      const f = path.join(ROOT, 'portal', p.slice(1));
+      if (S.copy && fs.existsSync(f) && fs.statSync(f).isFile()) return file(res, f);
+      return send(res, 404, 'text/html; charset=utf-8', sh);
+    }
+    send(res, 404, 'text/plain', 'no');
+  }, p.endsWith('portal.js') ? S.delay : 0);
+});
+(async () => {
+  await new Promise(r => server.listen(0, '127.0.0.1', r)); const port = server.address().port;
+  // the stand-in is on this machine: no proxy for the browser
+  const env = Object.assign({}, process.env); ['HTTPS_PROXY', 'HTTP_PROXY', 'https_proxy', 'http_proxy', 'ALL_PROXY', 'all_proxy'].forEach(k => { delete env[k]; });
+  const b = await chromium.launch({ env, args: [`--host-resolver-rules=MAP packages.dunnerstunner.co.nz 127.0.0.1:${port}, MAP portal.dunnerstunner.co.nz 127.0.0.1:${port}, MAP cdn.jsdelivr.net 127.0.0.1:${port}`, '--ignore-certificate-errors', '--no-proxy-server'] });
+  const look = p => p.evaluate(async () => ({ ver: (document.getElementById('ver') || {}).textContent || null, bar: !!document.getElementById('swNew'), ctrl: !!(navigator.serviceWorker && navigator.serviceWorker.controller),
+    regs: navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).map(r => r.scope) : [], manifest: !!document.querySelector('link[rel="manifest"]'),
+    kept: (await caches.has('portal-v1')) ? (await (await caches.open('portal-v1')).keys()).map(r => r.url) : [] })).catch(e => ({ err: e.message }));
+  const P = 'https://packages.dunnerstunner.co.nz/portal/', Q = 'https://portal.dunnerstunner.co.nz/';
+  const hitsOf = re => S.hits.filter(h => re.test(h)).length;
+  try {
+    const ctx = await b.newContext({ ignoreHTTPSErrors: true, viewport: { width: 390, height: 844 } });
+    let p = await ctx.newPage();
+    // 1. first open: the worker installs and keeps what the portal needs to start
+    S.hits = []; await p.goto(P); await sleep(3000); out.first = await look(p); out.scriptHitsFirstOpen = hitsOf(/^GET packages\.dunnerstunner\.co\.nz\/onboarding\/portal\.js$/);
+    const k = out.first.kept || [];
+    expect(out.first.ver === 'PORTAL v1' && out.first.regs.includes(P) && out.first.manifest, '1: the portal opens and registers its worker: ' + JSON.stringify(out.first));
+    for (const u of [P, P + 'manifest.webmanifest', P + 'icon-192.png', P + 'icon-512.png', P + 'icon-maskable-192.png', P + 'icon-maskable-512.png', 'https://packages.dunnerstunner.co.nz/onboarding/portal.js', 'https://packages.dunnerstunner.co.nz/catalogue.js', 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js'])
+      expect(k.includes(u), '1: kept at install: ' + u);
+    await p.reload(); await sleep(1500); out.second = await look(p);
+    expect(out.second.ctrl && out.second.ver === 'PORTAL v1', '1: the next open is controlled by the worker');
+    // 2. a new build, a normal open with signal: the newest (even with GitHub's 10 minute cache time)
+    S.ver = 2; await p.reload(); await sleep(1500); out.newBuild = await look(p);
+    expect(out.newBuild.ver === 'PORTAL v2' && !out.newBuild.bar, '2: a new build shows on the next open with signal: ' + out.newBuild.ver);
+    // 3. no signal: opened from closed, at a deep address
+    S.down = 1; await p.close(); p = await ctx.newPage(); await p.goto(P + 'leads/new').catch(e => (out.offlineErr = e.message)); await sleep(2000);
+    out.offline = await look(p);
+    expect(out.offline.ver === 'PORTAL v2' && out.offline.ctrl, '3: opened from closed with no signal, the kept build: ' + JSON.stringify(out.offline));
+    // 4. a very slow reply (10 seconds): the kept copy opens, then "A new version is ready"; the next open has the newest
+    S.down = 0; S.ver = 3; S.delay = 10000; await p.reload().catch(() => { }); await sleep(9500); out.slow9 = await look(p); await sleep(3500); out.slow13 = await look(p);
+    expect(out.slow9.ver === 'PORTAL v2', '4: slow: the kept copy opened: ' + out.slow9.ver);
+    expect(out.slow13.bar, '4: slow: "A new version is ready" once the newest arrived');
+    S.delay = 0; await p.reload(); await sleep(1500); out.slowNext = await look(p);
+    expect(out.slowNext.ver === 'PORTAL v3' && !out.slowNext.bar, '4: the next open has the newest: ' + out.slowNext.ver);
+    // 5. the vendors' page and an unknown vendor address, in the same browser: never controlled
+    await p.goto('https://packages.dunnerstunner.co.nz/onboarding/'); await sleep(1000); out.vendor = await look(p);
+    await p.goto('https://packages.dunnerstunner.co.nz/onboarding/no-such'); await sleep(1000); out.vendor404 = await look(p);
+    expect(!out.vendor.ctrl && !out.vendor.manifest && !out.vendor404.ctrl && !out.vendor404.manifest, '5: vendor pages never controlled, no app label: ' + JSON.stringify([out.vendor.ctrl, out.vendor404.ctrl]));
+    // 6. the portal address with the new shell and the files copied: installs, and opens with no signal
+    S.ver = 4; await p.goto(Q); await sleep(3000); await p.reload(); await sleep(1500); out.portalHost = await look(p);
+    expect(out.portalHost.ver === 'PORTAL v4' && out.portalHost.ctrl && out.portalHost.regs.includes(Q), '6: the portal address installs its worker: ' + JSON.stringify(out.portalHost));
+    S.down = 1; await p.close(); p = await ctx.newPage(); await p.goto(Q + 'leads').catch(() => { }); await sleep(2000); out.portalHostOffline = await look(p);
+    expect(out.portalHostOffline.ver === 'PORTAL v4' && out.portalHostOffline.ctrl, '6: the portal address opens with no signal');
+    S.down = 0; await ctx.close();
+    // 7. as the portal address is today: the old shell, with the worker files copied beside it: no worker, nothing changes
+    let c2 = await b.newContext({ ignoreHTTPSErrors: true }); p = await c2.newPage(); S.copy = 1; S.oldShell = 1;
+    await p.goto(Q); await sleep(2500); out.oldShellCopied = await look(p);
+    expect(out.oldShellCopied.ver === 'PORTAL v4' && !out.oldShellCopied.ctrl && !out.oldShellCopied.regs.length && !out.oldShellCopied.manifest, '7: the old shell with the files beside it: no worker: ' + JSON.stringify(out.oldShellCopied));
+    await c2.close();
+    // 8. the new shell without the files: the portal still works, with no worker
+    c2 = await b.newContext({ ignoreHTTPSErrors: true }); p = await c2.newPage(); S.copy = 0; S.oldShell = 0;
+    await p.goto(Q); await sleep(2500); out.newShellNoFiles = await look(p);
+    expect(out.newShellNoFiles.ver === 'PORTAL v4' && !out.newShellNoFiles.ctrl && !out.newShellNoFiles.regs.length, '8: the new shell without the files works, with no worker: ' + JSON.stringify(out.newShellNoFiles));
+    await c2.close();
+  } catch (e) { errs.push('crashed: ' + e.message); }
+  await b.close(); server.close(); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch (_) { }
+  console.log(JSON.stringify({ out, errs }, null, 1));
+})();

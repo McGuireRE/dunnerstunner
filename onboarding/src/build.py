@@ -175,7 +175,11 @@ __THEME_JS__
   var src = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js',
     'https://packages.dunnerstunner.co.nz/catalogue.js',
     'https://packages.dunnerstunner.co.nz/onboarding/portal.js'];
-  src.forEach(function (s) { var e = document.createElement('script'); e.src = s; e.async = false; e.onerror = fail; document.body.appendChild(e); });
+  // 060 (after the review): once the offline helper looks after this page, each open asks it afresh (a once-only mark on the address), so
+  // the browser's in-page memory can never hand back an older build on a reload; the helper strips the mark, asks the server whether the
+  // build has changed (an unchanged build is not downloaded again) and keeps one copy. Without the helper the addresses are as before.
+  var fresh = navigator.serviceWorker && navigator.serviceWorker.controller ? '?open=' + Date.now() : '';
+  src.forEach(function (s) { var e = document.createElement('script'); e.src = s + fresh; e.async = false; e.onerror = fail; document.body.appendChild(e); });
 })();
 </script>
 </body>
