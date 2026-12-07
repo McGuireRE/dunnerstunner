@@ -66,7 +66,7 @@ self.addEventListener("fetch", e => {
   if (!kind) return;   // not ours: the browser does as it always does (every Supabase call among them)
   const key = keyOf(req, kind);
   e.respondWith((async () => {
-    const kept = await caches.match(key);
+    const kept = await (await caches.open(CACHE)).match(key);   // only this helper's own copies (wellbeing keeps its own on the same site)
     const net = fromNet(req, kind).then(async res => { await keep(key, res, kind).catch(() => false); return res; });
     if (!kept) return net.catch(() => Response.error());
     let late = false;
