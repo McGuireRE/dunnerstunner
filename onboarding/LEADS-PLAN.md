@@ -219,6 +219,12 @@ auto-lock (P3) keeps its later place. Branch `works-no-signal` from c97778e.
   checked when it sends." All these views carry the existing "Only you see this" flag (the portal hides it, as on every lead view).
 - Sign-out: kept captures stay on the phone (as photos waiting do) with a question first ("They stay on this phone and save next time you
   sign in"); each belongs to the sign-in that made it, as First visits and queued photos do.
+- After the independent review: "Open it" then Save (or kept again) uses the capture's OWN key, so a capture marked "Didn't save" after
+  an answer that was not a lost signal (a gateway error after the database had finished) is that same lead, never a second; if it had
+  already saved, the lead opens with a note that the change just made is not on it. "Same place" takes the oldest record at that address
+  (`order by created_at limit 1`), as the database named it. Keeping a capture asks the browser to keep this site's storage
+  (`navigator.storage.persist()`, as the upload queue does). On the return of the signal, a sign-in refresh that fails (an error, or no
+  signal) keeps the portal as opened offline and tries again; only a plain "no session" answer with signal shows the sign-in page.
 
 ### The key (060)
 `leads.client_key` (nullable, `^[A-Za-z0-9_-]{8,64}$`, unique where not null). `agent_lead_create` from its live body with lines marked
@@ -248,6 +254,16 @@ dropped (nothing calls it: page, functions, mock).
   network takes more than 8 seconds (very weak signal), the kept copy is used so the portal opens, the newest keeps downloading and is
   kept, and if it differs the page shows "A new version is ready. Reload". A new helper clears older `portal-` copies and takes over at
   once (skipWaiting, clients.claim), as wellbeing's does.
+- After the independent review: (1) a reload in the same tab within GitHub's 10 minute cache time could be handed the older build by the
+  browser's in-page memory before the helper was asked (seen in a real browser); once the helper controls the page, the shell now adds a
+  once-only mark to the three script addresses (`?open=<time>`), so every open reaches the helper, which strips the mark, asks the server
+  with `no-cache` and keeps one copy under the plain address. Without the helper the addresses are exactly as before. (2) The kept copy is
+  not rewritten when the server's reply says nothing changed (same Last-Modified, length or ETag); what the page gets is still the
+  server's reply. (3) "Changed?" fails safe: a reply that can't tell (opaque, or no such headers) never counts as the same, so a new
+  version is never hidden. (4) At install the three scripts are asked for with the browser's normal cache, as the page has just loaded
+  them, rather than downloaded a second time; this kept copy is only the no-signal fallback (not verifiable in the local stand-in test,
+  whose test certificate stops the browser caching). Test: `tests/portal-worker-real.test.js` (real Chromium, a local HTTPS stand-in for
+  both addresses).
 - Go-live copy step for portal.dunnerstunner.co.nz (corrected after the independent review: the repository `McGuireRE/portal` holds only
   `CNAME`, `.nojekyll`, `index.html` and `404.html`, and both html files are the 24 November shell, with no app label and no worker):
   copy the NEW `portal/index.html` from this repository into the root of `McGuireRE/portal` as BOTH `index.html` and `404.html`, plus
