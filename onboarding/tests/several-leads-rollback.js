@@ -15,9 +15,9 @@ while ((m = re.exec(mig))) {
   let s, e; if (asFn >= 0 && (dd < 0 || asFn < dd)) { s = asFn + 'AS $function$'.length; e = mig.indexOf('$function$', s); } else { s = dd + 2; e = mig.indexOf('$$', s); }
   bodies[name] = mig.slice(s, e);
 }
-// the five replaced from their live bodies: without the lines marked 061 they are the live bodies exactly (the test compares with the
+// the seven replaced from their live bodies: without the lines marked 061 they are the live bodies exactly (the test compares with the
 // md5 stored before the migration)
-const stripped = {}; for (const n of ['agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_lead_touch', 'agent_person_link_resolve'])
+const stripped = {}; for (const n of ['agent_lead_create', 'agent_lead_save', 'agent_lead_person', 'agent_lead_touch', 'agent_person_link_resolve', 'agent_contact_save', 'agent_lead_reopen'])
   stripped[n] = md5(bodies[n].split('\n').filter(l => !l.includes('-- 061')).join('\n'));
 const B = {}; Object.keys(bodies).forEach(k => { B[k] = md5(bodies[k]); });
 if (process.argv[2] === '--md5') { console.log(JSON.stringify({ bodies: B, without061: stripped }, null, 1)); process.exit(0); }

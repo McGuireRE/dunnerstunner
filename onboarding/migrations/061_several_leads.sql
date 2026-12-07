@@ -70,6 +70,12 @@ alter table public.person_links add constraint person_links_source_check check (
 -- archiving can be brought back from People
 alter table public.crm_contacts add column archived_by text check (archived_by is null or length(archived_by) <= 254);
 
+-- (review F4) each goal keeps its own "what they want": a want saved for a goal carries its lead; one per goal. lead_id null is the
+-- person-level want that exists today (agent_contact_save, unchanged for the live page). Every want stays saved with no property, so a
+-- lead's second-hand notes never become a property's answers through qa_from_profile.
+alter table public.crm_profiles add column lead_id uuid references public.leads(id) on delete cascade;
+create unique index crm_profiles_one_per_lead on public.crm_profiles (lead_id) where lead_id is not null;
+
 -- the existing leads: the person to connect with is on the lead, connect first (an owner on a seller lead, a buyer on a buyer lead)
 insert into public.lead_people (lead_id, contact_id, part, connect_first)
 select l.id, l.contact_id, case when l.kind = 'seller' then 'owner' else 'buyer' end, true from public.leads l where l.contact_id is not null;
@@ -98,41 +104,53 @@ begin
   return rid;
 end $$;
 
--- a possible match for a person just made: someone else on record (not archived) with the same name AND a shared phone, mobile or
--- message handle, or the same name with no contact details on either side to tell them apart. Only ever offered to Tim; never joined.
-create or replace function public.lead_possible_same(p_contact uuid) returns uuid language sql stable security definer set search_path = public as $$
-  select o.id from public.crm_contacts me join public.crm_contacts o on o.id <> me.id and o.archived_at is null
-   where me.id = p_contact and public.norm_name(coalesce(nullif(me.display_name, ''), me.legal_name, me.preferred_name, '')) <> ''
-     and public.norm_name(coalesce(nullif(me.display_name, ''), me.legal_name, me.preferred_name, '')) in (public.norm_name(o.display_name), public.norm_name(o.legal_name), public.norm_name(o.preferred_name))
-     and (exists (select 1 from public.crm_contact_methods a join public.crm_contact_methods b on b.contact_id = o.id and b.value_norm = a.value_norm and coalesce(a.value_norm, '') <> ''
-                   and (b.kind = a.kind or (a.kind in ('mobile', 'phone') and b.kind in ('mobile', 'phone')))
-                  where a.contact_id = me.id and a.kind in ('mobile', 'phone', 'social'))
-          or (not exists (select 1 from public.crm_contact_methods a where a.contact_id = me.id) and not exists (select 1 from public.crm_contact_methods b where b.contact_id = o.id)))
-   order by o.created_at, o.id limit 1;
-$$;
-create or replace function public.lead_doubt_words(p_contact uuid, p_other uuid) returns text language sql stable security definer set search_path = public as $$
-  select case when exists (select 1 from public.crm_contact_methods a where a.contact_id = p_contact) then
-    'Same name and the same number or message handle as someone already on record. Check whether they are the same person.'
-    else 'Same name as someone already on record, and neither has a number or email to tell them apart. Check whether they are the same person.' end;
-$$;
+-- (review F2) a possible match for a person just made from a name or details: someone else on record (not archived) with the same
+-- normalised name, whatever contact details either side holds; or a phone, mobile, email or message handle shared with someone of a
+-- different name. The words say which. Only ever offered to Tim; never joined, and a capture is never refused for it.
+create or replace function public.lead_possible_same(p_contact uuid, out contact_id uuid, out words text) language plpgsql stable security definer set search_path = public as $$
+#variable_conflict use_column
+declare nm text; o record; k text;
+begin
+  select public.norm_name(coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, '')) into nm from public.crm_contacts c where c.id = p_contact;
+  -- a shared way to reach them, with the kind that is shared (mobile and phone count as one)
+  for o in select x.id, coalesce(nullif(x.display_name, ''), x.legal_name, x.preferred_name, '') nm2,
+        coalesce(nm, '') <> '' and nm in (public.norm_name(x.display_name), public.norm_name(x.legal_name), public.norm_name(x.preferred_name)) same_name,
+        (select case when b.kind in ('mobile', 'phone') then 'number' when b.kind = 'email' then 'email' else 'message handle' end
+           from public.crm_contact_methods a join public.crm_contact_methods b on b.contact_id = x.id and b.value_norm = a.value_norm and coalesce(a.value_norm, '') <> ''
+            and (b.kind = a.kind or (a.kind in ('mobile', 'phone') and b.kind in ('mobile', 'phone')))
+          where a.contact_id = p_contact and a.kind in ('mobile', 'phone', 'email', 'social') limit 1) shared
+      from public.crm_contacts x where x.id <> p_contact and x.archived_at is null
+     order by x.created_at, x.id loop
+    if o.same_name and o.shared is not null then contact_id := o.id; words := 'Same name and the same ' || o.shared || ' as ' || o.nm2 || ', already on record. Check whether they are the same person.'; return; end if;
+    if contact_id is null and o.same_name then contact_id := o.id; k := 'name'; words := 'Same name as ' || o.nm2 || ', already on record. Check whether they are the same person.'; end if;
+    if contact_id is null and o.shared is not null then contact_id := o.id; k := 'value'; words := 'Same ' || o.shared || ' as ' || o.nm2 || ', already on record with a different name. Check whether they are the same person.'; end if;
+  end loop;
+end $$;
 
--- one person goes lead to contact (dormant), and every open goal they are on is marked connected; nobody else changes
+-- one person goes lead to contact (dormant). (review F5) A goal counts as connected only when its person to connect with first is a
+-- contact: only the goals where they are connect first are stamped. To count anyone on a shared goal instead (Tim is being asked), add
+-- "or id in (select lp.lead_id from public.lead_people lp where lp.contact_id = p_contact)" to the second update. Nobody else changes.
 create or replace function public.lead_connect_person(p_contact uuid) returns int language plpgsql security definer set search_path = public as $$
 declare n int;
 begin
   update public.crm_contacts set relationship = 'contact', temperature = 'dormant' where id = p_contact and relationship = 'lead';
-  update public.leads set connected_at = coalesce(connected_at, now())
-   where status = 'open' and (contact_id = p_contact or id in (select lp.lead_id from public.lead_people lp where lp.contact_id = p_contact));
+  update public.leads set connected_at = coalesce(connected_at, now()) where status = 'open' and contact_id = p_contact;
   get diagnostics n = row_count;
   return n;
 end $$;
 
--- "Same person" on a lead's doubt: the lead, its person on the lead (their part kept; connect first kept by whichever had it), its
--- steps and its touches move from the duplicate to the person already on record. Called only by agent_person_link_resolve.
+-- "Same person" on a lead's doubt: the lead, its person on the lead (their part kept; connect first kept by whichever had it), its steps,
+-- its touches and its own "what they want" move from the duplicate to the person already on record. (review F3) The duplicate's owner
+-- link from that place ends unless another goal of theirs is at the same place, so the lead and the First visit list each person once.
+-- (review F1) When the duplicate is left with nothing else (the resolve then archives it), everything Tim typed on it comes across: the
+-- people around them (both ways), "what they want", the notes (appended under a dated line), the tags, the places they own, the touches,
+-- steps and "told you about it" elsewhere; and the archived record says who it was joined to. If something cannot come across, the join
+-- is refused with the reason: never joined and lost. Called only by agent_person_link_resolve.
 create or replace function public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid) returns void language plpgsql security definer set search_path = public as $$
-declare d public.lead_people; t public.lead_people;
+declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; dn text; tn text; gone boolean;
 begin
   if p_lead is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  select * into l from public.leads where id = p_lead;
   select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
   select * into t from public.lead_people where lead_id = p_lead and contact_id = p_target for update;
   if d.id is not null and t.id is not null then
@@ -152,17 +170,61 @@ begin
   update public.crm_communication_links x set contact_id = p_target where x.lead_id = p_lead and x.contact_id = p_dup
      and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
                       and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
+  -- this goal's own "what they want" belongs to the goal
+  update public.crm_profiles set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
   -- an owner link the duplicate had from this lead's place goes to the target (never reviving a link a file ended)
-  insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source)
-  select p_target, l.property_id, 'owner', true, current_date, 'lead' from public.leads l
-   where l.id = p_lead and l.property_id is not null
-     and exists (select 1 from public.crm_property_links o where o.contact_id = p_dup and o.property_id = l.property_id and o.role = 'owner' and o.is_current and o.source = 'lead')
-  on conflict (contact_id, property_id, role) do update set
-    is_current = case when x.source = 'lead' then true else x.is_current end,
-    ended_on = case when x.source = 'lead' then null else x.ended_on end;
+  if l.property_id is not null and exists (select 1 from public.crm_property_links o where o.contact_id = p_dup and o.property_id = l.property_id and o.role = 'owner' and o.is_current and o.source = 'lead') then
+    insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source) values (p_target, l.property_id, 'owner', true, current_date, 'lead')
+    on conflict (contact_id, property_id, role) do update set
+      is_current = case when x.source = 'lead' then true else x.is_current end,
+      ended_on = case when x.source = 'lead' then null else x.ended_on end;
+    -- (F3) and the duplicate's own ends, unless another goal of theirs is at the same place
+    if not exists (select 1 from public.lead_people x join public.leads o on o.id = x.lead_id where x.contact_id = p_dup and o.property_id = l.property_id) then
+      update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = p_dup and property_id = l.property_id and role = 'owner' and source = 'lead';
+    end if;
+  end if;
+  -- (F1) the same test the resolve uses to archive the duplicate: nothing left that names them
+  gone := not exists (select 1 from public.person_links x where x.contact_id = p_dup) and not exists (select 1 from public.aml_files x where x.contact_id = p_dup);
+  if not gone then return; end if;
+  select coalesce(nullif(display_name, ''), legal_name, preferred_name, 'the other record') into dn from public.crm_contacts where id = p_dup;
+  select coalesce(nullif(display_name, ''), legal_name, preferred_name, 'the person on record') into tn from public.crm_contacts where id = p_target;
+  -- what they want: a person-level want moves to the target when the target has none of that kind; otherwise it goes onto this goal if
+  -- the goal has none; otherwise the join is refused (never joined and lost)
+  for w in select * from public.crm_profiles where contact_id = p_dup and lead_id is null loop
+    if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
+      update public.crm_profiles set contact_id = p_target where id = w.id;
+    elsif not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
+      update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
+    else
+      raise exception 'Both % and % have their own "what they want" as a %. Put what you need from % into %''s record first, then answer Same person', dn, tn, w.profile_type, dn, tn;
+    end if;
+  end loop;
+  -- the goal-level wants of goals no longer theirs are already the goal's (moved above with each goal)
+  -- the people around them, both ways (never pointing at the kept person themself, never repeating one already there)
+  update public.crm_relationships r set from_contact_id = p_target where r.from_contact_id = p_dup and r.to_contact_id <> p_target
+     and not exists (select 1 from public.crm_relationships x where x.from_contact_id = p_target and x.to_contact_id = r.to_contact_id and x.relationship = r.relationship);
+  update public.crm_relationships r set to_contact_id = p_target where r.to_contact_id = p_dup and r.from_contact_id <> p_target
+     and not exists (select 1 from public.crm_relationships x where x.to_contact_id = p_target and x.from_contact_id = r.from_contact_id and x.relationship = r.relationship);
+  -- notes: appended under a dated line, never overwritten
+  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From ' || dn || '''s record, joined ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ' || d2.notes)
+    from public.crm_contacts d2 where t2.id = p_target and d2.id = p_dup and coalesce(btrim(d2.notes), '') <> '';
+  -- tags: the union
+  insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
+  -- places they own that Tim typed from Relab (the resolve then ends the duplicate's links)
+  insert into public.crm_property_links (contact_id, property_id, role, is_current, started_on, ended_on, notes, source)
+  select p_target, x.property_id, x.role, x.is_current, x.started_on, x.ended_on, x.notes, x.source from public.crm_property_links x where x.contact_id = p_dup and x.source = 'relab_tim'
+  on conflict (contact_id, property_id, role) do nothing;
+  -- touches, steps and "told you about it" anywhere else
+  update public.crm_communication_links x set contact_id = p_target where x.contact_id = p_dup
+     and not exists (select 1 from public.crm_communication_links y where y.communication_id = x.communication_id and y.contact_id = p_target
+                      and coalesce(y.property_id, '00000000-0000-0000-0000-000000000000') = coalesce(x.property_id, '00000000-0000-0000-0000-000000000000') and y.role = x.role);
+  update public.crm_tasks set contact_id = p_target where contact_id = p_dup;
+  update public.leads set told_by_contact_id = p_target where told_by_contact_id = p_dup;
+  -- the archived record says who it was joined to (its page links there)
+  update public.crm_contacts set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_target) where id = p_dup;
 end $$;
 
-revoke all on function public.lead_people_put(uuid, uuid, text, boolean), public.lead_possible_same(uuid), public.lead_doubt_words(uuid, uuid),
+revoke all on function public.lead_people_put(uuid, uuid, text, boolean), public.lead_possible_same(uuid),
   public.lead_connect_person(uuid), public.lead_person_join(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- ───── quick capture and "Add a goal" (agent_lead_create from its live 060 body; lines added marked 061) ─────
@@ -171,7 +233,7 @@ revoke all on function public.lead_people_put(uuid, uuid, text, boolean), public
 create or replace function public.agent_lead_create(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare k text := coalesce(p->>'kind', ''); pl text; ad text; pid uuid; lid uuid; matched boolean := false; made boolean := false; person jsonb := null;
   ck text := nullif(btrim(coalesce(p->>'client_key', '')), ''); again jsonb;   -- 060
-  cid0 uuid; dc uuid; dbt text;   -- 061
+  cid0 uuid;   -- 061
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save'; end if;
@@ -229,9 +291,8 @@ begin
       'social', p->>'social', 'social_label', p->>'social_label', 'social_got', coalesce(p->>'social_got', p->>'email_got', 'given'), 'social_where', coalesce(p->>'social_where', p->>'email_where')));
   end if;
   end if;   -- 061
-  -- 061: a new person made from a name who may be someone already on record: the doubt waits on this lead for Tim's tap; nothing is joined
-  if person is not null and person->>'matched_by' = 'new' and person->>'doubt' is null then dc := public.lead_possible_same((person->>'contact_id')::uuid); end if;   -- 061
-  if dc is not null then dbt := public.lead_doubt_words((person->>'contact_id')::uuid, dc); update public.person_links set doubt = dbt, doubt_contact_id = dc, resolved_at = null, resolved_by = null, updated_at = now() where source = 'lead' and source_id = lid; person := person || jsonb_build_object('doubt', dbt, 'doubt_contact', dc); end if;   -- 061
+  -- 061: a new person who may be someone already on record (agent_lead_person checks it, review F2): the doubt waits on this lead for Tim's tap
+  if person is not null and person->>'doubt' is not null then person := person || jsonb_build_object('doubt_contact', (select x.doubt_contact_id from public.person_links x where x.source = 'lead' and x.source_id = lid)); end if;   -- 061
   -- file: the place is already a property file (the page then keeps a screenshot off it and says where to add it)
   return jsonb_build_object('id', lid, 'property_id', pid, 'matched', matched, 'made', made, 'person', person,
     'file', pid is not null and not coalesce((select profile_only from public.properties where id = pid), false));
@@ -359,6 +420,8 @@ begin
   if em <> '' then kf := public.lead_method(cid, 'email', em, null, coalesce(p->>'email_got', 'given'), p->>'email_where', null) = any(fnd); end if;
   if ph <> '' then kf := public.lead_method(cid, 'phone', ph, null, coalesce(p->>'phone_got', 'given'), p->>'phone_where', null) = any(fnd) or kf; end if;
   if so <> '' then kf := public.lead_method(cid, 'social', so, p->>'social_label', coalesce(p->>'social_got', 'given'), p->>'social_where', null) = any(fnd) or kf; end if;
+  -- 061 (review F2): a new person made here, to connect with or as another owner, who may be someone already on record: the doubt waits for Tim's tap (never joined, never refused)
+  if mb = 'new' and dbt is null and a in ('main', 'owner') then select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x; end if;   -- 061
   if a = 'main' then
     -- "the person to connect with instead": the first person's owner link from this lead ends, so they are no longer offered at the First
     -- visit or made a contact on connect (Tim adds them back as another owner if they still own it)
@@ -376,6 +439,7 @@ begin
       matched_by = excluded.matched_by, doubt = excluded.doubt, doubt_contact_id = excluded.doubt_contact_id, resolved_at = null, resolved_by = null, updated_at = now();
   end if;
   if a = 'owner' then perform public.lead_people_put(l.id, cid, 'co_owner', false); end if;   -- 061: another owner is on the lead too, selling together
+  if a = 'owner' and dbt is not null then update public.person_links x set doubt = dbt, doubt_contact_id = dc, matched_by = mb, updated_at = now() from public.lead_people r where x.source = 'lead_person' and x.source_id = r.id and r.lead_id = l.id and r.contact_id = cid; end if;   -- 061
   if (a = 'main' and l.property_id is not null and coalesce((p->>'owner')::boolean, true)) or a = 'owner' then
     -- only a link that came from a lead is made or reopened here; a link a file ended (a former owner) stays ended
     insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source)
@@ -428,7 +492,7 @@ begin
   if em <> '' then kf := public.lead_method(cid, 'email', em, null, coalesce(p->>'email_got', 'given'), p->>'email_where', null) = any(fnd); end if;
   if ph <> '' then kf := public.lead_method(cid, 'phone', ph, null, coalesce(p->>'phone_got', 'given'), p->>'phone_where', null) = any(fnd) or kf; end if;
   if so <> '' then kf := public.lead_method(cid, 'social', so, p->>'social_label', coalesce(p->>'social_got', 'given'), p->>'social_where', null) = any(fnd) or kf; end if;
-  if mb = 'new' and dbt is null then dc := public.lead_possible_same(cid); if dc is not null then dbt := public.lead_doubt_words(cid, dc); end if; end if;
+  if mb = 'new' and dbt is null then select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x; end if;
   first := l.contact_id is null or coalesce((p->>'connect_first')::boolean, false);
   rid := public.lead_people_put(l.id, cid, pt, false);
   if dbt is not null then update public.person_links set doubt = dbt, doubt_contact_id = dc, matched_by = mb, updated_at = now() where source = 'lead_person' and source_id = rid; end if;
@@ -481,12 +545,98 @@ begin
     if exists (select 1 from public.person_links x where x.source = 'lead' and x.source_id = l.id and x.doubt is not null) then raise exception 'Answer "Same person?" on this goal first'; end if;
     perform public.lead_people_put(l.id, p_contact, null, true);
     update public.leads set contact_id = p_contact where id = l.id;
+    -- (review F5) the goal is connected only while its person to connect with first is a contact
+    update public.leads set connected_at = case when (select c.relationship from public.crm_contacts c where c.id = p_contact) <> 'lead' then coalesce(connected_at, now()) end where id = l.id;
     insert into public.person_links as x (contact_id, source, source_id, property_id, role, matched_by)
     values (p_contact, 'lead', l.id, l.property_id, case when l.property_id is not null and (select part from public.lead_people where id = r.id) in ('owner', 'co_owner') then 'owner' end, 'record')
     on conflict (source, source_id) do update set contact_id = excluded.contact_id, property_id = excluded.property_id, role = excluded.role,
       matched_by = excluded.matched_by, doubt = null, doubt_contact_id = null, updated_at = now();
   end if;
   return (select to_jsonb(x) from public.lead_people x where x.id = r.id);
+end $$;
+
+
+-- ───── each goal's own "what they want" (review F4) ─────
+-- a seller goal: motivation, timeframe, price hopes and a note; a buyer goal: price range, areas, bedrooms and a wish-list. Saved on the
+-- goal (crm_profiles.lead_id), with no property, so it never becomes a property's answers. Never touches another goal's or the person's own.
+create or replace function public.agent_lead_want(p_id uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare l public.leads; t text; pid uuid; sub text[];
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into l from public.leads where id = p_id for update;
+  if l.id is null then raise exception 'Lead not found'; end if;
+  if jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save'; end if;
+  if l.contact_id is null then raise exception 'Add the person first'; end if;
+  t := case when l.kind = 'seller' then 'seller' else 'buyer' end;
+  select array_agg(btrim(x)) into sub from jsonb_array_elements_text(case when jsonb_typeof(p->'suburbs') = 'array' then p->'suburbs' else '[]'::jsonb end) x where btrim(x) <> '';
+  if coalesce(array_length(sub, 1), 0) > 30 then raise exception 'Too many areas'; end if;
+  select id into pid from public.crm_profiles where lead_id = l.id for update;
+  if pid is null then insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id) values (l.contact_id, t, 'lead', null, l.id) returning id into pid; end if;
+  update public.crm_profiles set
+    profile_type = t,
+    motivation = case when t = 'seller' then nullif(public.lead_text(p, 'motivation', 1000), '') end,
+    timeframe = case when t = 'seller' then nullif(public.lead_text(p, 'timeframe', 200), '') end,
+    price_expectation = case when t = 'seller' and coalesce(p->>'price_expectation', '') ~ '^[0-9]{1,9}$' then (p->>'price_expectation')::numeric end,
+    price_min = case when t = 'buyer' and coalesce(p->>'price_min', '') ~ '^[0-9]{1,9}$' then (p->>'price_min')::numeric end,
+    price_max = case when t = 'buyer' and coalesce(p->>'price_max', '') ~ '^[0-9]{1,9}$' then (p->>'price_max')::numeric end,
+    bedrooms_min = case when t = 'buyer' and coalesce(p->>'bedrooms_min', '') ~ '^[0-9]{1,2}$' then (p->>'bedrooms_min')::int end,
+    suburbs = case when t = 'buyer' then coalesce(sub, '{}') else '{}' end,
+    criteria = case when t = 'buyer' then jsonb_build_object('note', public.lead_text(p, 'note', 2000)) else '{}'::jsonb end,
+    notes = case when t = 'seller' then nullif(public.lead_text(p, 'note', 2000), '') end,
+    property_id = null
+  where id = pid;
+  return public.lead_want_json(l.id);
+end $$;
+
+-- ───── the person's own want (agent_contact_save from its live 059 body; one line added marked 061) ─────
+create or replace function public.agent_contact_save(p_contact uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare c public.crm_contacts; w jsonb := p->'want'; t text; pid uuid; sub text[];
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into c from public.crm_contacts where id = p_contact for update;
+  if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;
+  if jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save'; end if;
+  if p ? 'name' and public.lead_text(p, 'name', 200) = '' then raise exception 'Add their name'; end if;
+  update public.crm_contacts set
+    display_name = case when p ? 'name' then public.lead_text(p, 'name', 200) else display_name end,
+    notes = case when p ? 'notes' then nullif(public.lead_text(p, 'notes', 20000), '') else notes end
+  where id = c.id;
+  if jsonb_typeof(w) = 'object' then
+    t := coalesce(w->>'type', '');
+    if t not in ('seller', 'buyer') then raise exception 'Say whether this is what they want to sell or to buy'; end if;
+    select array_agg(btrim(x)) into sub from jsonb_array_elements_text(case when jsonb_typeof(w->'suburbs') = 'array' then w->'suburbs' else '[]'::jsonb end) x where btrim(x) <> '';
+    if coalesce(array_length(sub, 1), 0) > 30 then raise exception 'Too many areas'; end if;
+    select id into pid from public.crm_profiles where contact_id = c.id and profile_type = t and source = 'lead' order by created_at limit 1;
+    select id into pid from public.crm_profiles where contact_id = c.id and profile_type = t and source = 'lead' and lead_id is null order by created_at limit 1;   -- 061: the person's own want, never a goal's (review F4)
+    if pid is null then
+      insert into public.crm_profiles (contact_id, profile_type, source, property_id) values (c.id, t, 'lead', null) returning id into pid;
+    end if;
+    update public.crm_profiles set
+      motivation = case when t = 'seller' then nullif(public.lead_text(w, 'motivation', 1000), '') end,
+      timeframe = case when t = 'seller' then nullif(public.lead_text(w, 'timeframe', 200), '') end,
+      price_expectation = case when t = 'seller' and coalesce(w->>'price_expectation', '') ~ '^[0-9]{1,9}$' then (w->>'price_expectation')::numeric end,
+      price_min = case when t = 'buyer' and coalesce(w->>'price_min', '') ~ '^[0-9]{1,9}$' then (w->>'price_min')::numeric end,
+      price_max = case when t = 'buyer' and coalesce(w->>'price_max', '') ~ '^[0-9]{1,9}$' then (w->>'price_max')::numeric end,
+      bedrooms_min = case when t = 'buyer' and coalesce(w->>'bedrooms_min', '') ~ '^[0-9]{1,2}$' then (w->>'bedrooms_min')::int end,
+      suburbs = case when t = 'buyer' then coalesce(sub, '{}') else '{}' end,
+      criteria = case when t = 'buyer' then jsonb_build_object('note', public.lead_text(w, 'note', 2000)) else '{}'::jsonb end,
+      notes = case when t = 'seller' then nullif(public.lead_text(w, 'note', 2000), '') end,
+      property_id = null
+    where id = pid;
+  end if;
+  return (select to_jsonb(x) - 'custom' - 'external_ids' from public.crm_contacts x where x.id = c.id);
+end $$;
+
+-- ───── reopening a goal (agent_lead_reopen from its live 059 body; lines added marked 061) ─────
+-- close with a reason (kept under Closed), and reopen
+create or replace function public.agent_lead_reopen(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  -- 061 (review F6): no open goal with a person who can't be opened or connected
+  if exists (select 1 from public.lead_people x join public.crm_contacts c on c.id = x.contact_id where x.lead_id = p_id and c.archived_at is not null) then raise exception 'Bring % back from Archived first', (select coalesce(nullif(c.display_name, ''), c.legal_name, 'this person') from public.lead_people x join public.crm_contacts c on c.id = x.contact_id where x.lead_id = p_id and c.archived_at is not null order by x.connect_first desc limit 1); end if;   -- 061
+  update public.leads set status = 'open', closed_at = null, closed_reason = null, closed_note = '' where id = p_id and status = 'closed';
+  if not found then raise exception 'Lead not found, or not closed'; end if;
+  return (select to_jsonb(x) from public.leads x where x.id = p_id);
 end $$;
 
 -- ───── a touch, with whom (agent_lead_touch from its live 059 body; lines added marked 061) ─────
@@ -563,6 +713,7 @@ begin
   if exists (select 1 from public.aml_files x where x.contact_id = c.id) then raise exception 'They have an AML file, so they stay'; end if;
   if exists (select 1 from public.leads l where l.status = 'open' and l.became_file_at is null and (l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id))) then
     raise exception 'They have an open goal. Close it first'; end if;
+  if exists (select 1 from public.leads l where l.status = 'open' and l.told_by_contact_id = c.id) then raise exception 'They told you about an open lead, so they stay'; end if;
   update public.crm_contacts set archived_at = now(), status = 'archived', archived_by = left(coalesce(auth.jwt()->>'email', 'agent'), 254) where id = c.id;
   return (select jsonb_build_object('id', x.id, 'archived_at', x.archived_at) from public.crm_contacts x where x.id = c.id);
 end $$;
@@ -598,7 +749,12 @@ create or replace function public.lead_doubts_json(p_lead uuid) returns jsonb la
     from public.person_links x join public.crm_contacts c on c.id = x.contact_id left join public.crm_contacts o on o.id = x.doubt_contact_id
    where x.doubt is not null and ((x.source = 'lead' and x.source_id = p_lead) or (x.source = 'lead_person' and x.source_id in (select lp.id from public.lead_people lp where lp.lead_id = p_lead)));
 $$;
-revoke all on function public.lead_people_json(uuid), public.lead_doubts_json(uuid) from public, anon, authenticated;
+create or replace function public.lead_want_json(p_lead uuid) returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('id', w.id, 'type', w.profile_type, 'motivation', w.motivation, 'timeframe', w.timeframe, 'price_expectation', w.price_expectation,
+      'price_min', w.price_min, 'price_max', w.price_max, 'suburbs', w.suburbs, 'bedrooms_min', w.bedrooms_min, 'note', coalesce(w.criteria->>'note', w.notes))
+    from public.crm_profiles w where w.lead_id = p_lead;
+$$;
+revoke all on function public.lead_people_json(uuid), public.lead_doubts_json(uuid), public.lead_want_json(uuid) from public, anon, authenticated;
 
 create or replace function public.agent_leads() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
@@ -644,7 +800,8 @@ begin
     -- 061: the people on this goal with their parts, each one's lead or contact state, and any "Same person?" waiting
     'people', (select coalesce(jsonb_agg(public.lead_person_json(lp.contact_id) || jsonb_build_object('part', lp.part, 'connect_first', lp.connect_first, 'row_id', lp.id)
         order by lp.connect_first desc, lp.created_at), '[]'::jsonb) from public.lead_people lp where lp.lead_id = l.id),
-    'doubts', public.lead_doubts_json(l.id));
+    'doubts', public.lead_doubts_json(l.id),
+    'want', public.lead_want_json(l.id));
   return out;
 end $$;
 
@@ -667,7 +824,7 @@ begin
         from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = c.id and x.role = 'owner' and not public.property_is_removed(p.id)),
     'wants', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'type', w.profile_type, 'motivation', w.motivation, 'timeframe', w.timeframe, 'price_expectation', w.price_expectation,
         'price_min', w.price_min, 'price_max', w.price_max, 'suburbs', w.suburbs, 'bedrooms_min', w.bedrooms_min, 'note', coalesce(w.criteria->>'note', w.notes), 'source', w.source)
-        order by w.profile_type), '[]'::jsonb) from public.crm_profiles w where w.contact_id = c.id and w.status = 'active'),
+        order by w.profile_type), '[]'::jsonb) from public.crm_profiles w where w.contact_id = c.id and w.status = 'active' and w.lead_id is null),
     'touches', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'channel', m.channel, 'direction', m.direction, 'occurred_at', m.occurred_at, 'summary', m.summary) order by m.occurred_at desc), '[]'::jsonb)
         from public.crm_communications m where exists (select 1 from public.crm_communication_links x where x.communication_id = m.id and x.contact_id = c.id)),
     'leads', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'place', l.place, 'status', l.status, 'connected_at', l.connected_at, 'became_file_at', l.became_file_at,
@@ -676,11 +833,14 @@ begin
     'goals', (select coalesce(jsonb_agg(jsonb_build_object('id', l.id, 'kind', l.kind, 'place', l.place, 'status', l.status, 'property_id', l.property_id, 'address', pr.address,
         'connected_at', l.connected_at, 'became_file_at', l.became_file_at, 'closed_reason', l.closed_reason, 'part', lp.part, 'connect_first', lp.connect_first, 'created_at', l.created_at,
         'step', (select jsonb_build_object('id', t.id, 'title', t.title, 'due_at', t.due_at) from public.crm_tasks t where t.lead_id = l.id and t.done_at is null),
+        'want', public.lead_want_json(l.id),
         'others', (select coalesce(jsonb_agg(jsonb_build_object('contact_id', o.id, 'name', coalesce(nullif(o.display_name, ''), o.legal_name, o.preferred_name, ''), 'part', q.part, 'connect_first', q.connect_first) order by q.connect_first desc, q.created_at), '[]'::jsonb)
             from public.lead_people q join public.crm_contacts o on o.id = q.contact_id where q.lead_id = l.id and q.contact_id <> c.id))
         order by (l.status = 'open' and l.became_file_at is null) desc, l.created_at), '[]'::jsonb)
         from public.leads l join public.lead_people lp on lp.lead_id = l.id and lp.contact_id = c.id left join public.properties pr on pr.id = l.property_id),
-    'archived_by_you', c.archived_by is not null);
+    'archived_by_you', c.archived_by is not null,
+    -- (review F1) a record joined to another person says who, and the page links there
+    'joined_to', (select jsonb_build_object('id', j.id, 'name', coalesce(nullif(j.display_name, ''), j.legal_name, j.preferred_name, '')) from public.crm_contacts j where j.id::text = c.custom->>'joined_to'));
 end $$;
 
 -- the First visit's "Who's here": EVERY person on the open leads for this property (061: each with their part), to add with a tap (the
@@ -749,11 +909,11 @@ end $function$
 ;
 
 -- ───── privileges: Tim's functions to signed-in users (each checks is_agent()); the helpers to nobody ─────
-revoke all on function public.agent_lead_create(jsonb), public.agent_lead_save(uuid, jsonb), public.agent_lead_use_record(uuid, uuid, text), public.agent_lead_person(uuid, jsonb),
+revoke all on function public.agent_lead_want(uuid, jsonb), public.agent_contact_save(uuid, jsonb), public.agent_lead_reopen(uuid), public.agent_lead_create(jsonb), public.agent_lead_save(uuid, jsonb), public.agent_lead_use_record(uuid, uuid, text), public.agent_lead_person(uuid, jsonb),
   public.agent_lead_people_add(uuid, jsonb), public.agent_lead_people_set(uuid, uuid, jsonb), public.agent_lead_touch(uuid, jsonb), public.agent_person_connect(uuid),
   public.agent_lead_connect(uuid), public.agent_person_archive(uuid), public.agent_person_restore(uuid), public.agent_people_archived(), public.agent_leads(),
   public.agent_lead_get(uuid), public.agent_person_get(uuid), public.agent_lead_people_for(uuid) from public, anon;
-grant execute on function public.agent_lead_create(jsonb), public.agent_lead_save(uuid, jsonb), public.agent_lead_use_record(uuid, uuid, text), public.agent_lead_person(uuid, jsonb),
+grant execute on function public.agent_lead_want(uuid, jsonb), public.agent_contact_save(uuid, jsonb), public.agent_lead_reopen(uuid), public.agent_lead_create(jsonb), public.agent_lead_save(uuid, jsonb), public.agent_lead_use_record(uuid, uuid, text), public.agent_lead_person(uuid, jsonb),
   public.agent_lead_people_add(uuid, jsonb), public.agent_lead_people_set(uuid, uuid, jsonb), public.agent_lead_touch(uuid, jsonb), public.agent_person_connect(uuid),
   public.agent_lead_connect(uuid), public.agent_person_archive(uuid), public.agent_person_restore(uuid), public.agent_people_archived(), public.agent_leads(),
   public.agent_lead_get(uuid), public.agent_person_get(uuid), public.agent_lead_people_for(uuid) to authenticated;
