@@ -43,7 +43,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT]);
     await go('', 1500);
     // 1. quick capture just after a save with no signal
-    await go('leads/new'); await offline(true);
+    await go('leads'); await offline(true); await p.click('#ldList a[data-plink="leads/new"]'); await wait(p, 1200);
     await capture('21 Signal Street, Kenmure, Dunedin', 'Seen on a Facebook group, wants to sell before winter');
     await capture('5 Weak Rd, Kenmure, Dunedin', 'Letterbox drop reply');
     await capture('3 Example Road, Pine Hill, Dunedin', 'Sign spotted', true);

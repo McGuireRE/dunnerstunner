@@ -115,8 +115,9 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
 
   // ── 3. a loose match: waits as "Needs your tap"; "Same place" uses that record; "It's a different property" makes the second ──
   try {
-    const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads/new', 1500);
-    await noSignal(ctx, p, true);
+    // the signal is gone before quick capture opens, so the records were never read (no matches can be offered)
+    const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads', 1500);
+    await noSignal(ctx, p, true); await p.click('#ldList a[data-plink="leads/new"]'); await wait(p, 1200);
     await fillCapture(p, { place: '5 Weak Rd, Kenmure, Dunedin', notes: 'Loose one' }); await p.click('#ldSave'); await wait(p, 1000);
     await fillCapture(p, { place: '5 Weak Rd, Kenmure, Dunedin', notes: 'Loose two' }); await p.click('#ldSave'); await wait(p, 1000);
     expect(!(await p.$('#ldMatches .ld-prop, [data-ld-prop]')), '3: no matches offered with no signal');
@@ -145,8 +146,8 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
 
   // ── 4. a screenshot is never uploaded onto a property file: kept here with the file's line until Done ──
   try {
-    const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads/new', 1500);
-    await noSignal(ctx, p, true);
+    const { ctx, p } = await mk(); await signIn(p); await go(p, 'leads', 1500);
+    await noSignal(ctx, p, true); await p.click('#ldList a[data-plink="leads/new"]'); await wait(p, 1200);
     await fillCapture(p, { place: '3 Example Road, Pine Hill, Dunedin', notes: 'At a file', shot: 'file-post.png' }); await p.click('#ldSave'); await wait(p, 1200);
     await noSignal(ctx, p, false); await wait(p, 3500);
     const d = await db(p), l = (d.leads || []).find(x => x.notes === 'At a file');
