@@ -157,8 +157,9 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   d = await db(); const gD = d.leads.find(l => l.place === 'Behind Ross Creek'), dup = gD.contact_id;
   expect(dup !== 'DD' && d.crm_contacts.some(c => c.id === 'DD' && !c.archived_at), 'nothing is joined by itself: the capture saved with a new person');
   out.doubt = await txt('#ldGoalPeople .ld-doubt');
-  expect(/Same person as Dora Double\?/.test(out.doubt) && !!(await p.$('#ldGoalPeople [data-dsame]')) && !!(await p.$('#ldGoalPeople [data-dother]')), 'the lead shows "Same person as Dora Double?" with both answers: ' + out.doubt);
-  await go('', 1200); expect(/Same person as Dora Double\?/.test(await txt('#pNeeds')), 'Home\'s Needs you lists "Same person?"');
+  expect(/Same person as Dora Double, already on file\?/.test(out.doubt) && !!(await p.$('#ldGoalPeople [data-dsame]')) && !!(await p.$('#ldGoalPeople [data-dother]')), 'the lead shows "Same person as Dora Double?" with both answers: ' + out.doubt);
+  await go('', 1200); out.homeDoubt = await txt('#pNeeds');
+  expect(/Same person as Dora Double, already on file\?/.test(out.homeDoubt) && /The person you just saved on a lead/.test(out.homeDoubt) && !/Dora Double · Lead/.test(out.homeDoubt), '(R1) Home\'s Needs you lists "Same person?", telling the two records apart: ' + out.homeDoubt);
   await go('leads', 1200); expect(/Same person\?/.test(await txt(`#ldRows li[data-lead="${gD.id}"]`)), 'the Leads card marks it');
   await rpc('agent_lead_step', { p_id: gD.id, p: { title: 'Call Dora', due_on: nzToday() } }); await rpc('agent_lead_touch', { p_id: gD.id, p: { channel: 'call' } });
   // (review F1) things Tim typed on the duplicate: a partner, notes, what they want (their own and this goal's), a tag
@@ -166,6 +167,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await rpc('agent_contact_save', { p_contact: dup, p: { notes: 'Met at the school gate', want: { type: 'seller', motivation: 'Moving north' } } });
   await rpc('agent_lead_want', { p_id: gD.id, p: { timeframe: 'Before winter' } });
   await p.evaluate(async c => { await window.supabase.createClient('x', 'y').from('crm_contact_tags').insert({ contact_id: c, tag_id: 'TG1' }); }, dup);
+  await rpc('agent_lead_person', { p_id: gD.id, p: { as: 'family', contact_id: 'DD' } });   // (R5) a relationship between the two records
   await go('leads/' + gD.id, 1500); await p.click('#ldGoalPeople [data-dsame]'); await wait(1200);
   d = await db();
   expect(d.leads.find(l => l.id === gD.id).contact_id === 'DD' && d.lead_people.some(x => x.lead_id === gD.id && x.contact_id === 'DD') && !d.lead_people.some(x => x.contact_id === dup), '"Same person": the goal is Dora\'s now');
@@ -174,7 +176,12 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   expect(d.crm_relationships.some(r => r.from_contact_id === 'DD' && r.relationship === 'partner') && /Met at the school gate/.test(d.crm_contacts.find(c => c.id === 'DD').notes || '')
     && (d.crm_profiles.find(w => w.contact_id === 'DD' && !w.lead_id && w.profile_type === 'seller') || {}).motivation === 'Moving north' && (d.crm_profiles.find(w => w.lead_id === gD.id) || {}).contact_id === 'DD'
     && (d.crm_contact_tags || []).some(x => x.contact_id === 'DD' && x.tag_id === 'TG1'), '(review F1) "Same person" carries the partner, the notes, both wants and the tag');
-  await go('people/' + dup, 1200); expect(/joined to Dora Double/.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
+  // (R2) Dora is already a contact (on file), so the goal joined onto her is connected: pill and LockedOn tick
+  expect(!!d.leads.find(l => l.id === gD.id).connected_at && /Connected/.test(await txt('.ld-sub')) && !!(await p.$('#ldLocked')), '(R2) "Same person" onto a contact: the goal is Connected, with the LockedOn tick');
+  // (R5) the relationship between the two records stays on the archived one: Dora is never in her own People around them
+  await go('people/DD', 1200); out.ddAround = await txt('#ppCard');
+  expect(!(d.crm_relationships || []).some(r => r.from_contact_id === 'DD' && r.to_contact_id === 'DD') && !/Family/.test(out.ddAround) && /Pat Partner/.test(out.ddAround), '(R5) the kept person is not in their own People around them: ' + out.ddAround.slice(out.ddAround.indexOf('People around')));
+  await go('people/' + dup, 1200); expect(/saved on a lead, was joined to the record already on file: Dora Double/.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
   const g2 = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Roslyn', name: 'Dora Double', phone: '021 555 0199' } })).data;
   expect(g2.person.doubt_contact === 'DD', 'the doubt is raised again for a second capture');
   await go('leads/' + g2.id, 1500); await p.click('#ldGoalPeople [data-dother]'); await wait(1000);
@@ -189,8 +196,36 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   // the 'main' path: "Add the person to connect with" on a goal with nobody yet
   const g6 = (await rpc('agent_lead_create', { p: { kind: 'seller', place: 'Glenleith', notes: 'A sign up' } })).data;
   await go('leads/' + g6.id, 1500); await p.click('#ldAddP summary'); await p.fill('#ldPName', 'Robert Brown'); await p.click('#ldPSave'); await wait(1200);
-  expect(/Same person as Robert Brown\?/.test(await txt('#ldGoalPeople')), 'the "Add the person to connect with" path raises "Same person?" too');
+  expect(/Same person as Robert Brown, already on file\?/.test(await txt('#ldGoalPeople')), 'the "Add the person to connect with" path raises "Same person?" too');
   await rpc('agent_lead_close', { p_id: g4.id, p_reason: 'other', p_note: '' }); await rpc('agent_lead_close', { p_id: g5.id, p_reason: 'other', p_note: '' }); await rpc('agent_lead_close', { p_id: g6.id, p_reason: 'other', p_note: '' });
+
+  // ── (re-review R1) both records hold their own buyer want and the goal has its own: joined, never refused, nothing lost ──
+  await rpc('agent_contact_save', { p_contact: 'DD', p: { want: { type: 'buyer', price_max: '500000' } } });
+  const gW = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Saint Clair', name: 'Dora Double', phone: '021 555 0296' } })).data;
+  await rpc('agent_contact_save', { p_contact: gW.person.contact_id, p: { want: { type: 'buyer', price_min: '450000', price_max: '620000', suburbs: ['Saint Clair', 'Kew'], bedrooms_min: '3', note: 'Near the beach' } } });
+  await rpc('agent_lead_want', { p_id: gW.id, p: { price_max: '700000' } });
+  await go('leads/' + gW.id, 1500); await p.click('#ldGoalPeople [data-dsame]'); await wait(1200); d = await db();
+  const ddNotes = d.crm_contacts.find(c => c.id === 'DD').notes || '';
+  expect(!!d.crm_contacts.find(c => c.id === gW.person.contact_id).archived_at && d.leads.find(l => l.id === gW.id).contact_id === 'DD'
+    && /From the record joined to this one on .*, what they want as a buyer: price from: \$450,000; price to: \$620,000; areas: Saint Clair, Kew; bedrooms at least: 3; note: Near the beach/.test(ddNotes)
+    && (d.crm_profiles.find(w => w.contact_id === 'DD' && !w.lead_id && w.profile_type === 'buyer') || {}).price_max === 500000 && (d.crm_profiles.find(w => w.lead_id === gW.id) || {}).price_max === 700000,
+    '(R1) joined, not refused; the duplicate\'s want is written out on the kept record; both other wants unchanged: ' + ddNotes);
+  expect(!/Dora Double/.test(ddNotes.split('\n').filter(x => /^From the record/.test(x)).join(' ')), '(R1) the words tell the two records apart without naming them side by side');
+  await go('people/DD', 1200); expect(/what they want as a buyer: price from: \$450,000/.test(await txt('#ppCard')), '(R1) the duplicate\'s want is readable on the kept person\'s page');
+  // (R2) the other two routes: Add a goal for someone already a contact; the 'main' path naming an existing contact
+  await go('people/DD', 1200); await p.click('#ppAddGoal summary'); await p.check('input[name="pgPlace"][value="unknown"]'); await p.fill('#pgPlaceT', 'Dora\'s bach'); await p.click('#pgSave'); await wait(1200);
+  d = await db(); const gDA = d.leads.find(l => l.place === 'Dora\'s bach');
+  await go('leads/' + gDA.id, 1500); expect(!!gDA.connected_at && /Connected/.test(await txt('.ld-sub')) && !!(await p.$('#ldLocked')), '(R2) Add a goal for a contact: Connected, with the LockedOn tick');
+  const gM = (await rpc('agent_lead_create', { p: { kind: 'seller', place: 'Dalmore', notes: 'A for sale sign' } })).data;
+  await rpc('agent_lead_person', { p_id: gM.id, p: { as: 'main', contact_id: 'RB' } });
+  await go('leads/' + gM.id, 1500); d = await db(); expect(!!d.leads.find(l => l.id === gM.id).connected_at && /Connected/.test(await txt('.ld-sub')) && !!(await p.$('#ldLocked')), '(R2) the main path naming an existing contact: Connected, with the tick');
+  // (R4) connect first away to a lead and back keeps the day she became a contact
+  const since = d.crm_contacts.find(c => c.id === 'DD').contact_since;
+  await rpc('agent_lead_people_add', { p_id: gDA.id, p: { name: 'Lia Lead', part: 'family' } }); const lia = (await db()).crm_contacts.find(c => c.display_name === 'Lia Lead').id;
+  await rpc('agent_lead_people_set', { p_id: gDA.id, p_contact: lia, p: { connect_first: true } }); d = await db();
+  expect(!d.leads.find(l => l.id === gDA.id).connected_at, '(R4) with a lead to connect first, the goal is not connected');
+  await rpc('agent_lead_people_set', { p_id: gDA.id, p_contact: 'DD', p: { connect_first: true } }); d = await db();
+  expect(!!since && d.leads.find(l => l.id === gDA.id).connected_at === since, '(R4) back to Dora: the goal\'s date is the day she became a contact (contact_since), not today');
 
   // ── (review F3) "Same person" on a duplicate co-owner who has another goal: the First visit lists each person once ──
   const gT = (await rpc('agent_lead_create', { p: { kind: 'seller', address: '9 Twice Road, Kenmure, Dunedin', name: 'Cara Coowner' } })).data;

@@ -2820,7 +2820,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 059: a lead's next step, due today or earlier (open leads that are not files yet), from the same list as Leads
     if (PORTAL) { const LS = await leadsLoad();
       // 061: a person saved as someone new who may be someone already on record: waits for Tim's tap on the lead
-      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone on record'}?`, where: q.name || 'Name not known', sub: 'Lead, ' + leadPlace(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
+      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone'}, already on file?`, where: 'The person you just saved on a lead', sub: 'Lead, ' + leadPlace(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
       what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
@@ -10980,7 +10980,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 061: "Same person?" (Tim: a possible match always waits for his tap; nothing joins two people by itself). One compact row: the
   // person saved as someone new, the person already on record, "Same person" (the goal, its step and its touches move to the one on
   // record) and "Someone else" (both stay). Used on the lead, on quick capture's saved view and from Home.
-  const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone on record')}</span>?</strong> ${qm((x.doubt || 'They may be someone already on record.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches to the one on record; "Someone else" keeps them as two people.')}</p>
+  const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone')}</span>, already on file?</strong> ${qm((x.doubt || 'They may be someone already on record.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches to the one on record; "Someone else" keeps them as two people.')}</p>
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
@@ -11200,7 +11200,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let c = null; try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: cid }); if (!error && data) c = data; } catch (_) { }
     // (review F1) a record joined to another person says so and links there, in place of opening as missing
     if (c && c.archived && c.joined_to && okId(c.joined_to.id) && CUR === 'people/' + cid) { main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
-      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record was joined to ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person on record')}</span>`)} when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
+      <div class="card note tight" id="ppJoined"><p class="small" style="margin:0">This record, saved on a lead, was joined to the record already on file: ${plink('people/' + c.joined_to.id, `<span translate="no">${esc(c.joined_to.name || 'the person on record')}</span>`)} when you said they were the same person. Everything on it is there now.</p></div></div>`; top(); return; }
     if (!c || c.archived) return viewPortalMissing();
     if (CUR !== 'people/' + cid) return;
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one

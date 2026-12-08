@@ -1173,3 +1173,5 @@ Tests: tests/several-leads-rollback.js/.sql, tests/several-leads.test.js, tests/
 - After the review (same file): `crm_profiles.lead_id` (fk leads, on delete cascade; unique where not null): a goal's own wants.
   New `agent_lead_want`, helper `lead_want_json`; `agent_contact_save` and `agent_lead_reopen` replaced from live with lines marked 061;
   `lead_possible_same` returns (contact_id, words); `lead_doubt_words` gone. Stand-in: tests/several-leads-standin.sql (crm_tags, crm_contact_tags).
+- After the re-review (same file): `crm_contacts.contact_since` (backfilled from leads.connected_at); helper `lead_stamp_connected`;
+  "Same person" never refused for a want (written into the kept person's notes); archived records out of people-around lists.

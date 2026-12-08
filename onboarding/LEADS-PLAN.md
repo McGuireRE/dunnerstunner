@@ -402,3 +402,17 @@ someone and their part"; the "nothing written to vendor lists" check allows the 
   lead is not archived.
 - F8, the practice script prints the live counts before and after, the backfill expected from the data, the doubts not on leads untouched,
   and a short list of changed bodies. It needs `tests/several-leads-standin.sql` (the live crm_tags and crm_contact_tags) on the stand-in.
+
+### After the re-review of 2d0a9b5..06b15d5 (8 December 2026; 061 still NOT applied)
+- R1: "Same person" is never refused for "what they want". A person-level want with no free place (the kept person has one of that kind
+  and the goal has its own) is written out, every filled field, into the kept person's notes under "From the record joined to this one on
+  <date>, what they want as a <kind>: ..."; the row stays on the archived record. The joined notes line no longer names the record either.
+  Where the two records are shown together the page tells them apart: "Same person as <name>, already on file?", Home's "The person you
+  just saved on a lead", and the joined page "This record, saved on a lead, was joined to the record already on file: <name>".
+- R2 and R4: `lead_stamp_connected` makes a goal connected exactly while its person to connect with first is a contact (Add a goal and
+  Start a lead for a contact, 'main' naming a contact, "Same person" onto a contact, connect first changing, connecting). Its date is new
+  `crm_contacts.contact_since` (set when someone connects through the portal; backfilled from the earliest goal they connected on), else
+  the earliest goal they connected on, else now, which is then kept as contact_since. The pill, "N of M connected" and the LockedOn tick all
+  follow connected_at.
+- R5: a relationship between the duplicate and the kept person stays on the archived record, and archived records are kept out of every
+  people-around list (agent_person_get, agent_lead_get).
