@@ -130,7 +130,7 @@ begin
   insert into public.crm_relationships (from_contact_id, to_contact_id, relationship) values (dup, old, 'family');
   select id into lk from public.person_links where source = 'lead' and source_id = (r->>'id')::uuid;
   begin perform public.agent_person_link_resolve(lk, true); exception when others then out := out || 'SAME PERSON REFUSED: ' || sqlerrm || '; '; end;
-  if (select archived_at from public.crm_contacts where id = dup) is null or (select notes from public.crm_contacts where id = old) not like '%what they want as a seller: motivation: Other plans; price hopes: $640,000%'
+  if (select archived_at from public.crm_contacts where id = dup) is null or (select notes from public.crm_contacts where id = old) not like '%From the record joined on %, what they want as a seller: motivation Other plans; price hopes $640,000.%'
      or (select notes from public.crm_contacts where id = old) like '%Dora Double%' or (select motivation from public.crm_profiles where lead_id = (r->>'id')::uuid) <> 'Goal plan' then out := out || 'R1 WANT NOT WRITTEN OUT: ' || coalesce((select notes from public.crm_contacts where id = old), '') || '; '; end if;
   if exists (select 1 from jsonb_array_elements(public.agent_person_get(old)->'around') x where (x->>'other_id')::uuid in (dup, old)) then out := out || 'THE KEPT PERSON IS IN THEIR OWN PEOPLE AROUND THEM; '; end if;
   -- (R2) "Same person" onto a record already a contact: the goal is connected; (R4) the date is the day they became one
@@ -149,6 +149,22 @@ begin
   perform public.agent_lead_people_set(v, old, '{"connect_first":true}');
   if (select connected_at from public.leads where id = v) is distinct from '2026-10-01T00:00:00Z'::timestamptz then out := out || 'R4 THE DATE WAS LOST; '; end if;
   out := out || 'R1 joined and written out, R2 three routes connected, R4 date kept; ';
+  -- (T1) a goal reopened after its person connected through another goal is connected
+  r := public.agent_lead_create('{"kind":"seller","place":"Kew","name":"Tia Twogoals"}'); v := (r->'person'->>'contact_id')::uuid;
+  r2 := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'place', 'Kew', 'contact_id', v));
+  perform public.agent_lead_close((r->>'id')::uuid, 'other', ''); perform public.agent_person_connect(v); perform public.agent_lead_reopen((r->>'id')::uuid);
+  if (select connected_at from public.leads where id = (r->>'id')::uuid) is null then out := out || 'T1 A REOPENED GOAL IS NOT CONNECTED; '; end if;
+  -- (T2) two long notes joined: the kept notes can be saved again unchanged or shorter, never longer
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, notes) values ('person', 'Lena Longnotes', 'other', 'unknown', repeat('a', 15000)) returning id into old;
+  r := public.agent_lead_create('{"kind":"buyer","place":"Roslyn","name":"Lena Longnotes"}'); dup := (r->'person'->>'contact_id')::uuid;
+  perform public.agent_contact_save(dup, jsonb_build_object('notes', repeat('b', 15000)));
+  select id into lk from public.person_links where source = 'lead' and source_id = (r->>'id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  n := length((select notes from public.crm_contacts where id = old));
+  begin perform public.agent_contact_save(old, jsonb_build_object('notes', (select notes from public.crm_contacts where id = old))); exception when others then out := out || 'T2 UNCHANGED LONG NOTES REFUSED: ' || sqlerrm || '; '; end;
+  begin perform public.agent_contact_save(old, jsonb_build_object('notes', left((select notes from public.crm_contacts where id = old), n - 100))); exception when others then out := out || 'T2 SHORTER LONG NOTES REFUSED; '; end;
+  begin perform public.agent_contact_save(old, jsonb_build_object('notes', (select notes from public.crm_contacts where id = old) || ' more')); out := out || 'T2 NOTES GREW PAST THE LIMIT; '; exception when others then if sqlerrm not like 'That is too long%' then out := out || 'T2: ' || sqlerrm || '; '; end if; end;
+  if (select notes from public.crm_contacts where id = old) not like '%From the record joined on %, their notes: bbb%' then out := out || 'T2 JOINED NOTES LINE WRONG; '; end if;
+  out := out || 'T1 reopened goal connected, T2 long notes saved (' || n || ' characters); ';
   -- F3: a duplicate co-owner who has another goal: their owner link at the place ends, the First visit lists each person once
   r := public.agent_lead_create('{"kind":"seller","address":"9 Twice Road, Kenmure, Dunedin","name":"Cara Coowner"}');
   r2 := public.agent_lead_people_add((r->>'id')::uuid, '{"name":"Ned Neighbour","part":"co_owner"}'); dup := (r2->>'contact_id')::uuid;

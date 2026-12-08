@@ -204,18 +204,19 @@ begin
   if not gone then return; end if;
   -- what they want: a person-level want moves to the target when the target has none of that kind; otherwise it goes onto this goal if
   -- the goal has none; otherwise every filled field is written into the kept person's notes under a dated line, and the row stays on the
-  -- archived record (two records can share a name, so the words never name them: "the record joined to this one")
+  -- archived record (two records can share a name, so the words never name them: "the record joined on <date>")
   for w in select * from public.crm_profiles where contact_id = p_dup and lead_id is null loop
     if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
       update public.crm_profiles set contact_id = p_target where id = w.id;
     elsif not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
       update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
     else
-      said := concat_ws('; ', 'motivation: ' || nullif(btrim(w.motivation), ''), 'timeframe: ' || nullif(btrim(w.timeframe), ''), 'price hopes: $' || to_char(w.price_expectation, 'FM999,999,999'),
-        'price from: $' || to_char(w.price_min, 'FM999,999,999'), 'price to: $' || to_char(w.price_max, 'FM999,999,999'), 'areas: ' || nullif(array_to_string(w.suburbs, ', '), ''),
-        'bedrooms at least: ' || w.bedrooms_min, 'note: ' || nullif(btrim(coalesce(nullif(w.criteria->>'note', ''), w.notes, '')), ''));
+      -- (T2) each appended line reads on its own even once a save turns the line breaks into spaces: a dated label, a full stop at the end
+      said := concat_ws('; ', 'motivation ' || nullif(btrim(w.motivation), ''), 'timeframe ' || nullif(btrim(w.timeframe), ''), 'price hopes $' || to_char(w.price_expectation, 'FM999,999,999'),
+        'price from $' || to_char(w.price_min, 'FM999,999,999'), 'price to $' || to_char(w.price_max, 'FM999,999,999'), 'areas ' || nullif(array_to_string(w.suburbs, ', '), ''),
+        'bedrooms at least ' || w.bedrooms_min, 'note ' || nullif(btrim(coalesce(nullif(w.criteria->>'note', ''), w.notes, '')), ''));
       if coalesce(said, '') <> '' then
-        update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined to this one on ' || dt || ', what they want as a ' || w.profile_type || ': ' || said) where id = p_target;
+        update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined on ' || dt || ', what they want as a ' || w.profile_type || ': ' || rtrim(said, '. ') || '.') where id = p_target;
       end if;
     end if;
   end loop;
@@ -226,7 +227,7 @@ begin
   update public.crm_relationships r set to_contact_id = p_target where r.to_contact_id = p_dup and r.from_contact_id <> p_target
      and not exists (select 1 from public.crm_relationships x where x.to_contact_id = p_target and x.from_contact_id = r.from_contact_id and x.relationship = r.relationship);
   -- notes: appended under a dated line, never overwritten
-  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From the record joined to this one on ' || dt || ': ' || d2.notes)
+  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From the record joined on ' || dt || ', their notes: ' || rtrim(btrim(d2.notes), '. ') || '.')
     from public.crm_contacts d2 where t2.id = p_target and d2.id = p_dup and coalesce(btrim(d2.notes), '') <> '';
   -- tags: the union
   insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
@@ -618,6 +619,8 @@ begin
   if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;
   if jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save'; end if;
   if p ? 'name' and public.lead_text(p, 'name', 200) = '' then raise exception 'Add their name'; end if;
+  -- 061 (T2): notes a "Same person" join made longer than the limit can always be saved again or shortened, never grown past what is stored
+  if p ? 'notes' and length(btrim(regexp_replace(coalesce(p->>'notes', ''), '[[:cntrl:]]', ' ', 'g'))) > 20000 and length(btrim(regexp_replace(coalesce(p->>'notes', ''), '[[:cntrl:]]', ' ', 'g'))) <= length(coalesce(c.notes, '')) then update public.crm_contacts set notes = btrim(regexp_replace(p->>'notes', '[[:cntrl:]]', ' ', 'g')) where id = c.id; p := p - 'notes'; end if;   -- 061
   update public.crm_contacts set
     display_name = case when p ? 'name' then public.lead_text(p, 'name', 200) else display_name end,
     notes = case when p ? 'notes' then nullif(public.lead_text(p, 'notes', 20000), '') else notes end
@@ -657,6 +660,7 @@ begin
   if exists (select 1 from public.lead_people x join public.crm_contacts c on c.id = x.contact_id where x.lead_id = p_id and c.archived_at is not null) then raise exception 'Bring % back from Archived first', (select coalesce(nullif(c.display_name, ''), c.legal_name, 'this person') from public.lead_people x join public.crm_contacts c on c.id = x.contact_id where x.lead_id = p_id and c.archived_at is not null order by x.connect_first desc limit 1); end if;   -- 061
   update public.leads set status = 'open', closed_at = null, closed_reason = null, closed_note = '' where id = p_id and status = 'closed';
   if not found then raise exception 'Lead not found, or not closed'; end if;
+  perform public.lead_stamp_connected(p_id);   -- 061 (T1): reopened with a person to connect with first who is a contact: connected
   return (select to_jsonb(x) from public.leads x where x.id = p_id);
 end $$;
 
