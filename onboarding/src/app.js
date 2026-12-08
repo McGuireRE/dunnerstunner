@@ -10373,6 +10373,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small p-start-note" id="pStartNote">Listing, in order. Tap a question mark for what each one does.</p>
       <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
+      ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
+      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span></div></div>
     </div>`;
     top();
     if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so

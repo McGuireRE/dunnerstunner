@@ -244,6 +244,9 @@ const out = {}; const errs = [];
     expect(tip && tip.text === tiles[3].desc && tip.left >= 8 && tip.right <= 382 && (await at(p)) === '/portal/', `${scheme} Home: the question mark shows the tile's description inside the screen and stays on Home: ${JSON.stringify(tip)}`);
     // 059: the two Coming soon items sit in a fold at the foot of Start (no page of their own now), closed; the pills wrap with no sideways scroll
     expect(!!(await p.$('#pStart + #pSoon')) && !(await p.$eval('#pSoon', d => d.open)) && /Improvements and preparation assessment/.test(await p.textContent('#pSoon')) && /Desktop analysis/.test(await p.textContent('#pSoon')), `${scheme} Home: the Coming soon items in a closed fold under Start`);
+    // (Tim, 8 Dec 2026) the Look up row under Start: one button, Sales library, with its balloon; the seven Start pills are unchanged
+    expect(!!(await p.$('#pSoon + #pLookUp')) && (await p.$$('#pLookUp .p-step')).length === 1 && (await p.textContent('#pLookUp .p-step a')).trim() === 'Sales library' && /Every sale on record, with your corrections and notes/.test(await p.getAttribute('#pLookUp .qm', 'data-qm') || '') && (await p.$$('#pStart .p-step')).length === 7, `${scheme} Home: the Look up row with the Sales library button, under Start`);
+    expect(await p.$$eval('#pLookUp .p-step', l => l.every(s => s.getBoundingClientRect().right <= 390)), `${scheme} Home: the Look up button sits inside the screen`);
     expect(!(await side(p)), `${scheme} Home: no sideways scroll at 390 px`);
     o.rows = await p.$$eval('#pStart .p-step', l => new Set(l.map(s => Math.round(s.getBoundingClientRect().top))).size);
     expect(o.rows >= 3 && o.rows <= 5, `${scheme} Home: the pills wrap onto a few rows (${o.rows})`);
