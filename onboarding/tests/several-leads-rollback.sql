@@ -123,13 +123,32 @@ begin
      or (select notes from public.crm_contacts where id = old) not like '%Met at the school gate%' or not exists (select 1 from public.crm_contact_tags where contact_id = old and tag_id = tg)
      or (public.agent_person_get(dup)->'joined_to'->>'id')::uuid is distinct from old then out := out || 'SAME PERSON LOST SOMETHING TYPED: ' || coalesce((select notes from public.crm_contacts where id = old), '') || '; '; end if;
   out := out || 'same person: partner, want, notes, tag carried; ';
-  -- refused rather than lose: both have a seller want of their own and the goal has one too
+  -- (R1) never refused: both hold a seller want of their own and the goal has its own too: joined, and the duplicate's want is written
+  -- into the kept person's notes in plain words; (R5) a relationship between the two stays on the archived record
   r := public.agent_lead_create('{"kind":"seller","place":"Pine Hill","name":"Dora Double","phone":"021 555 0298"}'); dup := (r->'person'->>'contact_id')::uuid;
-  perform public.agent_contact_save(dup, '{"want":{"type":"seller","motivation":"Other plans"}}'); perform public.agent_lead_want((r->>'id')::uuid, '{"motivation":"Goal plan"}');
+  perform public.agent_contact_save(dup, '{"want":{"type":"seller","motivation":"Other plans","price_expectation":"640000"}}'); perform public.agent_lead_want((r->>'id')::uuid, '{"motivation":"Goal plan"}');
+  insert into public.crm_relationships (from_contact_id, to_contact_id, relationship) values (dup, old, 'family');
   select id into lk from public.person_links where source = 'lead' and source_id = (r->>'id')::uuid;
-  begin perform public.agent_person_link_resolve(lk, true); out := out || 'JOINED AND LOST A WANT; '; exception when others then if sqlerrm not like 'Both % have their own%' then out := out || 'REFUSAL: ' || sqlerrm || '; '; end if; end;
-  perform public.agent_person_link_resolve(lk, false);
-  if (select doubt from public.person_links where id = lk) is not null or (select archived_at from public.crm_contacts where id = dup) is not null then out := out || 'SOMEONE ELSE DID NOT KEEP TWO PEOPLE; '; end if;
+  begin perform public.agent_person_link_resolve(lk, true); exception when others then out := out || 'SAME PERSON REFUSED: ' || sqlerrm || '; '; end;
+  if (select archived_at from public.crm_contacts where id = dup) is null or (select notes from public.crm_contacts where id = old) not like '%what they want as a seller: motivation: Other plans; price hopes: $640,000%'
+     or (select notes from public.crm_contacts where id = old) like '%Dora Double%' or (select motivation from public.crm_profiles where lead_id = (r->>'id')::uuid) <> 'Goal plan' then out := out || 'R1 WANT NOT WRITTEN OUT: ' || coalesce((select notes from public.crm_contacts where id = old), '') || '; '; end if;
+  if exists (select 1 from jsonb_array_elements(public.agent_person_get(old)->'around') x where (x->>'other_id')::uuid in (dup, old)) then out := out || 'THE KEPT PERSON IS IN THEIR OWN PEOPLE AROUND THEM; '; end if;
+  -- (R2) "Same person" onto a record already a contact: the goal is connected; (R4) the date is the day they became one
+  update public.crm_contacts set relationship = 'contact', contact_since = '2026-10-01T00:00:00Z' where id = old;
+  r := public.agent_lead_create('{"kind":"buyer","place":"Saint Clair","name":"Dora Double","phone":"021 555 0297"}');
+  select id into lk from public.person_links where source = 'lead' and source_id = (r->>'id')::uuid;
+  perform public.agent_person_link_resolve(lk, true);
+  if (select connected_at from public.leads where id = (r->>'id')::uuid) is distinct from '2026-10-01T00:00:00Z'::timestamptz then out := out || 'R2 A GOAL JOINED ONTO A CONTACT IS NOT CONNECTED; '; end if;
+  v := (public.agent_lead_create(jsonb_build_object('kind', 'seller', 'contact_id', old))->>'id')::uuid;
+  if (select connected_at from public.leads where id = v) is null then out := out || 'R2 ADD A GOAL FOR A CONTACT IS NOT CONNECTED; '; end if;
+  v := (public.agent_lead_create('{"kind":"buyer","place":"Corstorphine"}')->>'id')::uuid; perform public.agent_lead_person(v, jsonb_build_object('as', 'main', 'contact_id', old));
+  if (select connected_at from public.leads where id = v) is null then out := out || 'R2 THE MAIN PATH TO A CONTACT IS NOT CONNECTED; '; end if;
+  perform public.agent_lead_people_add(v, '{"name":"Lia Lead","part":"co_buyer"}');
+  perform public.agent_lead_people_set(v, (select contact_id from public.lead_people where lead_id = v and not connect_first), '{"connect_first":true}');
+  if (select connected_at from public.leads where id = v) is not null then out := out || 'R4 CONNECT FIRST TO A LEAD LEFT IT CONNECTED; '; end if;
+  perform public.agent_lead_people_set(v, old, '{"connect_first":true}');
+  if (select connected_at from public.leads where id = v) is distinct from '2026-10-01T00:00:00Z'::timestamptz then out := out || 'R4 THE DATE WAS LOST; '; end if;
+  out := out || 'R1 joined and written out, R2 three routes connected, R4 date kept; ';
   -- F3: a duplicate co-owner who has another goal: their owner link at the place ends, the First visit lists each person once
   r := public.agent_lead_create('{"kind":"seller","address":"9 Twice Road, Kenmure, Dunedin","name":"Cara Coowner"}');
   r2 := public.agent_lead_people_add((r->>'id')::uuid, '{"name":"Ned Neighbour","part":"co_owner"}'); dup := (r2->>'contact_id')::uuid;

@@ -76,6 +76,12 @@ alter table public.crm_contacts add column archived_by text check (archived_by i
 alter table public.crm_profiles add column lead_id uuid references public.leads(id) on delete cascade;
 create unique index crm_profiles_one_per_lead on public.crm_profiles (lead_id) where lead_id is not null;
 
+-- (re-review R4) when a person became a contact through the portal, so a goal keeps that date when connect first moves away and back.
+-- Backfilled from the earliest goal they connected on.
+alter table public.crm_contacts add column contact_since timestamptz;
+update public.crm_contacts c set contact_since = x.at from (select contact_id, min(connected_at) at from public.leads where contact_id is not null and connected_at is not null group by contact_id) x
+ where x.contact_id = c.id and c.relationship <> 'lead';
+
 -- the existing leads: the person to connect with is on the lead, connect first (an owner on a seller lead, a buyer on a buyer lead)
 insert into public.lead_people (lead_id, contact_id, part, connect_first)
 select l.id, l.contact_id, case when l.kind = 'seller' then 'owner' else 'buyer' end, true from public.leads l where l.contact_id is not null;
@@ -127,15 +133,24 @@ begin
   end loop;
 end $$;
 
--- one person goes lead to contact (dormant). (review F5) A goal counts as connected only when its person to connect with first is a
--- contact: only the goals where they are connect first are stamped. To count anyone on a shared goal instead (Tim is being asked), add
--- "or id in (select lp.lead_id from public.lead_people lp where lp.contact_id = p_contact)" to the second update. Nobody else changes.
-create or replace function public.lead_connect_person(p_contact uuid) returns int language plpgsql security definer set search_path = public as $$
-declare n int;
+-- (review F5, re-review R2 and R4) a goal counts as connected exactly when its person to connect with first is a contact, and then its
+-- date is the day that person became a contact: crm_contacts.contact_since, else the earliest goal they connected on, else now (which is
+-- then kept as contact_since). Called wherever a goal's person to connect with first is set or changes, and when someone connects.
+-- To count anyone on a shared goal instead (Tim is being asked), this is the one rule to change.
+create or replace function public.lead_stamp_connected(p_lead uuid) returns void language plpgsql security definer set search_path = public as $$
+declare cid uuid; rel text;
 begin
-  update public.crm_contacts set relationship = 'contact', temperature = 'dormant' where id = p_contact and relationship = 'lead';
-  update public.leads set connected_at = coalesce(connected_at, now()) where status = 'open' and contact_id = p_contact;
-  get diagnostics n = row_count;
+  select l.contact_id, c.relationship into cid, rel from public.leads l left join public.crm_contacts c on c.id = l.contact_id where l.id = p_lead;
+  if cid is null or rel is null or rel = 'lead' then update public.leads set connected_at = null where id = p_lead and connected_at is not null; return; end if;
+  update public.crm_contacts set contact_since = coalesce((select min(x.connected_at) from public.leads x where x.contact_id = cid and x.connected_at is not null), now()) where id = cid and contact_since is null;
+  update public.leads set connected_at = (select contact_since from public.crm_contacts where id = cid) where id = p_lead and connected_at is distinct from (select contact_since from public.crm_contacts where id = cid);
+end $$;
+-- one person goes lead to contact (dormant), and the goals where they are the one to connect with first count as connected. Nobody else changes.
+create or replace function public.lead_connect_person(p_contact uuid) returns int language plpgsql security definer set search_path = public as $$
+declare n int := 0; lid uuid;
+begin
+  update public.crm_contacts set relationship = 'contact', temperature = 'dormant', contact_since = coalesce(contact_since, now()) where id = p_contact and relationship = 'lead';
+  for lid in select id from public.leads where status = 'open' and contact_id = p_contact loop perform public.lead_stamp_connected(lid); n := n + 1; end loop;
   return n;
 end $$;
 
@@ -144,10 +159,10 @@ end $$;
 -- link from that place ends unless another goal of theirs is at the same place, so the lead and the First visit list each person once.
 -- (review F1) When the duplicate is left with nothing else (the resolve then archives it), everything Tim typed on it comes across: the
 -- people around them (both ways), "what they want", the notes (appended under a dated line), the tags, the places they own, the touches,
--- steps and "told you about it" elsewhere; and the archived record says who it was joined to. If something cannot come across, the join
--- is refused with the reason: never joined and lost. Called only by agent_person_link_resolve.
+-- steps and "told you about it" elsewhere; and the archived record says who it was joined to. (re-review R1) Never refused: a want that
+-- has no free place is written out in plain words into the kept person's notes. Called only by agent_person_link_resolve.
 create or replace function public.lead_person_join(p_lead uuid, p_dup uuid, p_target uuid) returns void language plpgsql security definer set search_path = public as $$
-declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; dn text; tn text; gone boolean;
+declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; gone boolean; said text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
   if p_lead is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
   select * into l from public.leads where id = p_lead;
@@ -165,6 +180,7 @@ begin
   update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead_person' and source_id = d.id and contact_id = p_dup;
   update public.person_links set contact_id = p_target, updated_at = now() where source = 'lead' and source_id = p_lead and contact_id = p_dup;
   update public.leads set contact_id = p_target where id = p_lead and contact_id = p_dup;
+  perform public.lead_stamp_connected(p_lead);   -- (R2) joined onto a contact: the goal is connected
   update public.leads set told_by_contact_id = p_target where id = p_lead and told_by_contact_id = p_dup;
   update public.crm_tasks set contact_id = p_target where lead_id = p_lead and contact_id = p_dup;
   update public.crm_communication_links x set contact_id = p_target where x.lead_id = p_lead and x.contact_id = p_dup
@@ -186,17 +202,21 @@ begin
   -- (F1) the same test the resolve uses to archive the duplicate: nothing left that names them
   gone := not exists (select 1 from public.person_links x where x.contact_id = p_dup) and not exists (select 1 from public.aml_files x where x.contact_id = p_dup);
   if not gone then return; end if;
-  select coalesce(nullif(display_name, ''), legal_name, preferred_name, 'the other record') into dn from public.crm_contacts where id = p_dup;
-  select coalesce(nullif(display_name, ''), legal_name, preferred_name, 'the person on record') into tn from public.crm_contacts where id = p_target;
   -- what they want: a person-level want moves to the target when the target has none of that kind; otherwise it goes onto this goal if
-  -- the goal has none; otherwise the join is refused (never joined and lost)
+  -- the goal has none; otherwise every filled field is written into the kept person's notes under a dated line, and the row stays on the
+  -- archived record (two records can share a name, so the words never name them: "the record joined to this one")
   for w in select * from public.crm_profiles where contact_id = p_dup and lead_id is null loop
     if not exists (select 1 from public.crm_profiles x where x.contact_id = p_target and x.lead_id is null and x.profile_type = w.profile_type) then
       update public.crm_profiles set contact_id = p_target where id = w.id;
     elsif not exists (select 1 from public.crm_profiles x where x.lead_id = p_lead) and w.profile_type = (case when l.kind = 'seller' then 'seller' else 'buyer' end) then
       update public.crm_profiles set contact_id = p_target, lead_id = p_lead where id = w.id;
     else
-      raise exception 'Both % and % have their own "what they want" as a %. Put what you need from % into %''s record first, then answer Same person', dn, tn, w.profile_type, dn, tn;
+      said := concat_ws('; ', 'motivation: ' || nullif(btrim(w.motivation), ''), 'timeframe: ' || nullif(btrim(w.timeframe), ''), 'price hopes: $' || to_char(w.price_expectation, 'FM999,999,999'),
+        'price from: $' || to_char(w.price_min, 'FM999,999,999'), 'price to: $' || to_char(w.price_max, 'FM999,999,999'), 'areas: ' || nullif(array_to_string(w.suburbs, ', '), ''),
+        'bedrooms at least: ' || w.bedrooms_min, 'note: ' || nullif(btrim(coalesce(nullif(w.criteria->>'note', ''), w.notes, '')), ''));
+      if coalesce(said, '') <> '' then
+        update public.crm_contacts set notes = concat_ws(E'\n', nullif(notes, ''), 'From the record joined to this one on ' || dt || ', what they want as a ' || w.profile_type || ': ' || said) where id = p_target;
+      end if;
     end if;
   end loop;
   -- the goal-level wants of goals no longer theirs are already the goal's (moved above with each goal)
@@ -206,7 +226,7 @@ begin
   update public.crm_relationships r set to_contact_id = p_target where r.to_contact_id = p_dup and r.from_contact_id <> p_target
      and not exists (select 1 from public.crm_relationships x where x.to_contact_id = p_target and x.from_contact_id = r.from_contact_id and x.relationship = r.relationship);
   -- notes: appended under a dated line, never overwritten
-  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From ' || dn || '''s record, joined ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ' || d2.notes)
+  update public.crm_contacts t2 set notes = concat_ws(E'\n', nullif(t2.notes, ''), 'From the record joined to this one on ' || dt || ': ' || d2.notes)
     from public.crm_contacts d2 where t2.id = p_target and d2.id = p_dup and coalesce(btrim(d2.notes), '') <> '';
   -- tags: the union
   insert into public.crm_contact_tags (contact_id, tag_id) select p_target, x.tag_id from public.crm_contact_tags x where x.contact_id = p_dup on conflict do nothing;
@@ -224,7 +244,7 @@ begin
   update public.crm_contacts set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', p_target) where id = p_dup;
 end $$;
 
-revoke all on function public.lead_people_put(uuid, uuid, text, boolean), public.lead_possible_same(uuid),
+revoke all on function public.lead_people_put(uuid, uuid, text, boolean), public.lead_possible_same(uuid), public.lead_stamp_connected(uuid),
   public.lead_connect_person(uuid), public.lead_person_join(uuid, uuid, uuid) from public, anon, authenticated;
 
 -- ───── quick capture and "Add a goal" (agent_lead_create from its live 060 body; lines added marked 061) ─────
@@ -433,6 +453,7 @@ begin
     if l.contact_id is not null and l.contact_id <> cid then delete from public.person_links where source = 'lead_person' and source_id in (select id from public.lead_people where lead_id = l.id and contact_id = l.contact_id); delete from public.lead_people where lead_id = l.id and contact_id = l.contact_id; end if;   -- 061
     perform public.lead_people_put(l.id, cid, null, true);   -- 061
     update public.leads set contact_id = cid where id = l.id;
+    perform public.lead_stamp_connected(l.id);   -- 061 (re-review R2): a person already a contact makes the goal connected at once
     insert into public.person_links as x (contact_id, source, source_id, property_id, role, matched_by, doubt, doubt_contact_id)
     values (cid, 'lead', l.id, l.property_id, case when l.property_id is not null and coalesce((p->>'owner')::boolean, true) then 'owner' end, mb, dbt, dc)
     on conflict (source, source_id) do update set contact_id = excluded.contact_id, property_id = excluded.property_id, role = excluded.role,
@@ -545,8 +566,8 @@ begin
     if exists (select 1 from public.person_links x where x.source = 'lead' and x.source_id = l.id and x.doubt is not null) then raise exception 'Answer "Same person?" on this goal first'; end if;
     perform public.lead_people_put(l.id, p_contact, null, true);
     update public.leads set contact_id = p_contact where id = l.id;
-    -- (review F5) the goal is connected only while its person to connect with first is a contact
-    update public.leads set connected_at = case when (select c.relationship from public.crm_contacts c where c.id = p_contact) <> 'lead' then coalesce(connected_at, now()) end where id = l.id;
+    -- (review F5, R2, R4) the goal is connected exactly while its person to connect with first is a contact, from the day they became one
+    perform public.lead_stamp_connected(l.id);
     insert into public.person_links as x (contact_id, source, source_id, property_id, role, matched_by)
     values (p_contact, 'lead', l.id, l.property_id, case when l.property_id is not null and (select part from public.lead_people where id = r.id) in ('owner', 'co_owner') then 'owner' end, 'record')
     on conflict (source, source_id) do update set contact_id = excluded.contact_id, property_id = excluded.property_id, role = excluded.role,
@@ -785,7 +806,7 @@ begin
     'owners', (select coalesce(jsonb_agg(public.lead_person_json(x.contact_id) || jsonb_build_object('link_id', x.id) order by x.created_at), '[]'::jsonb)
         from public.crm_property_links x where l.property_id is not null and x.property_id = l.property_id and x.role = 'owner' and x.is_current and x.contact_id is distinct from l.contact_id),
     'around', (select coalesce(jsonb_agg(public.lead_person_json(r.to_contact_id) || jsonb_build_object('relationship_id', r.id, 'as', r.relationship) order by r.created_at), '[]'::jsonb)
-        from public.crm_relationships r where r.from_contact_id = l.contact_id),
+        from public.crm_relationships r join public.crm_contacts o on o.id = r.to_contact_id and o.archived_at is null where r.from_contact_id = l.contact_id),
     -- 061: a touch is logged once on a person and shows on all their goals: this goal's own touches and every touch with any of its people
     'touches', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'channel', m.channel, 'direction', m.direction, 'occurred_at', m.occurred_at, 'summary', m.summary,
         'contact_id', (select x.contact_id from public.crm_communication_links x where x.communication_id = m.id and x.contact_id is not null order by (x.lead_id = l.id) desc nulls last, x.created_at limit 1),
@@ -814,7 +835,7 @@ begin
   return public.lead_person_json(c.id) || jsonb_build_object('archived', c.archived_at is not null,
     'around', (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'as', r.relationship, 'other_id', o.id, 'other_name', o.display_name, 'from_me', r.from_contact_id = c.id) order by r.created_at), '[]'::jsonb)
         from public.crm_relationships r join public.crm_contacts o on o.id = case when r.from_contact_id = c.id then r.to_contact_id else r.from_contact_id end
-       where c.id in (r.from_contact_id, r.to_contact_id)),
+       where c.id in (r.from_contact_id, r.to_contact_id) and o.archived_at is null),
     'owns', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'property_id', x.property_id, 'address', p.address, 'profile_only', p.profile_only, 'role', x.role,
         'is_current', x.is_current, 'started_on', x.started_on, 'ended_on', x.ended_on, 'notes', x.notes, 'source', x.source, 'created_at', x.created_at,
         'removed', public.property_is_removed(p.id), 'lead_id', (select l.id from public.leads l where l.property_id = p.id order by l.created_at desc limit 1),
