@@ -675,11 +675,11 @@ function leadPersonJoin(lid,dup,to){ if(!lid||!dup||!to||dup===to) return; const
   // (re-review R1) never refused: a want with no free place is written into the kept person's notes, every filled field, and stays on the archived record
   for(const w of PRF2().filter(x=>x.contact_id===dup&&!x.lead_id)){ if(!PRF2().some(x=>x.contact_id===to&&!x.lead_id&&x.profile_type===w.profile_type)) w.contact_id=to;
     else if(!PRF2().some(x=>x.lead_id===lid)&&w.profile_type===((l||{}).kind==='seller'?'seller':'buyer')){ w.contact_id=to; w.lead_id=lid; }
-    else { const nb=(w.criteria||{}).note||w.notes; const said=[w.motivation&&'motivation: '+w.motivation, w.timeframe&&'timeframe: '+w.timeframe, w.price_expectation!=null&&'price hopes: '+money0(w.price_expectation), w.price_min!=null&&'price from: '+money0(w.price_min), w.price_max!=null&&'price to: '+money0(w.price_max), (w.suburbs||[]).length&&'areas: '+w.suburbs.join(', '), w.bedrooms_min!=null&&'bedrooms at least: '+w.bedrooms_min, nb&&'note: '+nb].filter(Boolean).join('; ');
-      if(said) T.notes=[T.notes||'','From the record joined to this one on '+dt+', what they want as a '+w.profile_type+': '+said].filter(Boolean).join('\n'); } }
+    else { const nb=(w.criteria||{}).note||w.notes; const said=[w.motivation&&'motivation '+w.motivation, w.timeframe&&'timeframe '+w.timeframe, w.price_expectation!=null&&'price hopes '+money0(w.price_expectation), w.price_min!=null&&'price from '+money0(w.price_min), w.price_max!=null&&'price to '+money0(w.price_max), (w.suburbs||[]).length&&'areas '+w.suburbs.join(', '), w.bedrooms_min!=null&&'bedrooms at least '+w.bedrooms_min, nb&&'note '+nb].filter(Boolean).join('; ');
+      if(said) T.notes=[T.notes||'','From the record joined on '+dt+', what they want as a '+w.profile_type+': '+said.replace(/[. ]+$/,'')+'.'].filter(Boolean).join('\n'); } }   // (T2) one line each, a dated label and a full stop
   CRR().filter(r=>r.from_contact_id===dup&&r.to_contact_id!==to&&!CRR().some(x=>x.from_contact_id===to&&x.to_contact_id===r.to_contact_id&&x.relationship===r.relationship)).forEach(r=>{ r.from_contact_id=to; });
   CRR().filter(r=>r.to_contact_id===dup&&r.from_contact_id!==to&&!CRR().some(x=>x.to_contact_id===to&&x.from_contact_id===r.from_contact_id&&x.relationship===r.relationship)).forEach(r=>{ r.to_contact_id=to; });
-  if(D&&String(D.notes||'').trim()) T.notes=[T.notes||'', 'From the record joined to this one on '+dt+': '+D.notes].filter(Boolean).join('\n');
+  if(D&&String(D.notes||'').trim()) T.notes=[T.notes||'', 'From the record joined on '+dt+', their notes: '+String(D.notes).trim().replace(/[. ]+$/,'')+'.'].filter(Boolean).join('\n');
   (DB.crm_contact_tags||[]).filter(x=>x.contact_id===dup).forEach(x=>{ if(!DB.crm_contact_tags.some(y=>y.contact_id===to&&y.tag_id===x.tag_id)) DB.crm_contact_tags.push({contact_id:to,tag_id:x.tag_id,created_at:now()}); });
   CPL().filter(x=>x.contact_id===dup&&x.source==='relab_tim').forEach(x=>{ if(!CPL().some(y=>y.contact_id===to&&y.property_id===x.property_id&&y.role===x.role)) CPL().push(Object.assign({},x,{id:uid(),contact_id:to})); });
   CCL().filter(x=>x.contact_id===dup).forEach(moveTouch); CTK().filter(x=>x.contact_id===dup).forEach(x=>{ x.contact_id=to; }); LD().filter(x=>x.told_by_contact_id===dup).forEach(x=>{ x.told_by_contact_id=to; });
@@ -736,7 +736,8 @@ function leadRpc(name,a,me){
     l.updated_at=now(); save(); return ok(l); }
   if(name==='agent_contact_save'){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) return bad('Person not found'); const p=a.p||{};
     if('name' in p){ const n=lTxt(p,'name',200); if(!n) return bad('Add their name'); c.display_name=n; }
-    if('notes' in p) c.notes=lTxt(p,'notes',20000)||null;
+    // 061 (T2): notes a join made longer than the limit can be saved again or shortened, never grown past what is stored
+    if('notes' in p){ const nv=String(p.notes??'').replace(/[\u0000-\u001F\u007F]/g,' ').trim(); if(nv.length>20000&&nv.length<=String(c.notes||'').length) c.notes=nv; else c.notes=lTxt(p,'notes',20000)||null; }
     const w=p.want; if(w&&typeof w==='object'){ const t=w.type; if(!['seller','buyer'].includes(t)) return bad('Say whether this is what they want to sell or to buy');
       const P=(DB.crm_profiles||=[]); let r=P.find(x=>x.contact_id===c.id&&x.profile_type===t&&x.source==='lead'&&!x.lead_id); if(!r) P.push(r={id:uid(),contact_id:c.id,profile_type:t,status:'active',source:'lead',created_at:now()});
       const num=(v,re)=>re.test(String(v??''))?+v:null, subs=(Array.isArray(w.suburbs)?w.suburbs:[]).map(x=>String(x).trim()).filter(Boolean);
@@ -775,7 +776,7 @@ function leadRpc(name,a,me){
     Object.assign(l,{status:'closed',closed_at:now(),closed_reason:a.p_reason,closed_note:String(a.p_note||'').trim(),updated_at:now()}); save(); return ok(l); }
   if(name==='agent_lead_reopen'){ const ar=LPP().filter(x=>x.lead_id===a.p_id).sort((x,y)=>y.connect_first-x.connect_first).map(x=>CT().find(c=>c.id===x.contact_id)).find(c=>c&&c.archived_at);
     if(ar) return bad('Bring '+(ctName(ar)||'this person')+' back from Archived first');   // 061 (review F6)
-    const l=LD().find(x=>x.id===a.p_id&&x.status==='closed'); if(!l) return bad('Lead not found, or not closed'); Object.assign(l,{status:'open',closed_at:null,closed_reason:null,closed_note:'',updated_at:now()}); save(); return ok(l); }
+    const l=LD().find(x=>x.id===a.p_id&&x.status==='closed'); if(!l) return bad('Lead not found, or not closed'); Object.assign(l,{status:'open',closed_at:null,closed_reason:null,closed_note:'',updated_at:now()}); leadStamp(l.id); save(); return ok(l); }   // 061 (T1): connected again if its connect-first person is a contact
   if(name==='agent_lead_connect'){ const l=L(a.p_id); if(!l.contact_id) return bad('Add the person you connected with first'); l.connected_at=l.connected_at||now(); l.updated_at=now();
     leadConnectPerson(l.contact_id); save(); return ok(l); }   // 061: only the person to connect with first; the lead's other people stay as they are
   if(name==='agent_lead_want'){ const l=L(a.p_id), p=a.p||{}; if(!l.contact_id) return bad('Add the person first'); const t=l.kind==='seller'?'seller':'buyer';

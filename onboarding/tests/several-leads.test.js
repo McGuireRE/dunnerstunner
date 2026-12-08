@@ -157,9 +157,9 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   d = await db(); const gD = d.leads.find(l => l.place === 'Behind Ross Creek'), dup = gD.contact_id;
   expect(dup !== 'DD' && d.crm_contacts.some(c => c.id === 'DD' && !c.archived_at), 'nothing is joined by itself: the capture saved with a new person');
   out.doubt = await txt('#ldGoalPeople .ld-doubt');
-  expect(/Same person as Dora Double, already on file\?/.test(out.doubt) && !!(await p.$('#ldGoalPeople [data-dsame]')) && !!(await p.$('#ldGoalPeople [data-dother]')), 'the lead shows "Same person as Dora Double?" with both answers: ' + out.doubt);
+  expect(/Same person as Dora Double, the record you already had\?/.test(out.doubt) && !!(await p.$('#ldGoalPeople [data-dsame]')) && !!(await p.$('#ldGoalPeople [data-dother]')), 'the lead shows "Same person as Dora Double?" with both answers: ' + out.doubt);
   await go('', 1200); out.homeDoubt = await txt('#pNeeds');
-  expect(/Same person as Dora Double, already on file\?/.test(out.homeDoubt) && /The person you just saved on a lead/.test(out.homeDoubt) && !/Dora Double · Lead/.test(out.homeDoubt), '(R1) Home\'s Needs you lists "Same person?", telling the two records apart: ' + out.homeDoubt);
+  expect(/Same person as Dora Double\?/.test(out.homeDoubt) && /Dora Double, the person you just saved on a lead · Lead, Behind Ross Creek/.test(out.homeDoubt) && !/on file/.test(out.homeDoubt), '(R1) Home\'s Needs you lists "Same person?", telling the two records apart: ' + out.homeDoubt);
   await go('leads', 1200); expect(/Same person\?/.test(await txt(`#ldRows li[data-lead="${gD.id}"]`)), 'the Leads card marks it');
   await rpc('agent_lead_step', { p_id: gD.id, p: { title: 'Call Dora', due_on: nzToday() } }); await rpc('agent_lead_touch', { p_id: gD.id, p: { channel: 'call' } });
   // (review F1) things Tim typed on the duplicate: a partner, notes, what they want (their own and this goal's), a tag
@@ -181,7 +181,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   // (R5) the relationship between the two records stays on the archived one: Dora is never in her own People around them
   await go('people/DD', 1200); out.ddAround = await txt('#ppCard');
   expect(!(d.crm_relationships || []).some(r => r.from_contact_id === 'DD' && r.to_contact_id === 'DD') && !/Family/.test(out.ddAround) && /Pat Partner/.test(out.ddAround), '(R5) the kept person is not in their own People around them: ' + out.ddAround.slice(out.ddAround.indexOf('People around')));
-  await go('people/' + dup, 1200); expect(/saved on a lead, was joined to the record already on file: Dora Double/.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
+  await go('people/' + dup, 1200); expect(/This record, saved on a lead, was joined to Dora Double, the record you already had, when you said they were the same person\. Everything on it is there now\./.test(await txt('#ppJoined')) && !!(await p.$('#ppJoined a[data-plink="people/DD"]')), 'the joined record says who it was joined to, with a link');
   const g2 = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Roslyn', name: 'Dora Double', phone: '021 555 0199' } })).data;
   expect(g2.person.doubt_contact === 'DD', 'the doubt is raised again for a second capture');
   await go('leads/' + g2.id, 1500); await p.click('#ldGoalPeople [data-dother]'); await wait(1000);
@@ -196,7 +196,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   // the 'main' path: "Add the person to connect with" on a goal with nobody yet
   const g6 = (await rpc('agent_lead_create', { p: { kind: 'seller', place: 'Glenleith', notes: 'A sign up' } })).data;
   await go('leads/' + g6.id, 1500); await p.click('#ldAddP summary'); await p.fill('#ldPName', 'Robert Brown'); await p.click('#ldPSave'); await wait(1200);
-  expect(/Same person as Robert Brown, already on file\?/.test(await txt('#ldGoalPeople')), 'the "Add the person to connect with" path raises "Same person?" too');
+  expect(/Same person as Robert Brown, the record you already had\?/.test(await txt('#ldGoalPeople')), 'the "Add the person to connect with" path raises "Same person?" too');
   await rpc('agent_lead_close', { p_id: g4.id, p_reason: 'other', p_note: '' }); await rpc('agent_lead_close', { p_id: g5.id, p_reason: 'other', p_note: '' }); await rpc('agent_lead_close', { p_id: g6.id, p_reason: 'other', p_note: '' });
 
   // ── (re-review R1) both records hold their own buyer want and the goal has its own: joined, never refused, nothing lost ──
@@ -207,11 +207,11 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await go('leads/' + gW.id, 1500); await p.click('#ldGoalPeople [data-dsame]'); await wait(1200); d = await db();
   const ddNotes = d.crm_contacts.find(c => c.id === 'DD').notes || '';
   expect(!!d.crm_contacts.find(c => c.id === gW.person.contact_id).archived_at && d.leads.find(l => l.id === gW.id).contact_id === 'DD'
-    && /From the record joined to this one on .*, what they want as a buyer: price from: \$450,000; price to: \$620,000; areas: Saint Clair, Kew; bedrooms at least: 3; note: Near the beach/.test(ddNotes)
+    && /From the record joined on .*, what they want as a buyer: price from \$450,000; price to \$620,000; areas Saint Clair, Kew; bedrooms at least 3; note Near the beach\./.test(ddNotes)
     && (d.crm_profiles.find(w => w.contact_id === 'DD' && !w.lead_id && w.profile_type === 'buyer') || {}).price_max === 500000 && (d.crm_profiles.find(w => w.lead_id === gW.id) || {}).price_max === 700000,
     '(R1) joined, not refused; the duplicate\'s want is written out on the kept record; both other wants unchanged: ' + ddNotes);
   expect(!/Dora Double/.test(ddNotes.split('\n').filter(x => /^From the record/.test(x)).join(' ')), '(R1) the words tell the two records apart without naming them side by side');
-  await go('people/DD', 1200); expect(/what they want as a buyer: price from: \$450,000/.test(await txt('#ppCard')), '(R1) the duplicate\'s want is readable on the kept person\'s page');
+  await go('people/DD', 1200); expect(/what they want as a buyer: price from \$450,000/.test(await txt('#ppCard')), '(R1) the duplicate\'s want is readable on the kept person\'s page');
   // (R2) the other two routes: Add a goal for someone already a contact; the 'main' path naming an existing contact
   await go('people/DD', 1200); await p.click('#ppAddGoal summary'); await p.check('input[name="pgPlace"][value="unknown"]'); await p.fill('#pgPlaceT', 'Dora\'s bach'); await p.click('#pgSave'); await wait(1200);
   d = await db(); const gDA = d.leads.find(l => l.place === 'Dora\'s bach');
@@ -226,6 +226,27 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   expect(!d.leads.find(l => l.id === gDA.id).connected_at, '(R4) with a lead to connect first, the goal is not connected');
   await rpc('agent_lead_people_set', { p_id: gDA.id, p_contact: 'DD', p: { connect_first: true } }); d = await db();
   expect(!!since && d.leads.find(l => l.id === gDA.id).connected_at === since, '(R4) back to Dora: the goal\'s date is the day she became a contact (contact_since), not today');
+
+  // ── (T1) close a goal, connect the person through another goal, reopen: the goal is Connected, with its pill and LockedOn tick ──
+  const t1a = (await rpc('agent_lead_create', { p: { kind: 'seller', place: 'Kew', name: 'Tia Twogoals' } })).data, tia = t1a.person.contact_id;
+  const t1b = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Kew', contact_id: tia } })).data;
+  await rpc('agent_lead_close', { p_id: t1a.id, p_reason: 'other', p_note: '' });
+  await go('leads/' + t1b.id, 1500); await p.click(`[data-pconnect="${tia}"]`); await wait(1000);
+  await go('leads/' + t1a.id, 1500); await p.click('#ldReopen'); await wait(1200); d = await db();
+  expect(!!d.leads.find(l => l.id === t1a.id).connected_at && /Connected/.test(await txt('.ld-sub')) && !!(await p.$('#ldLocked')), '(T1) the reopened goal is Connected, with its pill and the LockedOn tick');
+  // ── (T2) two records with very long notes joined: the kept notes save again unchanged or shorter; longer is refused plainly ──
+  const t2a = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Roslyn', name: 'Lena Longnotes' } })).data, lena = t2a.person.contact_id;
+  await rpc('agent_contact_save', { p_contact: lena, p: { notes: 'a'.repeat(15000) } });
+  const t2b = (await rpc('agent_lead_create', { p: { kind: 'buyer', place: 'Opoho', name: 'Lena Longnotes' } })).data;
+  await rpc('agent_contact_save', { p_contact: t2b.person.contact_id, p: { notes: 'b'.repeat(15000) } });
+  await rpc('agent_person_link_resolve', { p_link: (await rpc('agent_lead_get', { p_id: t2b.id })).data.doubts[0].link_id, p_same: true });
+  d = await db(); const long = d.crm_contacts.find(c => c.id === lena).notes || '';
+  expect(long.length > 20000 && /From the record joined on .*, their notes: b+\.$/.test(long), '(T2) everything typed is kept, on its own dated line: ' + long.length);
+  await go('people/' + lena, 1200); await p.click('#ppEdit summary'); await p.click('#ppSave'); await wait(1000);
+  r = await rpc('agent_contact_save', { p_contact: lena, p: { notes: long.replace(/\n/g, ' ').slice(0, long.length - 50) } });
+  const r2 = await rpc('agent_contact_save', { p_contact: lena, p: { notes: long.replace(/\n/g, ' ') + ' and more' } });
+  d = await db();
+  expect(!(await txt('#ppEdit')).includes('too long') && !r.err && /That is too long/.test(r2.err || '') && d.crm_contacts.find(c => c.id === lena).notes.length === long.length - 50, '(T2) saved again unchanged and shorter; longer refused with the plain message: ' + (r.err || '') + ' / ' + (r2.err || ''));
 
   // ── (review F3) "Same person" on a duplicate co-owner who has another goal: the First visit lists each person once ──
   const gT = (await rpc('agent_lead_create', { p: { kind: 'seller', address: '9 Twice Road, Kenmure, Dunedin', name: 'Cara Coowner' } })).data;
