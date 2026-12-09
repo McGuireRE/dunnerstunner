@@ -521,43 +521,44 @@ const sha = b => crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'
   out.padWhite = await q.evaluate(() => getComputedStyle(document.querySelector('.dr-pg')).backgroundColor); expect(out.padWhite === 'rgb(255, 255, 255)', 'pages stay white in dark mode');
 
   // ── 10. a signed-in vendor, and anyone not signed in, see and do nothing ──
-  // ── 9z. a chosen date that is not a working day: drafted exactly as chosen, with Tim's item in the strong style (Tim, 8 and 9 December
-  // 2026: never moved). Dates computed around today: the next summer break for which the LIM date is still ahead, on a day that is a
-  // working day for finance (so only the LIM is warned), and a Saturday settlement in February.
+  // ── 9z. dates that break the rules (Tim, 9 December 2026): a held one blocks drafting on Tim's view, with no override; on the review screen
+  // Tim's own line-up date is refused the same way as the buyer's. Dates computed around today: the next summer break for which the LIM
+  // dates are still ahead; limD is a working day for finance but not for the LIM.
   process.stderr.write('step 9z\n');
   {
     const td = O.nzToday(), ty = +td.slice(0, 4), Y = td <= `${ty}-12-22` ? ty + 1 : ty + 2;
     let limD = `${Y}-01-06`; while (!O.isWorkingDay(limD, { province: 'otago' })) limD = O.addDays(limD, 1);
     let setD = `${Y}-02-10`; while (O.dow(setD) !== 6) setD = O.addDays(setD, 1);
+    const limOk = O.nextWorkingDay(`${Y}-01-15`, { province: 'otago', lim: true }), setOk = O.nextWorkingDay(O.addDays(limOk, 14), { province: 'otago' });
     const offZ = (await rpc(p, 'agent_offer_add', { p_property: 'P1', p_offer: offer({ conditions: [{ key: 'finance', date: limD }, { key: 'lim', date: limD }], settlement: { kind: 'date', date: setD } }) })).data;
+    const offG = (await rpc(p, 'agent_offer_add', { p_property: 'P1', p_offer: offer({ conditions: [{ key: 'finance', date: limD }, { key: 'lim', date: limOk }], settlement: { kind: 'date', date: setOk } }) })).data;
     const Z = await mk(390, 'light'); const z = Z.p; await z.goto(BASE);
     await z.evaluate(([dd, a]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([a])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: a } })); localStorage.setItem('mockdb', JSON.stringify(dd)); }, [await db(p), AGENT]);
     await z.goto(BASE); await z.waitForTimeout(600);
     await z.evaluate(async ([pth, b64]) => { const u = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); (window.__repoBlobs ||= {})[pth] = new Blob([u], { type: 'application/pdf' }); }, [doc1.path, blank.toString('base64')]);
-    await z.click('#navDash'); await z.waitForTimeout(400); await z.click('tr[data-prop="P1"]'); await z.waitForSelector('#offTile'); await z.click(`[data-offer="${offZ}"]`); await z.waitForSelector('#drOffer');
-    const limNw = O.notWorkingInfo(limD, { province: 'otago', lim: true }), limItem = O.timDateItem(limNw, 'LIM', D.fullDate(limD));
-    expect((await z.textContent('[data-warn="cond_not_working"][data-nwkey="lim"]').catch(() => '')).includes(limItem.lines[1]), "the offer view: Tim's LIM item before drafting");
+    const openOffer = async id => { await z.click('#navDash'); await z.waitForTimeout(400); await z.click('tr[data-prop="P1"]'); await z.waitForSelector('#offTile'); await z.click(`[data-offer="${id}"]`); await z.waitForSelector('#drOffer'); };
+    await openOffer(offZ);
+    const limRf = O.checkDates({ conditions: [{ key: 'lim', date: limD }], settlement: { kind: 'relative', days: 15 } }, { asAt: O.nzToday() }).problems.find(x => x.kind === 'cond_not_working');
+    out.zStop = await z.textContent('[data-stop="cond_not_working"][data-nwkey="lim"]').catch(() => '');
+    expect(out.zStop.includes(`LIM: ${O.fullDate(limD)} is not a working day for the LIM`) && out.zStop.includes(`${O.fullDate(limRf.options[0])} or later`), "the held LIM date: Tim's stop: " + out.zStop);
+    expect(await z.isDisabled('#drDraftBtn') && await z.isVisible('#drHeldDates') && !(await z.$('[data-stop="cond_not_working"][data-nwkey="finance"]')), 'drafting is blocked until he corrects it (finance on the same day is fine)');
+    const nd0 = ((await db(z)).offer_drafts || []).filter(x => x.offer_id === offZ).length; await z.click('#drDraftBtn', { force: true }).catch(() => null); await z.waitForTimeout(500);
+    expect(((await db(z)).offer_drafts || []).filter(x => x.offer_id === offZ).length === nd0, 'no draft is made');
+    expect(!(await side(z)), "Tim's blocked view at 390 px: no sideways scroll");
+    await z.locator('#ofView').screenshot({ path: path.join(__dirname, 'out', 'draft_g6_blocked.png') });
+    // a good offer drafts as main, and on its review Tim's own line-up date is refused the same way (no override)
+    await openOffer(offG);
     await z.click('#drDraftBtn'); await z.waitForSelector('#drReview', { timeout: 30000 }); await z.waitForSelector('#drRvCanvas .dr-box');
-    const dz = (await db(z)).offer_drafts.find(x => x.offer_id === offZ), I = id => dz.placed.find(x => x.id === id) || {};
-    out.z = { lim: I('d_lim').text, fin: I('d_finance').text, set: I('settlement').text, limD, setD, needs: dz.needs.map(n => n.id).filter(x => /not_working|moved/.test(x)) };
-    expect(I('d_lim').text === D.fullDate(limD) && I('d_finance').text === D.fullDate(limD), 'both condition dates drafted exactly as chosen: ' + JSON.stringify(out.z));
-    expect(out.z.needs.join() === 'settlement_not_working,date_not_working_lim', 'Tim told about the LIM and the Saturday settlement only, never "moved": ' + out.z.needs);
-    const tz = await pdfText(await blob(z, dz.path));
-    expect(tz[0].includes(D.fullDate(limD)) && !tz.join('\n').includes(D.fullDate(O.onOrBefore(limD, { lim: true }))), 'the PDF carries the chosen date, never the treated-as date');
-    const nz = dz.needs.find(n => n.id === 'date_not_working_lim');
-    expect(nz && !nz.blocking && nz.text === limItem.heading + '. ' + limItem.lines.join(' '), "Tim's item in the approved words, To check: " + (nz && nz.text));
-    out.zItem = await z.textContent('[data-check="date_not_working_lim"] .of-strong').catch(() => '');
-    expect(out.zItem.includes('LIM: the date is not a working day') && out.zItem.includes('Nothing has been changed for you.') && await z.isVisible('[data-check="date_not_working_lim"] .of-strong-mk'), 'the review screen shows it in the strong style');
+    const dz = (await db(z)).offer_drafts.find(x => x.offer_id === offG), I = id => dz.placed.find(x => x.id === id) || {};
+    out.z = { lim: I('d_lim').text, fin: I('d_finance').text, set: I('settlement').text, needs: dz.needs.map(n => n.id).filter(x => /not_working|settlement_before|moved/.test(x)) };
+    expect(I('d_lim').text === D.fullDate(limOk) && I('d_finance').text === D.fullDate(limD) && I('settlement').text === D.fullDate(setOk) && !out.z.needs.length, 'working-day dates drafted exactly as chosen: ' + JSON.stringify(out.z));
     out.zDates = await z.textContent('#drDates');
-    expect(out.zDates.includes(`LIM (council report)${O.longDate(limD)} (not a working day)`) && new RegExp('Finance' + O.longDate(limD) + ' \\(\\d+ working days\\)').test(out.zDates) && !new RegExp('LIM \\(council report\\)' + O.longDate(limD) + ' \\(\\d').test(out.zDates), "the review's dates panel: the LIM marked not a working day, with no false count; finance keeps its count: " + out.zDates);
-    expect(await z.isVisible('#drDates [data-drwarn="cond_not_working"]') && await z.isVisible('#drDates [data-drwarn="settle_not_working"]'), "the review's dates panel: both in the strong style");
-    expect(!(await side(z)), 'review at 390 px: no sideways scroll');
-    await z.locator('[data-check="date_not_working_lim"]').screenshot({ path: path.join(__dirname, 'out', 'draft_notworking_item.png') });
-    // the LIM's date line on the drafted page, zoomed in, for Tim to see
-    for (let i = 0; i < 4; i++) { await z.click('#drZoomIn'); await z.waitForTimeout(250); }
-    const lb = z.locator('#drRvCanvas [data-id="d_lim"]'); await lb.scrollIntoViewIfNeeded(); await z.evaluate(() => { const e = document.querySelector('#drRvCanvas [data-id="d_lim"]'); e.scrollIntoView({ block: 'center', inline: 'center' }); });
-    await z.waitForTimeout(300); const bb = await lb.boundingBox();
-    if (bb) await z.screenshot({ path: path.join(__dirname, 'out', 'draft_notworking_page.png'), clip: { x: 0, y: Math.max(0, bb.y - 140), width: 390, height: 260 } });
+    expect(new RegExp('LIM \\(council report\\)' + O.longDate(limOk) + ' \\(\\d+ working days\\)').test(out.zDates) && !(await z.$('#drDates [data-drstop]')), "the review's dates panel: no stop, counts as main: " + out.zDates);
+    await z.click('#drLineUp summary'); await z.fill('#drLuDate', limD); await z.click('#drLuGo'); await z.waitForTimeout(300);
+    out.zLu = await z.textContent('#drLuErr');
+    expect((await z.inputValue('#drLuDate')) === '' && out.zLu.includes(`${O.fullDate(limD)} is not a working day for the LIM`) && (await z.$$('#drLuErr [data-druse]')).length >= 1, "Tim's line-up date on the review: refused, the field emptied, the dates that work offered: " + out.zLu);
+    expect(((await db(z)).offer_events || []).filter(e => e.offer_id === offG && e.kind === 'corrected').length === 0, 'nothing saved');
+    await z.click('#drLuErr [data-druse]'); expect((await z.inputValue('#drLuDate')) === limRf.options[0] && !(await z.$('#drLuErr [data-druse]')), 'a button puts the date in the field for him to save');
     await Z.ctx.close();
   }
 
