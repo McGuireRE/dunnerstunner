@@ -894,6 +894,11 @@ breaks these rules". No migration; no edge function deployed.
   condition's other timing; typing working days (or "after") clears its box. `heldRefusals` catches a held bad date even after it has
   passed; drafting, re-drafting and approval check it live. On an agreed, signed, withdrawn, lapsed or declined offer only the plain
   note shows. Holidays read naturally ("the Matariki public holiday", "the Sovereign's Birthday holiday"). `breakNote` removed.
+- Review round 2 (9 December 2026): a date is judged only when the person LEAVES its box (focusout, ignoring moves between its day,
+  month and year), or at once on a touch screen's picker (a change, with a coarse pointer), never while they are editing it; a bad date
+  left in a box cannot be sent (validate). Every saved refusal is worked out again on each change from the date tried, and goes if that
+  date would now be accepted. When no working day for a condition falls before a chosen settlement, the box says so plainly. While the
+  shared line-up date is refused, its note says each condition keeps its own date. The shared date is applied once, when new.
 - Go-live: `offer-sign` bundles offers-core, draft-core and mail-core: redeploy it pinned to this branch's final commit.
 
 ## Offers fixes 3 (Tim's decisions of 25 and 26 November 2026; branch `offers-fixes-3`, from main 92ebdd3)
