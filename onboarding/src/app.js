@@ -6950,6 +6950,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-cwarn]', root).forEach(p => { const h = ofCondWarnHTML(ctx, F, p.dataset.cwarn); if (p.innerHTML !== h) p.innerHTML = h; });
       const sw = $('#ofSetWarn'); if (sw) { const h = ofSettleWarnHTML(ctx, F); if (sw.innerHTML !== h) sw.innerHTML = h; }
       const lw = $('#ofLuWarn'); if (lw) { const h = ofLuWarnHTML(ctx, F); if (lw.innerHTML !== h) lw.innerHTML = h; }
+      // the "That date isn't accepted" line under Send goes as soon as no refusal box is showing
+      const er = $('#ofErr'); if (er && er.dataset.refusal && !$('[data-crf],[data-srf],[data-lurf]', root)) { er.textContent = ''; delete er.dataset.refusal; }
       const lu = $('#ofLuNote'); if (lu) lu.textContent = ofLuNote(ctx, F);
       const ts = $('#ofTimingSay'), cx = F.conditions.find(c => c.key === 'custom'); if (ts && cx) ts.textContent = ofTimingSay(cx);
       $('#ofDates').innerHTML = ofDatesHTML(ctx, F); $('#ofDeposit').innerHTML = ofDepositHTML(ctx, F);
@@ -6998,10 +7000,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // which date box the person is in (moving between its day, month and year sends a focusout and a focusin to the same box), and the
     // one they have just left that is waiting to be settled (pending): Send settles it at once rather than waiting for the timer
     let inBox = null, pending = null;
-    ctx.settleNow = () => { const a = document.activeElement, t = inBox || pending || (a && a.type === 'date' && root.contains(a) ? a : null); return t ? settleDate(t) : false; };
+    // only a box still on the page counts: one replaced by a redraw (a tap that redraws the conditions or the settlement) is forgotten,
+    // and its value, already in the form's copy, is judged by validate and the held stop like any other
+    const onPage = el => !!el && el.isConnected && root.contains(el);
+    ctx.settleNow = () => { if (!onPage(inBox)) inBox = null; if (!onPage(pending)) pending = null;
+      const a = document.activeElement, t = inBox || pending || (a && a.type === 'date' && onPage(a) ? a : null); return t ? settleDate(t) : false; };
     root.addEventListener('focusin', e => { const t = e.target; if (t.type !== 'date') return; inBox = t; if (t.dataset.lu === 'date' && pending !== t) ctx.luEnter = F.lu.date || ''; });
     root.addEventListener('focusout', e => { const t = e.target; if (t.type !== 'date') return; if (inBox === t) inBox = null; pending = t;
-      setTimeout(() => { if (inBox !== t && pending === t && document.body.contains(t)) settleDate(t); else if (pending === t && inBox === t) pending = null; }, 0); });
+      setTimeout(() => { if (pending === t && !onPage(t)) { pending = null; return; }
+        if (inBox !== t && pending === t) settleDate(t); else if (pending === t && inBox === t) pending = null; }, 0); });
     root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.type === 'date') settleDate(e.target); });
     root.addEventListener('input', e => {
       const t = e.target, v = t.value;
@@ -7077,7 +7084,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.id === 'ofAi') return ofAiHelp(ctx, F, save);
       // Send (and Tim's save and correction, the same button): first settle, at once, the date box the person is in or has just left, so
       // what is sent is what the screen shows; a refused one stops it (validate). Held dates elsewhere are never emptied (R6).
-      if (t.id === 'ofSend') { if (ctx.settleNow()) { $('#ofErr').textContent = 'That date isn\'t accepted. Please choose another date (see the note under it).'; return; } return ofSend(ctx, F, t); }
+      if (t.id === 'ofSend') { if (ctx.settleNow() && $('[data-crf],[data-srf],[data-lurf]', root)) { const er = $('#ofErr'); er.textContent = 'That date isn\'t accepted. Please choose another date (see the note under it).'; er.dataset.refusal = '1'; return; } return ofSend(ctx, F, t); }
     });
     // hovering a condition on a computer shows the same overlay (tapping "What this means" pins it)
     const hover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;

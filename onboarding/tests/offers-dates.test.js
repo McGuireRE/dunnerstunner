@@ -301,6 +301,31 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   await instant(p, '#ofSend'); await p.waitForTimeout(500);
   expect(((await db(p)).offer_events || []).filter(e => e.offer_id === lastX.id && e.kind === 'corrected').length === ev0 && await p.$('[data-crf="finance"]'), "Tim's zero-delay save with a refused date: nothing saved, the refusal shown");
 
+  process.stderr.write('step 12\n');
+  // ── 12. a date box replaced by a redraw (an instant tap elsewhere) is forgotten by Send; its value is still judged by the normal path ──
+  const Y = await mk(1280, 'light', DEC9); const y = Y.p;
+  const fresh = async () => { await y.goto(BASE); await keepDb(p, y); await y.evaluate(() => Object.keys(localStorage).filter(k => /^offerDraft/.test(k)).forEach(k => localStorage.removeItem(k))); await y.goto(BASE + '?offer=' + TOKEN); await y.waitForSelector('#ofForm'); await fillRest(y); };
+  const sentCount = async () => ((await db(y)).property_offers || []).length;
+  // the condition case: Saturday typed for finance, then an instant tap on Building report (the conditions are redrawn)
+  await fresh(); await y.click('label:has([data-cond="finance"]) .mark'); await y.fill('#ofdt_finance', '2027-01-09');
+  await instant(y, 'label:has([data-cond="builders"]) .mark'); await y.waitForTimeout(150);
+  expect(await y.$('[data-crf="finance"]'), 'the held Saturday shows its stop after the redraw');
+  await y.fill('#ofd_builders', '10'); await y.fill('#ofd_finance', '10'); await y.waitForTimeout(100);
+  expect(!(await y.$('[data-crf="finance"]')), 'fixed with 10 working days: the stop goes');
+  let n12 = await sentCount(); await instant(y, '#ofSend'); await y.waitForSelector('#ofDone', { timeout: 5000 }).catch(() => null);
+  const s12 = ((await db(y)).property_offers || [])[n12] || {};
+  expect(await y.$('#ofDone') && ((s12.details || {}).conditions || []).find(c => c.key === 'finance').days === 10, 'Send goes through with 10 working days; the old 9 January never comes back');
+  // the settlement case: a Saturday typed, then an instant tap on "A number of working days"
+  await fresh(); await y.click('input[name="of_settle"][value="date"] + .mark'); await y.fill('#ofSetDate', '2027-01-30');
+  await instant(y, 'input[name="of_settle"][value="relative"] + .mark'); await y.waitForTimeout(150);
+  n12 = await sentCount(); await instant(y, '#ofSend'); await y.waitForSelector('#ofDone', { timeout: 5000 }).catch(() => null);
+  expect(await y.$('#ofDone') && (await sentCount()) === n12 + 1, 'switched to working days: the first Send goes through, no stray "not accepted" line: ' + await y.textContent('#ofErr').catch(() => ''));
+  // a bad date followed by an instant tap that redraws, still in force: stopped at Send
+  await fresh(); await y.click('label:has([data-cond="finance"]) .mark'); await y.fill('#ofdt_finance', '2027-01-09');
+  await instant(y, 'label:has([data-cond="builders"]) .mark'); await y.waitForTimeout(150); await y.fill('#ofd_builders', '10');
+  n12 = await sentCount(); await instant(y, '#ofSend'); await y.waitForTimeout(400);
+  expect((await sentCount()) === n12 && !(await y.$('#ofDone')) && /Finance: Saturday 9 January 2027 is not a working day/.test(await y.textContent('[data-secerr="conds"]')), 'the bad date still in force after the redraw is stopped at Send');
+
   await b.close();
   out.errs = errs; console.log(JSON.stringify(out, null, 1));
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] })); process.exit(1); });
