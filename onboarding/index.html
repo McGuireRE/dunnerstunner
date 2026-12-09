@@ -17463,8 +17463,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* ───── Tim's side ───── */
-  // a warning on Tim's screens: a chosen date that is not a working day in the strong style with his own wording (approved 9 December
-  // 2026: the date is never changed for him); the KiwiSaver warnings as before. attr: the data attribute the screen marks it with.
+  // a warning on Tim's screens (the KiwiSaver warnings, as on main). attr: the data attribute the screen marks it with. A held date that
+  // breaks the rules is not a warning but a stop (ofTimStopHTML).
   function ofTimWarnHTML(w, attr) {
     return `<div class="card warnc tight${attr === 'data-warn' ? ' of-warn' : ''}" ${attr}="${esc(w.kind)}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`;
   }

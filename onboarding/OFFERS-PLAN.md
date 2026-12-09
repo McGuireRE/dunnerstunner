@@ -228,7 +228,7 @@ Choices made while Tim was asleep (each easy to change):
 2. GST: the GST line on the front page is about the vendor, so Tim fills it in. The buyer's own answer goes only on Schedule 1, 2(a).
 3. Condition dates given as working days are counted from the day of the draft. They show as a full date ("8 December 2026"), or as
    the date and the working days if Tim chooses. A date that isn't a working day becomes the working day before, with a note.
-   (Replaced 9 December 2026: a chosen date is never moved. See "Never move a chosen date" below.)
+   (Replaced 9 December 2026: a chosen date is never moved; one that is not a working day is refused. See "Offer dates" below.)
 4. Settlement: when the offer differs from what the portal printed, every printed line is struck through and the offer's
    settlement is written below, with a note to check.
 5. Clause 22.0: when the working days printed differ, the printed number is struck through and the new number is written in the
@@ -860,48 +860,34 @@ every line lower case, nothing left behind); (2) apply 029; (3) merge and push; 
 as now). In-flight Round 1 signings released before 029 carry on; a new release, presentation or a change of method needs the chattels
 initials, which the screens now make.
 
-## Never move a chosen date, warn strongly (Tim, 8 and 9 December 2026; branch `offer-dates-never-move`, from main d2eac86)
-Tim, 8 December: "I certainly dont want the lim earlier. I don't want dates moved automatically at all, just strong warnings".
-9 December, 1:57pm: approved the warning wording ("1. yes") and that a date the agreement would treat as already gone stays a stop
-("2. yes, stop"). No migration; no edge function deployed.
-- A date the buyer chooses (a condition or settlement) is never changed: not on the form, in what is stored, on Tim's screens, on the
-  agreement ("on or before" the chosen date), in the emails or in any check. `conditionDate` returns the chosen date; `checkDates`
-  sets `settlement` to the chosen date. `adjusted` is always false and `settlementAdjusted` is gone.
-- Dates worked out from working days (and "N working days after another condition") are calculations and are unchanged.
-- Not a working day: `notWorkingInfo` gives why (the Christmas break, named first, to 15 January for the LIM; a Saturday or Sunday; the
-  named holiday), `treatedAs` (`onOrBefore`, clause 1.3: now only for the warning and the stop) and `next` (the first working day
-  after it). `checkDates` adds `cond_not_working` / `settle_not_working` warnings (`heading`, `lines`, `notWorking`); they never block.
-- The stop stays: if `treatedAs` is today or earlier, a `cond_past` / `settle_past` problem asks for another date and names the first
-  working day to pick. A chosen date that is itself today or earlier keeps "needs to be after today".
-- Cautious reading: the one-week gap and the KiwiSaver settlement count run from the latest a condition could fall (its chosen date) to
-  the earliest settlement could fall (`settlementTreatedAs`: the treated-as date when the chosen settlement is not a working day,
-  otherwise the settlement date itself).
-- Counting base (master builder's decision, 9 December 2026, pending Tim): a date counted FROM a chosen date that is not a working day
-  ("N working days after another condition", a settlement "N working days after the agreement goes unconditional", and the agreed
-  emails' worked-out dates) counts from the date the agreement would treat the chosen date as, exactly as main did. One switch:
-  `COUNT_FROM_TREATED_AS` with `countFrom` / `countFromIso` in offers-core.js. Displayed chosen dates stay as chosen. Examples: LIM
-  chosen 6 January 2027, finance 5 working days after it: at the latest 12 January 2027. LIM chosen 11 January 2027, settlement 10
-  working days after unconditional: 19 January 2027.
-- One reading for a relative settlement (review round 2): a settlement "N working days after the agreement goes unconditional" is
-  counted from `countBase`, and its one-week gap and KiwiSaver count are measured from that same base (so the KiwiSaver count is always
-  N, and the gap is as on main). The cautious latest-chosen-condition to treated-as reading applies only to a chosen settlement date.
-  The switch is `COUNTING.fromTreatedAs` (an object, read at each call; the tests check both readings). With it off, chosen dates are
-  used throughout and the two readings coincide.
-- Where a date is worked out from a chosen date that is not a working day, Tim's screens and the buyer's form add one line, "Counted
-  from Wednesday 23 December 2026, the date the agreement would treat the LIM date as." (also in Tim's notes beside the email drafts
-  and his agreed email; never in an email to a party). Clause 22.0 (a lawyer's approval given as a date, drafted as a count) tells Tim
-  when the chosen date is not a working day and the count ends on the treated-as date.
-- Date and working days format on the agreement: a chosen date that is not a working day goes on alone, with no working-day count.
-- Buyer's form: the strong warning (accent on accent-soft, thick left border, "!") under the condition (`[data-cnw]`) or settlement
-  (`[data-snw]`); the stop in the same style (`[data-cstop]`, `[data-sstop]`). The line-up note no longer says the LIM's date differs
-  for a shared date (only shared working days can give the LIM a later, calculated date).
-- Tim: his item ("LIM: the date is not a working day ...") on the offer view and the review's dates panel, and as a To check item on
-  the draft (`date_not_working_<key>`, `settlement_not_working`, replacing `moved_<key>` and `settlement_moved`), in the same style.
-  The agreed emails' notes for Tim say what a not-working date would be treated as.
-- Existing offers and drafts are left as they are (the 4 live test offers hold no chosen dates). Drafts made before this may still hold
-  an old moved date in their stored text; nothing rewrites them.
-- Go-live: `offer-sign` bundles offers-core, draft-core and mail-core, so it needs redeploying pinned to this commit for Tim's agreed
-  email notes to follow. `offer-public` and `offer-draft` do not use these date functions.
+## Offer dates: working days only, settlement after the last condition, refused and never moved (branch `offer-dates-never-move`, from main d2eac86)
+Tim, 8 December 2026: "I certainly dont want the lim earlier. I don't want dates moved automatically at all, just strong warnings".
+Tim, 9 December 2026, 4:03pm to 4:06pm (this REPLACES the warn-and-keep design built earlier the same day, and the counting switch):
+"The settlement date must always be later than the confirmation date. it must always be a working day. if the user selects a LIM, then
+the settlement date must be moved to accommodate it. confirmation should usually be no closer than one week prior, so warnings and my
+approval should be in place"; "both confirmation and settlement must be working days"; for a non-working date and for a settlement on or
+before the last condition he chose "Stop and ask"; "they must choose the moved date - but should not be permitted to select a date that
+breaks these rules". No migration; no edge function deployed.
+- R1: a CHOSEN condition date must be a working day for its own condition (the LIM's break to 15 January); a CHOSEN settlement date must
+  be a working day. Otherwise refused: `checkDates` gives a `cond_not_working` / `settle_not_working` problem (offers-core `condRefusal`,
+  `settleRefusal`), with `options` (the nearest working day after; the one before only when after today and, for settlement, later than
+  the last condition date), `text` and Tim's `timText`. Nothing is moved.
+- R2: a chosen settlement date on or before the last condition date is refused (`settle_before`, `settleBeforeRefusal`; option: the
+  first working day at least a week after the last condition date). A settlement in working days after unconditional is always later.
+- R3: the one-week gap works exactly as on main (the help tick, Tim's recorded override). R4: `validate` lets the help tick pass only the
+  `gap` problem, never a refused date; Tim has no override for them.
+- R5/R6 buyer's form (`app.js`): a picked date that breaks R1 or R2 is refused on the spot (the field is emptied; `ctx.refused` keeps
+  the box) with "Use <date>" buttons the person taps. A held date that a later change breaks shows the same box (`data-held`) and blocks
+  sending; the line-up's shared date is refused when it is not a working day for every ticked condition (`lineUpRefusal`).
+- R7 Tim: the same form for his own entry and corrections; on the review, his line-up date and a condition's timing chip refuse the same
+  way (buttons fill the field; he saves). R8: a held bad date shows as a stop on his offer view and review, `#drDraftBtn` is disabled,
+  and draft-core never drafts it (a blocking need, a `[Tim to choose a working day ...]` placeholder for a condition; settlement unwritten).
+- R9: the counting switch (`COUNTING`, `countFrom`, `countFromIso`, `countBase`), the "Counted from" lines, `settlementTreatedAs` and the
+  "cautious reading" are removed: counts start from the chosen date (now always a working day) and the gap is latest condition to
+  settlement, as on main. No "would be treated as" wording remains for buyers.
+- R11: mail-core keeps a short safety-net note for Tim only ("X is not a working day. Nothing has been changed; check it with the
+  lawyers.") as an agreed copy could still hold one (a date typed in the negotiation, or a draft made before this rule).
+- Go-live: `offer-sign` bundles offers-core, draft-core and mail-core: redeploy it pinned to this branch's final commit.
 
 ## Offers fixes 3 (Tim's decisions of 25 and 26 November 2026; branch `offers-fixes-3`, from main 92ebdd3)
 
