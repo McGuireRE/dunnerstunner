@@ -6812,8 +6812,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!F.line_up) return '';
     // while the shared date is refused (just now, or held), say what is true: each condition keeps the date beside it
     const sd0 = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null, st0 = OF.sameTiming(F.conditions);
-    if ((ctx.refused || {}).lineup || (F.lu.date && st0 === 'date:' + F.lu.date && OF.lineUpRefusal(F.conditions, F.lu.date, Object.assign(ofOpts(ctx), { settle: sd0 })))) return 'Your conditions keep the dates shown beside each one until you choose a date for all.';
-    const st = st0; if (!st) return F.lu.days || F.lu.date ? 'Some conditions now have their own timing. Change the days or date here to line them all up again.' : 'Enter the working days or a date for all of them.';
+    if ((ctx.refused || {}).lineup || (F.lu.date && st0 === 'date:' + F.lu.date && OF.lineUpRefusal(F.conditions, F.lu.date, Object.assign(ofOpts(ctx), { settle: sd0 })))) return 'Your conditions keep the timing shown beside each one until you choose a date for all.';
+    const st = st0; if (!st) return F.lu.days || F.lu.date ? 'Some conditions now have their own timing. To line them all up again, change the working days here, or choose a different date.' : 'Enter the working days or a date for all of them.';
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), dates = [...new Set(d.conditions.map(c => c.date).filter(Boolean))];
     // one shared date stays the same for every condition (never moved); where it is not a working day for one of them (the LIM over
     // summer), that condition shows its own warning. Only shared working days can give the LIM a later date: that is a calculation.
@@ -6983,19 +6983,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return false; };
     // A date is judged once the person LEAVES its box (focusout), never while they are in it: editing one part of a filled-in date (the
     // day "1" then "9") passes through dates that are not working days, and must never be wiped. A touch screen's date picker sends one
-    // whole date (a change), so there it is judged at once, whether or not the box keeps focus. Send judges every date box first.
+    // whole date (a change), so there it is judged at once, whether or not the box keeps focus. Send (and every save) first settles,
+    // at once, the one date box the person is in or has just left (nowBox), never the others (held dates are never emptied).
     const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
-    const settleDate = t => { if (!t || t.type !== 'date') return;
-      const refused = judge(t);
-      // the shared date is applied once, when it is new: leaving the box again later never undoes a condition changed since
-      if (!refused && t.dataset.lu === 'date' && F.lu.date && F.lu.date !== ctx.luApplied && applyLineUp()) { ctx.luApplied = F.lu.date; $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
-      light(); save(); };
-    // moving between the day, month and year inside one date box also sends a focusout (to the same box): that is not leaving it
-    // which date box the person is in (moving between its day, month and year sends a focusout and a focusin to the same box)
-    let inBox = null;
-    root.addEventListener('focusin', e => { if (e.target.type === 'date') inBox = e.target; });
-    root.addEventListener('focusout', e => { const t = e.target; if (t.type !== 'date') return; if (inBox === t) inBox = null;
-      setTimeout(() => { if (inBox !== t && document.body.contains(t)) settleDate(t); }, 0); });
+    // The shared line-up date is applied only when it is new: different from what it was when the person entered its box (luEnter), or,
+    // with no focus (a touch picker), from what was last applied (luApplied, which starts as the restored value when the form opens), so
+    // clicking in and out of the box never undoes a condition changed since, after a reload or on Tim's correction form too.
+    ctx.luApplied = F.lu.date || ''; ctx.luEnter = null;
+    const settleDate = t => { if (!t || t.type !== 'date') return false;
+      if (pending === t) pending = null;
+      const refused = judge(t), base = ctx.luEnter != null ? ctx.luEnter : ctx.luApplied;
+      if (!refused && t.dataset.lu === 'date' && F.lu.date && F.lu.date !== base && applyLineUp()) { ctx.luApplied = F.lu.date; ctx.luEnter = F.lu.date; $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
+      light(); save(); return refused; };
+    // which date box the person is in (moving between its day, month and year sends a focusout and a focusin to the same box), and the
+    // one they have just left that is waiting to be settled (pending): Send settles it at once rather than waiting for the timer
+    let inBox = null, pending = null;
+    ctx.settleNow = () => { const a = document.activeElement, t = inBox || pending || (a && a.type === 'date' && root.contains(a) ? a : null); return t ? settleDate(t) : false; };
+    root.addEventListener('focusin', e => { const t = e.target; if (t.type !== 'date') return; inBox = t; if (t.dataset.lu === 'date' && pending !== t) ctx.luEnter = F.lu.date || ''; });
+    root.addEventListener('focusout', e => { const t = e.target; if (t.type !== 'date') return; if (inBox === t) inBox = null; pending = t;
+      setTimeout(() => { if (inBox !== t && pending === t && document.body.contains(t)) settleDate(t); else if (pending === t && inBox === t) pending = null; }, 0); });
     root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.type === 'date') settleDate(e.target); });
     root.addEventListener('input', e => {
       const t = e.target, v = t.value;
@@ -7069,8 +7075,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.id === 'ofReset') { if (!confirm('Clear what you typed and start again?')) return; ofForget(ctx); ofOpen(ctx, ofBlank()); return; }
       if (t.id === 'ofBack') { if (ctx.mode === 'correct') viewOfferAgent(ctx.oid); else viewProperty(ctx.pid); return; }
       if (t.id === 'ofAi') return ofAiHelp(ctx, F, save);
-      // Send: the date box being left was judged on focusout; any held date that breaks the rules (kept on screen, R6) stops it in validate
-      if (t.id === 'ofSend') return ofSend(ctx, F, t);
+      // Send (and Tim's save and correction, the same button): first settle, at once, the date box the person is in or has just left, so
+      // what is sent is what the screen shows; a refused one stops it (validate). Held dates elsewhere are never emptied (R6).
+      if (t.id === 'ofSend') { ctx.settleNow(); return ofSend(ctx, F, t); }
     });
     // hovering a condition on a computer shows the same overlay (tapping "What this means" pins it)
     const hover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;

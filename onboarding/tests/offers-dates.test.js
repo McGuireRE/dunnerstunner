@@ -241,7 +241,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   // the line-up note while its shared date is refused
   await w.click('label:has([data-cond="builders"]) .mark'); await w.click('label:has([data-cond="lim"]) .mark'); await w.click('label:has([data-fb="line_up"]) .mark');
   await w.fill('#ofLuDate', '2027-01-06'); await blur('#ofLuDate'); await w.waitForTimeout(150);
-  expect(await w.$('[data-lurf]') && (await w.textContent('#ofLuNote')) === 'Your conditions keep the dates shown beside each one until you choose a date for all.', 'while the shared date is refused, the line-up note says what is true: ' + await w.textContent('#ofLuNote'));
+  expect(await w.$('[data-lurf]') && (await w.textContent('#ofLuNote')) === 'Your conditions keep the timing shown beside each one until you choose a date for all.', 'while the shared date is refused, the line-up note says what is true: ' + await w.textContent('#ofLuNote'));
   // a button chooses the shared date (focus goes to it); a condition changed afterwards is never undone when that box is left
   await w.click('[data-lurf] [data-use]'); await w.waitForTimeout(150); await w.fill('#ofd_finance', '5'); await w.$eval('#ofd_finance', e => e.blur()); await w.waitForTimeout(150);
   expect((await w.inputValue('#ofd_finance')) === '5' && (await w.inputValue('#ofdt_finance')) === '', 'finance changed to 5 working days after the line-up: kept when the shared date box is left');
