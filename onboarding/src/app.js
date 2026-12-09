@@ -6713,7 +6713,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tl = (OF.condInfo(x.after) || { label: 'the other condition' }).label, r = OF.conditionDate(x, o.asAt, o.province, all);
       if (!(Math.floor(+x.days) >= 1)) return `Enter the working days. They count from the day ${tl} is satisfied or waived.`;
       if (!r) return `${tl} needs its own working days or a date first.`;
-      return `${r.n} working ${r.n === 1 ? 'day' : 'days'} after ${tl} is satisfied or waived. At the latest that is ${L(r.date)}, if ${tl} takes all its time; sooner if it is met sooner.`;
+      return `${r.n} working ${r.n === 1 ? 'day' : 'days'} after ${tl} is satisfied or waived. At the latest that is ${L(r.date)}, if ${tl} takes all its time; sooner if it is met sooner.` + (r.countedFrom ? ' ' + r.countedFrom : '');
     }
     const r = OF.conditionDate(x, o.asAt, o.province);
     if (!r) return 'Enter the working days, or pick a date.';
@@ -6725,6 +6725,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the strong warning for a chosen date that is not a working day (wording approved by Tim, 9 December 2026): accent on accent-soft,
   // a thick left border and an "!" mark. It informs and never blocks. w: { heading, lines }
+  // a date worked out FROM a chosen date that is not a working day: the plain "Counted from ..." line (OFFERS countedFromLine)
+  const ofCf = t => t ? `<br><span class="small of-cf">${esc(t)}</span>` : '';
   const ofStrongHTML = (w, attr) => `<div class="of-strong" role="note" ${attr || ''}><span class="of-strong-mk" aria-hidden="true">!</span><div><p class="of-strong-h">${esc(w.heading)}</p>${w.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}</div></div>`;
   // the stop in the same style: the date the agreement would treat it as is today or earlier, so the buyer is asked for another date
   const ofStopHTML = (p, attr) => `<div class="of-strong of-stop" role="alert" ${attr || ''}><span class="of-strong-mk" aria-hidden="true">!</span><div><p class="of-strong-h">Please choose another date</p><p class="small">${esc(p.text)}</p></div></div>`;
@@ -6809,10 +6811,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function ofDatesHTML(ctx, F) {
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), L = OF.longDate, gap = d.problems.find(p => p.kind === 'gap');
     const latest = d.conditions.some(c => c.latest), tl = k => (OF.condInfo(k) || { label: k }).label;
-    const rows = d.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))}<br><span class="small">${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'Not a working day: see the note under it' : `${c.days} working ${c.days === 1 ? 'day' : 'days'}`}</span></td></tr>`).join('');
+    const rows = d.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))}<br><span class="small">${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'Not a working day: see the note under it' : `${c.days} working ${c.days === 1 ? 'day' : 'days'}`}</span>${ofCf(c.countedFrom)}</td></tr>`).join('');
     return `<table class="sum of-dates">${rows}
       ${d.lastCondition ? `<tr><td>${latest ? 'Unconditional at the latest, if each condition takes all its time' : 'Unconditional, if every condition is met by its date'}</td><td>${esc(L(d.confirmation))}</td></tr>` : ''}
-      <tr><td>Settlement</td><td>${d.settlement ? esc(L(d.settlement)) + (F.settlement.kind === 'relative' ? `<br><span class="small">${esc(F.settlement.days)} working days after it goes unconditional</span>` : d.settlementNotWorking ? '<br><span class="small">Not a working day: see the note under your settlement date.</span>' : '') : 'Choose below'}</td></tr></table>
+      <tr><td>Settlement</td><td>${d.settlement ? esc(L(d.settlement)) + (F.settlement.kind === 'relative' ? `<br><span class="small">${esc(F.settlement.days)} working days after it goes unconditional</span>${ofCf(d.settlementCountedFrom)}` : d.settlementNotWorking ? '<br><span class="small">Not a working day: see the note under your settlement date.</span>' : '') : 'Choose below'}</td></tr></table>
       <p class="small">Counted from ${ctx.asAt ? 'the day the offer came in' : 'today'}, in working days as the agreement defines them (weekends, public holidays, ${esc((OF.PROVINCES[ofOpts(ctx).province] || { name: 'the province\'s' }).name)} Anniversary Day, and 24 December to 5 January). On the agreement they count from the day everyone signs, so they may move a little.</p>
       ${d.unknownYear ? '<p class="small">Some of these dates are too far ahead for the holiday list. Tim will check them.</p>' : ''}
       ${d.problems.filter(p => ['gap', 'cond_past', 'settle_past'].includes(p.kind)).map(p => `<div class="card warnc tight of-prob" data-prob="${p.kind}"><p class="small" style="margin:0">${esc(p.text)}${p.kind === 'gap' ? ' Please change your dates, or tick below and Tim will help.' : ''}</p></div>`).join('')}
@@ -7045,7 +7047,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const L = OF.longDate, o = Object.assign(ofOpts(ctx), asAt ? { asAt } : {}), chk = OF.checkDates(d, o), row = (k, v) => v ? `<tr><td>${esc(k)}</td><td>${v}</td></tr>` : '';
     const price = +String(d.price ?? '').replace(/[^0-9.]/g, '');
     const conds = (d.conditions || []).map(c => { const i = OF.condInfo(c.key) || { label: c.key }, r = chk.conditions.find(x => x.key === c.key) || {};
-      return `<li><strong>${esc(i.label)}</strong>${r.date ? (r.latest ? `: at the latest ${esc(L(r.date))} <span class="small">(${esc(OF.timingPlain(c))})</span>` : r.notWorking ? `: ${esc(L(r.date))} <span class="small">(not a working day)</span>` : `: ${esc(L(r.date))} <span class="small">(${r.days} working ${r.days === 1 ? 'day' : 'days'})</span>`) : ''}${c.detail ? `<br><span class="small">Report: ${esc(c.detail)}</span>` : ''}${c.key === 'custom' ? `${c.request ? `<br><span class="small">In their words: ${esc(c.request)}</span>` : ''}${c.wording ? `<br><span class="small">Wording${c.ai ? ' (drafted with AI help, for Tim to approve)' : ' (for Tim to approve)'}: ${esc(c.wording)}</span>` : ''}` : ''}</li>`; }).join('');
+      return `<li><strong>${esc(i.label)}</strong>${r.date ? (r.latest ? `: at the latest ${esc(L(r.date))} <span class="small">(${esc(OF.timingPlain(c))})</span>${ofCf(r.countedFrom)}` : r.notWorking ? `: ${esc(L(r.date))} <span class="small">(not a working day)</span>` : `: ${esc(L(r.date))} <span class="small">(${r.days} working ${r.days === 1 ? 'day' : 'days'})</span>`) : ''}${c.detail ? `<br><span class="small">Report: ${esc(c.detail)}</span>` : ''}${c.key === 'custom' ? `${c.request ? `<br><span class="small">In their words: ${esc(c.request)}</span>` : ''}${c.wording ? `<br><span class="small">Wording${c.ai ? ' (drafted with AI help, for Tim to approve)' : ' (for Tim to approve)'}: ${esc(c.wording)}</span>` : ''}` : ''}</li>`; }).join('');
     const S = d.settlement || {}, lw = d.lawyer || {};
     return `<table class="sum of-sum">
       ${row('Property', nt(ctx.address || ''))}
@@ -7053,7 +7055,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <tr><td>Conditions</td><td>${conds ? `<ul class="of-ul">${conds}</ul>` : 'None (unconditional)'}${d.sale_address ? `<span class="small">Property to sell: ${esc(d.sale_address)}</span>` : ''}</td></tr>
       ${row('Lawyer\'s approval', (d.conditions || []).some(c => c.key === 'lawyer') ? 'Chosen' : 'Not chosen')}
       ${row('Conditions', d.line_up ? 'All to be confirmed on the same day' : '')}
-      ${row('Settlement', (S.kind === 'date' ? esc(L(S.date)) : esc(`${S.days} working days after the agreement goes unconditional`)) + (chk.settlement && S.kind !== 'date' ? `<br><span class="small">About ${esc(L(chk.settlement))}</span>` : ''))}
+      ${row('Settlement', (S.kind === 'date' ? esc(L(S.date)) : esc(`${S.days} working days after the agreement goes unconditional`)) + (chk.settlement && S.kind !== 'date' ? `<br><span class="small">About ${esc(L(chk.settlement))}</span>${ofCf(chk.settlementCountedFrom)}` : ''))}
       ${row('Help with dates', d.date_help ? 'Asked for Tim\'s help with the dates' : '')}
       ${row('KiwiSaver in the deposit', d.kiwisaver === true ? 'Yes' : d.kiwisaver === false ? 'No' : '')}
       ${row('Deposit', esc(OF.depositText(d.kiwisaver)))}
@@ -7173,8 +7175,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${o.suspected_spam ? '<div class="card warnc tight of-spamflag"><p class="small" style="margin:0"><strong>Possible spam.</strong> It was sent with the form\'s hidden field filled in, which is usually a robot. You weren\'t emailed about it.</p><div class="toolbar"><button class="btn ghost" type="button" id="ofNotSpam">Not spam: treat it as a real offer</button></div></div>' : ''}
       ${o.needs_date_help ? '<div class="card note tight of-helpflag"><p class="small" style="margin:0">They asked for your help with the dates.</p></div>' : ''}
       <h2>Dates</h2>
-      <div class="card tight"><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc((OF.condInfo(c.after) || { label: c.after }).label)} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span></td></tr>`).join('')}
-        ${chk.lastCondition ? `<tr><td>Unconditional${chk.conditions.some(c => c.latest) ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) : 'Not set'}</td></tr></table>
+      <div class="card tight"><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc((OF.condInfo(c.after) || { label: c.after }).label)} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span>${ofCf(c.countedFrom)}</td></tr>`).join('')}
+        ${chk.lastCondition ? `<tr><td>Unconditional${chk.conditions.some(c => c.latest) ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) + ofCf(chk.settlementCountedFrom) : 'Not set'}</td></tr></table>
         <p class="small" style="margin:6px 0 0">Counted from ${esc(L(o.as_at))}, the day it came in, with ${esc((OF.PROVINCES[ctx.province] || { name: ctx.province }).name)} holidays.</p></div>
       ${gap || o.gap_override_reason ? (o.gap_override_reason
         ? `<div class="card note tight" id="ofGapDone"><p class="small" style="margin:0">You accepted these dates: "${esc(o.gap_override_reason)}" (${esc(fmtDT(o.gap_override_at))}).</p><div class="toolbar"><button class="btn link" type="button" id="ofGapClear">Clear this</button></div></div>`
@@ -7783,8 +7785,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function drDatesHTML(o, ks) {
     const dd = o.details || {}, chk = OF.checkDates(dd, { asAt: o.as_at, province: o.province || OF.DEFAULT_PROVINCE, ksDays: ks }), L = OF.longDate, tl = k => (OF.condInfo(k) || { label: k }).label;
     const gap = chk.problems.find(x => x.kind === 'gap'), latest = chk.conditions.some(c => c.latest);
-    return `<section class="card" id="drDates"><h2>The offer's dates</h2><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span></td></tr>`).join('')}
-      ${chk.lastCondition ? `<tr><td>Unconditional${latest ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) : 'Not set'}</td></tr></table>
+    return `<section class="card" id="drDates"><h2>The offer's dates</h2><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span>${ofCf(c.countedFrom)}</td></tr>`).join('')}
+      ${chk.lastCondition ? `<tr><td>Unconditional${latest ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) + ofCf(chk.settlementCountedFrom) : 'Not set'}</td></tr></table>
       <p class="small" style="margin:6px 0 0">Counted from ${esc(L(o.as_at))}, the day the offer came in. A change to a condition's timing here is a correction to the offer, so these follow it.</p>
       ${gap ? `<div class="card warnc tight" data-drwarn="gap"><p class="small" style="margin:0">${esc(gap.text)}${o.gap_override_reason ? ` You accepted this: "${esc(o.gap_override_reason)}".` : ' Accept it on the offer with your reason, or change the dates.'}</p></div>` : ''}
       ${chk.problems.filter(x => x.kind === 'cond_chain').map(x => `<div class="card warnc tight" data-drwarn="chain"><p class="small" style="margin:0">${esc(x.text)}</p></div>`).join('')}

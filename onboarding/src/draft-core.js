@@ -588,7 +588,7 @@
               else put('clause22_days', Object.assign({}, dp22, { x: dp22.x + dp22.w / 2 - 2, y: dp22.y + dp22.h * 0.62, w: 40 }), String(n), { label: "Clause 22.0: working days", item: { size: 6 } }); }
             else need('clause22_same', `Clause 22.0 already says ${dp22.printed} working day${n === 1 ? '' : 's'}, which matches the offer.`, false); }
           else put('clause22_days', dp22, String(n), { label: "Clause 22.0: working days" }); }
-        if (law.date) need('clause22_date', `Lawyer's approval: the buyer gave a date (${fullDate(law.date)}); clause 22.0 counts working days, so ${n} working days from today is used. Check it.`, false); }
+        if (law.date) need('clause22_date', `Lawyer's approval: the buyer gave a date (${fullDate(law.date)}); clause 22.0 counts working days, so ${n} working days from today is used.${r && r.notWorking ? ` The date chosen is not a working day; the count ends on ${fullDate(r.notWorking.treatedAs)}.` : ''} Check it.`, false); }
     } else if (c22 && (!t22 || (t22.rule || {}).strike_when_unused !== false)) strike('clause22', c22, "Clause 22.0 (lawyer's approval): struck through, not chosen", { kind: 'lines', lines: c22.lines });
     // further terms: Tim's clauses by rule, from the library, in its order
     // a reference to a further term that isn't there has no number to take: "?", and Tim must deal with it

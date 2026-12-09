@@ -548,6 +548,8 @@ const sha = b => crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'
     expect(nz && !nz.blocking && nz.text === limItem.heading + '. ' + limItem.lines.join(' '), "Tim's item in the approved words, To check: " + (nz && nz.text));
     out.zItem = await z.textContent('[data-check="date_not_working_lim"] .of-strong').catch(() => '');
     expect(out.zItem.includes('LIM: the date is not a working day') && out.zItem.includes('Nothing has been changed for you.') && await z.isVisible('[data-check="date_not_working_lim"] .of-strong-mk'), 'the review screen shows it in the strong style');
+    out.zDates = await z.textContent('#drDates');
+    expect(out.zDates.includes(`LIM (council report)${O.longDate(limD)} (not a working day)`) && new RegExp('Finance' + O.longDate(limD) + ' \\(\\d+ working days\\)').test(out.zDates) && !new RegExp('LIM \\(council report\\)' + O.longDate(limD) + ' \\(\\d').test(out.zDates), "the review's dates panel: the LIM marked not a working day, with no false count; finance keeps its count: " + out.zDates);
     expect(await z.isVisible('#drDates [data-drwarn="cond_not_working"]') && await z.isVisible('#drDates [data-drwarn="settle_not_working"]'), "the review's dates panel: both in the strong style");
     expect(!(await side(z)), 'review at 390 px: no sideways scroll');
     await z.locator('[data-check="date_not_working_lim"]').screenshot({ path: path.join(__dirname, 'out', 'draft_notworking_item.png') });

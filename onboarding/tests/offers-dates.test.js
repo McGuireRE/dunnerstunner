@@ -144,6 +144,29 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   expect(!(await side(s)), 'dark, 390 px: no sideways scroll');
   await shotEl(s, '#ofSec_conds', 'a_lim_dark');
 
+  process.stderr.write('step 7\n');
+  // ── 7. a date counted FROM a chosen date that is not a working day says what it was counted from (buyer's panel and Tim's view) ──
+  const CF = 'Counted from Wednesday 23 December 2026, the date the agreement would treat the LIM date as.';
+  const F7 = await mk(390, 'light', DEC9); const f = F7.p;
+  await f.goto(BASE); await keepDb(p, f); await f.goto(BASE + '?offer=' + TOKEN); await f.waitForSelector('#ofForm');
+  await fillRest(f); await f.click('label:has([data-cond="lim"]) .mark'); await f.fill('#ofdt_lim', '2027-01-15');
+  await f.click('input[name="of_settle"][value="relative"] + .mark'); await f.fill('#ofSetDays', '10'); await f.waitForTimeout(200);
+  out.cfPanel = await f.textContent('#ofDates');
+  expect(/SettlementTue, 19 January 2027/.test(out.cfPanel) && out.cfPanel.includes('10 working days after it goes unconditional' + CF) && !(await f.$('[data-prob="gap"]')), "the buyer's panel: a relative settlement says what it was counted from, no gap stop: " + out.cfPanel);
+  await shotEl(f, '#ofSec_dates', 'f_counted_from');
+  await f.click('label:has([data-cond="finance"]) .mark'); await f.selectOption('#ofa_finance', 'lim'); await f.fill('#ofd_finance', '2'); await f.fill('#ofdt_lim', '2027-01-12'); await f.waitForTimeout(200);
+  out.cfCalc = await f.textContent('[data-ccalc="finance"]'); out.cfPanel2 = await f.textContent('#ofDates');
+  expect(out.cfCalc.endsWith('At the latest that is Thu, 7 January 2027, if LIM (council report) takes all its time; sooner if it is met sooner. ' + CF), 'finance after the LIM: the line under it says what it was counted from: ' + out.cfCalc);
+  expect(out.cfPanel2.includes('2 working days after LIM (council report) is satisfied or waived' + CF), 'and in the panel');
+  const nf = ((await db(f)).property_offers || []).length; await f.click('#ofSend'); await f.waitForSelector('#ofDone', { timeout: 5000 }).catch(() => null);
+  const offF = ((await db(f)).property_offers || [])[nf] || {};
+  expect((await f.textContent('#ofDone').catch(() => '')).includes(CF), '"What you sent" says it too');
+  await asAgent(p, await db(f));
+  const offS = (await p.evaluate(() => window.supabase.createClient().rpc('agent_offer_add', { p_property: 'P1', p_offer: { email: 'x@example.com', phone: '021 000 4444', seen_docs: 'yes', sign: 'in_person', price: '600000', kiwisaver: false, related: false, purchasers: [{ first: 'Sam', last: 'Settle' }], conditions: [{ key: 'lim', date: '2027-01-15' }], settlement: { kind: 'relative', days: 10 }, privacy: true } }))).data;
+  const timText = async id => { await p.click('#navDash'); await p.waitForTimeout(400); await p.click('tr[data-prop="P1"]'); await p.waitForSelector('#offTile'); await p.click(`[data-offer="${id}"]`); await p.waitForSelector('#ofView'); return p.textContent('#ofView .of-dates'); };
+  out.cfTim1 = await timText(offF.id); expect(out.cfTim1.includes('is satisfied or waived)' + CF), "Tim's view: finance after the LIM says what it was counted from: " + out.cfTim1);
+  out.cfTim2 = await timText(offS); expect(/SettlementTue, 19 January 2027Counted from Wednesday 23 December 2026/.test(out.cfTim2), "Tim's view: the relative settlement too: " + out.cfTim2);
+
   await b.close();
   out.errs = errs; console.log(JSON.stringify(out, null, 1));
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] })); process.exit(1); });

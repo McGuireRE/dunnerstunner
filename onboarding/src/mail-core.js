@@ -207,15 +207,17 @@
     const T = i.terms || {}, AD = T.as_drafted || {}, O = offersLib(i), conds = Array.isArray(T.conditions) ? T.conditions : [], agreed = s_(i.agreementIso), prov = i.province || (O && O.DEFAULT_PROVINCE) || 'otago';
     const due = {};
     conds.forEach(c => { const d = parseDate(AD['d_' + c.key]); if (d) { due[c.key] = { iso: iso(d), worked: false }; return; }
-      if (!O || !fromIso(agreed)) return; const r = O.conditionDate(c, agreed, prov, conds); if (r && r.date) due[c.key] = { iso: r.date, worked: true, how: O.timingPlain ? O.timingPlain(c) : '' }; });
+      if (!O || !fromIso(agreed)) return; const r = O.conditionDate(c, agreed, prov, conds); if (r && r.date) due[c.key] = Object.assign({ iso: r.date, worked: true, how: O.timingPlain ? O.timingPlain(c) : '' }, r.countedFrom ? { countedFrom: r.countedFrom } : {}); });
     let settle = null; const sd = parseDate(AD.settlement) || (T.settlement && T.settlement.kind === 'date' ? parseDate(T.settlement.date) : null);
     if (sd) settle = { iso: iso(sd), worked: false };
     else if (O && fromIso(agreed) && T.settlement && T.settlement.kind === 'relative' && Math.floor(+T.settlement.days) >= 1) {
       // counted from the latest counting base: a due date that is not a working day counts from the date the agreement would treat it as
       // (offers-core countFromIso, the one switch for this rule; each with its own condition's rule, the LIM's to 15 January)
       const base = (k, x) => O.countFromIso ? O.countFromIso(x.iso, { province: prov, lim: !!((O.condInfo && O.condInfo(k)) || {}).lim }) : x.iso;
-      const ds = Object.entries(due).map(([k, x]) => base(k, x)).sort(), from = conds.length ? (ds.length === conds.length ? ds[ds.length - 1] : null) : agreed;
-      if (from) settle = { iso: O.addWorkingDays(from, Math.floor(+T.settlement.days), { province: prov }), worked: true, how: `${Math.floor(+T.settlement.days)} working days after ${conds.length ? 'the last condition' : 'the agreement date'}` };
+      const bs = Object.entries(due).map(([k, x]) => ({ k, iso: x.iso, b: base(k, x) })).sort((a, z) => a.b < z.b ? -1 : a.b > z.b ? 1 : 0), top = bs[bs.length - 1];
+      const from = conds.length ? (bs.length === conds.length ? top.b : null) : agreed;
+      if (from) settle = Object.assign({ iso: O.addWorkingDays(from, Math.floor(+T.settlement.days), { province: prov }), worked: true, how: `${Math.floor(+T.settlement.days)} working days after ${conds.length ? 'the last condition' : 'the agreement date'}` },
+        conds.length && top.b !== top.iso && O.countedFromLine ? { countedFrom: O.countedFromLine(top.b, top.k) } : {});
     }
     const pname = O && O.PROVINCES && O.PROVINCES[prov] ? O.PROVINCES[prov].name : prov;
     return { due, settle, province: prov, provinceName: pname };
@@ -286,12 +288,12 @@
     allChanges({ terms: T, layers: input.layers }).forEach(c => notes.push('Change: ' + changeWords(c)));
     const due = conds.map(c => { const x = DT.due[c.key], d = x ? fromIso(x.iso) : null, label = labels[c.key] || c.key;
       if (x && !x.worked) notes.push(`${label} due ${longDate(d)} (as written on the agreement; check)`);
-      if (x && x.worked) notes.push(`${label} due ${longDate(d)} (worked out from the agreement date, ${AGW}: ${x.how || 'its timing'}, with ${DT.provinceName} holidays; check)`);
+      if (x && x.worked) notes.push(`${label} due ${longDate(d)} (worked out from the agreement date, ${AGW}: ${x.how || 'its timing'}, with ${DT.provinceName} holidays; check)${x.countedFrom ? ' ' + x.countedFrom : ''}`);
       return { c, label, d, text: d ? longDate(d) : blank(`fill: the ${label} due date`) }; });
     if (!OTHER) notWorkingNotes(DT, conds, labels, input.offers).forEach(n => notes.push(n));
     const lastDue = due.reduce((m, x) => x.d && (!m || x.d > m) ? x.d : m, null);
     const settleD = DT.settle ? fromIso(DT.settle.iso) : null;
-    if (DT.settle && DT.settle.worked) notes.push(`Settlement day ${longDate(settleD)} (worked out from the agreement date, ${AGW}: ${DT.settle.how}, with ${DT.provinceName} holidays; check)`);
+    if (DT.settle && DT.settle.worked) notes.push(`Settlement day ${longDate(settleD)} (worked out from the agreement date, ${AGW}: ${DT.settle.how}, with ${DT.provinceName} holidays; check)${DT.settle.countedFrom ? ' ' + DT.settle.countedFrom : ''}`);
     if (DT.settle && !DT.settle.worked) notes.push(`Settlement day ${longDate(settleD)} (as written on the agreement; check)`);
     const settleText = settleD ? longDate(settleD) : blank('fill: settlement day') + (s_(AD.settlement) && !OTHER ? ` (the agreement says: ${s_(AD.settlement)})` : '');
     const endHol = settleD || lastDue;
@@ -415,7 +417,7 @@
     const OTHER = (P.others || []).length > 0, ALL = allChanges({ terms: T, layers: i.layers });
     const DT = OTHER ? { due: {}, settle: null } : agreedDates({ terms: T, agreementIso: agreed ? iso(agreed) : '', province: i.province, offers: i.offers });
     const conds = Array.isArray(T.conditions) ? T.conditions : [], notWorked = OTHER ? 'not worked out: the negotiation made other changes, so check the agreed copy' : 'not worked out (check the agreement)';
-    const worked = x => x && x.worked ? ' (worked out from the agreement date)' : '';
+    const worked = x => x && x.worked ? ' (worked out from the agreement date)' + (x.countedFrom ? '. ' + x.countedFrom.replace(/\.$/, '') : '') : '';
     const dh = i.depositHolder && DEPOSIT_HOLDERS[i.depositHolder.holder] ? i.depositHolder : { holder: depositRecommended(!!i.kiwisaver), by_default: true };
     const holder = dh.holder === 'other' ? (s_(dh.other) || 'other (not named yet)') : DEPOSIT_HOLDERS[dh.holder].payee;
     const lines = [

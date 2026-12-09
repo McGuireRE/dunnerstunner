@@ -168,7 +168,11 @@ const base = () => ({
   { // the counting base: a relative settlement counts from the date the agreement would treat a not-working due date as (as main did)
     const b = base(); delete b.terms.as_drafted.d_lim; delete b.terms.as_drafted.d_finance; delete b.terms.as_drafted.settlement; b.terms.conditions = [{ key: 'lim', date: '2027-01-11' }];
     b.terms.settlement = { kind: 'relative', days: 10 }; const x = M.agreedDrafts(b);
-    has(x.purchasers.body, 'Possession and Settlement day: **Tuesday 19 January 2027**', 'settlement 10 working days after a LIM chosen for 11 January 2027 counts from 23 December: 19 January 2027'); }
+    has(x.purchasers.body, 'Possession and Settlement day: **Tuesday 19 January 2027**', 'settlement 10 working days after a LIM chosen for 11 January 2027 counts from 23 December: 19 January 2027');
+    ok(x.notes.some(n => /^Settlement day Tuesday 19 January 2027 \(worked out .*; check\) Counted from Wednesday 23 December 2026, the date the agreement would treat the LIM date as\.$/.test(n)), 'Tim\'s note says what it was counted from: ' + JSON.stringify(x.notes.filter(n => /^Settlement/.test(n))));
+    ok(!/Counted from/.test(x.purchasers.body + x.vendors.body), 'never in the parties\' emails');
+    const n4 = M.agreedNotice({ address: 'x', agreement: { agreement_date: '2026-12-18' }, terms: b.terms, labels: { lim: 'LIM' } });
+    has(n4.body, 'Settlement day: Tuesday 19 January 2027 (worked out from the agreement date). Counted from Wednesday 23 December 2026, the date the agreement would treat the LIM date as.', 'and Tim\'s agreed email'); }
   // never a guess: a missing due date, lawyer or settlement becomes a blank
   { const b = base(); delete b.terms.as_drafted.d_lim; b.vendorLawyer = {}; b.terms.as_drafted.settlement = '15 working days after confirmation'; b.terms.settlement = { kind: 'relative', days: 15 };
     const x = M.agreedDrafts(b);

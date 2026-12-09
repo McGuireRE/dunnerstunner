@@ -172,13 +172,36 @@ w = O.checkDates({ conditions: [{ key: 'finance', days: 5 }], settlement: { kind
 eq([w.confirmation, w.settlementTreatedAs, w.ksSettleDays, w.ksWarnSettle], ['2027-01-08', '2027-01-08', 0, true], 'KiwiSaver: counted to the earliest settlement could fall');
 // the counting base (one switch, COUNT_FROM_TREATED_AS): a date counted FROM a chosen date that is not a working day counts from the date
 // the agreement would treat it as, exactly as main did (reviewer's measurements, 9 December 2026)
-ok(O.COUNT_FROM_TREATED_AS === true, 'the counting base follows the clause 1.3 reading');
+ok(O.COUNTING.fromTreatedAs === true, 'the counting base follows the clause 1.3 reading');
 w = O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-06' }, { key: 'finance', after: 'lim', days: 5 }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-09' });
 eq([w.conditions[0].date, w.conditions[1].date, w.conditions[1].from], ['2027-01-06', '2027-01-12', '2027-01-06'], 'finance 5 working days after a LIM chosen for 6 January 2027: at the latest 12 January 2027 (as main), the LIM shown as chosen');
 w = O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-11' }], settlement: { kind: 'relative', days: 10 } }, { asAt: '2026-12-09' });
 eq([w.lastCondition, w.confirmation, w.countBase, w.settlement, w.settlementTreatedAs], ['2027-01-11', '2027-01-11', '2026-12-23', '2027-01-19', '2027-01-19'], 'settlement 10 working days after unconditional, LIM chosen 11 January 2027: 19 January 2027 (as main); unconditional still shown as chosen');
-eq([w.gapDays, w.gapOk], [8, true], 'the gap still runs from the chosen (latest) condition date to settlement');
+eq([w.gapDays, w.gapOk], [27, true], 'a relative settlement: the gap runs from the base it was counted from (as main)');
 eq([O.countFromIso('2027-01-06', { lim: true }), O.countFromIso('2027-01-06'), O.countFromIso('2027-01-30')], ['2026-12-23', '2027-01-06', '2027-01-29'], 'countFromIso: the treated-as date only when not a working day');
+// a RELATIVE settlement: the gap and the KiwiSaver count are measured from the same base the settlement was counted from (reviewer, round 2)
+const rel = days => O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-15' }], settlement: { kind: 'relative', days }, kiwisaver: true }, { asAt: '2026-12-09' });
+w = rel(10); eq([w.settlement, w.countBase, w.gapDays, w.gapOk, w.ksSettleDays, w.ksWarnSettle, w.problems.length], ['2027-01-19', '2026-12-23', 27, true, 10, true, 0], 'LIM chosen Friday 15 January 2027, settlement 10 working days after: 19 January, gap 27 days and a count of 10 (as main), no stop');
+ok(w.warnings.some(x => x.kind === 'ks_settle' && /^Settlement is 10 working days after/.test(x.text)), 'the KiwiSaver warning says the settlement\'s own 10 working days');
+eq(w.settlementCountedFrom, 'Counted from Wednesday 23 December 2026, the date the agreement would treat the LIM date as.', 'and says what it was counted from');
+w = rel(3); eq([w.settlement, w.gapDays, w.ksSettleDays, w.problems.some(p => p.kind === 'gap')], ['2027-01-08', 16, 3, false], 'with 3 working days: 8 January, gap 16 (never negative), count 3');
+// a CHOSEN settlement date keeps the cautious reading: latest chosen condition date to the settlement's treated-as date
+w = O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-15' }], settlement: { kind: 'date', date: '2027-01-23' }, kiwisaver: true }, { asAt: '2026-12-09' });
+eq([w.settlementTreatedAs, w.gapDays, w.gapOk, w.ksSettleDays], ['2027-01-22', 7, true, 5], 'a chosen Saturday settlement: from the chosen LIM date (15 January) to the Friday it would be treated as');
+ok(w.settlementCountedFrom === undefined, 'no "counted from" line for a chosen settlement');
+// "after" a chosen not-working date: the counted-from line
+w = O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-12' }, { key: 'finance', after: 'lim', days: 2 }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-09' });
+eq([w.conditions[1].date, w.conditions[1].countedFrom], ['2027-01-07', 'Counted from Wednesday 23 December 2026, the date the agreement would treat the LIM date as.'], 'finance 2 working days after a LIM chosen for 12 January: 7 January, with the line saying why');
+ok(O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-19' }, { key: 'finance', after: 'lim', days: 2 }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-09' }).conditions[1].countedFrom === undefined, 'no line when the base is a working day');
+// the switch off: both readings coincide (chosen dates throughout); the switch is read at each call
+O.COUNTING.fromTreatedAs = false;
+try {
+  w = rel(10); eq([w.settlement, w.countBase, w.gapDays, w.ksSettleDays, w.settlementCountedFrom], ['2027-01-29', '2027-01-15', 14, 10, undefined], 'switch off: counted from the chosen 15 January; gap and count from it too');
+  w = rel(3); eq([w.settlement, w.gapDays, w.ksSettleDays, w.problems.some(p => p.kind === 'gap')], ['2027-01-20', 5, 3, true], 'switch off, 3 working days: gap 5, a gap problem');
+  w = O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-15' }], settlement: { kind: 'date', date: '2027-01-23' }, kiwisaver: true }, { asAt: '2026-12-09' });
+  eq([w.gapDays, w.ksSettleDays], [7, 5], 'switch off: a chosen settlement reads the same');
+  eq(O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-12' }, { key: 'finance', after: 'lim', days: 2 }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-09' }).conditions[1].date, '2027-01-14', 'switch off: "after" counts from the chosen date');
+} finally { O.COUNTING.fromTreatedAs = true; }
 // calculated dates are unchanged
 eq(O.conditionDate({ key: 'lim', days: 3 }, '2026-12-21', 'otago'), { date: '2027-01-18', days: 3, adjusted: false }, 'a LIM date from working days: still calculated across the break');
 eq(O.conditionDate({ key: 'finance', days: 3 }, '2026-12-21', 'otago'), { date: '2027-01-06', days: 3, adjusted: false }, 'finance from working days: still calculated');

@@ -215,6 +215,12 @@ const ok = (c, msg) => { if (!c) errs.push(msg); };
   eq([I(plim, 'd_finance').text, I(plim, 'd_lim').text], ['6 January 2027', '6 January 2027'], 'a shared date: both conditions on the agreement exactly as chosen');
   eq(N(plim, 'date_not_working_lim') && N(plim, 'date_not_working_lim').text, 'LIM: the date is not a working day. The buyer chose Wednesday 6 January 2027. For the LIM that falls in the Christmas break (24 December to 15 January). The agreement will say 6 January 2027, exactly as chosen. Under clause 1.3 it would be treated as Wednesday 23 December 2026. The first working day after the break is Monday 18 January 2027. Check it with the buyer. Nothing has been changed for you.', 'the LIM: Tim\'s item in the approved words');
   ok(!N(plim, 'date_not_working_finance') && !N(plim, 'settlement_not_working'), 'a working day for finance (and a working settlement): no item');
+  { // clause 22.0 takes a number: a lawyer's approval date that is not a working day is drafted as before (the count ends on the date it
+    // would be treated as), and Tim's note now says why
+    const pl = plan({ conditions: [{ key: 'lawyer', date: '2026-12-26' }] }), plw = plan({ conditions: [{ key: 'lawyer', date: '2026-12-11' }] });
+    const n22 = (N(pl, 'clause22_date') || {}).text || '', c23 = require(path.join(__dirname, '..', 'src', 'offers-core.js')).countWorkingDays('2026-11-24', '2026-12-23');
+    ok(/The date chosen is not a working day; the count ends on 23 December 2026\. Check it\.$/.test(n22) && n22.includes(`so ${c23} working days from today is used`), "clause 22.0: Tim's note says the count ends on the treated-as date: " + n22);
+    ok(!/not a working day/.test((N(plw, 'clause22_date') || {}).text || ''), 'a working-day lawyer date: the note as before'); }
   ok(/Otago Anniversary Day/.test((N(plan({ conditions: [{ key: 'finance', date: '2027-03-22' }] }), 'date_not_working_finance') || {}).text || ''), 'a public holiday is named');
   // 12. the email for notices follows Tim's edit of the lawyer's email
   eq(I(plan({}, { items: { pl_email: 'new@synthlaw.example' } }), 'pl_service').text, 'new@synthlaw.example', 'notices email follows the edit');

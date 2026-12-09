@@ -882,6 +882,15 @@ Tim, 8 December: "I certainly dont want the lim earlier. I don't want dates move
   `COUNT_FROM_TREATED_AS` with `countFrom` / `countFromIso` in offers-core.js. Displayed chosen dates stay as chosen. Examples: LIM
   chosen 6 January 2027, finance 5 working days after it: at the latest 12 January 2027. LIM chosen 11 January 2027, settlement 10
   working days after unconditional: 19 January 2027.
+- One reading for a relative settlement (review round 2): a settlement "N working days after the agreement goes unconditional" is
+  counted from `countBase`, and its one-week gap and KiwiSaver count are measured from that same base (so the KiwiSaver count is always
+  N, and the gap is as on main). The cautious latest-chosen-condition to treated-as reading applies only to a chosen settlement date.
+  The switch is `COUNTING.fromTreatedAs` (an object, read at each call; the tests check both readings). With it off, chosen dates are
+  used throughout and the two readings coincide.
+- Where a date is worked out from a chosen date that is not a working day, Tim's screens and the buyer's form add one line, "Counted
+  from Wednesday 23 December 2026, the date the agreement would treat the LIM date as." (also in Tim's notes beside the email drafts
+  and his agreed email; never in an email to a party). Clause 22.0 (a lawyer's approval given as a date, drafted as a count) tells Tim
+  when the chosen date is not a working day and the count ends on the treated-as date.
 - Date and working days format on the agreement: a chosen date that is not a working day goes on alone, with no working-day count.
 - Buyer's form: the strong warning (accent on accent-soft, thick left border, "!") under the condition (`[data-cnw]`) or settlement
   (`[data-snw]`); the stop in the same style (`[data-cstop]`, `[data-sstop]`). The line-up note no longer says the LIM's date differs
