@@ -15,7 +15,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   const b = await chromium.launch(); const out = {}; const errs = [];
   const expect = (c, m) => { if (!c) errs.push(m); };
   const mk = async (w, scheme, at) => {
-    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(8000);
+    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500, locale: 'en-NZ', timezoneId: 'Pacific/Auckland' }); ctx.setDefaultTimeout(8000);
     await ctx.clock.setFixedTime(at);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
@@ -100,6 +100,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   out.stop = await r.textContent('[data-cstop="finance"]').catch(() => '');
   expect(out.stop.includes('Finance: Thursday 31 December 2026 is not a working day (Christmas break, 24 December to 5 January). The agreement would treat it as Wednesday 23 December 2026, which has already passed. Please choose Wednesday 6 January 2027 or later.'), 'the stop, in the approved voice: ' + out.stop);
   expect((await r.inputValue('#ofdt_finance')) === '2026-12-31' && !(await r.$('[data-cnw="finance"]')), 'the date stays in the field; the stop, not a warning');
+  expect((await r.textContent('[data-ccalc="finance"]')) === 'That is Thu, 31 December 2026.', 'the line under the date names it plainly (no "0 working days")');
   const n0 = ((await db(r)).property_offers || []).length;
   await r.click('#ofSend'); await r.waitForTimeout(400);
   expect(/to fix above/.test(await r.textContent('#ofErr')) && /Please choose Wednesday 6 January 2027 or later/.test(await r.textContent('[data-secerr="conds"]')) && ((await db(r)).property_offers || []).length === n0 && !(await r.$('#ofDone')), 'the stop stops sending, and asks for another date');

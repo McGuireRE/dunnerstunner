@@ -17031,7 +17031,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!r) return 'Enter the working days, or pick a date.';
     // a chosen date is shown exactly as chosen, never moved (Tim, 8 December 2026); a date that is not a working day gets the strong
     // warning or the stop under it (ofCondWarnHTML)
-    if (x.date) return `${r.days} working ${r.days === 1 ? 'day' : 'days'} from ${ctx.asAt ? 'the day the offer came in' : 'today'}, so ${L(r.date)}.`;
+    if (x.date) return !r.days ? `That is ${L(r.date)}.` : `${r.days} working ${r.days === 1 ? 'day' : 'days'} from ${ctx.asAt ? 'the day the offer came in' : 'today'}, so ${L(r.date)}.`;
     return `That is ${L(r.date)}.`;
   }
   // the strong warning for a chosen date that is not a working day (wording approved by Tim, 9 December 2026): accent on accent-soft,
