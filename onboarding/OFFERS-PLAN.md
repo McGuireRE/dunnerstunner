@@ -899,6 +899,10 @@ breaks these rules". No migration; no edge function deployed.
   left in a box cannot be sent (validate). Every saved refusal is worked out again on each change from the date tried, and goes if that
   date would now be accepted. When no working day for a condition falls before a chosen settlement, the box says so plainly. While the
   shared line-up date is refused, its note says each condition keeps its own date. The shared date is applied once, when new.
+- Review round 3 (9 December 2026): Send (and Tim's save and correction, the same button) first settles, at once, the one date box
+  the person is in or has just left (`ctx.settleNow`), and stops if it is refused; no timer decides what is sent. The shared line-up date
+  is applied only when it differs from its value when the person entered the box (or, with no focus, from the last applied value, which
+  starts as the restored value), so a reload or Tim's correction form never re-applies it over a condition changed since.
 - Go-live: `offer-sign` bundles offers-core, draft-core and mail-core: redeploy it pinned to this branch's final commit.
 
 ## Offers fixes 3 (Tim's decisions of 25 and 26 November 2026; branch `offers-fixes-3`, from main 92ebdd3)
