@@ -887,6 +887,13 @@ breaks these rules". No migration; no edge function deployed.
   settlement, as on main. No "would be treated as" wording remains for buyers.
 - R11: mail-core keeps a short safety-net note for Tim only ("X is not a working day. Nothing has been changed; check it with the
   lawyers.") as an agreed copy could still hold one (a date typed in the negotiation, or a draft made before this rule).
+- Review fixes (9 December 2026): a date is judged only once complete and plausible (a year from 2022 to 2035, on or after tomorrow),
+  on input and on change, so a half-typed year is never wiped. Offered dates never break another rule: condition options stay before a
+  chosen settlement; settlement options are later than the last condition, with the first working day a week after it offered first when
+  the nearest are under a week; an option under a week says so on its button ("Tim will need to approve it"). A refused date clears the
+  condition's other timing; typing working days (or "after") clears its box. `heldRefusals` catches a held bad date even after it has
+  passed; drafting, re-drafting and approval check it live. On an agreed, signed, withdrawn, lapsed or declined offer only the plain
+  note shows. Holidays read naturally ("the Matariki public holiday", "the Sovereign's Birthday holiday"). `breakNote` removed.
 - Go-live: `offer-sign` bundles offers-core, draft-core and mail-core: redeploy it pinned to this branch's final commit.
 
 ## Offers fixes 3 (Tim's decisions of 25 and 26 November 2026; branch `offers-fixes-3`, from main 92ebdd3)
