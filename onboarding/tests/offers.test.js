@@ -119,22 +119,22 @@ const AGENT = 'agent-test@example.com';
   await q.click('label:has([data-cond="builders"]) .mark');
   expect(/talk to a builder or building inspector/.test(await q.textContent('[data-crow="builders"] .of-advice')), "builder's report: talk to a builder");
   const today = await q.evaluate(() => window.OFFERS.nzToday()); const addWD = (n) => q.evaluate(([t, n]) => window.OFFERS.addWorkingDays(t, n), [today, n]);
-  const b12 = await addWD(12); await q.fill('#ofdt_builders', b12); await q.waitForTimeout(100);
+  const b12 = await addWD(12); await q.fill('#ofdt_builders', b12); await q.$eval('#ofdt_builders', e => e.blur()); await q.waitForTimeout(100);
   out.bCalc = await q.textContent('[data-ccalc="builders"]'); expect(/^12 working days from today/.test(out.bCalc), 'a date shows its working days: ' + out.bCalc);
   // a date in the Christmas break is refused on the spot (Tim, 9 December 2026): the field is emptied and a box says why, with a button for
   // the first working day after it (computed around today, so any run date works)
   const xmasYear = +today.slice(0, 4) + (today.slice(5) > '12-20' ? 1 : 0), xmas = `${xmasYear}-12-28`;
   const after = await q.evaluate(d => window.OFFERS.fullDate(window.OFFERS.addWorkingDays(d, 1)), xmas);
-  await q.fill('#ofdt_builders', xmas); await q.waitForTimeout(100); out.xmasBox = await q.textContent('[data-crf="builders"]').catch(() => '');
+  await q.fill('#ofdt_builders', xmas); await q.$eval('#ofdt_builders', e => e.blur()); await q.waitForTimeout(100); out.xmasBox = await q.textContent('[data-crf="builders"]').catch(() => '');
   expect((await q.inputValue('#ofdt_builders')) === '' && out.xmasBox.includes('It falls in the Christmas break, 24 December to 5 January.') && out.xmasBox.includes('Use ' + after), 'a Christmas break date refused, with the first working day after it as a button: ' + out.xmasBox);
-  await q.fill('#ofdt_builders', b12); await q.waitForTimeout(100);
+  await q.fill('#ofdt_builders', b12); await q.$eval('#ofdt_builders', e => e.blur()); await q.waitForTimeout(100);
   // the dates panel and the one-week gap
   out.dates1 = await q.textContent('#ofDates'); expect(/Settlement/.test(out.dates1) && /15 working days after it goes unconditional/.test(out.dates1) && !(await q.$('[data-prob="gap"]')), 'usual settlement: no gap problem');
   // a settlement date that is a working day less than a week after the builder's report date (both computed around today, so any run date
   // works, including the Christmas break: a date that is not a working day is now refused, Tim 9 December 2026)
   const [bGap, close] = await q.evaluate(t => { const O = window.OFFERS; for (let n = 12; n < 60; n++) { const b = O.addWorkingDays(t, n); for (let k = 1; k <= 6; k++) { const s = O.addDays(b, k); if (O.isWorkingDay(s)) return [b, s]; } } return [null, null]; }, today);
-  await q.fill('#ofdt_builders', bGap); await q.waitForTimeout(100);
-  await q.click('input[name="of_settle"][value="date"] + .mark'); await q.fill('#ofSetDate', close); await q.waitForTimeout(100);
+  await q.fill('#ofdt_builders', bGap); await q.$eval('#ofdt_builders', e => e.blur()); await q.waitForTimeout(100);
+  await q.click('input[name="of_settle"][value="date"] + .mark'); await q.fill('#ofSetDate', close); await q.$eval('#ofSetDate', e => e.blur()); await q.waitForTimeout(100);
   expect(await q.isVisible('[data-prob="gap"]'), 'last condition under a week before settlement: asked to change');
   // KiwiSaver: the deposit rule and both warnings
   await q.click('input[name="of_kiwisaver"][value="yes"] + .mark'); await q.waitForTimeout(100);
@@ -342,7 +342,7 @@ const AGENT = 'agent-test@example.com';
   // one shared date: kept for every condition when it is a working day for all of them; refused for the line-up when it is not a LIM
   // working day (the summer break runs to 15 January for the LIM), whatever the run date (Tim, 9 December 2026)
   const luD = await addWD(12), luLimWorking = await q.evaluate(d => window.OFFERS.isWorkingDay(d, { lim: true }), luD);
-  await q.fill('#ofLuDate', luD); await q.waitForTimeout(150);
+  await q.fill('#ofLuDate', luD); await q.$eval('#ofLuDate', e => e.blur()); await q.waitForTimeout(150);
   out.linedDate = await q.$$eval('[data-fc$=":date"]', e => e.map(x => x.value));
   if (luLimWorking) {
     expect(new Set(out.linedDate).size === 1 && out.linedDate[0] === luD && (await q.inputValue('#ofLuDays')) === '' && !(await q.$('[data-lurf]')), 'or every condition on one date');

@@ -59,7 +59,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   await q.goto(BASE); await keepDb(p, q); await q.goto(BASE + '?offer=' + TOKEN); await q.waitForSelector('#ofForm');
   await fillRest(q);
   await q.click('label:has([data-cond="finance"]) .mark'); await q.click('label:has([data-cond="lim"]) .mark');
-  await q.click('label:has([data-fb="line_up"]) .mark'); await q.fill('#ofLuDate', '2027-01-06'); await q.waitForTimeout(200);
+  await q.click('label:has([data-fb="line_up"]) .mark'); await q.fill('#ofLuDate', '2027-01-06'); await q.$eval('#ofLuDate', e => e.blur()); await q.waitForTimeout(200);
   out.luBox = await q.textContent('[data-lurf]').catch(() => '');
   expect((await q.inputValue('#ofLuDate')) === '' && (await q.$$eval('[data-fc$=":date"]', e => e.map(x => x.value))).join() === ',', 'the refused shared date is not kept anywhere');
   expect(out.luBox.includes('Wednesday 6 January 2027 is not a working day for the LIM') && out.luBox.includes('For the LIM condition, the Christmas break runs from 24 December to 15 January.')
@@ -81,13 +81,13 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   process.stderr.write('step 3\n');
   // ── 3. a single LIM date: refused, then a button tapped ──
   await q.click('label:has([data-fb="line_up"]) .mark');   // each condition on its own again
-  await q.fill('#ofdt_lim', '2027-01-15'); await q.waitForTimeout(200);
+  await q.fill('#ofdt_lim', '2027-01-15'); await q.$eval('#ofdt_lim', e => e.blur()); await q.waitForTimeout(200);
   out.limBox = await q.textContent('[data-crf="lim"]').catch(() => '');
   expect((await q.inputValue('#ofdt_lim')) === '' && out.limBox.includes('Friday 15 January 2027 is not a working day for the LIM'), 'a LIM date of 15 January refused on the spot, the field emptied: ' + out.limBox);
   expect((await q.$$eval('[data-crf="lim"] [data-use]', e => e.map(x => x.textContent))).join('|') === 'Use Monday 18 January 2027|Use Wednesday 23 December 2026', 'its buttons');
-  await q.fill('#ofdt_finance', '2026-12-31'); await q.waitForTimeout(200);
+  await q.fill('#ofdt_finance', '2026-12-31'); await q.$eval('#ofdt_finance', e => e.blur()); await q.waitForTimeout(200);
   expect((await q.inputValue('#ofdt_finance')) === '' && /Thursday 31 December 2026 is not a working day/.test(await q.textContent('[data-crf="finance"]')) && /It falls in the Christmas break, 24 December to 5 January\./.test(await q.textContent('[data-crf="finance"]')), 'finance on 31 December refused');
-  await q.fill('#ofdt_finance', '2027-01-06'); await q.waitForTimeout(200);
+  await q.fill('#ofdt_finance', '2027-01-06'); await q.$eval('#ofdt_finance', e => e.blur()); await q.waitForTimeout(200);
   expect((await q.inputValue('#ofdt_finance')) === '2027-01-06' && !(await q.$('[data-crf="finance"]')), '6 January is accepted for finance; its box goes');
   await q.click('[data-crf="lim"] [data-use="c:lim|2027-01-18"]'); await q.waitForTimeout(200);
   expect((await q.inputValue('#ofdt_lim')) === '2027-01-18' && !(await q.$('[data-crf="lim"]')), 'the LIM date chosen by a button; the box gone');
@@ -95,13 +95,13 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
 
   process.stderr.write('step 4\n');
   // ── 4. settlement: a Saturday refused; on the last condition date refused ──
-  await q.click('input[name="of_settle"][value="date"] + .mark'); await q.fill('#ofSetDate', '2027-01-30'); await q.waitForTimeout(200);
+  await q.click('input[name="of_settle"][value="date"] + .mark'); await q.fill('#ofSetDate', '2027-01-30'); await q.$eval('#ofSetDate', e => e.blur()); await q.waitForTimeout(200);
   out.setBox = await q.textContent('[data-srf]').catch(() => '');
   expect((await q.inputValue('#ofSetDate')) === '' && out.setBox.includes('Saturday 30 January 2027 is not a working day') && out.setBox.includes('It is a Saturday.') && out.setBox.includes('Settlement needs to be on a working day, so please choose another date.'), 'a Saturday settlement refused: ' + out.setBox);
   expect((await q.$$eval('[data-srf] [data-use]', e => e.map(x => x.textContent))).join('|') === 'Use Monday 1 February 2027|Use Friday 29 January 2027', 'its buttons');
   expect(!(await side(q)), 'settlement refusal at 390 px: no sideways scroll');
   await shotEl(q, '#ofSec_settle', 'g2_settle_saturday');
-  await q.fill('#ofSetDate', '2027-01-18'); await q.waitForTimeout(200);
+  await q.fill('#ofSetDate', '2027-01-18'); await q.$eval('#ofSetDate', e => e.blur()); await q.waitForTimeout(200);
   out.befBox = await q.textContent('[data-srf]').catch(() => '');
   expect((await q.inputValue('#ofSetDate')) === '' && out.befBox.includes('Settlement needs to be after your last condition date') && out.befBox.includes('Your last condition date is Monday 18 January 2027. Settlement is usually at least a week after that.')
     && (await q.$$eval('[data-srf] [data-use]', e => e.map(x => x.textContent))).join('|') === 'Use Monday 25 January 2027', 'settlement on the last condition date refused, with the first working day a week after: ' + out.befBox);
@@ -109,11 +109,11 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
 
   process.stderr.write('step 5\n');
   // ── 5. a short gap with the help tick (unchanged), and no sending while a date is refused, even with the tick ──
-  await q.fill('#ofSetDate', '2027-01-20'); await q.waitForTimeout(200);
+  await q.fill('#ofSetDate', '2027-01-20'); await q.$eval('#ofSetDate', e => e.blur()); await q.waitForTimeout(200);
   expect(!(await q.$('[data-srf]')) && await q.isVisible('[data-prob="gap"]'), 'two days after the last condition: accepted, with the one-week gap problem');
   await q.click('label:has([data-fb="date_help"]) .mark'); await q.waitForTimeout(150);
   await shotEl(q, '#ofSec_dates', 'g5_gap_help');
-  await q.fill('#ofdt_lim', '2027-01-06'); await q.waitForTimeout(200);
+  await q.fill('#ofdt_lim', '2027-01-06'); await q.$eval('#ofdt_lim', e => e.blur()); await q.waitForTimeout(200);
   const n0 = ((await db(q)).property_offers || []).length;
   await q.click('#ofSend'); await q.waitForTimeout(400);
   expect(!(await q.$('#ofDone')) && ((await db(q)).property_offers || []).length === n0 && /to fix above/.test(await q.textContent('#ofErr')), 'a refused date stops sending, even with the help tick');
@@ -128,12 +128,12 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   // ── 6. a held date that a later change breaks: the stop shows, nothing is cleared silently ──
   const C = await mk(390, 'light', DEC9); const r = C.p;
   await r.goto(BASE); await keepDb(q, r); await r.goto(BASE + '?offer=' + TOKEN); await r.waitForSelector('#ofForm');
-  await fillRest(r); await r.click('input[name="of_settle"][value="date"] + .mark'); await r.fill('#ofSetDate', '2027-01-25');
-  await r.click('label:has([data-cond="finance"]) .mark'); await r.fill('#ofdt_finance', '2027-01-26'); await r.waitForTimeout(200);
+  await fillRest(r); await r.click('input[name="of_settle"][value="date"] + .mark'); await r.fill('#ofSetDate', '2027-01-25'); await r.$eval('#ofSetDate', e => e.blur());
+  await r.click('label:has([data-cond="finance"]) .mark'); await r.fill('#ofdt_finance', '2027-01-26'); await r.$eval('#ofdt_finance', e => e.blur()); await r.waitForTimeout(200);
   expect((await r.inputValue('#ofSetDate')) === '2027-01-25' && /Settlement needs to be after your last condition date/.test(await r.textContent('[data-srf][data-held]').catch(() => '')), 'settlement now on or before the last condition: the stop on settlement, the date kept in its field');
   await r.click('#ofSend'); await r.waitForTimeout(300); expect(!(await r.$('#ofDone')) && /Settlement needs to be after your last condition date/.test(await r.textContent('[data-secerr="settle"]')), 'and it cannot be sent');
-  await r.fill('#ofdt_finance', '2027-01-15');   // back before settlement
-  await r.click('label:has([data-cond="builders"]) .mark'); await r.click('label:has([data-fb="line_up"]) .mark'); await r.fill('#ofLuDate', '2027-01-08'); await r.waitForTimeout(200);
+  await r.fill('#ofdt_finance', '2027-01-15'); await r.$eval('#ofdt_finance', e => e.blur());   // back before settlement
+  await r.click('label:has([data-cond="builders"]) .mark'); await r.click('label:has([data-fb="line_up"]) .mark'); await r.fill('#ofLuDate', '2027-01-08'); await r.$eval('#ofLuDate', e => e.blur()); await r.waitForTimeout(200);
   await r.click('label:has([data-cond="lim"]) .mark'); await r.waitForTimeout(200);
   expect((await r.inputValue('#ofdt_lim')) === '2027-01-08' && await r.$('[data-crf="lim"][data-held]') && await r.$('[data-lurf]'), 'the LIM ticked later onto a shared 8 January: the LIM and the line-up show the stop');
   const n1 = ((await db(r)).property_offers || []).length; await r.click('#ofSend'); await r.waitForTimeout(300);
@@ -150,7 +150,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   expect(!(await side(p)), "Tim's view at 390 px: no sideways scroll");
   await p.click('#ofFix'); await p.waitForSelector('#ofForm');
   expect(await p.$('[data-crf="lim"][data-held]') && await p.$('[data-srf][data-held]'), 'the correction form shows both held dates as stops');
-  await p.fill('#ofdt_lim', '2027-01-08'); await p.waitForTimeout(200);
+  await p.fill('#ofdt_lim', '2027-01-08'); await p.$eval('#ofdt_lim', e => e.blur()); await p.waitForTimeout(200);
   expect((await p.inputValue('#ofdt_lim')) === '' && /Friday 8 January 2027 is not a working day for the LIM/.test(await p.textContent('[data-crf="lim"]')), "Tim's correction refuses a LIM date of 8 January the same way");
 
   process.stderr.write('step 8\n');
@@ -158,7 +158,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   const E = await mk(390, 'dark', DEC9); const s = E.p;
   await s.goto(BASE); await keepDb(q, s); await s.goto(BASE + '?offer=' + TOKEN); await s.waitForSelector('#ofForm');
   await s.click('label:has([data-cond="finance"]) .mark'); await s.click('label:has([data-cond="lim"]) .mark');
-  await s.click('label:has([data-fb="line_up"]) .mark'); await s.fill('#ofLuDate', '2027-01-06'); await s.waitForTimeout(200);
+  await s.click('label:has([data-fb="line_up"]) .mark'); await s.fill('#ofLuDate', '2027-01-06'); await s.$eval('#ofLuDate', e => e.blur()); await s.waitForTimeout(200);
   out.darkContrast = await contrast(s); expect(out.darkContrast.body >= 4.5 && out.darkContrast.head >= 4.5, 'dark: the box reads clearly (4.5:1): ' + JSON.stringify(out.darkContrast));
   expect(!(await side(s)), 'dark, 390 px: no sideways scroll');
   await shotEl(s, '#ofLineUp', 'g7_lim_refused_dark');
@@ -175,33 +175,73 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   expect(out.typedGood.every(x => !x.box) && (await t.inputValue('#ofdt_finance')) === '2026-12-18' && !(await t.$('[data-crf]')), 'a good date typed digit by digit: never wiped, no box: ' + JSON.stringify(out.typedGood.slice(-4)));
   expect((await t.inputValue('#ofd_finance')) === '', 'a date replaces the working days');
   out.typedBad = await typeDate('#ofdt_finance', '12192026');
-  expect(out.typedBad.every(x => !x.box) && (await t.inputValue('#ofdt_finance')) === '' && /Saturday 19 December 2026 is not a working day/.test(await t.textContent('[data-crf="finance"]')), 'a refused date typed digit by digit: refused only when complete, named correctly: ' + JSON.stringify(out.typedBad.slice(-4)));
+  expect(out.typedBad.every(x => !x.box) && (await t.inputValue('#ofdt_finance')) === '2026-12-19' && !(await t.$('[data-crf]')), 'a refused date typed digit by digit: nothing judged while still in the box: ' + JSON.stringify(out.typedBad.slice(-4)));
+  await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(150);
+  expect((await t.inputValue('#ofdt_finance')) === '' && /Saturday 19 December 2026 is not a working day/.test(await t.textContent('[data-crf="finance"]').catch(() => '')), 'refused once they leave the box, named correctly');
+  // editing ONE part of a filled-in date: retype the day ("1", "9") and the month ("1", "2"); nothing is judged until they leave
+  // seg: 0 the month, 1 the day (the test browser shows mm/dd/yyyy); the segment is reached with the arrow key
+  const retype = async (sel, seg, digits) => { await t.click(sel, { position: { x: 12, y: 12 } }); if (seg) await t.keyboard.press('ArrowRight'); const seen = []; for (const k of digits) { await t.keyboard.press(k); await t.waitForTimeout(40); seen.push({ v: await t.inputValue(sel), box: !!(await t.$('[data-crf]')) }); } return seen; };
+  await t.fill('#ofdt_finance', '2027-01-18'); await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(100);
+  out.retypeDay = await retype('#ofdt_finance', 1, ['1', '9']);
+  expect(out.retypeDay.every(x => !x.box) && out.retypeDay.some(x => x.v === '2027-01-01') && (await t.inputValue('#ofdt_finance')) === '2027-01-19', 'retyping the day passes through 1 January without being wiped: ' + JSON.stringify(out.retypeDay));
+  await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(100); expect(!(await t.$('[data-crf]')) && (await t.inputValue('#ofdt_finance')) === '2027-01-19', 'a good result: no box after leaving');
+  await t.fill('#ofdt_finance', '2027-03-23'); await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(100);
+  out.retypeMonth = await retype('#ofdt_finance', 0, ['1', '2']);
+  expect(out.retypeMonth.every(x => !x.box) && out.retypeMonth.some(x => x.v === '2027-01-23') && (await t.inputValue('#ofdt_finance')) === '2027-12-23', 'retyping the month passes through Saturday 23 January without being wiped: ' + JSON.stringify(out.retypeMonth));
+  await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(100); expect(!(await t.$('[data-crf]')) && (await t.inputValue('#ofdt_finance')) === '2027-12-23', 'Thursday 23 December 2027: a good result, no box');
+  out.retypeBad = await retype('#ofdt_finance', 1, ['1', '8']);
+  expect(!out.retypeBad.some(x => x.box) && (await t.inputValue('#ofdt_finance')) === '2027-12-18', 'a bad result is not judged while in the box');
+  // Enter, or Send, while still in a box holding a bad date: nothing is sent
+  const nE = ((await db(t)).property_offers || []).length; await t.keyboard.press('Enter'); await t.waitForTimeout(150);
+  expect(/Saturday 18 December 2027 is not a working day/.test(await t.textContent('[data-crf="finance"]').catch(() => '')) && ((await db(t)).property_offers || []).length === nE, 'Enter in the box judges it: refused, nothing sent');
+  await t.fill('#ofdt_finance', '2027-12-18'); await t.click('#ofSend'); await t.waitForTimeout(300);
+  expect(((await db(t)).property_offers || []).length === nE && !(await t.$('#ofDone')) && (await t.inputValue('#ofdt_finance')) === '', 'Send while a bad date sits in the box: judged first, refused, nothing sent');
   expect(!/ 202 /.test(await t.textContent('#ofForm')), 'no half-typed year is ever named');
   const rl = await t.$eval('[data-crf="finance"]', e => [e.getAttribute('role'), (e.outerHTML.match(/role="/g) || []).length]).catch(() => []);
   expect(rl[0] === 'alert' && rl[1] === 1, 'the box has one role, alert, so it is announced: ' + rl);
   // a refused date leaves no other timing in force, and the line says so plainly; typing working days clears the box
-  await t.fill('#ofd_finance', '8'); await t.waitForTimeout(100); await t.fill('#ofdt_finance', '2027-01-09'); await t.waitForTimeout(150);
+  await t.fill('#ofd_finance', '8'); await t.waitForTimeout(100); await t.fill('#ofdt_finance', '2027-01-09'); await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(150);
   expect((await t.inputValue('#ofd_finance')) === '' && (await t.textContent('[data-ccalc="finance"]')) === 'Enter the working days, or pick a date.', 'a refused date clears the working days too: what is sent matches the screen');
   await t.fill('#ofd_finance', '10'); await t.waitForTimeout(150);
   expect(!(await t.$('[data-crf="finance"]')), 'working days typed: the box goes');
   // focus moves to the date a button filled
-  await t.fill('#ofdt_finance', '2027-01-09'); await t.waitForTimeout(150); await t.click('[data-crf="finance"] [data-use]'); await t.waitForTimeout(150);
+  await t.fill('#ofdt_finance', '2027-01-09'); await t.$eval('#ofdt_finance', e => e.blur()); await t.waitForTimeout(150); await t.click('[data-crf="finance"] [data-use]'); await t.waitForTimeout(150);
   expect(await t.evaluate(() => document.activeElement && document.activeElement.id) === 'ofdt_finance', 'focus moves to the date the button filled');
   // the line-up box goes when working days for all are typed
-  await t.click('label:has([data-cond="lim"]) .mark'); await t.click('label:has([data-fb="line_up"]) .mark'); await t.fill('#ofLuDate', '2027-01-06'); await t.waitForTimeout(150);
+  await t.click('label:has([data-cond="lim"]) .mark'); await t.click('label:has([data-fb="line_up"]) .mark'); await t.fill('#ofLuDate', '2027-01-06'); await t.$eval('#ofLuDate', e => e.blur()); await t.waitForTimeout(150);
   expect(await t.$('[data-lurf]'), 'line-up refused'); await t.fill('#ofLuDays', '10'); await t.waitForTimeout(150); expect(!(await t.$('[data-lurf]')), 'working days for all typed: the box goes');
   await t.click('label:has([data-fb="line_up"]) .mark'); await t.click('label:has([data-cond="lim"]) .mark');
   // the buttons never break another rule, and a date under a week says so (390 px)
   const H = await mk(390, 'light', DEC9); const u = H.p;
   await u.goto(BASE); await keepDb(q, u); await u.goto(BASE + '?offer=' + TOKEN); await u.waitForSelector('#ofForm');
-  await u.click('label:has([data-cond="finance"]) .mark'); await u.fill('#ofdt_finance', '2027-01-14'); await u.click('input[name="of_settle"][value="date"] + .mark'); await u.fill('#ofSetDate', '2027-01-16'); await u.waitForTimeout(200);
+  await u.click('label:has([data-cond="finance"]) .mark'); await u.fill('#ofdt_finance', '2027-01-14'); await u.$eval('#ofdt_finance', e => e.blur()); await u.click('input[name="of_settle"][value="date"] + .mark'); await u.fill('#ofSetDate', '2027-01-16'); await u.$eval('#ofSetDate', e => e.blur()); await u.waitForTimeout(200);
   out.weekBtns = await u.$$eval('[data-srf] [data-use]', e => e.map(x => x.textContent));
   expect(out.weekBtns.length === 3 && out.weekBtns[0] === 'Use Thursday 21 January 2027' && out.weekBtns.slice(1).every(x => /Less than a week after your last condition date, so Tim will need to approve it\./.test(x)), 'settlement buttons: a week after first, the nearer ones say they are under a week: ' + out.weekBtns);
   expect(!(await side(u)), 'at 390 px: no sideways scroll');
   await shotEl(u, '#ofSec_settle', 'g8_under_week');
-  await u.fill('#ofdt_finance', ''); await u.waitForTimeout(100); await u.fill('#ofSetDate', '2027-01-11'); await u.waitForTimeout(100); await u.fill('#ofdt_finance', '2027-01-09'); await u.waitForTimeout(200);
+  await u.fill('#ofdt_finance', ''); await u.$eval('#ofdt_finance', e => e.blur()); await u.waitForTimeout(100); await u.fill('#ofSetDate', '2027-01-11'); await u.$eval('#ofSetDate', e => e.blur()); await u.waitForTimeout(100); await u.fill('#ofdt_finance', '2027-01-09'); await u.$eval('#ofdt_finance', e => e.blur()); await u.waitForTimeout(200);
   out.condBtns = await u.$$eval('[data-crf="finance"] [data-use]', e => e.map(x => x.textContent));
   expect(out.condBtns.length === 1 && /^Use Friday 8 January 2027Less than a week before settlement/.test(out.condBtns[0]), 'finance on Saturday 9 January with settlement Monday 11 January: never "Use Monday 11 January": ' + out.condBtns);
+
+  // a saved refusal is worked out again when the other date changes (both directions), and goes if that date would now be accepted
+  const V = await mk(390, 'light', DEC9); const w = V.p; const blur = sel => w.$eval(sel, e => e.blur());
+  await w.goto(BASE); await keepDb(q, w); await w.goto(BASE + '?offer=' + TOKEN); await w.waitForSelector('#ofForm');
+  await w.click('label:has([data-cond="finance"]) .mark'); await w.fill('#ofdt_finance', '2027-01-18'); await blur('#ofdt_finance');
+  await w.click('input[name="of_settle"][value="date"] + .mark'); await w.fill('#ofSetDate', '2027-01-18'); await blur('#ofSetDate'); await w.waitForTimeout(150);
+  expect((await w.$$eval('[data-srf] [data-use]', e => e.map(x => x.textContent))).join() === 'Use Monday 25 January 2027', 'settlement on the last condition date refused');
+  await w.fill('#ofdt_finance', '2027-02-02'); await blur('#ofdt_finance'); await w.waitForTimeout(150);
+  out.refreshS = { head: await w.textContent('[data-srf]').catch(() => ''), btns: await w.$$eval('[data-srf] [data-use]', e => e.map(x => x.textContent)) };
+  expect(out.refreshS.head.includes('Your last condition date is Tuesday 2 February 2027') && out.refreshS.btns.join() === 'Use Tuesday 9 February 2027', 'finance moved to 2 February: the settlement box is worked out again (never the stale 25 January): ' + JSON.stringify(out.refreshS));
+  await w.fill('#ofdt_finance', '2027-01-11'); await blur('#ofdt_finance'); await w.waitForTimeout(150);
+  expect(!(await w.$('[data-srf]')) && (await w.inputValue('#ofSetDate')) === '', 'finance moved to 11 January: 18 January would now be accepted, so the box goes (the date is not filled in for them)');
+  await w.fill('#ofSetDate', '2027-01-13'); await blur('#ofSetDate'); await w.fill('#ofdt_finance', '2027-01-09'); await blur('#ofdt_finance'); await w.waitForTimeout(150);
+  expect((await w.$$eval('[data-crf="finance"] [data-use]', e => e.map(x => x.textContent))).join('|') === 'Use Monday 11 January 2027Less than a week before settlement, so Tim will need to approve it.|Use Friday 8 January 2027Less than a week before settlement, so Tim will need to approve it.', 'finance refused with settlement 13 January: both nearest dates, each said to be under a week');
+  await w.fill('#ofSetDate', '2027-02-15'); await blur('#ofSetDate'); await w.waitForTimeout(150);
+  expect((await w.$$eval('[data-crf="finance"] [data-use]', e => e.map(x => x.textContent))).join('|') === 'Use Monday 11 January 2027|Use Friday 8 January 2027', 'settlement moved to 15 February: the finance box is worked out again');
+  // the line-up note while its shared date is refused
+  await w.click('label:has([data-cond="builders"]) .mark'); await w.click('label:has([data-cond="lim"]) .mark'); await w.click('label:has([data-fb="line_up"]) .mark');
+  await w.fill('#ofLuDate', '2027-01-06'); await blur('#ofLuDate'); await w.waitForTimeout(150);
+  expect(await w.$('[data-lurf]') && (await w.textContent('#ofLuNote')) === 'Your conditions keep the dates shown beside each one until you choose a date for all.', 'while the shared date is refused, the line-up note says what is true: ' + await w.textContent('#ofLuNote'));
 
   process.stderr.write('step 10\n');
   // ── 10. Tim: on an agreed offer a held bad date shows only the plain note, never a prompt to correct ──

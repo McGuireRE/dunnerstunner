@@ -179,8 +179,9 @@ eq([rv.options, rv.optionNotes], [['2027-01-08'], { '2027-01-08': 'Less than a w
 rv = O.checkDates({ conditions: [{ key: 'finance', date: '2027-01-09' }], settlement: { kind: 'date', date: '2027-02-10' } }, { asAt: '2026-12-09' }).problems.find(p => p.kind === 'cond_not_working');
 eq([rv.options, rv.optionNotes], [['2027-01-11', '2027-01-08'], {}], 'with settlement well after: both, no note');
 rv = O.checkDates({ conditions: [{ key: 'finance', date: '2027-01-09' }], settlement: { kind: 'date', date: '2027-01-08' } }, { asAt: '2026-12-09' }).problems.find(p => p.kind === 'cond_not_working');
-eq(rv.options, [], 'no condition date offered on or after settlement');
-ok(/Your settlement date is Friday 8 January 2027, so the date needs to be a working day before it\./.test(rv.lines.join(' ')), 'and the box says why');
+eq([rv.options, rv.optionNotes], [['2027-01-07'], { '2027-01-07': 'Less than a week before settlement, so Tim will need to approve it.' }], 'nothing near qualifies: the last working day before settlement, said to be under a week (never on or after settlement)');
+rv = O.checkDates({ conditions: [{ key: 'lim', date: '2027-01-09' }], settlement: { kind: 'date', date: '2027-01-11' } }, { asAt: '2026-12-23' }).problems.find(p => p.kind === 'cond_not_working');
+eq([rv.options, rv.lines[2]], [[], 'No working day for the LIM condition falls between today and your settlement date (Monday 11 January 2027), so you need a later settlement date, or a different timing for this condition (working days, or after another condition).'], 'as at 23 December, LIM on Saturday 9 January, settlement 11 January: no button, and the box says plainly why');
 rv = O.checkDates({ conditions: [{ key: 'finance', date: '2027-01-16' }], settlement: { kind: 'date', date: '2027-01-20' } }, { asAt: '2026-12-09' }).problems.find(p => p.kind === 'cond_not_working');
 eq([rv.options, rv.optionNotes], [['2027-01-18', '2027-01-15'], { '2027-01-18': 'Less than a week before settlement, so Tim will need to approve it.', '2027-01-15': 'Less than a week before settlement, so Tim will need to approve it.' }], 'both under a week: both offered, both say so');
 // settlement: the first working day a week after the last condition comes first when the nearest dates are under a week

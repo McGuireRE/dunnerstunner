@@ -5441,8 +5441,12 @@ window.JOURNEY_MEDIA_HINTS = {
     if (settle) options = options.filter(c => c < settle);
     const under = c => settle && daysBetween(c, settle) < GAP_DAYS, optionNotes = {};
     options = options.filter(c => !under(c)).concat(options.filter(under)); options.forEach(c => { if (under(c)) optionNotes[c] = UNDER_WEEK_C; });
+    const wopts = { province: nw.province, lim: nw.why.lim };
+    // nothing near qualifies: the last working day for this condition before settlement, if one is after today; otherwise say plainly
+    // that no working day for this condition falls before settlement (a later settlement, or another timing, is needed)
+    if (settle && !options.length) { const lb = onOrBefore(addDays(settle, -1), wopts); if (lb > asAt) { options = [lb]; kinds[lb] = 'earlier'; if (under(lb)) optionNotes[lb] = UNDER_WEEK_C; } }
     const lines = [whySentence(nw), 'Dates on the agreement need to be working days, so please choose another date.'];
-    if (settle && !options.length) lines.push(`Your settlement date is ${fullDate(settle)}, so the date needs to be a working day before it.`);
+    if (settle && !options.length) lines.push(`No working day for the ${nounFor(key)} falls between today and your settlement date (${fullDate(settle)}), so you need a later settlement date, or a different timing for this condition (working days, or after another condition).`);
     return { kind: 'cond_not_working', key, heading, lines, options, optionNotes,
       text: `${name}: ${heading}. Please choose another date.`,
       timText: `${name}: ${heading}. Choose a working day before drafting${optsText(options, kinds)}.`,
@@ -17098,20 +17102,36 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the same held date on an offer that can no longer be corrected (agreed, signed, withdrawn, lapsed or declined): only the plain note
   const ofHeldNoteHTML = (p, attr) => `<div class="card note tight" ${attr || ''}><p class="small" style="margin:0">${esc(p.note || p.text)}</p></div>`;
   // under a condition: the date just refused (the field is empty), or a held date that now breaks a rule (R6: never cleared silently)
+  // a date field the person is in: nothing new is shown for it until they leave it (a half-edited date is never judged)
+  const ofFocused = id => !!document.activeElement && document.activeElement.id === id;
   function ofCondWarnHTML(ctx, F, key) {
     const rf = (ctx.refused || {})[key]; if (rf) return ofRefusalHTML(rf, 'c:' + key, `data-crf="${esc(key)}"`);
+    if (ofFocused('ofdt_' + key)) return '';
     const p = OF.checkDates(ofPayload(F), ofOpts(ctx)).problems.find(x => x.kind === 'cond_not_working' && x.key === key);
     return p ? ofRefusalHTML(p, 'c:' + key, `data-crf="${esc(key)}" data-held="1"`) : '';
   }
   function ofSettleWarnHTML(ctx, F) {
     if (F.settlement.kind !== 'date') return '';
     const rf = (ctx.refused || {}).settlement; if (rf) return ofRefusalHTML(rf, 's', 'data-srf="1"');
+    if (ofFocused('ofSetDate')) return '';
     const p = OF.checkDates(ofPayload(F), ofOpts(ctx)).problems.find(x => x.kind === 'settle_before' || x.kind === 'settle_not_working');
     return p ? ofRefusalHTML(p, 's', 'data-srf="1" data-held="1"') : '';
+  }
+  // Each saved refusal is worked out again from the date tried, against the form as it is now (another date may have changed): its words
+  // and buttons stay current, and it goes if that date would now be accepted (it is not filled in: they choose).
+  function ofRefreshRefused(ctx, F) {
+    const R = ctx.refused || {}, o = ofOpts(ctx), sd = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null;
+    Object.keys(R).forEach(k => { const tried = R[k].tried; let rf = null;
+      if (!OF.isDate(tried)) { delete R[k]; return; }
+      if (k === 'settlement') rf = F.settlement.kind === 'date' ? OF.checkDates(ofPayload(Object.assign({}, F, { settlement: { kind: 'date', date: tried } })), o).problems.find(x => x.kind === 'settle_before' || x.kind === 'settle_not_working') : null;
+      else if (k === 'lineup') rf = F.line_up ? OF.lineUpRefusal(F.conditions, tried, Object.assign({}, o, { settle: sd })) : null;
+      else if (F.conditions.some(c => c.key === k)) { const nw = OF.notWorkingInfo(tried, { province: o.province, lim: !!(OF.condInfo(k) || {}).lim }); rf = nw ? OF.condRefusal(nw, k, o.asAt, sd) : null; }
+      if (rf) R[k] = Object.assign({ tried }, rf); else delete R[k]; });
   }
   // the line-up's shared date: refused when it is not a working day for every ticked condition
   function ofLuWarnHTML(ctx, F) {
     if (!F.line_up) return '';
+    if (!(ctx.refused || {}).lineup && ofFocused('ofLuDate')) return '';
     const sd = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null;
     const rf = (ctx.refused || {}).lineup || (F.lu.date && OF.sameTiming(F.conditions) === 'date:' + F.lu.date ? OF.lineUpRefusal(F.conditions, F.lu.date, Object.assign(ofOpts(ctx), { settle: sd })) : null);
     return rf ? ofRefusalHTML(rf, 'lu', 'data-lurf="1"') : '';
@@ -17157,7 +17177,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // condition to one timing (a number of working days, or a date); each can still be changed afterwards.
   function ofLuNote(ctx, F) {
     if (!F.line_up) return '';
-    const st = OF.sameTiming(F.conditions); if (!st) return F.lu.days || F.lu.date ? 'Some conditions now have their own timing. Change the days or date here to line them all up again.' : 'Enter the working days or a date for all of them.';
+    // while the shared date is refused (just now, or held), say what is true: each condition keeps the date beside it
+    const sd0 = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null, st0 = OF.sameTiming(F.conditions);
+    if ((ctx.refused || {}).lineup || (F.lu.date && st0 === 'date:' + F.lu.date && OF.lineUpRefusal(F.conditions, F.lu.date, Object.assign(ofOpts(ctx), { settle: sd0 })))) return 'Your conditions keep the dates shown beside each one until you choose a date for all.';
+    const st = st0; if (!st) return F.lu.days || F.lu.date ? 'Some conditions now have their own timing. Change the days or date here to line them all up again.' : 'Enter the working days or a date for all of them.';
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), dates = [...new Set(d.conditions.map(c => c.date).filter(Boolean))];
     // one shared date stays the same for every condition (never moved); where it is not a working day for one of them (the LIM over
     // summer), that condition shows its own warning. Only shared working days can give the LIM a later date: that is a calculation.
@@ -17289,6 +17312,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let pinned = false;
     const save = () => ofStore(ctx, F);
     const light = () => {   // the parts that follow every change
+      ofRefreshRefused(ctx, F);
       $$('[data-ccalc]', root).forEach(p => { const x = F.conditions.find(c => c.key === p.dataset.ccalc); if (x) p.textContent = ofCalcText(ctx, x, F); });
       $$('[data-cwarn]', root).forEach(p => { const h = ofCondWarnHTML(ctx, F, p.dataset.cwarn); if (p.innerHTML !== h) p.innerHTML = h; });
       const sw = $('#ofSetWarn'); if (sw) { const h = ofSettleWarnHTML(ctx, F); if (sw.innerHTML !== h) sw.innerHTML = h; }
@@ -17324,9 +17348,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (t.dataset.lu === 'date') { const sd = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null;
         if (refuse(t, 'lineup', OF.lineUpRefusal(F.conditions, v, Object.assign({}, o, { settle: sd })))) { F.lu.date = ''; return true; } }
       return false; };
+    // A date is judged once the person LEAVES its box (focusout), never while they are in it: editing one part of a filled-in date (the
+    // day "1" then "9") passes through dates that are not working days, and must never be wiped. A touch screen's date picker sends one
+    // whole date (a change), so there it is judged at once, whether or not the box keeps focus. Send judges every date box first.
+    const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+    const settleDate = t => { if (!t || t.type !== 'date') return;
+      const refused = judge(t);
+      if (!refused && t.dataset.lu === 'date' && F.lu.date && applyLineUp()) { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
+      light(); save(); };
+    // moving between the day, month and year inside one date box also sends a focusout (to the same box): that is not leaving it
+    // which date box the person is in (moving between its day, month and year sends a focusout and a focusin to the same box)
+    let inBox = null;
+    root.addEventListener('focusin', e => { if (e.target.type === 'date') inBox = e.target; });
+    root.addEventListener('focusout', e => { const t = e.target; if (t.type !== 'date') return; if (inBox === t) inBox = null;
+      setTimeout(() => { if (inBox !== t && document.body.contains(t)) settleDate(t); }, 0); });
+    root.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.type === 'date') settleDate(e.target); });
     root.addEventListener('input', e => {
       const t = e.target, v = t.value;
-      if (judge(t)) { light(); save(); return; }
       // another way of timing a condition (working days, or after another condition) clears its refusal box; so do working days for all
       if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
       if (t.dataset.lu === 'days' && v !== '') delete ctx.refused.lineup;
@@ -17336,7 +17374,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (t.dataset.fs) { F.settlement[t.dataset.fs] = v; }
       else if (t.dataset.lu) {   // the shared timing for "Confirm all conditions on the same day"
         const k = t.dataset.lu; F.lu[k] = v; if (v) { const other = k === 'days' ? 'date' : 'days'; F.lu[other] = ''; const o2 = $(other === 'days' ? '#ofLuDays' : '#ofLuDate'); if (o2) o2.value = ''; }
-        if (applyLineUp()) { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
+        // a shared date is applied to the conditions only once judged (on leaving the box, or a touch picker's change)
+        if (k === 'days' && applyLineUp()) { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
       }
       else if (t.dataset.ch) { const [kind, i] = t.dataset.ch.split(':'), a = F[kind === 'add' ? 'chattels_add' : 'chattels_exclude']; if (+i < a.length) a[+i] = v; }
       else if (t.dataset.fc) {
@@ -17350,7 +17389,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     root.addEventListener('change', e => {
       const t = e.target;
-      if (t.type === 'date' && judge(t)) { light(); save(); return; }   // also judged when the date box is left (a browser may send it only then)
+      // a change on a touch picker, or one that arrives once the box is no longer focused (a desktop picker closing), is judged now
+      if (t.type === 'date') { setTimeout(() => { if ((coarse || inBox !== t) && document.body.contains(t)) settleDate(t); }, 0); return; }
       if (t.dataset.fr) {
         const k = t.dataset.fr, v = t.value;
         if (k === 'kiwisaver' || k === 'related') F[k] = v === 'yes';
@@ -17395,6 +17435,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.id === 'ofReset') { if (!confirm('Clear what you typed and start again?')) return; ofForget(ctx); ofOpen(ctx, ofBlank()); return; }
       if (t.id === 'ofBack') { if (ctx.mode === 'correct') viewOfferAgent(ctx.oid); else viewProperty(ctx.pid); return; }
       if (t.id === 'ofAi') return ofAiHelp(ctx, F, save);
+      // Send: the date box being left was judged on focusout; any held date that breaks the rules (kept on screen, R6) stops it in validate
       if (t.id === 'ofSend') return ofSend(ctx, F, t);
     });
     // hovering a condition on a computer shows the same overlay (tapping "What this means" pins it)

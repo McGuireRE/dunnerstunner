@@ -255,8 +255,12 @@
     if (settle) options = options.filter(c => c < settle);
     const under = c => settle && daysBetween(c, settle) < GAP_DAYS, optionNotes = {};
     options = options.filter(c => !under(c)).concat(options.filter(under)); options.forEach(c => { if (under(c)) optionNotes[c] = UNDER_WEEK_C; });
+    const wopts = { province: nw.province, lim: nw.why.lim };
+    // nothing near qualifies: the last working day for this condition before settlement, if one is after today; otherwise say plainly
+    // that no working day for this condition falls before settlement (a later settlement, or another timing, is needed)
+    if (settle && !options.length) { const lb = onOrBefore(addDays(settle, -1), wopts); if (lb > asAt) { options = [lb]; kinds[lb] = 'earlier'; if (under(lb)) optionNotes[lb] = UNDER_WEEK_C; } }
     const lines = [whySentence(nw), 'Dates on the agreement need to be working days, so please choose another date.'];
-    if (settle && !options.length) lines.push(`Your settlement date is ${fullDate(settle)}, so the date needs to be a working day before it.`);
+    if (settle && !options.length) lines.push(`No working day for the ${nounFor(key)} falls between today and your settlement date (${fullDate(settle)}), so you need a later settlement date, or a different timing for this condition (working days, or after another condition).`);
     return { kind: 'cond_not_working', key, heading, lines, options, optionNotes,
       text: `${name}: ${heading}. Please choose another date.`,
       timText: `${name}: ${heading}. Choose a working day before drafting${optsText(options, kinds)}.`,
