@@ -256,6 +256,51 @@ const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 Decembe
   out.agreedNote = await p.textContent('[data-heldnote="cond_not_working"]').catch(() => '');
   expect(out.agreedNote.trim() === 'LIM: Wednesday 6 January 2027 is not a working day. Nothing has been changed; check it with the lawyers.' && !(await p.$('[data-stop]')) && !/Choose a working day before drafting/.test(await p.textContent('#ofView')), 'an agreed offer: the plain note only: ' + out.agreedNote);
 
+  process.stderr.write('step 11\n');
+  // ── 11. Send settles the date box the person is still in, at once (a zero-delay click), and a restored form never re-applies the
+  // shared date over a condition changed since (review round 3) ──
+  const instant = async (pg, sel) => { await pg.locator(sel).scrollIntoViewIfNeeded(); const bb = await pg.locator(sel).boundingBox(); await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.down(); await pg.mouse.up(); };
+  const X = await mk(1280, 'light', DEC9); const x = X.p;
+  const freshForm = async () => { await x.goto(BASE); await keepDb(p, x); await x.goto(BASE + '?offer=' + TOKEN); await x.waitForSelector('#ofForm'); await fillRest(x); };
+  await freshForm();
+  await x.click('label:has([data-cond="finance"]) .mark'); await x.click('label:has([data-cond="builders"]) .mark'); await x.click('label:has([data-fb="line_up"]) .mark');
+  await x.fill('#ofLuDays', '10'); await x.waitForTimeout(100);
+  await x.fill('#ofLuDate', '2027-02-15');   // still in the box
+  const nx = ((await db(x)).property_offers || []).length; await instant(x, '#ofSend'); await x.waitForSelector('#ofDone', { timeout: 5000 }).catch(() => null);
+  let lastX = ((await db(x)).property_offers || [])[nx] || {};
+  out.instantGood = ((lastX.details || {}).conditions || []).map(c => c.key + '=' + (c.date || c.days));
+  expect(out.instantGood.join() === 'finance=2027-02-15,builders=2027-02-15', 'a zero-delay Send from inside the shared-date box sends the date the screen shows: ' + out.instantGood);
+  await x.evaluate(() => Object.keys(localStorage).filter(k => /^offerDraft/.test(k)).forEach(k => localStorage.removeItem(k))); await x.goto(BASE + '?offer=' + TOKEN); await x.waitForSelector('#ofForm'); await fillRest(x);
+  await x.click('label:has([data-cond="finance"]) .mark'); await x.click('label:has([data-cond="lim"]) .mark'); await x.click('label:has([data-fb="line_up"]) .mark');
+  await x.fill('#ofLuDays', '10'); await x.waitForTimeout(100); await x.fill('#ofLuDate', '2027-01-06');
+  const ny = ((await db(x)).property_offers || []).length; await instant(x, '#ofSend'); await x.waitForTimeout(400);
+  expect(((await db(x)).property_offers || []).length === ny && !(await x.$('#ofDone')) && await x.$('[data-lurf]'), 'a zero-delay Send with a refused shared date: nothing sent, the refusal shown');
+  // a restored form (reload): clicking into the shared-date box and out never undoes a condition changed since
+  await x.evaluate(() => Object.keys(localStorage).filter(k => /^offerDraft/.test(k)).forEach(k => localStorage.removeItem(k))); await x.goto(BASE + '?offer=' + TOKEN); await x.waitForSelector('#ofForm');
+  await x.click('label:has([data-cond="finance"]) .mark'); await x.click('label:has([data-cond="builders"]) .mark'); await x.click('label:has([data-fb="line_up"]) .mark');
+  await x.fill('#ofLuDate', '2027-01-18'); await x.$eval('#ofLuDate', e => e.blur()); await x.waitForTimeout(100);
+  await x.fill('#ofdt_finance', '2027-01-20'); await x.$eval('#ofdt_finance', e => e.blur()); await x.waitForTimeout(150);
+  await x.reload(); await x.waitForSelector('#ofRestored');
+  expect((await x.inputValue('#ofLuDate')) === '2027-01-18' && (await x.inputValue('#ofdt_finance')) === '2027-01-20', 'restored: the shared date and the changed finance date');
+  await x.click('#ofLuDate', { position: { x: 12, y: 12 } }); await x.click('h1'); await x.waitForTimeout(150);
+  expect((await x.inputValue('#ofdt_finance')) === '2027-01-20' && (await x.inputValue('#ofdt_builders')) === '2027-01-18', 'clicking into the shared-date box and out after a reload changes nothing');
+  // Tim's correction form: the same (in and out of the shared-date box changes nothing), and its save settles the box he is in
+  await asAgent(p, await db(x));
+  await p.click('#navDash'); await p.waitForTimeout(400); await p.click('tr[data-prop="P1"]'); await p.waitForSelector('#offTile'); await p.$$eval('#offTile details', d => d.forEach(x => { x.open = true; })); await p.click(`[data-offer="${lastX.id}"]`); await p.waitForSelector('#ofView');
+  await p.click('#ofFix'); await p.waitForSelector('#ofForm');
+  expect((await p.inputValue('#ofLuDate')) === '2027-02-15', 'the correction form opens with the shared date');
+  await p.fill('#ofdt_finance', '2027-02-16'); await p.$eval('#ofdt_finance', e => e.blur()); await p.waitForTimeout(100);
+  await p.click('#ofLuDate', { position: { x: 12, y: 12 } }); await p.click('h1'); await p.waitForTimeout(150);
+  expect((await p.inputValue('#ofdt_finance')) === '2027-02-16', 'correction form: in and out of the shared-date box never undoes finance');
+  await p.fill('#ofNote', 'Buyer rang: finance a day later'); await p.fill('#ofdt_finance', '2027-02-17');   // still in the box
+  await instant(p, '#ofSend'); await p.waitForSelector('#ofView', { timeout: 5000 }).catch(() => null); await p.waitForTimeout(300);
+  out.corrected = (((await db(p)).property_offers || []).find(o => o.id === lastX.id) || {}).details;
+  expect(((out.corrected || {}).conditions || []).find(c => c.key === 'finance').date === '2027-02-17', "Tim's zero-delay save from inside a date box saves the date the screen shows");
+  await p.click('#ofFix'); await p.waitForSelector('#ofForm'); await p.fill('#ofNote', 'Trying a Saturday'); await p.fill('#ofdt_finance', '2027-02-13');
+  const ev0 = ((await db(p)).offer_events || []).filter(e => e.offer_id === lastX.id && e.kind === 'corrected').length;
+  await instant(p, '#ofSend'); await p.waitForTimeout(500);
+  expect(((await db(p)).offer_events || []).filter(e => e.offer_id === lastX.id && e.kind === 'corrected').length === ev0 && await p.$('[data-crf="finance"]'), "Tim's zero-delay save with a refused date: nothing saved, the refusal shown");
+
   await b.close();
   out.errs = errs; console.log(JSON.stringify(out, null, 1));
 })().catch(e => { console.log(JSON.stringify({ crashed: String(e && e.stack || e), errs: ['crashed'] })); process.exit(1); });

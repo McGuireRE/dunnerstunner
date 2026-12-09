@@ -7077,7 +7077,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.id === 'ofAi') return ofAiHelp(ctx, F, save);
       // Send (and Tim's save and correction, the same button): first settle, at once, the date box the person is in or has just left, so
       // what is sent is what the screen shows; a refused one stops it (validate). Held dates elsewhere are never emptied (R6).
-      if (t.id === 'ofSend') { ctx.settleNow(); return ofSend(ctx, F, t); }
+      if (t.id === 'ofSend') { if (ctx.settleNow()) { $('#ofErr').textContent = 'That date isn\'t accepted. Please choose another date (see the note under it).'; return; } return ofSend(ctx, F, t); }
     });
     // hovering a condition on a computer shows the same overlay (tapping "What this means" pins it)
     const hover = window.matchMedia && window.matchMedia('(hover: hover) and (pointer: fine)').matches;
