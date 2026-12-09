@@ -1,5 +1,5 @@
 // Cornerstone hub and music site: sign-in links and the email queue. Deployed to the cornerstone-music project as "music-mail".
-// Sending stays off until MAIL_FROM plus either RESEND_API_KEY or SMTP_USER and SMTP_PASS are set as secrets.
+// Sending stays off until there is a sender (mail_from) and either the secret RESEND_API_KEY, or smtp_user plus the secret SMTP_PASS.
 import { createClient } from "npm:@supabase/supabase-js@2.45.4";
 import nodemailer from "npm:nodemailer@6.9.16";
 
@@ -17,21 +17,33 @@ async function sites(): Promise<string[]> {
 }
 const db = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { auth: { persistSession: false } });
 const env = (k: string) => (Deno.env.get(k) || "").trim();
-const ready = () => !!env("MAIL_FROM") && (!!env("RESEND_API_KEY") || (!!env("SMTP_USER") && !!env("SMTP_PASS")));
+// Only the password or key is a secret. The sender's address, the reply address and the mail host are plain settings kept
+// in the database (private.settings: mail_from, mail_reply_to, smtp_user, smtp_host). A secret of the same name wins.
+let cfgCache: { at: number; v: Record<string, string> } | null = null;
+async function cfg(): Promise<Record<string, string>> {
+  if (cfgCache && Date.now() - cfgCache.at < 60000) return cfgCache.v;
+  let v: Record<string, string> = {};
+  try { const { data } = await db.rpc("mail_settings"); if (data && typeof data === "object") v = data as Record<string, string>; } catch (_) { /* none set */ }
+  cfgCache = { at: Date.now(), v };
+  return v;
+}
+const opt = async (secret: string, setting: string) => env(secret) || String((await cfg())[setting] || "").trim();
+const ready = async () => !!(await opt("MAIL_FROM", "mail_from")) && (!!env("RESEND_API_KEY") || (!!(await opt("SMTP_USER", "smtp_user")) && !!env("SMTP_PASS")));
 
 async function send(to: string, subject: string, html: string) {
+  const from = await opt("MAIL_FROM", "mail_from"), replyTo = (await opt("MAIL_REPLY_TO", "mail_reply_to")) || undefined;
   const body = `<div style="font-family:system-ui,sans-serif;font-size:16px;line-height:1.5;color:#141413">${html}<p style="color:#77756f;font-size:13px">Cornerstone</p></div>`;
   if (env("RESEND_API_KEY")) {
     const r = await fetch("https://api.resend.com/emails", {
       method: "POST",
       headers: { authorization: "Bearer " + env("RESEND_API_KEY"), "content-type": "application/json" },
-      body: JSON.stringify({ from: env("MAIL_FROM"), to: [to], subject, html: body, reply_to: env("MAIL_REPLY_TO") || undefined }),
+      body: JSON.stringify({ from, to: [to], subject, html: body, reply_to: replyTo }),
     });
     if (!r.ok) throw new Error("Resend " + r.status + " " + (await r.text()).slice(0, 200));
     return;
   }
-  const t = nodemailer.createTransport({ host: env("SMTP_HOST") || "smtp.gmail.com", port: 465, secure: true, auth: { user: env("SMTP_USER"), pass: env("SMTP_PASS").replace(/\s/g, "") } });
-  await t.sendMail({ from: env("MAIL_FROM"), to, subject, html: body, replyTo: env("MAIL_REPLY_TO") || undefined });
+  const t = nodemailer.createTransport({ host: (await opt("SMTP_HOST", "smtp_host")) || "smtp.gmail.com", port: 465, secure: true, auth: { user: await opt("SMTP_USER", "smtp_user"), pass: env("SMTP_PASS").replace(/\s/g, "") } });
+  await t.sendMail({ from, to, subject, html: body, replyTo });
 }
 
 Deno.serve(async (req) => {
@@ -49,7 +61,7 @@ Deno.serve(async (req) => {
     const email = String(b.email || "").trim().toLowerCase();
     // The same answer whether or not the address is on the team list, so the list cannot be probed.
     const same = { message: "If that address is on the church list, a sign-in link is on its way. It can take a minute." };
-    if (!ready()) return json({ message: "Sign-in emails are not switched on yet. Please try again soon." });
+    if (!(await ready())) return json({ message: "Sign-in emails are not switched on yet. Please try again soon." });
     if (!/^\S+@\S+\.\S+$/.test(email) || email.length > 200) return json(same);
     try {
       const { data: ok } = await db.rpc("signin_check", { p_email: email });
@@ -72,7 +84,7 @@ Deno.serve(async (req) => {
   }
 
   if (b.action === "drain") {
-    if (!ready()) return json({ sent: 0, ready: false });
+    if (!(await ready())) return json({ sent: 0, ready: false });
     const { data: rows, error } = await db.rpc("outbox_take");
     if (error) return json({ message: "queue error" }, 500);
     let sent = 0;

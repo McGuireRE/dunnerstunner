@@ -19,6 +19,10 @@ people, no email addresses and no personal details here: refer to people by role
   32 vetting records (by name, not yet linked to people).
 - 9 Dec 2026: the treasurer is in People with the treasurer job, with the official treasurer address as the only login.
   The secretary is in People as how-to editor, with the official secretary address as login.
+- 9 Dec 2026: testing mode (migration 006). Only a webmaster can be sent a sign-in link while private.settings
+  signin_who is 'webmaster'; set it to 'everyone' at release. Tested in a rolled-back block.
+- 9 Dec 2026: music-mail function version 4. Only the password or key is a secret now; the sender address, reply address
+  and mail host are plain settings in the database (mail_from, mail_reply_to, smtp_user, smtp_host), not yet set.
 - The music page at /music is unchanged and still live.
 
 ## In progress
@@ -27,12 +31,10 @@ people, no email addresses and no personal details here: refer to people by role
   sign-in should check: loading, rostering, a file upload (SOP attachment and receipt photo), and a cover request.
 
 ## Waiting on Tim
-- Not needed until release: how to send the emails, now that his chosen sender turns out to be a Microsoft 365 mailbox
-  (see Gotchas): a Gmail address with replies going to his Cornerstone address, or the church's own domain done properly?
-  He offered his agency address as a login for himself; it was not added (he already has two logins) and it was not
-  offered as the sender.
-- When he wants to release, and whether he wants one real sign-in test of his own first (that needs the sender set up,
-  and sends only a sign-in link to him).
+- Which Google address to use as the temporary test sender (only Tim will ever receive from it), and an app password
+  for that account, typed by him into Supabase as the secret SMTP_PASS. Then set mail_from, smtp_user and mail_reply_to
+  in private.settings to match, and Tim does the first real sign-in.
+- Later, for release: a roster address on the church's own domain, set up properly (see Gotchas).
 - He is checking: who leads each group, and who is the new vetting agent now the previous one has left. The Police vetting
   service also needs the church's representative changed.
 - Link the 32 vetting records to people (Vetting page, one tap each), and add the children's workers who are not in People yet.
@@ -54,15 +56,19 @@ people, no email addresses and no personal details here: refer to people by role
   happy to step in where needed".
 - 9 Dec 2026: "Don't send out to anyone right now. Save it for release." No sender is to be set up and no email of any
   kind is to go out until Tim says release.
+- 9 Dec 2026: "can we release with just me accessing? I don't want everyone trying it out until it is functional and
+  workable. Until we have roster email added in the cornerstonecity domain, can we test with another email?" So: Tim-only
+  access for now, a temporary test sender, and a church-domain roster address before everyone is let in.
 - 9 Dec 2026: treasurer business goes to the official treasurer address (the treasurer's own address was removed as a login).
 - Not decided by Tim (builder's defaults, change freely): leaders see vetting as current, due or lapsed only; receipts are
   seen only by their owner, the treasurer and the webmaster; the vetting SOP is admins only; the Xero SOP is finance team
   only.
 
 ## Next in the queue
-1. HOLD until Tim says release: no sender, no emails, no sign-in. Work that needs none of those can carry on in demo mode.
-   At release: sender route chosen, Tim enters the one password or key himself (see Gotchas), first real sign-in test by
-   Tim, then roster reminders on (emails_on true) only on his say-so, since that emails the whole team.
+1. Tim-only testing: test sender set up (waiting on Tim), his first real sign-in, then fix what he finds. Roster
+   emails stay off (emails_on false), so nothing he does in testing emails anyone.
+   At release: church-domain roster sender, signin_who to 'everyone', then emails_on true only on his say-so, since that
+   emails the whole team.
 2. Tim's answers loaded in (leaders, vetting agent, vetting links, the secretary's login).
 3. The secretary's new SOPs (she can add them herself once she can sign in).
 4. Retire /music, move site_url to the hub.
@@ -75,7 +81,8 @@ people, no email addresses and no personal details here: refer to people by role
   verified, which needs DNS records added by whoever runs the church's domain.
 - The only connected Resend account belongs to DwellHub. Do not use it for the church.
 - Secrets: the Supabase tool create_edge_function_secret has Tim type the value into Supabase himself, so no password or
-  key ever goes through a chat. Use it; never ask him to paste one.
+  key ever goes through a chat. Use it; never ask him to paste one. Confirmation prompts were auto-cancelled when he was
+  on the phone app, so raise it when he is at his computer.
 - The database tool asks Tim to confirm any statement with DROP in it, and the prompt can vanish unseen. Change rules with
   ALTER POLICY and keep migrations additive.
 - A group's own dated event is a services row with group_id set and kind 'special' (the kind check was left alone).
