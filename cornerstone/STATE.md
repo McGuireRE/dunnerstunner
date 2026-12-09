@@ -1,7 +1,8 @@
 # Cornerstone hub: current state
 
 The one living page for this project. Update it; do not write a new handover each time. Separate from the dunnerstunner
-portal and from DwellHub: never mix their plans, code or data.
+portal and from DwellHub: never mix their plans, code or data. This file sits on the public site, so no names of church
+people, no email addresses and no personal details here: refer to people by role.
 
 ## Master builder
 - Chat "Church rostering software 9 Dec 2026" (took the role 9 Dec 2026, Fable 5.2).
@@ -16,6 +17,8 @@ portal and from DwellHub: never mix their plans, code or data.
 - 9 Dec 2026: music-mail function version 3 (reads allowed addresses from the database; serves both the hub and the music page).
 - Loaded into the database from Tim's SOP folder: 8 how-to guides, 29 supply items, 3 places, 9 groups, 10 new duties,
   32 vetting records (by name, not yet linked to people).
+- 9 Dec 2026: the treasurer is in People with the treasurer job (two logins: own address and the official treasurer
+  address). The secretary is in People as how-to editor, with no login yet.
 - The music page at /music is unchanged and still live.
 
 ## In progress
@@ -24,10 +27,12 @@ portal and from DwellHub: never mix their plans, code or data.
   sign-in should check: loading, rostering, a file upload (SOP attachment and receipt photo), and a cover request.
 
 ## Waiting on Tim
-- Which address sends the emails (a Cornerstone address, or a team Gmail)? This switches on sign-in and reminders.
-- Who is the new vetting agent now Bethney has left? The Police vetting service also needs the church's representative changed.
+- How to send the emails, now that his chosen sender turns out to be a Microsoft 365 mailbox (see Gotchas): a Gmail
+  address for now with replies going to his Cornerstone address, or wait and send from the church's own domain?
+- The secretary's email address, so she can sign in and add her SOPs.
+- He is checking: who leads each group, and who is the new vetting agent now the previous one has left. The Police vetting
+  service also needs the church's representative changed.
 - Link the 32 vetting records to people (Vetting page, one tap each), and add the children's workers who are not in People yet.
-- Who leads each group, who is treasurer, and should Rachel be the how-to editor?
 - Foodshare duties are a guess (Food pickup, Parcel packing): what actually needs rostering, and on which day?
 - Wray Street Hall's street address, and who looks after hall bookings.
 - Retire the music page and point reminder emails at the hub once he is happy with it?
@@ -39,25 +44,38 @@ portal and from DwellHub: never mix their plans, code or data.
 - 9 Dec 2026: first version covers Sunday service roles, building care, Foodshare, children's ministry.
 - 9 Dec 2026: "Each ministry leader" fills their own roster.
 - 9 Dec 2026: extras wanted: SOP on each duty, vetting expiry alerts, supplies and receipts, hall bookings.
-- 9 Dec 2026: "bethney has left. Rachel is writing up some additional sops. we will need the ability to add and remove sops,
+- 9 Dec 2026: "[the secretary] is writing up some additional sops. we will need the ability to add and remove sops,
   groups, etc... build it on dunnerstunner, but ready to port over to a new domain. make it able to be a downloadable app".
+- 9 Dec 2026: emails should come from Tim's own Cornerstone address.
+- 9 Dec 2026: named the treasurer and the treasurer's official address; the secretary "will do the sops, although i am
+  happy to step in where needed".
 - Not decided by Tim (builder's defaults, change freely): leaders see vetting as current, due or lapsed only; receipts are
-  seen only by their owner, the treasurer and the webmaster; the vetting SOP is admins only; the Xero SOP is finance team only.
+  seen only by their owner, the treasurer and the webmaster; the vetting SOP is admins only; the Xero SOP is finance team
+  only; the official treasurer address was added as a second login for the treasurer so receipt notices reach it.
 
 ## Next in the queue
-1. Sender address, then switch on sign-in and emails, then the first real sign-in test above.
-2. Tim's answers above loaded in (leaders, jobs, vetting links).
-3. Rachel's new SOPs (she can add them herself once she can sign in).
+1. Sender route chosen, then Tim enters the one password or key himself (see Gotchas), then the first real sign-in test.
+   Roster reminders stay off (emails_on false) until Tim says go: switching them on emails the whole team.
+2. Tim's answers loaded in (leaders, vetting agent, vetting links, the secretary's login).
+3. The secretary's new SOPs (she can add them herself once she can sign in).
 4. Retire /music, move site_url to the hub.
 5. A domain of its own when Tim has one (see README, "Moving to a new domain").
 
 ## Gotchas
+- The church's email is on Microsoft 365. The mail function's password route is Gmail-shaped (port 465), and Microsoft
+  turns off password sending (SMTP AUTH basic) by default for existing accounts at the end of December 2026, so do not
+  build on the church mailbox's password. To send from the church's own domain, use a sending service with the domain
+  verified, which needs DNS records added by whoever runs the church's domain.
+- The only connected Resend account belongs to DwellHub. Do not use it for the church.
+- Secrets: the Supabase tool create_edge_function_secret has Tim type the value into Supabase himself, so no password or
+  key ever goes through a chat. Use it; never ask him to paste one.
 - The database tool asks Tim to confirm any statement with DROP in it, and the prompt can vanish unseen. Change rules with
   ALTER POLICY and keep migrations additive.
 - A group's own dated event is a services row with group_id set and kind 'special' (the kind check was left alone).
-- People are stored by first name ("Hannah W"), the vetting list by full name. Never auto-match them: Sally the admin is
-  not the Sally on the vetting list.
+- People are stored by first name, the vetting list by full name. Never auto-match them: two different people can share
+  a first name.
 - The mail function is shared with /music. A sign-in request with no site gets the first address in site_urls, which must
   stay the music page until it is retired.
-- GitHub Pages serves main, so a push is a publish. Fetch and rebase first: the portal's builder pushes to main too.
+- GitHub Pages serves main, so a push is a publish, and every file here (this one included) is readable on the site.
+  Fetch and rebase first: the portal's builder pushes to main too.
 - No personal data in the repo. SOP text, vetting names and dates go straight into the database.
