@@ -285,6 +285,10 @@
       if (x && !x.worked) notes.push(`${label} due ${longDate(d)} (as written on the agreement; check)`);
       if (x && x.worked) notes.push(`${label} due ${longDate(d)} (worked out from the agreement date, ${AGW}: ${x.how || 'its timing'}, with ${DT.provinceName} holidays; check)`);
       return { c, label, d, text: d ? longDate(d) : blank(`fill: the ${label} due date`) }; });
+    // a date that is not a working day stays as it is; Tim is told what the agreement would treat it as (clause 1.3; Tim, 9 December 2026)
+    const OL = offersLib({ offers: input.offers }), nwNote = (label, isoD, lim) => { if (!OL || !OL.notWorkingInfo || !isoD) return; const nw = OL.notWorkingInfo(isoD, { province: DT.province, lim });
+      if (nw) notes.push(`${label}: ${OL.fullDate(isoD)} is not a working day. Under clause 1.3 it would be treated as ${OL.fullDate(nw.treatedAs)}. Nothing has been changed; check it with the lawyers.`); };
+    if (!OTHER) { conds.forEach(c => { const x = DT.due[c.key]; if (x) nwNote(labels[c.key] || c.key, x.iso, !!(OL && OL.condInfo && (OL.condInfo(c.key) || {}).lim)); }); if (DT.settle) nwNote('Settlement', DT.settle.iso, false); }
     const lastDue = due.reduce((m, x) => x.d && (!m || x.d > m) ? x.d : m, null);
     const settleD = DT.settle ? fromIso(DT.settle.iso) : null;
     if (DT.settle && DT.settle.worked) notes.push(`Settlement day ${longDate(settleD)} (worked out from the agreement date, ${AGW}: ${DT.settle.how}, with ${DT.provinceName} holidays; check)`);

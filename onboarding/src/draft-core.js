@@ -341,6 +341,8 @@
   const fullDate = iso => { const [y, m, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   // "Friday 5 December 2026"
+  // Tim's item for a chosen date that is not a working day (wording approved 9 December 2026): the heading, then the plain lines
+  const notWorkingText = (nw, name, plain) => { const t = OF.timDateItem(nw, name, plain); return t.heading + '. ' + t.lines.join(' '); };
   const dayDate = iso => { const [y, m, d] = String(iso).split('-').map(Number); return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${fullDate(iso)}`; };
   // what each printed condition's date is called on the front page
   const DATE_NAMES = { finance: 'finance date', lim: 'LIM date', builders: 'building report date', toxicology: 'toxicology report date', oia: 'OIA date', land_act: 'Land Act date' };
@@ -477,8 +479,11 @@
     // settlement
     const s = d.settlement || {}, sp = P('settlement');
     let settleText = '';
-    if (s.kind === 'date' && s.date) { const on = OF ? OF.onOrBefore(s.date, { province }) : s.date; settleText = fullDate(on);
-      if (on !== s.date) need('settlement_moved', `Settlement: the buyer chose ${fullDate(s.date)}, which isn't a working day, so the agreement says ${fullDate(on)} (the working day before). Check it with them.`, false); }
+    // a chosen settlement date goes on the agreement exactly as chosen (Tim, 8 December 2026: never moved). When it is not a working day,
+    // Tim is told plainly what the agreement would treat it as, and checks it with the buyer.
+    if (s.kind === 'date' && s.date) { settleText = fullDate(s.date);
+      const nw = OF && OF.notWorkingInfo && OF.isDate(s.date) ? OF.notWorkingInfo(s.date, { province }) : null;
+      if (nw) need('settlement_not_working', notWorkingText(nw, 'Settlement', fullDate(s.date)), false); }
     else if (s.kind === 'relative' && +s.days >= 1) settleText = daysWords(+s.days) + ' from the date of confirmation of this agreement';
     if (sp && sp.printed) {
       const same = s.kind === 'relative' && numberIn(sp.printed) === +s.days && /working day/i.test(sp.printed) && /confirmation/i.test(sp.printed);
@@ -499,7 +504,8 @@
     const refOf = k => FRONT[k] ? `the ${noun(k)} in clause ${FRONT[k]}` : k === 'lawyer' ? `the ${noun(k)} in clause 22.0` : `the ${noun(k)} in further term [[FT.${RK}:${k}]]`;
     const shortRef = k => FRONT[k] ? `clause ${FRONT[k]}` : k === 'lawyer' ? 'clause 22.0' : `further term [[FT.${RK}:${k}]]`;
     const wdays = n => `${n} working ${+n === 1 ? 'day' : 'days'}`;
-    const movedNeed = (c, r) => { if (r && r.adjusted) need('moved_' + c.key, `${labelOf(c.key)}: the buyer chose ${fullDate(r.chosen)}, which isn't a working day, so the agreement says ${fullDate(r.date)} (the working day before). Check it with them.`, false); };
+    // a chosen condition date that is not a working day: written exactly as chosen, and Tim is told (it replaces the old "moved" item)
+    const movedNeed = (c, r) => { if (r && r.notWorking) need('date_not_working_' + c.key, notWorkingText(r.notWorking, OF.shortName(c.key), fullDate(r.date)), false); };
     // {timing}: the phrase for each way of satisfying a condition, in full
     const timingPhrase = c => { const m = mode(c), n = Math.floor(+c.days);
       if (m === 'after') return `within ${wdays(n)} of the date ${refOf(c.after)} is satisfied or waived`;

@@ -80,7 +80,7 @@ ok(d.problems.some(p => p.kind === 'gap'), 'gap is a problem');
 d = O.checkDates({ conditions: [{ key: 'builders', days: 10 }], settlement: { kind: 'date', date: '2026-12-14' } }, { asAt });
 eq([d.gapDays, d.gapOk], [7, true], 'exactly a week is fine');
 d = O.checkDates({ conditions: [{ key: 'builders', date: '2026-12-26' }], settlement: { kind: 'date', date: '2027-02-01' } }, { asAt });
-eq([d.conditions[0].date, d.conditions[0].adjusted], ['2026-12-23', true], 'a chosen holiday moves to the working day before');
+eq([d.conditions[0].date, d.conditions[0].adjusted, d.conditions[0].notWorking.treatedAs], ['2026-12-26', false, '2026-12-23'], 'a chosen holiday stays exactly as chosen; the date it would be treated as is told');
 d = O.checkDates({ conditions: [{ key: 'finance' }], settlement: { kind: 'relative', days: 15 } }, { asAt });
 ok(d.problems.some(p => p.kind === 'cond_missing'), 'a ticked condition needs days or a date');
 d = O.checkDates({ conditions: [{ key: 'finance', date: '2026-11-20' }], settlement: { kind: 'relative', days: 15 } }, { asAt });
@@ -121,7 +121,49 @@ ok(/falls in the Christmas break/.test(O.breakNote('2026-12-28')) && /Wed, 6 Jan
 ok(/15 January for the LIM date/.test(O.breakNote('2027-01-10', { lim: true })) && /Mon, 18 January 2027/.test(O.breakNote('2027-01-10', { lim: true })), 'LIM break runs to 15 January');
 eq(O.breakNote('2026-12-22'), '', 'no note outside the break');
 d = O.checkDates({ conditions: [{ key: 'finance', date: '2026-12-29' }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-23' });
-ok(d.problems.some(p => p.kind === 'cond_past' && /Christmas break/.test(p.text) && /Wed, 6 January 2027/.test(p.text)), 'a break date moving back onto today says so and suggests the first working day after');
+eq(d.problems.filter(p => p.kind === 'cond_past').map(p => p.text), ['Finance: Tuesday 29 December 2026 is not a working day (Christmas break, 24 December to 5 January). The agreement would treat it as Wednesday 23 December 2026, which is today. Please choose Wednesday 6 January 2027 or later.'], 'the stop: a break date the agreement would treat as today asks for another date, naming the first working day');
+eq(d.conditions[0].date, '2026-12-29', 'and the date itself is not moved');
+d = O.checkDates({ conditions: [{ key: 'finance', date: '2026-12-31' }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-24' });
+eq(d.problems.filter(p => p.kind === 'cond_past').map(p => p.text), ['Finance: Thursday 31 December 2026 is not a working day (Christmas break, 24 December to 5 January). The agreement would treat it as Wednesday 23 December 2026, which has already passed. Please choose Wednesday 6 January 2027 or later.'], 'the stop in the approved voice (treated as a day already passed)');
+ok(!d.warnings.some(w => w.kind === 'cond_not_working'), 'a stopped date is not also warned');
+eq(O.validate({ email: 'b@example.com', phone: '021 555 0100', seen_docs: 'yes', sign: 'in_person', price: '650000', kiwisaver: false, related: false, purchasers: [{ first: 'A', last: 'B' }], conditions: [{ key: 'finance', date: '2026-12-31' }], settlement: { kind: 'relative', days: 15 }, privacy: true }, { asAt: '2026-12-24' }).map(e => e.field), ['c_finance'], 'the stop stops sending');
+d = O.checkDates({ conditions: [{ key: 'finance', days: 5 }], settlement: { kind: 'date', date: '2026-12-26' } }, { asAt: '2026-12-23' });
+ok(d.problems.some(p => p.kind === 'settle_past' && /^Settlement: Saturday 26 December 2026 is not a working day \(Christmas break, 24 December to 5 January\)\. The agreement would treat it as Wednesday 23 December 2026, which is today\. Please choose Wednesday 6 January 2027 or later\.$/.test(p.text)), 'settlement: the same stop');
+d = O.checkDates({ conditions: [{ key: 'finance', date: '2026-12-20' }], settlement: { kind: 'relative', days: 15 } }, { asAt: '2026-12-21' });
+ok(d.problems.some(p => p.kind === 'cond_past' && p.text === 'The date for Finance needs to be after today.'), 'a chosen date itself today or earlier keeps the plain stop');
+
+// ── a chosen date is NEVER moved (Tim, 8 December 2026: "I don't want dates moved automatically at all, just strong warnings") ──
+const nw = (iso, o) => O.conditionDate({ key: (o && o.lim) ? 'lim' : 'finance', date: iso }, '2026-12-09', 'otago');
+[['2027-01-30', 'a Saturday'], ['2027-02-06', 'Waitangi Day'], ['2027-03-22', 'Otago Anniversary Day'], ['2026-12-31', 'the break (finance)'], ['2027-01-12', 'the break (LIM)', { lim: true }], ['2027-01-06', 'a LIM date after 5 January', { lim: true }]].forEach(([iso, what, o]) => {
+  const r = nw(iso, o); eq([r.date, r.adjusted, r.chosen], [iso, false, iso], 'never moved: ' + what); ok(!!r.notWorking, 'warned: ' + what); });
+eq(nw('2027-01-06').notWorking, undefined, '6 January 2027 is a working day for finance: no warning');
+eq(Object.assign({}, nw('2027-01-06', { lim: true }).notWorking), { chosen: '2027-01-06', why: { kind: 'break', name: 'Christmas break', end: 15, lim: true }, treatedAs: '2026-12-23', next: '2027-01-18' }, "the LIM's warning facts: the break to 15 January, treated as, the first working day after");
+eq(nw('2027-03-22').notWorking.why, { kind: 'holiday', name: 'Otago Anniversary Day', lim: false }, 'a named public holiday');
+eq([nw('2027-03-22').notWorking.treatedAs, nw('2027-03-22').notWorking.next], ['2027-03-19', '2027-03-23'], 'Otago Anniversary Day: treated as the Friday, the Tuesday after');
+eq(nw('2027-01-02').notWorking.why.kind, 'break', 'a weekend inside the break is named as the break');
+// the buyer's warning, in the approved words
+let w = O.checkDates({ conditions: [{ key: 'finance', date: '2027-01-06' }, { key: 'lim', date: '2027-01-06' }], settlement: { kind: 'date', date: '2027-01-30' } }, { asAt: '2026-12-09' });
+eq(w.conditions.map(c => c.date), ['2027-01-06', '2027-01-06'], 'a shared line-up date stays the same for every condition');
+const lw = w.warnings.find(x => x.kind === 'cond_not_working');
+eq([w.warnings.filter(x => x.kind === 'cond_not_working').length, lw.key, lw.heading, lw.lines], [1, 'lim', 'Wednesday 6 January 2027 is not a working day for the LIM', ['For the LIM condition, the Christmas break runs from 24 December to 15 January.',
+  'Your date stays exactly as you chose it. Under the agreement (clause 1.3), a date that is not a working day would be treated as the last working day before it: Wednesday 23 December 2026. That is earlier than you may expect.',
+  'If you need longer, choose Monday 18 January 2027 or later. You can ask your lawyer about this before you sign.']], 'only the LIM is warned on the shared date, in the approved words');
+const sw = w.warnings.find(x => x.kind === 'settle_not_working');
+eq([w.settlement, sw.heading, sw.lines], ['2027-01-30', 'Saturday 30 January 2027 is not a working day', ['It is a Saturday.', 'Your settlement date stays exactly as you chose it. Under the agreement (clause 1.3), it would be treated as the last working day before it: Friday 29 January 2027.', 'If that is not what you want, choose Monday 1 February 2027 or later. You can ask your lawyer about this before you sign.']], 'settlement on a Saturday: kept, warned in the approved words');
+eq([w.settlementNotWorking.treatedAs, w.settlementAdjusted, w.problems.length], ['2027-01-29', undefined, 0], 'no settlementAdjusted; warnings never block');
+ok(/^It is Otago Anniversary Day\.$/.test(O.dateWarning(nw('2027-03-22').notWorking, 'condition').lines[0]) && /^It falls in the Christmas break, 24 December to 5 January\.$/.test(O.dateWarning(nw('2026-12-31').notWorking, 'condition').lines[0]), 'the other reasons');
+eq(O.fullDate('2027-01-06'), 'Wednesday 6 January 2027', 'full weekday and month');
+// the cautious reading: gap and KiwiSaver from the latest a condition could fall (chosen) to the earliest settlement could fall (treated as)
+w = O.checkDates({ conditions: [{ key: 'finance', date: '2027-01-22' }], settlement: { kind: 'date', date: '2027-01-30' }, kiwisaver: true }, { asAt: '2026-12-09' });
+eq([w.lastCondition, w.confirmation, w.settlement, w.settlementEarliest, w.gapDays, w.gapOk], ['2027-01-22', '2027-01-22', '2027-01-30', '2027-01-29', 7, true], 'gap: Friday to a Saturday settlement treated as the Friday after, exactly a week');
+w = O.checkDates({ conditions: [{ key: 'finance', date: '2027-01-24' }], settlement: { kind: 'date', date: '2027-01-31' } }, { asAt: '2026-12-09' });
+eq([w.lastCondition, w.gapDays, w.gapOk], ['2027-01-24', 5, false], 'gap: a Sunday condition (latest: as chosen) to a Sunday settlement (earliest: the Friday) is under a week');
+ok(w.problems.some(p => p.kind === 'gap' && /which the agreement would treat as Fri, 29 January 2027/.test(p.text)), 'the gap problem says what settlement would be treated as');
+w = O.checkDates({ conditions: [{ key: 'finance', days: 5 }], settlement: { kind: 'date', date: '2027-01-09' }, kiwisaver: true }, { asAt: '2026-12-21' });
+eq([w.confirmation, w.settlementEarliest, w.ksSettleDays, w.ksWarnSettle], ['2027-01-08', '2027-01-08', 0, true], 'KiwiSaver: counted to the earliest settlement could fall');
+// calculated dates are unchanged
+eq(O.conditionDate({ key: 'lim', days: 3 }, '2026-12-21', 'otago'), { date: '2027-01-18', days: 3, adjusted: false }, 'a LIM date from working days: still calculated across the break');
+eq(O.conditionDate({ key: 'finance', days: 3 }, '2026-12-21', 'otago'), { date: '2027-01-06', days: 3, adjusted: false }, 'finance from working days: still calculated');
 // ── condition timing (Tim, 24 November 2026): working days, a date, or working days after another condition ──
 // old offers ({days} and {date}) read exactly as before
 eq(['days', 'date', 'after', 'days'].map((m, i) => O.condMode([{ key: 'finance', days: 10 }, { key: 'lim', date: '2026-12-11' }, { key: 'lim', after: 'finance', days: 3 }, { key: 'x', after: '', days: 2 }][i])), ['days', 'date', 'after', 'days'], 'the three modes (an empty after is working days)');

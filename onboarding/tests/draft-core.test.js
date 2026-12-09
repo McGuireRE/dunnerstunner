@@ -72,7 +72,7 @@ const ok = (c, msg) => { if (!c) errs.push(msg); };
   eq(I(p, 'price').text, '$655,000', 'price'); ok(!I(p, 'date'), 'the date at the top is left blank'); ok(N(p, 'date') && !N(p, 'date').blocking, 'and Tim is told');
   ok(!I(p, 'settlement') && !I(p, 'settlement_struck') && N(p, 'settlement_same'), 'settlement matching the blank (fifteen working days) is left alone');
   const p20 = plan({ settlement: { kind: 'relative', days: 20 } }); ok(I(p20, 'settlement_struck') && /^twenty \(20\) working days/.test(I(p20, 'settlement').text), 'a different settlement strikes the blank\'s and writes the offer\'s');
-  eq(I(plan({ settlement: { kind: 'date', date: '2027-02-13' } }), 'settlement').text, '12 February 2027', 'a settlement date on a Saturday becomes the working day before, in full with the month');
+  eq(I(plan({ settlement: { kind: 'date', date: '2027-02-13' } }), 'settlement').text, '13 February 2027', 'a settlement date on a Saturday stays exactly as chosen, in full with the month (never moved: Tim, 8 December 2026)');
   // conditions: Yes or No by striking the other, the date in full
   const fy = I(p, 'c_finance'); ok(fy.kind === 'strike' && fy.value === 'Yes' && Math.abs(fy.x - P('c_finance').no.x) < 0.01, 'finance yes: No struck');
   const ty = I(p, 'c_toxicology'); ok(ty.value === 'No' && Math.abs(ty.x - P('c_toxicology').yes.x) < 0.01, 'toxicology no: Yes struck');
@@ -203,10 +203,17 @@ const ok = (c, msg) => { if (!c) errs.push(msg); };
   const st2 = I(p2, 'settlement_struck'), nt2 = I(p2, 'settlement');
   ok(st2.kind === 'lines' && st2.lines.length === 2 && st2.lines.every(l => l.x1 - l.x0 < 200 && l.x0 >= 315), 'both printed settlement lines struck, each within its own text');
   ok(nt2.y < Math.min(...st2.lines.map(l => l.y)) - 5, 'the new settlement is written below the last struck line');
-  // 11. a date moved to a working day is noted
+  // 11. a chosen date that is not a working day: written exactly as chosen, and Tim is told plainly (never moved; Tim, 8 and 9 December 2026)
   const pmv = plan({ settlement: { kind: 'date', date: '2027-02-13' }, conditions: [{ key: 'finance', date: '2026-12-26' }] });
-  ok(N(pmv, 'settlement_moved') && !N(pmv, 'settlement_moved').blocking && /13 February 2027/.test(N(pmv, 'settlement_moved').text), 'settlement moved to a working day: To check');
-  ok(N(pmv, 'moved_finance') && /26 December 2026/.test(N(pmv, 'moved_finance').text), 'a condition date moved: To check');
+  ok(!N(pmv, 'settlement_moved') && !N(pmv, 'moved_finance'), 'no "moved" items any more');
+  eq(I(pmv, 'd_finance').text, '26 December 2026', 'the condition date on the agreement is the chosen one');
+  eq(N(pmv, 'settlement_not_working') && [N(pmv, 'settlement_not_working').blocking, N(pmv, 'settlement_not_working').text], [false, 'Settlement: the date is not a working day. The buyer chose Saturday 13 February 2027. It is a Saturday. The agreement will say 13 February 2027, exactly as chosen. Under clause 1.3 it would be treated as Friday 12 February 2027. The first working day after it is Monday 15 February 2027. Check it with the buyer. Nothing has been changed for you.'], 'settlement on a Saturday: Tim\'s item, To check, in the approved words');
+  eq(N(pmv, 'date_not_working_finance') && N(pmv, 'date_not_working_finance').text, 'Finance: the date is not a working day. The buyer chose Saturday 26 December 2026. That falls in the Christmas break (24 December to 5 January). The agreement will say 26 December 2026, exactly as chosen. Under clause 1.3 it would be treated as Wednesday 23 December 2026. The first working day after the break is Wednesday 6 January 2027. Check it with the buyer. Nothing has been changed for you.', 'a condition in the break: Tim\'s item names the break');
+  const plim = plan({ conditions: [{ key: 'finance', date: '2027-01-06' }, { key: 'lim', date: '2027-01-06' }], settlement: { kind: 'date', date: '2027-02-15' } });
+  eq([I(plim, 'd_finance').text, I(plim, 'd_lim').text], ['6 January 2027', '6 January 2027'], 'a shared date: both conditions on the agreement exactly as chosen');
+  eq(N(plim, 'date_not_working_lim') && N(plim, 'date_not_working_lim').text, 'LIM: the date is not a working day. The buyer chose Wednesday 6 January 2027. For the LIM that falls in the Christmas break (24 December to 15 January). The agreement will say 6 January 2027, exactly as chosen. Under clause 1.3 it would be treated as Wednesday 23 December 2026. The first working day after the break is Monday 18 January 2027. Check it with the buyer. Nothing has been changed for you.', 'the LIM: Tim\'s item in the approved words');
+  ok(!N(plim, 'date_not_working_finance') && !N(plim, 'settlement_not_working'), 'a working day for finance (and a working settlement): no item');
+  ok(/Otago Anniversary Day/.test((N(plan({ conditions: [{ key: 'finance', date: '2027-03-22' }] }), 'date_not_working_finance') || {}).text || ''), 'a public holiday is named');
   // 12. the email for notices follows Tim's edit of the lawyer's email
   eq(I(plan({}, { items: { pl_email: 'new@synthlaw.example' } }), 'pl_service').text, 'new@synthlaw.example', 'notices email follows the edit');
   // 13. clause 22.0's new count: in the margin with a caret, never above the line
@@ -378,7 +385,7 @@ const ok = (c, msg) => { if (!c) errs.push(msg); };
   const elec = { electrical: 'The Purchaser(s) being satisfied with an electrical report in all respects {timing} (by 4pm on the final day) AND notifying the Vendor.' };
   ok(/Electrical report: The Purchaser\(s\) being satisfied with an electrical report in all respects within 10 working days of the date of this agreement \(by 4pm on the final day\) AND notifying the Vendor\.$/m.test(FT(tplan([{ key: 'electrical', days: 10 }], elec))), '{timing}, working days: within 10 working days of the date of this agreement');
   const tdate = tplan([{ key: 'electrical', date: '2026-12-05' }], elec);
-  ok(/in all respects on or before Friday 4 December 2026 \(by 4pm/.test(FT(tdate)) && N(tdate, 'moved_electrical'), '{timing}, a date: on or before, with the weekday (a Saturday becomes the Friday before, noted)');
+  ok(/in all respects on or before Saturday 5 December 2026 \(by 4pm/.test(FT(tdate)) && N(tdate, 'date_not_working_electrical') && !N(tdate, 'moved_electrical'), '{timing}, a date: on or before the chosen date exactly, with the weekday (a Saturday stays, and Tim is told)');
   ok(/in all respects on or before Friday 11 December 2026 \(by 4pm/.test(FT(tplan([{ key: 'electrical', date: '2026-12-11' }], elec))), '{timing}: "on or before Friday 11 December 2026"');
   const tafter = tplan([{ key: 'finance', days: 10 }, { key: 'electrical', after: 'finance', days: 5 }], elec);
   ok(/in all respects within 5 working days of the date the finance condition in clause 9\.1 is satisfied or waived \(by 4pm/.test(FT(tafter)), '{timing}, after a printed condition: named by its REINZ clause number');
