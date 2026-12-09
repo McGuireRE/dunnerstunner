@@ -380,7 +380,7 @@ const A = {
   filt(e) { filt = e.dataset.g; render() },
   async signout() { await sb.auth.signOut(); session = null; try { localStorage.removeItem(snapKey) } catch (x) { } render() },
   async signin() { const em = $('#em').value.trim().toLowerCase(); if (!/^\S+@\S+\.\S+$/.test(em)) { $('#sim').textContent = 'Enter your email address first.'; return }
-    $('#sim').textContent = 'Sending...'; try { const r = await fetch(C.sbUrl + '/functions/v1/' + C.mailFn, { method: 'POST', headers: { 'content-type': 'application/json', apikey: C.sbKey }, body: JSON.stringify({ action: 'signin', email: em, site: location.origin + location.pathname }) });
+    $('#sim').textContent = 'Sending...'; try { const r = await fetch(C.sbUrl + '/functions/v1/' + C.mailFn, { method: 'POST', headers: { 'content-type': 'application/json', apikey: C.sbKey }, body: JSON.stringify({ action: 'signin', email: em, site: location.origin + location.pathname.replace(/[^/]*$/, '') }) });
       const j = await r.json().catch(() => ({})); $('#sim').textContent = j.message || 'If that address is on the church list, a sign-in link is on its way. It can take a minute.' } catch (x) { $('#sim').textContent = 'Could not send just now. Try again shortly.' } },
   async verify(e) { const r = await sb.auth.verifyOtp({ token_hash: e.dataset.t, type: 'magiclink' }); history.replaceState(null, '', location.pathname);
     if (r.error) { toast('That link has expired or was already used. Ask for a new one.'); render(); return } session = r.data.session; refresh() },

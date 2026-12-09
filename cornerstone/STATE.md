@@ -31,9 +31,8 @@ people, no email addresses and no personal details here: refer to people by role
   sign-in should check: loading, rostering, a file upload (SOP attachment and receipt photo), and a cover request.
 
 ## Waiting on Tim
-- Which Google address to use as the temporary test sender (only Tim will ever receive from it), and an app password
-  for that account, typed by him into Supabase as the secret SMTP_PASS. Then set mail_from, smtp_user and mail_reply_to
-  in private.settings to match, and Tim does the first real sign-in.
+- The app password for the test sender, typed by Tim into Supabase as the secret SMTP_PASS (prompt raised 9 Dec; check
+  it landed). Then Tim does the first real sign-in, using one of his own two login addresses.
 - Later, for release: a roster address on the church's own domain, set up properly (see Gotchas).
 - He is checking: who leads each group, and who is the new vetting agent now the previous one has left. The Police vetting
   service also needs the church's representative changed.
@@ -59,6 +58,8 @@ people, no email addresses and no personal details here: refer to people by role
 - 9 Dec 2026: "can we release with just me accessing? I don't want everyone trying it out until it is functional and
   workable. Until we have roster email added in the cornerstonecity domain, can we test with another email?" So: Tim-only
   access for now, a temporary test sender, and a church-domain roster address before everyone is let in.
+- 9 Dec 2026: the temporary test sender is his agency Google address ("Yes"). Set in private.settings (mail_from,
+  smtp_user), with replies going to his Cornerstone address. To be swapped for the church-domain roster address at release.
 - 9 Dec 2026: treasurer business goes to the official treasurer address (the treasurer's own address was removed as a login).
 - Not decided by Tim (builder's defaults, change freely): leaders see vetting as current, due or lapsed only; receipts are
   seen only by their owner, the treasurer and the webmaster; the vetting SOP is admins only; the Xero SOP is finance team
