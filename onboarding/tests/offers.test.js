@@ -121,11 +121,13 @@ const AGENT = 'agent-test@example.com';
   const today = await q.evaluate(() => window.OFFERS.nzToday()); const addWD = (n) => q.evaluate(([t, n]) => window.OFFERS.addWorkingDays(t, n), [today, n]);
   const b12 = await addWD(12); await q.fill('#ofdt_builders', b12); await q.waitForTimeout(100);
   out.bCalc = await q.textContent('[data-ccalc="builders"]'); expect(/^12 working days from today/.test(out.bCalc), 'a date shows its working days: ' + out.bCalc);
-  // a date in the Christmas break: said plainly, with the first working day after it
+  // a date in the Christmas break: kept exactly as chosen (never moved: Tim, 8 December 2026), with a strong warning that says why, what the
+  // agreement would treat it as, and the first working day after it (computed around today, so any run date works)
   const xmasYear = +today.slice(0, 4) + (today.slice(5) > '12-20' ? 1 : 0), xmas = `${xmasYear}-12-28`;
-  const after = await q.evaluate(d => window.OFFERS.longDate(window.OFFERS.addWorkingDays(d, 1)), xmas);
-  await q.fill('#ofdt_builders', xmas); await q.waitForTimeout(100); out.xmasCalc = await q.textContent('[data-ccalc="builders"]');
-  expect(/falls in the Christmas break \(24 December to 5 January\), which doesn't count as working days/.test(out.xmasCalc) && out.xmasCalc.includes('The first working day after it is ' + after), 'Christmas break date explained: ' + out.xmasCalc);
+  const [after, before] = await q.evaluate(d => [window.OFFERS.fullDate(window.OFFERS.addWorkingDays(d, 1)), window.OFFERS.fullDate(window.OFFERS.onOrBefore(d))], xmas);
+  await q.fill('#ofdt_builders', xmas); await q.waitForTimeout(100); out.xmasCalc = await q.textContent('[data-ccalc="builders"]'); out.xmasWarn = await q.textContent('[data-cnw="builders"]').catch(() => '');
+  expect(/working days from today, so /.test(out.xmasCalc) && !/becomes|working day before/.test(out.xmasCalc) && (await q.inputValue('#ofdt_builders')) === xmas, 'a break date stays as chosen: ' + out.xmasCalc);
+  expect(/is not a working day/.test(out.xmasWarn) && out.xmasWarn.includes('It falls in the Christmas break, 24 December to 5 January.') && out.xmasWarn.includes('treated as the last working day before it: ' + before) && out.xmasWarn.includes('choose ' + after + ' or later'), 'Christmas break date: the strong warning: ' + out.xmasWarn);
   await q.fill('#ofdt_builders', b12); await q.waitForTimeout(100);
   // the dates panel and the one-week gap
   out.dates1 = await q.textContent('#ofDates'); expect(/Settlement/.test(out.dates1) && /15 working days after it goes unconditional/.test(out.dates1) && !(await q.$('[data-prob="gap"]')), 'usual settlement: no gap problem');
@@ -336,7 +338,11 @@ const AGENT = 'agent-test@example.com';
   out.luNote = await q.textContent('#ofLuNote'); expect(/All your conditions are|LIM's working days run to 15 January/.test(out.luNote), 'the shared date is said: ' + out.luNote);
   await q.fill('#ofLuDate', await addWD(12)); await q.waitForTimeout(150);
   out.linedDate = await q.$$eval('[data-fc$=":date"]', e => e.map(x => x.value)); expect(new Set(out.linedDate).size === 1 && out.linedDate[0] === await addWD(12) && (await q.inputValue('#ofLuDays')) === '', 'or every condition on one date');
-  expect(/All your conditions are to be satisfied or waived by/.test(await q.textContent('#ofLuNote')), 'one date for all');
+  // one shared date stays the same for every condition, whatever the run date; the LIM is warned only when that date is not a working
+  // day for it (the summer break runs to 15 January for the LIM), and the note never says the LIM's date differs
+  out.luDateNote = await q.textContent('#ofLuNote'); const luLimWorking = await q.evaluate(d => window.OFFERS.isWorkingDay(d, { lim: true }), out.linedDate[0]);
+  expect(/^All your conditions are to be satisfied or waived by /.test(out.luDateNote) && !/later than the others|LIM/.test(out.luDateNote), 'one date for all: ' + out.luDateNote);
+  expect(!!(await q.$('[data-cnw="lim"]')) === !luLimWorking && !(await q.$('[data-cnw="finance"]')) && !(await q.$('[data-cnw="builders"]')), 'the LIM warned only when the shared date is not a working day for it');
   // each can still be changed: finance counts 3 working days from when the builder's report is satisfied or waived
   await q.selectOption('#ofa_finance', 'builders'); await q.fill('#ofd_finance', '3'); await q.waitForTimeout(150);
   out.finAfter = await q.textContent('[data-ccalc="finance"]');

@@ -6717,10 +6717,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
     const r = OF.conditionDate(x, o.asAt, o.province);
     if (!r) return 'Enter the working days, or pick a date.';
-    if (x.date) { const bn = r.adjusted ? OF.breakNote(r.chosen, { province: o.province, lim: !!(OF.condInfo(x.key) || {}).lim }) : '';
-      if (bn && r.date <= o.asAt) return bn + ' Please pick that day or later.';
-      return `${r.days} working ${r.days === 1 ? 'day' : 'days'} from ${ctx.asAt ? 'the day the offer came in' : 'today'}, so ${L(r.date)}.` + (bn ? ' ' + bn + ' Under the agreement the date becomes the last working day before the break.' : r.adjusted ? ` ${L(r.chosen)} isn't a working day, so the date becomes the working day before.` : ''); }
+    // a chosen date is shown exactly as chosen, never moved (Tim, 8 December 2026); a date that is not a working day gets the strong
+    // warning or the stop under it (ofCondWarnHTML)
+    if (x.date) return `${r.days} working ${r.days === 1 ? 'day' : 'days'} from ${ctx.asAt ? 'the day the offer came in' : 'today'}, so ${L(r.date)}.`;
     return `That is ${L(r.date)}.`;
+  }
+  // the strong warning for a chosen date that is not a working day (wording approved by Tim, 9 December 2026): accent on accent-soft,
+  // a thick left border and an "!" mark. It informs and never blocks. w: { heading, lines }
+  const ofStrongHTML = (w, attr) => `<div class="of-strong" role="note" ${attr || ''}><span class="of-strong-mk" aria-hidden="true">!</span><div><p class="of-strong-h">${esc(w.heading)}</p>${w.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}</div></div>`;
+  // the stop in the same style: the date the agreement would treat it as is today or earlier, so the buyer is asked for another date
+  const ofStopHTML = (p, attr) => `<div class="of-strong of-stop" role="alert" ${attr || ''}><span class="of-strong-mk" aria-hidden="true">!</span><div><p class="of-strong-h">Please choose another date</p><p class="small">${esc(p.text)}</p></div></div>`;
+  // under a condition: its warning, or its stop (only for a chosen date that is not a working day)
+  function ofCondWarnHTML(ctx, F, key) {
+    const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), st = d.problems.find(p => p.kind === 'cond_past' && p.key === key && p.notWorking);
+    if (st) return ofStopHTML(st, `data-cstop="${esc(key)}"`);
+    const w = d.warnings.find(x => x.kind === 'cond_not_working' && x.key === key); return w ? ofStrongHTML(w, `data-cnw="${esc(key)}"`) : '';
+  }
+  function ofSettleWarnHTML(ctx, F) {
+    if (F.settlement.kind !== 'date') return '';
+    const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), st = d.problems.find(p => p.kind === 'settle_past' && p.notWorking);
+    if (st) return ofStopHTML(st, 'data-sstop="1"');
+    const w = d.warnings.find(x => x.kind === 'settle_not_working'); return w ? ofStrongHTML(w, 'data-snw="1"') : '';
   }
   function ofCustomHTML(ctx, x) {
     return `<label class="f" for="ofReq">Describe what you need, in your own words</label><textarea id="ofReq" rows="3" maxlength="600" data-fc="custom:request">${esc(x.request)}</textarea>
@@ -6744,6 +6761,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <span class="of-or">or</span><div><label class="f" for="ofdt_${c.key}">A date</label><input type="date" id="ofdt_${c.key}" min="${ofMinDate(ctx)}" data-fc="${c.key}:date" value="${esc(x.date || '')}"></div></div>
       <div class="of-from">${ofFromHTML(F, c, x)}</div>
       <p class="small of-calc" data-ccalc="${c.key}" aria-live="polite">${esc(ofCalcText(ctx, x, F))}</p>
+      <div data-cwarn="${c.key}" aria-live="polite">${ofCondWarnHTML(ctx, F, c.key)}</div>
       ${c.needs === 'detail' ? `<label class="f" for="ofdet_${c.key}">${esc(c.detailLabel)}</label><input type="text" id="ofdet_${c.key}" maxlength="300" data-fc="${c.key}:detail" value="${esc(x.detail)}" placeholder="${esc(c.detailHint || '')}">` : ''}
       ${c.needs === 'address' ? `<label class="f" for="ofSale">${esc(c.detailLabel)}</label><input type="text" id="ofSale" maxlength="300" data-f="sale_address" value="${esc(F.sale_address)}">` : ''}
       ${c.key === 'lawyer' ? `<p class="small of-lawnote" role="note">${esc(c.note)}</p>` : ''}
@@ -6764,7 +6782,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!F.line_up) return '';
     const st = OF.sameTiming(F.conditions); if (!st) return F.lu.days || F.lu.date ? 'Some conditions now have their own timing. Change the days or date here to line them all up again.' : 'Enter the working days or a date for all of them.';
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), dates = [...new Set(d.conditions.map(c => c.date).filter(Boolean))];
-    if (dates.length > 1 && F.conditions.some(c => c.key === 'lim')) return `All your conditions are on the same timing. Over summer the LIM's working days run to 15 January, so its date (${OF.longDate(d.conditions.find(c => c.key === 'lim').date)}) is later than the others.`;
+    // one shared date stays the same for every condition (never moved); where it is not a working day for one of them (the LIM over
+    // summer), that condition shows its own warning. Only shared working days can give the LIM a later date: that is a calculation.
+    if (st.startsWith('days:') && dates.length > 1 && F.conditions.some(c => c.key === 'lim')) return `All your conditions are on the same timing. Over summer the LIM's working days run to 15 January, so its date (${OF.longDate(d.conditions.find(c => c.key === 'lim').date)}) is later than the others.`;
     return dates.length ? `All your conditions are to be satisfied or waived by ${OF.longDate(dates[0])}.` : '';
   }
   function ofLineUpHTML(ctx, F) {
@@ -6791,7 +6811,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const rows = d.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))}<br><span class="small">${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : `${c.days} working ${c.days === 1 ? 'day' : 'days'}`}</span></td></tr>`).join('');
     return `<table class="sum of-dates">${rows}
       ${d.lastCondition ? `<tr><td>${latest ? 'Unconditional at the latest, if each condition takes all its time' : 'Unconditional, if every condition is met by its date'}</td><td>${esc(L(d.confirmation))}</td></tr>` : ''}
-      <tr><td>Settlement</td><td>${d.settlement ? esc(L(d.settlement)) + (F.settlement.kind === 'relative' ? `<br><span class="small">${esc(F.settlement.days)} working days after it goes unconditional</span>` : d.settlementAdjusted ? '<br><span class="small">The date you picked isn\'t a working day, so it becomes the working day before.</span>' : '') : 'Choose below'}</td></tr></table>
+      <tr><td>Settlement</td><td>${d.settlement ? esc(L(d.settlement)) + (F.settlement.kind === 'relative' ? `<br><span class="small">${esc(F.settlement.days)} working days after it goes unconditional</span>` : d.settlementNotWorking ? '<br><span class="small">Not a working day: see the note under your settlement date.</span>' : '') : 'Choose below'}</td></tr></table>
       <p class="small">Counted from ${ctx.asAt ? 'the day the offer came in' : 'today'}, in working days as the agreement defines them (weekends, public holidays, ${esc((OF.PROVINCES[ofOpts(ctx).province] || { name: 'the province\'s' }).name)} Anniversary Day, and 24 December to 5 January). On the agreement they count from the day everyone signs, so they may move a little.</p>
       ${d.unknownYear ? '<p class="small">Some of these dates are too far ahead for the holiday list. Tim will check them.</p>' : ''}
       ${d.problems.filter(p => ['gap', 'cond_past', 'settle_past'].includes(p.kind)).map(p => `<div class="card warnc tight of-prob" data-prob="${p.kind}"><p class="small" style="margin:0">${esc(p.text)}${p.kind === 'gap' ? ' Please change your dates, or tick below and Tim will help.' : ''}</p></div>`).join('')}
@@ -6801,7 +6821,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (F.kiwisaver !== true && F.kiwisaver !== false) return '';
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx));
     return `<div class="card ${F.kiwisaver ? 'note' : 'okc'} tight of-dep" data-dep="${F.kiwisaver ? 'lawyer' : 'nzret'}"><p class="small" style="margin:0"><strong>Where your deposit goes.</strong> ${esc(OF.depositText(F.kiwisaver))}</p></div>
-      ${d.warnings.map(w => `<div class="card warnc tight of-warn" data-warn="${w.kind}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}`;
+      ${d.warnings.filter(w => /^ks_/.test(w.kind)).map(w => `<div class="card warnc tight of-warn" data-warn="${w.kind}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}`;
   }
   function ofPeopleHTML(F) {
     return F.purchasers.map((p, i) => `<div class="card tight of-person" data-pi="${i}"><div class="of-phead"><h3>Purchaser ${i + 1}</h3>${F.purchasers.length > 1 ? `<button class="btn link" type="button" data-prm="${i}">Remove</button>` : ''}</div>
@@ -6844,7 +6864,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sec('settle', 'Settlement date', `<p class="small">The day you pay the balance and get the keys.</p><div class="choices">
         ${ofRadio('settle', 'relative', S.kind, 'A number of working days after the agreement goes unconditional', 'The usual is 15 working days.')}
         ${ofRadio('settle', 'date', S.kind, 'A set date')}</div>
-        <div class="of-settle" id="ofSettleIn">${S.kind === 'date' ? `<label class="f" for="ofSetDate">Settlement date</label><input type="date" id="ofSetDate" min="${ofMinDate(ctx)}" data-fs="date" value="${esc(S.date)}">` : `<label class="f" for="ofSetDays">Working days after unconditional</label><input type="number" id="ofSetDays" min="1" max="250" inputmode="numeric" data-fs="days" value="${esc(S.days)}" style="max-width:120px">`}</div>`)}
+        <div class="of-settle" id="ofSettleIn">${S.kind === 'date' ? `<label class="f" for="ofSetDate">Settlement date</label><input type="date" id="ofSetDate" min="${ofMinDate(ctx)}" data-fs="date" value="${esc(S.date)}">` : `<label class="f" for="ofSetDays">Working days after unconditional</label><input type="number" id="ofSetDays" min="1" max="250" inputmode="numeric" data-fs="days" value="${esc(S.days)}" style="max-width:120px">`}</div>
+        <div id="ofSetWarn" aria-live="polite">${ofSettleWarnHTML(ctx, F)}</div>`)}
       ${sec('dates', 'Your dates', `<div id="ofDates">${ofDatesHTML(ctx, F)}</div>`)}
       ${sec('deposit', 'KiwiSaver and your deposit', `<p class="small">Will any KiwiSaver funds go into the deposit?</p><div class="choices two">${ofRadio('kiwisaver', 'yes', ofYes(F.kiwisaver), 'Yes')}${ofRadio('kiwisaver', 'no', ofYes(F.kiwisaver), 'No')}</div><div id="ofDeposit">${ofDepositHTML(ctx, F)}</div>`)}
       ${sec('chattels', 'Chattels', `<p class="small">Chattels are the items that stay with the property, such as blinds, light fittings or a heat pump.</p>
@@ -6892,6 +6913,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const save = () => ofStore(ctx, F);
     const light = () => {   // the parts that follow every change
       $$('[data-ccalc]', root).forEach(p => { const x = F.conditions.find(c => c.key === p.dataset.ccalc); if (x) p.textContent = ofCalcText(ctx, x, F); });
+      $$('[data-cwarn]', root).forEach(p => { const h = ofCondWarnHTML(ctx, F, p.dataset.cwarn); if (p.innerHTML !== h) p.innerHTML = h; });
+      const sw = $('#ofSetWarn'); if (sw) { const h = ofSettleWarnHTML(ctx, F); if (sw.innerHTML !== h) sw.innerHTML = h; }
       const lu = $('#ofLuNote'); if (lu) lu.textContent = ofLuNote(ctx, F);
       const ts = $('#ofTimingSay'), cx = F.conditions.find(c => c.key === 'custom'); if (ts && cx) ts.textContent = ofTimingSay(cx);
       $('#ofDates').innerHTML = ofDatesHTML(ctx, F); $('#ofDeposit').innerHTML = ofDepositHTML(ctx, F);
@@ -7073,6 +7096,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* ───── Tim's side ───── */
+  // a warning on Tim's screens: a chosen date that is not a working day in the strong style with his own wording (approved 9 December
+  // 2026: the date is never changed for him); the KiwiSaver warnings as before. attr: the data attribute the screen marks it with.
+  function ofTimWarnHTML(w, attr) {
+    if (w.notWorking && /_not_working$/.test(w.kind)) { const iso = w.notWorking.chosen, t = OF.timDateItem(w.notWorking, w.kind === 'settle_not_working' ? 'Settlement' : OF.shortName(w.key), OF.fullDate(iso).replace(/^\S+ /, ''));
+      return ofStrongHTML(t, `${attr}="${esc(w.kind)}" data-nwkey="${esc(w.key)}"`); }
+    return `<div class="card warnc tight${attr === 'data-warn' ? ' of-warn' : ''}" ${attr}="${esc(w.kind)}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`;
+  }
   async function ofKs() { const r = await ofSafe(sb.from('offer_settings').select('ks_warn_working_days')); return ((r || [])[0] || {}).ks_warn_working_days || OF.KS_DAYS_DEFAULT; }
   async function ofWording() { const r = await ofSafe(sb.from('offer_clauses').select('key,wording')); const w = {}; (r || []).forEach(x => { if (x.wording) w[x.key] = x.wording; }); return w; }
   async function viewOfferNew(pid) {
@@ -7150,7 +7180,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `<div class="card warnc tight" id="ofGap"><p class="small" style="margin:0"><strong>The last condition date is ${chk.gapDays} ${chk.gapDays === 1 ? 'day' : 'days'} before settlement.</strong> It should be at least a week, so the buyer's lawyer has time to prepare for settlement. You can accept it, with your reason.</p>
             <label class="f" for="ofGapWhy">Your reason <span class="opt">(kept on the offer)</span></label><textarea id="ofGapWhy" rows="2" maxlength="500"></textarea>
             <div class="toolbar"><button class="btn ghost" type="button" id="ofGapOk">Accept these dates anyway</button></div><div class="err" id="ofGapErr" role="alert"></div></div>`) : ''}
-      ${chk.warnings.map(w => `<div class="card warnc tight of-warn" data-warn="${w.kind}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}
+      ${chk.warnings.map(w => ofTimWarnHTML(w, 'data-warn')).join('')}
       <h2>The offer${fixes.length ? ' as it stands' : ''}</h2>
       <div class="card tight">${ofSummaryHTML(d, ctx, o.as_at)}</div>
       ${fixes.length ? `<h2>What they sent</h2><details class="card tight" id="ofOrig" open><summary class="small">The original, unchanged</summary>${ofSummaryHTML(o.submission || {}, ctx, o.as_at)}</details>
@@ -7757,7 +7787,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small" style="margin:6px 0 0">Counted from ${esc(L(o.as_at))}, the day the offer came in. A change to a condition's timing here is a correction to the offer, so these follow it.</p>
       ${gap ? `<div class="card warnc tight" data-drwarn="gap"><p class="small" style="margin:0">${esc(gap.text)}${o.gap_override_reason ? ` You accepted this: "${esc(o.gap_override_reason)}".` : ' Accept it on the offer with your reason, or change the dates.'}</p></div>` : ''}
       ${chk.problems.filter(x => x.kind === 'cond_chain').map(x => `<div class="card warnc tight" data-drwarn="chain"><p class="small" style="margin:0">${esc(x.text)}</p></div>`).join('')}
-      ${chk.warnings.map(w => `<div class="card warnc tight" data-drwarn="${esc(w.kind)}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}</section>`;
+      ${chk.warnings.map(w => ofTimWarnHTML(w, 'data-drwarn')).join('')}</section>`;
   }
   // Tim's review screen
   async function viewDraftReview(did) {
@@ -7790,7 +7820,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${block.length ? `<ul class="dr-list">${block.map(n => `<li class="dr-need" data-need="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
         ${acks.length ? `<ul class="dr-list" id="drAcks">${acks.map(n => `<li><label class="choice cb"><input type="checkbox" data-ack="${esc(n.id)}" ${ap && (ap.checked || []).includes(n.id) ? 'checked' : ''} ${ap ? 'disabled' : ''}><span class="mark"></span><span><span class="ct dr-need">${esc(n.text)}</span><span class="cd">Tick once you have checked it on the page</span></span></label></li>`).join('')}</ul>` : ''}
         ${!block.length && !acks.length ? '<p class="small" id="drNoNeeds">Nothing is waiting on you before approval.</p>' : ''}
-        ${check.length ? `<details class="of-more" open><summary class="small">To check (${check.length})</summary><ul class="dr-list">${check.map(n => `<li class="small" data-check="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul></details>` : ''}</section>
+        ${check.length ? `<details class="of-more" open><summary class="small">To check (${check.length})</summary><ul class="dr-list">${check.map(n => /^(date_not_working_|settlement_not_working$)/.test(n.id) ? `<li data-check="${esc(n.id)}">${ofStrongHTML({ heading: n.text.split('. ')[0], lines: [n.text.slice(n.text.indexOf('. ') + 2)] })}</li>` : `<li class="small" data-check="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul></details>` : ''}</section>
       <section class="card" id="drPagesRv"><h2>The drafted pages</h2><p class="small">Every place filled or marked is highlighted and numbered. Placeholders are in yellow.${newest && !ap ? ' You can mark an area on any page, or tap a filled place to move or resize it. Marks are only ever added; the printed form is never changed.' : ''}</p>
         <div class="dr-nav"><label class="sr" for="drRvPick">Page</label><select id="drRvPick">${pagesWith.map(n => `<option value="${n}">Page ${n} (${boxes.filter(x => x.page === n).length})</option>`).join('')}</select>
           <span class="dr-zoom"><button class="btn link" type="button" id="drZoomOut" aria-label="Zoom out">&minus;</button><span id="drZoomV">100%</span><button class="btn link" type="button" id="drZoomIn" aria-label="Zoom in">+</button></span></div>

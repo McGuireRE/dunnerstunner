@@ -158,6 +158,13 @@ const base = () => ({
   { // the lawyers' details come with where they came from, for Tim (sources)
     const b = base(); b.sources = ["The vendors' lawyer isn't on the agreement's contact page: taken from the lawyer the agency agreement was sent to. Check they are acting on this sale."];
     ok(M.agreedDrafts(b).notes.includes(b.sources[0]), 'the source note is passed to Tim'); }
+  // a chosen date that is not a working day (Tim, 8 and 9 December 2026): never moved; Tim is told what the agreement would treat it as
+  { const b = base(); delete b.terms.as_drafted.d_lim; delete b.terms.as_drafted.settlement; b.terms.conditions = (b.terms.conditions || []).map(c => c.key === 'lim' ? { key: 'lim', date: '2027-01-06' } : c);
+    b.terms.settlement = { kind: 'date', date: '2027-02-13' }; const x = M.agreedDrafts(b);
+    has(x.purchasers.body, 'Wednesday 6 January 2027', 'the LIM due date as chosen, never moved');
+    ok(x.notes.includes('LIM: Wednesday 6 January 2027 is not a working day. Under clause 1.3 it would be treated as Wednesday 23 December 2026. Nothing has been changed; check it with the lawyers.'), 'Tim told about the LIM date: ' + JSON.stringify(x.notes.filter(n => /working day/.test(n))));
+    ok(x.notes.includes('Settlement: Saturday 13 February 2027 is not a working day. Under clause 1.3 it would be treated as Friday 12 February 2027. Nothing has been changed; check it with the lawyers.'), 'and about a Saturday settlement');
+    ok(!x.purchasers.body.includes('clause 1.3') && !x.vendors.body.includes('clause 1.3'), 'the note is for Tim, not in the emails'); }
   // never a guess: a missing due date, lawyer or settlement becomes a blank
   { const b = base(); delete b.terms.as_drafted.d_lim; b.vendorLawyer = {}; b.terms.as_drafted.settlement = '15 working days after confirmation'; b.terms.settlement = { kind: 'relative', days: 15 };
     const x = M.agreedDrafts(b);

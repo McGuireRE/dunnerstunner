@@ -228,6 +228,7 @@ Choices made while Tim was asleep (each easy to change):
 2. GST: the GST line on the front page is about the vendor, so Tim fills it in. The buyer's own answer goes only on Schedule 1, 2(a).
 3. Condition dates given as working days are counted from the day of the draft. They show as a full date ("8 December 2026"), or as
    the date and the working days if Tim chooses. A date that isn't a working day becomes the working day before, with a note.
+   (Replaced 9 December 2026: a chosen date is never moved. See "Never move a chosen date" below.)
 4. Settlement: when the offer differs from what the portal printed, every printed line is struck through and the offer's
    settlement is written below, with a note to check.
 5. Clause 22.0: when the working days printed differ, the printed number is struck through and the new number is written in the
@@ -858,6 +859,32 @@ Going live, with Tim's approval, in order: (1) the rollback test on the live pro
 every line lower case, nothing left behind); (2) apply 029; (3) merge and push; (4) redeploy offer-sign pinned to that commit (JWT off,
 as now). In-flight Round 1 signings released before 029 carry on; a new release, presentation or a change of method needs the chattels
 initials, which the screens now make.
+
+## Never move a chosen date, warn strongly (Tim, 8 and 9 December 2026; branch `offer-dates-never-move`, from main d2eac86)
+Tim, 8 December: "I certainly dont want the lim earlier. I don't want dates moved automatically at all, just strong warnings".
+9 December, 1:57pm: approved the warning wording ("1. yes") and that a date the agreement would treat as already gone stays a stop
+("2. yes, stop"). No migration; no edge function deployed.
+- A date the buyer chooses (a condition or settlement) is never changed: not on the form, in what is stored, on Tim's screens, on the
+  agreement ("on or before" the chosen date), in the emails or in any check. `conditionDate` returns the chosen date; `checkDates`
+  sets `settlement` to the chosen date. `adjusted` is always false and `settlementAdjusted` is gone.
+- Dates worked out from working days (and "N working days after another condition") are calculations and are unchanged.
+- Not a working day: `notWorkingInfo` gives why (the Christmas break, named first, to 15 January for the LIM; a Saturday or Sunday; the
+  named holiday), `treatedAs` (`onOrBefore`, clause 1.3: now only for the warning and the stop) and `next` (the first working day
+  after it). `checkDates` adds `cond_not_working` / `settle_not_working` warnings (`heading`, `lines`, `notWorking`); they never block.
+- The stop stays: if `treatedAs` is today or earlier, a `cond_past` / `settle_past` problem asks for another date and names the first
+  working day to pick. A chosen date that is itself today or earlier keeps "needs to be after today".
+- Cautious reading: the one-week gap and the KiwiSaver settlement count run from the latest a condition could fall (its chosen date) to
+  the earliest settlement could fall (`settlementEarliest`: the treated-as date when the chosen settlement is not a working day).
+- Buyer's form: the strong warning (accent on accent-soft, thick left border, "!") under the condition (`[data-cnw]`) or settlement
+  (`[data-snw]`); the stop in the same style (`[data-cstop]`, `[data-sstop]`). The line-up note no longer says the LIM's date differs
+  for a shared date (only shared working days can give the LIM a later, calculated date).
+- Tim: his item ("LIM: the date is not a working day ...") on the offer view and the review's dates panel, and as a To check item on
+  the draft (`date_not_working_<key>`, `settlement_not_working`, replacing `moved_<key>` and `settlement_moved`), in the same style.
+  The agreed emails' notes for Tim say what a not-working date would be treated as.
+- Existing offers and drafts are left as they are (the 4 live test offers hold no chosen dates). Drafts made before this may still hold
+  an old moved date in their stored text; nothing rewrites them.
+- Go-live: `offer-sign` bundles offers-core, draft-core and mail-core, so it needs redeploying pinned to this commit for Tim's agreed
+  email notes to follow. `offer-public` and `offer-draft` do not use these date functions.
 
 ## Offers fixes 3 (Tim's decisions of 25 and 26 November 2026; branch `offers-fixes-3`, from main 92ebdd3)
 

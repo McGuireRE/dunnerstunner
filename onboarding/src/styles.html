@@ -736,6 +736,14 @@ body.is-agent .tr-help { display: none; }
 .of-when input { width: 100%; }
 .of-or { padding-bottom: 12px; color: var(--muted); font-size: 14px; }
 .of-calc { margin: 6px 0 0; }
+/* a chosen date that is not a working day (Tim, 9 December 2026): strong, red, never blocking; the stop uses the same look */
+.of-strong { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0 0; padding: 10px 12px; background: var(--accent-soft); color: var(--ink); border-left: 6px solid var(--accent); border-radius: 8px; overflow-wrap: anywhere; }
+.of-strong-mk { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); font-weight: 700; line-height: 1; }
+.of-strong > div { min-width: 0; }
+.of-strong-h { margin: 1px 0 4px; font-weight: 700; color: var(--accent); }
+.of-strong p.small { margin: 0 0 4px; color: var(--ink); }
+.of-strong p.small:last-child { margin-bottom: 0; }
+.dr-list li > .of-strong { margin: 4px 0; }
 .of-lawnote { background: var(--accent-soft); border-radius: 6px; padding: 8px 10px; }
 .of-other { margin: 10px 0 4px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; }
 .of-other > summary { cursor: pointer; font-weight: 500; }

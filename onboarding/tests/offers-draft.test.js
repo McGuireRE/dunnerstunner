@@ -521,6 +521,44 @@ const sha = b => crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'
   out.padWhite = await q.evaluate(() => getComputedStyle(document.querySelector('.dr-pg')).backgroundColor); expect(out.padWhite === 'rgb(255, 255, 255)', 'pages stay white in dark mode');
 
   // ── 10. a signed-in vendor, and anyone not signed in, see and do nothing ──
+  // ── 9z. a chosen date that is not a working day: drafted exactly as chosen, with Tim's item in the strong style (Tim, 8 and 9 December
+  // 2026: never moved). Dates computed around today: the next summer break for which the LIM date is still ahead, on a day that is a
+  // working day for finance (so only the LIM is warned), and a Saturday settlement in February.
+  process.stderr.write('step 9z\n');
+  {
+    const td = O.nzToday(), ty = +td.slice(0, 4), Y = td <= `${ty}-12-22` ? ty + 1 : ty + 2;
+    let limD = `${Y}-01-06`; while (!O.isWorkingDay(limD, { province: 'otago' })) limD = O.addDays(limD, 1);
+    let setD = `${Y}-02-10`; while (O.dow(setD) !== 6) setD = O.addDays(setD, 1);
+    const offZ = (await rpc(p, 'agent_offer_add', { p_property: 'P1', p_offer: offer({ conditions: [{ key: 'finance', date: limD }, { key: 'lim', date: limD }], settlement: { kind: 'date', date: setD } }) })).data;
+    const Z = await mk(390, 'light'); const z = Z.p; await z.goto(BASE);
+    await z.evaluate(([dd, a]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([a])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: a } })); localStorage.setItem('mockdb', JSON.stringify(dd)); }, [await db(p), AGENT]);
+    await z.goto(BASE); await z.waitForTimeout(600);
+    await z.evaluate(async ([pth, b64]) => { const u = Uint8Array.from(atob(b64), c => c.charCodeAt(0)); (window.__repoBlobs ||= {})[pth] = new Blob([u], { type: 'application/pdf' }); }, [doc1.path, blank.toString('base64')]);
+    await z.click('#navDash'); await z.waitForTimeout(400); await z.click('tr[data-prop="P1"]'); await z.waitForSelector('#offTile'); await z.click(`[data-offer="${offZ}"]`); await z.waitForSelector('#drOffer');
+    const limNw = O.notWorkingInfo(limD, { province: 'otago', lim: true }), limItem = O.timDateItem(limNw, 'LIM', D.fullDate(limD));
+    expect((await z.textContent('[data-warn="cond_not_working"][data-nwkey="lim"]').catch(() => '')).includes(limItem.lines[1]), "the offer view: Tim's LIM item before drafting");
+    await z.click('#drDraftBtn'); await z.waitForSelector('#drReview', { timeout: 30000 }); await z.waitForSelector('#drRvCanvas .dr-box');
+    const dz = (await db(z)).offer_drafts.find(x => x.offer_id === offZ), I = id => dz.placed.find(x => x.id === id) || {};
+    out.z = { lim: I('d_lim').text, fin: I('d_finance').text, set: I('settlement').text, limD, setD, needs: dz.needs.map(n => n.id).filter(x => /not_working|moved/.test(x)) };
+    expect(I('d_lim').text === D.fullDate(limD) && I('d_finance').text === D.fullDate(limD), 'both condition dates drafted exactly as chosen: ' + JSON.stringify(out.z));
+    expect(out.z.needs.join() === 'settlement_not_working,date_not_working_lim', 'Tim told about the LIM and the Saturday settlement only, never "moved": ' + out.z.needs);
+    const tz = await pdfText(await blob(z, dz.path));
+    expect(tz[0].includes(D.fullDate(limD)) && !tz.join('\n').includes(D.fullDate(O.onOrBefore(limD, { lim: true }))), 'the PDF carries the chosen date, never the treated-as date');
+    const nz = dz.needs.find(n => n.id === 'date_not_working_lim');
+    expect(nz && !nz.blocking && nz.text === limItem.heading + '. ' + limItem.lines.join(' '), "Tim's item in the approved words, To check: " + (nz && nz.text));
+    out.zItem = await z.textContent('[data-check="date_not_working_lim"] .of-strong').catch(() => '');
+    expect(out.zItem.includes('LIM: the date is not a working day') && out.zItem.includes('Nothing has been changed for you.') && await z.isVisible('[data-check="date_not_working_lim"] .of-strong-mk'), 'the review screen shows it in the strong style');
+    expect(await z.isVisible('#drDates [data-drwarn="cond_not_working"]') && await z.isVisible('#drDates [data-drwarn="settle_not_working"]'), "the review's dates panel: both in the strong style");
+    expect(!(await side(z)), 'review at 390 px: no sideways scroll');
+    await z.locator('[data-check="date_not_working_lim"]').screenshot({ path: path.join(__dirname, 'out', 'draft_notworking_item.png') });
+    // the LIM's date line on the drafted page, zoomed in, for Tim to see
+    for (let i = 0; i < 4; i++) { await z.click('#drZoomIn'); await z.waitForTimeout(250); }
+    const lb = z.locator('#drRvCanvas [data-id="d_lim"]'); await lb.scrollIntoViewIfNeeded(); await z.evaluate(() => { const e = document.querySelector('#drRvCanvas [data-id="d_lim"]'); e.scrollIntoView({ block: 'center', inline: 'center' }); });
+    await z.waitForTimeout(300); const bb = await lb.boundingBox();
+    if (bb) await z.screenshot({ path: path.join(__dirname, 'out', 'draft_notworking_page.png'), clip: { x: 0, y: Math.max(0, bb.y - 140), width: 390, height: 260 } });
+    await Z.ctx.close();
+  }
+
   process.stderr.write('step 10\n');
   const V = await mk(390, 'light'); const v = V.p; await v.goto(BASE);
   await v.evaluate(dd => { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(dd)); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'vendor@example.com' } })); }, await db(q)); await v.goto(BASE); await v.waitForTimeout(800);
