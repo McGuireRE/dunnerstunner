@@ -6987,7 +6987,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const coarse = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
     const settleDate = t => { if (!t || t.type !== 'date') return;
       const refused = judge(t);
-      if (!refused && t.dataset.lu === 'date' && F.lu.date && applyLineUp()) { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
+      // the shared date is applied once, when it is new: leaving the box again later never undoes a condition changed since
+      if (!refused && t.dataset.lu === 'date' && F.lu.date && F.lu.date !== ctx.luApplied && applyLineUp()) { ctx.luApplied = F.lu.date; $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); }
       light(); save(); };
     // moving between the day, month and year inside one date box also sends a focusout (to the same box): that is not leaving it
     // which date box the person is in (moving between its day, month and year sends a focusout and a focusin to the same box)
@@ -7000,7 +7001,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const t = e.target, v = t.value;
       // another way of timing a condition (working days, or after another condition) clears its refusal box; so do working days for all
       if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
-      if (t.dataset.lu === 'days' && v !== '') delete ctx.refused.lineup;
+      if (t.dataset.lu === 'days' && v !== '') { delete ctx.refused.lineup; ctx.luApplied = null; }
       if (t.dataset.f) F[t.dataset.f] = v;
       else if (t.dataset.fl) F.lawyer[t.dataset.fl] = v;
       else if (t.dataset.fp) { const [i, k] = t.dataset.fp.split(':'); if (F.purchasers[+i]) F.purchasers[+i][k] = v; }
@@ -7051,7 +7052,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.dataset.use) { const [target, iso] = t.dataset.use.split('|'); if (!OF.isDate(iso)) return;
         let fid = '';
         if (target === 's') { F.settlement.date = iso; delete ctx.refused.settlement; fid = '#ofSetDate'; const f = $(fid); if (f) f.value = iso; }
-        else if (target === 'lu') { F.lu = { days: '', date: iso }; delete ctx.refused.lineup; fid = '#ofLuDate'; const f = $(fid), g = $('#ofLuDays'); if (f) f.value = iso; if (g) g.value = '';
+        else if (target === 'lu') { F.lu = { days: '', date: iso }; ctx.luApplied = iso; delete ctx.refused.lineup; fid = '#ofLuDate'; const f = $(fid), g = $('#ofLuDays'); if (f) f.value = iso; if (g) g.value = '';
           if (applyLineUp()) { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); } }
         else { const key = target.slice(2), x = F.conditions.find(c => c.key === key); if (!x) return; x.date = iso; x.days = ''; x.after = ''; delete ctx.refused[key];
           fid = `#ofdt_${key}`; const f = $(fid), g = $(`#ofd_${key}`), a = $(`#ofa_${key}`); if (f) f.value = iso; if (g) g.value = ''; if (a) a.value = ''; }

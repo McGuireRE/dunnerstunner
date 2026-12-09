@@ -361,7 +361,7 @@ const AGENT = 'agent-test@example.com';
   // a loop is refused plainly
   await q.selectOption('#ofa_builders', 'finance'); await q.fill('#ofd_builders', '2'); await q.waitForTimeout(150);
   expect(/wait for each other, so none of them would ever start/.test(await q.textContent('[data-ccalc="builders"]')), 'a loop is explained under the condition');
-  await q.click('#ofSend'); await q.waitForTimeout(200); expect(/wait for each other/.test(await q.textContent('[data-secerr="conds"]')) && !JSON.parse(await q.evaluate(() => localStorage.getItem('offerCalls'))).slice(-1).includes('submit'), 'and stops sending');
+  await q.click('#ofSend'); await q.waitForTimeout(200); out.dbgLoop = await q.textContent('[data-secerr="conds"]'); expect(/wait for each other/.test(out.dbgLoop) && !JSON.parse(await q.evaluate(() => localStorage.getItem('offerCalls'))).slice(-1).includes('submit'), 'and stops sending');
   await q.selectOption('#ofa_builders', ''); await q.fill('#ofd_builders', '10'); await q.waitForTimeout(150);
   // the LIM waits for finance: its date over summer follows the LIM rule, shown as the latest
   await q.selectOption('#ofa_lim', 'finance'); await q.fill('#ofd_lim', '2'); await q.waitForTimeout(150);
