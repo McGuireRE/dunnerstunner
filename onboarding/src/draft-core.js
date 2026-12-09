@@ -341,8 +341,6 @@
   const fullDate = iso => { const [y, m, d] = String(iso).split('-').map(Number); return `${d} ${MONTHS[m - 1]} ${y}`; };
   const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   // "Friday 5 December 2026"
-  // Tim's item for a chosen date that is not a working day (wording approved 9 December 2026): the heading, then the plain lines
-  const notWorkingText = (nw, name, plain) => { const t = OF.timDateItem(nw, name, plain); return t.heading + '. ' + t.lines.join(' '); };
   const dayDate = iso => { const [y, m, d] = String(iso).split('-').map(Number); return `${WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${fullDate(iso)}`; };
   // what each printed condition's date is called on the front page
   const DATE_NAMES = { finance: 'finance date', lim: 'LIM date', builders: 'building report date', toxicology: 'toxicology report date', oia: 'OIA date', land_act: 'Land Act date' };
@@ -476,14 +474,17 @@
     // deposit: the blank's own (printed) unless it has none
     const dp = P('deposit'); if (dp && dp.printed) need('deposit', `Deposit: the blank already says "${dp.printed.slice(0, 120)}". Left as it is.`, false);
     else if (dp) need('deposit_empty', 'Deposit: the blank has no deposit filled in. Add it.', true);
+    // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
+    // last condition date. Each blocks approval with Tim's line, and is never drafted.
+    const refused = OF && OF.REFUSED ? OF.checkDates(d, { asAt: today, province }).problems.filter(p => OF.REFUSED.includes(p.kind)) : [];
+    const refusedOf = k => refused.find(p => p.key === k);
+    refused.forEach(p => need(p.kind === 'cond_not_working' ? 'date_not_working_' + p.key : p.kind === 'settle_before' ? 'settlement_before' : 'settlement_not_working', p.timText, true));
     // settlement
     const s = d.settlement || {}, sp = P('settlement');
     let settleText = '';
-    // a chosen settlement date goes on the agreement exactly as chosen (Tim, 8 December 2026: never moved). When it is not a working day,
-    // Tim is told plainly what the agreement would treat it as, and checks it with the buyer.
-    if (s.kind === 'date' && s.date) { settleText = fullDate(s.date);
-      const nw = OF && OF.notWorkingInfo && OF.isDate(s.date) ? OF.notWorkingInfo(s.date, { province }) : null;
-      if (nw) need('settlement_not_working', notWorkingText(nw, 'Settlement', fullDate(s.date)), false); }
+    // a chosen settlement date goes on exactly as chosen (never moved). One that breaks the rules (not a working day, or on or before the
+    // last condition date: Tim, 9 December 2026) is never drafted: it blocks, and its place is left for Tim once he corrects the offer
+    if (s.kind === 'date' && s.date) settleText = refusedOf('settlement') ? '' : fullDate(s.date);
     else if (s.kind === 'relative' && +s.days >= 1) settleText = daysWords(+s.days) + ' from the date of confirmation of this agreement';
     if (sp && sp.printed) {
       const same = s.kind === 'relative' && numberIn(sp.printed) === +s.days && /working day/i.test(sp.printed) && /confirmation/i.test(sp.printed);
@@ -505,27 +506,27 @@
     const shortRef = k => FRONT[k] ? `clause ${FRONT[k]}` : k === 'lawyer' ? 'clause 22.0' : `further term [[FT.${RK}:${k}]]`;
     const wdays = n => `${n} working ${+n === 1 ? 'day' : 'days'}`;
     // a chosen condition date that is not a working day: written exactly as chosen, and Tim is told (it replaces the old "moved" item)
-    const movedNeed = (c, r) => { if (r && r.notWorking) need('date_not_working_' + c.key, notWorkingText(r.notWorking, OF.shortName(c.key), fullDate(r.date)), false); };
+    // a chosen condition date that is not a working day is never drafted: a placeholder stands in its place (blocking), never a moved date
+    const heldText = c => `[Tim to choose a working day for the ${OF ? OF.shortName(c.key) : c.key} date]`;
     // {timing}: the phrase for each way of satisfying a condition, in full
     const timingPhrase = c => { const m = mode(c), n = Math.floor(+c.days);
       if (m === 'after') return `within ${wdays(n)} of the date ${refOf(c.after)} is satisfied or waived`;
-      if (m === 'date') { const r = OF ? OF.conditionDate(c, today, province, conds) : null; movedNeed(c, r); return `on or before ${dayDate(r ? r.date : c.date)}`; }
+      if (m === 'date') { if (refusedOf(c.key)) return heldText(c); const r = OF ? OF.conditionDate(c, today, province, conds) : null; return `on or before ${dayDate(r ? r.date : c.date)}`; }
       return `within ${wdays(n)} of the date of this agreement`; };
     // {timing_date}: the same timing as a defined date, for the further terms that set out a printed condition's date ("The finance date is
     // the date that is 5 working days after the date ..."; "... after the date of this agreement"; "... is Friday 5 December 2026")
     const timingDatePhrase = c => { const m = mode(c), n = Math.floor(+c.days);
       if (m === 'after') return `the date that is ${wdays(n)} after the date ${refOf(c.after)} is satisfied or waived`;
-      if (m === 'date') { const r = OF ? OF.conditionDate(c, today, province, conds) : null; movedNeed(c, r); return dayDate(r ? r.date : c.date); }
+      if (m === 'date') { if (refusedOf(c.key)) return heldText(c); const r = OF ? OF.conditionDate(c, today, province, conds) : null; return dayDate(r ? r.date : c.date); }
       return `the date that is ${wdays(n)} after the date of this agreement`; };
     const TOKEN_RE = /\{(date|timing|timing_date)\}/, TOKENS_RE = /\{(date|timing|timing_date)\}/g;
     // {date} and the printed date lines: a full date (from working days counted from today, or the date chosen). For a condition that
     // waits for another there is no date to give, so {date} becomes the timing phrase and Tim checks the sentence still reads right.
     const dateText = c => { if (!OF) return c.date || `${c.days} working days`;
       if (mode(c) === 'after') { need('date_after_' + c.key, `${labelOf(c.key)} waits for ${labelOf(c.after)}, so where its wording has {date} it now reads "${timingPhrase(c)}". Check the sentence still reads right.`, false); return timingPhrase(c); }
-      const r = OF.conditionDate(c, today, province, conds); if (!r) return ''; movedNeed(c, r);
-      // a chosen date that is not a working day goes on alone: a working-day count would only reach the date it would be treated as,
-      // and the agreement must not contradict itself
-      return fmt === 'date_days' && !r.notWorking ? `${fullDate(r.date)} (${r.days} working ${r.days === 1 ? 'day' : 'days'})` : fullDate(r.date); };
+      if (refusedOf(c.key)) return heldText(c);
+      const r = OF.conditionDate(c, today, province, conds); if (!r) return '';
+      return fmt === 'date_days' ? `${fullDate(r.date)} (${r.days} working ${r.days === 1 ? 'day' : 'days'})` : fullDate(r.date); };
     // a clause's wording with its tokens filled in; tokens: whether {date} or {timing} was used (then nothing is added after it)
     const fill = (w, c, extra) => { const tokens = TOKEN_RE.test(w);
       let s = w; Object.entries(extra || {}).forEach(([k, v]) => { s = s.split('{' + k + '}').join(v); });
@@ -579,7 +580,7 @@
         need('clause22_after', `Lawyer's approval waits for ${labelOf(law.after)}. ${dp22 && dp22.printed ? 'The working days printed in clause 22.0 are struck out and' : 'Clause 22.0'} "see further term [[TERM.${RK}:${id}]]" is written there; further term [[TERM.${RK}:${id}]] sets out the time. Check both.`, false);
       }
       else { const r = OF ? OF.conditionDate(law, today, province, conds) : null, n = law.days ? +law.days : r ? r.days : null, dp22 = P('clause22_days');
-        if (n && dp22) { if (dp22.printed) { if (numberIn(dp22.printed) !== n) { strike('clause22_days_struck', dp22, "Clause 22.0: the working days already on the blank, struck out");
+        if (n && dp22 && !refusedOf('lawyer')) { if (dp22.printed) { if (numberIn(dp22.printed) !== n) { strike('clause22_days_struck', dp22, "Clause 22.0: the working days already on the blank, struck out");
               // the new count goes in the margin at the end of that line, with a caret under the struck word, so it never touches the line above;
               // only with no margin does it go just above the struck word, small
               if ((dp22.margin || 0) >= 14) { put('clause22_days', Object.assign({}, dp22, { x: dp22.line_x1 + 6, w: Math.min(dp22.margin, 40) }), String(n), { label: "Clause 22.0: working days" });
@@ -588,7 +589,7 @@
               else put('clause22_days', Object.assign({}, dp22, { x: dp22.x + dp22.w / 2 - 2, y: dp22.y + dp22.h * 0.62, w: 40 }), String(n), { label: "Clause 22.0: working days", item: { size: 6 } }); }
             else need('clause22_same', `Clause 22.0 already says ${dp22.printed} working day${n === 1 ? '' : 's'}, which matches the offer.`, false); }
           else put('clause22_days', dp22, String(n), { label: "Clause 22.0: working days" }); }
-        if (law.date) need('clause22_date', `Lawyer's approval: the buyer gave a date (${fullDate(law.date)}); clause 22.0 counts working days, so ${n} working days from today is used.${r && r.notWorking ? ` The date chosen is not a working day; the count ends on ${fullDate(r.notWorking.treatedAs)}.` : ''} Check it.`, false); }
+        if (law.date && !refusedOf('lawyer')) need('clause22_date', `Lawyer's approval: the buyer gave a date (${fullDate(law.date)}); clause 22.0 counts working days, so ${n} working days from today is used. Check it.`, false); }
     } else if (c22 && (!t22 || (t22.rule || {}).strike_when_unused !== false)) strike('clause22', c22, "Clause 22.0 (lawyer's approval): struck through, not chosen", { kind: 'lines', lines: c22.lines });
     // further terms: Tim's clauses by rule, from the library, in its order
     // a reference to a further term that isn't there has no number to take: "?", and Tim must deal with it
