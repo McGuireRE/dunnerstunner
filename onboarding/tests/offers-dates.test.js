@@ -12,7 +12,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const cat = fs.readFileSync(path.join(__dirname, '..', '..', 'catalogue.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
 const AGENT = 'agent-dates@example.com';
-const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:00:00Z');   // 11am in Dunedin on 9 and 24 December 2026
+const DEC9 = new Date('2026-12-08T22:00:00Z');   // 11am in Dunedin on 9 December 2026
 (async () => {
   const b = await chromium.launch(); const out = {}; const errs = [];
   const expect = (c, m) => { if (!c) errs.push(m); };
@@ -162,6 +162,56 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   out.darkContrast = await contrast(s); expect(out.darkContrast.body >= 4.5 && out.darkContrast.head >= 4.5, 'dark: the box reads clearly (4.5:1): ' + JSON.stringify(out.darkContrast));
   expect(!(await side(s)), 'dark, 390 px: no sideways scroll');
   await shotEl(s, '#ofLineUp', 'g7_lim_refused_dark');
+
+  process.stderr.write('step 9\n');
+  // ── 9. review fixes: typing a date digit by digit (a computer's date box sends half-typed years), clearing a refusal another way,
+  // focus after a button, one announced role, and a button that says a date is under a week ──
+  const G = await mk(1280, 'light', DEC9); const t = G.p;
+  await t.goto(BASE); await keepDb(q, t); await t.goto(BASE + '?offer=' + TOKEN); await t.waitForSelector('#ofForm');
+  await t.click('label:has([data-cond="finance"]) .mark'); await t.fill('#ofd_finance', '10'); await t.waitForTimeout(100);
+  const typeDate = async (sel, digits) => { await t.fill(sel, ''); await t.click('h1'); await t.click(sel, { position: { x: 12, y: 12 } }); const seen = [];
+    for (let i = 0; i < digits.length; i++) { await t.keyboard.press(digits[i]); await t.waitForTimeout(40); if (i < digits.length - 1) seen.push({ v: await t.inputValue(sel), box: !!(await t.$('[data-crf]')) }); } return seen; };
+  out.typedGood = await typeDate('#ofdt_finance', '12182026');
+  expect(out.typedGood.every(x => !x.box) && (await t.inputValue('#ofdt_finance')) === '2026-12-18' && !(await t.$('[data-crf]')), 'a good date typed digit by digit: never wiped, no box: ' + JSON.stringify(out.typedGood.slice(-4)));
+  expect((await t.inputValue('#ofd_finance')) === '', 'a date replaces the working days');
+  out.typedBad = await typeDate('#ofdt_finance', '12192026');
+  expect(out.typedBad.every(x => !x.box) && (await t.inputValue('#ofdt_finance')) === '' && /Saturday 19 December 2026 is not a working day/.test(await t.textContent('[data-crf="finance"]')), 'a refused date typed digit by digit: refused only when complete, named correctly: ' + JSON.stringify(out.typedBad.slice(-4)));
+  expect(!/ 202 /.test(await t.textContent('#ofForm')), 'no half-typed year is ever named');
+  const rl = await t.$eval('[data-crf="finance"]', e => [e.getAttribute('role'), (e.outerHTML.match(/role="/g) || []).length]).catch(() => []);
+  expect(rl[0] === 'alert' && rl[1] === 1, 'the box has one role, alert, so it is announced: ' + rl);
+  // a refused date leaves no other timing in force, and the line says so plainly; typing working days clears the box
+  await t.fill('#ofd_finance', '8'); await t.waitForTimeout(100); await t.fill('#ofdt_finance', '2027-01-09'); await t.waitForTimeout(150);
+  expect((await t.inputValue('#ofd_finance')) === '' && (await t.textContent('[data-ccalc="finance"]')) === 'Enter the working days, or pick a date.', 'a refused date clears the working days too: what is sent matches the screen');
+  await t.fill('#ofd_finance', '10'); await t.waitForTimeout(150);
+  expect(!(await t.$('[data-crf="finance"]')), 'working days typed: the box goes');
+  // focus moves to the date a button filled
+  await t.fill('#ofdt_finance', '2027-01-09'); await t.waitForTimeout(150); await t.click('[data-crf="finance"] [data-use]'); await t.waitForTimeout(150);
+  expect(await t.evaluate(() => document.activeElement && document.activeElement.id) === 'ofdt_finance', 'focus moves to the date the button filled');
+  // the line-up box goes when working days for all are typed
+  await t.click('label:has([data-cond="lim"]) .mark'); await t.click('label:has([data-fb="line_up"]) .mark'); await t.fill('#ofLuDate', '2027-01-06'); await t.waitForTimeout(150);
+  expect(await t.$('[data-lurf]'), 'line-up refused'); await t.fill('#ofLuDays', '10'); await t.waitForTimeout(150); expect(!(await t.$('[data-lurf]')), 'working days for all typed: the box goes');
+  await t.click('label:has([data-fb="line_up"]) .mark'); await t.click('label:has([data-cond="lim"]) .mark');
+  // the buttons never break another rule, and a date under a week says so (390 px)
+  const H = await mk(390, 'light', DEC9); const u = H.p;
+  await u.goto(BASE); await keepDb(q, u); await u.goto(BASE + '?offer=' + TOKEN); await u.waitForSelector('#ofForm');
+  await u.click('label:has([data-cond="finance"]) .mark'); await u.fill('#ofdt_finance', '2027-01-14'); await u.click('input[name="of_settle"][value="date"] + .mark'); await u.fill('#ofSetDate', '2027-01-16'); await u.waitForTimeout(200);
+  out.weekBtns = await u.$$eval('[data-srf] [data-use]', e => e.map(x => x.textContent));
+  expect(out.weekBtns.length === 3 && out.weekBtns[0] === 'Use Thursday 21 January 2027' && out.weekBtns.slice(1).every(x => /Less than a week after your last condition date, so Tim will need to approve it\./.test(x)), 'settlement buttons: a week after first, the nearer ones say they are under a week: ' + out.weekBtns);
+  expect(!(await side(u)), 'at 390 px: no sideways scroll');
+  await shotEl(u, '#ofSec_settle', 'g8_under_week');
+  await u.fill('#ofdt_finance', ''); await u.waitForTimeout(100); await u.fill('#ofSetDate', '2027-01-11'); await u.waitForTimeout(100); await u.fill('#ofdt_finance', '2027-01-09'); await u.waitForTimeout(200);
+  out.condBtns = await u.$$eval('[data-crf="finance"] [data-use]', e => e.map(x => x.textContent));
+  expect(out.condBtns.length === 1 && /^Use Friday 8 January 2027Less than a week before settlement/.test(out.condBtns[0]), 'finance on Saturday 9 January with settlement Monday 11 January: never "Use Monday 11 January": ' + out.condBtns);
+
+  process.stderr.write('step 10\n');
+  // ── 10. Tim: on an agreed offer a held bad date shows only the plain note, never a prompt to correct ──
+  await asAgent(p, await db(q));
+  const offA = (await p.evaluate(() => window.supabase.createClient().rpc('agent_offer_add', { p_property: 'P1', p_offer: { email: 'x@example.com', phone: '021 000 4444', seen_docs: 'yes', sign: 'in_person', price: '600000', kiwisaver: false, related: false, purchasers: [{ first: 'Ada', last: 'Agreed' }], conditions: [{ key: 'lim', date: '2027-01-06' }], settlement: { kind: 'date', date: '2027-02-15' }, privacy: true } }))).data;
+  await p.evaluate(id => { const d = JSON.parse(localStorage.getItem('mockdb')); (d.offer_agreements ||= []).push({ id: 'AG1', offer_id: id, round: 2, date_text: '10 December 2026', accepted_at: '2026-12-10T01:00:00Z', sha256: 'ab'.repeat(32), terms: {} }); localStorage.setItem('mockdb', JSON.stringify(d)); }, offA);
+  await p.goto(BASE); await p.waitForTimeout(600);   // the stand-in reads the stored records when the page loads
+  await p.click('#navDash'); await p.waitForTimeout(400); await p.click('tr[data-prop="P1"]'); await p.waitForSelector('#offTile'); await p.click(`[data-offer="${offA}"]`); await p.waitForSelector('#ofView');
+  out.agreedNote = await p.textContent('[data-heldnote="cond_not_working"]').catch(() => '');
+  expect(out.agreedNote.trim() === 'LIM: Wednesday 6 January 2027 is not a working day. Nothing has been changed; check it with the lawyers.' && !(await p.$('[data-stop]')) && !/Choose a working day before drafting/.test(await p.textContent('#ofView')), 'an agreed offer: the plain note only: ' + out.agreedNote);
 
   await b.close();
   out.errs = errs; console.log(JSON.stringify(out, null, 1));

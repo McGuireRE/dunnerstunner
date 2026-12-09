@@ -216,6 +216,9 @@ const ok = (c, msg) => { if (!c) errs.push(msg); };
   ok(N(plim, 'date_not_working_lim').blocking && /^LIM: Wednesday 6 January 2027 is not a working day for the LIM\. Choose a working day before drafting: Monday 18 January 2027 or later/.test(N(plim, 'date_not_working_lim').text) && !N(plim, 'date_not_working_finance'), 'the LIM blocks; finance does not');
   const pbef = plan({ conditions: [{ key: 'finance', date: '2027-01-18' }], settlement: { kind: 'date', date: '2027-01-18' } });
   ok(!I(pbef, "settlement") && N(pbef, "settlement_before") && N(pbef, "settlement_before").blocking && /Monday 25 January 2027/.test(N(pbef, "settlement_before").text), 'settlement on the last condition date: never drafted, blocks');
+  { // a held Saturday that has already passed (an offer from 20 November, re-drafted on 9 December) is still never drafted, and blocks
+    const pp = D.planDraft({ details: Object.assign({}, base, { conditions: [{ key: 'finance', date: '2026-12-05' }] }), map, terms, clauses: {}, edits: {}, today: '2026-12-09', province: 'otago' });
+    ok(!/5 December 2026/.test(I(pp, 'd_finance').text || '') && N(pp, 'date_not_working_finance') && N(pp, 'date_not_working_finance').blocking, 'a passed held Saturday: no date drafted, blocking: ' + JSON.stringify(I(pp, 'd_finance'))); }
   const pok = plan({ conditions: [{ key: 'finance', date: '2027-01-18' }], settlement: { kind: 'date', date: '2027-02-15' } });
   ok(I(pok, 'settlement').text === '15 February 2027' && I(pok, 'd_finance').text === '18 January 2027' && !pok.needs.some(n => /not_working|settlement_before/.test(n.id)), 'working-day dates draft exactly as main');
   { // clause 22.0: a lawyer's approval date that is a working day is drafted as a count, as main; one that is not is never drafted

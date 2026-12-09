@@ -476,7 +476,8 @@
     else if (dp) need('deposit_empty', 'Deposit: the blank has no deposit filled in. Add it.', true);
     // dates that break the rules (Tim, 9 December 2026): a chosen date that is not a working day, or a chosen settlement on or before the
     // last condition date. Each blocks approval with Tim's line, and is never drafted.
-    const refused = OF && OF.REFUSED ? OF.checkDates(d, { asAt: today, province }).problems.filter(p => OF.REFUSED.includes(p.kind)) : [];
+    // (heldRefusals: every held date that breaks them, whether or not it has passed)
+    const refused = OF && OF.heldRefusals ? OF.heldRefusals(d, { asAt: today, province }) : [];
     const refusedOf = k => refused.find(p => p.key === k);
     refused.forEach(p => need(p.kind === 'cond_not_working' ? 'date_not_working_' + p.key : p.kind === 'settle_before' ? 'settlement_before' : 'settlement_not_working', p.timText, true));
     // settlement

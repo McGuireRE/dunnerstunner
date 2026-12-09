@@ -6722,14 +6722,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `That is ${L(r.date)}.`;
   }
   // the strong box (accent on accent-soft, a thick left border and an "!" mark). w: { heading, lines }
-  const ofStrongHTML = (w, attr, extra) => `<div class="of-strong" role="note" ${attr || ''}><span class="of-strong-mk" aria-hidden="true">!</span><div><p class="of-strong-h">${esc(w.heading)}</p>${w.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}${extra || ''}</div></div>`;
+  // role: 'note' by default; a refusal or a stop is 'alert', so it is announced
+  const ofStrongHTML = (w, attr, extra, role) => `<div class="of-strong" role="${role || 'note'}" ${attr || ''}><span class="of-strong-mk" aria-hidden="true">!</span><div><p class="of-strong-h">${esc(w.heading)}</p>${w.lines.map(l => `<p class="small">${esc(l)}</p>`).join('')}${extra || ''}</div></div>`;
   // A refused date (Tim, 9 December 2026: "Stop and ask"; "they must choose the moved date - but should not be permitted to select a date
   // that breaks these rules"): the strong box naming the date and why, with a real button for each nearest date that works. The person
   // taps one to choose it; nothing is filled in for them. rf: an OFFERS refusal; target: 'c:<key>', 's' or 'lu'; use: the data attribute
-  const ofRefusalHTML = (rf, target, attr, use) => ofStrongHTML(rf, `role="alert" ${attr || ''}`,
-    `<div class="of-use">${(rf.options || []).map(iso => `<button class="btn ghost" type="button" data-${use || 'use'}="${esc(target)}|${esc(iso)}">Use ${esc(OF.fullDate(iso))}</button>`).join('')}</div>`).replace('role="note" role="alert"', 'role="alert"');
+  // A date offered that leaves less than a week to the other date says so on its button (optionNotes).
+  const ofRefusalHTML = (rf, target, attr, use) => ofStrongHTML(rf, attr,
+    `<div class="of-use">${(rf.options || []).map(iso => { const n = (rf.optionNotes || {})[iso]; return `<button class="btn ghost" type="button" data-${use || 'use'}="${esc(target)}|${esc(iso)}">Use ${esc(OF.fullDate(iso))}${n ? `<span class="small of-use-note">${esc(n)}</span>` : ''}</button>`; }).join('')}</div>`, 'alert');
   // Tim's stop for a held date that breaks the rules (his line, from OFFERS): drafting waits until he corrects it
-  const ofTimStopHTML = (p, attr) => { const t = p.timText || p.text, i = t.indexOf('. '); return ofStrongHTML({ heading: i > 0 ? t.slice(0, i) : t, lines: i > 0 ? [t.slice(i + 2)] : [] }, `role="alert" ${attr || ''}`).replace('role="note" role="alert"', 'role="alert"'); };
+  const ofTimStopHTML = (p, attr) => { const t = p.timText || p.text, i = t.indexOf('. '); return ofStrongHTML({ heading: i > 0 ? t.slice(0, i) : t, lines: i > 0 ? [t.slice(i + 2)] : [] }, attr, '', 'alert'); };
+  // the same held date on an offer that can no longer be corrected (agreed, signed, withdrawn, lapsed or declined): only the plain note
+  const ofHeldNoteHTML = (p, attr) => `<div class="card note tight" ${attr || ''}><p class="small" style="margin:0">${esc(p.note || p.text)}</p></div>`;
   // under a condition: the date just refused (the field is empty), or a held date that now breaks a rule (R6: never cleared silently)
   function ofCondWarnHTML(ctx, F, key) {
     const rf = (ctx.refused || {})[key]; if (rf) return ofRefusalHTML(rf, 'c:' + key, `data-crf="${esc(key)}"`);
@@ -6745,7 +6749,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the line-up's shared date: refused when it is not a working day for every ticked condition
   function ofLuWarnHTML(ctx, F) {
     if (!F.line_up) return '';
-    const rf = (ctx.refused || {}).lineup || (F.lu.date && OF.sameTiming(F.conditions) === 'date:' + F.lu.date ? OF.lineUpRefusal(F.conditions, F.lu.date, ofOpts(ctx)) : null);
+    const sd = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null;
+    const rf = (ctx.refused || {}).lineup || (F.lu.date && OF.sameTiming(F.conditions) === 'date:' + F.lu.date ? OF.lineUpRefusal(F.conditions, F.lu.date, Object.assign(ofOpts(ctx), { settle: sd })) : null);
     return rf ? ofRefusalHTML(rf, 'lu', 'data-lurf="1"') : '';
   }
   function ofCustomHTML(ctx, x) {
@@ -6830,7 +6835,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (F.kiwisaver !== true && F.kiwisaver !== false) return '';
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx));
     return `<div class="card ${F.kiwisaver ? 'note' : 'okc'} tight of-dep" data-dep="${F.kiwisaver ? 'lawyer' : 'nzret'}"><p class="small" style="margin:0"><strong>Where your deposit goes.</strong> ${esc(OF.depositText(F.kiwisaver))}</p></div>
-      ${d.warnings.filter(w => /^ks_/.test(w.kind)).map(w => `<div class="card warnc tight of-warn" data-warn="${w.kind}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}`;
+      ${d.warnings.map(w => `<div class="card warnc tight of-warn" data-warn="${w.kind}"><p class="small" style="margin:0">${esc(w.text)}</p></div>`).join('')}`;
   }
   function ofPeopleHTML(F) {
     return F.purchasers.map((p, i) => `<div class="card tight of-person" data-pi="${i}"><div class="of-phead"><h3>Purchaser ${i + 1}</h3>${F.purchasers.length > 1 ? `<button class="btn link" type="button" data-prm="${i}">Remove</button>` : ''}</div>
@@ -6941,15 +6946,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // sends it, and the box under it offers the nearest dates that work, for the person to choose. Returns true when refused.
     ctx.refused = ctx.refused || {};
     const refuse = (t, key, rf) => { if (!rf) { delete ctx.refused[key]; return false; } ctx.refused[key] = Object.assign({ tried: t.value }, rf); t.value = ''; return true; };
+    // Only a plausible, complete date is judged: a computer's date box sends half-typed years (0002, 0020, 0202) as the year is typed, and
+    // those must never be wiped. A date before tomorrow is left to the "needs to be after today" stop, never emptied.
+    const plausible = v => OF.isDate(v) && +v.slice(0, 4) >= OF.FIRST_YEAR && +v.slice(0, 4) <= OF.LAST_YEAR && v >= ofMinDate(ctx);
+    // judge a date field's value; true when it was refused (then the field and the form's copy are empty, and nothing else of it is kept)
+    const judge = t => {
+      const v = t.value, o = ofOpts(ctx); if (!v || t.type !== 'date' || !plausible(v)) return false;
+      if (t.dataset.fc) { const key = t.dataset.fc.split(':')[0], x = F.conditions.find(c => c.key === key), nw = OF.notWorkingInfo(v, { province: o.province, lim: !!(OF.condInfo(key) || {}).lim });
+        const sd = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null;
+        // the date replaces the condition's timing, so a refused one leaves no timing in force (what is sent always matches the screen)
+        if (x && refuse(t, key, nw ? OF.condRefusal(nw, key, o.asAt, sd) : null)) { x.date = ''; x.days = ''; x.after = ''; const g = $(`#ofd_${key}`), a = $(`#ofa_${key}`); if (g) g.value = ''; if (a) a.value = ''; return true; } }
+      else if (t.dataset.fs === 'date') { const tryF = Object.assign({}, F, { settlement: { kind: 'date', date: v } }), p = OF.checkDates(ofPayload(tryF), o).problems.find(x => x.kind === 'settle_before' || x.kind === 'settle_not_working');
+        if (refuse(t, 'settlement', p)) { F.settlement.date = ''; return true; } }
+      else if (t.dataset.lu === 'date') { const sd = F.settlement.kind === 'date' && OF.isDate(F.settlement.date) ? F.settlement.date : null;
+        if (refuse(t, 'lineup', OF.lineUpRefusal(F.conditions, v, Object.assign({}, o, { settle: sd })))) { F.lu.date = ''; return true; } }
+      return false; };
     root.addEventListener('input', e => {
-      const t = e.target, v = t.value, o = ofOpts(ctx);
-      if (v && t.type === 'date') {
-        if (t.dataset.fc) { const key = t.dataset.fc.split(':')[0], x = F.conditions.find(c => c.key === key), nw = OF.notWorkingInfo(v, { province: o.province, lim: !!(OF.condInfo(key) || {}).lim });
-          if (x && refuse(t, key, nw ? OF.condRefusal(nw, key, o.asAt) : null)) { x.date = ''; light(); save(); return; } }
-        else if (t.dataset.fs === 'date') { const tryF = Object.assign({}, F, { settlement: { kind: 'date', date: v } }), p = OF.checkDates(ofPayload(tryF), o).problems.find(x => x.kind === 'settle_before' || x.kind === 'settle_not_working');
-          if (refuse(t, 'settlement', p)) { F.settlement.date = ''; light(); save(); return; } }
-        else if (t.dataset.lu === 'date' && refuse(t, 'lineup', OF.lineUpRefusal(F.conditions, v, o))) { F.lu.date = ''; light(); save(); return; }
-      }
+      const t = e.target, v = t.value;
+      if (judge(t)) { light(); save(); return; }
+      // another way of timing a condition (working days, or after another condition) clears its refusal box; so do working days for all
+      if (t.dataset.fc) { const [key, k] = t.dataset.fc.split(':'); if ((k === 'days' && v !== '') || (k === 'after' && v)) delete ctx.refused[key]; }
+      if (t.dataset.lu === 'days' && v !== '') delete ctx.refused.lineup;
       if (t.dataset.f) F[t.dataset.f] = v;
       else if (t.dataset.fl) F.lawyer[t.dataset.fl] = v;
       else if (t.dataset.fp) { const [i, k] = t.dataset.fp.split(':'); if (F.purchasers[+i]) F.purchasers[+i][k] = v; }
@@ -6970,6 +6987,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     root.addEventListener('change', e => {
       const t = e.target;
+      if (t.type === 'date' && judge(t)) { light(); save(); return; }   // also judged when the date box is left (a browser may send it only then)
       if (t.dataset.fr) {
         const k = t.dataset.fr, v = t.value;
         if (k === 'kiwisaver' || k === 'related') F[k] = v === 'yes';
@@ -6995,12 +7013,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (t.dataset.cinfo) { if (!ov.hidden && ov.dataset.key === t.dataset.cinfo && pinned) hideOv(); else showOv(t.dataset.cinfo, true); return; }
       // a date the person chose from a refusal box (never filled in for them)
       if (t.dataset.use) { const [target, iso] = t.dataset.use.split('|'); if (!OF.isDate(iso)) return;
-        if (target === 's') { F.settlement.date = iso; delete ctx.refused.settlement; const f = $('#ofSetDate'); if (f) f.value = iso; }
-        else if (target === 'lu') { F.lu = { days: '', date: iso }; delete ctx.refused.lineup; const f = $('#ofLuDate'), g = $('#ofLuDays'); if (f) f.value = iso; if (g) g.value = '';
+        let fid = '';
+        if (target === 's') { F.settlement.date = iso; delete ctx.refused.settlement; fid = '#ofSetDate'; const f = $(fid); if (f) f.value = iso; }
+        else if (target === 'lu') { F.lu = { days: '', date: iso }; delete ctx.refused.lineup; fid = '#ofLuDate'; const f = $(fid), g = $('#ofLuDays'); if (f) f.value = iso; if (g) g.value = '';
           if (applyLineUp()) { $('#ofCondsTypical').innerHTML = ofGroup(ctx, F, 'typical'); $('#ofCondsOther').innerHTML = ofGroup(ctx, F, 'other'); $('#ofCondsCustom').innerHTML = ofGroup(ctx, F, 'custom'); } }
         else { const key = target.slice(2), x = F.conditions.find(c => c.key === key); if (!x) return; x.date = iso; x.days = ''; x.after = ''; delete ctx.refused[key];
-          const f = $(`#ofdt_${key}`), g = $(`#ofd_${key}`), a = $(`#ofa_${key}`); if (f) f.value = iso; if (g) g.value = ''; if (a) a.value = ''; }
-        light(); save(); return; }
+          fid = `#ofdt_${key}`; const f = $(fid), g = $(`#ofd_${key}`), a = $(`#ofa_${key}`); if (f) f.value = iso; if (g) g.value = ''; if (a) a.value = ''; }
+        light(); save(); const ff = fid && $(fid); if (ff) ff.focus(); return; }   // the box goes: focus moves to the date it filled
       if (t.id === 'ofAddP') { F.purchasers.push({ first: '', last: '', email: '', phone: '' }); redrawPeople(); save(); const n = $(`#ofp${F.purchasers.length - 1}f`); if (n) n.focus(); return; }
       if (t.dataset.prm) { F.purchasers.splice(+t.dataset.prm, 1); redrawPeople(); save(); return; }
       if (t.dataset.chadd || t.dataset.chrm) {
@@ -7176,6 +7195,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const OF_EVENT = { submitted: 'Received', read: 'Opened', corrected: 'Corrected', status: 'Status changed', gap_override: 'Short date gap accepted', gap_override_cleared: 'Gap acceptance cleared',
     party_request: 'A party asked you to stop or withdraw', offer_frozen: 'Frozen', offer_unfrozen: 'Unfrozen', request_carry_on: 'Let them carry on', offer_withdrawn_now: 'Withdrawn now', deposit_holder_chosen: 'Deposit holder chosen',
     sign_undone: 'A signer undid a step', sign_redrawn: 'A signer drew their signature again', round_reset: 'You started a round again', round_reverted: 'Went back to the last sealed round', agreement_held: 'Confirmation held while frozen', agreement_hold_discarded: 'Held confirmation discarded' };
+  // Can this offer still be drafted or corrected? Not once it is agreed, a round is signed and locked, or it is withdrawn, lapsed or
+  // declined: then a held date that breaks the rules shows only the plain note (signed and sealed records are never touched).
+  async function ofClosed(o) {
+    if (['withdrawn', 'lapsed', 'declined'].includes(o.status)) return true;
+    const ag = (await ofSafe(sb.from('offer_agreements').select('id').eq('offer_id', o.id))) || [];
+    const sg = (await ofSafe(sb.from('offer_signings').select('status').eq('offer_id', o.id))) || [];
+    return ag.length > 0 || sg.some(g => ['locked', 'complete'].includes(g.status));
+  }
+  // the held dates that break the rules (OFFERS.heldRefusals: passed ones too), as stops while the offer is open, or plain notes once closed
+  const ofHeldOpts = o => ({ asAt: o.as_at || OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE });
+  const ofHeldHTML = (o, closed, mark) => OF.heldRefusals(o.details || {}, ofHeldOpts(o)).map(x => closed ? ofHeldNoteHTML(x, `data-heldnote="${esc(x.kind)}" data-nwkey="${esc(x.key)}"`) : ofTimStopHTML(x, `${mark}="${esc(x.kind)}" data-nwkey="${esc(x.key)}"`)).join('');
   async function viewOfferAgent(oid) {
     header('Offer', '', 0); actions(false);
     main().innerHTML = '<div class="loading">Loading...</div>';
@@ -7207,7 +7237,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `<div class="card warnc tight" id="ofGap"><p class="small" style="margin:0"><strong>The last condition date is ${chk.gapDays} ${chk.gapDays === 1 ? 'day' : 'days'} before settlement.</strong> It should be at least a week, so the buyer's lawyer has time to prepare for settlement. You can accept it, with your reason.</p>
             <label class="f" for="ofGapWhy">Your reason <span class="opt">(kept on the offer)</span></label><textarea id="ofGapWhy" rows="2" maxlength="500"></textarea>
             <div class="toolbar"><button class="btn ghost" type="button" id="ofGapOk">Accept these dates anyway</button></div><div class="err" id="ofGapErr" role="alert"></div></div>`) : ''}
-      ${chk.problems.filter(x => OF.REFUSED.includes(x.kind)).map(x => ofTimStopHTML(x, `data-stop="${esc(x.kind)}" data-nwkey="${esc(x.key)}"`)).join('')}
+      ${ofHeldHTML(o, await ofClosed(o), 'data-stop')}
       ${chk.warnings.map(w => ofTimWarnHTML(w, 'data-warn')).join('')}
       <h2>The offer${fixes.length ? ' as it stands' : ''}</h2>
       <div class="card tight">${ofSummaryHTML(d, ctx, o.as_at)}</div>
@@ -7649,7 +7679,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const law = (o.details || {}).lawyer || {};
     // a held date that breaks the rules (not a working day, or settlement on or before the last condition: Tim, 9 December 2026) blocks
     // drafting until Tim corrects the offer; there is no override
-    const held = OF.checkDates(o.details || {}, { asAt: o.as_at || OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE }).problems.filter(x => OF.REFUSED.includes(x.kind));
+    const held = (await ofClosed(o)) ? [] : OF.heldRefusals(o.details || {}, ofHeldOpts(o));
     return `<h2>The agreement</h2><div class="card tight" id="drOffer">
       ${use && held.length ? `<p class="small" id="drHeldDates" style="margin:0 0 6px"><strong>Drafting waits for the dates.</strong> Correct the offer to a working day${held.some(x => x.kind === 'settle_before') ? ', with settlement after the last condition date,' : ''} first (see Dates above).</p>` : ''}
       ${use ? `<p class="small" style="margin:0 0 6px">Drafted on ${esc(use.file_name)} (${esc(use.edition)}), places version ${use.approvedMap.version}.</p><div class="toolbar"><button class="btn primary" type="button" id="drDraftBtn"${held.length ? ' disabled' : ''}>${drafts.length ? 'Re-draft after a change' : 'Draft on the agreement'}</button></div>`
@@ -7811,7 +7841,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const drNewKey = (title, terms) => { const b = 'std_' + (title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 30) || 'term'); let k = b, i = 2; while ((terms || []).some(t => t.key === k)) k = b + '_' + i++; return k; };
 
   // the offer's dates on the review screen, checked again whenever the offer changes (the one-week gap and the KiwiSaver warnings)
-  function drDatesHTML(o, ks) {
+  function drDatesHTML(o, ks, closed) {
     const dd = o.details || {}, chk = OF.checkDates(dd, { asAt: o.as_at, province: o.province || OF.DEFAULT_PROVINCE, ksDays: ks }), L = OF.longDate, tl = k => (OF.condInfo(k) || { label: k }).label;
     const gap = chk.problems.find(x => x.kind === 'gap'), latest = chk.conditions.some(c => c.latest);
     return `<section class="card" id="drDates"><h2>The offer's dates</h2><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span></td></tr>`).join('')}
@@ -7819,7 +7849,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small" style="margin:6px 0 0">Counted from ${esc(L(o.as_at))}, the day the offer came in. A change to a condition's timing here is a correction to the offer, so these follow it.</p>
       ${gap ? `<div class="card warnc tight" data-drwarn="gap"><p class="small" style="margin:0">${esc(gap.text)}${o.gap_override_reason ? ` You accepted this: "${esc(o.gap_override_reason)}".` : ' Accept it on the offer with your reason, or change the dates.'}</p></div>` : ''}
       ${chk.problems.filter(x => x.kind === 'cond_chain').map(x => `<div class="card warnc tight" data-drwarn="chain"><p class="small" style="margin:0">${esc(x.text)}</p></div>`).join('')}
-      ${chk.problems.filter(x => OF.REFUSED.includes(x.kind)).map(x => ofTimStopHTML(x, `data-drstop="${esc(x.kind)}" data-nwkey="${esc(x.key)}"`)).join('')}
+      ${ofHeldHTML(o, closed, 'data-drstop')}
       ${chk.warnings.map(w => ofTimWarnHTML(w, 'data-drwarn')).join('')}</section>`;
   }
   // Tim's review screen
@@ -7829,12 +7859,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const d = await must(sb.from('offer_drafts').select('*').eq('id', did).single());
     const [o, all, apps, p, libTerms] = await Promise.all([must(sb.from('property_offers').select('*').eq('id', d.offer_id).single()), ofSafe(sb.from('offer_drafts').select('id,number').eq('offer_id', d.offer_id).order('number', { ascending: false })),
       ofSafe(sb.from('offer_draft_approvals').select('*').eq('draft_id', did)), must(sb.from('properties').select('id,address').eq('id', d.property_id).single()), ofSafe(sb.from('offer_terms').select('*').order('position'))]);
-    const ksR = await ofKs();
+    const ksR = await ofKs(), closedR = await ofClosed(o);
+    // held dates that break the rules, checked live on the offer (a draft made before the rule has no blocking item for them): re-drafting
+    // and approval wait until Tim corrects the offer
+    const heldR = closedR ? [] : OF.heldRefusals(o.details || {}, ofHeldOpts(o));
     const ap = (apps || [])[0], newest = ((all || [])[0] || {}).id === d.id, changed = JSON.stringify(drCanon(o.details)) !== JSON.stringify(drCanon(d.details));
     // newer places on this blank, or a newer usable blank: the draft must be made again before it can be approved
     const blanks = await drLoadBlanks(d.property_id), myBlank = blanks.find(x => x.id === d.blank_id) || {}, myMap = (myBlank.maps || []).find(m => m.id === d.map_id) || {};
     const newerMap = (myBlank.maps || []).some(m => m.approved && m.version > (myMap.version || 0)), newerBlank = blanks.some(x => x.edition_checked && x.created_at > (myBlank.created_at || ''));
-    const block = d.needs.filter(n => n.blocking && !n.ackable), acks = d.needs.filter(n => n.blocking && n.ackable), check = d.needs.filter(n => !n.blocking), E = d.edits || {};
+    const heldNeeds = heldR.map(x => ({ id: x.kind === 'cond_not_working' ? 'date_not_working_' + x.key : x.kind === 'settle_before' ? 'settlement_before' : 'settlement_not_working', text: x.timText, blocking: true, live: true }));
+    const block = d.needs.filter(n => n.blocking && !n.ackable).concat(heldNeeds.filter(h => !d.needs.some(n => n.id === h.id))), acks = d.needs.filter(n => n.blocking && n.ackable), check = d.needs.filter(n => !n.blocking), E = d.edits || {};
     const stale = changed || newerMap || newerBlank;
     const items = d.placed.filter(x => x.kind !== 'strike' && x.kind !== 'lines' && x.id !== 'further_terms'), strikes = d.placed.filter(x => x.kind === 'strike' || x.kind === 'lines'), ft = d.placed.find(x => x.id === 'further_terms');
     const customT = ft && (ft.terms || []).find(t => t.custom);
@@ -7848,7 +7882,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${!newest ? '<div class="card warnc tight" id="drNotNewest"><p class="small" style="margin:0">There is a newer draft of this offer. This one is kept as it was.</p></div>' : ''}
       ${changed && newest ? `<div class="card warnc tight" id="drChanged"><p class="small" style="margin:0">The offer has been corrected since this draft. Re-draft it so the agreement matches${ap ? '' : '; this draft can\'t be approved'}.</p></div>` : ''}
       ${(newerMap || newerBlank) && !ap ? `<div class="card warnc tight" id="drStaleBlank"><p class="small" style="margin:0">${newerBlank ? 'A newer agreement blank has been loaded' : 'The places on the blank have been approved again'} since this draft. ${newerBlank ? 'Approve its places, then re-draft' : 'Re-draft'}; this draft can't be approved.</p></div>` : ''}
-      ${drDatesHTML(o, ksR)}
+      ${drDatesHTML(o, ksR, closedR)}
       <section class="card" id="drNeeds"><h2>Needs you ${block.length ? `<span class="pill of-warnp">${block.length}</span>` : ''}</h2>
         ${block.length ? `<ul class="dr-list">${block.map(n => /^(date_not_working_|settlement_not_working$|settlement_before$)/.test(n.id) ? `<li class="dr-need" data-need="${esc(n.id)}">${ofTimStopHTML({ timText: n.text })}</li>` : `<li class="dr-need" data-need="${esc(n.id)}">${esc(n.text)}</li>`).join('')}</ul>` : ''}
         ${acks.length ? `<ul class="dr-list" id="drAcks">${acks.map(n => `<li><label class="choice cb"><input type="checkbox" data-ack="${esc(n.id)}" ${ap && (ap.checked || []).includes(n.id) ? 'checked' : ''} ${ap ? 'disabled' : ''}><span class="mark"></span><span><span class="ct dr-need">${esc(n.text)}</span><span class="cd">Tick once you have checked it on the page</span></span></label></li>`).join('')}</ul>` : ''}
@@ -7889,9 +7923,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="toolbar"><button class="btn ghost" type="button" id="drLuGo">Line up and re-draft</button></div><p class="small err" id="drLuErr" role="alert"></p></details>` : ''}
         <label class="f" for="drRvDate">Date of the agreement</label><input type="text" id="drRvDate" disabled placeholder="Added once fully agreed"><p class="small" style="margin:2px 0 0">Added once fully agreed, in full with the month name.</p>
         <label class="f" for="drNote">What changed <span class="opt">(kept with the new draft)</span></label><input type="text" id="drNote" maxlength="500">
-        <div class="toolbar"><button class="btn ghost" type="button" id="drRedraft">Re-draft with my changes</button></div></section>
+        <div class="toolbar"><button class="btn ghost" type="button" id="drRedraft"${heldR.length ? ' disabled' : ''}>Re-draft with my changes</button></div></section>
       <div class="err" id="drRvErr" role="alert"></div>
-      <div class="toolbar"><button class="btn primary" type="button" id="drApproveDraft" ${ap || !newest || block.length || stale || acks.length ? 'disabled' : ''}>${ap ? 'Approved' : 'Approve draft'}</button><button class="btn ghost" type="button" id="drDownload">Download the PDF</button>${newest ? '<button class="btn ghost" type="button" id="drRedraftChange">Re-draft after a change</button>' : ''}</div>
+      <div class="toolbar"><button class="btn primary" type="button" id="drApproveDraft" ${ap || !newest || block.length || stale || acks.length ? 'disabled' : ''}>${ap ? 'Approved' : 'Approve draft'}</button><button class="btn ghost" type="button" id="drDownload">Download the PDF</button>${newest ? `<button class="btn ghost" type="button" id="drRedraftChange"${heldR.length ? ' disabled' : ''}>Re-draft after a change</button>` : ''}</div>
+      ${heldR.length ? '<p class="small" id="drHeldBlock"><strong>Re-drafting and approval wait for the dates.</strong> Correct the offer to a working day (see the offer\'s dates above), then re-draft.</p>' : ''}
       ${!ap && newest && (block.length || acks.length) && !stale ? `<p class="small">Approve is available once nothing needs you.${block.length ? ' Fill in each placeholder above and re-draft.' : ''}${acks.length ? ' Tick each check above.' : ''}</p>` : ''}
     </div>`;
     $$('[data-rich]').forEach(x => { x.dataset.base = drRichText(x); });   // the wording as shown: a change is anything different from this
@@ -7901,6 +7936,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const say = (msg, kind) => { if (by) atBtn(by, msg, kind); else $('#drRvErr').textContent = kind === 'err' || kind === 'busy' ? msg : ''; };
       const after = (msg) => { const again = by && by.id ? $('#' + by.id) : null; if (again) atBtn(again, msg, 'ok'); else toast(msg); };
       say('Drafting...', 'busy');
+      // the offer's dates, checked live (a correction just made may have fixed them): a held date that breaks the rules blocks re-drafting
+      try { const oNow = await must(sb.from('property_offers').select('*').eq('id', d.offer_id).single()), h = (await ofClosed(oNow)) ? [] : OF.heldRefusals(oNow.details || {}, ofHeldOpts(oNow));
+        if (h.length) { say(h[0].timText, 'err'); btns.forEach(x => { x.disabled = false; }); return false; } } catch (_) { }
       try { const id = await drMakeDraft(d.offer_id, edits, note); await viewDraftReview(id); after('New draft made. The earlier one is kept.'); return true; }
       catch (e) { if (e && e.sameDraft) { await viewDraftReview(e.sameDraft); after(e.message); return true; } say(e.message || 'That didn\'t draft.', 'err'); btns.forEach(x => { x.disabled = false; }); return false; } };
     // a correction from this screen carries the offer's details as the screen loaded them (p_expected): the database refuses it if the
@@ -7926,19 +7964,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const rc = $('#drRedraftChange'); if (rc) rc.addEventListener('click', () => go(carry(), $('#drNote').value.trim() || 'Re-drafted after a change', rc));
     // a date Tim chose from a refusal box: it goes in the field; he presses the button again to save it (never filled in unasked)
     $('#drReview').addEventListener('click', e => { const b = e.target.closest('[data-druse]'); if (!b) return; const [target, iso] = b.dataset.druse.split('|'); if (!OF.isDate(iso)) return;
-      const f = $(target === 'lu' ? '#drLuDate' : '#drCmDate'), er = $(target === 'lu' ? '#drLuErr' : '#drCmErr'); if (f) f.value = iso; if (target === 'lu') { const dd = $('#drLuDays'); if (dd) dd.value = ''; } if (er) er.innerHTML = ''; });
+      const f = $(target === 'lu' ? '#drLuDate' : '#drCmDate'), er = $(target === 'lu' ? '#drLuErr' : '#drCmErr'); if (target === 'lu') { const dd = $('#drLuDays'); if (dd) dd.value = ''; } if (er) er.innerHTML = ''; if (f) { f.value = iso; f.focus(); } });
     // line the conditions up from here: a correction to the offer (so the checks and the record follow), then a new draft
     const lg = $('#drLuGo'); if (lg) lg.addEventListener('click', async () => {
       const days = $('#drLuDays').value.trim(), date = $('#drLuDate').value, t = date ? { date } : { days };
       if (!date && !(Math.floor(+days) >= 1)) return $('#drLuErr').textContent = 'Enter the working days or a date.';
       // the same rules as the buyer's form (Tim, 9 December 2026), with no override: a shared date must be a working day for every
       // condition, and settlement must stay after the last condition date
-      const dOpts = { asAt: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE };
-      const lrf = date ? OF.lineUpRefusal((o.details || {}).conditions, date, dOpts) : null;
+      const dOpts = { asAt: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE }, oS = (o.details || {}).settlement || {};
+      if (date && !(+date.slice(0, 4) >= OF.FIRST_YEAR && +date.slice(0, 4) <= OF.LAST_YEAR)) return $('#drLuErr').textContent = 'Check the date: the year looks incomplete.';
+      const lrf = date ? OF.lineUpRefusal((o.details || {}).conditions, date, Object.assign({ settle: oS.kind === 'date' && OF.isDate(oS.date) ? oS.date : null }, dOpts)) : null;
       if (lrf) { $('#drLuDate').value = ''; return $('#drLuErr').innerHTML = ofRefusalHTML(lrf, 'lu', 'data-drlurf="1"', 'druse'); }
       const det = Object.assign({}, o.details, { conditions: OF.lineUp((o.details || {}).conditions, t), line_up: true }), say = date ? 'by ' + OF.longDate(date) : `within ${Math.floor(+days)} working days`;
       const sb4 = OF.checkDates(det, dOpts).problems.find(x => x.kind === 'settle_before');
-      if (sb4) return $('#drLuErr').innerHTML = ofStrongHTML({ heading: sb4.heading, lines: [`The conditions would then end on or after settlement. ${sb4.lines[0]} Change the settlement date on the offer first, or choose an earlier date here.`] }, 'role="alert" data-drlurf="1"');
+      if (sb4) return $('#drLuErr').innerHTML = ofStrongHTML({ heading: sb4.heading, lines: [`The conditions would then end on or after settlement. ${sb4.lines[0]} Change the settlement date on the offer first, or choose an earlier date here.`] }, 'data-drlurf="1"', '', 'alert');
       if (await ocOpenSigning(d.offer_id) && !confirm(OC_WARN)) return;
       lg.disabled = true; $('#drLuErr').textContent = '';
       try { await must(sb.rpc('agent_offer_correct', { p_offer: d.offer_id, p_expected: o.details, p_details: ofPayload(ofShape(det)), p_note: 'Lined up the conditions: all ' + say }));
@@ -7990,10 +8029,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const conds = (o.details.conditions || []).map(c => { if (c.key !== tk) return c; const x = Object.assign({}, c); delete x.days; delete x.date; delete x.after; return Object.assign(x, nt); });
           const cp = OF.chainProblem(conds, tk); if (cp) return $('#drCmErr').textContent = cp.text;
           // the same rules as the buyer's form (Tim, 9 December 2026), with no override
-          const dOpts = { asAt: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE }, cnw = m === 'date' ? OF.notWorkingInfo(dt, { province: dOpts.province, lim: !!(OF.condInfo(tk) || {}).lim }) : null;
-          if (cnw) { $('#drCmDate').value = ''; return $('#drCmErr').innerHTML = ofRefusalHTML(OF.condRefusal(cnw, tk, dOpts.asAt), 'cm', 'data-drcmrf="1"', 'druse'); }
+          const dOpts = { asAt: OF.nzToday(), province: o.province || OF.DEFAULT_PROVINCE }, oS = (o.details || {}).settlement || {};
+          if (m === 'date' && !(+dt.slice(0, 4) >= OF.FIRST_YEAR && +dt.slice(0, 4) <= OF.LAST_YEAR)) return $('#drCmErr').textContent = 'Check the date: the year looks incomplete.';
+          const cnw = m === 'date' ? OF.notWorkingInfo(dt, { province: dOpts.province, lim: !!(OF.condInfo(tk) || {}).lim }) : null;
+          if (cnw) { $('#drCmDate').value = ''; return $('#drCmErr').innerHTML = ofRefusalHTML(OF.condRefusal(cnw, tk, dOpts.asAt, oS.kind === 'date' && OF.isDate(oS.date) ? oS.date : null), 'cm', 'data-drcmrf="1"', 'druse'); }
           const sb5 = OF.checkDates(Object.assign({}, o.details, { conditions: conds }), dOpts).problems.find(x => x.kind === 'settle_before');
-          if (sb5) return $('#drCmErr').innerHTML = ofStrongHTML({ heading: sb5.heading, lines: [`This condition would then end on or after settlement. ${sb5.lines[0]} Change the settlement date on the offer first, or choose an earlier date here.`] }, 'role="alert" data-drcmrf="1"');
+          if (sb5) return $('#drCmErr').innerHTML = ofStrongHTML({ heading: sb5.heading, lines: [`This condition would then end on or after settlement. ${sb5.lines[0]} Change the settlement date on the offer first, or choose an earlier date here.`] }, 'data-drcmrf="1"', '', 'alert');
           const label = (OF.condInfo(tk) || { label: tk }).label, say_ = OF.timingPlain(Object.assign({ key: tk }, nt));
           const det = Object.assign({}, o.details, { conditions: conds, line_up: !!(o.details.line_up && OF.sameTiming(conds)) });
           const done = $('#drCmDone'); done.disabled = true; $('#drCmErr').textContent = 'Saving...';
@@ -8014,7 +8055,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ed.added_terms = (ed.added_terms || []).concat({ id: 'add_' + key + '_1', key }); toast('Saved to your clause library'); return go(ed, 'Added ' + c.title + ' (saved to your library)'); });
     const ackBoxes = $$('[data-ack]'), canApprove = () => !ap && newest && !block.length && !stale && ackBoxes.every(x => x.checked);
     ackBoxes.forEach(x => x.addEventListener('change', () => { $('#drApproveDraft').disabled = !canApprove(); }));
-    $('#drApproveDraft').addEventListener('click', async () => { try { atBtn($('#drApproveDraft'), 'Approving...', 'busy'); await must(sb.rpc('agent_draft_approve', { p_draft: did, p_sha256: d.sha256, p_checked: ackBoxes.filter(x => x.checked).map(x => x.dataset.ack) })); await viewDraftReview(did); atBtn($('#drApproveDraft'), 'Draft approved.', 'ok'); } catch (e) { atBtn($('#drApproveDraft'), e.message || 'That didn\'t save.', 'err'); } });
+    $('#drApproveDraft').addEventListener('click', async () => { try { atBtn($('#drApproveDraft'), 'Approving...', 'busy');
+      // the offer's dates checked live at approval too: a draft made before the rule may hold a moved or refused date
+      const oNow = await must(sb.from('property_offers').select('*').eq('id', d.offer_id).single()), h = (await ofClosed(oNow)) ? [] : OF.heldRefusals(oNow.details || {}, ofHeldOpts(oNow));
+      if (h.length) return atBtn($('#drApproveDraft'), h[0].timText, 'err');
+      await must(sb.rpc('agent_draft_approve', { p_draft: did, p_sha256: d.sha256, p_checked: ackBoxes.filter(x => x.checked).map(x => x.dataset.ack) })); await viewDraftReview(did); atBtn($('#drApproveDraft'), 'Draft approved.', 'ok'); } catch (e) { atBtn($('#drApproveDraft'), e.message || 'That didn\'t save.', 'err'); } });
     $('#drDownload').addEventListener('click', async () => { try { const bytes = await drDraftBytes(d); const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytes], { type: 'application/pdf' })); a.download = `Draft-${d.number}-${(p.address || 'agreement').replace(/[^A-Za-z0-9]+/g, '-').slice(0, 60)}.pdf`; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); } catch (e) { $('#drRvErr').textContent = e.message; } });
     // ── the pages: zoom, marks Tim draws, and filled places he moves or resizes (pointer events: mouse, finger and stylus) ──
     const PM = drPageMaps(d.placed), editable = newest && !ap, MIN_W = 10, MIN_H = 8;

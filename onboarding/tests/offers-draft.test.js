@@ -559,6 +559,21 @@ const sha = b => crypto.createHash('sha256').update(Buffer.from(b)).digest('hex'
     expect((await z.inputValue('#drLuDate')) === '' && out.zLu.includes(`${O.fullDate(limD)} is not a working day for the LIM`) && (await z.$$('#drLuErr [data-druse]')).length >= 1, "Tim's line-up date on the review: refused, the field emptied, the dates that work offered: " + out.zLu);
     expect(((await db(z)).offer_events || []).filter(e => e.offer_id === offG && e.kind === 'corrected').length === 0, 'nothing saved');
     await z.click('#drLuErr [data-druse]'); expect((await z.inputValue('#drLuDate')) === limRf.options[0] && !(await z.$('#drLuErr [data-druse]')), 'a button puts the date in the field for him to save');
+    // a draft made before the rule, whose offer holds a bad date (no blocking item stored): re-drafting and approval are blocked live
+    const zBytes = await blob(z, dz.path);
+    await z.evaluate(([oid, did, bad]) => { const d = JSON.parse(localStorage.getItem('mockdb')); const fix = det => { det.conditions = det.conditions.map(c => c.key === 'lim' ? Object.assign({}, c, { date: bad }) : c); };
+      fix(d.property_offers.find(x => x.id === oid).details); fix(d.offer_drafts.find(x => x.id === did).details); localStorage.setItem('mockdb', JSON.stringify(d)); }, [offG, dz.id, limD]);
+    await z.goto(BASE); await z.waitForTimeout(600);
+    await z.evaluate(async ([a, b64a, c, b64c]) => { const mkb = b64 => new Blob([Uint8Array.from(atob(b64), ch => ch.charCodeAt(0))], { type: 'application/pdf' }); (window.__repoBlobs ||= {})[a] = mkb(b64a); window.__repoBlobs[c] = mkb(b64c); }, [doc1.path, blank.toString('base64'), dz.path, Buffer.from(zBytes).toString('base64')]);
+    await openOffer(offG);
+    expect(await z.isDisabled('#drDraftBtn'), 'the offer now holds a bad LIM date: drafting blocked');
+    await z.click(`[data-draft="${dz.id}"]`); await z.waitForSelector('#drReview', { timeout: 30000 });
+    out.zHeld = { redraft: await z.isDisabled('#drRedraft'), change: await z.isDisabled('#drRedraftChange'), approve: await z.isDisabled('#drApproveDraft'), need: await z.textContent('[data-need="date_not_working_lim"]').catch(() => ''), note: await z.isVisible('#drHeldBlock') };
+    expect(out.zHeld.redraft && out.zHeld.change && out.zHeld.approve && out.zHeld.note && out.zHeld.need.includes(`LIM: ${O.fullDate(limD)} is not a working day for the LIM`), 'the old draft: re-draft, re-draft after a change and approval all blocked, with the live line: ' + JSON.stringify(out.zHeld));
+    await z.evaluate(() => { document.querySelector('#drApproveDraft').disabled = false; }); await z.click('#drApproveDraft'); await z.waitForTimeout(500);
+    expect(!((await db(z)).offer_draft_approvals || []).some(x => x.draft_id === dz.id) && /Choose a working day before drafting/.test(await z.textContent('#drReview')), 'approval checks the dates live and refuses');
+    await z.evaluate(() => { document.querySelector('#drRedraft').disabled = false; }); const nd1 = ((await db(z)).offer_drafts || []).length; await z.click('#drRedraft'); await z.waitForTimeout(600);
+    expect(((await db(z)).offer_drafts || []).length === nd1, 're-drafting checks the dates live and refuses');
     await Z.ctx.close();
   }
 
