@@ -126,7 +126,8 @@ const AGENT = 'agent-test@example.com';
   const xmasYear = +today.slice(0, 4) + (today.slice(5) > '12-20' ? 1 : 0), xmas = `${xmasYear}-12-28`;
   const [after, before] = await q.evaluate(d => [window.OFFERS.fullDate(window.OFFERS.addWorkingDays(d, 1)), window.OFFERS.fullDate(window.OFFERS.onOrBefore(d))], xmas);
   await q.fill('#ofdt_builders', xmas); await q.waitForTimeout(100); out.xmasCalc = await q.textContent('[data-ccalc="builders"]'); out.xmasWarn = await q.textContent('[data-cnw="builders"]').catch(() => '');
-  expect(/working days from today, so /.test(out.xmasCalc) && !/becomes|working day before/.test(out.xmasCalc) && (await q.inputValue('#ofdt_builders')) === xmas, 'a break date stays as chosen: ' + out.xmasCalc);
+  const xmasL = await q.evaluate(d => window.OFFERS.longDate(d), xmas);
+  expect(out.xmasCalc === `That is ${xmasL}.` && (await q.inputValue('#ofdt_builders')) === xmas, 'a break date stays as chosen, named alone with no working-day count: ' + out.xmasCalc);
   expect(/is not a working day/.test(out.xmasWarn) && out.xmasWarn.includes('It falls in the Christmas break, 24 December to 5 January.') && out.xmasWarn.includes('treated as the last working day before it: ' + before) && out.xmasWarn.includes('choose ' + after + ' or later'), 'Christmas break date: the strong warning: ' + out.xmasWarn);
   await q.fill('#ofdt_builders', b12); await q.waitForTimeout(100);
   // the dates panel and the one-week gap

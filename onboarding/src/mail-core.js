@@ -211,7 +211,10 @@
     let settle = null; const sd = parseDate(AD.settlement) || (T.settlement && T.settlement.kind === 'date' ? parseDate(T.settlement.date) : null);
     if (sd) settle = { iso: iso(sd), worked: false };
     else if (O && fromIso(agreed) && T.settlement && T.settlement.kind === 'relative' && Math.floor(+T.settlement.days) >= 1) {
-      const ds = Object.values(due).map(x => x.iso).sort(), from = conds.length ? (ds.length === conds.length ? ds[ds.length - 1] : null) : agreed;
+      // counted from the latest counting base: a due date that is not a working day counts from the date the agreement would treat it as
+      // (offers-core countFromIso, the one switch for this rule; each with its own condition's rule, the LIM's to 15 January)
+      const base = (k, x) => O.countFromIso ? O.countFromIso(x.iso, { province: prov, lim: !!((O.condInfo && O.condInfo(k)) || {}).lim }) : x.iso;
+      const ds = Object.entries(due).map(([k, x]) => base(k, x)).sort(), from = conds.length ? (ds.length === conds.length ? ds[ds.length - 1] : null) : agreed;
       if (from) settle = { iso: O.addWorkingDays(from, Math.floor(+T.settlement.days), { province: prov }), worked: true, how: `${Math.floor(+T.settlement.days)} working days after ${conds.length ? 'the last condition' : 'the agreement date'}` };
     }
     const pname = O && O.PROVINCES && O.PROVINCES[prov] ? O.PROVINCES[prov].name : prov;
@@ -285,10 +288,7 @@
       if (x && !x.worked) notes.push(`${label} due ${longDate(d)} (as written on the agreement; check)`);
       if (x && x.worked) notes.push(`${label} due ${longDate(d)} (worked out from the agreement date, ${AGW}: ${x.how || 'its timing'}, with ${DT.provinceName} holidays; check)`);
       return { c, label, d, text: d ? longDate(d) : blank(`fill: the ${label} due date`) }; });
-    // a date that is not a working day stays as it is; Tim is told what the agreement would treat it as (clause 1.3; Tim, 9 December 2026)
-    const OL = offersLib({ offers: input.offers }), nwNote = (label, isoD, lim) => { if (!OL || !OL.notWorkingInfo || !isoD) return; const nw = OL.notWorkingInfo(isoD, { province: DT.province, lim });
-      if (nw) notes.push(`${label}: ${OL.fullDate(isoD)} is not a working day. Under clause 1.3 it would be treated as ${OL.fullDate(nw.treatedAs)}. Nothing has been changed; check it with the lawyers.`); };
-    if (!OTHER) { conds.forEach(c => { const x = DT.due[c.key]; if (x) nwNote(labels[c.key] || c.key, x.iso, !!(OL && OL.condInfo && (OL.condInfo(c.key) || {}).lim)); }); if (DT.settle) nwNote('Settlement', DT.settle.iso, false); }
+    if (!OTHER) notWorkingNotes(DT, conds, labels, input.offers).forEach(n => notes.push(n));
     const lastDue = due.reduce((m, x) => x.d && (!m || x.d > m) ? x.d : m, null);
     const settleD = DT.settle ? fromIso(DT.settle.iso) : null;
     if (DT.settle && DT.settle.worked) notes.push(`Settlement day ${longDate(settleD)} (worked out from the agreement date, ${AGW}: ${DT.settle.how}, with ${DT.provinceName} holidays; check)`);
@@ -399,6 +399,16 @@
      big to attach). Never to a party. i: { address, agreement: { agreement_date, date_text, sha256 }, purchasers: [names], vendors: [names],
      price (agreedPrice), terms, province, offers, labels, depositHolder: { holder, other, by_default }, kiwisaver, portalUrl, attached,
      tooBig, again } -> { subject, body } */
+  // a date that is not a working day stays as it is; Tim (only Tim) is told what the agreement would treat it as (clause 1.3; Tim,
+  // 9 December 2026). Shared by the notes beside the parties' email drafts and Tim's own "Agreement confirmed" email.
+  function notWorkingNotes(DT, conds, labels, offers) {
+    const OL = offersLib({ offers }), out = []; if (!OL || !OL.notWorkingInfo) return out;
+    const one = (label, isoD, lim) => { if (!isoD) return; const nw = OL.notWorkingInfo(isoD, { province: DT.province, lim });
+      if (nw) out.push(`${label}: ${OL.fullDate(isoD)} is not a working day. Under clause 1.3 it would be treated as ${OL.fullDate(nw.treatedAs)}. Nothing has been changed; check it with the lawyers.`); };
+    (conds || []).forEach(c => { const x = DT.due[c.key]; if (x) one(labels[c.key] || c.key, x.iso, !!((OL.condInfo && OL.condInfo(c.key)) || {}).lim); });
+    if (DT.settle) one('Settlement', DT.settle.iso, false);
+    return out;
+  }
   function agreedNotice(i) {
     const addr = s_(i.address) || 'the property', A = i.agreement || {}, agreed = fromIso(A.agreement_date), T = i.terms || {}, labels = i.labels || {};
     const P = i.price || agreedPrice({ terms: T, layers: i.layers, priceBoxes: i.priceBoxes });
@@ -416,6 +426,7 @@
       P.unsure ? 'Price: not worked out here. A change in the negotiation may have altered it, so check the agreed copy.' : P.changed ? `Price: ${P.text}. Changed in the negotiation: typed in Round ${P.round} in place of the struck price.` : `Price: ${P.text}.`,
       conds.length ? 'Conditions:\n' + conds.map((c, k) => { const x = DT.due[c.key]; return `${k + 1}. ${labels[c.key] || c.key}: due ${x ? longDate(fromIso(x.iso)) + worked(x) : notWorked}`; }).join('\n') : 'Conditions: none. The agreement is unconditional.',
       `Settlement day: ${DT.settle ? longDate(fromIso(DT.settle.iso)) + worked(DT.settle) : notWorked}.`,
+      OTHER ? '' : notWorkingNotes(DT, conds, labels, i.offers).join('\n'),
       ALL.length ? `Changes made in the negotiation (${ALL.length}):\n` + ALL.map((c, k) => `${k + 1}. ${changeWords(c)}`).join('\n') : '',
       `Deposit holder: ${holder}${dh.by_default ? ' (the recommended one; you haven\'t chosen yet)' : ' (your choice)'}.`,
       `Fingerprint (SHA-256): ${s_(A.sha256)}`,

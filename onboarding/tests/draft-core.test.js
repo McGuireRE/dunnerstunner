@@ -79,6 +79,8 @@ const ok = (c, msg) => { if (!c) errs.push(msg); };
   eq([I(p, 'd_finance').text, I(p, 'd_lim').text, I(p, 'd_builders').text], ['8 December 2026', '18 December 2026', '8 December 2026'], 'condition dates in full with the month name');
   ok(!I(p, 'd_toxicology'), 'no date for a condition not chosen');
   eq(I(plan({}, { date_format: 'date_days' }), 'd_finance').text, '8 December 2026 (10 working days)', 'and as a working-days count when Tim chooses');
+  { const pdd = plan({ conditions: [{ key: 'finance', date: '2026-12-11' }, { key: 'lim', date: '2027-01-06' }] }, { date_format: 'date_days' });
+    eq([I(pdd, 'd_finance').text, I(pdd, 'd_lim').text], ['11 December 2026 (13 working days)', '6 January 2027'], 'date and working days: a chosen working day keeps its count; a chosen date that is not a working day goes on alone, so the agreement never contradicts itself'); }
   ok(N(p, 'days_from'), 'Tim is told working days are counted from today');
   // clause 22.0
   const c22 = I(p, 'clause22'); ok(c22 && c22.kind === 'lines' && c22.lines.length === 4, "lawyer's approval not chosen: clause 22.0 struck through, line by line");

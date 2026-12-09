@@ -748,7 +748,7 @@ body.is-agent .tr-help { display: none; }
 .of-strong { display: flex; gap: 10px; align-items: flex-start; margin: 8px 0 0; padding: 10px 12px; background: var(--accent-soft); color: var(--ink); border-left: 6px solid var(--accent); border-radius: 8px; overflow-wrap: anywhere; }
 .of-strong-mk { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-fill); color: var(--on-accent); font-weight: 700; line-height: 1; }
 .of-strong > div { min-width: 0; }
-.of-strong-h { margin: 1px 0 4px; font-weight: 700; color: var(--accent); }
+.of-strong-h { margin: 1px 0 4px; font-weight: 700; color: var(--accent-fill); }   /* AA on accent-soft in light and dark */
 .of-strong p.small { margin: 0 0 4px; color: var(--ink); }
 .of-strong p.small:last-child { margin-bottom: 0; }
 .dr-list li > .of-strong { margin: 4px 0; }
@@ -5305,6 +5305,15 @@ window.JOURNEY_MEDIA_HINTS = {
   // the date the agreement would treat a chosen date as: the last working day on or before it (clause 1.3). Only for the warning
   // and the stop: a chosen date itself is never changed.
   function onOrBefore(iso, opts) { let d = toN(iso); while (!isWorkingDay(toIso(d), opts)) d--; return toIso(d); }
+  // THE COUNTING BASE (master builder's decision, 9 December 2026; Tim may be asked and may flip it). A date worked out FROM a chosen date
+  // ("N working days after another condition", a settlement "N working days after the agreement goes unconditional", and the agreed
+  // emails' worked-out dates) counts from the date the agreement would treat the chosen date as when it is not a working day, as main
+  // did before chosen dates stopped moving. This follows the clause 1.3 reading. It is the single place to change if Tim's lawyer reads
+  // it differently: set COUNT_FROM_TREATED_AS to false to count from the chosen date itself. Displayed chosen dates never change.
+  const COUNT_FROM_TREATED_AS = true;
+  function countFromIso(iso, opts) { if (!COUNT_FROM_TREATED_AS || !isDate(iso)) return iso; return isWorkingDay(iso, opts) ? iso : onOrBefore(iso, opts); }
+  // the same, for a conditionDate result
+  const countFrom = r => !r ? null : (COUNT_FROM_TREATED_AS && r.notWorking ? r.notWorking.treatedAs : r.date);
   // the first working day after a date
   function nextWorkingDay(iso, opts) { let d = toN(iso) + 1; while (!isWorkingDay(toIso(d), opts)) d++; return toIso(d); }
   // a chosen date that is not a working day: why, what the agreement would treat it as, and the first working day after it (null when it
@@ -5316,6 +5325,8 @@ window.JOURNEY_MEDIA_HINTS = {
     const why = (m === 12 && d >= 24) || (m === 1 && d <= end) ? { kind: 'break', name: 'Christmas break', end, lim }
       : w === 6 || w === 0 ? { kind: 'weekend', name: w === 6 ? 'Saturday' : 'Sunday', lim }
       : { kind: 'holiday', name: notWorkingBecause(iso, o), lim };
+    // limOnly: a working day for every other condition but not for the LIM (a weekday from 6 to 15 January)
+    why.limOnly = lim && isWorkingDay(iso, Object.assign({}, o, { lim: false }));
     return { chosen: iso, why, treatedAs: onOrBefore(iso, o), next: nextWorkingDay(iso, o) };
   }
 
@@ -5421,12 +5432,15 @@ window.JOURNEY_MEDIA_HINTS = {
   // the reason as a sentence, for the buyer
   function whySentence(nw) { const w = nw.why;
     if (w.kind === 'break') return w.lim ? 'For the LIM condition, the Christmas break runs from 24 December to 15 January.' : `It falls in the Christmas break, 24 December to ${w.end} January.`;
-    return w.kind === 'weekend' ? `It is a ${w.name}.` : `It is ${w.name}.`; }
+    return w.kind === 'weekend' ? `It is a ${w.name}.` : `It is ${holidayWords(w.name)}.`; }
+  // a holiday's name in a sentence: "Waitangi Day (Monday after)" reads "the Monday after Waitangi Day, a public holiday" (the labels
+  // themselves are unchanged for other code)
+  const holidayWords = n => { const m = /^(.*) \(Monday after\)$/.exec(n || ''); return m ? `the Monday after ${m[1]}, a public holiday` : n; };
   // the reason in a few words, inside brackets
-  const whyShort = nw => { const w = nw.why; return w.kind === 'break' ? `Christmas break${w.lim ? ' for the LIM' : ''}, 24 December to ${w.end} January` : w.kind === 'weekend' ? 'a ' + w.name : w.name; };
+  const whyShort = nw => { const w = nw.why; return w.kind === 'break' ? `Christmas break${w.lim ? ' for the LIM' : ''}, 24 December to ${w.end} January` : w.kind === 'weekend' ? 'a ' + w.name : holidayWords(w.name); };
   // the buyer's warning: { heading, lines }. what: 'condition' or 'settlement'
   function dateWarning(nw, what) {
-    const settle = what === 'settlement', heading = `${fullDate(nw.chosen)} is not a working day${!settle && nw.why.lim ? ' for the LIM' : ''}`;
+    const settle = what === 'settlement', heading = `${fullDate(nw.chosen)} is not a working day${!settle && nw.why.limOnly ? ' for the LIM' : ''}`;
     const lines = [whySentence(nw), settle
       ? `Your settlement date stays exactly as you chose it. Under the agreement (clause 1.3), it would be treated as the last working day before it: ${fullDate(nw.treatedAs)}.`
       : `Your date stays exactly as you chose it. Under the agreement (clause 1.3), a date that is not a working day would be treated as the last working day before it: ${fullDate(nw.treatedAs)}. That is earlier than you may expect.`,
@@ -5480,7 +5494,7 @@ window.JOURNEY_MEDIA_HINTS = {
       const n = Math.floor(+c.days); if (c.days === '' || c.days == null || !(n >= 1) || !all || (depth || 0) > MAX_CHAIN || chainProblem(all, c.key)) return null;
       const t = all.find(x => x && x.key === c.after); if (!t) return null;
       const r = conditionDate(t, asAt, province, all, (depth || 0) + 1); if (!r) return null;
-      const date = addWorkingDays(r.date, n, o); return { date, days: countWorkingDays(asAt, date, o), n, after: t.key, from: r.date, latest: true, adjusted: false };
+      const date = addWorkingDays(countFrom(r), n, o); return { date, days: countWorkingDays(asAt, date, o), n, after: t.key, from: r.date, latest: true, adjusted: false };
     }
     // a chosen date stays exactly as chosen; when it is not a working day, notWorking says why and what it would be treated as
     if (c.date && isDate(c.date)) { const nw = notWorkingInfo(c.date, o); return Object.assign({ date: c.date, days: countWorkingDays(asAt, c.date, o), adjusted: false, chosen: c.date }, nw ? { notWorking: nw } : {}); }
@@ -5527,24 +5541,28 @@ window.JOURNEY_MEDIA_HINTS = {
       else if (r.notWorking) { const w = dateWarning(r.notWorking, 'condition'); out.warnings.push({ kind: 'cond_not_working', key: c.key, label: info.label, heading: w.heading, lines: w.lines, text: w.heading + '. ' + w.lines.join(' '), notWorking: r.notWorking }); }
     });
     const dated = out.conditions.filter(c => c.date);
-    if (dated.length) { out.lastCondition = dated.map(c => c.date).sort().pop(); out.confirmation = out.lastCondition; }
+    // lastCondition and confirmation are the chosen dates (shown, and the latest a condition could fall); a relative settlement counts
+    // from countBase, the latest counting base (countFrom: the treated-as date for a chosen date that is not a working day)
+    if (dated.length) { out.lastCondition = dated.map(c => c.date).sort().pop(); out.confirmation = out.lastCondition; out.countBase = dated.map(countFrom).sort().pop(); }
+    else out.countBase = asAt;
     const s = offer.settlement || {};
     // a chosen settlement date stays exactly as chosen (settlementNotWorking says why and what it would be treated as)
     if (s.kind === 'date' && isDate(s.date)) { out.settlement = s.date; const nw = notWorkingInfo(s.date, { province }); if (nw) out.settlementNotWorking = nw; }
-    else if (s.kind === 'relative' && Math.floor(+s.days) >= 1) out.settlement = addWorkingDays(out.confirmation, Math.floor(+s.days), { province });
+    else if (s.kind === 'relative' && Math.floor(+s.days) >= 1) out.settlement = addWorkingDays(out.countBase, Math.floor(+s.days), { province });
     const snw = out.settlementNotWorking;
     if (!out.settlement) out.problems.push({ key: 'settlement', kind: 'settle_missing', text: 'Choose your settlement date.' });
     else if (out.settlement <= asAt) out.problems.push({ key: 'settlement', kind: 'settle_past', text: 'Settlement needs to be after today.' });
     else if (snw && snw.treatedAs <= asAt) out.problems.push({ key: 'settlement', kind: 'settle_past', notWorking: snw, text: dateStop(snw, 'Settlement', asAt) });
     else if (snw) { const w = dateWarning(snw, 'settlement'); out.warnings.push({ kind: 'settle_not_working', key: 'settlement', label: 'Settlement', heading: w.heading, lines: w.lines, text: w.heading + '. ' + w.lines.join(' '), notWorking: snw }); }
     // The cautious reading for the one-week gap and the KiwiSaver warning: from the LATEST a condition could fall (its chosen date, never
-    // moved; lastCondition and confirmation use chosen dates) to the EARLIEST settlement could fall (the date the agreement would treat a
-    // chosen settlement date as, when it is not a working day). Under clause 1.3 a condition date that is not a working day could fall
-    // earlier, and a settlement date earlier too; measuring latest-to-earliest never understates the time the buyer's lawyer and
-    // KiwiSaver have. Displayed dates are always the chosen ones.
-    out.settlementEarliest = out.settlement ? (snw ? snw.treatedAs : out.settlement) : null;
+    // moved; lastCondition and confirmation use chosen dates) to the EARLIEST settlement could fall. settlementTreatedAs is the date the
+    // agreement would treat settlement as: for a chosen settlement date that is not a working day, the last working day before it; for
+    // any other settlement (a chosen working day, or one worked out in working days, always a working day) the settlement date itself.
+    // Under clause 1.3 a condition date that is not a working day could fall earlier, and a settlement date earlier too; measuring
+    // latest-to-earliest never understates the time the buyer's lawyer and KiwiSaver have. Displayed dates are always the chosen ones.
+    out.settlementTreatedAs = out.settlement ? (snw ? snw.treatedAs : out.settlement) : null;
     if (out.settlement && out.lastCondition) {
-      out.gapDays = daysBetween(out.lastCondition, out.settlementEarliest); out.gapOk = out.gapDays >= GAP_DAYS;
+      out.gapDays = daysBetween(out.lastCondition, out.settlementTreatedAs); out.gapOk = out.gapDays >= GAP_DAYS;
       if (!out.gapOk) out.problems.push({ key: 'gap', kind: 'gap', text: `Your last condition date (${longDate(out.lastCondition)}) needs to be at least a week before settlement (${longDate(out.settlement)}${snw ? `, which the agreement would treat as ${longDate(snw.treatedAs)}` : ''}).` });
     }
     if (offer.kiwisaver === true) {
@@ -5552,7 +5570,7 @@ window.JOURNEY_MEDIA_HINTS = {
       out.warnings.push({ kind: 'ks_deposit', text: out.lastCondition || (offer.conditions || []).length
         ? 'Your deposit is due on the day the agreement becomes unconditional. KiwiSaver withdrawals can take a while, so the funds may not arrive in time, and a late deposit attracts interest (clause 21.1). Check timing with your KiwiSaver provider and your lawyer.'
         : 'With no conditions, your deposit is due as soon as the agreement is signed by everyone. KiwiSaver withdrawals can take a while, so the funds may not arrive in time, and a late deposit attracts interest (clause 21.1). Check timing with your KiwiSaver provider and your lawyer.' });
-      if (out.settlement) { out.ksSettleDays = countWorkingDays(out.confirmation, out.settlementEarliest, { province }); if (out.ksSettleDays < ksDays) { out.ksWarnSettle = true; out.warnings.push({ kind: 'ks_settle', text: `Settlement is ${out.ksSettleDays} working ${out.ksSettleDays === 1 ? 'day' : 'days'} after the agreement would go unconditional. KiwiSaver first-home withdrawals usually need at least ${ksDays} working days, so you may want a later settlement.` }); } }
+      if (out.settlement) { out.ksSettleDays = countWorkingDays(out.confirmation, out.settlementTreatedAs, { province }); if (out.ksSettleDays < ksDays) { out.ksWarnSettle = true; out.warnings.push({ kind: 'ks_settle', text: `Settlement is ${out.ksSettleDays} working ${out.ksSettleDays === 1 ? 'day' : 'days'} after the agreement would go unconditional. KiwiSaver first-home withdrawals usually need at least ${ksDays} working days, so you may want a later settlement.` }); } }
     }
     const years = [asAt, out.settlement].concat(out.conditions.map(c => c.date)).filter(Boolean).map(d => +d.slice(0, 4));
     out.unknownYear = years.some(y => !yearKnown(y));
@@ -5608,7 +5626,7 @@ window.JOURNEY_MEDIA_HINTS = {
   function conditionsLine(f) { const cs = (f && f.conditions) || []; if (!cs.length) return 'No conditions (unconditional)'; return cs.map(c => (condInfo(c.key) || { label: c.key }).label).join(', '); }
 
   const OFFERS = { ISO_RE, toN, toIso, addDays, daysBetween, isDate, nzToday, dow, easterSunday, mondayNearest, nthWeekday, MATARIKI, EXTRA_HOLIDAYS, FIRST_YEAR, LAST_YEAR, PROVINCES, DEFAULT_PROVINCE, provinceFor,
-    holidays, notWorkingBecause, isWorkingDay, yearKnown, addWorkingDays, countWorkingDays, onOrBefore, nextWorkingDay, notWorkingInfo, fullDate, whySentence, dateWarning, timDateItem, shortName, CONDITIONS, CUSTOM, condInfo, wordingFor, NO_WORDING, DEPOSIT, depositText,
+    holidays, notWorkingBecause, isWorkingDay, yearKnown, addWorkingDays, countWorkingDays, onOrBefore, nextWorkingDay, notWorkingInfo, COUNT_FROM_TREATED_AS, countFrom, countFromIso, fullDate, whySentence, dateWarning, timDateItem, shortName, CONDITIONS, CUSTOM, condInfo, wordingFor, NO_WORDING, DEPOSIT, depositText,
     ADVICE, CHATTEL_NOTE, parsePrice, priceWords, breakNote, GAP_DAYS, KS_DAYS_DEFAULT, SETTLE_DAYS_DEFAULT, conditionDate, checkDates, longDate, LIMITS, EMAIL_RE, PHONE_RE, validate, conditionsLine,
     MAX_CHAIN, condMode, NOUNS, nounFor, chainProblem, lineUp, sameTiming, timingPlain };
   // also on the global object everywhere (a bundler may wrap this file as CommonJS: the offer-sign entry reads the globals; offers hotfix 2)
@@ -6238,7 +6256,9 @@ window.JOURNEY_MEDIA_HINTS = {
     const dateText = c => { if (!OF) return c.date || `${c.days} working days`;
       if (mode(c) === 'after') { need('date_after_' + c.key, `${labelOf(c.key)} waits for ${labelOf(c.after)}, so where its wording has {date} it now reads "${timingPhrase(c)}". Check the sentence still reads right.`, false); return timingPhrase(c); }
       const r = OF.conditionDate(c, today, province, conds); if (!r) return ''; movedNeed(c, r);
-      return fmt === 'date_days' ? `${fullDate(r.date)} (${r.days} working ${r.days === 1 ? 'day' : 'days'})` : fullDate(r.date); };
+      // a chosen date that is not a working day goes on alone: a working-day count would only reach the date it would be treated as,
+      // and the agreement must not contradict itself
+      return fmt === 'date_days' && !r.notWorking ? `${fullDate(r.date)} (${r.days} working ${r.days === 1 ? 'day' : 'days'})` : fullDate(r.date); };
     // a clause's wording with its tokens filled in; tokens: whether {date} or {timing} was used (then nothing is added after it)
     const fill = (w, c, extra) => { const tokens = TOKEN_RE.test(w);
       let s = w; Object.entries(extra || {}).forEach(([k, v]) => { s = s.split('{' + k + '}').join(v); });
@@ -7678,7 +7698,10 @@ window.JOURNEY_MEDIA_HINTS = {
     let settle = null; const sd = parseDate(AD.settlement) || (T.settlement && T.settlement.kind === 'date' ? parseDate(T.settlement.date) : null);
     if (sd) settle = { iso: iso(sd), worked: false };
     else if (O && fromIso(agreed) && T.settlement && T.settlement.kind === 'relative' && Math.floor(+T.settlement.days) >= 1) {
-      const ds = Object.values(due).map(x => x.iso).sort(), from = conds.length ? (ds.length === conds.length ? ds[ds.length - 1] : null) : agreed;
+      // counted from the latest counting base: a due date that is not a working day counts from the date the agreement would treat it as
+      // (offers-core countFromIso, the one switch for this rule; each with its own condition's rule, the LIM's to 15 January)
+      const base = (k, x) => O.countFromIso ? O.countFromIso(x.iso, { province: prov, lim: !!((O.condInfo && O.condInfo(k)) || {}).lim }) : x.iso;
+      const ds = Object.entries(due).map(([k, x]) => base(k, x)).sort(), from = conds.length ? (ds.length === conds.length ? ds[ds.length - 1] : null) : agreed;
       if (from) settle = { iso: O.addWorkingDays(from, Math.floor(+T.settlement.days), { province: prov }), worked: true, how: `${Math.floor(+T.settlement.days)} working days after ${conds.length ? 'the last condition' : 'the agreement date'}` };
     }
     const pname = O && O.PROVINCES && O.PROVINCES[prov] ? O.PROVINCES[prov].name : prov;
@@ -7752,10 +7775,7 @@ window.JOURNEY_MEDIA_HINTS = {
       if (x && !x.worked) notes.push(`${label} due ${longDate(d)} (as written on the agreement; check)`);
       if (x && x.worked) notes.push(`${label} due ${longDate(d)} (worked out from the agreement date, ${AGW}: ${x.how || 'its timing'}, with ${DT.provinceName} holidays; check)`);
       return { c, label, d, text: d ? longDate(d) : blank(`fill: the ${label} due date`) }; });
-    // a date that is not a working day stays as it is; Tim is told what the agreement would treat it as (clause 1.3; Tim, 9 December 2026)
-    const OL = offersLib({ offers: input.offers }), nwNote = (label, isoD, lim) => { if (!OL || !OL.notWorkingInfo || !isoD) return; const nw = OL.notWorkingInfo(isoD, { province: DT.province, lim });
-      if (nw) notes.push(`${label}: ${OL.fullDate(isoD)} is not a working day. Under clause 1.3 it would be treated as ${OL.fullDate(nw.treatedAs)}. Nothing has been changed; check it with the lawyers.`); };
-    if (!OTHER) { conds.forEach(c => { const x = DT.due[c.key]; if (x) nwNote(labels[c.key] || c.key, x.iso, !!(OL && OL.condInfo && (OL.condInfo(c.key) || {}).lim)); }); if (DT.settle) nwNote('Settlement', DT.settle.iso, false); }
+    if (!OTHER) notWorkingNotes(DT, conds, labels, input.offers).forEach(n => notes.push(n));
     const lastDue = due.reduce((m, x) => x.d && (!m || x.d > m) ? x.d : m, null);
     const settleD = DT.settle ? fromIso(DT.settle.iso) : null;
     if (DT.settle && DT.settle.worked) notes.push(`Settlement day ${longDate(settleD)} (worked out from the agreement date, ${AGW}: ${DT.settle.how}, with ${DT.provinceName} holidays; check)`);
@@ -7866,6 +7886,16 @@ window.JOURNEY_MEDIA_HINTS = {
      big to attach). Never to a party. i: { address, agreement: { agreement_date, date_text, sha256 }, purchasers: [names], vendors: [names],
      price (agreedPrice), terms, province, offers, labels, depositHolder: { holder, other, by_default }, kiwisaver, portalUrl, attached,
      tooBig, again } -> { subject, body } */
+  // a date that is not a working day stays as it is; Tim (only Tim) is told what the agreement would treat it as (clause 1.3; Tim,
+  // 9 December 2026). Shared by the notes beside the parties' email drafts and Tim's own "Agreement confirmed" email.
+  function notWorkingNotes(DT, conds, labels, offers) {
+    const OL = offersLib({ offers }), out = []; if (!OL || !OL.notWorkingInfo) return out;
+    const one = (label, isoD, lim) => { if (!isoD) return; const nw = OL.notWorkingInfo(isoD, { province: DT.province, lim });
+      if (nw) out.push(`${label}: ${OL.fullDate(isoD)} is not a working day. Under clause 1.3 it would be treated as ${OL.fullDate(nw.treatedAs)}. Nothing has been changed; check it with the lawyers.`); };
+    (conds || []).forEach(c => { const x = DT.due[c.key]; if (x) one(labels[c.key] || c.key, x.iso, !!((OL.condInfo && OL.condInfo(c.key)) || {}).lim); });
+    if (DT.settle) one('Settlement', DT.settle.iso, false);
+    return out;
+  }
   function agreedNotice(i) {
     const addr = s_(i.address) || 'the property', A = i.agreement || {}, agreed = fromIso(A.agreement_date), T = i.terms || {}, labels = i.labels || {};
     const P = i.price || agreedPrice({ terms: T, layers: i.layers, priceBoxes: i.priceBoxes });
@@ -7883,6 +7913,7 @@ window.JOURNEY_MEDIA_HINTS = {
       P.unsure ? 'Price: not worked out here. A change in the negotiation may have altered it, so check the agreed copy.' : P.changed ? `Price: ${P.text}. Changed in the negotiation: typed in Round ${P.round} in place of the struck price.` : `Price: ${P.text}.`,
       conds.length ? 'Conditions:\n' + conds.map((c, k) => { const x = DT.due[c.key]; return `${k + 1}. ${labels[c.key] || c.key}: due ${x ? longDate(fromIso(x.iso)) + worked(x) : notWorked}`; }).join('\n') : 'Conditions: none. The agreement is unconditional.',
       `Settlement day: ${DT.settle ? longDate(fromIso(DT.settle.iso)) + worked(DT.settle) : notWorked}.`,
+      OTHER ? '' : notWorkingNotes(DT, conds, labels, i.offers).join('\n'),
       ALL.length ? `Changes made in the negotiation (${ALL.length}):\n` + ALL.map((c, k) => `${k + 1}. ${changeWords(c)}`).join('\n') : '',
       `Deposit holder: ${holder}${dh.by_default ? ' (the recommended one; you haven\'t chosen yet)' : ' (your choice)'}.`,
       `Fingerprint (SHA-256): ${s_(A.sha256)}`,
@@ -17031,7 +17062,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!r) return 'Enter the working days, or pick a date.';
     // a chosen date is shown exactly as chosen, never moved (Tim, 8 December 2026); a date that is not a working day gets the strong
     // warning or the stop under it (ofCondWarnHTML)
-    if (x.date) return !r.days ? `That is ${L(r.date)}.` : `${r.days} working ${r.days === 1 ? 'day' : 'days'} from ${ctx.asAt ? 'the day the offer came in' : 'today'}, so ${L(r.date)}.`;
+    // a chosen date that is not a working day: no working-day count (it would only reach the treated-as date); the warning explains
+    if (x.date) return !r.days || r.notWorking ? `That is ${L(r.date)}.` : `${r.days} working ${r.days === 1 ? 'day' : 'days'} from ${ctx.asAt ? 'the day the offer came in' : 'today'}, so ${L(r.date)}.`;
     return `That is ${L(r.date)}.`;
   }
   // the strong warning for a chosen date that is not a working day (wording approved by Tim, 9 December 2026): accent on accent-soft,
@@ -17120,7 +17152,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function ofDatesHTML(ctx, F) {
     const d = OF.checkDates(ofPayload(F), ofOpts(ctx)), L = OF.longDate, gap = d.problems.find(p => p.kind === 'gap');
     const latest = d.conditions.some(c => c.latest), tl = k => (OF.condInfo(k) || { label: k }).label;
-    const rows = d.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))}<br><span class="small">${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : `${c.days} working ${c.days === 1 ? 'day' : 'days'}`}</span></td></tr>`).join('');
+    const rows = d.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))}<br><span class="small">${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'Not a working day: see the note under it' : `${c.days} working ${c.days === 1 ? 'day' : 'days'}`}</span></td></tr>`).join('');
     return `<table class="sum of-dates">${rows}
       ${d.lastCondition ? `<tr><td>${latest ? 'Unconditional at the latest, if each condition takes all its time' : 'Unconditional, if every condition is met by its date'}</td><td>${esc(L(d.confirmation))}</td></tr>` : ''}
       <tr><td>Settlement</td><td>${d.settlement ? esc(L(d.settlement)) + (F.settlement.kind === 'relative' ? `<br><span class="small">${esc(F.settlement.days)} working days after it goes unconditional</span>` : d.settlementNotWorking ? '<br><span class="small">Not a working day: see the note under your settlement date.</span>' : '') : 'Choose below'}</td></tr></table>
@@ -17356,7 +17388,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const L = OF.longDate, o = Object.assign(ofOpts(ctx), asAt ? { asAt } : {}), chk = OF.checkDates(d, o), row = (k, v) => v ? `<tr><td>${esc(k)}</td><td>${v}</td></tr>` : '';
     const price = +String(d.price ?? '').replace(/[^0-9.]/g, '');
     const conds = (d.conditions || []).map(c => { const i = OF.condInfo(c.key) || { label: c.key }, r = chk.conditions.find(x => x.key === c.key) || {};
-      return `<li><strong>${esc(i.label)}</strong>${r.date ? (r.latest ? `: at the latest ${esc(L(r.date))} <span class="small">(${esc(OF.timingPlain(c))})</span>` : `: ${esc(L(r.date))} <span class="small">(${r.days} working ${r.days === 1 ? 'day' : 'days'})</span>`) : ''}${c.detail ? `<br><span class="small">Report: ${esc(c.detail)}</span>` : ''}${c.key === 'custom' ? `${c.request ? `<br><span class="small">In their words: ${esc(c.request)}</span>` : ''}${c.wording ? `<br><span class="small">Wording${c.ai ? ' (drafted with AI help, for Tim to approve)' : ' (for Tim to approve)'}: ${esc(c.wording)}</span>` : ''}` : ''}</li>`; }).join('');
+      return `<li><strong>${esc(i.label)}</strong>${r.date ? (r.latest ? `: at the latest ${esc(L(r.date))} <span class="small">(${esc(OF.timingPlain(c))})</span>` : r.notWorking ? `: ${esc(L(r.date))} <span class="small">(not a working day)</span>` : `: ${esc(L(r.date))} <span class="small">(${r.days} working ${r.days === 1 ? 'day' : 'days'})</span>`) : ''}${c.detail ? `<br><span class="small">Report: ${esc(c.detail)}</span>` : ''}${c.key === 'custom' ? `${c.request ? `<br><span class="small">In their words: ${esc(c.request)}</span>` : ''}${c.wording ? `<br><span class="small">Wording${c.ai ? ' (drafted with AI help, for Tim to approve)' : ' (for Tim to approve)'}: ${esc(c.wording)}</span>` : ''}` : ''}</li>`; }).join('');
     const S = d.settlement || {}, lw = d.lawyer || {};
     return `<table class="sum of-sum">
       ${row('Property', nt(ctx.address || ''))}
@@ -17484,7 +17516,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${o.suspected_spam ? '<div class="card warnc tight of-spamflag"><p class="small" style="margin:0"><strong>Possible spam.</strong> It was sent with the form\'s hidden field filled in, which is usually a robot. You weren\'t emailed about it.</p><div class="toolbar"><button class="btn ghost" type="button" id="ofNotSpam">Not spam: treat it as a real offer</button></div></div>' : ''}
       ${o.needs_date_help ? '<div class="card note tight of-helpflag"><p class="small" style="margin:0">They asked for your help with the dates.</p></div>' : ''}
       <h2>Dates</h2>
-      <div class="card tight"><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc((OF.condInfo(c.after) || { label: c.after }).label)} is satisfied or waived` : `${c.days} working days`})</span></td></tr>`).join('')}
+      <div class="card tight"><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc((OF.condInfo(c.after) || { label: c.after }).label)} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span></td></tr>`).join('')}
         ${chk.lastCondition ? `<tr><td>Unconditional${chk.conditions.some(c => c.latest) ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) : 'Not set'}</td></tr></table>
         <p class="small" style="margin:6px 0 0">Counted from ${esc(L(o.as_at))}, the day it came in, with ${esc((OF.PROVINCES[ctx.province] || { name: ctx.province }).name)} holidays.</p></div>
       ${gap || o.gap_override_reason ? (o.gap_override_reason
@@ -18094,7 +18126,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function drDatesHTML(o, ks) {
     const dd = o.details || {}, chk = OF.checkDates(dd, { asAt: o.as_at, province: o.province || OF.DEFAULT_PROVINCE, ksDays: ks }), L = OF.longDate, tl = k => (OF.condInfo(k) || { label: k }).label;
     const gap = chk.problems.find(x => x.kind === 'gap'), latest = chk.conditions.some(c => c.latest);
-    return `<section class="card" id="drDates"><h2>The offer's dates</h2><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : `${c.days} working days`})</span></td></tr>`).join('')}
+    return `<section class="card" id="drDates"><h2>The offer's dates</h2><table class="sum of-dates">${chk.conditions.filter(c => c.date).map(c => `<tr><td>${esc(c.label)}</td><td>${c.latest ? 'At the latest ' : ''}${esc(L(c.date))} <span class="small">(${c.latest ? `${c.n} working ${c.n === 1 ? 'day' : 'days'} after ${esc(tl(c.after))} is satisfied or waived` : c.notWorking ? 'not a working day' : `${c.days} working days`})</span></td></tr>`).join('')}
       ${chk.lastCondition ? `<tr><td>Unconditional${latest ? ' at the latest' : ''}</td><td>${esc(L(chk.confirmation))}</td></tr>` : ''}<tr><td>Settlement</td><td>${chk.settlement ? esc(L(chk.settlement)) : 'Not set'}</td></tr></table>
       <p class="small" style="margin:6px 0 0">Counted from ${esc(L(o.as_at))}, the day the offer came in. A change to a condition's timing here is a correction to the offer, so these follow it.</p>
       ${gap ? `<div class="card warnc tight" data-drwarn="gap"><p class="small" style="margin:0">${esc(gap.text)}${o.gap_override_reason ? ` You accepted this: "${esc(o.gap_override_reason)}".` : ' Accept it on the offer with your reason, or change the dates.'}</p></div>` : ''}

@@ -523,7 +523,9 @@
     const dateText = c => { if (!OF) return c.date || `${c.days} working days`;
       if (mode(c) === 'after') { need('date_after_' + c.key, `${labelOf(c.key)} waits for ${labelOf(c.after)}, so where its wording has {date} it now reads "${timingPhrase(c)}". Check the sentence still reads right.`, false); return timingPhrase(c); }
       const r = OF.conditionDate(c, today, province, conds); if (!r) return ''; movedNeed(c, r);
-      return fmt === 'date_days' ? `${fullDate(r.date)} (${r.days} working ${r.days === 1 ? 'day' : 'days'})` : fullDate(r.date); };
+      // a chosen date that is not a working day goes on alone: a working-day count would only reach the date it would be treated as,
+      // and the agreement must not contradict itself
+      return fmt === 'date_days' && !r.notWorking ? `${fullDate(r.date)} (${r.days} working ${r.days === 1 ? 'day' : 'days'})` : fullDate(r.date); };
     // a clause's wording with its tokens filled in; tokens: whether {date} or {timing} was used (then nothing is added after it)
     const fill = (w, c, extra) => { const tokens = TOKEN_RE.test(w);
       let s = w; Object.entries(extra || {}).forEach(([k, v]) => { s = s.split('{' + k + '}').join(v); });

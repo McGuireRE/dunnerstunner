@@ -165,6 +165,10 @@ const base = () => ({
     ok(x.notes.includes('LIM: Wednesday 6 January 2027 is not a working day. Under clause 1.3 it would be treated as Wednesday 23 December 2026. Nothing has been changed; check it with the lawyers.'), 'Tim told about the LIM date: ' + JSON.stringify(x.notes.filter(n => /working day/.test(n))));
     ok(x.notes.includes('Settlement: Saturday 13 February 2027 is not a working day. Under clause 1.3 it would be treated as Friday 12 February 2027. Nothing has been changed; check it with the lawyers.'), 'and about a Saturday settlement');
     ok(!x.purchasers.body.includes('clause 1.3') && !x.vendors.body.includes('clause 1.3'), 'the note is for Tim, not in the emails'); }
+  { // the counting base: a relative settlement counts from the date the agreement would treat a not-working due date as (as main did)
+    const b = base(); delete b.terms.as_drafted.d_lim; delete b.terms.as_drafted.d_finance; delete b.terms.as_drafted.settlement; b.terms.conditions = [{ key: 'lim', date: '2027-01-11' }];
+    b.terms.settlement = { kind: 'relative', days: 10 }; const x = M.agreedDrafts(b);
+    has(x.purchasers.body, 'Possession and Settlement day: **Tuesday 19 January 2027**', 'settlement 10 working days after a LIM chosen for 11 January 2027 counts from 23 December: 19 January 2027'); }
   // never a guess: a missing due date, lawyer or settlement becomes a blank
   { const b = base(); delete b.terms.as_drafted.d_lim; b.vendorLawyer = {}; b.terms.as_drafted.settlement = '15 working days after confirmation'; b.terms.settlement = { kind: 'relative', days: 15 };
     const x = M.agreedDrafts(b);
@@ -228,6 +232,14 @@ const base = () => ({
       '1. Finance: due Thursday 14 January 2027 (worked out from the agreement date)', '2. LIM: due Tuesday 26 January 2027 (worked out from the agreement date)', 'Settlement day: Wednesday 17 February 2027 (worked out from the agreement date).',
       'Deposit holder: Public Trust O/A NZ Real Estate Trust (your choice).', 'Fingerprint (SHA-256): ' + 'ab'.repeat(32), 'The offer in the portal: https://portal.dunnerstunner.co.nz/properties/P/offers/O', 'The dated agreed copy is attached.']) has(n.body, t, 'Tim\'s email');
     ok(!/^Price:.*655,000/m.test(n.body) && !/[—–]/.test(n.body), 'Tim\'s email: never the first offer\'s price; no dashes');
+    ok(!/not a working day/.test(n.body), 'Tim\'s email: no not-working note when every date is a working day');
+    { // a chosen LIM date and settlement that are not working days: Tim's own email carries the note (only his; the parties' emails never do)
+      const t2 = Object.assign(base().terms, { as_drafted: { price: '$655,000' }, conditions: [{ key: 'finance', days: 10 }, { key: 'lim', date: '2027-01-06' }], settlement: { kind: 'date', date: '2027-02-13' } });
+      const n3 = M.agreedNotice({ address: 'x', agreement: { agreement_date: '2026-12-18' }, terms: t2, labels: { finance: 'Finance', lim: 'LIM' } });
+      has(n3.body, 'LIM: Wednesday 6 January 2027 is not a working day. Under clause 1.3 it would be treated as Wednesday 23 December 2026. Nothing has been changed; check it with the lawyers.', 'Tim\'s email: the LIM note');
+      has(n3.body, 'Settlement: Saturday 13 February 2027 is not a working day. Under clause 1.3 it would be treated as Friday 12 February 2027. Nothing has been changed; check it with the lawyers.', 'Tim\'s email: the settlement note');
+      has(n3.body, '2. LIM: due Wednesday 6 January 2027', 'Tim\'s email: the LIM due date as chosen');
+      const x3 = M.agreedDrafts(Object.assign(base(), { terms: t2 })); ok(!/clause 1\.3|not a working day/.test(x3.purchasers.body + x3.vendors.body), 'never in the parties\' emails'); }
     ok(/Changes made in the negotiation \(2\):\n1\. Round 2, page 1: line through "\$655,000"\n2\. Round 2, page 1: typed "\$690,000"/.test(n.body), 'Tim\'s email lists every change: ' + n.body);
     const n2 = M.agreedNotice({ address: 'x', agreement: { agreement_date: '2026-12-18' }, terms: base().terms, layers: L(strike, ins('$690,000'), ins('$700,000', 575, 'i2')), priceBoxes: [box], tooBig: true });
     ok(/Price: not worked out here/.test(n2.body) && /too big to attach/.test(n2.body) && /recommended one; you haven't chosen yet/.test(n2.body), 'unclear price, too big to attach, no holder chosen: said plainly'); }

@@ -66,10 +66,17 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
     && out.limWarn.includes('If you need longer, choose Monday 18 January 2027 or later. You can ask your lawyer about this before you sign.'), "the LIM's strong warning, in the approved words: " + out.limWarn);
   expect(await q.$eval('[data-cnw="lim"] .of-strong-mk', e => e.textContent) === '!', 'with an "!" mark');
   expect(!(await q.$('[data-cnw="finance"]')), 'no warning for finance: 6 January 2027 is a working day for it');
-  out.calcLim = await q.textContent('[data-ccalc="lim"]'); expect(/so Wed, 6 January 2027\.$/.test(out.calcLim), 'the LIM line shows the chosen date: ' + out.calcLim);
+  out.calcLim = await q.textContent('[data-ccalc="lim"]'); out.calcFin = await q.textContent('[data-ccalc="finance"]');
+  expect(out.calcLim === 'That is Wed, 6 January 2027.', 'the LIM line: the chosen date alone, no working-day count (it would only reach the treated-as date): ' + out.calcLim);
+  expect(out.calcFin === '11 working days from today, so Wed, 6 January 2027.', 'finance (a working day): its count as before: ' + out.calcFin);
+  out.panel = await q.textContent('#ofDates'); expect(/LIM \(council report\)Wed, 6 January 2027Not a working day: see the note under it/.test(out.panel) && /FinanceWed, 6 January 202711 working days/.test(out.panel), 'the dates panel: no false count for the LIM: ' + out.panel);
   out.luNote = await q.textContent('#ofLuNote'); expect(out.luNote === 'All your conditions are to be satisfied or waived by Wed, 6 January 2027.', 'the line-up note: one date for all: ' + out.luNote);
   const look = await q.$eval('[data-cnw="lim"]', e => { const s = getComputedStyle(e); return { bl: parseFloat(s.borderLeftWidth), bg: s.backgroundColor, bc: s.borderLeftColor }; });
   expect(look.bl >= 4 && look.bg !== 'rgba(0, 0, 0, 0)', 'strong: a thick left border on a tinted background: ' + JSON.stringify(look));
+  const contrast = pg => pg.$eval('[data-cnw="lim"]', e => { const c = x => x.match(/\d+/g).slice(0, 3).map(Number), lum = a => a.reduce((t, v, i) => t + [0.2126, 0.7152, 0.0722][i] * Math.pow(v / 255, 2.2), 0);
+    const bg = c(getComputedStyle(e).backgroundColor), fg = c(getComputedStyle(e.querySelector('p.small')).color), h = c(getComputedStyle(e.querySelector('.of-strong-h')).color);
+    const ratio = (x, y) => { const [a, b] = [lum(x), lum(y)].sort((m, n) => n - m); return (a + 0.05) / (b + 0.05); }; return { body: ratio(fg, bg), head: ratio(h, bg) }; });
+  out.lightContrast = await contrast(q); expect(out.lightContrast.body >= 4.5 && out.lightContrast.head >= 4.5, 'light mode: the warning text and heading read clearly (4.5:1): ' + JSON.stringify(out.lightContrast));
   expect(!(await side(q)), 'the form with the warning at 390 px: no sideways scroll');
   await shotEl(q, '#ofSec_conds', 'a_lim_lineup');
 
@@ -90,7 +97,8 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   let d = await db(q); const sent = (d.property_offers || [])[before] || {};
   out.stored = { conds: ((sent.details || {}).conditions || []).map(c => c.key + '=' + c.date), settle: ((sent.details || {}).settlement || {}).date };
   expect(out.stored.conds.join() === 'finance=2027-01-06,lim=2027-01-06' && out.stored.settle === '2027-01-30', 'stored exactly as chosen: ' + JSON.stringify(out.stored));
-  expect(/Wed, 6 January 2027/.test(await q.textContent('#ofDone')) && /Sat, 30 January 2027/.test(await q.textContent('#ofDone')), "the buyer's copy shows the chosen dates");
+  out.sentCopy = await q.textContent('#ofDone');
+  expect(/LIM \(council report\): Wed, 6 January 2027 \(not a working day\)/.test(out.sentCopy) && /Sat, 30 January 2027/.test(out.sentCopy), "the buyer's copy (What you sent) shows the chosen dates, with no false count");
 
   process.stderr.write('step 4\n');
   // ── 4. the stop (24 December 2026): the agreement would treat Thursday 31 December as Wednesday 23 December, already passed ──
@@ -121,6 +129,8 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   expect(out.timSet.includes('Settlement: the date is not a working day') && out.timSet.includes('The buyer chose Saturday 30 January 2027. It is a Saturday.') && out.timSet.includes('The first working day after it is Monday 1 February 2027.'), "Tim's item for settlement: " + out.timSet);
   expect(!(await p.$('[data-warn="cond_not_working"][data-nwkey="finance"]')), 'nothing for finance');
   out.timDates = await p.textContent('#ofView .of-dates'); expect(/Wed, 6 January 2027/.test(out.timDates) && /Sat, 30 January 2027/.test(out.timDates), "Tim's dates table shows the chosen dates");
+  expect(/LIM \(council report\)Wed, 6 January 2027 \(not a working day\)/.test(out.timDates) && /FinanceWed, 6 January 2027 \(11 working days\)/.test(out.timDates), "Tim's dates table: no false count for the LIM: " + out.timDates);
+  out.timSum = await p.textContent('#ofView .of-sum'); expect(/LIM \(council report\): Wed, 6 January 2027 \(not a working day\)/.test(out.timSum) && /Finance: Wed, 6 January 2027 \(11 working days\)/.test(out.timSum), "the offer summary: no false count: " + out.timSum.slice(0, 300));
   expect(!(await side(p)), "Tim's view at 390 px: no sideways scroll");
   await shotEl(p, '[data-warn="cond_not_working"]', 'd_tim_review');
 
@@ -129,9 +139,7 @@ const DEC9 = new Date('2026-12-08T22:00:00Z'), DEC24 = new Date('2026-12-23T22:0
   const E = await mk(390, 'dark', DEC9); const s = E.p;
   await s.goto(BASE); await keepDb(p, s); await s.goto(BASE + '?offer=' + TOKEN); await s.waitForSelector('#ofForm');
   await s.click('label:has([data-cond="lim"]) .mark'); await s.fill('#ofdt_lim', '2027-01-06'); await s.waitForTimeout(200);
-  const dk = await s.$eval('[data-cnw="lim"]', e => { const c = x => x.match(/\d+/g).slice(0, 3).map(Number), lum = a => a.reduce((t, v, i) => t + [0.2126, 0.7152, 0.0722][i] * Math.pow(v / 255, 2.2), 0);
-    const bg = c(getComputedStyle(e).backgroundColor), fg = c(getComputedStyle(e.querySelector('p.small')).color), h = c(getComputedStyle(e.querySelector('.of-strong-h')).color);
-    const ratio = (x, y) => { const [a, b] = [lum(x), lum(y)].sort((m, n) => n - m); return (a + 0.05) / (b + 0.05); }; return { body: ratio(fg, bg), head: ratio(h, bg) }; });
+  const dk = await contrast(s); out.darkContrast = dk;
   expect(dk.body >= 4.5 && dk.head >= 4.5, 'dark mode: the warning text and heading read clearly: ' + JSON.stringify(dk));
   expect(!(await side(s)), 'dark, 390 px: no sideways scroll');
   await shotEl(s, '#ofSec_conds', 'a_lim_dark');

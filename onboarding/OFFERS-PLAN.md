@@ -874,7 +874,15 @@ Tim, 8 December: "I certainly dont want the lim earlier. I don't want dates move
 - The stop stays: if `treatedAs` is today or earlier, a `cond_past` / `settle_past` problem asks for another date and names the first
   working day to pick. A chosen date that is itself today or earlier keeps "needs to be after today".
 - Cautious reading: the one-week gap and the KiwiSaver settlement count run from the latest a condition could fall (its chosen date) to
-  the earliest settlement could fall (`settlementEarliest`: the treated-as date when the chosen settlement is not a working day).
+  the earliest settlement could fall (`settlementTreatedAs`: the treated-as date when the chosen settlement is not a working day,
+  otherwise the settlement date itself).
+- Counting base (master builder's decision, 9 December 2026, pending Tim): a date counted FROM a chosen date that is not a working day
+  ("N working days after another condition", a settlement "N working days after the agreement goes unconditional", and the agreed
+  emails' worked-out dates) counts from the date the agreement would treat the chosen date as, exactly as main did. One switch:
+  `COUNT_FROM_TREATED_AS` with `countFrom` / `countFromIso` in offers-core.js. Displayed chosen dates stay as chosen. Examples: LIM
+  chosen 6 January 2027, finance 5 working days after it: at the latest 12 January 2027. LIM chosen 11 January 2027, settlement 10
+  working days after unconditional: 19 January 2027.
+- Date and working days format on the agreement: a chosen date that is not a working day goes on alone, with no working-day count.
 - Buyer's form: the strong warning (accent on accent-soft, thick left border, "!") under the condition (`[data-cnw]`) or settlement
   (`[data-snw]`); the stop in the same style (`[data-cstop]`, `[data-sstop]`). The line-up note no longer says the LIM's date differs
   for a shared date (only shared working days can give the LIM a later, calculated date).
