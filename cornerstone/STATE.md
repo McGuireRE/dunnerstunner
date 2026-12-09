@@ -17,8 +17,8 @@ people, no email addresses and no personal details here: refer to people by role
 - 9 Dec 2026: music-mail function version 3 (reads allowed addresses from the database; serves both the hub and the music page).
 - Loaded into the database from Tim's SOP folder: 8 how-to guides, 29 supply items, 3 places, 9 groups, 10 new duties,
   32 vetting records (by name, not yet linked to people).
-- 9 Dec 2026: the treasurer is in People with the treasurer job (two logins: own address and the official treasurer
-  address). The secretary is in People as how-to editor, with no login yet.
+- 9 Dec 2026: the treasurer is in People with the treasurer job, with the official treasurer address as the only login.
+  The secretary is in People as how-to editor, with the official secretary address as login.
 - The music page at /music is unchanged and still live.
 
 ## In progress
@@ -27,9 +27,12 @@ people, no email addresses and no personal details here: refer to people by role
   sign-in should check: loading, rostering, a file upload (SOP attachment and receipt photo), and a cover request.
 
 ## Waiting on Tim
-- How to send the emails, now that his chosen sender turns out to be a Microsoft 365 mailbox (see Gotchas): a Gmail
-  address for now with replies going to his Cornerstone address, or wait and send from the church's own domain?
-- The secretary's email address, so she can sign in and add her SOPs.
+- Not needed until release: how to send the emails, now that his chosen sender turns out to be a Microsoft 365 mailbox
+  (see Gotchas): a Gmail address with replies going to his Cornerstone address, or the church's own domain done properly?
+  He offered his agency address as a login for himself; it was not added (he already has two logins) and it was not
+  offered as the sender.
+- When he wants to release, and whether he wants one real sign-in test of his own first (that needs the sender set up,
+  and sends only a sign-in link to him).
 - He is checking: who leads each group, and who is the new vetting agent now the previous one has left. The Police vetting
   service also needs the church's representative changed.
 - Link the 32 vetting records to people (Vetting page, one tap each), and add the children's workers who are not in People yet.
@@ -49,13 +52,17 @@ people, no email addresses and no personal details here: refer to people by role
 - 9 Dec 2026: emails should come from Tim's own Cornerstone address.
 - 9 Dec 2026: named the treasurer and the treasurer's official address; the secretary "will do the sops, although i am
   happy to step in where needed".
+- 9 Dec 2026: "Don't send out to anyone right now. Save it for release." No sender is to be set up and no email of any
+  kind is to go out until Tim says release.
+- 9 Dec 2026: treasurer business goes to the official treasurer address (the treasurer's own address was removed as a login).
 - Not decided by Tim (builder's defaults, change freely): leaders see vetting as current, due or lapsed only; receipts are
   seen only by their owner, the treasurer and the webmaster; the vetting SOP is admins only; the Xero SOP is finance team
-  only; the official treasurer address was added as a second login for the treasurer so receipt notices reach it.
+  only.
 
 ## Next in the queue
-1. Sender route chosen, then Tim enters the one password or key himself (see Gotchas), then the first real sign-in test.
-   Roster reminders stay off (emails_on false) until Tim says go: switching them on emails the whole team.
+1. HOLD until Tim says release: no sender, no emails, no sign-in. Work that needs none of those can carry on in demo mode.
+   At release: sender route chosen, Tim enters the one password or key himself (see Gotchas), first real sign-in test by
+   Tim, then roster reminders on (emails_on true) only on his say-so, since that emails the whole team.
 2. Tim's answers loaded in (leaders, vetting agent, vetting links, the secretary's login).
 3. The secretary's new SOPs (she can add them herself once she can sign in).
 4. Retire /music, move site_url to the hub.
