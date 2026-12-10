@@ -60,7 +60,7 @@ begin
     jsonb_build_object('listing_id', 'RB-LN-1', 'address', '7 Rbresale Street', 'suburb', 'Rbvale', 'sold_on', td - 5, 'price', 700000, 'bedrooms', 3, 'property_type', 'House'))));
   select string_agg(to_jsonb(s)::text, '|' order by id) into x from public.market_sales s;
   if (j2->>'added')::int = 0 and (j2->>'updated')::int = 0 and (j2->>'unchanged')::int = 1 and x = e and (j2->'ids'->>0) = (j->'ids'->>0) then
-    out := out || 'the same batch again changes nothing; '; else out := out || 'SECOND FILING CHANGED SOMETHING: ' || j2::text || '; '; end if;
+    out := out || 'the same batch with the same gathered time again changes nothing; '; else out := out || 'SECOND FILING CHANGED SOMETHING: ' || j2::text || '; '; end if;
   -- a listing match within 7 days still updates the one sale
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'gathered_at', now(), 'sales', jsonb_build_array(
     jsonb_build_object('listing_id', 'RB-LN-2', 'address', '11 Rbsame Street', 'suburb', 'Rbhill', 'sold_on', td - 20, 'price', 600000))));
@@ -73,6 +73,18 @@ begin
     jsonb_build_object('listing_id', 'RB-LN-2', 'address', '11 Rbsame Street', 'suburb', 'Rbhill', 'sold_on', td - 12, 'price', 615000))));
   if (j2->>'added')::int = 1 and (j2->'notes'->0->'notes'->>0) like 'that listing number is already%' then out := out || '8 days apart: a separate sale; ';
   else out := out || '8 DAYS APART NOT SEPARATE: ' || j2::text || '; '; end if;
+  -- REINZ moved the date 10 days, same price: still the one sale (its date kept); a different price 10 days apart is a new sale
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'gathered_at', now(), 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-LN-4', 'address', '13 Rbmove Street', 'suburb', 'Rbhill', 'sold_on', td - 40, 'price', 555000, 'bedrooms', 3))));
+  j2 := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'gathered_at', now() + interval '1 minute', 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-LN-4', 'address', '13 Rbmove Street', 'suburb', 'Rbhill', 'sold_on', td - 30, 'price', 555000, 'bedrooms', 4))));
+  if (j2->>'updated')::int = 1 and j2->'ids'->>0 = j->'ids'->>0 and (select count(*) from public.market_sales where address = '13 Rbmove Street') = 1
+     and (select sold_on from public.market_sales where id = (j->'ids'->>0)::uuid) = td - 40 then
+    out := out || 'same listing, same price, date moved 10 days: the one sale updated, its date kept; '; else out := out || 'SAME PRICE 10 DAYS WRONG: ' || j2::text || '; '; end if;
+  j2 := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
+    jsonb_build_object('listing_id', 'RB-LN-4', 'address', '13 Rbmove Street', 'suburb', 'Rbhill', 'sold_on', td - 30, 'price', 590000))));
+  if (j2->>'added')::int = 1 and (select count(*) from public.market_sales where address = '13 Rbmove Street') = 2 then
+    out := out || 'same listing, different price, 10 days apart: a new sale; '; else out := out || 'DIFFERENT PRICE 10 DAYS NOT NEW: ' || j2::text || '; '; end if;
   -- a removed earlier sale does not block the resale; the removed sale itself still stays out
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
     jsonb_build_object('listing_id', 'RB-LN-3', 'address', '9 Rbgone Road', 'suburb', 'Rbvale', 'sold_on', td - 3, 'price', 650000),
@@ -115,10 +127,18 @@ begin
     jsonb_build_object('listing_id', 'RB-M-2', 'address', '2 Rbmonth Street', 'suburb', 'Rbvale', 'sold_on', lm + 3, 'price', 510000),
     jsonb_build_object('listing_id', 'RB-M-3', 'address', '3 Rbmonth Street', 'suburb', 'Rbvale', 'sold_on', lm + 4, 'price', 520000))));
   delete from public.market_sales where id = (j->'ids'->>2)::uuid;
-  select count(*) into libL from public.market_sales s where s.source = 'reinz' and not s.from_comps and s.sold_on >= lm and s.sold_on < tm;
+  insert into public.market_sales (suburb, sold_on, price, address, source, from_comps, gathered_at) values ('Rbvale', lm + 5, 480000, '4 Rbmonth Street', 'relab', true, now() - interval '1 day');
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
+    jsonb_build_object('address', '4 Rbmonth Street', 'suburb', 'Rbvale', 'sold_on', lm + 5, 'price', 480000))));
+  select * into r from public.market_sales where address = '4 Rbmonth Street';
+  if (j->>'updated')::int = 1 and r.source = 'relab' and not r.from_comps and r.field_sources->'price'->>'source' = 'reinz' then
+    out := out || 'a sale filed from a comparable, then confirmed by REINZ; '; else out := out || 'COMPARABLE THEN REINZ SEED WRONG; '; end if;
+  select count(*) into libL from public.market_sales s where not s.from_comps and (s.source = 'reinz' or s.field_sources->'price'->>'source' = 'reinz') and s.sold_on >= lm and s.sold_on < tm;
   select count(*) into remL from public.sale_removals x where x.restored_at is null and x.sold_on >= lm and x.sold_on < tm;
-  select count(*) into libT from public.market_sales s where s.source = 'reinz' and not s.from_comps and s.sold_on >= tm and s.sold_on < (tm + interval '1 month')::date;
-  if libL >= 2 and remL >= 1 then out := out || 'last month holds the two filed and the one removed; '; else out := out || 'MONTH SEED WRONG; '; end if;
+  select count(*) into libT from public.market_sales s where not s.from_comps and (s.source = 'reinz' or s.field_sources->'price'->>'source' = 'reinz') and s.sold_on >= tm and s.sold_on < (tm + interval '1 month')::date;
+  if libL - (select count(*) from public.market_sales s where s.source = 'reinz' and not s.from_comps and s.sold_on >= lm and s.sold_on < tm) = 1 then
+    out := out || 'the count takes the comparable confirmed by REINZ; '; else out := out || 'COMPARABLE THEN REINZ NOT COUNTED; '; end if;
+  if libL >= 3 and remL >= 1 then out := out || 'last month holds the three filed and the one removed; '; else out := out || 'MONTH SEED WRONG; '; end if;
   j := public.agent_sales_run_finish(run1, jsonb_build_object('added', 3, 'updated', 1, 'unchanged', 9, 'skipped', 0, 'photos', 12, 'months', jsonb_build_array(
     jsonb_build_object('month', to_char(lm, 'YYYY-MM'), 'reinz_total', libL + remL + 2, 'left_out', 2, 'left_out_why', '  2 farm   sales '),
     jsonb_build_object('month', to_char(tm, 'YYYY-MM'), 'reinz_total', libT + 7))));
@@ -176,6 +196,29 @@ begin
   begin insert into public.sales_runs (trigger, status) values ('request', 'requested'); out := out || 'TWO OPEN AT ONCE; '; exception when unique_violation then out := out || 'one open at a time (index); '; end;
   perform public.agent_sales_run_fail((j->>'id')::uuid, '');
   if (select error from public.sales_runs where id = (j->>'id')::uuid) = 'No reason was given.' then out := out || 'a blank reason says so; '; else out := out || 'BLANK REASON WRONG; '; end if;
+  -- the swept run's own finish is still taken (no newer run since, not ticked): finished, its error cleared
+  -- (one transaction, one now(): every earlier run is moved 5 hours back, so none counts as started since)
+  update public.sales_runs set started_at = started_at - interval '5 hours' where started_at is not null;
+  j := public.agent_sales_run_start('hand'); update public.sales_runs set started_at = now() - interval '4 hours' where id = (j->>'id')::uuid;
+  perform public.agent_sales_runs();
+  select * into r from public.sales_runs where id = (j->>'id')::uuid;
+  if r.status = 'failed' and r.swept then
+    j2 := public.agent_sales_run_finish(r.id, '{"added":2,"months":[]}'::jsonb);
+    if j2->>'status' = 'finished' and j2->>'error' = '' and (j2->>'added')::int = 2 then out := out || 'a swept run''s own finish is taken: finished, error cleared; '; else out := out || 'SWEPT FINISH WRONG: ' || j2::text || '; '; end if;
+  else out := out || 'NOT SWEPT; '; end if;
+  -- not once a newer run has started, nor once Tim ticked it
+  j := public.agent_sales_run_start('hand'); update public.sales_runs set started_at = now() - interval '4 hours' where id = (j->>'id')::uuid;
+  j2 := public.agent_sales_run_start('hand');
+  begin perform public.agent_sales_run_finish((j->>'id')::uuid, '{"months":[]}'::jsonb); out := out || 'A SWEPT RUN FINISHED AFTER A NEWER START; '; exception when others then out := out || 'not after a newer run started; '; end;
+  perform public.agent_sales_run_fail((j2->>'id')::uuid, 'x');
+  update public.sales_runs set started_at = started_at - interval '5 hours' where started_at is not null;
+  j := public.agent_sales_run_start('hand'); update public.sales_runs set started_at = now() - interval '4 hours' where id = (j->>'id')::uuid;
+  perform public.agent_sales_runs(); perform public.agent_sales_run_seen((j->>'id')::uuid);
+  begin perform public.agent_sales_run_finish((j->>'id')::uuid, '{"months":[]}'::jsonb); out := out || 'A TICKED SWEPT RUN FINISHED; '; exception when others then out := out || 'nor once ticked; '; end;
+  -- a request never taken up is cancelled after 24 hours
+  insert into public.sales_runs (trigger, status, requested_at, created_at) values ('request', 'requested', now() - interval '25 hours', now() - interval '25 hours') returning id into rq;
+  j := public.agent_sales_runs();
+  if (select status from public.sales_runs where id = rq) = 'cancelled' and j->'open' = 'null'::jsonb then out := out || 'a request not taken up in 24 hours is cancelled; '; else out := out || 'OLD REQUEST NOT CANCELLED; '; end if;
   -- Tim (authenticated) can read the table but write nothing straight to it
   if has_table_privilege('authenticated', 'public.sales_runs', 'select') and not has_table_privilege('authenticated', 'public.sales_runs', 'insert')
      and not has_table_privilege('authenticated', 'public.sales_runs', 'update') and not has_table_privilege('anon', 'public.sales_runs', 'select')

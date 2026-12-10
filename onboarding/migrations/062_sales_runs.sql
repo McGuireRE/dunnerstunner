@@ -15,14 +15,17 @@
 --   agent_sales_run_start     the run begins: a run left running for over 3 hours is first marked failed ("did not finish"); another
 --                             running run stops it; an open request is taken up, else a new run starts. Months: last month and this one
 --                             (New Zealand time).
---   agent_sales_run_finish    the counts, and each month's REINZ total. The DATABASE counts the library's own REINZ sales and the sales Tim
---                             removed, and says whether they agree. After the 7th, last month closes off (once only), agree or not.
+--   agent_sales_run_finish    the counts, and each month's REINZ total. The DATABASE counts the library's own REINZ sales (a sale first
+--                             filed from a comparable counts once a REINZ import has confirmed its price) and the sales Tim removed, and
+--                             says whether they agree. After the 7th, last month closes off (once only), agree or not. A run the 3-hour
+--                             sweep failed may still finish while no newer run has started and Tim hasn't ticked it.
 --   agent_sales_run_fail      a running or requested run failed, with its reason.
 --   agent_sales_runs          what the page and Needs you show: the last finished run, an open one, a newer failure, the closed-off months.
 --   agent_sales_run_seen      Tim ticks a failure or a disagreeing month Done.
 --
 -- The importer fix (found on the 10 December hand top-up): a home resold under the same REINZ listing number matched the earlier sale by
--- that number and would have overwritten it. Now a listing number matches only within 7 days of the stored sale's date (one named value);
+-- that number and would have overwritten it. Now a listing number matches only within 7 days of the stored sale's date, or within 90 days
+-- at the same price (REINZ moved the date; two named values);
 -- a new sale whose listing number another sale already holds is filed without it, with a note (the unique index would otherwise skip it);
 -- and an earlier removed sale no longer blocks a later resale through the listing number. Everything else in sales_file is as live (054,
 -- confirmed by md5 of pg_get_functiondef on 10 December 2026). agent_sales_import also returns each sale's outcome in batch order.
@@ -44,6 +47,7 @@ create table public.sales_runs (
   closed_month date check (closed_month = date_trunc('month', closed_month)::date),
   closed_at timestamptz,
   error text not null default '' check (length(error) <= 500),
+  swept boolean not null default false,    -- failed by the 3-hour sweep (its own finish may still be taken)
   seen_at timestamptz,
   seen_by text check (length(seen_by) <= 254),
   created_at timestamptz not null default now(),
@@ -58,12 +62,16 @@ create policy sales_runs_agent_read on public.sales_runs for select to authentic
 revoke all on public.sales_runs from anon;
 revoke insert, update, delete, truncate, trigger, references on public.sales_runs from authenticated;
 
--- (internal) a run left running for more than 3 hours did not finish: marked failed, so the button works again
+-- (internal) a run left running for more than 3 hours did not finish: marked failed (swept), so the button works again; its own finish
+-- is still taken while no newer run has started and Tim hasn't ticked it. A request not taken up in 24 hours is cancelled.
 create function public.sales_runs_sweep() returns void
 language plpgsql security definer set search_path to 'public' as $$
 begin
-  update public.sales_runs set status = 'failed', finished_at = now(), error = 'Did not finish: it was still running 3 hours after it started.'
+  update public.sales_runs set status = 'failed', finished_at = now(), swept = true, error = 'Did not finish: it was still running 3 hours after it started.'
    where status = 'running' and started_at < now() - interval '3 hours';
+  -- a request never taken up is cancelled after 24 hours, so the button is not held for good
+  update public.sales_runs set status = 'cancelled', finished_at = now(), error = 'Not taken up within 24 hours.'
+   where status = 'requested' and requested_at < now() - interval '24 hours';
 end $$;
 -- (internal) a count from the run's result: a whole number from 0 to p_hi; p_need: it must be given
 create function public.sales_run_int(p jsonb, p_what text, p_hi integer, p_need boolean) returns integer
@@ -139,7 +147,11 @@ begin
   perform pg_advisory_xact_lock(hashtext('public.sales_runs'));
   select * into r from public.sales_runs where id = p_id for update;
   if not found then raise exception 'That update isn''t on record'; end if;
-  if r.status <> 'running' then raise exception 'That update isn''t running, so it can''t be finished'; end if;
+  -- a run the 3-hour sweep failed may still finish (an honest slow run), while no newer run has started and Tim hasn't ticked it
+  if not (r.status = 'running' or (r.status = 'failed' and r.swept and r.seen_at is null
+            and not exists (select 1 from public.sales_runs o where o.id <> r.id and o.started_at > r.started_at))) then
+    raise exception 'That update isn''t running, so it can''t be finished';
+  end if;
   if p_result is null or jsonb_typeof(p_result) <> 'object' then raise exception 'The result must be an object'; end if;
   if jsonb_typeof(p_result->'months') is distinct from 'array' then raise exception 'The result needs its list of months'; end if;
   for m in select x from jsonb_array_elements(p_result->'months') q(x) loop
@@ -152,14 +164,14 @@ begin
     lo := coalesce(public.sales_run_int(m->'left_out', 'left_out', 100000, false), 0);
     if lo > tot then raise exception 'left_out can''t be more than reinz_total'; end if;
     why := left(btrim(regexp_replace(coalesce(case when jsonb_typeof(m->'left_out_why') = 'string' then m->>'left_out_why' end, ''), '\s+', ' ', 'g')), 300);
-    select count(*) into lib from public.market_sales s where s.source = 'reinz' and not s.from_comps and s.sold_on >= mo and s.sold_on < (mo + interval '1 month')::date;
+    select count(*) into lib from public.market_sales s where not s.from_comps and (s.source = 'reinz' or s.field_sources->'price'->>'source' = 'reinz') and s.sold_on >= mo and s.sold_on < (mo + interval '1 month')::date;
     select count(*) into rem from public.sale_removals x where x.restored_at is null and x.sold_on >= mo and x.sold_on < (mo + interval '1 month')::date;
     mj := mj || jsonb_build_object('month', m->>'month', 'reinz_total', tot, 'left_out', lo, 'left_out_why', why, 'removed', rem, 'library_count', lib, 'agrees', lib = tot - lo - rem);
   end loop;
   -- after the 7th, last month closes off once (agree or not): the next re-read is the last one REINZ's late entries get
   lm := (date_trunc('month', td) - interval '1 month')::date;
   closes := extract(day from td) > 7 and lm = any (got) and not exists (select 1 from public.sales_runs o where o.status = 'finished' and o.closed_month = lm);
-  update public.sales_runs set status = 'finished', finished_at = now(), months = mj,
+  update public.sales_runs set status = 'finished', finished_at = now(), months = mj, error = '',
       added = coalesce(public.sales_run_int(p_result->'added', 'added', 100000, false), 0),
       updated = coalesce(public.sales_run_int(p_result->'updated', 'updated', 100000, false), 0),
       unchanged = coalesce(public.sales_run_int(p_result->'unchanged', 'unchanged', 100000, false), 0),
@@ -226,7 +238,8 @@ language plpgsql security definer set search_path = public as $$
 declare r public.market_sales; n public.market_sales; hit boolean := false; sub text; dt date; pr integer; addr text; lid text; ref text; src text; at_ timestamptz;
   inc jsonb; fs jsonb; rj jsonb; k text; prev timestamptz; ch boolean := false; key text; ph jsonb := '[]'::jsonb; e jsonb; pth text; m jsonb; notes jsonb := '[]'::jsonb;
   earlier boolean; la numeric; added boolean := false; cur jsonb; newkey text; fixed boolean := false; who text := left(coalesce(auth.jwt()->>'email', 'agent'), 254);
-  same_sale_days constant integer := 7;   -- SL2 (062): a listing number names the same sale only within this many days of its date
+  same_sale_days constant integer := 7;   -- SL2 (062): a listing number names the same sale only within this many days of its date,
+  same_price_days constant integer := 90; -- or, at the same price, within this many (REINZ moved the date)
 begin
   if coalesce(p_mode, '') not in ('import', 'comp', 'tim', 'backfill') then raise exception 'unknown way of filing'; end if;
   if p is null or jsonb_typeof(p) <> 'object' then raise exception 'not a sale'; end if;
@@ -262,9 +275,11 @@ begin
   earlier := lower(coalesce(p->>'photos_earlier', '')) = 'true';
   -- the match: the sale named, else by listing id, else by source reference, else by property key and date, else (no address) suburb, date and price
   if p_id is not null then select * into r from public.market_sales where id = p_id; hit := found; if not hit then raise exception 'That sale isn''t stored'; end if; end if;
-  -- SL2 (062): a listing number matches only when no date is given or the dates are within same_sale_days (a resale under the same
-  -- listing number is a new sale, never an update of the earlier one): otherwise the source reference, then the address and date
-  if not hit and lid is not null then select * into r from public.market_sales where listing_id = lid; hit := found and (dt is null or abs(r.sold_on - dt) <= same_sale_days); end if;
+  -- SL2 (062): a listing number matches only when no date is given, the dates are within same_sale_days, or the price is the same and
+  -- the dates are within same_price_days (a resale under the same listing number is a new sale, never an update of the earlier one):
+  -- otherwise the source reference, then the address and date
+  if not hit and lid is not null then select * into r from public.market_sales where listing_id = lid;
+    hit := found and (dt is null or abs(r.sold_on - dt) <= same_sale_days or (pr is not null and r.price = pr and abs(r.sold_on - dt) <= same_price_days)); end if;
   if not hit and ref is not null then select * into r from public.market_sales where source = src and source_ref = ref; hit := found; end if;
   key := case when sub <> '' then public.sales_addr_key(addr, sub) end;
   if not hit and sub <> '' and dt is not null then
@@ -277,7 +292,7 @@ begin
   if not hit then
     if sub = '' or dt is null or pr is null then raise exception 'a sale needs its suburb, sold_on and price'; end if;
     -- a sale Tim removed stays removed, whoever files it (a comparable's lookup or an import), until he lets it back in
-    if exists (select 1 from public.sale_removals x where x.restored_at is null and ((lid is not null and x.listing_id = lid and abs(x.sold_on - dt) <= same_sale_days)   -- SL2 (062): an earlier removed sale never blocks a resale
+    if exists (select 1 from public.sale_removals x where x.restored_at is null and ((lid is not null and x.listing_id = lid and (abs(x.sold_on - dt) <= same_sale_days or (x.price = pr and abs(x.sold_on - dt) <= same_price_days)))   -- SL2 (062): an earlier removed sale never blocks a resale
          or (key is not null and x.addr_key = key and x.sold_on = dt)
          or (key is null and addr = '' and x.address = '' and x.sold_on = dt and x.price = pr and lower(public.ap_suburb_name(x.suburb)) = lower(public.ap_suburb_name(sub))))) then
       raise exception 'You removed this sale, so it isn''t filed again';
