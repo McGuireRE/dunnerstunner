@@ -311,3 +311,34 @@ Tim: the Sales library is "meant to become the single source of truth for every 
 - Not built yet: the buyer area report (the reader is ready for it, visible notes only); notes drawn on appraisals (needs a new look);
   copying library photos onto picked comparables; relinking a sale to a different property.
 Tests: `sales-library.test.js`; database: `sales-library-rollback.sql` (via `sales-library-rollback.js`).
+
+## Added 10 December 2026: SL2, the Sales library update run
+Tim's storyboard (10 December 2026): every Saturday at 7pm, and whenever he asks, the newest Dunedin sales are read from REINZ into the
+Sales library, re-reading this month and all of last month. The run is done by Claude driving Tim's own Chrome on his computer (the portal
+cannot reach REINZ). The run's steps live in a skill outside this repository; this build gives the portal its side. Migration 062.
+- `sales_runs`: one row per run (trigger saturday, request or hand; status requested, running, finished, failed or cancelled; months
+  re-read; added, updated, unchanged, skipped, photos; `months` with each month's REINZ total, what was left out by rule and why, Tim's
+  removals, the library's own count and whether they agree; `closed_month` and `closed_at`; error; seen). Agent reads; nobody writes
+  directly. One open (requested or running) at a time and each month closed once, both by unique index.
+- Functions (security definer, agent only): `agent_sales_run_request()` (returns the open request or running run, else a new request),
+  `agent_sales_run_cancel(id)` (a request only), `agent_sales_run_start(trigger)` (fails a run left running over 3 hours, refuses while
+  one runs, takes up an open request, months = last month and this month in New Zealand), `agent_sales_run_finish(id, result)` (the
+  database counts `library_count` = REINZ sales not from comparables sold that month, `removed` = open removals that month, `agrees` =
+  library_count equals reinz_total less left_out less removed; after the 7th, last month closes off once, agree or not),
+  `agent_sales_run_fail(id, why)`, `agent_sales_runs()` (last finished, open, a failure newer than the last finished, up to 12 closed
+  months, first finished time; also fails stale running runs), `agent_sales_run_seen(id)`. Internal: `sales_runs_sweep()`, `sales_run_int()`.
+- The skill's order: `agent_sales_run_start('saturday' | 'hand')`, then `agent_sales_import` batches, then `agent_sales_run_finish` with
+  the counts and, per month, `{ month: 'YYYY-MM', reinz_total, left_out, left_out_why }` (left_out_why as a plural kind, for example
+  "farm sales", shown as "3 farm sales left out"); on any stop, `agent_sales_run_fail(id, why)`. The paste line is `Update my Sales library`.
+- Importer fix (found on the 10 December hand top-up: a resale under the same REINZ listing number matched the earlier sale by that number
+  and would have overwritten it). In `sales_file`: a listing-number match counts only when no date is given or the dates are within 7 days
+  (`same_sale_days`); a new sale whose listing number another sale holds is filed without it, with a note (the unique index would have
+  skipped it); a removed earlier sale no longer blocks a resale through the listing number. Nothing else in the function changed (built
+  from the live text, which matched 054 by md5). `agent_sales_import` also returns `outcomes`: one `{ n, id, added, changed }` or
+  `{ n, skipped: true }` per sale, in batch order.
+- Page: on the Sales library, under the toolbar, "Request an update" with its balloon and the last-update line; closed-off months under it
+  (one shown, several folded). On a computer (`(hover: hover) and (pointer: fine)`) the button records a request and shows the line to
+  paste with Copy and "Cancel the request"; on a phone it shows as unavailable with one line of reason. Needs you (after the storage
+  watch): a failed run (Done), no finished run in 10 days once one has finished (no Done), a disagreeing month on the last run (Done).
+- No change to the installed app's offline helper (portal/sw.js compares each file with the server).
+Tests: `sales-runs.test.js`; database: `sales-runs-rollback.sql` (via `sales-runs-rollback.js`, on the local stand-in chain to 055).
