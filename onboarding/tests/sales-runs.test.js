@@ -56,7 +56,7 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
   const rpc = (p, name, args) => p.evaluate(([n, a]) => window.supabase.createClient().rpc(n, a), [name, args]);
   const block = p => p.evaluate(() => { const r = document.querySelector('#slRun'); if (!r) return null; const t = s => { const e = r.querySelector(s); return e ? e.textContent.replace(/\s+/g, ' ').trim() : null; };
-    const btn = r.querySelector('#slRunAsk'); return { last: t('#slRunLast'), phone: t('#slRunPhone'), state: t('#slRunState'), panel: t('#slRunPanel'), line: t('#slRunLine'), months: t('#slRunMonths'),
+    const btn = r.querySelector('#slRunAsk'); return { last: t('#slRunLast'), failed: t('#slRunFailed'), phone: t('#slRunPhone'), state: t('#slRunState'), panel: t('#slRunPanel'), line: t('#slRunLine'), months: t('#slRunMonths'),
       monthsTag: (r.querySelector('#slRunMonths') || {}).tagName || null, monthsOpen: !!(r.querySelector('details#slRunMonths') || {}).open, items: Array.from(r.querySelectorAll('#slRunMonths li')).map(li => ({ text: li.textContent.trim(), hot: li.classList.contains('hot') })),
       btn: btn ? { disabled: btn.disabled, text: btn.textContent.trim() } : null, cancel: !!r.querySelector('#slRunCancel'), copy: !!r.querySelector('#slRunCopy') }; });
   const needs = p => p.evaluate(() => Array.from(document.querySelectorAll('#pNeeds li')).map(li => ({ text: li.innerText.replace(/\s+/g, ' ').trim(), done: !!li.querySelector('[data-needdone]') })));
@@ -85,6 +85,8 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   out.clip = await p.evaluate(() => navigator.clipboard.readText());
   out.copied = await p.evaluate(() => (document.getElementById('bn-slRunCopy') || {}).textContent || '');
   expect(out.clip === LINE && /Copied/.test(out.copied), 'Copy puts the line on the clipboard and says so at the button: ' + JSON.stringify([out.clip, out.copied]));
+  out.panelLook = await p.evaluate(() => { const a = getComputedStyle(document.getElementById('slRunPanel')), c = getComputedStyle(document.getElementById('slFind')); return [a.borderTopColor, c.borderTopColor, a.backgroundColor, c.backgroundColor]; });
+  expect(out.panelLook[0] === out.panelLook[1] && out.panelLook[2] === out.panelLook[3], 'the request panel has the page\'s plain panel look, not an error\'s: ' + JSON.stringify(out.panelLook));
   await shot(p, 'asked_1280_light');
   // asking again (another tab) returns the same request
   const again = (await rpc(p, 'agent_sales_run_request', {})).data;
@@ -112,19 +114,22 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   expect(out.running.btn.disabled && /^An update has been running since (Sat 12 Dec, )?7:02pm\.$/.test(out.running.state) && !out.running.panel, 'running: ' + JSON.stringify(out.running));
   // it finishes on Saturday 12 December at 7:40pm: November closes off (3 farm sales left out by rule, 1 removed by Tim); December is short
   await p.evaluate(() => localStorage.setItem('mockSalesNow', '2026-12-12T06:40:00Z'));
+  out.compReinz = (await rpc(p, 'agent_sales_import', { p_batch: { format: 'mre.sales/1', source: 'reinz', sales: [{ address: '4 Rbcomp Street', suburb: 'Rbhill', sold_on: '2026-11-21', price: 630000 }] } })).data;
+  const cr = (await db(p)).market_sales.find(x => x.id === 'MS4');
+  expect(out.compReinz.updated === 1 && cr.source === 'relab' && !cr.from_comps && cr.field_sources.price.source === 'reinz', 'a sale from a comparable, confirmed by REINZ: ' + JSON.stringify(cr));
   const bad1 = await rpc(p, 'agent_sales_run_finish', { p_id: st.id, p_result: { added: 1.5, months: [] } });
   const bad2 = await rpc(p, 'agent_sales_run_finish', { p_id: st.id, p_result: { months: [{ month: '2026-09', reinz_total: 3 }] } });
   expect(bad1.error && bad2.error, 'bad results are refused');
   const fin = (await rpc(p, 'agent_sales_run_finish', { p_id: st.id, p_result: { added: 23, updated: 4, unchanged: 180, skipped: 0, photos: 40,
-    months: [{ month: '2026-11', reinz_total: 7, left_out: 3, left_out_why: 'farm sales' }, { month: '2026-12', reinz_total: 3 }] } })).data;
+    months: [{ month: '2026-11', reinz_total: 8, left_out: 3, left_out_why: 'farm sales' }, { month: '2026-12', reinz_total: 3 }] } })).data;
   expect(fin.status === 'finished' && fin.closed_month === '2026-11-01' && JSON.stringify(fin.months) === JSON.stringify([
-    { month: '2026-11', reinz_total: 7, left_out: 3, left_out_why: 'farm sales', removed: 1, library_count: 3, agrees: true },
-    { month: '2026-12', reinz_total: 3, left_out: 0, left_out_why: '', removed: 0, library_count: 1, agrees: false }]), 'finish: the database counts (a sale from a comparable not counted), November closes off: ' + JSON.stringify(fin));
+    { month: '2026-11', reinz_total: 8, left_out: 3, left_out_why: 'farm sales', removed: 1, library_count: 4, agrees: true },
+    { month: '2026-12', reinz_total: 3, left_out: 0, left_out_why: '', removed: 0, library_count: 1, agrees: false }]), 'finish: the database counts (the comparable confirmed by REINZ counted), November closes off: ' + JSON.stringify(fin));
   await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
   out.finished = await block(p);
   expect(out.finished.last === 'Last update Sat 12 Dec, 7:40pm. 23 new, 4 changed. November closed off.' && !out.finished.btn.disabled && !out.finished.state && !out.finished.panel,
     'the storyboard line beside the button: ' + JSON.stringify(out.finished));
-  expect(out.finished.monthsTag === 'P' && out.finished.months === 'November closed off 12 Dec: 3 here, 7 on REINZ (3 farm sales left out, 1 you removed)', 'one closed-off month, shown as it is: ' + out.finished.months);
+  expect(out.finished.monthsTag === 'P' && out.finished.months === 'November closed off 12 Dec: 4 here, 8 on REINZ (3 farm sales left out, 1 you removed)' && !out.finished.failed, 'one closed-off month, shown as it is: ' + out.finished.months);
   await shot(p, 'finished_1280_light');
   // a second run the same month never closes November twice
   const r2 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' })).data;
@@ -144,6 +149,24 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   const fl = (await rpc(p, 'agent_sales_run_fail', { p_id: r5.id, p_why: '  REINZ   asked to sign in again.  ' })).data;
   expect(fl.status === 'failed' && fl.error === 'REINZ asked to sign in again.', 'fail keeps the reason, trimmed');
   expect((await rpc(p, 'agent_sales_run_cancel', { p_id: r5.id })).error, 'only a request can be cancelled');
+  // the sweep's failure doesn't lose an honest slow run: its own finish is taken while no newer run has started and it isn't ticked
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-09T06:00:00Z'));
+  const s1 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-09T09:30:00Z'));
+  const sw = (await rpc(p, 'agent_sales_runs', {})).data;
+  expect(sw.failed && sw.failed.id === s1.id && sw.failed.swept === true, 'over 3 hours: marked failed by the sweep');
+  const sf = (await rpc(p, 'agent_sales_run_finish', { p_id: s1.id, p_result: { added: 5, months: [] } })).data;
+  expect(sf && sf.status === 'finished' && sf.error === '' && sf.added === 5, 'its own finish is still taken, the error cleared: ' + JSON.stringify(sf));
+  const s2 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'saturday' })).data;
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-09T13:00:00Z'));
+  const s3 = (await rpc(p, 'agent_sales_run_start', { p_trigger: 'hand' })).data;
+  expect((await rpc(p, 'agent_sales_run_finish', { p_id: s2.id, p_result: { months: [] } })).error, 'not once a newer run has started');
+  await rpc(p, 'agent_sales_run_fail', { p_id: s3.id, p_why: 'x' });
+  // a request never taken up is cancelled after 24 hours
+  const q1 = (await rpc(p, 'agent_sales_run_request', {})).data;
+  await p.evaluate(() => localStorage.setItem('mockSalesNow', '2027-01-10T14:00:00Z'));
+  const q2 = (await rpc(p, 'agent_sales_runs', {})).data;
+  expect(q2.open === null && (await db(p)).sales_runs.find(x => x.id === q1.id).status === 'cancelled', 'a request not taken up in 24 hours is cancelled');
   await p.evaluate(() => localStorage.removeItem('mockSalesNow'));
   await X.ctx.close();
 
@@ -169,7 +192,7 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   // the phone: unavailable with its reason; the facts still show; no sideways scroll; light and dark
   for (const scheme of ['light', 'dark']) {
     X = await mk(390, scheme, true); p = X.p;
-    await signIn(p, TIM, SEED(seeded.concat([run({ id: 'RUN-ASK', status: 'requested', trigger: 'request', requested_at: now, requested_by: TIM, created_at: now, finished_at: null, from_month: null, to_month: null })])));
+    await signIn(p, TIM, SEED(seeded.concat([run({ id: 'RUN-FAIL', status: 'failed', started_at: '2026-12-13T06:00:00Z', finished_at: '2026-12-13T06:30:00Z', created_at: '2026-12-13T06:00:00Z', error: 'REINZ said <b>busy</b>.' }), run({ id: 'RUN-ASK', status: 'requested', trigger: 'request', requested_at: now, requested_by: TIM, created_at: now, finished_at: null, from_month: null, to_month: null })])));
     await p.goto(PB + 'appraisals/sales'); await wait(p, 1200);
     out['phone_' + scheme] = await block(p);
     expect(!(await side(p)), 'phone ' + scheme + ': no sideways scroll');
@@ -184,7 +207,7 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   }
   const ph = out.phone_light;
   expect(ph.btn && ph.btn.disabled && ph.btn.text === 'Request an update' && ph.phone === 'Updates start from a computer, where Claude can work through REINZ in Chrome.' && !ph.panel && !ph.copy
-    && /^Asked for at \d{1,2}:\d\d(am|pm)\. It starts when you paste the line into Claude on your computer\.$/.test(ph.state) && ph.last === m.last && ph.items.length === 2, 'the phone: shown but unavailable, with its reason and the facts: ' + JSON.stringify(ph));
+    && /^Asked for at \d{1,2}:\d\d(am|pm)\. It starts when you paste the line into Claude on your computer\.$/.test(ph.state) && ph.last === m.last && ph.items.length === 2 && ph.failed === "The last update didn't finish: REINZ said <b>busy</b>." && !m.failed, 'the phone: shown but unavailable, with its reason and the facts: ' + JSON.stringify(ph));
   // a computer with no runs on record and nothing open: the phone line never shows there (checked above); a phone with nothing open
   X = await mk(390, 'light', true); p = X.p;
   await signIn(p, TIM, SEED());
@@ -252,12 +275,20 @@ const SEED = runs => ({ properties: [], property_people: [], agreements: [], agr
   expect(JSON.stringify(out.re1.outcomes) === JSON.stringify([{ n: 1, id: fresh.id, added: true, changed: true }, { n: 2, skipped: true }]), 'each sale\'s outcome in batch order: ' + JSON.stringify(out.re1.outcomes));
   out.re2 = (await rpc(p, 'agent_sales_import', B(resale.slice(0, 1)))).data;
   const E2 = await db(p);
-  expect(out.re2.added === 0 && out.re2.updated === 0 && out.re2.unchanged === 1 && out.re2.ids[0] === fresh.id && JSON.stringify(E2.market_sales) === JSON.stringify(E1.market_sales), 'the same batch again changes nothing: ' + JSON.stringify(out.re2));
+  expect(out.re2.added === 0 && out.re2.updated === 0 && out.re2.unchanged === 1 && out.re2.ids[0] === fresh.id && JSON.stringify(E2.market_sales) === JSON.stringify(E1.market_sales), 'the same batch with the same gathered time again changes nothing: ' + JSON.stringify(out.re2));
   // within 7 days: the one sale is updated
   const w1 = (await rpc(p, 'agent_sales_import', B([{ listing_id: 'RB-LN-2', address: '11 Rbsame Street', suburb: 'Rbhill', sold_on: day(20), price: 600000 }]))).data;
   const w2 = (await rpc(p, 'agent_sales_import', B([{ listing_id: 'RB-LN-2', address: '11 Rbsame St, Rbhill', suburb: 'Rbhill', sold_on: day(13), price: 610000 }], new Date(Date.now() + 60000).toISOString()))).data;
   const E3 = await db(p), one = E3.market_sales.filter(x => x.listing_id === 'RB-LN-2');
   expect(w2.updated === 1 && w2.ids[0] === w1.ids[0] && one.length === 1 && one[0].price === 610000 && one[0].sold_on === day(20), 'a listing match within 7 days updates the one sale: ' + JSON.stringify(w2));
+  // REINZ moved the date 10 days at the same price: still the one sale (date kept); a different price 10 days apart is a new sale
+  const m1 = (await rpc(p, 'agent_sales_import', B([{ listing_id: 'RB-LN-4', address: '13 Rbmove Street', suburb: 'Rbhill', sold_on: day(40), price: 555000, bedrooms: 3 }]))).data;
+  const m2 = (await rpc(p, 'agent_sales_import', B([{ listing_id: 'RB-LN-4', address: '13 Rbmove Street', suburb: 'Rbhill', sold_on: day(30), price: 555000, bedrooms: 4 }], new Date(Date.now() + 60000).toISOString()))).data;
+  let mv = (await db(p)).market_sales.filter(x => x.address === '13 Rbmove Street');
+  expect(m2.updated === 1 && m2.ids[0] === m1.ids[0] && mv.length === 1 && mv[0].sold_on === day(40) && mv[0].bedrooms === 4, 'same listing, same price, 10 days: the one sale updated, its date kept: ' + JSON.stringify(m2));
+  const m3 = (await rpc(p, 'agent_sales_import', B([{ listing_id: 'RB-LN-4', address: '13 Rbmove Street', suburb: 'Rbhill', sold_on: day(30), price: 590000 }]))).data;
+  mv = (await db(p)).market_sales.filter(x => x.address === '13 Rbmove Street');
+  expect(m3.added === 1 && mv.length === 2, 'same listing, different price, 10 days apart: a new sale: ' + JSON.stringify(m3));
   // a removed earlier sale doesn't block the resale; the removed sale itself stays out
   const g1 = (await rpc(p, 'agent_sales_import', B([{ listing_id: 'RB-LN-3', address: '9 Rbgone Road', suburb: 'Rbvale', sold_on: day(500), price: 410000 }]))).data;
   await p.evaluate(id => window.supabase.createClient().from('market_sales').delete().eq('id', id), g1.ids[0]);

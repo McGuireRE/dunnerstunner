@@ -323,22 +323,29 @@ cannot reach REINZ). The run's steps live in a skill outside this repository; th
 - Functions (security definer, agent only): `agent_sales_run_request()` (returns the open request or running run, else a new request),
   `agent_sales_run_cancel(id)` (a request only), `agent_sales_run_start(trigger)` (fails a run left running over 3 hours, refuses while
   one runs, takes up an open request, months = last month and this month in New Zealand), `agent_sales_run_finish(id, result)` (the
-  database counts `library_count` = REINZ sales not from comparables sold that month, `removed` = open removals that month, `agrees` =
-  library_count equals reinz_total less left_out less removed; after the 7th, last month closes off once, agree or not),
+  database counts `library_count` = sales sold that month that are not from comparables and are REINZ's (source reinz, or a price
+  confirmed by a REINZ import), `removed` = open removals that month by date, `agrees` = library_count equals reinz_total less left_out
+  less removed; after the 7th, last month closes off once, agree or not; it also takes the finish of a run the 3-hour sweep failed
+  (`swept`) while no newer run has started and Tim hasn't ticked it, which becomes finished with its error cleared),
   `agent_sales_run_fail(id, why)`, `agent_sales_runs()` (last finished, open, a failure newer than the last finished, up to 12 closed
-  months, first finished time; also fails stale running runs), `agent_sales_run_seen(id)`. Internal: `sales_runs_sweep()`, `sales_run_int()`.
+  months, first finished time; also fails runs left running over 3 hours and cancels requests not taken up in 24 hours), `agent_sales_run_seen(id)`. Internal: `sales_runs_sweep()`, `sales_run_int()`.
 - The skill's order: `agent_sales_run_start('saturday' | 'hand')`, then `agent_sales_import` batches, then `agent_sales_run_finish` with
   the counts and, per month, `{ month: 'YYYY-MM', reinz_total, left_out, left_out_why }` (left_out_why as a plural kind, for example
   "farm sales", shown as "3 farm sales left out"); on any stop, `agent_sales_run_fail(id, why)`. The paste line is `Update my Sales library`.
 - Importer fix (found on the 10 December hand top-up: a resale under the same REINZ listing number matched the earlier sale by that number
-  and would have overwritten it). In `sales_file`: a listing-number match counts only when no date is given or the dates are within 7 days
-  (`same_sale_days`); a new sale whose listing number another sale holds is filed without it, with a note (the unique index would have
+  and would have overwritten it). In `sales_file`: a listing-number match counts only when no date is given, the dates are within 7 days
+  (`same_sale_days`), or the price is the same and the dates are within 90 days (`same_price_days`: REINZ moved the date); the same test
+  applies to a removed sale's listing number; a new sale whose listing number another sale holds is filed without it, with a note (the unique index would have
   skipped it); a removed earlier sale no longer blocks a resale through the listing number. Nothing else in the function changed (built
   from the live text, which matched 054 by md5). `agent_sales_import` also returns `outcomes`: one `{ n, id, added, changed }` or
-  `{ n, skipped: true }` per sale, in batch order.
+  `{ n, skipped: true }` per sale, in batch order. An added sale also has `changed: true`, so a reader checks `added` first.
+- A removed sale is counted by its date whether or not REINZ ever listed it, so a sale Tim removed that REINZ never had can make a month
+  read one over.
 - Page: on the Sales library, under the toolbar, "Request an update" with its balloon and the last-update line; closed-off months under it
   (one shown, several folded). On a computer (`(hover: hover) and (pointer: fine)`) the button records a request and shows the line to
-  paste with Copy and "Cancel the request"; on a phone it shows as unavailable with one line of reason. Needs you (after the storage
+  paste with Copy and "Cancel the request"; on a phone it shows as unavailable with one line of reason. The test is the pointer, not
+  the screen: a tablet with a mouse gets the phone view and a touch laptop the computer view. When the latest run failed (newer than
+  the last finished), one muted line says "The last update didn't finish:" and the reason. Needs you (after the storage
   watch): a failed run (Done), no finished run in 10 days once one has finished (no Done), a disagreeing month on the last run (Done).
 - No change to the installed app's offline helper (portal/sw.js compares each file with the server).
 Tests: `sales-runs.test.js`; database: `sales-runs-rollback.sql` (via `sales-runs-rollback.js`, on the local stand-in chain to 055).

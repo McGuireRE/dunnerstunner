@@ -1373,7 +1373,9 @@ function slRead(aud,ids){ const tim=aud==='tim', props={};
 function slCorrSet(id,f,v,note,who){ const r=MSL().find(x=>x.id===id); if(!r) throw new Error("That sale isn't stored"); const k=slPk(r), ps=SL_SALE.includes(f);
   SCR().filter(c=>!c.cleared_at&&c.field===f&&(ps?c.sale_id===r.id:(!c.sale_id&&c.prop_key===k&&c.sold_on===r.sold_on))).forEach(c=>{ c.cleared_at=now(); c.cleared_by=who; c.updated_at=now(); });
   if(v!==undefined) SCR().push({id:uid(),updated_at:now(),prop_key:k,sale_id:ps?r.id:null,sold_on:r.sold_on,field:f,value:v,was:r[f]??null,was_source:((r.field_sources||{})[f]||{}).source||r.source||'reinz',was_at:((r.field_sources||{})[f]||{}).at||r.gathered_at,note:String(note||'').slice(0,1000),set_by:who,set_at:now(),cleared_at:null,cleared_by:null}); }
-const SL_SAME_DAYS=7, slDays=(a,b)=>Math.round((Date.parse(String(a).slice(0,10)+'T00:00:00Z')-Date.parse(String(b).slice(0,10)+'T00:00:00Z'))/864e5);   // 062 SL2
+const SL_SAME_DAYS=7, SL_SAME_PRICE_DAYS=90, slDays=(a,b)=>Math.round((Date.parse(String(a).slice(0,10)+'T00:00:00Z')-Date.parse(String(b).slice(0,10)+'T00:00:00Z'))/864e5);   // 062 SL2
+// 062 SL2: the same sale under a listing number: dates within 7 days, or the same price and dates within 90 days
+const slSameSale=(x,dt,pr)=>{ const d=Math.abs(slDays(x.sold_on,dt)); return d<=SL_SAME_DAYS||(pr!=null&&+x.price===pr&&d<=SL_SAME_PRICE_DAYS); };
 // filing one sale (054 sales_file): 'import' (a field from a gathering at least as new; never the date once set, the suburb, or an
 // address already there), 'comp' (fills blanks only), 'tim' (Tim's corrections), 'backfill' (a new sale only)
 function slFile(p,src0,at0,id,mode){ mode=mode||'import'; if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('not a sale');
@@ -1392,7 +1394,7 @@ function slFile(p,src0,at0,id,mode){ mode=mode||'import'; if(!p||typeof p!=='obj
   let r=null;
   if(id){ r=MSL().find(x=>x.id===id); if(!r) throw new Error("That sale isn't stored"); }
   // 062 SL2: a listing number matches only with no date given or dates within SL_SAME_DAYS (a resale under it is a new sale)
-  if(!r&&lid){ r=MSL().find(x=>x.listing_id===lid)||null; if(r&&dt&&Math.abs(slDays(r.sold_on,dt))>SL_SAME_DAYS) r=null; }
+  if(!r&&lid){ r=MSL().find(x=>x.listing_id===lid)||null; if(r&&dt&&!slSameSale(r,dt,pr)) r=null; }
   if(!r&&ref) r=MSL().find(x=>(x.source||'reinz')===src&&x.source_ref===ref)||null;
   if(!r&&sub&&dt){ const k=slAddrKey(addr,sub); const byAt=(a,b)=>(a.created_at||'')<(b.created_at||'')?-1:1;
     if(k) r=MSL().filter(x=>slAddrKey(x.address,x.suburb)===k&&x.sold_on===dt).sort(byAt)[0]||null;
@@ -1400,7 +1402,7 @@ function slFile(p,src0,at0,id,mode){ mode=mode||'import'; if(!p||typeof p!=='obj
   const mark=()=>({source:src,at}); let added=false, ch=false, fixed=false;
   if(!r){ if(!sub||!dt||pr==null) throw new Error('a sale needs its suburb, sold_on and price');
     const key=slAddrKey(addr,sub);   // 054 sale_removals: a sale Tim removed is never filed again until he lets it back in
-    if((DB.sale_removals||[]).some(x=>!x.restored_at&&((lid&&x.listing_id===lid&&Math.abs(slDays(x.sold_on,dt))<=SL_SAME_DAYS)||(key&&x.addr_key===key&&x.sold_on===dt)||(!key&&!addr&&!x.address&&x.sold_on===dt&&+x.price===pr&&apSubName(x.suburb).toLowerCase()===apSubName(sub).toLowerCase())))) throw new Error("You removed this sale, so it isn't filed again");
+    if((DB.sale_removals||[]).some(x=>!x.restored_at&&((lid&&x.listing_id===lid&&slSameSale(x,dt,pr))||(key&&x.addr_key===key&&x.sold_on===dt)||(!key&&!addr&&!x.address&&x.sold_on===dt&&+x.price===pr&&apSubName(x.suburb).toLowerCase()===apSubName(sub).toLowerCase())))) throw new Error("You removed this sale, so it isn't filed again");
     // 062 SL2: another sale already holds this listing number: filed without it, and said so
     let lidIn=lid; if(lid&&MSL().some(x=>x.listing_id===lid)){ notes.push('that listing number is already on another sale, so it was left off this one'); lidIn=null; }
     const fs={}; Object.keys(inc).forEach(k=>{ fs[k]=mark(); }); if(ph.length) fs.photos=mark(); if(addr) fs.address=mark(); fs.suburb=mark(); if(lidIn) fs.listing_id=mark();
@@ -1491,9 +1493,11 @@ const slrIso=()=>slrNow().toISOString();
 const slrToday=()=>slrNow().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
 const slrMonth=(d,back)=>{ let [y,m]=d.slice(0,7).split('-').map(Number); m-=back||0; while(m<1){ m+=12; y--; } return y+'-'+String(m).padStart(2,'0')+'-01'; };
 const slrNext=mo=>{ let [y,m]=mo.slice(0,7).split('-').map(Number); m++; if(m>12){ m=1; y++; } return y+'-'+String(m).padStart(2,'0')+'-01'; };
-function slrSweep(){ const cut=new Date(slrNow().getTime()-3*36e5).toISOString(); SLR().forEach(r=>{ if(r.status==='running'&&r.started_at<cut){ r.status='failed'; r.finished_at=slrIso(); r.error='Did not finish: it was still running 3 hours after it started.'; } }); }
+function slrSweep(){ const cut=new Date(slrNow().getTime()-3*36e5).toISOString(), day=new Date(slrNow().getTime()-24*36e5).toISOString();
+  SLR().forEach(r=>{ if(r.status==='running'&&r.started_at<cut){ r.status='failed'; r.finished_at=slrIso(); r.swept=true; r.error='Did not finish: it was still running 3 hours after it started.'; }
+    if(r.status==='requested'&&r.requested_at&&r.requested_at<day){ r.status='cancelled'; r.finished_at=slrIso(); r.error='Not taken up within 24 hours.'; } }); }
 const slrInt=(v,what,hi,need)=>{ if(v==null){ if(need) throw new Error(what+' is missing'); return null; } if(typeof v!=='number'||v!==Math.round(v)||v<0||v>hi) throw new Error(what+' must be a whole number from 0 to '+hi); return v; };
-const slrNew=x=>Object.assign({id:uid(),trigger:'request',status:'requested',requested_at:null,requested_by:null,started_at:null,finished_at:null,from_month:null,to_month:null,added:null,updated:null,unchanged:null,skipped:null,photos:null,months:[],closed_month:null,closed_at:null,error:'',seen_at:null,seen_by:null,created_at:slrIso()},x);
+const slrNew=x=>Object.assign({id:uid(),trigger:'request',status:'requested',requested_at:null,requested_by:null,started_at:null,finished_at:null,from_month:null,to_month:null,added:null,updated:null,unchanged:null,skipped:null,photos:null,months:[],closed_month:null,closed_at:null,error:'',swept:false,seen_at:null,seen_by:null,created_at:slrIso()},x);
 const slrByNew=(k)=>(x,y)=>((y[k]||y.created_at)>(x[k]||x.created_at)?1:(y[k]||y.created_at)<(x[k]||x.created_at)?-1:(y.created_at>x.created_at?1:-1));
 function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
   if(name==='agent_sales_run_request'){ slrSweep(); const o=SLR().filter(r=>['requested','running'].includes(r.status)).sort(slrByNew('created_at'))[0]; if(o){ save(); return C(o); }
@@ -1504,17 +1508,17 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
     const tm=slrMonth(slrToday()), lm=slrMonth(slrToday(),1); let r=SLR().filter(x=>x.status==='requested').sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
     if(r) Object.assign(r,{status:'running',started_at:slrIso(),from_month:lm,to_month:tm}); else { r=slrNew({trigger:a.p_trigger,status:'running',started_at:slrIso(),from_month:lm,to_month:tm}); SLR().push(r); }
     save(); return C(r); }
-  if(name==='agent_sales_run_finish'){ const r=SLR().find(x=>x.id===a.p_id); if(!r) throw new Error("That update isn't on record"); if(r.status!=='running') throw new Error("That update isn't running, so it can't be finished");
+  if(name==='agent_sales_run_finish'){ const r=SLR().find(x=>x.id===a.p_id); if(!r) throw new Error("That update isn't on record"); if(!(r.status==='running'||(r.status==='failed'&&r.swept&&!r.seen_at&&!SLR().some(o=>o.id!==r.id&&o.started_at&&o.started_at>r.started_at)))) throw new Error("That update isn't running, so it can't be finished");   // a swept run may still finish
     const P=a.p_result; if(!P||typeof P!=='object'||Array.isArray(P)) throw new Error('The result must be an object'); if(!Array.isArray(P.months)) throw new Error('The result needs its list of months');
     const got=[], mj=P.months.map(m=>{ if(!m||typeof m!=='object'||!/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(String(m.month||''))) throw new Error('Each month needs its month, written YYYY-MM');
       const mo=m.month+'-01'; if(mo<r.from_month||mo>r.to_month) throw new Error("The month "+m.month+" isn't one this update re-read"); if(got.includes(mo)) throw new Error('The month '+m.month+' is given twice'); got.push(mo);
       const tot=slrInt(m.reinz_total,'reinz_total',100000,true), lo=slrInt(m.left_out,'left_out',100000,false)||0; if(lo>tot) throw new Error("left_out can't be more than reinz_total");
       const why=String(typeof m.left_out_why==='string'?m.left_out_why:'').replace(/\s+/g,' ').trim().slice(0,300), nx=slrNext(mo), inM=d=>d>=mo&&d<nx;
-      const lib=MSL().filter(s=>(s.source||'reinz')==='reinz'&&!s.from_comps&&inM(s.sold_on)).length, rem=(DB.sale_removals||[]).filter(x=>!x.restored_at&&inM(x.sold_on)).length;
+      const lib=MSL().filter(s=>!s.from_comps&&((s.source||'reinz')==='reinz'||((s.field_sources||{}).price||{}).source==='reinz')&&inM(s.sold_on)).length, rem=(DB.sale_removals||[]).filter(x=>!x.restored_at&&inM(x.sold_on)).length;
       return {month:m.month,reinz_total:tot,left_out:lo,left_out_why:why,removed:rem,library_count:lib,agrees:lib===tot-lo-rem}; });
     const cnt={}; [['added',100000],['updated',100000],['unchanged',100000],['skipped',100000],['photos',1000000]].forEach(([k,hi])=>{ cnt[k]=slrInt(P[k],k,hi,false)||0; });
     const td=slrToday(), lm=slrMonth(td,1), closes=+td.slice(8,10)>7&&got.includes(lm)&&!SLR().some(o=>o.status==='finished'&&o.closed_month===lm);
-    Object.assign(r,cnt,{status:'finished',finished_at:slrIso(),months:mj,closed_month:closes?lm:null,closed_at:closes?slrIso():null}); save(); return C(r); }
+    Object.assign(r,cnt,{status:'finished',finished_at:slrIso(),error:'',months:mj,closed_month:closes?lm:null,closed_at:closes?slrIso():null}); save(); return C(r); }
   if(name==='agent_sales_run_fail'){ const r=SLR().find(x=>x.id===a.p_id&&['running','requested'].includes(x.status)); if(!r) throw new Error('Only a running or requested update can be marked as failed');
     const w=String(a.p_why||'').replace(/\s+/g,' ').trim().slice(0,500); r.status='failed'; r.finished_at=slrIso(); r.error=w||'No reason was given.'; save(); return C(r); }
   if(name==='agent_sales_run_seen'){ const r=SLR().find(x=>x.id===a.p_id); if(!r) throw new Error("That update isn't on record"); r.seen_at=r.seen_at||slrIso(); r.seen_by=r.seen_by||who; save(); return C(r); }

@@ -2009,8 +2009,8 @@ a.pill.sl-pill { text-decoration: none; color: inherit; border: 1px solid var(--
 .sl-run-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 .sl-run-btn .btn[disabled] { opacity: .55; cursor: not-allowed; }
 .sl-run-last { margin: 0; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
-.sl-run-why, .sl-run-state, .sl-run-month { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
-.sl-run-panel { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); }
+.sl-run-why, .sl-run-state, .sl-run-month, .sl-run-failed { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.sl-run-panel { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }   /* a plain panel, never an error's look */
 .sl-run-panel .toolbar { margin-top: 4px; }
 .sl-run-panel .btn.link { padding-left: 0; }
 .sl-run-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
@@ -24358,7 +24358,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // "Sat 12 Dec, 7:40pm"; "6:12pm" alone when it is today in New Zealand
   const slrWhen = (t, short) => { const p = slrParts(t); return short && slDay(t) === slDay(Date.now()) ? slrTime(t) : `${p.weekday} ${p.day} ${p.month}, ${slrTime(t)}`; };
   const slrMonthName = ym => { const [y, m] = String(ym).split('-').map(Number), d = new Date(Date.UTC(y, m - 1, 15)), name = d.toLocaleDateString('en-NZ', { month: 'long', timeZone: 'UTC' });
-    const now = new Date(), ago = (now.getFullYear() - y) * 12 + now.getMonth() + 1 - m; return ago >= 11 ? name + ' ' + y : name; };
+    const [ny, nm] = slDay(Date.now()).split('-').map(Number), ago = (ny - y) * 12 + nm - m; return ago >= 11 ? name + ' ' + y : name; };   // "this year" by the date in New Zealand
   const slrN = n => (+n || 0).toLocaleString('en-NZ');
   // "23 new, 4 changed." / "No new sales." / "No new sales, 4 changed."
   const slrCounts = r => { const a = +r.added || 0, u = +r.updated || 0; return (a ? slrN(a) + ' new' : 'No new sales') + (u ? ', ' + slrN(u) + ' changed' : '') + '.'; };
@@ -24382,8 +24382,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         : `<p class="small sl-run-state" id="slRunState">Asked for at ${esc(slrWhen(open.requested_at, true))}. It starts when you paste the line into Claude on your computer.</p>`) : '';
     const months = !closed.length ? '' : closed.length === 1 ? `<p class="small sl-run-month${closed[0].agrees === false ? ' hot' : ''}" id="slRunMonths">${esc(slrClosedLine(closed[0]))}</p>`
       : `<details class="sl-run-months" id="slRunMonths"><summary class="small">Closed-off months (${closed.length})</summary><ul>${closed.map(c => `<li class="small${c.agrees === false ? ' hot' : ''}">${esc(slrClosedLine(c))}</li>`).join('')}</ul></details>`;
+    // the latest run failed (newer than the last finished): one muted line under the last-update line
+    const failed = R && R.failed ? `<p class="small sl-run-failed" id="slRunFailed">The last update didn't finish: ${esc(R.failed.error || 'No reason was given.')}</p>` : '';
     return `<div class="sl-run" id="slRun"><div class="sl-run-top"><span class="sl-run-btn">${btn}</span><p class="small sl-run-last" id="slRunLast">${esc(lastLine)}</p></div>
-      ${!comp ? '<p class="small sl-run-why" id="slRunPhone">Updates start from a computer, where Claude can work through REINZ in Chrome.</p>' : ''}${panel}${months}</div>`;
+      ${failed}${!comp ? '<p class="small sl-run-why" id="slRunPhone">Updates start from a computer, where Claude can work through REINZ in Chrome.</p>' : ''}${panel}${months}</div>`;
   }
   async function slrLoad() { try { const r = await sb.rpc('agent_sales_runs'); return r.error ? null : r.data; } catch (_) { return null; } }
   // draw the block again in place (after asking or cancelling), and wire it
