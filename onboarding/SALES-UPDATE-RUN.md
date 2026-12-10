@@ -13,7 +13,9 @@ Technical notes only. The portal's side is migration 062 (see BUILD-PLAN.md, "SL
   around. No export files (a download needs Tim's yes each session).
 - Never read, keep or repeat owners' names. Take no screenshot while a property panel is open (it shows them).
 - Nothing is removed or corrected by a run. Tim's corrections, notes and removed sales are never touched (the importer sees to it).
-- Farm sales are left out (Sale Category starting Livestock, Dairy, Forestry, Arable or Horticulture) until Tim says otherwise.
+- Farm sales are kept and filed like any other sale (Tim, 10 December 2026, 9:23pm: "Keep farms in"). Nothing is left out by rule,
+  so every month's `left_out` is 0. (Until then farms were left out: 36 from the 2 December load and 4 on 10 December, which is
+  why the first two run records say "farm sales left out".)
 - A script's answer is cut at about 1,000 characters and long unbroken strings are blocked: keep data in the page, bring back counts.
 - Clicks by coordinate go by a screenshot, not by a script's getBoundingClientRect (the page zoom makes them differ). Prefer the
   find tool's refs. Buttons added to a page must be clicked for real (a new tab needs a real click).
@@ -143,13 +145,13 @@ COMPARE
 ```js
 const mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
 window.__iso = s => { const m = (s || '').match(/(\d{1,2}) ([A-Za-z]{3}) (\d{4})/); return m ? `${m[3]}-${mon[m[2]]}-${m[1].padStart(2, '0')}` : null; };
-const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), price = r => +r['Sale Price'].replace(/[^0-9]/g, ''), FARM = /^(Livestock|Dairy|Forestry|Arable|Horticulture)/i;
+const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), price = r => +r['Sale Price'].replace(/[^0-9]/g, ''), FARM = { test: () => false };   // nothing is left out by rule: farm sales are kept (Tim, 10 Dec 2026). To leave a kind out again, put a pattern on Sale Category here
 const lib = (window.__lib || []).map(k => ({ ...k, used: false })); window.__missing = []; window.__priceDiff = []; let m1 = 0, m2 = 0;
 for (const r of __rows) { const d = __iso(r['Sale Date']), p = price(r), a = norm(r.Address.split(',')[0]);
   let hit = lib.find(l => !l.used && l.d === d && norm(l.a) === a); if (hit) { m1++; if (hit.p !== p) __priceDiff.push(r.Address.split(',')[0] + ' ' + hit.p + ' > ' + p); } else { hit = lib.find(l => !l.used && l.d === d && l.p === p); if (hit) m2++; }
   if (hit) hit.used = true; else __missing.push(r); }
 window.__farms = __missing.filter(r => FARM.test(r['Sale Category'])); window.__todo = __missing.filter(r => !FARM.test(r['Sale Category']) && r.Suburb && price(r));
-const per = {}; for (const r of __rows) { const k = __iso(r['Sale Date']).slice(0, 7); per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: 'farm sales' }; per[k].reinz_total++; if (FARM.test(r['Sale Category'])) per[k].left_out++; }
+const per = {}; for (const r of __rows) { const k = __iso(r['Sale Date']).slice(0, 7); per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: '' }; per[k].reinz_total++; if (FARM.test(r['Sale Category'])) per[k].left_out++; }
 window.__months = Object.values(per).sort((a, b) => a.month < b.month ? -1 : 1);
 JSON.stringify({ lib: lib.length, byAddr: m1, byPrice: m2, libUnused: lib.filter(l => !l.used).map(l => l.d + ' ' + l.a).slice(0, 6), farms: __farms.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
 ```
@@ -214,12 +216,12 @@ const r = await __c.rpc('agent_sales_run_finish', { p_id: __run.id, p_result: { 
 JSON.stringify({ err: r.error?.message || null, status: r.data?.status, months: r.data?.months, closed: r.data?.closed_month })
 ```
 added, updated, unchanged and photos come from FILE (skipped is the number of skipped sales); all zero when todo was 0. The database
-counts the library itself: each month's `agrees` says whether its count equals REINZ's total less the farm sales left out less the
-sales Tim removed. After the 7th of a month the first finished run closes off the month before.
+counts the library itself: each month's `agrees` says whether its count equals REINZ's total less anything left out by rule (nothing
+now) less the sales Tim removed. After the 7th of a month the first finished run closes off the month before.
 
 ## 7. Tell Tim and tidy up
 Close every tab this session opened. One message, for example: "Sales library update, Sat 12 Dec: 23 new, with 190 photos. November:
-194 here, 197 on REINZ (3 farm sales left out), agrees. December: ..." Then up to 10 of the new sales (address, suburb, price), any
+197 here, 197 on REINZ, agrees. December: ..." Then up to 10 of the new sales (address, suburb, price), any
 month that does not agree, any held sale whose REINZ price differs, anything in `libUnused`, and "November closed off" when it was.
 With no new sales, one line is enough.
 
