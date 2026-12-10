@@ -1,0 +1,231 @@
+# Sales library update run (SL2): the steps
+
+How Claude reads the newest Dunedin sales from REINZ into Tim's Sales library. Used by the "sales-library-update" skill, by the
+Saturday scheduled task, and when Tim pastes `Update my Sales library` after tapping "Request an update" on the portal.
+Proven by hand on 10 December 2026 (57 sales added) and through the live button the same evening (run of 8:55pm, no new sales).
+Technical notes only. The portal's side is migration 062 (see BUILD-PLAN.md, "SL2").
+
+## Rules
+- Claude in Chrome on Tim's Asus (deviceId a52b617d-c1a1-433e-b829-ae38e2dfee5f), where REINZ and the portal are signed in. Work only
+  in tabs this session opens, and close them at the end. Another session may be using the same Chrome.
+- Never type a password. If REINZ or the portal is signed out, tell Tim in one line and wait (see step 1).
+- Read REINZ only from what the page shows. Reading its data behind the page was blocked on 2 December 2026 and is not to be worked
+  around. No export files (a download needs Tim's yes each session).
+- Never read, keep or repeat owners' names. Take no screenshot while a property panel is open (it shows them).
+- Nothing is removed or corrected by a run. Tim's corrections, notes and removed sales are never touched (the importer sees to it).
+- Farm sales are left out (Sale Category starting Livestock, Dairy, Forestry, Arable or Horticulture) until Tim says otherwise.
+- A script's answer is cut at about 1,000 characters and long unbroken strings are blocked: keep data in the page, bring back counts.
+- Clicks by coordinate go by a screenshot, not by a script's getBoundingClientRect (the page zoom makes them differ). Prefer the
+  find tool's refs. Buttons added to a page must be clicked for real (a new tab needs a real click).
+- Messages to Tim: NZ English, no em dashes, phone-sized.
+
+## 1. Portal tab and the run record
+New tab: https://portal.dunnerstunner.co.nz/appraisals/sales . Run PORTAL CLIENT. If it answers `ready false`, the portal is signed
+out: message Tim ("The Sales library update needs the portal signed in on the Asus.") and stop; nothing can be recorded.
+Then start the run: `agent_sales_run_start` with p_trigger `saturday` (the scheduled task), or `request` (Tim pasted the line; it takes
+up his open request either way). "An update is already running" means another session has it: stop and say so.
+From here on, any stop is recorded: `await __c.rpc('agent_sales_run_fail', { p_id: __run.id, p_why: 'plain reason' })`.
+If Chrome is not connected, or REINZ is signed out (step 2): message Tim once, check every 5 minutes for up to 60 minutes, then fail
+the run with the reason ("REINZ was signed out on the Asus.") and stop.
+
+PORTAL CLIENT
+```js
+const src = await (await fetch('https://packages.dunnerstunner.co.nz/onboarding/portal.js', { cache: 'no-store' })).text();
+window.__UK = [(src.match(/SB_URL\s*=\s*['"]([^'"]+)/) || [])[1], (src.match(/SB_KEY\s*=\s*['"]([^'"]+)/) || [])[1]];
+window.__renew = async () => { const c = window.supabase.createClient(__UK[0], __UK[1], { auth: { persistSession: true, autoRefreshToken: false, detectSessionInUrl: false } }); const { data } = await c.auth.getSession(); if (data?.session && data.session.expires_at * 1000 > Date.now() + 90000) { window.__c = c; return true; } return false; };
+const ok = await __renew(); window.__renewTimer = setInterval(() => window.__renew(), 20000); 'ready ' + ok
+```
+START
+```js
+const r = await __c.rpc('agent_sales_run_start', { p_trigger: 'saturday' }); window.__run = r.data;
+JSON.stringify({ err: r.error?.message || null, id: r.data?.id, from: r.data?.from_month, to: r.data?.to_month })
+```
+
+## 2. REINZ: the search
+New tab: https://statistics.reinz.co.nz/main/search . It lands on a welcome page ("WELCOME, TIM"): click "Go To Search". If it sits
+on "Checking User.." or shows a Sign In page, REINZ is signed out (step 1's wait). In Search: click the location box, type
+`Dunedin City`, click "Add" beside "Dunedin City (TA)", click the "Table" tab, click the date button (it reads like "Dec '25 - Dec '26").
+Run REINZ HELPERS, then set the range to the run's from_month and to_month: both year boxes by script, the to-month then the
+from-month by clicking their buttons (left block is from, right block is to), then SEARCH AND READ. Check the label it returns reads
+like "Nov '26 - Dec '26" and that total equals the count; if the label is wrong, take a screenshot, click the months by sight, and
+run SEARCH AND READ again. One search holds at most 500 rows: if the count is 500, read one month at a time.
+
+REINZ HELPERS
+```js
+window.__sleep = ms => new Promise(r => setTimeout(r, ms));
+window.__dateBtn = () => [...document.querySelectorAll('*')].find(e => e.childElementCount <= 2 && /^[A-Z][a-z]{2} '\d\d - [A-Z][a-z]{2} '\d\d$/.test((e.innerText || '').trim()) && e.offsetParent);
+window.__yearSels = () => [...document.querySelectorAll('select')].filter(s => [...s.options].some(o => /^20\d\d$/.test(o.text)) && s.offsetParent);
+window.__monthBtns = m => [...document.querySelectorAll('button')].filter(b => b.innerText.trim() === m && b.offsetParent).sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x);
+window.__count = () => (document.body.innerText.match(/(\d[\d,]*) out of ([\d,]+) records/) || []).slice(1).map(x => +x.replace(/,/g, ''));
+window.__setYears = async (fromY, toY) => { const s = __yearSels(); [[s[0], fromY], [s[1], toY]].forEach(([e, y]) => { e.value = [...e.options].find(o => o.text === String(y)).value; e.dispatchEvent(new Event('change', { bubbles: true })); }); await __sleep(600); return s.map(e => e.options[e.selectedIndex].text).join(','); };
+'ok'
+```
+Then, for November to December 2026 as the example: `await __setYears(2026, 2026)`, `__monthBtns('Dec')[1].click()`,
+`__monthBtns('Nov')[0].click()` (or click them by sight).
+
+SEARCH AND READ
+```js
+[...document.querySelectorAll('button.btn-primary')].find(b => b.innerText.trim() === 'Search').click(); await __sleep(4000);
+for (let k = 0; k < 60 && /Applying filters/.test(document.body.innerText); k++) await __sleep(500); await __sleep(2000);
+for (const s of [...document.querySelectorAll('select')].filter(s => [...s.options].some(o => o.text === '100'))) { s.value = [...s.options].find(o => o.text === '100').value; s.dispatchEvent(new Event('change', { bubbles: true })); }
+await __sleep(4000); for (let k = 0; k < 40 && /Applying filters/.test(document.body.innerText); k++) await __sleep(500);
+window.__ths = [...document.querySelectorAll('table thead th')].map(t => t.innerText.trim());
+window.__readRows = () => [...document.querySelectorAll('table tbody tr')].map(tr => { const o = {}; [...tr.querySelectorAll('td')].forEach((td, i) => { const h = __ths[i]; if (h) o[h] = td.innerText.replace(/\s+/g, ' ').trim(); }); return o; }).filter(o => o['Sale Date']);
+window.__goPage = async p => { const a = [...document.querySelectorAll('ul.pagination a')].filter(a => a.innerText.trim() === String(p) && a.offsetParent)[0]; if (!a) return 'none'; const first = __readRows()[0]?.Address; a.click(); for (let k = 0; k < 60; k++) { await __sleep(500); const f = __readRows()[0]?.Address; if (f && f !== first && !/Applying filters/.test(document.body.innerText)) return 'ok'; } return 'timeout'; };
+window.__rows = []; const log = [], pages = Math.ceil((__count()[0] || 0) / 100);
+for (let p = 1; p <= pages; p++) { if (p > 1) log.push(await __goPage(p)); await __sleep(800); const r = __readRows(); log.push(p + ':' + r.length); __rows.push(...r); }
+JSON.stringify({ label: (__dateBtn()?.innerText || '').trim(), count: __count(), log, total: __rows.length })
+```
+Columns: Address, Suburb, Sale Price, Sale Date, List Date, Days To Sell, Sale Category, Sale Method, Organisation, Bedrooms,
+Floor Area, Land Area (may be in ha).
+
+## 3. The helper tabs (photos, the import, and the library's own list)
+REINZ tab: run REINZ LINK, then click the yellow "Open photo helper" button for real. In the new tab (media-archive.realestate.co.nz,
+which shows an error page: expected) run MEDIA LINK, then click "Open portal helper" for real. In that new portal tab run PORTAL
+CLIENT, then PORTAL LINK, giving it the run's from_month and the last day of to_month. It sends the library's own sales for those
+months to the REINZ tab (`__lib`).
+
+REINZ LINK
+```js
+const b = document.createElement('button'); b.textContent = 'Open photo helper'; b.style.cssText = 'position:fixed;top:60px;right:20px;z-index:999999;font-size:20px;padding:16px;background:#fc0';
+b.onclick = () => { window.__mw = window.open('https://media-archive.realestate.co.nz/', 'dsmedia'); }; document.body.appendChild(b);
+window.__lib = null; window.__dw = {}; window.__iwait = {};
+window.addEventListener('message', ev => { if (ev.origin !== 'https://media-archive.realestate.co.nz') return;
+  if (ev.data?.kind === 'keys') window.__lib = ev.data.rows;
+  if (ev.data?.kind === 'done') { const w = __dw[ev.data.id]; if (w) { delete __dw[ev.data.id]; w(ev.data); } }
+  if (ev.data?.kind === 'imported') { const w = __iwait[ev.data.id]; if (w) { delete __iwait[ev.data.id]; w(ev.data.out); } } }); 'ok'
+```
+MEDIA LINK
+```js
+document.body.innerHTML = ''; const b = document.createElement('button'); b.textContent = 'Open portal helper'; b.style.cssText = 'font-size:30px;padding:30px;position:fixed;top:40px;left:40px';
+b.onclick = () => { window.__pw = window.open('https://portal.dunnerstunner.co.nz/appraisals/sales', 'dsportal'); }; document.body.appendChild(b);
+window.__waiters = {}; window.__iw = {}; const R = 'https://statistics.reinz.co.nz', P = 'https://portal.dunnerstunner.co.nz';
+window.addEventListener('message', async ev => {
+  if (ev.origin === P && ev.data?.kind === 'ack') { const w = __waiters[ev.data.id]; if (w) { delete __waiters[ev.data.id]; w(ev.data); } return; }
+  if (ev.origin === P && ev.data?.kind === 'imported') { const s = __iw[ev.data.id]; if (s) { delete __iw[ev.data.id]; s.postMessage(ev.data, R); } return; }
+  if (ev.origin === P && ev.data?.kind === 'keys') { if (window.opener) window.opener.postMessage(ev.data, R); return; }
+  if (ev.origin !== R) return;
+  if (ev.data?.kind === 'import') { __iw[ev.data.id] = ev.source; window.__pw.postMessage(ev.data, P); return; }
+  if (ev.data?.kind === 'job') { const { id, lid, hash } = ev.data; let res;
+    try { if (!/^[0-9]+$/.test(lid) || !/^[0-9a-f]+$/.test(hash)) throw 'bad'; const r = await fetch(location.origin + `/listings/${lid}/${hash}.scale.1200x.jpg`); if (!r.ok) throw 'fetch ' + r.status;
+      let bl = await r.blob(); if (bl.type !== 'image/jpeg') { const im = await createImageBitmap(bl); const c = new OffscreenCanvas(im.width, im.height); c.getContext('2d').drawImage(im, 0, 0); bl = await c.convertToBlob({ type: 'image/jpeg', quality: 0.85 }); }
+      res = await new Promise(res2 => { __waiters[id] = res2; window.__pw.postMessage({ kind: 'photo', id, path: `sales/reinz/${lid}/${hash}.jpg`, blob: bl }, P); setTimeout(() => { if (__waiters[id]) { delete __waiters[id]; res2({ ok: false, err: 'no ack' }); } }, 60000); });
+    } catch (e) { res = { ok: false, err: String(e) }; }
+    ev.source.postMessage({ kind: 'done', id, ok: !!res.ok, err: res.err || null }, ev.origin); }
+}); 'ok opener ' + !!window.opener
+```
+PORTAL LINK (set FROM and TO first, for example '2026-11-01' and '2026-12-31')
+```js
+const FROM = '2026-11-01', TO = '2026-12-31', M = 'https://media-archive.realestate.co.nz'; window.__up = { ok: 0, dup: 0, err: [] };
+window.addEventListener('message', async ev => { if (ev.origin !== M || !ev.data) return;
+  if (ev.data.kind === 'photo') { const { path, blob, id } = ev.data;
+    if (!/^sales\/reinz\/[0-9]+\/[0-9a-f]+\.jpg$/.test(path) || !(blob instanceof Blob) || blob.size > 15e6) { ev.source.postMessage({ kind: 'ack', id, ok: false, err: 'bad' }, ev.origin); return; }
+    let { error } = await __c.storage.from('sales-library').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+    if (error && /exp|jwt|Unauthorized|row-level/i.test(error.message)) { await __renew(); ({ error } = await __c.storage.from('sales-library').upload(path, blob, { contentType: 'image/jpeg', upsert: false })); }
+    const dup = error && /exists|Duplicate/i.test(error.message); if (!error) __up.ok++; else if (dup) __up.dup++; else __up.err.push(path + ' ' + error.message);
+    ev.source.postMessage({ kind: 'ack', id, ok: !error || dup, err: error && !dup ? error.message : null }, ev.origin); }
+  if (ev.data.kind === 'import') { const b = ev.data.batch; let out;
+    if (!b || b.format !== 'mre.sales/1' || !Array.isArray(b.sales) || b.sales.length > 500 || b.sales.some(s => (s.photos || []).some(p => !/^sales\/reinz\/[0-9]+\/[0-9a-f]+\.jpg$/.test(p.path)))) out = { error: 'bad batch' };
+    else { let r = await __c.rpc('agent_sales_import', { p_batch: b }); if (r.error && /exp|jwt|permission/i.test(r.error.message)) { await __renew(); r = await __c.rpc('agent_sales_import', { p_batch: b }); } out = { data: r.data, error: r.error?.message }; }
+    ev.source.postMessage({ kind: 'imported', id: ev.data.id, out }, ev.origin); } });
+let keys = [], total = null, err = null;
+for (let pg = 0; pg < 40; pg++) { const r = await __c.rpc('agent_sales_library', { p_filter: { from: FROM, to: TO, page: pg } }); if (r.error) { err = r.error.message; break; } total = r.data.total; keys.push(...r.data.rows.map(x => ({ d: x.sold_on, p: x.price, a: x.address, s: x.suburb }))); if (keys.length >= total || !r.data.rows.length) break; }
+if (window.opener) window.opener.postMessage({ kind: 'keys', rows: keys }, M); JSON.stringify({ err, keys: keys.length, total, opener: !!window.opener })
+```
+
+## 4. Compare, in the REINZ tab
+COMPARE matches each REINZ row to a library sale by date and address, then by date and price. Expect `libUnused` empty (every
+library sale has a REINZ row; anything left is a sale REINZ has removed or re-dated: report it, change nothing). `todo` holds the
+new sales; `months` goes to the finish call; `priceDiff` lists held sales whose REINZ price now differs (report them; the run does
+not change a held sale, see "Not done yet").
+
+COMPARE
+```js
+const mon = { Jan: '01', Feb: '02', Mar: '03', Apr: '04', May: '05', Jun: '06', Jul: '07', Aug: '08', Sep: '09', Oct: '10', Nov: '11', Dec: '12' };
+window.__iso = s => { const m = (s || '').match(/(\d{1,2}) ([A-Za-z]{3}) (\d{4})/); return m ? `${m[3]}-${mon[m[2]]}-${m[1].padStart(2, '0')}` : null; };
+const norm = s => (s || '').toLowerCase().replace(/[^a-z0-9]/g, ''), price = r => +r['Sale Price'].replace(/[^0-9]/g, ''), FARM = /^(Livestock|Dairy|Forestry|Arable|Horticulture)/i;
+const lib = (window.__lib || []).map(k => ({ ...k, used: false })); window.__missing = []; window.__priceDiff = []; let m1 = 0, m2 = 0;
+for (const r of __rows) { const d = __iso(r['Sale Date']), p = price(r), a = norm(r.Address.split(',')[0]);
+  let hit = lib.find(l => !l.used && l.d === d && norm(l.a) === a); if (hit) { m1++; if (hit.p !== p) __priceDiff.push(r.Address.split(',')[0] + ' ' + hit.p + ' > ' + p); } else { hit = lib.find(l => !l.used && l.d === d && l.p === p); if (hit) m2++; }
+  if (hit) hit.used = true; else __missing.push(r); }
+window.__farms = __missing.filter(r => FARM.test(r['Sale Category'])); window.__todo = __missing.filter(r => !FARM.test(r['Sale Category']) && r.Suburb && price(r));
+const per = {}; for (const r of __rows) { const k = __iso(r['Sale Date']).slice(0, 7); per[k] = per[k] || { month: k, reinz_total: 0, left_out: 0, left_out_why: 'farm sales' }; per[k].reinz_total++; if (FARM.test(r['Sale Category'])) per[k].left_out++; }
+window.__months = Object.values(per).sort((a, b) => a.month < b.month ? -1 : 1);
+JSON.stringify({ lib: lib.length, byAddr: m1, byPrice: m2, libUnused: lib.filter(l => !l.used).map(l => l.d + ' ' + l.a).slice(0, 6), farms: __farms.length, todo: __todo.length, priceDiff: __priceDiff.slice(0, 6), months: __months })
+```
+If `lib` is 0 the list never arrived: run PORTAL LINK again. Do not go on without it (every sale would look new).
+
+## 5. New sales only: their pages, photos and filing
+Skip this step when todo is 0. Otherwise click any table row's "View" (the page turns into a list of cards beside a property panel;
+take no screenshots from here on), run NEW SALES, wait until `__state.finished` and every record has `tried >= u.length` (about 3
+seconds a sale, poll with a short script), then FILE.
+
+NEW SALES
+```js
+const sp = s => (s || '').replace(/\s+/g, ' ').trim();
+window.__views = () => [...document.querySelectorAll('button,a')].filter(b => b.innerText.trim() === 'View');
+window.__cardInfo = b => { let el = b; for (let i = 0; i < 8 && el; i++) { el = el.parentElement; if (el && /Sale Date:/.test(el.innerText) && /Suburb:/.test(el.innerText)) break; } const t = el ? el.innerText : ''; const g = re => ((t.match(re) || [])[1] || '').trim(); return { addr: sp(t.split('\n').map(s => s.trim()).filter(Boolean)[0] || ''), sold: g(/Sale Date:\s*([0-9]{1,2} [A-Za-z]{3} [0-9]{4})/), price: g(/Sale Price:\s*([^\n]+)/) }; };
+window.__panelAddr = () => sp(document.querySelector('.primary-address')?.innerText);
+window.__pair = t => { const e = [...document.querySelectorAll('.pair-title')].find(e => e.textContent.trim() === t && e.offsetParent); return sp(e?.nextElementSibling?.textContent); };   // Bathrooms only: never the Owners pair
+window.__busy = () => /Retrieving (Specific Sale|Property)/.test(document.body.innerText);
+window.__bgs = () => [...new Set([...document.querySelectorAll('*')].map(e => getComputedStyle(e).backgroundImage).filter(x => x.includes('media-archive')).map(x => x.match(/url\("(.+?)"\)/)[1].replace(/^http:/, 'https:')))];
+const now = new Date(), newest = 43180000 + 15000 * ((now.getFullYear() - 2026) * 12 + now.getMonth() - 11);   // about the newest listing number this month
+window.__ph = {};
+window.__one = async (b, row) => { const want = sp(row.Address.split(',')[0]), prev = __panelAddr(), old = new Set(__bgs().map(u => u.split('/')[4])); b.click(); await __sleep(900);
+  for (let k = 0; k < 80 && (__busy() || __panelAddr() !== want); k++) await __sleep(300);
+  let n = -1, same = 0; for (let k = 0; k < 16 && same < 2; k++) { await __sleep(500); const c = __bgs().length; if (c === n) same++; else { same = 0; n = c; } }
+  const ok = __panelAddr() === want, all = __bgs(), fresh = prev === want ? all : all.filter(u => !old.has(u.split('/')[4]));
+  const r = { row, panelOk: ok, baths: ok ? __pair('Bathrooms') : '', ids: [...new Set(fresh.map(x => x.split('/')[4]))], u: fresh.slice(0, 10), paths: [], tried: 0 };
+  r.earlier = !!r.ids[0] && +r.ids[0] < newest - 150000; __ph[sp(row.Address) + '|' + row['Sale Date'] + '|' + row['Sale Price']] = r; return r; };
+window.__goPageC = async p => { const a = [...document.querySelectorAll('ul.pagination a')].filter(a => a.innerText.trim() === String(p) && a.offsetParent)[0]; if (!a) return 'none'; if (a.parentElement.className.includes('active')) return 'ok'; const first = __views()[0] && __cardInfo(__views()[0]).addr; a.click(); for (let k = 0; k < 60; k++) { await __sleep(500); const f = __views()[0] && __cardInfo(__views()[0]).addr; if (f && f !== first && !/Applying filters/.test(document.body.innerText)) return 'ok'; } return 'timeout'; };
+window.__job = (lid, hash) => new Promise(res => { const id = lid + '/' + hash; __dw[id] = res; __mw.postMessage({ kind: 'job', id, lid, hash }, 'https://media-archive.realestate.co.nz'); setTimeout(() => { if (__dw[id]) { delete __dw[id]; res({ ok: false, err: 'timeout' }); } }, 90000); });
+window.__path = u => { const [lid, file] = u.split('/').slice(4); return `sales/reinz/${lid}/${file.replace(/\.scale\.1200x\.jpg$/, '')}.jpg`; };
+window.__pipe = { on: true, ok: 0, fail: [] }; const claimed = new Set();
+const nextJob = () => { for (const r of Object.values(__ph)) for (const u of r.u) { const p = __path(u); if (!claimed.has(p)) { claimed.add(p); return { r, u, p }; } } return null; };
+const worker = async () => { while (__pipe.on) { const j = nextJob(); if (!j) { await __sleep(3000); continue; } const [lid, file] = j.u.split('/').slice(4); const d = await __job(lid, file.replace(/\.scale\.1200x\.jpg$/, '')); j.r.tried++; if (d.ok) { j.r.paths.push(j.p); __pipe.ok++; } else __pipe.fail.push(j.p + ' ' + d.err); } };
+for (let k = 0; k < 4; k++) worker();
+window.__state = { done: 0, err: [], finished: false };
+(async () => { const want = new Map(__todo.map(r => [sp(r.Address) + '|' + r['Sale Date'] + '|' + r['Sale Price'], r])), pages = Math.ceil((__count()[0] || 0) / 100);
+  for (let p = 1; p <= pages; p++) { const g = await __goPageC(p); if (g !== 'ok') { __state.err.push('page ' + p + ' ' + g); break; } await __sleep(800);
+    for (let i = 0; i < __views().length; i++) { const b = __views()[i], c = __cardInfo(b), key = c.addr + '|' + c.sold + '|' + c.price, row = want.get(key); if (!row || __ph[key]) continue; try { await __one(b, row); __state.done++; } catch (e) { __state.err.push(key + ' ' + e); } } }
+  __state.finished = true; })(); 'started'
+```
+FILE (after the photos have all been tried: `Object.values(__ph).every(r => r.tried >= r.u.length)`)
+```js
+__pipe.on = false; const sp = s => (s || '').replace(/\s+/g, ' ').trim(), num = s => { const v = parseFloat((s || '').replace(/[,$]/g, '')); return isNaN(v) ? null : v; }, area = s => { const v = num(s); return v == null ? null : /ha/i.test(s) ? Math.round(v * 100000) / 10 : v; };
+const entry = r => { const w = r.row, parts = w.Address.split(',').map(sp); let addr = parts[0]; if (/^(lot|unit|flat)\s*\S+$/i.test(addr) && parts[1]) addr += ' ' + parts[1];
+  const d = { address: addr, suburb: sp(w.Suburb.split(',')[0]), sold_on: __iso(w['Sale Date']), price: Math.round(num(w['Sale Price'])), property_type: sp(w['Sale Category']) };
+  const m = w.Organisation === 'Council Provided Sale' ? 'Council record (no agent)' : ({ P: 'Private treaty', A: 'Auction', T: 'Tender' }[sp(w['Sale Method'])[0]] || sp(w['Sale Method']) || null); if (m) d.method = m;
+  const b = num(w.Bedrooms); if (b > 0 && b < 30) d.bedrooms = Math.round(b); const ba = num(r.baths); if (r.panelOk && ba > 0 && ba <= 20) d.bathrooms = ba;
+  const fl = area(w['Floor Area']); if (fl > 0) d.floor_m2 = fl; const la = area(w['Land Area']); if (la > 0) d.land_m2 = la;
+  const ds = num(w['Days To Sell']); if (sp(w['Days To Sell']) !== '' && ds >= 0 && ds <= 3650) d.days_to_sell = Math.round(ds);
+  const ph = r.u.map(__path).filter(p => r.paths.includes(p)).map(path => ({ path })); if (ph.length) { d.photos = ph; d.photos_earlier = !!r.earlier; } if (r.ids[0] && !r.earlier) d.listing_id = r.ids[0]; return d; };
+window.__entries = Object.values(__ph).map(entry);
+const out = await new Promise(res => { const id = 'run-' + Date.now(); __iwait[id] = res; __mw.postMessage({ kind: 'import', id, batch: { format: 'mre.sales/1', source: 'reinz', sales: __entries } }, 'https://media-archive.realestate.co.nz'); setTimeout(() => { if (__iwait[id]) { delete __iwait[id]; res({ error: 'timeout' }); } }, 120000); });
+window.__out = out; const d = out?.data || {}; JSON.stringify({ error: out?.error || null, sent: __entries.length, added: d.added, updated: d.updated, unchanged: d.unchanged, skipped: d.skipped, notes: (d.notes || []).length, photos: __pipe.ok, photoFails: __pipe.fail.length })
+```
+Expect added to equal todo. A sale with `updated` and not `added` was already held under a slightly different address (fine).
+`skipped` with "You removed this sale" is Tim's removal standing (fine). A note "that listing number is already on another sale"
+is a resale (fine). Any other error: fail the run with it.
+
+## 6. Finish, in the first portal tab
+```js
+const r = await __c.rpc('agent_sales_run_finish', { p_id: __run.id, p_result: { added: 0, updated: 0, unchanged: 0, skipped: 0, photos: 0, months: [ /* __months from COMPARE, typed in */ ] } });
+JSON.stringify({ err: r.error?.message || null, status: r.data?.status, months: r.data?.months, closed: r.data?.closed_month })
+```
+added, updated, unchanged and photos come from FILE (skipped is the number of skipped sales); all zero when todo was 0. The database
+counts the library itself: each month's `agrees` says whether its count equals REINZ's total less the farm sales left out less the
+sales Tim removed. After the 7th of a month the first finished run closes off the month before.
+
+## 7. Tell Tim and tidy up
+Close every tab this session opened. One message, for example: "Sales library update, Sat 12 Dec: 23 new, with 190 photos. November:
+194 here, 197 on REINZ (3 farm sales left out), agrees. December: ..." Then up to 10 of the new sales (address, suburb, price), any
+month that does not agree, any held sale whose REINZ price differs, anything in `libUnused`, and "November closed off" when it was.
+With no new sales, one line is enough.
+
+## Not done yet (known gaps, recorded in the central plan)
+- A change REINZ makes to a sale already held (a corrected price, say) is reported in the run's message but not applied. Filing held
+  sales again from the table view is not safe yet: six of 260 held sales in the first two months have an address REINZ's table
+  writes differently, and they would be filed twice; the table also rounds big land areas to hectares.
+- If REINZ moves a held sale's date, the next run files it as a new sale and the month reads one over (it then shows in Needs you).
+- Photos are fetched only for new sales, never again for a held sale that had none.
