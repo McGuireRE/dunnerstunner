@@ -2727,6 +2727,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const sa = (await must(sb.from('storage_alerts').select('id,kind,used_bytes,limit_bytes,pct,raised_at,seen_at').is('seen_at', null).order('raised_at'))) || [];
       sa.filter(x => okId(x.id)).forEach(x => needs.push({ what: (x.kind === 'database' ? 'The database' : 'Photos and files') + ' at ' + (+x.pct) + '% of your plan', where: 'Space used', sub: slGB(x.used_bytes) + ' of ' + slGB(x.limit_bytes) + ', ' + fmtDT(x.raised_at) + '. Time to look at the plan or tidy up.', hot: true,
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
+    // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
+    try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
     // a party asked Tim to stop or withdraw: urgent, at the top
     (await hdUrgent()).forEach(u => needs.push({ what: `URGENT: ${u.side === 'vendor' ? 'a vendor' : 'a purchaser'} asks to ${u.kind === 'withdraw' ? 'withdraw' : 'stop signing'}`, where: u.address, sub: u.reason, go: () => viewOfferAgent(u.offer_id), hot: true, urgent: true }));
     const insps = (await safe(sb.from('property_inspections').select('id,property_id,status,started_at').eq('status', 'in_progress'))).filter(x => !gone.has(x.property_id));
@@ -13956,6 +13958,79 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<h2>Space used</h2><div class="card tight" id="slSpace">${bar('Database', w.database)}${bar('Photos and files', w.storage)}
       <p class="small" style="margin:6px 0 0">Checked every morning. Past ${esc(String(w.alert_pct))}% of either, it goes on Needs you. ${esc(w.note || '')}</p></div>`;
   }
+  /* ───────── 062 SL2: the Sales library update run (Tim's storyboard, 10 December 2026) ─────────
+     Every Saturday at 7pm, and whenever Tim asks, Claude reads the newest Dunedin sales from REINZ in Tim's own Chrome (a skill outside
+     this code: the portal cannot reach REINZ) and files them through agent_sales_import, re-reading this month and all of last month.
+     The portal keeps the record of each run (sales_runs): the button, the last-update line, the closed-off months and three Needs you
+     rules. The button works only on a computer (Tim, 8 December 2026: "It should only work on a desktop asking me to open a claude
+     accessible instance"); on a phone it shows as unavailable with its reason. */
+  const SLR_LINE = 'Update my Sales library';
+  const SLR_DAYS = 10;   // Needs you speaks up when no run has finished in this many days
+  const slrComputer = () => { try { return window.matchMedia('(hover: hover) and (pointer: fine)').matches; } catch (_) { return false; } };
+  const slrParts = t => { const o = {}; new Intl.DateTimeFormat('en-NZ', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' })
+    .formatToParts(new Date(t)).forEach(p => { o[p.type] = p.value; }); return o; };
+  const slrTime = t => { const p = slrParts(t); return `${p.hour}:${p.minute}${String(p.dayPeriod || '').toLowerCase().replace(/[\s.]/g, '')}`; };
+  const slrDay = t => { const p = slrParts(t); return `${p.day} ${p.month}`; };
+  // "Sat 12 Dec, 7:40pm"; "6:12pm" alone when it is today in New Zealand
+  const slrWhen = (t, short) => { const p = slrParts(t); return short && slDay(t) === slDay(Date.now()) ? slrTime(t) : `${p.weekday} ${p.day} ${p.month}, ${slrTime(t)}`; };
+  const slrMonthName = ym => { const [y, m] = String(ym).split('-').map(Number), d = new Date(Date.UTC(y, m - 1, 15)), name = d.toLocaleDateString('en-NZ', { month: 'long', timeZone: 'UTC' });
+    const now = new Date(), ago = (now.getFullYear() - y) * 12 + now.getMonth() + 1 - m; return ago >= 11 ? name + ' ' + y : name; };
+  const slrN = n => (+n || 0).toLocaleString('en-NZ');
+  // "23 new, 4 changed." / "No new sales." / "No new sales, 4 changed."
+  const slrCounts = r => { const a = +r.added || 0, u = +r.updated || 0; return (a ? slrN(a) + ' new' : 'No new sales') + (u ? ', ' + slrN(u) + ' changed' : '') + '.'; };
+  // what was left out by rule and what Tim removed, for the brackets: "3 farm sales left out, 1 you removed"
+  const slrOut = m => { const lo = +m.left_out || 0, rm = +m.removed || 0, why = String(m.left_out_why || '').trim(), bits = [];
+    if (lo) bits.push(why ? (/^\d/.test(why) ? why : slrN(lo) + ' ' + why) + ' left out' : slrN(lo) + ' left out by rule');
+    if (rm) bits.push(slrN(rm) + ' you removed'); return bits.join(', '); };
+  // "November closed off 12 Dec: 194 here, 197 on REINZ (3 farm sales left out)"
+  const slrClosedLine = c => { const o = slrOut(c), gap = (+c.reinz_total || 0) - (+c.left_out || 0) - (+c.removed || 0) - (+c.library_count || 0);
+    return `${slrMonthName(c.month)} closed off ${slrDay(c.closed_at)}: ${slrN(c.library_count)} here, ${slrN(c.reinz_total)} on REINZ${o ? ' (' + o + ')' : ''}${c.agrees === false && gap ? `. ${slrN(Math.abs(gap))} ${gap > 0 ? 'short' : 'over'}` : ''}`; };
+  // the update block on the Sales library page: facts first (the last update, closed-off months), the request panel folded until asked for
+  function slrHTML(R) {
+    const comp = slrComputer(), last = R && R.last, open = R && R.open, closed = (R && R.closed) || [];
+    const running = open && open.status === 'running', asked = open && open.status === 'requested';
+    const lastLine = last ? `Last update ${slrWhen(last.finished_at)}. ${slrCounts(last)}${last.closed_month ? ' ' + slrMonthName(String(last.closed_month).slice(0, 7)) + ' closed off.' : ''}` : 'No update has run yet.';
+    const btn = `<button class="btn ${comp && !open ? 'primary' : 'ghost'}" type="button" id="slRunAsk"${!comp || running || asked ? ' disabled' : ''}${!comp ? ' aria-describedby="slRunPhone"' : ''}>Request an update</button>${qm('Reads the newest Dunedin sales from REINZ into your Sales library. It re-reads this month and all of last month. It also runs by itself every Saturday at 7pm. Your corrections, notes and removed sales are never touched.')}`;
+    const panel = running ? `<p class="small sl-run-state" id="slRunState">An update has been running since ${esc(slrWhen(open.started_at, true))}.</p>`
+      : asked ? (comp ? `<div class="sl-run-panel" id="slRunPanel"><p class="small" style="margin:0">Asked for at ${esc(slrWhen(open.requested_at, true))}. Open Claude on this computer, with Chrome open and REINZ signed in, and paste this line:</p>
+          <div class="sl-run-copy"><code id="slRunLine" translate="no">${esc(SLR_LINE)}</code><button class="btn ghost" type="button" id="slRunCopy">Copy</button></div>
+          <div class="toolbar"><button class="btn link" type="button" id="slRunCancel" data-run="${esc(open.id)}">Cancel the request</button></div></div>`
+        : `<p class="small sl-run-state" id="slRunState">Asked for at ${esc(slrWhen(open.requested_at, true))}. It starts when you paste the line into Claude on your computer.</p>`) : '';
+    const months = !closed.length ? '' : closed.length === 1 ? `<p class="small sl-run-month${closed[0].agrees === false ? ' hot' : ''}" id="slRunMonths">${esc(slrClosedLine(closed[0]))}</p>`
+      : `<details class="sl-run-months" id="slRunMonths"><summary class="small">Closed-off months (${closed.length})</summary><ul>${closed.map(c => `<li class="small${c.agrees === false ? ' hot' : ''}">${esc(slrClosedLine(c))}</li>`).join('')}</ul></details>`;
+    return `<div class="sl-run" id="slRun"><div class="sl-run-top"><span class="sl-run-btn">${btn}</span><p class="small sl-run-last" id="slRunLast">${esc(lastLine)}</p></div>
+      ${!comp ? '<p class="small sl-run-why" id="slRunPhone">Updates start from a computer, where Claude can work through REINZ in Chrome.</p>' : ''}${panel}${months}</div>`;
+  }
+  async function slrLoad() { try { const r = await sb.rpc('agent_sales_runs'); return r.error ? null : r.data; } catch (_) { return null; } }
+  // draw the block again in place (after asking or cancelling), and wire it
+  function slrWire(R) {
+    const box = $('#slRun'); if (!box) return;
+    const redraw = async (R2, at, msg, kind) => { const b = $('#slRun'); if (!b) return; b.outerHTML = slrHTML(R2); slrWire(R2); if (msg) atBtn($(at), msg, kind); };
+    const ask = $('#slRunAsk'); if (ask && !ask.disabled) ask.addEventListener('click', async () => { ask.disabled = true;
+      let res = null; try { res = await sb.rpc('agent_sales_run_request'); } catch (e) { res = { error: e }; }
+      if (res.error || !res.data) { ask.disabled = false; return atBtn(ask, netErr(res.error) ? 'Not asked. Check you have signal, then try again.' : 'Not asked: ' + ((res.error && res.error.message) || 'try again.'), 'err'); }
+      const R2 = (await slrLoad()) || Object.assign({}, R, { open: res.data }); redraw(R2, '#slRunCopy'); const c = $('#slRunCopy'); if (c) c.focus({ preventScroll: true }); });
+    const cp = $('#slRunCopy'); if (cp) cp.addEventListener('click', async () => { let ok = false;
+      try { await navigator.clipboard.writeText(SLR_LINE); ok = true; } catch (_) {
+        try { const t = document.createElement('textarea'); t.value = SLR_LINE; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0'; document.body.appendChild(t); t.select(); ok = document.execCommand('copy'); t.remove(); } catch (_) { ok = false; } }
+      atBtn(cp, ok ? 'Copied. Paste it into Claude.' : 'Copy didn\'t work here: select the line and copy it.', ok ? 'ok' : 'err'); });
+    const cn = $('#slRunCancel'); if (cn) cn.addEventListener('click', async () => { cn.disabled = true;
+      let res = null; try { res = await sb.rpc('agent_sales_run_cancel', { p_id: cn.dataset.run }); } catch (e) { res = { error: e }; }
+      if (res.error) { cn.disabled = false; return atBtn(cn, netErr(res.error) ? 'Not cancelled. Check you have signal, then try again.' : (res.error.message || 'Not cancelled. Try again.'), 'err'); }
+      redraw((await slrLoad()) || Object.assign({}, R, { open: null }), '#slRunAsk', 'Request cancelled.', 'ok'); });
+  }
+  // Needs you (after the storage watch): a failed run, no finished run in 10 days, a month whose counts differ from REINZ
+  function slrNeeds(R) {
+    const out = []; if (!R) return out;
+    const go = () => PORTAL ? portalNav('appraisals/sales') : null, seen = id => async () => { const { error } = await sb.rpc('agent_sales_run_seen', { p_id: id }); if (error) throw error; };
+    if (R.failed && !R.failed.seen_at) out.push({ what: 'The Sales library update didn\'t finish', where: 'Sales library', sub: R.failed.error || 'No reason was given.', hot: true, salesRun: R.failed.id, go, done: seen(R.failed.id) });
+    if (!R.first_finished_at) return out;   // nothing more before the first run has ever finished
+    const lastAt = R.last && R.last.finished_at ? Date.parse(R.last.finished_at) : 0;
+    if (Date.now() - lastAt > SLR_DAYS * 864e5) out.push({ what: `No Sales library update has finished in ${SLR_DAYS} days`, where: 'Sales library', sub: lastAt ? 'The last one finished ' + slrWhen(R.last.finished_at) + '. Ask for one from a computer.' : 'Ask for one from a computer.', salesRunStale: true, go });
+    if (R.last && !R.last.seen_at) (R.last.months || []).filter(m => m.agrees === false).forEach(m => { const o = slrOut(m);
+      out.push({ what: `${slrMonthName(m.month)}: ${slrN(m.library_count)} here, ${slrN(m.reinz_total)} on REINZ`, where: 'Sales library', sub: (o ? o.charAt(0).toUpperCase() + o.slice(1) + '.' : 'Nothing left out by rule.') + ' Nothing is removed by a run.', salesRunMonth: m.month, go, done: seen(R.last.id) }); });
+    return out;
+  }
   async function viewSalesLibrary(keep) {
     header('Sales library', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
@@ -13963,6 +14038,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const r = await sb.rpc('agent_sales_library', { p_filter: SL_FILTER }); res = r.data; err = r.error; } catch (e) { err = e; }
     try { const r = await sb.rpc('agent_storage_watch'); space = r.error ? null : r.data; } catch (_) { space = null; }
     let removed = []; try { const r = await sb.rpc('agent_sales_removed'); removed = r.error ? [] : (r.data || []); } catch (_) { removed = []; }
+    const runs = await slrLoad();   // 062 SL2: the update run (null if it can't be read: the block then isn't shown)
     let meds = null;
     if (SL_FILTER.group) { try { const r = await sb.rpc('agent_sales_medians', { p_filter: { group: SL_FILTER.group, from: SL_FILTER.from || null, to: SL_FILTER.to || null } }); meds = r.error ? null : r.data; } catch (_) { meds = null; } }
     if (!keep && !$('#main .loading')) return;
@@ -13981,6 +14057,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad sl" id="slPage"><span class="agent-flag af-plain">Only you see this</span><h1>Sales library</h1>
       <p class="lede">Every sale, one record each, kept for at least two years. Your corrections and notes stay with the property, and every appraisal reads its figures from here.</p>
       <div class="toolbar no-print">${plink('appraisals', 'Appraisals', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}${plink('settings/dwellhub', 'DwellHub', 'btn ghost')}</div>
+      ${runs ? slrHTML(runs) : ''}
       ${err ? `<div class="card warnc tight"><p class="small" style="margin:0">${netErr(err) ? 'The sales didn\'t load. Check you have signal, then open this page again.' : 'The sales didn\'t load: ' + esc(err.message || 'try again.')}</p></div>` : ''}
       <form class="card tight sl-find" id="slFind" role="search"><label class="f" for="slQ" style="margin-top:0">Address or suburb</label>
         <div class="sl-qrow"><input type="search" id="slQ" data-nodirty value="${esc(F.q)}" placeholder="A street, or a suburb" autocomplete="off"><button class="btn primary" type="submit" id="slGo">Search</button></div>
@@ -14001,6 +14078,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${slSpaceHTML(space)}
     </div>`;
     if (!keep) top();
+    if (runs) slrWire(runs);
     const go = async page => { const v = s => ($('#' + s) || {}).value || '';
       SL_FILTER = { q: v('slQ').trim(), group: v('slGroup'), from: v('slFrom'), to: v('slTo'), min: v('slMin').replace(/[$,\s]/g, ''), max: v('slMax').replace(/[$,\s]/g, ''), type: v('slType'), page: page || 0 };
       await viewSalesLibrary(true); };

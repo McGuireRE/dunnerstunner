@@ -1995,6 +1995,23 @@ html.qa-on { overflow: hidden; }
 #slMedians .what > .small { display: block; }
 .sl-mlist { color: var(--muted); }
 a.pill.sl-pill { text-decoration: none; color: inherit; border: 1px solid var(--line); }
+/* 062 SL2: the update run on the Sales library page. Facts first; the request panel only while a request is open. Phone first. */
+.sl-run { margin: 4px 0 12px; min-width: 0; }
+.sl-run-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.sl-run-btn { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+.sl-run-btn .btn[disabled] { opacity: .55; cursor: not-allowed; }
+.sl-run-last { margin: 0; flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.sl-run-why, .sl-run-state, .sl-run-month { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.sl-run-panel { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--accent); border-radius: 12px; background: var(--surface); }
+.sl-run-panel .toolbar { margin-top: 4px; }
+.sl-run-panel .btn.link { padding-left: 0; }
+.sl-run-copy { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; }
+.sl-run-copy code { padding: 6px 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); color: var(--ink); font-size: 15px; user-select: all; overflow-wrap: anywhere; }
+.sl-run-months { margin-top: 6px; }
+.sl-run-months summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.sl-run-months ul { list-style: none; margin: 2px 0 0; padding: 0; }
+.sl-run-months li { padding: 3px 0; color: var(--muted); overflow-wrap: anywhere; }
+.sl-run .hot { color: var(--warn); }
 /* 059: Leads and the shared profile page. Phone first: rows wrap, nothing wider than the screen */
 .pill.lead-pill { background: var(--accent-soft); color: var(--ink); }
 .ld-tabs .chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 40px; }
