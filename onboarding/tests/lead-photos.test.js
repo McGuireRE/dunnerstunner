@@ -72,7 +72,8 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     const li = id => `#ldRows .ld-goals > li[data-lead="${id}"]`;
     for (const [nm, id, pid] of [['Mary 12', m1.id, pM1], ['Mary 14', m2.id, pM2], ['Owen', o1.id, pO1], ['no owner', n1.id, pN1]])
       expect(!!(await p.$(`${li(id)} label.ld-pic.none[data-ldpic="${pid}"] input[data-ldcam="${pid}"][capture]`)), `list: ${nm} has a camera square for its own place`);
-    expect(!!(await p.$(`${li(a2.id)} .ld-pic.gap`)) && !(await p.$(`${li(a2.id)} [data-ldcam]`)), 'list: the buyer goal keeps the space and has no camera square');
+    // (part 2 changes this) a buyer's goal with a person has a camera square that files with that person (lead-photos-2.test.js goes on)
+    expect(!!(await p.$(`${li(a2.id)} label.ld-pic.none[data-ldpic="c:${a2.person.contact_id}"] input[data-ldcam="c:${a2.person.contact_id}"]`)), 'list: the buyer goal has a camera square for its person (part 2)');
     expect(!!(await p.$(`${li(m1.id)} .ld-gtxt .ld-go`)) && !!(await p.$(`${li(m1.id)} .ld-gtxt .ld-step.due`)), 'list: the goal still has its link and its step line');
     const col = await p.evaluate(sel => { const cs = e => getComputedStyle(e), due = document.querySelector(sel + ' .ld-step.due'), plain = document.querySelector('#ldList h1'), link = document.querySelector(sel + ' .ld-go');
       return { due: cs(due).color, weight: +cs(due).fontWeight, ink: cs(plain).color, link: cs(link).color }; }, li(m1.id));
@@ -137,12 +138,13 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await p.waitForFunction(() => [...document.querySelectorAll('#ldRows img.ld-pic')].filter(i => i.getAttribute('src')).length >= 3, null, { timeout: 8000 }).catch(() => null);
     const list = await p.evaluate(ids => Object.fromEntries(Object.entries(ids).map(([k, id]) => { const l = document.querySelector(`#ldRows .ld-goals > li[data-lead="${id}"]`), i = l && l.querySelector('img.ld-pic'); return [k, { img: !!(i && i.getAttribute('src') && i.naturalWidth > 0), cam: !!(l && l.querySelector('[data-ldcam]')), gap: !!(l && l.querySelector('.ld-pic.gap')) }]; })), { m1: m1.id, m2: m2.id, o1: o1.id, a2: a2.id, n1: n1.id });
     expect(list.m1.img && list.m2.img && list.o1.img && !list.m1.cam && !list.o1.cam, `list: places with a picture show it and lose the square (${JSON.stringify(list)})`);
-    expect(list.n1.cam && !list.n1.img && list.a2.gap && !list.a2.cam, 'list: a place with no picture keeps its square; the buyer keeps the space');
+    expect(list.n1.cam && !list.n1.img && list.a2.cam && !list.a2.img, 'list: a place with no picture keeps its square; so does the buyer with no picture yet (part 2)');
     await snap('3-leads-list-pictures', '#ldRows', 236);
 
-    // 6. a buyer lead has no strip in part 1 (its files come with part 2), and the property file's own page is as it was
+    // 6. a buyer lead with a person has the strip and the fold since part 2 (lead-photos-2.test.js tests them), and the property
+    // file's own page is as it was
     await go('leads/' + a2.id, 1500);
-    expect(!(await p.$('#ldStrip')) && !(await p.$('#ldRepo')), 'buyer lead: no strip and no fold yet');
+    expect(!!(await p.$('#ldStrip')) && !!(await p.$('#ldRepo')), 'buyer lead: the strip and the fold (part 2)');
     await go('properties/P1', 1500);
     expect(!(await p.$('#ldStrip')) && !!(await p.$('#pf-files')), 'property file: its Photos and documents tile is unchanged, with no lead strip');
     await ctx.close();

@@ -25,6 +25,8 @@
   // a comparables or market report (an appraisal's Comparables screen, migration 035)
   // and (059) a screenshot of the post or listing that started a lead, filed from the lead's quick capture or page; never shared or exported
   const SPECIAL_KINDS = [['REINZ agreement blank', 'agency', 0, 0], ['Comparables or market report', 'agency', 0, 0], ['Post or listing screenshot', 'agency', 0, 0]];
+  // (063) the only kinds a person's file may be (repo_person_kinds): a buyer's photos, post screenshots and plain documents
+  const PERSON_KINDS = ['Photo', 'Post or listing screenshot', 'Other'];
   const FOLDERS = [['photos', 'Photos'], ['title', 'Title and legal'], ['council', 'Council'], ['plans', 'Plans'], ['reports', 'Reports and checks'],
     ['work', 'Work done'], ['systems', 'Appliances and systems'], ['insurance', 'Insurance'], ['rental', 'Rental'], ['valuation', 'Rates and valuation'],
     ['other', 'Other'], ['agency', 'Agency papers']];
@@ -84,9 +86,10 @@
     return e ? `${base}.${e.replace(/[^a-z0-9]/g, '')}` : base;
   }
   const extFor = mime => ({ 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', [MIME.docx]: 'docx', [MIME.xlsx]: 'xlsx', [MIME.doc]: 'doc', [MIME.xls]: 'xls', 'text/plain': 'txt', 'text/csv': 'csv' })[mime] || 'bin';
-  // where an item is kept: photos/<key>.jpg (and .thumb.jpg), docs/<key>-<name> (and <key>.thumb.jpg for an image)
-  function paths(pid, key, kind, name, mime, withThumb) {
-    const photo = kind === 'Photo', dir = `properties/${pid}/${photo ? 'photos' : 'docs'}/`;
+  // where an item is kept: photos/<key>.jpg (and .thumb.jpg), docs/<key>-<name> (and <key>.thumb.jpg for an image), under
+  // properties/<property>/ or (063, a person's file) people/<person>/
+  function paths(pid, key, kind, name, mime, withThumb, root) {
+    const photo = kind === 'Photo', dir = `${root === 'people' ? 'people' : 'properties'}/${pid}/${photo ? 'photos' : 'docs'}/`;
     const base = safeName(name).replace(/\.[^.]*$/, ''), file = photo ? `${key}.jpg` : `${key}-${base}.${extFor(mime)}`;
     return { path: dir + file, thumb: withThumb ? `${dir}${key}.thumb.jpg` : null };
   }
@@ -104,6 +107,6 @@
     const r = rules.find(([re]) => re.test(n)); return r ? r[1] : 'Other';
   }
 
-  const REPO = { KINDS, SPECIAL_KINDS, FOLDERS, ROOMS, MAX_BYTES, PHOTO_EDGE, DOC_IMAGE_EDGE, THUMB_EDGE, MIME, STORED, ACCEPT, kindInfo, folderOf, folderName, shareable, sniff, safeName, paths, titleFrom, sizeText, sha256, guessKind, ext };
+  const REPO = { KINDS, SPECIAL_KINDS, PERSON_KINDS, FOLDERS, ROOMS, MAX_BYTES, PHOTO_EDGE, DOC_IMAGE_EDGE, THUMB_EDGE, MIME, STORED, ACCEPT, kindInfo, folderOf, folderName, shareable, sniff, safeName, paths, titleFrom, sizeText, sha256, guessKind, ext };
   if (typeof module !== 'undefined' && module.exports) module.exports = REPO; else root.REPO = REPO;
 })(typeof window !== 'undefined' ? window : globalThis);
