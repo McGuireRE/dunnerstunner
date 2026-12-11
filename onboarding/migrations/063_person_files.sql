@@ -21,7 +21,8 @@
 --     the kept person, as its notes, wants and touches already do. Only that step can change whose file it is.
 --   * leads.card_doc_id: the picture Tim picked for a goal's card, set and cleared by agent_lead_card (Tim only). A seller goal picks
 --     from its place's pictures; a buyer goal from the pictures of the people on it. With none picked the page shows the newest, as now.
---     agent_leads returns it; agent_lead_get already returns every column of the lead.
+--     agent_leads returns it while it still fits the goal (a pick whose picture was removed, or whose person has left the goal, reads as
+--     none); agent_lead_get already returns every column of the lead, and the page checks the pick against the goal's own pictures.
 --   * agent_repo_add: an item's key already filed with a person is refused for a property (the old comparison let a missing property through).
 --
 -- Who can see a person's file: Tim only. Vendors' reads (vendor_repo_list, repo_vendor_can_read) join the property, so a file with no
@@ -42,6 +43,7 @@ alter table public.property_document_events alter column property_id drop not nu
 alter table public.property_document_events add column contact_id uuid references public.crm_contacts(id);
 alter table public.property_document_events add constraint property_document_events_owner_check check (property_id is not null or contact_id is not null);
 create index property_document_events_contact on public.property_document_events (contact_id, at) where contact_id is not null;
+comment on column public.property_document_events.contact_id is 'The person, for a record about a person''s file (063).';
 
 -- the kinds a person's file may be
 create or replace function public.repo_person_kinds() returns text[] language sql immutable set search_path = public as $$
@@ -54,10 +56,38 @@ grant execute on function public.repo_person_kinds() to authenticated, service_r
 alter table public.leads add column card_doc_id uuid references public.property_documents(id);
 comment on column public.leads.card_doc_id is 'The picture Tim picked for this goal''s card (063); empty means the newest. Set only by agent_lead_card.';
 
+-- may this stored item be this goal's card picture? a photo or post screenshot with a preview, not removed, on a seller goal's place or
+-- with one of the people on a buyer goal (internal: agent_lead_card and lead_card_doc ask it)
+create or replace function public.lead_card_fits(p_lead uuid, p_doc uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.leads l join public.property_documents d on d.id = p_doc
+    where l.id = p_lead and d.archived_at is null and d.thumb_path is not null and d.kind in ('Photo', 'Post or listing screenshot')
+      and ((l.kind = 'seller' and d.property_id is not null and d.property_id = l.property_id)
+        or (l.kind = 'buyer' and d.contact_id is not null and (d.contact_id = l.contact_id or exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = d.contact_id)))));
+$$;
+-- the goal's picked card picture while it still fits (a pick whose picture was removed, or whose person has left the goal, reads as none)
+create or replace function public.lead_card_doc(p_lead uuid) returns uuid language sql stable security definer set search_path = public as $$
+  select l.card_doc_id from public.leads l where l.id = p_lead and l.card_doc_id is not null and public.lead_card_fits(l.id, l.card_doc_id);
+$$;
+-- the record a person was joined to by "Same person" (following each join, at most 8), or the person themself
+create or replace function public.person_kept(p_contact uuid) returns uuid language plpgsql stable security definer set search_path = public as $$
+declare cur uuid := p_contact; nxt uuid; c public.crm_contacts; i int := 0;
+begin
+  loop
+    select * into c from public.crm_contacts where id = cur;
+    if c.id is null or c.archived_at is null or i >= 8 then return cur; end if;
+    if coalesce(c.custom->>'joined_to', '') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return cur; end if;
+    select x.id into nxt from public.crm_contacts x where x.id = (c.custom->>'joined_to')::uuid;
+    if nxt is null or nxt = cur then return cur; end if;
+    cur := nxt; i := i + 1;
+  end loop;
+end $$;
+revoke all on function public.lead_card_fits(uuid, uuid), public.lead_card_doc(uuid), public.person_kept(uuid) from public, anon, authenticated;
+
 -- ───── the store's guard (guard_property_document from its live 016 body; lines added or changed marked 063) ─────
 create or replace function public.guard_property_document() returns trigger language plpgsql set search_path = public as $$
 declare who text := coalesce(auth.jwt()->>'email', 'system');
 begin
+  if tg_op = 'DELETE' and old.contact_id is not null then raise exception 'A person''s photos and documents are kept. Remove one with Remove, which archives it'; end if;   -- 063
   if tg_op = 'DELETE' then
     raise exception 'Items on a property file are kept. Remove one with Remove, which archives it';
   end if;
@@ -69,8 +99,8 @@ begin
     if new.shared_at is not null then raise exception 'A person''s file is never shared'; end if;   -- 063
     if new.inspection_id is not null then raise exception 'A person''s file is not part of an inspection'; end if;   -- 063
     if new.read_result is not null then raise exception 'A person''s file is kept, not read'; end if;   -- 063
-    if tg_op = 'INSERT' and new.path not like 'people/' || new.contact_id::text || '/%' then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
-    if new.thumb_path is not null and new.thumb_path not like 'people/' || split_part(new.path, '/', 2) || '/%' then raise exception 'A preview must sit beside its file'; end if;   -- 063
+    if tg_op = 'INSERT' and (new.path !~ ('^people/' || new.contact_id::text || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.path like '%..%') then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
+    if new.thumb_path is not null and (new.thumb_path !~ ('^people/' || split_part(new.path, '/', 2) || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.thumb_path like '%..%') then raise exception 'A preview must sit beside its file'; end if;   -- 063
   else   -- 063
   if new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then
     raise exception 'A file must sit in its own property''s folder';
@@ -147,7 +177,7 @@ begin
   if k is null then raise exception 'Each item needs its own key'; end if;
   select id, property_id into ex from public.property_documents where client_key = k;
   if ex.id is not null then
-    if ex.property_id is distinct from p_property then raise exception 'That item is filed on another property'; end if;   -- 063 (was <>: an item filed with a person has no property)
+    if ex.property_id is distinct from p_property then raise exception '%', case when ex.property_id is null then 'That item is filed with a person' else 'That item is filed on another property' end; end if;   -- 063 (was <>: an item filed with a person has no property)
     return jsonb_build_object('id', ex.id, 'existing', true);
   end if;
   if not exists (select 1 from public.properties where id = p_property) then raise exception 'Property not found'; end if;
@@ -189,7 +219,7 @@ begin
     returning id into rid;
   exception when unique_violation then
     select id, property_id into ex from public.property_documents where client_key = k;
-    if ex.property_id is distinct from p_property then raise exception 'That item is filed on another property'; end if;   -- 063 (was <>: an item filed with a person has no property)
+    if ex.property_id is distinct from p_property then raise exception '%', case when ex.property_id is null then 'That item is filed with a person' else 'That item is filed on another property' end; end if;   -- 063 (was <>: an item filed with a person has no property)
     return jsonb_build_object('id', ex.id, 'existing', true);
   end;
   return jsonb_build_object('id', rid, 'existing', false);
@@ -200,6 +230,7 @@ create or replace function public.lead_person_join(p_lead uuid, p_dup uuid, p_ta
 declare d public.lead_people; t public.lead_people; l public.leads; w public.crm_profiles; gone boolean; said text; dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
   if p_lead is null or p_dup is null or p_target is null or p_dup = p_target then return; end if;
+  perform 1 from public.crm_contacts where id in (p_dup, p_target) order by id for update;   -- 063: a file being filed with either waits for the join, and the join for it
   select * into l from public.leads where id = p_lead;
   select * into d from public.lead_people where lead_id = p_lead and contact_id = p_dup for update;
   select * into t from public.lead_people where lead_id = p_lead and contact_id = p_target for update;
@@ -295,7 +326,7 @@ begin
       'step', (select jsonb_build_object('id', t.id, 'title', t.title, 'due_at', t.due_at) from public.crm_tasks t where t.lead_id = l.id and t.done_at is null))
       -- 061: the person's relationship (the Connected mark), the goal's people with their parts, and any "Same person?" waiting on them
       || jsonb_build_object('relationship', c.relationship, 'people', public.lead_people_json(l.id), 'doubts', public.lead_doubts_json(l.id))
-      || jsonb_build_object('card_doc_id', l.card_doc_id)   -- 063: the picture Tim picked for the card, if any
+      || jsonb_build_object('card_doc_id', public.lead_card_doc(l.id))   -- 063: the picture Tim picked for the card, while it is still one of the goal's pictures
       order by l.created_at desc), '[]'::jsonb)
     from public.leads l left join public.properties p on p.id = l.property_id left join public.crm_contacts c on c.id = l.contact_id);
 end $$;
@@ -303,8 +334,9 @@ end $$;
 -- ───── filing with a person ─────
 -- files an item the phone has uploaded, with a person. p_item as agent_repo_add: key, kind, title, name, path, thumb_path, mime_type,
 -- size_bytes, sha256, issued_on, caption, taken_at, width, height. The same key again returns the same row (a retry after the answer
--- was lost, even if "Same person" has since moved it to the kept person), so nothing is ever filed twice. A person who was joined to
--- another record while the item waited on the phone: it is filed, then follows them to the kept person.
+-- was lost, even if "Same person" has since moved it to the kept person), so nothing is ever filed twice; a key already used for
+-- someone else's file is refused. A person who was joined to another record while the item waited on the phone: it is filed, then
+-- follows them to the kept person (through each join).
 create or replace function public.agent_repo_add_person(p_contact uuid, p_item jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare k uuid; ex record; c public.crm_contacts; kd record; obj jsonb; th jsonb; nm text; pth text; tp text; mm text; sz bigint; sh text; rid uuid; photo boolean; tgt uuid;
 begin
@@ -315,9 +347,10 @@ begin
   select id, property_id, contact_id into ex from public.property_documents where client_key = k;
   if ex.id is not null then
     if ex.contact_id is null then raise exception 'That item is filed on a property'; end if;
+    if ex.contact_id is distinct from p_contact and ex.contact_id is distinct from public.person_kept(p_contact) then raise exception 'That item is filed with another person'; end if;
     return jsonb_build_object('id', ex.id, 'existing', true);
   end if;
-  select * into c from public.crm_contacts where id = p_contact;
+  select * into c from public.crm_contacts where id = p_contact for share;   -- "Same person" waits for this filing, or this for it
   if c.id is null then raise exception 'Person not found'; end if;
   select * into kd from public.repo_kinds where kind = p_item->>'kind';
   if kd.kind is null or not (kd.kind = any (public.repo_person_kinds())) then raise exception 'A person''s file is a photo, a screenshot or a document'; end if;
@@ -354,16 +387,15 @@ begin
   exception when unique_violation then
     select id, property_id, contact_id into ex from public.property_documents where client_key = k;
     if ex.contact_id is null then raise exception 'That item is filed on a property'; end if;
+    if ex.contact_id is distinct from p_contact and ex.contact_id is distinct from public.person_kept(p_contact) then raise exception 'That item is filed with another person'; end if;
     return jsonb_build_object('id', ex.id, 'existing', true);
   end;
   -- joined to another record while this waited on the phone: the file follows them to the kept person
-  if c.archived_at is not null and coalesce(c.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then
-    select x.id into tgt from public.crm_contacts x where x.id = (c.custom->>'joined_to')::uuid and x.id <> c.id;
-    if tgt is not null then
-      perform set_config('app.person_join', 'on', true);
-      update public.property_documents set contact_id = tgt where id = rid;
-      perform set_config('app.person_join', 'off', true);
-    end if;
+  tgt := public.person_kept(c.id);
+  if tgt is distinct from c.id then
+    perform set_config('app.person_join', 'on', true);
+    update public.property_documents set contact_id = tgt where id = rid;
+    perform set_config('app.person_join', 'off', true);
   end if;
   return jsonb_build_object('id', rid, 'existing', false);
 end $$;
@@ -387,10 +419,7 @@ begin
   select * into d from public.property_documents where id = p_doc;
   if d.id is null or d.archived_at is not null then raise exception 'Picture not found'; end if;
   if d.thumb_path is null or d.kind is null or d.kind not in ('Photo', 'Post or listing screenshot') then raise exception 'Choose a photo or a screenshot'; end if;
-  if not ((l.kind = 'seller' and d.property_id is not null and d.property_id = l.property_id)
-       or (l.kind = 'buyer' and d.contact_id is not null and (d.contact_id = l.contact_id or exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = d.contact_id)))) then
-    raise exception 'That picture is not on this goal';
-  end if;
+  if not public.lead_card_fits(l.id, d.id) then raise exception 'That picture is not on this goal'; end if;
   update public.leads set card_doc_id = d.id where id = l.id and card_doc_id is distinct from d.id;
   return jsonb_build_object('id', l.id, 'card_doc_id', d.id);
 end $$;

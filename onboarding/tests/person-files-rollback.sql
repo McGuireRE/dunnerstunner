@@ -94,6 +94,9 @@ begin
   if (r2->>'id')::uuid <> d1 or not (r2->>'existing')::boolean or (select count(*) from public.property_documents) <> n then out := out || 'THE REPEAT FILED AGAIN: ' || r2::text || '; '; end if;
   -- that key sent for a property: refused (before 063 an item with no property slipped through this check)
   begin perform public.agent_repo_add(ps, item); out := out || 'A PERSON''S ITEM WAS ANSWERED AS FILED ON A PROPERTY; '; exception when others then out := out || 'person''s key for a property: ' || sqlerrm || '; '; end;
+  -- that key sent for someone else: refused (the same key is the same item, and it is not theirs)
+  begin perform public.agent_repo_add_person(cs, item || jsonb_build_object('path', 'people/' || cs || '/photos/' || k1 || '.jpg', 'thumb_path', null));
+    out := out || 'A KEY USED FOR ONE PERSON WAS ANSWERED FOR ANOTHER; '; exception when others then out := out || 'another person''s key: ' || sqlerrm || '; '; end;
   -- a document and a post screenshot
   r := public.agent_repo_add_person(cb, jsonb_build_object('key', k2, 'kind', 'Other', 'name', 'wish-list.pdf', 'title', 'Their wish list', 'path', 'people/' || cb || '/docs/' || k2 || '-wish-list.pdf',
     'mime_type', 'application/pdf', 'size_bytes', 4096, 'sha256', sha)); d2 := (r->>'id')::uuid;
@@ -120,7 +123,9 @@ begin
   begin update public.property_documents set read_result = '{"fields":[]}' where id = d2; out := out || 'A PERSON''S FILE WAS READ; '; exception when others then null; end;
   begin update public.property_documents set kind = 'Record of title' where id = d2; out := out || 'A PERSON''S FILE BECAME A TITLE; '; exception when others then null; end;
   begin perform public.agent_repo_set(d2, '{"kind":"LIM report"}'); out := out || 'A PERSON''S FILE BECAME A LIM; '; exception when others then null; end;
-  begin delete from public.property_documents where id = d1; out := out || 'A PERSON''S FILE WAS DELETED; '; exception when others then null; end;
+  begin delete from public.property_documents where id = d1; out := out || 'A PERSON''S FILE WAS DELETED; '; exception when others then out := out || 'delete: ' || sqlerrm || '; '; end;
+  begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/../../properties/' || ps || '/docs/x', 'Other', 'property-files', 'uploaded'); out := out || 'A PERSON''S FILE WAS FILED OUTSIDE ITS FOLDER; '; exception when others then null; end;
+  begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/elsewhere/x', 'Other', 'property-files', 'uploaded'); out := out || 'A PERSON''S FILE WAS FILED OUTSIDE PHOTOS AND DOCS; '; exception when others then null; end;
   begin insert into public.property_documents (name, path, kind, bucket, source) values ('x', 'people/' || cb || '/docs/x', 'Other', 'property-files', 'uploaded'); out := out || 'A FILE WITH NO OWNER WAS FILED; '; exception when others then null; end;
   begin insert into public.property_documents (property_id, contact_id, name, path, kind, bucket, source) values (ps, cb, 'x', 'people/' || cb || '/docs/x', 'Other', 'property-files', 'uploaded'); out := out || 'A FILE WITH TWO OWNERS WAS FILED; '; exception when others then null; end;
   begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/docs/x', 'Other', 'property-files', 'generated'); out := out || 'A GENERATED FILE WAS FILED WITH A PERSON; '; exception when others then null; end;
@@ -158,6 +163,8 @@ begin
   perform public.agent_lead_card(ls, d4);
   if (select card_doc_id from public.leads where id = ls) is distinct from d4 then out := out || 'THE SELLER''S PICK DID NOT TAKE; '; end if;
   perform public.agent_repo_archive(d4, true);
+  -- a picked picture that is then removed: the pick stays on the goal but reads as none, so the card goes back to the newest
+  if (select card_doc_id from public.leads where id = ls) is distinct from d4 or exists (select 1 from jsonb_array_elements(public.agent_leads()) e where e->>'id' = ls::text and e->>'card_doc_id' is not null) then out := out || 'A REMOVED PICK IS STILL ON THE LEADS LIST; '; end if;
   begin perform public.agent_lead_card(ls, d4); out := out || 'A REMOVED PICTURE WAS PICKED; '; exception when others then null; end;
   perform public.agent_lead_card(ls, null);
   if (select card_doc_id from public.leads where id = ls) is not null then out := out || 'THE PICK DID NOT CLEAR; '; end if;
@@ -190,7 +197,14 @@ begin
   r2 := public.agent_repo_add_person(cd, jsonb_build_object('key', k6, 'kind', 'Photo', 'name', 'late.jpg', 'path', 'people/' || cd || '/photos/' || k6 || '.jpg', 'mime_type', 'image/jpeg', 'size_bytes', 2048, 'sha256', sha));
   if (r2->>'id')::uuid <> d6 or not (r2->>'existing')::boolean then out := out || 'A LATE REPEAT FILED AGAIN; '; end if;
   if (select count(*) from public.property_documents where contact_id = cd) <> 0 or (select count(*) from public.property_documents where contact_id = ct) <> 2 then out := out || 'THE KEPT PERSON DOES NOT HOLD BOTH FILES; '; end if;
-  out := out || 'same person: 2 files came across; ';
+  -- a chain of joins: the kept person is later joined to someone else (set by hand here); a late file for the first duplicate goes all the way
+  update public.crm_contacts set archived_at = now(), status = 'archived', custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', cb) where id = ct;
+  insert into storage.objects (bucket_id, name, metadata) values ('property-files', 'people/' || cd || '/photos/' || k7 || '.jpg', '{"mimetype":"image/jpeg","size":2048}');
+  r := public.agent_repo_add_person(cd, jsonb_build_object('key', k7, 'kind', 'Photo', 'name', 'later.jpg', 'path', 'people/' || cd || '/photos/' || k7 || '.jpg', 'mime_type', 'image/jpeg', 'size_bytes', 2048, 'sha256', sha));
+  if not exists (select 1 from public.property_documents where id = (r->>'id')::uuid and contact_id = cb) then out := out || 'A LATE FILE STOPPED AT AN ARCHIVED RECORD; '; end if;
+  r2 := public.agent_repo_add_person(cd, jsonb_build_object('key', k7, 'kind', 'Photo', 'name', 'later.jpg', 'path', 'people/' || cd || '/photos/' || k7 || '.jpg', 'mime_type', 'image/jpeg', 'size_bytes', 2048, 'sha256', sha));
+  if (r2->>'id') is distinct from (r->>'id') or not (r2->>'existing')::boolean then out := out || 'A REPEAT AFTER A CHAIN OF JOINS WAS REFUSED OR FILED AGAIN; '; end if;
+  out := out || 'same person: 2 files came across, a late one followed two joins; ';
 
   -- ── 6. the storage rule (only where storage.objects has Row Level Security: live) ──
   select c.relrowsecurity into rls from pg_class c where c.oid = 'storage.objects'::regclass;

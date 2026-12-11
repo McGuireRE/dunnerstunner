@@ -20,6 +20,11 @@ const bodyOf = (text, name) => {
 // the five functions 063 replaces, and the file that holds the body each was written from (the live body, checked by md5 in the test)
 const FROM = { guard_property_document: '016_property_repository.sql', log_property_document: '016_property_repository.sql', agent_repo_add: '016_property_repository.sql',
   lead_person_join: '061_several_leads.sql', agent_leads: '061_several_leads.sql' };
+// the lines each live body loses, each replaced in 063 by a marked line: agent_repo_add's key check (the same line twice) and the seven
+// lines of log_property_document that write to the store's record (they gain contact_id); the other three only gain lines
+const ev = l => /insert into public\.property_document_events \(property_id, document_id, actor, kind/.test(l), val = l => l.startsWith("    values (new.property_id, new.id, who, 'added'");
+const LOSES = { agent_repo_add: [l => l === "    if ex.property_id <> p_property then raise exception 'That item is filed on another property'; end if;"],
+  log_property_document: [ev, val, ev, ev, ev, ev, ev] };
 const bodies = {}, stripped = {}, removed = {}, was = {};
 for (const n of Object.keys(FROM)) {
   const now = bodyOf(mig, n), old = bodyOf(fs.readFileSync(path.join(M, FROM[n]), 'utf8'), n), nowLines = new Set(now.split('\n'));
@@ -28,7 +33,10 @@ for (const n of Object.keys(FROM)) {
   stripped[n] = md5(now.split('\n').filter(l => !l.includes('-- 063')).join('\n'));
   removed[n] = [...new Set(old.split('\n').filter(l => !nowLines.has(l)))];
   const oldLeft = old.split('\n').filter(l => nowLines.has(l)).join('\n');
-  if (md5(oldLeft) !== stripped[n]) throw new Error(n + ': a changed line is not marked 063');
+  if (md5(oldLeft) !== stripped[n]) throw new Error(n + ': a changed line is not marked 063, or lines were moved');
+  // (review) and the only lines a live body may lose are the ones named here: nothing else can be dropped without this failing
+  const lost = LOSES[n] || [];
+  if (removed[n].length !== lost.length || removed[n].some(l => !lost.some(t => t(l)))) throw new Error(n + ': loses lines 063 is not meant to change: ' + JSON.stringify(removed[n]));
 }
 if (process.argv[2] === '--md5') { console.log(JSON.stringify({ bodies, was, without063: stripped, removed }, null, 1)); process.exit(0); }
 const J = o => '$j$' + JSON.stringify(o) + '$j$';
