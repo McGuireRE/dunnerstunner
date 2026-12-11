@@ -10697,8 +10697,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function leadPicsLoad(pids) {
     const by = new Map(); if (!pids.length) return by;
-    try { const { data, error } = await sb.from('property_documents').select('id,property_id,kind,thumb_path,bucket,archived_at,created_at').in('property_id', pids).order('created_at', { ascending: false });
-      if (!error) (data || []).forEach(x => { if (!by.has(x.property_id)) by.set(x.property_id, []); by.get(x.property_id).push(x); }); } catch (_) { }
+    // 50 places a read, so a long list of leads never makes an address too long to send
+    await Promise.all(Array.from({ length: Math.ceil(pids.length / 50) }, (_, i) => pids.slice(i * 50, i * 50 + 50)).map(async part => {
+      try { const { data, error } = await sb.from('property_documents').select('id,property_id,kind,thumb_path,bucket,archived_at,created_at').in('property_id', part).order('created_at', { ascending: false });
+        if (!error) (data || []).forEach(x => { if (!by.has(x.property_id)) by.set(x.property_id, []); by.get(x.property_id).push(x); }); } catch (_) { } }));
     return by;
   }
   // the picture slot beside a goal: a place gets its picture, or a camera square until it has one (a tap takes a photo); a goal with
