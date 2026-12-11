@@ -44,8 +44,14 @@ JSON.stringify({ err: r.error?.message || null, id: r.data?.id, from: r.data?.fr
 ```
 
 ## 2. REINZ: the search
-New tab: https://statistics.reinz.co.nz/main/search . It lands on a welcome page ("WELCOME, TIM"): click "Go To Search". If it sits
-on "Checking User.." or shows a Sign In page, REINZ is signed out (step 1's wait). In Search: click the location box, type
+New tab: https://statistics.reinz.co.nz/ (the plain address, nothing after the slash). Click "Log In": it signs in from the saved
+session with no password. It lands on a welcome page ("WELCOME, TIM"): click "Go To Search" once it has finished loading.
+NEVER open an address under /main (such as /main/search) in a fresh tab: it hangs on "Checking User.." for good and can land on an
+"Authentication Error" page. That hang is not a sign-out and not an account problem (Tim, 11 December 2026: "you need to remove
+/main from the address"): close the tab and open the plain address instead. If any wording elsewhere (the skill, the scheduled
+task) names an address under /main, this file wins.
+REINZ is signed out only if "Log In" asks for a password or shows a Sign In page (step 1's wait; never click its Log in button
+with his details filled in, and never type a password). In Search: click the location box, type
 `Dunedin City`, click "Add" beside "Dunedin City (TA)", click the "Table" tab, click the date button (it reads like "Dec '25 - Dec '26").
 Run REINZ HELPERS, then set the range to the run's from_month and to_month: both year boxes by script, the to-month then the
 from-month by clicking their buttons (left block is from, right block is to), then SEARCH AND READ. Check the label it returns reads
