@@ -17,7 +17,7 @@ declare out text := ''; r jsonb; r2 jsonb; n int; n2 int; x text; ok boolean; fn
   sha text := repeat('ab', 32);
   k1 uuid := 'bbbbbbbb-0000-4000-8000-000000000001'; k2 uuid := 'bbbbbbbb-0000-4000-8000-000000000002'; k3 uuid := 'bbbbbbbb-0000-4000-8000-000000000003';
   k4 uuid := 'bbbbbbbb-0000-4000-8000-000000000004'; k5 uuid := 'bbbbbbbb-0000-4000-8000-000000000005'; k6 uuid := 'bbbbbbbb-0000-4000-8000-000000000006';
-  k7 uuid := 'bbbbbbbb-0000-4000-8000-000000000007';
+  k7 uuid := 'bbbbbbbb-0000-4000-8000-000000000007'; k8 uuid := 'bbbbbbbb-0000-4000-8000-000000000008';
   lb uuid; cb uuid; ls uuid; ps uuid; cs uuid; la uuid; ct uuid; l2 uuid; cd uuid; lk uuid;
   d1 uuid; d2 uuid; d3 uuid; d4 uuid; d5 uuid; d6 uuid; item jsonb; rls boolean;
 begin
@@ -103,6 +103,10 @@ begin
   r := public.agent_repo_add_person(cb, jsonb_build_object('key', k3, 'kind', 'Post or listing screenshot', 'name', 'post.jpg', 'path', 'people/' || cb || '/docs/' || k3 || '-post.jpg',
     'thumb_path', 'people/' || cb || '/docs/' || k3 || '.thumb.jpg', 'mime_type', 'image/jpeg', 'size_bytes', 1024, 'sha256', sha)); d3 := (r->>'id')::uuid;
   if (select count(*) from public.property_documents where contact_id = cb) <> 3 then out := out || 'NOT THREE ITEMS WITH THE PERSON; '; end if;
+  -- (second review) a document whose own name has two dots in a row is an ordinary name, and files
+  insert into storage.objects (bucket_id, name, metadata) values ('property-files', 'people/' || cs || '/docs/' || k8 || '-Offer..notes.pdf', '{"mimetype":"application/pdf","size":512}');
+  begin perform public.agent_repo_add_person(cs, jsonb_build_object('key', k8, 'kind', 'Other', 'name', 'Offer..notes.pdf', 'path', 'people/' || cs || '/docs/' || k8 || '-Offer..notes.pdf', 'mime_type', 'application/pdf', 'size_bytes', 512, 'sha256', sha));
+  exception when others then out := out || 'A NAME WITH TWO DOTS WAS REFUSED: ' || sqlerrm || '; '; end;
   -- refused: another kind, another person's folder, a property's folder, nobody, a file that never arrived
   begin perform public.agent_repo_add_person(cb, item || jsonb_build_object('key', k7, 'kind', 'Record of title', 'path', 'people/' || cb || '/docs/' || k7 || '-title.pdf', 'thumb_path', null));
     out := out || 'A TITLE WAS FILED WITH A PERSON; '; exception when others then out := out || 'title with a person: ' || sqlerrm || '; '; end;
@@ -126,6 +130,7 @@ begin
   begin delete from public.property_documents where id = d1; out := out || 'A PERSON''S FILE WAS DELETED; '; exception when others then out := out || 'delete: ' || sqlerrm || '; '; end;
   begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/../../properties/' || ps || '/docs/x', 'Other', 'property-files', 'uploaded'); out := out || 'A PERSON''S FILE WAS FILED OUTSIDE ITS FOLDER; '; exception when others then null; end;
   begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/elsewhere/x', 'Other', 'property-files', 'uploaded'); out := out || 'A PERSON''S FILE WAS FILED OUTSIDE PHOTOS AND DOCS; '; exception when others then null; end;
+  begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/docs/..', 'Other', 'property-files', 'uploaded'); out := out || 'A PERSON''S FILE WAS NAMED AS ITS OWN FOLDER''S PARENT; '; exception when others then null; end;
   begin insert into public.property_documents (name, path, kind, bucket, source) values ('x', 'people/' || cb || '/docs/x', 'Other', 'property-files', 'uploaded'); out := out || 'A FILE WITH NO OWNER WAS FILED; '; exception when others then null; end;
   begin insert into public.property_documents (property_id, contact_id, name, path, kind, bucket, source) values (ps, cb, 'x', 'people/' || cb || '/docs/x', 'Other', 'property-files', 'uploaded'); out := out || 'A FILE WITH TWO OWNERS WAS FILED; '; exception when others then null; end;
   begin insert into public.property_documents (contact_id, name, path, kind, bucket, source) values (cb, 'x', 'people/' || cb || '/docs/x', 'Other', 'property-files', 'generated'); out := out || 'A GENERATED FILE WAS FILED WITH A PERSON; '; exception when others then null; end;

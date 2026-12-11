@@ -99,8 +99,8 @@ begin
     if new.shared_at is not null then raise exception 'A person''s file is never shared'; end if;   -- 063
     if new.inspection_id is not null then raise exception 'A person''s file is not part of an inspection'; end if;   -- 063
     if new.read_result is not null then raise exception 'A person''s file is kept, not read'; end if;   -- 063
-    if tg_op = 'INSERT' and (new.path !~ ('^people/' || new.contact_id::text || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.path like '%..%') then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
-    if new.thumb_path is not null and (new.thumb_path !~ ('^people/' || split_part(new.path, '/', 2) || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.thumb_path like '%..%') then raise exception 'A preview must sit beside its file'; end if;   -- 063
+    if tg_op = 'INSERT' and (new.path !~ ('^people/' || new.contact_id::text || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.path ~ '/\.\.?$') then raise exception 'A file must sit in its own person''s folder'; end if;   -- 063
+    if new.thumb_path is not null and (new.thumb_path !~ ('^people/' || split_part(new.path, '/', 2) || '/(photos|docs)/[A-Za-z0-9._-]+$') or new.thumb_path ~ '/\.\.?$') then raise exception 'A preview must sit beside its file'; end if;   -- 063
   else   -- 063
   if new.bucket = 'property-files' and new.path not like 'properties/' || new.property_id::text || '/%' then
     raise exception 'A file must sit in its own property''s folder';
@@ -338,7 +338,7 @@ end $$;
 -- someone else's file is refused. A person who was joined to another record while the item waited on the phone: it is filed, then
 -- follows them to the kept person (through each join).
 create or replace function public.agent_repo_add_person(p_contact uuid, p_item jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare k uuid; ex record; c public.crm_contacts; kd record; obj jsonb; th jsonb; nm text; pth text; tp text; mm text; sz bigint; sh text; rid uuid; photo boolean; tgt uuid;
+declare k uuid; ex record; c public.crm_contacts; kd record; obj jsonb; th jsonb; nm text; pth text; tp text; mm text; sz bigint; sh text; rid uuid; photo boolean; tgt uuid; nxt uuid;
 begin
   if not public.is_agent() then raise exception 'Only Tim can add to a person''s file'; end if;
   if p_item is null or jsonb_typeof(p_item) <> 'object' then raise exception 'Nothing to file'; end if;
@@ -390,9 +390,16 @@ begin
     if ex.contact_id is distinct from p_contact and ex.contact_id is distinct from public.person_kept(p_contact) then raise exception 'That item is filed with another person'; end if;
     return jsonb_build_object('id', ex.id, 'existing', true);
   end;
-  -- joined to another record while this waited on the phone: the file follows them to the kept person
+  -- joined to another record while this waited on the phone: the file follows them to the kept person. The kept person may be in the
+  -- middle of a join themself: wait for it (the lock), then look again
   tgt := public.person_kept(c.id);
   if tgt is distinct from c.id then
+    for i in 1..4 loop
+      perform 1 from public.crm_contacts where id = tgt for share;
+      nxt := public.person_kept(tgt);
+      exit when nxt = tgt;
+      tgt := nxt;
+    end loop;
     perform set_config('app.person_join', 'on', true);
     update public.property_documents set contact_id = tgt where id = rid;
     perform set_config('app.person_join', 'off', true);
