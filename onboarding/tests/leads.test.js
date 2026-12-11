@@ -614,7 +614,9 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   out.heights.capture = await pic('capture', 'leads/new', 'light');
   out.heights.home = await pic('home_due', '', 'light');
   expect(/Call Owner Five/.test(await txt(p, '#pNeeds')), 'the picture of Home has the due step');
-  expect(out.heights.lead <= 3.2, '(review) the lead page (one photo, one person, two touches) is at most about 3 phone screens: ' + out.heights.lead);
+  // Lead photos part 1 (11 December 2026): the picture strip Tim approved at the top of a lead (pictures, Add photo, Add document, a
+  // count line) adds about a fifth of a screen, so this page's limit moves from 3.2 to 3.4; the strip saves the scroll to the fold
+  expect(out.heights.lead <= 3.4, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 3.4 phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();

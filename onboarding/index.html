@@ -2026,7 +2026,7 @@ a.pill.sl-pill { text-decoration: none; color: inherit; border: 1px solid var(--
 .ld-tabs .chip[aria-selected="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .ld-rows li .what, .ld-page .needs li .what { min-width: 0; overflow-wrap: anywhere; }
 .ld-step { text-align: right; max-width: 45%; overflow-wrap: anywhere; }
-.ld-step.due { color: var(--accent); font-weight: 600; }
+.ld-step.due { color: var(--ink); font-weight: 700; }   /* Tim, 11 Dec 2026: the highlight colour beside the place's link was "too intense"; bold in the body colour */
 @media (max-width: 480px) { .ld-step { text-align: left; max-width: none; } }
 .ld-sub { margin: -4px 0 10px; }
 .ld-page .card h2 { margin-top: 0; }
@@ -2108,7 +2108,27 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-twho { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .ld-twho select { width: auto; min-width: 0; max-width: 70%; }
 .ld-gl .small { display: block; }
-.ld-gl .due { color: var(--accent); font-weight: 600; }
+.ld-gl .due { color: var(--ink); font-weight: 700; }
+/* Lead photos, part 1 (Tim, 11 Dec 2026): a picture beside each goal on the Leads list, and a picture strip at the top of a lead.
+   Both read the one photos and documents store; nothing here is a second uploader. */
+.ld-grow { display: flex; gap: 10px; align-items: flex-start; }
+.ld-gtxt { min-width: 0; flex: 1 1 auto; }
+.ld-pic { flex: 0 0 52px; width: 52px; height: 52px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); object-fit: cover; display: block; padding: 0; }
+.ld-pic.gap { border-color: transparent; background: none; }
+.ld-pic.none { display: grid; place-items: center; border-style: dashed; color: var(--muted); }
+.ld-pic.none.busy { opacity: .55; }
+.ld-strip { margin: 0 0 14px; }
+.ld-pics { display: flex; gap: 8px; overflow: hidden; }
+.ld-pics:empty { display: none; }
+.ld-ptile { position: relative; flex: 0 0 72px; width: 72px; height: 72px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: var(--surface); padding: 0; font: inherit; color: var(--muted); cursor: pointer; }
+.ld-ptile.first { flex-basis: 104px; width: 104px; }
+.ld-ptile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ld-ptile .ld-pon { position: absolute; left: 4px; bottom: 4px; font-size: 11px; font-weight: 600; background: var(--surface); color: var(--ink); border-radius: 999px; padding: 1px 7px; border: 1px solid var(--line); }
+.ld-ptile .ld-pwait { position: absolute; inset: 0; background: rgba(0, 0, 0, .5); color: #fff; font-size: 11px; font-weight: 600; display: flex; align-items: flex-end; justify-content: center; padding: 4px; text-align: center; line-height: 1.15; }
+.ld-ptile.doc, .ld-ptile.more { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; font-weight: 600; padding: 4px; text-align: center; line-height: 1.2; overflow-wrap: anywhere; }
+.ld-ptile.more { font-size: 15px; }
+.ld-stripacts { margin: 10px 0 0; }
+.ld-strip .ld-stripn { margin: 8px 0 0; }
 .pp-goalnote { margin: 2px 0 0; }
 #ppGoals .chip-row, #ppAddGoal .chip-row { flex-wrap: wrap; }
 #ppAddGoal .chip { max-width: 100%; overflow-wrap: anywhere; }
@@ -12309,6 +12329,7 @@ function lawyerForm(id, title, blurb) {
         : up || wait ? `Sending ${up + wait}...` : fail ? `${fail} didn't save. Try again, or choose not to send.` : 'All saved.';
       box.innerHTML = list.length ? `<p class="small rq-sum" role="status">${esc(sum)}${(wait || fail) && navigator.onLine ? ' <button class="btn link" type="button" data-rq-send>Send now</button>' : ''}${RQ.noStore ? ' This browser can\'t keep them if the page closes, so keep it open until they are saved.' : ''}</p><ul class="rq-list">${list.map(rqRowHTML).join('')}</ul>` : '';
     });
+    leadStripPaint();   // a lead's picture strip shows what is still on this phone
   }
   document.addEventListener('click', async e => {
     const t = e.target.closest && e.target.closest('[data-rq-retry],[data-rq-drop],[data-rq-send]'); if (!t) return;
@@ -12402,6 +12423,7 @@ function lawyerForm(id, title, blurb) {
     try { const { data, error } = await sb.from('property_documents').select('*').eq('property_id', pid).order('created_at', { ascending: false }); if (error) return; REPO_VIEW.docs = data || []; }
     catch (_) { return; }
     box.innerHTML = repoSavedHTML(REPO_VIEW.docs); repoThumbs();
+    leadStripPaint();   // a lead's picture strip shows the same records
   }
   function repoFiles(list, kind) { if (!REPO_VIEW) return; rqAdd(list, { pid: REPO_VIEW.pid, kind: kind || '' }); }
   function repoWire(pid, docs) {
@@ -21065,6 +21087,82 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // Sell or Buy, the place (opens the lead) and its next step (due ones in the accent colour). A goal shared by several people shows once,
   // under the person to connect with first, "With A and B". A goal with no person yet is its own card, headed by the place. The closed
   // ones and those now property files stay in one fold; the kept captures line stays at the top.
+  // Lead photos, part 1 (Tim, 9 December 2026: "A lead needs to have images and documents filed against it, and should have an image
+  // on the card. Use existing upload machinery"; look approved 11 December). The picture for a lead's card is the newest photo on its
+  // place in the one photos and documents store; with no photo yet, the newest screenshot of the post. The page reads the store itself
+  // (Tim's own read); nothing new is stored and there is no second uploader. Buyers' files and picking the picture are part 2.
+  const CAM_SVG = '<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13.5" r="3.5"/></svg>';
+  const leadCardPic = docs => { const live = (docs || []).filter(x => !x.archived_at && x.thumb_path); return live.find(x => x.kind === 'Photo') || live.find(x => x.kind === LEAD_SHOT) || null; };   // docs: newest first
+  // a thumbnail's 10-minute link, kept for 8 so a repaint doesn't ask again; all of a page's thumbnails are asked for together
+  const LEAD_TH = new Map();
+  async function leadThumbs() {
+    await Promise.all($$('img[data-lth]').map(async img => { const p = img.dataset.lth, bk = img.dataset.bk || RBUCKET, c = LEAD_TH.get(p); img.removeAttribute('data-lth');
+      try { const u = c && c.at > Date.now() - 480000 ? c.u : await repoLink(bk, p); if (!c || c.u !== u) LEAD_TH.set(p, { u, at: Date.now() }); img.src = u; } catch (_) { } }));
+  }
+  async function leadPicsLoad(pids) {
+    const by = new Map(); if (!pids.length) return by;
+    try { const { data, error } = await sb.from('property_documents').select('id,property_id,kind,thumb_path,bucket,archived_at,created_at').in('property_id', pids).order('created_at', { ascending: false });
+      if (!error) (data || []).forEach(x => { if (!by.has(x.property_id)) by.set(x.property_id, []); by.get(x.property_id).push(x); }); } catch (_) { }
+    return by;
+  }
+  // the picture slot beside a goal: a place gets its picture, or a camera square until it has one (a tap takes a photo); a goal with
+  // no place (a buyer, until part 2) keeps the space so the lines stay level
+  const leadPicSlot = l => !okId(l.property_id) ? '<span class="ld-pic gap" aria-hidden="true"></span>'
+    : `<label class="ld-pic none file-btn" data-ldpic="${esc(l.property_id)}" title="Take a photo" aria-label="Take a photo of ${esc(leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(l.property_id)}"></label>`;
+  async function leadPicsPaint() {
+    const pids = [...new Set($$('#ldRows label[data-ldpic]').map(s => s.dataset.ldpic))]; if (!pids.length) return;
+    const by = await leadPicsLoad(pids); if (!$('#ldRows')) return;
+    $$('#ldRows label[data-ldpic]').forEach(s => { const d = leadCardPic(by.get(s.dataset.ldpic)); if (!d || s.classList.contains('busy')) return;
+      s.outerHTML = `<img class="ld-pic" data-ldpic="${esc(s.dataset.ldpic)}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" alt="">`; });
+    leadThumbs();
+  }
+  // the picture strip at the top of a seller lead: what is filed on its place, the card's picture first and marked, then the rest
+  // newest first; a file still on this phone shows as waiting. Add photo and Add document are the one uploader's own inputs (repoWire
+  // wires every [data-repo-in] on the page), so a file added here is the same record the Photos and documents fold lists below.
+  const LEAD_STRIP_MAX = 4;
+  function leadStripHTML() {
+    return `<div class="ld-strip no-print" id="ldStrip"><div class="ld-pics" id="ldPics"></div>
+      <div class="toolbar ld-stripacts"><label class="btn primary file-btn">Add photo<input type="file" accept="image/*" capture="environment" multiple data-repo-in="camera"></label><label class="btn ghost file-btn">Add document<input type="file" multiple accept="${esc(REPO.ACCEPT)}" data-repo-in="files"></label></div>
+      <p class="small ld-stripn" id="ldStripN"></p></div>`;
+  }
+  const leadIsPic = x => !!x.thumb_path || /^image\//.test(x.mime_type || '');
+  function leadStripPaint() {
+    const box = document.getElementById('ldPics'); if (!box || !REPO_VIEW) return;
+    const pid = REPO_VIEW.pid, live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), card = leadCardPic(live), have = new Set((REPO_VIEW.docs || []).map(x => x.id));   // removed ones too: a file removed is not "still on this phone"
+    // on this phone and not yet in the list above: waiting, sending, failed, or saved a moment ago
+    const mine = [...RQ.items.values()].filter(x => x.pid === pid && !(x.doc_id && have.has(x.doc_id))).sort((a, b) => a.added_at < b.added_at ? 1 : -1);
+    const sig = JSON.stringify([mine.map(x => [x.key, x.state, navigator.onLine]), live.map(x => x.id), card && card.id]);
+    if (box.dataset.sig === sig) return; box.dataset.sig = sig;
+    const say = it => it.state === 'saved' ? '' : it.state === 'failed' ? 'Not saved' : it.state === 'uploading' ? 'Sending' : navigator.onLine === false ? 'Waiting for signal' : 'Sending';
+    const tiles = mine.map(it => { const th = rqThumb(it), s = say(it); return `<span class="ld-ptile${th ? '' : ' doc'}" data-strip-wait="${esc(it.key)}">${th ? `<img src="${esc(th)}" alt="">` : `<span>${esc(repoIcon(it.mime))}</span>`}${s ? `<span class="ld-pwait">${s}</span>` : ''}</span>`; })
+      .concat((card ? [card] : []).concat(live.filter(x => x !== card && x.thumb_path), live.filter(x => x !== card && !x.thumb_path)).map(x => {   // pictures before documents const name = esc(x.title || x.name || 'file');
+        return x.thumb_path ? `<button type="button" class="ld-ptile${x === card ? ' first' : ''}" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><img data-lth="${esc(x.thumb_path)}" data-bk="${esc(x.bucket || 'private')}" alt="">${x === card ? '<span class="ld-pon">On the card</span>' : ''}</button>`
+          : `<button type="button" class="ld-ptile doc" data-strip-doc="${esc(x.id)}" aria-label="Open ${name}"><span>${esc(repoIcon(x.mime_type || (/\.pdf$/i.test(x.name || '') ? 'application/pdf' : '')))}</span><span>${esc(String(x.kind && x.kind !== 'Other' ? x.kind : (x.title || x.name || '')).slice(0, 24))}</span></button>`; }));
+    const total = tiles.length;
+    box.innerHTML = (total > LEAD_STRIP_MAX ? tiles.slice(0, LEAD_STRIP_MAX - 1).concat(`<button type="button" class="ld-ptile more" data-strip-more aria-label="Show all ${total}">+${total - (LEAD_STRIP_MAX - 1)}</button>`) : tiles).join('');
+    const nP = live.filter(x => x.kind === 'Photo').length, nD = live.length - nP, nW = mine.filter(x => x.state !== 'saved').length;
+    const count = [nP ? `${nP} photo${nP === 1 ? '' : 's'}` : '', nD ? `${nD} document${nD === 1 ? '' : 's'}` : ''].filter(Boolean).join(', ') || 'No photos or documents yet';
+    const line = document.getElementById('ldStripN'); if (line) line.innerHTML = `${esc(count)} · Only you see these${nW ? ` · ${nW} still on this phone` : ''}${live.length ? ' · <button class="btn link" type="button" data-strip-more>See all</button>' : ''}`;
+    const n = document.getElementById('ldRepoN'); if (n) n.textContent = String(live.length);
+    leadThumbs();
+  }
+  function leadStripWire() {
+    const st = $('#ldStrip'); if (!st) return;
+    st.addEventListener('click', async e => {
+      if (e.target.closest('[data-strip-more]')) { const f = $('#ldRepo'); if (f) { f.open = true; f.scrollIntoView({ block: 'start' }); } return; }
+      const b = e.target.closest('[data-strip-doc]'); if (!b || !REPO_VIEW) return;
+      const live = (REPO_VIEW.docs || []).filter(x => !x.archived_at), d = live.find(x => x.id === b.dataset.stripDoc); if (!d) return;
+      if (!leadIsPic(d) || !window.LBX) return repoOpen(d);
+      // a picture opens in the shared photo viewer, with the lead's other pictures to swipe through
+      const pics = live.filter(leadIsPic); b.disabled = true;
+      try { const items = await Promise.all(pics.map(async x => ({ src: await repoLink(x.bucket || 'private', x.path), alt: x.title || x.name || '', caption: [x.title || x.name, x.kind].filter(Boolean).join(' · ') })));
+        LBX.open({ items, start: Math.max(0, pics.indexOf(d)), label: 'Photos and pictures on this lead', opener: b }); }
+      catch (err) { toast(netErr(err) ? 'No signal. It opens once the signal returns.' : 'It couldn\'t be opened. Try again.', 'err'); }
+      b.disabled = false;
+    });
+    leadStripPaint();
+  }
+
   let LEADS_TAB = 'all';
   async function viewLeads() {
     header('Leads', '', 0); actions(false);
@@ -21084,7 +21182,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const n = k => cards.filter(c => has(c, k)).length;
     const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => LEADS_TAB === 'all' || g.kind === LEADS_TAB).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
-    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</li>`;
+    // Lead photos part 1: the picture slot first, then the goal's lines as they were
+    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     main().innerHTML = `<div class="view-pad" id="ldList">${head}
@@ -21093,6 +21192,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
+    // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place, and shows at once
+    // from the phone's own copy (it sends by itself if there is no signal just now)
+    const rows = $('#ldRows'); if (rows) rows.addEventListener('change', async e => {
+      const inp = e.target.closest && e.target.closest('[data-ldcam]'); if (!inp) return;
+      const files = Array.from(inp.files || []), pid = inp.dataset.ldcam, slot = inp.closest('[data-ldpic]'); inp.value = ''; if (!files.length || !slot) return;
+      slot.classList.add('busy');
+      const r = await rqAdd(files, { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
+      if (!slot.isConnected) return;
+      if (th) slot.outerHTML = `<img class="ld-pic" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) leadPicsPaint(); }
+      if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');
+    });
+    leadPicsPaint();
     capPaint(); top();
   }
 
@@ -21572,6 +21683,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
       <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
+      ${p && !pFile ? leadStripHTML() : ''}
       ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
       <section class="card tight ld-work" id="ldWork">
         <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
@@ -21693,7 +21805,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ps = $('#ldPSave'); if (ps) ps.addEventListener('click', async () => { const got = ($('input[name="ldPGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#ldPWhere').value.trim() : '';
       const r = await leadCall(ps, 'agent_lead_person', { p_id: id, p: { as: $('#ldPAs').value, name: $('#ldPName').value.trim(), email: $('#ldPEmail').value.trim(), phone: $('#ldPPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where } });
       if (r) redraw(r.kept_found ? 'Added. You already have this as found. It stays found until you mark it given.' : r.doubt ? 'Added. ' + r.doubt : r.matched_by && r.matched_by !== 'new' ? 'Added: already in your person record, so the same person.' : 'Added.'); });
-    if (p && !pFile) await profPropWire(d, redraw);
+    if (p && !pFile) { leadStripWire(); await profPropWire(d, redraw); }   // the strip first, so repoWire wires its Add photo and Add document too
     if (pc) profPersonWire(pc, redraw);
     if (msg !== true && typeof msg !== 'string') top();
   }
