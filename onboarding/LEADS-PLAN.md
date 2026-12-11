@@ -416,3 +416,31 @@ someone and their part"; the "nothing written to vendor lists" check allows the 
   follow connected_at.
 - R5: a relationship between the duplicate and the kept person stays on the archived record, and archived records are kept out of every
   people-around list (agent_person_get, agent_lead_get).
+
+## Lead photos and documents, part 2 (11 to 12 December 2026; migration 063, NOT applied)
+Tim, 10 December: a buyer's pictures and documents are filed "With the person"; 11 December: the card shows the newest photo unless he
+picks one; the look approved that day. Page only on top of 063; the mock (`tests/mock.js`) acts as 063 does.
+
+### What was built (all in `src/app.js` unless said)
+- The one uploader (PHOTOS AND DOCUMENTS section): a queue item may carry `cid` (a person) in place of `pid`; `rqPrepare` stores it
+  under `people/<person>/` (`REPO.paths(..., 'people')` in `src/repo-core.js`, which also has `REPO.PERSON_KINDS`) and makes any other
+  kind a plain document; `rqSend` files it with `agent_repo_add_person`; `rqOwner` names an item's owner as the page does (`c:<person>`).
+  A photo taken with no signal waits on the phone with its person and files itself when the signal returns.
+- `repoSectionHTML(pid, docs, { person: true })`: Add photo, Add document, Screenshot of the post, no kind list, no download.
+  `repoItemHTML(d, card)`: no Share on a person's file; "Show on the card" on a goal's pictures, "On the card" on the one shown, listed
+  first (`repoSavedHTML`, `repoCardId`); a person's file can only be changed to its three kinds, with no room. `repoWire(pid, docs, extra)`
+  takes the view's extras: `cid` (a new file goes with this person), `cids` (whose files show), `lead` (the goal and its pick).
+- Buyer goal (`viewLead`): the strip and the "Photos and documents" fold, showing the files of everyone on the goal, new ones with the
+  person to connect with first; the count line "2 photos · Filed with Ana, as a buyer has no place · Only you see these". With nobody
+  on it yet: one line, "Add who this is to file photos and documents here", which opens "Add the person to connect with".
+- Person page (`viewPerson`): a compact closed fold with their files, Add photo and Add document; no "Show on the card".
+- Leads list (`leadPicSlot`, `leadPicsPaint`, `LEADS_BY`): a buyer goal shows its pick, else the newest photo, else the newest post
+  screenshot of its people's files, else a camera square that files with the person to connect with first; no person, the space only.
+- Picking (`leadCardPick`, `leadCardPic(docs, picked)`): `agent_lead_card`, then the strip, the fold and (on return) the list repaint.
+  It needs signal; with none it says so and nothing changes. A pick removed, or whose person has left the goal, falls back to the newest.
+- Fixed on the way: the strip's tile label (`name`) had been commented out by mistake in part 1.
+
+### Tests
+`tests/lead-photos-2.test.js` (new; pictures in /tmp/shots-lead-photos-2). Changed where part 2 changes them: `tests/lead-photos.test.js`
+(a named buyer now has a camera square, a strip and a fold), `tests/leads.test.js` (a buyer goal with nobody shows the "Add who this
+is" line in place of the old note).

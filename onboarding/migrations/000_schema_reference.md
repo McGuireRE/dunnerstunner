@@ -1175,3 +1175,18 @@ Tests: tests/several-leads-rollback.js/.sql, tests/several-leads.test.js, tests/
   `lead_possible_same` returns (contact_id, words); `lead_doubt_words` gone. Stand-in: tests/several-leads-standin.sql (crm_tags, crm_contact_tags).
 - After the re-review (same file): `crm_contacts.contact_since` (backfilled from leads.connected_at); helper `lead_stamp_connected`;
   "Same person" never refused for a want (written into the kept person's notes); archived records out of people-around lists.
+
+## 063_person_files.sql (Lead photos and documents, part 2: a buyer's files with the person, and picking the card picture, 11 December 2026; written, NOT applied)
+- `property_documents.property_id` may be empty; new `contact_id` (fk crm_contacts); check: exactly one of the two. A person's file is
+  only kind Photo, Post or listing screenshot or Other (`repo_person_kinds()`), uploaded by Tim, never shared, never read, never part of
+  an inspection, stored exactly at `people/<contact>/photos/<name>` or `people/<contact>/docs/<name>` in `property-files` (storage policy
+  `repo_agent_add_person`). Deleting one is refused in its own words. `property_document_events.contact_id` carries the person.
+- `leads.card_doc_id` (fk property_documents): the goal's picked card picture, set and cleared only by `agent_lead_card(p_id, p_doc)`
+  (a photo or post screenshot with a preview, not removed, on a seller goal's place or with a person on a buyer goal). `agent_leads`
+  returns it only while it still fits (`lead_card_doc`); `agent_lead_get` returns the raw column (the page checks it).
+- New (Tim's, security definer): `agent_repo_add_person(p_contact, p_item)` (as `agent_repo_add`; the same key again is the same row;
+  a key used for another person's file is refused; a file for a person since joined follows them, `person_kept`), `agent_lead_card`.
+  Helpers (nobody may call): `lead_card_fits`, `lead_card_doc`, `person_kept`.
+- Replaced from live with lines marked 063: `guard_property_document`, `log_property_document`, `agent_repo_add` ("That item is filed
+  with a person" for a person's key), `lead_person_join` ("Same person" moves the duplicate's files to the kept person), `agent_leads`.
+Tests: tests/person-files-rollback.js/.sql; the page: tests/lead-photos-2.test.js. Notes: LEADS-PLAN.md.

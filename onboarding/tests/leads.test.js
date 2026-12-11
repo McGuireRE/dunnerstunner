@@ -166,7 +166,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(!(await p.isVisible('#ldShotRow')) && (await p.isVisible('#ldBuyerNote')), 'a buyer: no screenshot, a short note why');
   await p.fill('#ldPlace', 'Mornington, Kenmure'); await p.fill('#ldNotes', 'Wants 3 bedrooms and a garage'); await p.click('#ldSave'); await wait(p, 1200);
   d = await db(p); const L3 = d.leads.find(l => l.kind === 'buyer');
-  expect(L3 && L3.property_id === null && /A buyer has no property yet/.test(await txt(p, '#ldPage')), 'a buyer lead has no property');
+  // (Lead photos part 2, 063) a buyer goal with nobody on it yet asks who it is before anything can be filed with them
+  expect(L3 && L3.property_id === null && /Add who this is to file photos and documents here/.test(await txt(p, '#ldPage')) && !(await p.$('#ldStrip')), 'a buyer lead has no property, and asks who it is before files');
   await go(p, 'leads'); await p.click('[data-ldtab="buyer"]'); await wait(p, 500);
   expect(/Mornington, Kenmure/.test(await txt(p, '#ldRows')) && /Name not known/.test(await txt(p, '#ldRows')), 'the Buyers chip lists the buyer');
 
