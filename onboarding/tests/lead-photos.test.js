@@ -23,7 +23,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   const b = await chromium.launch();
   for (const scheme of ['light', 'dark']) {
     const expect = (c, m) => { if (!c) errs.push(`${scheme} ${m}`); };
-    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true }); ctx.setDefaultTimeout(8000);
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: scheme, hasTouch: true, isMobile: true, deviceScaleFactor: +process.env.SHOTS_SCALE || 1 }); ctx.setDefaultTimeout(8000);
     await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
     await ctx.route('https://cdn.jsdelivr.net/npm/pdf*/**', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
