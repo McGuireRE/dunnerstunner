@@ -2129,6 +2129,11 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-ptile.more { font-size: 15px; }
 .ld-stripacts { margin: 10px 0 0; }
 .ld-strip .ld-stripn { margin: 8px 0 0; }
+/* 063: a buyer goal with no person yet: one plain line in the strip's place */
+.ld-nowho { margin: 0 0 14px; }
+.ld-nowho .btn.link { text-align: left; font-size: inherit; padding: 4px 0; min-height: 0; width: auto; display: inline; }
+/* 063: the card's picture in the fold */
+.repo-item.on-card .repo-th { outline: 2px solid var(--ok, #2f7d4f); outline-offset: 1px; }
 .pp-goalnote { margin: 2px 0 0; }
 #ppGoals .chip-row, #ppAddGoal .chip-row { flex-wrap: wrap; }
 #ppAddGoal .chip { max-width: 100%; overflow-wrap: anywhere; }
@@ -12323,7 +12328,7 @@ function lawyerForm(id, title, blurb) {
       <span class="rq-s"><span class="rq-chip">Waiting</span></span></li>`;
     return `<li class="rq-row rq-${it.state}" data-rq-key="${esc(it.key)}">
       ${th ? `<img class="repo-th" src="${esc(th)}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(it.mime)}</span>`}
-      <span class="rq-t"><span class="rq-n">${esc(it.title || it.name)}</span><span class="small">${esc(it.kind)}${it.room ? ' · ' + esc(it.room) : ''} · ${esc(REPO.sizeText(it.size))}</span>
+      <span class="rq-t"><span class="rq-n">${esc(it.title || it.name)}</span><span class="small">${esc(it.cid && it.kind === 'Other' ? 'Document' : it.kind)}${it.room ? ' · ' + esc(it.room) : ''} · ${esc(REPO.sizeText(it.size))}</span>
       ${it.error ? `<span class="small rq-err">${esc(it.error)}</span>` : ''}</span>
       <span class="rq-s"><span class="rq-chip">${esc(it.hold && it.state === 'waiting' ? 'On this phone' : RQ_SAY[it.state] || it.state)}</span>
       ${it.state === 'failed' || it.error ? `<button class="btn link" type="button" data-rq-retry="${esc(it.key)}">Try again</button>` : ''}

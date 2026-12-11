@@ -416,7 +416,8 @@ function q(table){ logCall('from:'+table);
     if(LW3C_TABLES.includes(table)){ const r0=lw3cTable(table,op,payload,(DB[table]||=[]).filter(r=>filters.every(f=>f(r))),single); if(r0) return r0; }
     const T=LIVE_VIEWS[table]?LIVE_VIEWS[table]():(DB[table]||=[]);
     // photos and documents (migration 016): vendors see none of it; guard_property_document() on every write
-    if(['property_documents','property_document_events','repo_kinds'].includes(table)){ const r0=repoTable(table,op,payload,op==='update'?T.filter(r=>filters.every(f=>f(r))):[],single); if(r0) return r0; }
+    // 063: a delete sees its rows too (a person's file has its own words)
+    if(['property_documents','property_document_events','repo_kinds'].includes(table)){ const r0=repoTable(table,op,payload,op==='update'||op==='delete'?T.filter(r=>filters.every(f=>f(r))):[],single); if(r0) return r0; }
     // after signing (migrations 009 and 010): these tables are for the agent only. A vendor sees and writes nothing; nobody writes the
     // stage record directly (agent_set_stage does) or removes a row from any of them.
     // migration 018: nobody but Tim reads the offer tables, nobody writes them directly, and an offer from the form changes only through the agent_offer_* functions
@@ -856,7 +857,7 @@ function leadRpc(name,a,me){
     const n={id:uid(),prop_key:k,body:b.trim(),audience:'private',created_by:me.email,created_at:stamp(),updated_at:now(),removed_at:null,lead_id:l.id}; PNT().push(n); save(); return ok({id:n.id,body:n.body,created_at:n.created_at}); }
   if(name==='agent_leads') return ok(LD().slice().sort((x,y)=>x.created_at<y.created_at?1:-1).map(l=>{ const p=PT().find(x=>x.id===l.property_id), c=CT().find(x=>x.id===l.contact_id), t=CTK().find(x=>x.lead_id===l.id&&!x.done_at);
     return {id:l.id,kind:l.kind,status:l.status,place:l.place,property_id:l.property_id,address:p?p.address:null,profile_only:p?!!p.profile_only:null,contact_id:l.contact_id,name:c?ctName(c):null,connected_at:l.connected_at,lockedon_added_at:l.lockedon_added_at,became_file_at:l.became_file_at,closed_at:l.closed_at,closed_reason:l.closed_reason,created_at:l.created_at,updated_at:l.updated_at,step:t?{id:t.id,title:t.title,due_at:t.due_at}:null,
-      relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id||null}; }));   // 061; 063: card_doc_id
+      relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null}; }));   // 061; 063: card_doc_id while the pick still fits (lead_card_doc)
   // 063 agent_lead_card: the picture Tim picked for a goal's card (empty clears it): a photo or post screenshot with a preview, not
   // removed, on a seller goal's place, or with one of the people on a buyer goal
   if(name==='agent_lead_card'){ const l=L(a.p_id);
@@ -2285,9 +2286,16 @@ function pdPersonCheck(n,insert){ if(!!n.property_id===!!n.contact_id) throw new
   if(n.shared_at) throw new Error("A person's file is never shared");
   if(n.inspection_id) throw new Error("A person's file is not part of an inspection");
   if(n.read_result!=null) throw new Error("A person's file is kept, not read");
-  if(insert&&!String(n.path||'').startsWith('people/'+n.contact_id+'/')) throw new Error("A file must sit in its own person's folder");
-  if(n.thumb_path&&!String(n.thumb_path).startsWith('people/'+String(n.path).split('/')[1]+'/')) throw new Error('A preview must sit beside its file');
+  // (after the first review) exactly people/<person>/photos|docs/<name>, the name letters, digits, dot, underscore and dash, never '..'
+  const exact=(pth,cid)=>new RegExp('^people/'+String(cid).replace(/[^0-9a-f-]/gi,'')+'/(photos|docs)/[A-Za-z0-9._-]+$').test(String(pth||''))&&!String(pth).includes('..');
+  if(insert&&!exact(n.path,n.contact_id)) throw new Error("A file must sit in its own person's folder");
+  if(n.thumb_path&&!exact(n.thumb_path,String(n.path).split('/')[1])) throw new Error('A preview must sit beside its file');
   return true; }
+// person_kept(): the record a person was joined to by "Same person" (following each join, at most 8), or the person themself
+function personKept(cid){ let cur=cid; for(let i=0;i<8;i++){ const c=CT().find(x=>x.id===cur); const to=c&&c.archived_at&&(c.custom||{}).joined_to; if(!to||to===cur||!CT().some(x=>x.id===to)) return cur; cur=to; } return cur; }
+// lead_card_fits(): may this item be this goal's card picture now?
+function leadCardFits(l,id){ const d=id&&PD().find(x=>x.id===id); if(!l||!d||d.archived_at||!d.thumb_path||!['Photo','Post or listing screenshot'].includes(d.kind)) return false;
+  return (l.kind==='seller'&&!!d.property_id&&d.property_id===l.property_id)||(l.kind==='buyer'&&!!d.contact_id&&(d.contact_id===l.contact_id||(DB.lead_people||[]).some(x=>x.lead_id===l.id&&x.contact_id===d.contact_id))); }
 // guard_property_document() on insert
 function pdInsertRow(x){ x.bucket=x.bucket||'private'; x.contact_id=x.contact_id||null; x.property_id=x.property_id||null; x.folder=(rk(x.kind)||{}).folder||null;
   if(!pdPersonCheck(x,true)&&x.bucket===RB&&!String(x.path||'').startsWith('properties/'+x.property_id+'/')) throw new Error("A file must sit in its own property's folder");
@@ -2326,7 +2334,7 @@ function pdUpdate(o,patch){ const n=Object.assign({},o,patch), who=meEmail();
 function repoTable(table,op,payload,rows,single){
   if(!isAgentMe()){ if(op==='select') return {data:single?undefined:[],error:single?{message:'not found'}:null}; throw new Error('new row violates row-level security policy for table "'+table+'"'); }
   if(table!=='property_documents'){ if(op!=='select') throw new Error('permission denied for table '+table); if(table==='repo_kinds') return {data:RKS().map((r,i)=>({kind:r[0],folder:r[1],position:i,shareable:!!r[2],exportable:!!r[3]})),error:null}; return null; }
-  if(op==='delete') throw new Error('Items on a property file are kept. Remove one with Remove, which archives it');
+  if(op==='delete') throw new Error(rows.some(r=>r.contact_id)?"A person's photos and documents are kept. Remove one with Remove, which archives it":'Items on a property file are kept. Remove one with Remove, which archives it');   // 063
   if(op==='insert'){ (Array.isArray(payload)?payload:[payload]).forEach(pdInsertRow); return null; }
   if(op==='update'){ rows.forEach(r=>pdUpdate(r,payload)); save(); return {data:rows,error:null}; }
   return null; }
@@ -2377,7 +2385,7 @@ function repoRpc(name,a){
     if(localStorage.getItem('mockAuthFail')==='1') return bad('JWT expired');   // localStorage mockAuthFail = '1': the sign-in has run out, nothing is filed
     if(!/^[0-9a-f-]{36}$/i.test(k||'')) return bad('Each item needs its own key');
     const ex=PD().find(d=>d.client_key===k);
-    if(ex){ if(ex.property_id!==a.p_property) return bad('That item is filed on another property'); return ok({id:ex.id,existing:true}); }   // 063: a key filed with a person (no property) is refused here too
+    if(ex){ if(ex.property_id!==a.p_property) return bad(ex.property_id?'That item is filed on another property':'That item is filed with a person'); return ok({id:ex.id,existing:true}); }   // 063: a key filed with a person (no property) is refused here too
     if(!PT().some(p=>p.id===a.p_property)) return bad('Property not found');
     const kd=rk(it.kind); if(!kd) return bad('Choose a kind from the list');
     const photo=kd.kind==='Photo', nm=String(it.name||'').replace(/[\x00-\x1f/\\]/g,'').slice(0,200); if(!nm) return bad('The item needs a file name');
@@ -2405,7 +2413,7 @@ function repoRpc(name,a){
     if(localStorage.getItem('mockAuthFail')==='1') return bad('JWT expired');
     if(!/^[0-9a-f-]{36}$/i.test(k||'')) return bad('Each item needs its own key');
     const ex=PD().find(d=>d.client_key===k);
-    if(ex){ if(!ex.contact_id) return bad('That item is filed on a property'); return ok({id:ex.id,existing:true}); }
+    if(ex){ if(!ex.contact_id) return bad('That item is filed on a property'); if(ex.contact_id!==a.p_contact&&ex.contact_id!==personKept(a.p_contact)) return bad('That item is filed with another person'); return ok({id:ex.id,existing:true}); }
     const c=CT().find(x=>x.id===a.p_contact); if(!c) return bad('Person not found');
     const kd=rk(it.kind); if(!kd||!PERSON_KINDS.includes(kd.kind)) return bad("A person's file is a photo, a screenshot or a document");
     const photo=kd.kind==='Photo', nm=String(it.name||'').replace(/[\x00-\x1f/\\]/g,'').slice(0,200); if(!nm) return bad('The item needs a file name');
@@ -2424,7 +2432,7 @@ function repoRpc(name,a){
       mime_type:it.mime_type,size_bytes:it.size_bytes,sha256:it.sha256,client_key:k,inspection_id:null,room:null,caption:(t(it.caption)||'').slice(0,1000)||null,
       issued_on:/^\d{4}-\d{2}-\d{2}$/.test(it.issued_on||'')?it.issued_on:null,taken_at:/^\d{4}-\d{2}-\d{2}T/.test(it.taken_at||'')?it.taken_at:null,width:it.width||null,height:it.height||null,read_result:null,created_at:now(),updated_at:now()}); } catch(e){ return bad(e.message); }
     PD().push(d); pdLog(d,'added',{kind:d.kind,name:d.name,source:'uploaded',sha256:d.sha256,size_bytes:d.size_bytes});
-    const to=(c.custom||{}).joined_to; if(c.archived_at&&to&&to!==c.id&&CT().some(x=>x.id===to)){ PERSON_JOIN=true; try { pdUpdate(d,{contact_id:to}); } finally { PERSON_JOIN=false; } }
+    const to=personKept(c.id); if(to!==c.id){ PERSON_JOIN=true; try { pdUpdate(d,{contact_id:to}); } finally { PERSON_JOIN=false; } }
     save();
     const drop=+localStorage.getItem('mockDropReply')||0; if(drop>0){ localStorage.setItem('mockDropReply',String(drop-1)); return netFail(); }
     return ok({id:d.id,existing:false}); }

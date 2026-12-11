@@ -1916,7 +1916,7 @@ function lawyerForm(id, title, blurb) {
       <span class="rq-s"><span class="rq-chip">Waiting</span></span></li>`;
     return `<li class="rq-row rq-${it.state}" data-rq-key="${esc(it.key)}">
       ${th ? `<img class="repo-th" src="${esc(th)}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(it.mime)}</span>`}
-      <span class="rq-t"><span class="rq-n">${esc(it.title || it.name)}</span><span class="small">${esc(it.kind)}${it.room ? ' · ' + esc(it.room) : ''} · ${esc(REPO.sizeText(it.size))}</span>
+      <span class="rq-t"><span class="rq-n">${esc(it.title || it.name)}</span><span class="small">${esc(it.cid && it.kind === 'Other' ? 'Document' : it.kind)}${it.room ? ' · ' + esc(it.room) : ''} · ${esc(REPO.sizeText(it.size))}</span>
       ${it.error ? `<span class="small rq-err">${esc(it.error)}</span>` : ''}</span>
       <span class="rq-s"><span class="rq-chip">${esc(it.hold && it.state === 'waiting' ? 'On this phone' : RQ_SAY[it.state] || it.state)}</span>
       ${it.state === 'failed' || it.error ? `<button class="btn link" type="button" data-rq-retry="${esc(it.key)}">Try again</button>` : ''}
