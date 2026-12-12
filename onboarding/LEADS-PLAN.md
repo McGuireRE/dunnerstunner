@@ -444,3 +444,8 @@ picks one; the look approved that day. Page only on top of 063; the mock (`tests
 `tests/lead-photos-2.test.js` (new; pictures in /tmp/shots-lead-photos-2). Changed where part 2 changes them: `tests/lead-photos.test.js`
 (a named buyer now has a camera square, a strip and a fold), `tests/leads.test.js` (a buyer goal with nobody shows the "Add who this
 is" line in place of the old note).
+- After the second review (12 December 2026): the store's list is drawn from what the page passes in (`repoSectionHTML(pid, docs,
+  { view })`, `repoSavedHTML(docs, view)`, `repoCardId(docs, view)`), never from `REPO_VIEW` while a page draws, so a property file, a
+  First visit or an inspection drawn after a lead or person page is exactly as before part 2. `repoItemHTML(d, { card })` marks a card
+  only when given that object (a `.map` index is ignored). A person's document may have two dots inside its name ("Offer..notes.pdf").
+  Tests: `tests/lead-photos-2.test.js` sections 14 and 15 (picture 6-property-file-after-buyer-goal).
