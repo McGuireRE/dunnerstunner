@@ -19,7 +19,11 @@ const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/';
 const OUT = process.env.SHOTS_DIR || '/tmp/shots-lead-photos-2'; const out = {}; const errs = [];
 const now = new Date().toISOString(), AGENT = 'agent-test@example.com';
 const prop = (id, address, extra) => Object.assign({ id, address, title_ref: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, created_at: now, updated_at: now }, extra || {});
-const seed = () => ({ properties: [prop('P1', '3 Example Road, Pine Hill, Dunedin', { stage: 'live' })], property_people: [], agreements: [], agreement_people: [], agreement_events: [], signatures: [], lawyer_links: [], aml_files: [], aml_events: [],
+// P1, a property file with a photo and a LIM (the second review: a property file drawn after a lead or person page must show both, unmarked)
+const P1PH = 'aaaaaaaa-0000-4000-8000-000000000001', P1LIM = 'aaaaaaaa-0000-4000-8000-000000000002';
+const p1docs = () => [{ id: P1PH, property_id: 'P1', contact_id: null, kind: 'Photo', folder: 'photos', name: 'f.jpg', path: `properties/P1/photos/${P1PH}.jpg`, thumb_path: `properties/P1/photos/${P1PH}.thumb.jpg`, bucket: 'property-files', source: 'uploaded', mime_type: 'image/jpeg', size_bytes: 10, created_at: now },
+  { id: P1LIM, property_id: 'P1', contact_id: null, kind: 'LIM report', folder: 'council', name: 'LIM.pdf', path: `properties/P1/docs/${P1LIM}-LIM.pdf`, thumb_path: null, bucket: 'property-files', source: 'uploaded', mime_type: 'application/pdf', size_bytes: 10, created_at: new Date(Date.now() - 1000).toISOString() }];
+const seed = () => ({ properties: [prop('P1', '3 Example Road, Pine Hill, Dunedin', { stage: 'live' })], property_documents: p1docs(), property_people: [], agreements: [], agreement_people: [], agreement_events: [], signatures: [], lawyer_links: [], aml_files: [], aml_events: [],
   prelistings: [], property_offers: [], appraisal_views: [], record_shelf: [], property_notes: [], crm_contacts: [], crm_contact_methods: [] });
 const wait = (p, ms) => p.waitForTimeout(ms || 700);
 (async () => {
@@ -251,8 +255,9 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     // a person's file sits exactly at people/<person>/photos|docs/<name>, and is never deleted
     const ins = await p.evaluate(async ([c, k]) => { const s = window.supabase.createClient('x', 'y'), base = { contact_id: c, kind: 'Photo', name: 'x.jpg', bucket: 'property-files', source: 'uploaded' };
       const a = await s.from('property_documents').insert(Object.assign({ path: `people/${c}/elsewhere/${k}.jpg` }, base)), b2 = await s.from('property_documents').insert(Object.assign({ path: `people/${c}/photos/../${k}.jpg` }, base)), c2 = await s.from('property_documents').insert(Object.assign({ path: `people/${c}/photos/a b.jpg` }, base));
-      return [a, b2, c2].map(r => r.error ? r.error.message : 'ALLOWED'); }, [ana, 'bbbbbbbb-0000-4000-8000-00000000000a']);
-    expect(ins.every(m => /own person's folder/.test(m)), 'refused: a person\'s file outside photos or docs, with .., or a name with a space: ' + ins.join(' | '));
+      const d2 = await s.from('property_documents').insert(Object.assign({}, base, { kind: 'Other', path: `people/${c}/docs/..` })), e2 = await s.from('property_documents').insert(Object.assign({}, base, { kind: 'Other', path: `people/${c}/docs/.` }));
+      return [a, b2, c2, d2, e2].map(r => r.error ? r.error.message : 'ALLOWED'); }, [ana, 'bbbbbbbb-0000-4000-8000-00000000000a']);
+    expect(ins.every(m => /own person's folder/.test(m)), 'refused: a person\'s file outside photos or docs, in a folder below, a name with a space, or named just "." or "..": ' + ins.join(' | '));
     const del = await p.evaluate(async id => { const r = await window.supabase.createClient('x', 'y').from('property_documents').delete().eq('id', id); return r.error ? r.error.message : 'DELETED'; }, docA.id);
     expect(del === "A person's photos and documents are kept. Remove one with Remove, which archives it", 'refused: deleting a person\'s file, in its own words: ' + del);
     expect(/filed on a property/.test(await ref('agent_repo_add_person', { p_contact: ana, p_item: { key: oOld.client_key, kind: 'Photo' } })), 'refused: a property\'s key sent for a person');
@@ -273,6 +278,34 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
     await nav('leads');
     await p.waitForFunction(id => { const i = document.querySelector(`#ldRows li[data-lead="${id}"] img.ld-pic`); return !!i && !!i.getAttribute('src'); }, a1.id, { timeout: 8000 }).catch(() => null);
     expect((await listPic(a1.id)).doc === newestA.id, 'fits: the Leads list shows the newest photo too');
+
+    // 14. (second review) a document whose name has two dots in a row files and lists
+    await nav('people/' + ana);
+    const nA = (await docsC(ana)).length;
+    await p.click('#ldRepo > summary'); await wait(p, 300);
+    await p.setInputFiles('#ldRepo [data-repo-in="files"]', [{ name: 'Offer..notes.pdf', mimeType: 'application/pdf', buffer: pdf }]); await waitN('contact_id', ana, nA + 1);
+    const dots = (await docsC(ana)).pop();
+    await p.waitForFunction(id => !!document.querySelector(`#repoSaved .repo-item[data-doc="${id}"]`), dots && dots.id, { timeout: 8000 }).catch(() => null);
+    expect((await docsC(ana)).length === nA + 1 && dots.kind === 'Other' && new RegExp(`^people/${ana}/docs/${dots.client_key}-Offer\\.\\.notes\\.pdf$`).test(dots.path) && !!(await p.$(`#repoSaved .repo-item[data-doc="${dots.id}"]`)), '"Offer..notes.pdf" files with the person and is listed: ' + (dots && dots.path));
+    const q2 = await p.evaluate(() => new Promise(res => { const r = indexedDB.open('mre-repo', 1); r.onsuccess = () => { const g = r.result.transaction('queue', 'readonly').objectStore('queue').getAll(); g.onsuccess = () => res(g.result.filter(x => x.state !== 'saved').length); g.onerror = () => res(-1); }; r.onerror = () => res(-1); }));
+    expect(q2 === 0, 'nothing left waiting on the phone');
+
+    // 15. (second review) the property file, reached by a tap from a buyer goal, a person page or a seller goal, draws exactly as it
+    // did before part 2: every folder and item, no "On the card", no "Show on the card"; and back on the buyer goal, only the person's files
+    const pfile = () => p.evaluate(() => ({ items: [...document.querySelectorAll('#repoSaved .repo-item')].map(x => x.dataset.doc).sort(), folders: [...document.querySelectorAll('#repoSaved .repo-folder')].map(x => x.dataset.folder).sort(),
+      oncard: document.querySelectorAll('.ld-oncard, .repo-item.on-card').length, pick: document.querySelectorAll('[data-rp-card]').length, share: document.querySelectorAll('#repoSaved [data-rp-share]').length, kindSel: !!document.querySelector('select#repoKind'),
+      take: /Take photos/.test((document.querySelector('#repo label:has([data-repo-in="camera"])') || {}).textContent || ''), shot: !!document.querySelector('#repo [data-repo-in="shot"]') }));
+    await go('properties/P1', 2000); const fresh = await pfile();
+    expect(fresh.items.join() === [P1PH, P1LIM].sort().join() && fresh.folders.join() === 'council,photos' && !fresh.oncard && !fresh.pick && fresh.share === 2 && fresh.kindSel && fresh.take && !fresh.shot, 'property file (fresh): its photo and LIM in their folders, shareable, the kind list, no card marks: ' + JSON.stringify(fresh));
+    for (const [nm, from] of [['a buyer goal', 'leads/' + a1.id], ['a person page', 'people/' + ana], ['a seller goal', 'leads/' + o1.id]]) {
+      await nav(from, 1800); await nav('properties/P1', 2000);
+      const got = await pfile();
+      expect(JSON.stringify(got) === JSON.stringify(fresh), `property file after ${nm}: drawn exactly as fresh: ` + JSON.stringify(got));
+      if (nm === 'a buyer goal') { await p.evaluate(() => { let e = document.querySelector('#repo'); while (e) { if (e.tagName === 'DETAILS') e.open = true; e = e.parentElement; } }); await wait(p, 300); await snap('6-property-file-after-buyer-goal', '#repoSaved', 140); }
+    }
+    await nav('leads/' + a1.id, 1800);
+    const back = (await p.$$eval('#repoSaved .repo-item', x => x.map(y => y.dataset.doc))).sort(), anaLive = (await docsC(ana)).filter(x => !x.archived_at).map(x => x.id).sort();
+    expect(back.join() === anaLive.join() && !back.includes(P1PH) && !back.includes(P1LIM), 'property file then buyer goal: only the person\'s files: ' + back.length + ' of ' + anaLive.length);
     expect(!(await sideways()), 'no sideways scroll');
     await ctx.close();
   }

@@ -1949,7 +1949,8 @@ function lawyerForm(id, title, blurb) {
   let REPO_VIEW = null;
   function rqSaved(it) {
     const ow = rqOwner(it);
-    if (REPO_VIEW && REPO_VIEW.pid === ow && document.getElementById('repoSaved')) { clearTimeout(rqSaved.t); rqSaved.t = setTimeout(() => repoRefresh(ow), 300); }    if (it.inspection_id) inspPhotoCount(it.inspection_id);
+    if (REPO_VIEW && REPO_VIEW.pid === ow && document.getElementById('repoSaved')) { clearTimeout(rqSaved.t); rqSaved.t = setTimeout(() => repoRefresh(ow), 300); }
+    if (it.inspection_id) inspPhotoCount(it.inspection_id);
   }
 
   const kindOptions = sel => REPO.FOLDERS.map(([f, fname]) => `<optgroup label="${esc(fname)}">${REPO.KINDS.filter(k => k[1] === f).map(k => `<option value="${esc(k[0])}" ${k[0] === sel ? 'selected' : ''}>${esc(k[0])}</option>`).join('')}</optgroup>`).join('');
@@ -1957,10 +1958,12 @@ function lawyerForm(id, title, blurb) {
   const repoDate = d => d.issued_on ? fmtDate(d.issued_on + 'T12:00:00') : fmtDate(d.taken_at || d.created_at);
   // 063: a picture that can be a goal's card: a photo or a post screenshot with a preview, not removed
   const repoCardable = d => !d.archived_at && !!d.thumb_path && (d.kind === 'Photo' || d.kind === LEAD_SHOT);
-  // card: on a goal's page, the id of the picture its card shows now (undefined anywhere else: no "Show on the card")
-  function repoItemHTML(d, card) {
+  // o (063): { card } only on a goal's page, card the id of the picture its card shows now (null: none yet). Anything else (no o, or
+  // the index a .map passes) draws the item exactly as before part 2: no "Show on the card", no "On the card"
+  function repoItemHTML(d, o) {
     const gen = d.source === 'generated', here = d.bucket === RBUCKET, can = here && REPO.shareable(d.kind, d.source), fo = d.folder || REPO.folderOf(d.kind);
-    const person = !!d.contact_id, pick = card !== undefined && repoCardable(d), on = pick && d.id === card;   // 063: a person's file is never shared
+    const onGoal = !!o && typeof o === 'object' && 'card' in o, card = onGoal ? o.card : null;
+    const person = !!d.contact_id, pick = onGoal && repoCardable(d), on = pick && !!card && d.id === card;   // 063: a person's file is never shared
     return `<div class="repo-item${on ? ' on-card' : ''}" data-doc="${esc(d.id)}">
       <div class="repo-row">
         ${d.thumb_path ? `<img class="repo-th" data-th="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || 'private')}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(d.mime_type || (/\.pdf$/i.test(d.name) ? 'application/pdf' : ''))}</span>`}
@@ -1980,24 +1983,27 @@ function lawyerForm(id, title, blurb) {
       <div class="repo-edit" hidden></div>
     </div>`;
   }
-  // 063: the picture a goal's card shows now (REPO_VIEW.lead on a goal's page), else undefined
-  const repoCardId = docs => REPO_VIEW && REPO_VIEW.lead ? ((leadCardPic(docs, REPO_VIEW.lead.card_doc_id) || {}).id || null) : undefined;
+  // 063: view, the page's own extras, always passed in (never read from REPO_VIEW at draw time): view.lead (a goal: its id and picked
+  // card picture) only on a lead's page; view.cid only on a person's own files. No view: a property's store, as before part 2.
+  // The picture a goal's card shows now (null: none), or undefined when this is not a goal's page
+  const repoCardId = (docs, view) => view && view.lead && okId(view.lead.id) ? ((leadCardPic(docs, view.lead.card_doc_id) || {}).id || null) : undefined;
   // a person's files in three plain groups (they have no folders of a property file)
   const REPO_PERSON_GROUPS = [['Photo', 'Photos'], ['Post or listing screenshot', 'Screenshots of posts'], ['Other', 'Documents']];
-  function repoSavedHTML(docs) {
-    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), card = repoCardId(live);
+  function repoSavedHTML(docs, view) {
+    const live = docs.filter(d => !d.archived_at), gone = docs.filter(d => d.archived_at), card = repoCardId(live, view), onGoal = card !== undefined;
     const first = list => card ? list.filter(d => d.id === card).concat(list.filter(d => d.id !== card)) : list;   // the card's picture is listed first
-    const groups = (REPO_VIEW && REPO_VIEW.cid ? REPO_PERSON_GROUPS.map(([k, name]) => [k === 'Photo' ? 'photos' : k === 'Other' ? 'other' : 'shots', name, live.filter(d => d.kind === k)])
+    const groups = (view && view.cid ? REPO_PERSON_GROUPS.map(([k, name]) => [k === 'Photo' ? 'photos' : k === 'Other' ? 'other' : 'shots', name, live.filter(d => d.kind === k)])
       : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length)
       .sort((a, b) => (b[2].some(d => d.id === card) ? 1 : 0) - (a[2].some(d => d.id === card) ? 1 : 0));
-    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${first(list).map(d => repoItemHTML(d, card)).join('')}</details>`).join('')}
+    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${first(list).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d)).join('')}</details>`).join('')}
       ${!live.length ? '<p class="small">Nothing filed yet.</p>' : ''}
       ${gone.length ? `<details class="card tight repo-gone"><summary class="small">Removed (${gone.length})</summary>${gone.map(d => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="overflow-wrap:anywhere">${esc(d.title || d.name)} <span class="small">${esc(d.kind || '')}</span></span><button class="btn link" type="button" data-rp-restore="${esc(d.id)}">Restore</button></div></div>`).join('')}</details>` : ''}`;
   }
   // o.lead (059): on a lead's page, the same store with a button for a screenshot of the post (kind "Post or listing screenshot",
   // never shared) and no property file download (it isn't a property file yet)
   // o.person (063): a person's own files (pid is then 'c:<person>'): Add photo, Add document and a screenshot of the post, nothing else
-  // to choose (a photo is a photo, a document is filed as a document), never shared and no download
+  // to choose (a photo is a photo, a document is filed as a document), never shared and no download. o.view (063): the page's extras
+  // for the list (see repoSavedHTML); only a lead's page and a person's page pass one
   function repoSectionHTML(pid, docs, o) {
     const person = !!(o && o.person), lead = !!(o && o.lead) || person;
     return `<section class="repo" id="repo" data-pid="${esc(pid)}">
@@ -2014,7 +2020,7 @@ function lawyerForm(id, title, blurb) {
         <p class="small rq-err" data-rq-refused role="alert"></p>
         <div data-rq="${esc(pid)}"></div>
       </div>
-      <div id="repoSaved">${repoSavedHTML(docs)}</div>
+      <div id="repoSaved">${repoSavedHTML(docs, o && o.view)}</div>
       ${lead ? '' : `<div class="card tight"><h3 style="margin:0 0 4px">Property file for DwellHub ${qm('One file with the property facts, the public record values with their source and date, and the list of photos and documents with their fingerprints. No files themselves, no owners\' names or contact details, and no agency papers. Nothing is sent anywhere.')}</h3>
         <div class="toolbar"><button class="btn ghost" type="button" id="repoExport">Download property file (JSON)</button></div></div>`}
     </section>`;
@@ -2039,8 +2045,8 @@ function lawyerForm(id, title, blurb) {
     const box = document.getElementById('repoSaved'); if (!box || !REPO_VIEW || REPO_VIEW.pid !== pid) return;
     try { const q = sb.from('property_documents').select('*'), { data, error } = await (REPO_VIEW.cids ? q.in('contact_id', REPO_VIEW.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; REPO_VIEW.docs = data || []; }   // 063: everyone on a buyer's goal
     catch (_) { return; }
-    box.innerHTML = repoSavedHTML(REPO_VIEW.docs); repoThumbs();
-    const fn = document.getElementById('ldRepoN'); if (fn) fn.textContent = String(REPO_VIEW.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
+    box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs();   // REPO_VIEW is this page's own here (its pid matched above, set by repoWire)
+    const fn =document.getElementById('ldRepoN'); if (fn) fn.textContent = String(REPO_VIEW.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
     leadStripPaint();   // a lead's picture strip shows the same records
   }
   // 063: on a person's view a new file goes with REPO_VIEW.cid (the person to connect with first, on a buyer's goal); a document is
@@ -10728,7 +10734,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const r = await leadCall(btn, 'agent_lead_card', { p_id: REPO_VIEW.lead.id, p_doc: docId }, 'Changing...');
     if (!r || !REPO_VIEW || !REPO_VIEW.lead) return;
     REPO_VIEW.lead.card_doc_id = okId(r.card_doc_id) ? r.card_doc_id : docId;
-    const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs); repoThumbs(); }
+    const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
     leadStripPaint(); toast('This picture shows on the card now.');
   }
   // a thumbnail's 10-minute link, kept for 8 so a repaint doesn't ask again; all of a page's thumbnails are asked for together
@@ -11151,7 +11157,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the property half of the profile page (written so the property file can adopt it): the address, the property profile, public records
   // (the lookup runs by itself and its values land on the profile as council values; Tim's ticking is unchanged), past sales from the
   // Sales library, notes on the place, and the photos and documents store
-  function profPropHTML(d, facts, docs) {
+  // view (063): the lead page's extras for the store's list ({ lead }: "Show on the card"); another page that adopts this passes none
+  function profPropHTML(d, facts, docs, view) {
     const p = d.property; if (!p) return '';
     const file = !p.profile_only;
     return `<section class="card tight ld-prop" id="ldProp"><h2>The property ${qm('The same record a property file uses: its profile, public records, photos and documents and your notes. When you start a First visit or an appraisal from this lead, this becomes the property file with all of it.')}</h2>
@@ -11166,7 +11173,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div>
       ${d.note_key ? `<details class="pf-edit" id="ldPNoteFold"><summary>Add a note on the place</summary><textarea id="ldPNote" rows="2" maxlength="4000"></textarea><div class="toolbar"><button class="btn primary" type="button" id="ldPNoteSave">Save the note</button></div></details>` : ''}
     </section>
-    <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${(docs || []).filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML(p.id, docs, { lead: true })}</details>`;
+    <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${(docs || []).filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML(p.id, docs, { lead: true, view })}</details>`;
   }
   async function profPropWire(d, redraw, repoX) {
     const p = d.property; if (!p) return;
@@ -11408,7 +11415,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="toolbar"><button class="btn primary" type="button" id="lwSave">Save for this goal</button></div>`; })() : ''}
         </details>
       </section>
-      ${pFile ? '' : p ? profPropHTML(d, facts, docs) : bc ? `<details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${docs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + bc, docs, { person: true })}</details>` : ''}
+      ${pFile ? '' : p ? profPropHTML(d, facts, docs, repoX) : bc ? `<details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${docs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + bc, docs, { person: true, view: repoX })}</details>` : ''}
       ${pc ? profPersonHTML(pc, { lead: true, leadId: d.id }) : ''}
       ${gp.length || doubts.length ? '' : `<section class="card tight" id="ldPeople">${aroundOf()}</section>`}
     </div>`;
@@ -11547,8 +11554,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CUR !== 'people/' + cid) return;
     // 063: the photos and documents that sit with them (a buyer's), in one compact fold; no goal here, so no "Show on the card"
     let pdocs = []; try { pdocs = (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { }
-    if (CUR !== 'people/' + cid) return;
-    REPO_VIEW = { pid: 'c:' + cid, docs: pdocs, cid, cids: [cid] };
+    if (CUR !== 'people/' + cid) return;   // the store's list is drawn with its own view below, and wired with it after
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one
     const goals = c.goals || [], openG = goals.filter(g => g.status === 'open' && !g.became_file_at);
     const banner = c.relationship !== 'lead' ? '' : !('goals' in c) ? `Still a lead. ${(c.leads || []).length ? plink('leads/' + c.leads[0].id, 'Open their lead') : ''}`
@@ -11557,7 +11563,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${banner ? `<div class="card note tight" id="ppBanner"><p class="small" style="margin:0">${banner}</p></div>` : ''}
       ${'goals' in c ? personGoalsHTML(c) : ''}
       ${profPersonHTML(c, { page: true })}
-      <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true })}</details>
+      <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true, view: { cid, cids: [cid] } })}</details>
       ${'goals' in c ? `<details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>` : ''}</div>`;
     const redrawP = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
     profPersonWire(c, redrawP);

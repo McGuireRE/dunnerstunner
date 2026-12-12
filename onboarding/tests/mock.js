@@ -2287,8 +2287,9 @@ function pdPersonCheck(n,insert){ if(!!n.property_id===!!n.contact_id) throw new
   if(n.shared_at) throw new Error("A person's file is never shared");
   if(n.inspection_id) throw new Error("A person's file is not part of an inspection");
   if(n.read_result!=null) throw new Error("A person's file is kept, not read");
-  // (after the first review) exactly people/<person>/photos|docs/<name>, the name letters, digits, dot, underscore and dash, never '..'
-  const exact=(pth,cid)=>new RegExp('^people/'+String(cid).replace(/[^0-9a-f-]/gi,'')+'/(photos|docs)/[A-Za-z0-9._-]+$').test(String(pth||''))&&!String(pth).includes('..');
+  // (after the reviews) exactly people/<person>/photos|docs/<one name>, the name letters, digits, dot, underscore and dash, and never
+  // just "." or ".." (two dots inside a name, "Offer..notes.pdf", are fine)
+  const exact=(pth,cid)=>{ const m=new RegExp('^people/'+String(cid).replace(/[^0-9a-f-]/gi,'')+'/(photos|docs)/([A-Za-z0-9._-]+)$').exec(String(pth||'')); return !!m&&m[2]!=='.'&&m[2]!=='..'; };
   if(insert&&!exact(n.path,n.contact_id)) throw new Error("A file must sit in its own person's folder");
   if(n.thumb_path&&!exact(n.thumb_path,String(n.path).split('/')[1])) throw new Error('A preview must sit beside its file');
   return true; }
