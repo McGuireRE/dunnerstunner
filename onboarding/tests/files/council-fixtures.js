@@ -107,6 +107,10 @@ const DCC_ROWS = {
   '5 TWIN': feat({ OBJECTID: 108, Formatted_address: '5 Twin Street Dunedin   ', Rateable_Value: 410000, Rateable_Year: '2026-2027', Area_Ha: 0.03, Total_rates: 2900, Property_ID: 5999001, VGNumber: '27000-10000-A' },
     { OBJECTID: 109, Formatted_address: '5 Twin Street Dunedin   ', Rateable_Value: 455000, Rateable_Year: '2026-2027', Area_Ha: 0.03, Total_rates: 3100, Property_ID: 5999002, VGNumber: '27000-10000-B' }),
   '10 ARDMORE': NONE,
+  // (review, invented) a Dunedin street that shares its name with streets in other districts, and records with blanks
+  '5 CAMP': feat({ OBJECTID: 110, Formatted_address: '5 Camp Street Dunedin   ', Rateable_Value: 999000, Rateable_Year: '2026-2027', Area_Ha: 0.05, Total_rates: 5000, Property_ID: 5000777, VGNumber: '27100-00500' }),
+  '9 BLANKREF': feat({ OBJECTID: 111, Formatted_address: '9 Blankref Street Dunedin ', Rateable_Value: 400000, Rateable_Year: '2026-2027', Area_Ha: 0.05, Total_rates: 3000, Property_ID: 5000911, VGNumber: '   ' }),
+  '9 BLANKID': feat({ OBJECTID: 112, Formatted_address: '9 Blankid Street Dunedin ', Rateable_Value: 400000, Rateable_Year: '2026-2027', Area_Ha: 0.05, Total_rates: 3000, Property_ID: null, VGNumber: '27100-00900' }),
 };
 const dccPoint = (address, id, x, y) => ({ spatialReference: { wkid: 4326, latestWkid: 4326 }, candidates: [{ address, location: { x, y }, score: 100, attributes: { PropertyID: id } }] });
 // the council's address finder, by the SingleLine asked (lower case); anything else gets candidates: []
@@ -118,6 +122,7 @@ const DCC_LOCATOR = {
   '20 thames street mosgiel': dccPoint('20 Thames Street Mosgiel', 5056556, 170.36064, -45.86942),
   '14b gladstone road dunedin': dccPoint('14B Gladstone Road Dunedin', 5116400, 170.51846, -45.85428),
   '14 gladstone road nth mosgiel': dccPoint('14 Gladstone Road Nth Mosgiel', 5054699, 170.3655, -45.8702),   // invented point
+  '5 camp street dunedin': dccPoint('5 Camp Street Dunedin', 5000777, 170.505, -45.875),   // invented point
   '41 clyde street roseneath': dccPoint('41 Clyde Street Roseneath', 5058020, 170.60406, -45.82644),
   '15 view street warrington': dccPoint('15 View Street Warrington', 5132713, 170.59335, -45.71209),
   '5 twin street dunedin': { spatialReference: { wkid: 4326 }, candidates: [{ address: '5 Twin Street Dunedin', location: { x: 170.5, y: -45.86 }, score: 100, attributes: { PropertyID: 5999001 } }, { address: '5 Twin Street Dunedin', location: { x: 170.5001, y: -45.8601 }, score: 100, attributes: { PropertyID: 5999002 } }] },

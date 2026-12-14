@@ -206,30 +206,45 @@ export const dccLocatorUrl = (address: string) => `${DCC}/PropertyLocator/Geocod
 // ("14 Gladstone Road Nth Mosgiel"). An older form ("100 GLADSTONE RD, DUNEDIN") is read the same way.
 const TYPE_WORDS: Record<string, string> = { STREET: "STREET", ST: "STREET", ROAD: "ROAD", RD: "ROAD", AVENUE: "AVENUE", AVE: "AVENUE", PLACE: "PLACE", PL: "PLACE", CRESCENT: "CRESCENT", CRES: "CRESCENT", TERRACE: "TERRACE", TCE: "TERRACE", DRIVE: "DRIVE", DR: "DRIVE", LANE: "LANE", LN: "LANE", WAY: "WAY", COURT: "COURT", CT: "COURT", GROVE: "GROVE", GR: "GROVE", CLOSE: "CLOSE", CL: "CLOSE", PARADE: "PARADE", PDE: "PARADE", HIGHWAY: "HIGHWAY", HWY: "HIGHWAY", QUAY: "QUAY", ESPLANADE: "ESPLANADE", RISE: "RISE", ROW: "ROW", SQUARE: "SQUARE", TRACK: "TRACK", VIEW: "VIEW", HEIGHTS: "HEIGHTS" };
 const DIRS: Record<string, string> = { NTH: "NORTH", NORTH: "NORTH", STH: "SOUTH", SOUTH: "SOUTH", E: "EAST", EAST: "EAST", W: "WEST", WEST: "WEST" };
-// places in the city's area that the council names on their own (not "Dunedin"): when Tim types one of these, a row that says only
-// "Dunedin" is not taken as certain (he picks instead). A place missing here only means a suburb row is accepted as the brief allows;
-// a place here that the council writes as "Dunedin" only costs Tim one tap.
-const TOWNSHIPS = new Set(["MOSGIEL", "WARRINGTON", "ROSENEATH", "PORT CHALMERS", "SAWYERS BAY", "CAREYS BAY", "DEBORAH BAY", "SAINT LEONARDS", "BRIGHTON", "OCEAN VIEW", "WALDRONVILLE", "FAIRFIELD", "WAIKOUAITI", "KARITANE", "PUKETERAKI", "WAITATI", "PURAKAUNUI", "LONG BEACH", "ARAMOANA", "SEACLIFF", "MIDDLEMARCH", "OUTRAM", "MOMONA", "ALLANTON", "EAST TAIERI", "NORTH TAIERI", "WINGATUI", "HENLEY", "TAIERI MOUTH", "PORTOBELLO", "MACANDREW BAY", "BROAD BAY", "OTAKOU"]);
+// The places the council itself writes (read from the whole Rates layer on 15 Dec 2026, 58,730 records): "Dunedin" for the city,
+// and these other names. "St" is read as "Saint" on both sides.
+const COUNCIL_PLACES = new Set(["MOSGIEL", "GREEN ISLAND", "WAIKOUAITI", "ABBOTSFORD", "FAIRFIELD", "PORT CHALMERS", "BRIGHTON", "RAVENSBOURNE", "SAWYERS BAY", "OUTRAM", "SAINT KILDA", "WAITATI", "MACANDREW BAY", "CONCORD", "KARITANE", "MIDDLEMARCH", "PORTOBELLO", "BROAD BAY", "NORTH TAIERI", "WALDRONVILLE", "SAINT LEONARDS", "WARRINGTON", "PENINSULA", "EAST TAIERI", "BURNSIDE", "ALLANTON", "PURAKAUNUI", "TAIERI", "HARWOOD", "SADDLE HILL", "WINGATUI", "COMPANY BAY", "MERTON", "CAREYS BAY", "ROSENEATH", "ARAMOANA", "LONG BEACH", "MOMONA", "MAUNGATUA", "HENLEY", "OSBORNE", "EVANSDALE", "HINDON", "SEACLIFF", "BERWICK", "BLUESKIN", "HYDE", "DEEP STREAM", "WOODSIDE", "OTOKIA", "SUTTON", "TAIERI MOUTH", "PUKEHIKI", "UPPER JUNCTION", "TOMAHAWK", "DEBORAH BAY", "BLANKET BAY", "PIGEON FLAT", "PUKERANGI"]);
+// of those, the real places whose name starts with a direction word (elsewhere a direction after the street type is the street's)
+const DIR_PLACES = new Set([...COUNCIL_PLACES].filter((p) => /^(NORTH|SOUTH|EAST|WEST) /.test(p)));
+// city suburbs the council writes as "Dunedin" (Tim's list, 15 Dec 2026): only these, typed, let a "Dunedin" record be certain
+const CITY_SUBURBS = new Set(["DUNEDIN CENTRAL", "CENTRAL DUNEDIN", "CITY RISE", "NORTH DUNEDIN", "SOUTH DUNEDIN", "NORTH EAST VALLEY", "NORTHEAST VALLEY", "ANDERSONS BAY", "MORNINGTON", "WAKARI", "CAVERSHAM", "SAINT CLAIR", "SAINT KILDA", "MAORI HILL", "WAVERLEY", "KAIKORAI", "KAIKORAI VALLEY", "BELLEKNOWES", "HALFWAY BUSH", "ROSLYN", "TAINUI", "KENMURE", "MUSSELBURGH", "CALTON HILL", "LIBERTON", "CORSTORPHINE", "FORBURY", "MARYHILL", "KEW", "OPOHO", "BROCKVILLE", "BRADFORD", "DALMORE", "OCEAN GROVE", "GLENLEITH", "VAUXHALL", "NORMANBY", "WOODHAUGH", "HELENSBURGH", "SHIEL HILL", "CLYDE HILL", "GLENROSS", "BALACLAVA", "PINE HILL", "KENSINGTON", "LOOKOUT POINT", "THE GLEN", "LEITH VALLEY", "LITTLEBOURNE"]);
+// typed, these alone name no place
+const NO_PLACE = new Set(["", "DUNEDIN", "OTAGO", "NEW ZEALAND", "NZ"]);
 const meanings = (t: string) => [t, TYPE_WORDS[t], DIRS[t], t === "ST" ? "SAINT" : null, t === "MT" ? "MOUNT" : null].filter(Boolean) as string[];
 const sameTok = (a: string, b: string) => a === b || meanings(a).some((m) => meanings(b).includes(m));
+// upper case, accents (macrons) stripped, apostrophes dropped: the same on both sides
+const plain = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toUpperCase().replace(/['’]/g, "");
+const UNIT_RE = /^\s*(?:(?:FLAT|UNIT|APARTMENT|APT)\b|[0-9]+[A-Z]?\s*\/\s*\d|[A-Z]\s*\/\s*\d)/;
 function addrTokens(s: unknown): string[][] {
-  const t = String(s ?? "").toUpperCase().replace(/'/g, "").trim().replace(/^(FLAT|UNIT|APARTMENT|APT)\.?\s+[0-9A-Z]+\s*,?\s*/, "").replace(/^[0-9A-Z]+\s*\/\s*/, "");
+  const t = plain(s).trim().replace(/^(FLAT|UNIT|APARTMENT|APT)\.?\s+[0-9A-Z]+\s*,?\s*/, "").replace(/^[0-9A-Z]+\s*\/\s*/, "");
   return t.split(",").map((seg) => seg.replace(/[^A-Z0-9 ]/g, " ").trim().split(/\s+/).filter(Boolean)).filter((a) => a.length);
 }
-// a locality for comparing: "St" read as "Saint", postcodes and "Dunedin", "Otago", "New Zealand", "NZ" left out
-function locKey(toks: string[]): string {
-  const out: string[] = [];
-  for (let i = 0; i < toks.length; i++) {
-    const w = toks[i] === "ST" ? "SAINT" : toks[i] === "MT" ? "MOUNT" : toks[i];
-    if (/^\d{4}$/.test(w) || w === "DUNEDIN" || w === "OTAGO" || w === "NZ") continue;
-    if (w === "NEW" && toks[i + 1] === "ZEALAND") { i++; continue; }
-    out.push(w);
+const placeWord = (w: string) => (w === "ST" ? "SAINT" : w === "MT" ? "MOUNT" : w === "NTH" ? "NORTH" : w === "STH" ? "SOUTH" : w);
+// a record's place: what follows its street, as written ("Dunedin", "Saint Kilda", "North Mosgiel"), postcodes left out
+const recPlace = (toks: string[]) => toks.map(placeWord).filter((w) => !/^\d{4}$/.test(w)).join(" ");
+// a place Tim typed: one phrase (a comma part, or the words after the street type); "Liberton Dunedin" is Liberton, but "North
+// Dunedin" and "South Dunedin" stay whole; New Zealand, NZ and Otago at the end are left out
+function typedPlace(toks: string[]): string {
+  const w = toks.map(placeWord).filter((x) => !/^\d{4}$/.test(x));
+  for (;;) {
+    const n = w.length;
+    if (w[n - 1] === "NZ" || w[n - 1] === "OTAGO") w.pop();
+    else if (w[n - 2] === "NEW" && w[n - 1] === "ZEALAND" && n > 2) w.splice(n - 2, 2);
+    else break;
   }
-  return out.join(" ");
+  const p = w.join(" ");
+  if (CITY_SUBURBS.has(p) || COUNCIL_PLACES.has(p) || w.length < 2 || w[w.length - 1] !== "DUNEDIN") return p;
+  return w.slice(0, -1).join(" ");
 }
-// what Tim typed: the house number (with its letter), the street through its type word (and a direction straight after it), and the
-// localities after it (after the type word or after commas). With no type word, the whole first part is the street.
-export function typedParts(asked: unknown): { number: string; street: string[]; dir: boolean; locs: string[] } | null {
+export type Typed = { number: string; street: string[]; dir: boolean; locs: string[]; unit: boolean; search: string };
+// what Tim typed: the house number (with its letter), the street through its type word (and a direction straight after it), the
+// places after it, whether he typed a flat or unit, and the words to search the rating records by
+export function typedParts(asked: unknown): Typed | null {
   const segs = addrTokens(asked), first = segs[0] || [];
   if (!first.length || !/^\d+[A-Z]?$/.test(first[0])) return null;
   let end = -1;
@@ -238,37 +253,56 @@ export function typedParts(asked: unknown): { number: string; street: string[]; 
   if (end < 1) return null;
   let dir = false;
   if (end + 1 < first.length && DIRS[first[end + 1]]) { end++; dir = true; }
-  const locs = [first.slice(end + 1), ...segs.slice(1)].map(locKey).filter(Boolean);
-  return { number: first[0], street: first.slice(1, end + 1), dir, locs };
+  const locs = [first.slice(end + 1), ...segs.slice(1)].map(typedPlace).filter((p) => !NO_PLACE.has(p));
+  // the search: the number and the street's first word ("St"/"Saint" and "Mt"/"Mount" by their first letter, so either spelling is found)
+  const w = first[1], word = w === "ST" || w === "SAINT" ? "S" : w === "MT" || w === "MOUNT" ? "M" : w;
+  return { number: first[0], street: first.slice(1, end + 1), dir, locs, unit: UNIT_RE.test(plain(asked)), search: `${first[0]} ${word}` };
 }
-// one council address against what Tim typed: the same number and street (through the type word, and the same direction or none);
-// what is left is its locality
-function rowFit(t: { number: string; street: string[]; dir: boolean; locs: string[] }, address: unknown) {
+// the second way's rates search, from typedParts (dccRatesUrl is left as it is for the regional path)
+export const dccSearchUrl = (t: Typed) => `${DCC}/Rates/FeatureServer/0/query?${new URLSearchParams({ where: `Formatted_address LIKE '${t.search.replace(/'/g, "''")}%'`, outFields: "*", returnGeometry: "false", f: "json" })}`;
+// one record against what Tim typed: the same number and street (through the type word); its place is what follows. dirLed: what
+// follows starts with a direction Tim didn't type ("Gladstone Road Nth Mosgiel", "Great King Street North Dunedin"), so it is
+// another street, unless the place is a real one named with a direction (North Taieri, East Taieri)
+function rowFit(t: Typed, address: unknown): { place: string; dirLed: boolean } | null {
   const toks = addrTokens(address).flat();
   if (toks[0] !== t.number) return null;
   for (let k = 0; k < t.street.length; k++) if (!toks[k + 1] || !sameTok(toks[k + 1], t.street[k])) return null;
-  const rest = toks.slice(t.street.length + 1), loc = locKey(rest);
-  // a direction Tim didn't type is another street ("Gladstone Road Nth"), unless it is the start of the place he typed ("East Taieri")
-  if (!t.dir && rest.length && DIRS[rest[0]] && !t.locs.includes(loc)) return null;
-  return { dunedin: rest.filter((w) => !/^\d{4}$/.test(w)).join(" ") === "DUNEDIN", loc };
+  const rest = toks.slice(t.street.length + 1), place = recPlace(rest);
+  return { place, dirLed: !t.dir && rest.length > 0 && !!DIRS[rest[0]] && !DIR_PLACES.has(place) };
 }
 const byAddr = (a: any, b: any) => { const x = str(a.Formatted_address), y = str(b.Formatted_address); if (x !== y) return x < y ? -1 : 1; const p = str(a.VGNumber), q = str(b.VGNumber); return p < q ? -1 : p > q ? 1 : 0; };
-// the rows that are the same street (offer: up to 5, in a fixed order, so an index means the same row next time), and of those the
-// certain ones: its locality is exactly "Dunedin" (a city suburb Tim typed can't be checked against that), or a place Tim typed.
-// A place Tim typed that is another row's own place wins over "Dunedin"; so does a township Tim typed that no row names.
-export function dccMatch(asked: unknown, rowsIn: any[]): { certain: any[]; offer: any[] } {
-  const t = typedParts(asked); if (!t) return { certain: [], offer: [] };
-  const seen = new Set<string>(); const rows = rowsIn.filter((r) => { const k = String(r.Property_ID ?? "") + "|" + refKey(r.VGNumber); if (seen.has(k)) return false; seen.add(k); return true; });
-  const fits = rows.map((r) => ({ r, f: rowFit(t, r.Formatted_address) })).filter((x): x is { r: any; f: { dunedin: boolean; loc: string } } => !!x.f).sort((a, b) => byAddr(a.r, b.r));
-  const placeRow = fits.some((x) => x.f.loc && t.locs.includes(x.f.loc));
-  const township = t.locs.some((l) => TOWNSHIPS.has(l));
-  const certain = fits.filter((x) => (x.f.loc && t.locs.includes(x.f.loc)) || (x.f.dunedin && !placeRow && !township)).map((x) => x.r);
-  return { certain, offer: fits.slice(0, 5).map((x) => x.r) };
+// offer: the records Tim may pick from (up to 5, in a fixed order, so an index means the same record next time); certain: the ones
+// used without asking. Rules (Tim, 15 Dec 2026):
+// - a "Dunedin" record is certain only when he typed no place and no fitting record is in another place, or every place he typed is
+//   a city suburb the council writes as "Dunedin" (a city suburb can't be checked against "Dunedin": the accepted limit);
+// - a record in the council's own place is certain only when he typed that place; any other mix is offered;
+// - a record whose street goes on with a direction he didn't type is never certain, and offered only when he typed that place;
+// - a flat or unit typed is never certain (the council's records don't show units): offered;
+// - a record with no valuation reference or no property number is never used (blank: some fitted but none usable).
+export function dccMatch(asked: unknown, rowsIn: any[]): { certain: any[]; offer: any[]; blank: boolean; unit: boolean } {
+  const t = typedParts(asked); if (!t) return { certain: [], offer: [], blank: false, unit: false };
+  const seen = new Set<string>(); const rows = rowsIn.filter((r) => { const k = str(r.Property_ID) + "|" + refKey(r.VGNumber); if (seen.has(k)) return false; seen.add(k); return true; });
+  const fits = rows.map((r) => ({ r, f: rowFit(t, r.Formatted_address) })).filter((x): x is { r: any; f: { place: string; dirLed: boolean } } => !!x.f);
+  const usable = (r: any) => !!str(r.VGNumber) && !!str(r.Property_ID);
+  const good = fits.filter((x) => usable(x.r));
+  const offered = good.filter((x) => !x.f.dirLed || t.locs.includes(x.f.place)).sort((a, b) => byAddr(a.r, b.r));
+  const places = new Set(fits.filter((x) => !x.f.dirLed).map((x) => x.f.place));
+  // what he typed reads two ways when a record with a street direction is offered beside it ("588 Great King Street, North Dunedin"
+  // against "... Great King Street North Dunedin" and "... Great King Street Dunedin"): he picks
+  const twoWays = offered.some((x) => x.f.dirLed);
+  const sure = (x: { r: any; f: { place: string; dirLed: boolean } }) => {
+    if (t.unit || twoWays || x.f.dirLed || !x.f.place || UNIT_RE.test(plain(x.r.Formatted_address))) return false;
+    if (x.f.place === "DUNEDIN") return t.locs.length ? t.locs.every((l) => CITY_SUBURBS.has(l)) : places.size === 1;
+    return t.locs.includes(x.f.place);
+  };
+  return { certain: offered.filter(sure).map((x) => x.r), offer: offered.slice(0, 5).map((x) => x.r), blank: fits.length > good.length, unit: t.unit };
 }
 export const DCC_FOUND_INFO = "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one.";
 export const DCC_NO_ORC_INFO = "The regional council's own rates and its copy of the valuation are not shown while its server is not answering.";
 export const DCC_CHOOSE_INFO = "The Otago Regional Council's address finder is not answering, so these are the Dunedin City Council's rating records for that house number and street.";
+export const DCC_UNIT_INFO = "The Dunedin City Council's rating records list this address as one record and do not show flat or unit numbers, so check it is the right one.";
 export const DCC_NONE_INFO = "The Otago Regional Council's address finder is not answering, and this address was not found by house number and street in the Dunedin City Council's rating records.";
+export const DCC_BLANK_INFO = "The Otago Regional Council's address finder is not answering, and the Dunedin City Council's rating record for this address has no valuation reference or property number, so it can't be used.";
 export const DCC_RATES_DOWN_INFO = "The Otago Regional Council's address finder is not answering, and the Dunedin City Council's rating records did not answer either.";
 export const DCC_NO_POINT_INFO = "The Otago Regional Council's address finder is not answering. The Dunedin City Council's rating records have this property, but it could not be placed on the map.";
 
@@ -346,11 +380,13 @@ export async function lookup(input: LookupInput, deps: Deps) {
   const fm = deps.finderMemo;
   const pickedDcc = input.finder === "dcc" && (input.candidate != null || !!input.unitRef);
   let g: GetResult | null = null, orcErr: string | undefined;
-  if (pickedDcc) sources.push({ id: "orc_locator", name: ORC_LOC, url: gUrl, status: "failed", note: "not asked: you chose from the Dunedin City Council's records" });
-  else if (fm && (fm.orcUntil || 0) > Date.now()) { orcErr = fm.orcError; sources.push({ id: "orc_locator", name: ORC_LOC, url: gUrl, status: orcErr === "timeout" ? "timeout" : "failed", note: "not asked: it did not answer a moment ago" }); }
+  // a source not asked is "skipped" (never counted as one that didn't answer)
+  if (pickedDcc) sources.push({ id: "orc_locator", name: ORC_LOC, url: gUrl, status: "skipped", note: "not asked: you chose from the Dunedin City Council's records" });
+  else if (fm && (fm.orcUntil || 0) > Date.now()) { orcErr = fm.orcError; sources.push({ id: "orc_locator", name: ORC_LOC, url: gUrl, status: "skipped", note: "not asked: it did not answer a moment ago" }); }
   else {
     g = await get(gUrl);
-    if (fm) { if (g.ok) { delete fm.orcUntil; delete fm.orcError; } else { fm.orcUntil = Date.now() + (deps.finderMemoMs ?? FINDER_MEMO_MS); fm.orcError = g.error; } }
+    // the memo only for a server that isn't answering (a timeout or a failed connection), never for an error it answered with
+    if (fm) { if (g.ok) { delete fm.orcUntil; delete fm.orcError; } else if (g.error === "timeout" || g.error === "network") { fm.orcUntil = Date.now() + (deps.finderMemoMs ?? FINDER_MEMO_MS); fm.orcError = g.error; } }
     if (!g.ok) orcErr = g.error;
   }
   let x = 0, y = 0, wkid = 4326, matched = "", score: number | null = null;
@@ -390,44 +426,38 @@ export async function lookup(input: LookupInput, deps: Deps) {
   // the second way: rating records by house number and street, our own strict match, then the council's own point for that record
   async function dccWay(failed: () => any): Promise<{ done: any } | { pick: { row: any; ratesR: GetResult; ratesUrl: string; units: number; unitNote: string | null }; x: number; y: number }> {
     const fail = (line: string) => { info.push(line); return { done: failed() }; };
-    const rUrl = dccRatesUrl(asked);
-    if (!rUrl) return fail(DCC_NONE_INFO);
+    const t = typedParts(asked);
+    if (!t) return fail(DCC_NONE_INFO);
+    const rUrl = dccSearchUrl(t);
     const rR = await get(rUrl);
     const rows = rR.ok ? attrs(rR.data) : [];
     const m = dccMatch(asked, rows);
     track("dcc_rates", "Dunedin City Council rates", rUrl, rR, rR.ok ? m.offer.length > 0 : null, "found by house number and street");
     if (!rR.ok) return fail(DCC_RATES_DOWN_INFO);
-    const dbase = () => Object.assign(base, { finder: "dcc" });
-    const units = () => m.certain.map((r) => ({ ref: str(r.VGNumber), address: str(r.Formatted_address) || null, legal: null, title: null }));
-    const chooseUnit = () => ({ done: { status: "choose_unit", ...dbase(), matched_address: str(m.certain[0].Formatted_address), units: units(), sources, values, links, info: [DCC_CHOOSE_INFO, ...info] } });
+    // Tim picks (by index, each with its valuation reference): several certain records, none certain, or a flat or unit typed
     const choose = () => {
-      const texts = m.offer.map((r) => str(r.Formatted_address).toUpperCase());
-      const candidates = m.offer.map((r, i) => { const a = str(r.Formatted_address); return { index: i, address: a, label: texts.filter((t) => t === a.toUpperCase()).length > 1 ? `${a} (valuation ${str(r.VGNumber)})` : a, score: null }; });
-      return { done: { status: "choose", ...dbase(), candidates, sources, values, links, info: [DCC_CHOOSE_INFO, ...info] } };
+      const candidates = m.offer.map((r, i) => { const a = str(r.Formatted_address); return { index: i, address: a, label: `${a} (valuation ${str(r.VGNumber)})`, score: null }; });
+      return { done: { status: "choose", ...Object.assign(base, { finder: "dcc" }), candidates, sources, values, links, info: [DCC_CHOOSE_INFO, ...(m.unit ? [DCC_UNIT_INFO] : []), ...info] } };
     };
-    let row: any = null, unitNote: string | null = null;
-    if (input.candidate != null) {
-      row = m.offer[input.candidate] || null;
-      if (!row) return m.offer.length ? choose() : fail(DCC_NONE_INFO);
-    } else if (input.unitRef && m.certain.length) {
-      row = m.certain.find((r) => sameRef(r.VGNumber, input.unitRef)) || null;
-      if (!row) return chooseUnit();
-    } else if (m.certain.length > 1) {
-      // several rating units at the address: one is used only when the unit Tim typed matches the council's own address for it
-      const typed = parseUnit(asked);
-      const hits = typed ? m.certain.filter((r) => { const pu = parseUnit(str(r.Formatted_address)); return pu && pu.unit === typed.unit && pu.number === typed.number; }) : [];
-      if (hits.length !== 1) return chooseUnit();
-      row = hits[0]; unitNote = `Matched to unit ${typed!.unit} by the council's own address for it.`;
-    } else if (m.certain.length) row = m.certain[0];
+    const none = () => fail(m.blank ? DCC_BLANK_INFO : DCC_NONE_INFO);
+    let row: any = null;
+    if (input.candidate != null) { row = m.offer[input.candidate] || null; if (!row) return m.offer.length ? choose() : none(); }
+    // a unit reference (from a pick on either finder's list) is applied by reference only
+    else if (input.unitRef) { row = m.offer.find((r) => sameRef(r.VGNumber, input.unitRef)) || null; if (!row) return m.offer.length ? choose() : none(); }
+    else if (m.certain.length === 1) row = m.certain[0];
     else if (m.offer.length) return choose();
-    else return fail(DCC_NONE_INFO);
-    // the point: the council's own address finder, asked for the record's own address, used only for that same property
+    else return none();
+    // the point: the council's own address finder, asked for the record's own address, used only for that same property, in
+    // WGS84 (wkid 4326, or no spatial reference given) and inside New Zealand
     const lUrl = dccLocatorUrl(str(row.Formatted_address));
-    const lR = row.Property_ID != null ? await get(lUrl) : ({ ok: false, error: "no property id", ms: 0, at: "" } as GetResult);
-    const c = lR.ok ? (lR.data?.candidates || []).find((k: any) => k && k.location && Number.isFinite(+k.location.x) && Number.isFinite(+k.location.y) && k.attributes && k.attributes.PropertyID != null && String(k.attributes.PropertyID).trim() === String(row.Property_ID).trim()) : null;
+    const lR = await get(lUrl);
+    const sr = lR.ok ? lR.data?.spatialReference : null, srOk = !sr || +(sr.latestWkid || sr.wkid) === 4326;
+    const pid = str(row.Property_ID);
+    const c = lR.ok && srOk && pid ? (lR.data?.candidates || []).find((k: any) => k && k.location && k.attributes && str(k.attributes.PropertyID) === pid
+      && +k.location.x >= 165 && +k.location.x <= 180 && +k.location.y >= -48 && +k.location.y <= -34) : null;
     track("dcc_locator", "Dunedin City Council address finder", lUrl, lR, lR.ok ? !!c : null);
     if (!c) return fail(DCC_NO_POINT_INFO);
-    return { pick: { row, ratesR: rR, ratesUrl: rUrl, units: Math.max(1, m.certain.length), unitNote }, x: +c.location.x, y: +c.location.y };
+    return { pick: { row, ratesR: rR, ratesUrl: rUrl, units: 1, unitNote: m.unit ? DCC_UNIT_INFO : null }, x: +c.location.x, y: +c.location.y };
   }
   // candidates whose text is the same get the council area added, so Tim can tell them apart
   async function labelled(cs: any[]) {
@@ -449,7 +479,8 @@ export async function lookup(input: LookupInput, deps: Deps) {
   const orcAll = orcR.ok ? attrs(orcR.data).filter((a) => a.RatingAuthority && String(a.RatingAuthority).toUpperCase() !== "NA") : [];
   // one entry per rating unit
   const orcUnits: any[] = []; orcAll.forEach((a) => { if (!orcUnits.some((u) => sameRef(u.ValuationReference || u.VNZ, a.ValuationReference || a.VNZ))) orcUnits.push(a); });
-  track("orc_properties", "Otago Regional Council, ORC Properties", orcUrl, orcR, orcR.ok ? orcUnits.length > 0 : null, dcc ? "not asked: the regional council's map server is not answering" : orcUnits.length > 1 ? `${orcUnits.length} rating units at this point` : undefined);
+  if (dcc) sources.push({ id: "orc_properties", name: "Otago Regional Council, ORC Properties", url: orcUrl, status: "skipped", note: "not asked: the regional council's map server is not answering" });
+  else track("orc_properties", "Otago Regional Council, ORC Properties", orcUrl, orcR, orcR.ok ? orcUnits.length > 0 : null, orcUnits.length > 1 ? `${orcUnits.length} rating units at this point` : undefined);
   let council = dcc ? "DCC" : orcUnits.length ? councilId(orcUnits[0].RatingAuthority) : null;
   const linzR: any = await linzP;
   const linzRows = linzR.ok ? attrs(linzR.data) : [];

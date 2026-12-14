@@ -262,7 +262,7 @@ const { makeFetch } = require('./files/council-fixtures.js');
     expect(lp && lp.get('SingleLine') === '1 Wilkinson Street Dunedin' && lp.get('outSR') === '4326' && lp.get('outFields') === 'PropertyID', 'dcc: the council finder asked for the record\'s own address: ' + loc);
     expect(r.info[0] === "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one." && r.info[1] === "The regional council's own rates and its copy of the valuation are not shown while its server is not answering." && r.info.includes("Floor area, year built, bedrooms and owners' names are not published by councils. They come from the title, the LIM and your inspection."), 'dcc: the two info lines first, the usual last line kept');
     const src = id => r.sources.find(s => s.id === id) || {};
-    expect(src('orc_locator').status === 'timeout' && src('orc_properties').status === 'failed' && /^not asked: the regional council's map server is not answering$/.test(src('orc_properties').note) && src('dcc_rates').status === 'ok' && src('dcc_locator').status === 'ok' && src('dcc_locator').name === 'Dunedin City Council address finder', 'dcc: each source tracked: ' + JSON.stringify(out.dccWilkinson.sources));
+    expect(src('orc_locator').status === 'timeout' && src('orc_properties').status === 'skipped' && /^not asked: the regional council's map server is not answering$/.test(src('orc_properties').note) && src('dcc_rates').status === 'ok' && src('dcc_locator').status === 'ok' && src('dcc_locator').name === 'Dunedin City Council address finder', 'dcc: each source tracked: ' + JSON.stringify(out.dccWilkinson.sources));
     expect(r.point.x === 170.517733791844 && r.point.y === -45.844993138498 && r.point.wkid === 4326 && r.council === 'Dunedin City Council' && r.council_id === 'DCC' && r.score === null, 'dcc: point, council');
     expect(hostsOk(asked) && core.HOSTS.length === 6, 'dcc: hosts allow-list holds and has not grown');
     // the LINZ record at the point carries another valuation reference: nothing used from it, the existing line
@@ -275,10 +275,10 @@ const { makeFetch } = require('./files/council-fixtures.js');
     // "20 Thames Street" with only the Mosgiel row: Tim picks; then the pick goes straight to the second way
     const { r: c1 } = await dcc('20 Thames Street');
     out.dccChoose = c1.candidates;
-    expect(c1.status === 'choose' && c1.finder === 'dcc' && JSON.stringify(c1.candidates) === JSON.stringify([{ index: 0, address: '20 Thames Street Mosgiel', label: '20 Thames Street Mosgiel', score: null }]) && !c1.values.length, 'dcc: Mosgiel row offered, never silently used: ' + JSON.stringify(c1.candidates));
+    expect(c1.status === 'choose' && c1.finder === 'dcc' && JSON.stringify(c1.candidates) === JSON.stringify([{ index: 0, address: '20 Thames Street Mosgiel', label: '20 Thames Street Mosgiel (valuation 28020-08500)', score: null }]) && !c1.values.length, 'dcc: Mosgiel row offered, never silently used: ' + JSON.stringify(c1.candidates));
     const { r: c2, asked: a2 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '20 Thames Street', candidate: 0, finder: 'dcc' });
     expect(c2.status === 'ok' && c2.matched_address === '20 Thames Street Mosgiel' && c2.valuation_ref === '28020-08500' && !a2.some(u => /maps\.orc\.govt\.nz/.test(u)), 'dcc: a pick from the council\'s list: ok, the regional finder not asked: ' + c2.status);
-    expect(c2.sources[0].id === 'orc_locator' && /^not asked: you chose/.test(c2.sources[0].note), 'dcc: the regional finder noted as not asked');
+    expect(c2.sources[0].id === 'orc_locator' && c2.sources[0].status === 'skipped' && /^not asked: you chose/.test(c2.sources[0].note), 'dcc: the regional finder noted as not asked');
     // an index from the regional finder's list is never read against the council's
     for (const fx of [undefined, 'orc']) { const { r: c3, asked: a3 } = await dcc('20 Thames Street', null, { candidate: 0, finder: fx });
       expect(c3.status === 'slow' && !c3.values.length && !a3.some(u => /Public\/Rates/.test(u)), 'dcc: a candidate with finder ' + fx + ' and the regional finder down: failure as before: ' + c3.status); }
@@ -309,14 +309,41 @@ const { makeFetch } = require('./files/council-fixtures.js');
     // the rates themselves don't answer
     const { r: w3 } = await dcc('1 Wilkinson Street, Liberton', { slow: [], fail: ['OtagoAddress_Locator', 'Public/Rates'] });
     expect(w3.status === 'unavailable' && /rating records did not answer either/.test(w3.info[0]), 'dcc: rates down: unavailable, said');
-    // two rating units at one address: Tim picks the unit; the unit reference picks that row
+    // (review) several certain records at one address: Tim picks by index, each labelled with its valuation reference (never
+    // "rating units"); a unit reference with no finder still picks by reference while the regional finder is down
     const { r: u1 } = await dcc('5 Twin Street');
-    expect(u1.status === 'choose_unit' && u1.finder === 'dcc' && JSON.stringify(u1.units) === JSON.stringify([{ ref: '27000-10000-A', address: '5 Twin Street Dunedin', legal: null, title: null }, { ref: '27000-10000-B', address: '5 Twin Street Dunedin', legal: null, title: null }]), 'dcc: two units: choose_unit: ' + JSON.stringify(u1.units));
-    const { r: u2, asked: ua } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', unitRef: '27000/10000B', finder: 'dcc' });
-    expect(u2.status === 'ok' && u2.valuation_ref === '27000-10000-B' && val(u2, 'capital_value').value === 455000 && u2.units_here === 2 && !ua.some(u => /maps\.orc\.govt\.nz/.test(u)), 'dcc: unit B picked by its reference, at its own point: ' + u2.status);
-    expect(ua.some(u => u.includes('170.5001')), 'dcc: unit B\'s own point used (its PropertyID)');
-    const { r: u3 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', unitRef: '99999/1', finder: 'dcc' });
-    expect(u3.status === 'choose_unit', 'dcc: an unknown unit: asked again');
+    expect(u1.status === 'choose' && u1.finder === 'dcc' && !u1.units && JSON.stringify(u1.candidates.map(c => c.label)) === JSON.stringify(['5 Twin Street Dunedin (valuation 27000-10000-A)', '5 Twin Street Dunedin (valuation 27000-10000-B)']) && u1.candidates.every(c => c.score === null), 'dcc: several certain: choose with valuation references: ' + JSON.stringify(u1.candidates));
+    const { r: u2, asked: ua } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', candidate: 1, finder: 'dcc' });
+    expect(u2.status === 'ok' && u2.valuation_ref === '27000-10000-B' && val(u2, 'capital_value').value === 455000 && !ua.some(u => /maps\.orc\.govt\.nz/.test(u)) && ua.some(u => u.includes('170.5001')), 'dcc: B picked by index, at its own point: ' + u2.status);
+    const { r: u4 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', unitRef: '27000/10000B' });
+    expect(u4.status === 'ok' && u4.valuation_ref === '27000-10000-B', 'dcc: a unit reference with no finder, regional finder down: applied by reference');
+    const { r: u3 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', unitRef: '99999/1' });
+    expect(u3.status === 'choose' && u3.candidates.length === 2, 'dcc: an unknown reference: asked again (choose)');
+    // (review) a typed flat or unit is never certain: offered with a line saying the council shows no unit numbers; all three spellings
+    const UNIT_LINE = 'The Dunedin City Council\'s rating records list this address as one record and do not show flat or unit numbers, so check it is the right one.';
+    for (const a of ['2/20 Thames Street, Mosgiel', 'Unit 3 20 Thames Street, Mosgiel', 'Flat 2, 20 Thames Street, Mosgiel']) {
+      const { r: f1, asked: fa } = await dcc(a);
+      expect(f1.status === 'choose' && f1.candidates.length === 1 && f1.candidates[0].address === '20 Thames Street Mosgiel' && f1.info.includes(UNIT_LINE) && fa.some(u => new URL(u).searchParams.get('where') === "Formatted_address LIKE '20 THAMES%'"), `dcc: "${a}": choose with the unit line, searched by 20 THAMES: ${f1.status}`); }
+    { const { r: f2 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: 'Flat 2, 20 Thames Street, Mosgiel', candidate: 0, finder: 'dcc' });
+      expect(f2.status === 'ok' && f2.info[0] === "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one." && f2.info[2] === UNIT_LINE, 'dcc: the unit picked: ok, the unit line kept'); }
+    expect(core.dccRatesUrl('Flat 2, 20 Thames Street') === null, 'the regional path\'s dccRatesUrl is unchanged (it finds nothing for "Flat 2, ...")');
+    // (review) another district's address against a same-named Dunedin record: offered, never used
+    for (const a of ['5 Camp Street, Queenstown', '5 Camp Street, Queenstown 9300', '5 Camp Street Queenstown', '5 Camp Street, Oamaru', '5 Camp Street, Oamaru 9400', '5 Camp Street, Green Island', '5 Camp Street, Maia']) {
+      const { r: q } = await dcc(a);
+      expect(q.status === 'choose' && !q.values.length && q.candidates.length === 1 && q.candidates[0].label === '5 Camp Street Dunedin (valuation 27100-00500)', `dcc: "${a}" against a Dunedin record: offered, never ok: ${q.status}`); }
+    { const { r: q2 } = await dcc('5 Camp Street, Dunedin 9016, New Zealand'); expect(q2.status === 'ok' && q2.matched_address === '5 Camp Street Dunedin', 'dcc: "Dunedin", a postcode and "New Zealand" name no place: certain'); }
+    // (review) blank valuation reference or property number: never used, said plainly
+    for (const a of ['9 Blankref Street', '9 Blankid Street']) { const { r: bl, asked: ba } = await dcc(a);
+      expect(bl.status === 'slow' && !bl.values.length && !bl.candidates && bl.info[0] === "The Otago Regional Council's address finder is not answering, and the Dunedin City Council's rating record for this address has no valuation reference or property number, so it can't be used." && !ba.some(u => /PropertyLocator/.test(u)), `dcc: "${a}": blank, never used: ${bl.status}`); }
+    // (review) the point: another spatial reference, or outside New Zealand: not used
+    for (const [lbl, ans] of [['wkid 2193', { spatialReference: { wkid: 2193 }, candidates: [{ address: '1 Wilkinson Street Dunedin', location: { x: 1406000, y: 4917000 }, score: 100, attributes: { PropertyID: 5014323 } }] }],
+      ['outside NZ', { spatialReference: { wkid: 4326 }, candidates: [{ address: '1 Wilkinson Street Dunedin', location: { x: 151.2, y: -33.9 }, score: 100, attributes: { PropertyID: 5014323 } }] }],
+      ['blank PropertyID', { candidates: [{ address: '1 Wilkinson Street Dunedin', location: { x: 170.5, y: -45.8 }, score: 100, attributes: { PropertyID: '' } }] }]]) {
+      const keepP = S.dcc.dccLocator['1 wilkinson street dunedin']; S.dcc.dccLocator['1 wilkinson street dunedin'] = ans;
+      const { r: pz } = await dcc('1 Wilkinson Street, Liberton'); S.dcc.dccLocator['1 wilkinson street dunedin'] = keepP;
+      expect(pz.status === 'slow' && !pz.values.length && /could not be placed on the map/.test(pz.info[0]), 'dcc: point ' + lbl + ': not used: ' + pz.status); }
+    { const keepP = S.dcc.dccLocator['1 wilkinson street dunedin']; S.dcc.dccLocator['1 wilkinson street dunedin'] = { candidates: keepP.candidates };   // no spatial reference given: accepted
+      const { r: pz } = await dcc('1 Wilkinson Street, Liberton'); S.dcc.dccLocator['1 wilkinson street dunedin'] = keepP; expect(pz.status === 'ok', 'dcc: point with no spatial reference given: used'); }
     // the match rules on their own
     const dm = (a, rows) => core.dccMatch(a, rows.map(f => ({ Formatted_address: f, VGNumber: f, Property_ID: f })));
     const cert = (a, rows) => dm(a, rows).certain.map(r => r.Formatted_address).join('|');
@@ -325,9 +352,28 @@ const { makeFetch } = require('./files/council-fixtures.js');
     expect(cert('20 Thames Street, Mosgiel', ['20 Thames Street Dunedin']) === '' && dm('20 Thames Street, Mosgiel', ['20 Thames Street Dunedin']).offer.length === 1, 'match: a township typed is not taken from a "Dunedin" row (offered instead)');
     expect(cert('41 Clyde St, Roseneath', ['41 Clyde Street Roseneath']) === '41 Clyde Street Roseneath' && cert('15 View Street, Warrington', ['15 View Street Warrington']) === '15 View Street Warrington', 'match: townships, and "View" as a street name');
     expect(cert('3 Main Road, East Taieri', ['3 Main Road East Taieri']) === '3 Main Road East Taieri', 'match: a direction word that starts the place typed');
+    // Saint Clair is on the city-suburb list, so this stays certain: the accepted limit (a city suburb can't be checked against "Dunedin")
     expect(cert('1 Wilkinson Street, Saint Clair', ['1 Wilkinson Street Dunedin']) === '1 Wilkinson Street Dunedin' && cert('10 St Andrew St, St Clair', ['10 St Andrew Street Dunedin']) === '10 St Andrew Street Dunedin', 'match: Saint and St');
+    const offer = (a, rows) => dm(a, rows).offer.map(r => r.Formatted_address).join('|');
+    expect(cert('5 Main Road, Green Island', ['5 Main Road Dunedin']) === '' && offer('5 Main Road, Green Island', ['5 Main Road Dunedin']) === '5 Main Road Dunedin', 'match (review): a council place name typed against a "Dunedin" record: offered');
+    expect(cert('5 Main Road, Somewhereville', ['5 Main Road Dunedin']) === '' && offer('5 Main Road, Somewhereville', ['5 Main Road Dunedin']) === '5 Main Road Dunedin', 'match (review): an unknown place: offered');
+    expect(cert('22 MacLeod Avenue, M\u0101ori Hill', ['22 MacLeod Avenue Dunedin']) === '22 MacLeod Avenue Dunedin' && cert('12 Main Road, \u014Ct\u0101kou', ['12 Main Road Otakou']) === '12 Main Road Otakou' && cert('12 Main Road, Otakou', ['12 Main Road \u014Ct\u0101kou']) === '12 Main Road \u014Ct\u0101kou' && cert('12 Main Road, \u014Ct\u0101kou', ['12 Main Road Dunedin']) === '', 'match (review): macrons stripped on both sides');
+    expect(cert('45 George Street', ['45 George Street Dunedin', '45 George Street Port Chalmers']) === '' && offer('45 George Street', ['45 George Street Dunedin', '45 George Street Port Chalmers']) === '45 George Street Dunedin|45 George Street Port Chalmers', 'match (review): no place typed, city and a township: choose');
+    expect(cert('45 George Street', ['45 George Street Dunedin', '45 George Street Nth Mosgiel']) === '45 George Street Dunedin', 'match: no place typed, the other record is another street (a direction): the city one is certain');
+    expect(cert('20 Thames Street', ['20 Thames Street Mosgiel']) === '' && cert('20 Thames Street', ['20 Thames Street Dunedin']) === '20 Thames Street Dunedin', 'match: one record, no place typed: certain in the city, offered in a township');
+    expect(cert('5 Bank Street, North Dunedin', ['5 Bank Street Dunedin']) === '5 Bank Street Dunedin' && cert('5 Bank Street, South Dunedin', ['5 Bank Street Dunedin']) === '5 Bank Street Dunedin' && cert('5 Bank Street, Dunedin Central', ['5 Bank Street Dunedin']) === '5 Bank Street Dunedin' && cert('5 Bank Street, Liberton, Dunedin', ['5 Bank Street Dunedin']) === '5 Bank Street Dunedin', 'match (review): North Dunedin, South Dunedin, Dunedin Central typed against "Dunedin": certain');
+    expect(cert('5 Bank Street, North', ['5 Bank Street Dunedin']) === '', 'match: "North" alone is not a suburb');
+    // 588 Great King Street: typed with "North Dunedin", the council's "Great King Street North Dunedin" is another street (Great King
+    // Street North) in the city: offered, never certain. With a plain "Great King Street Dunedin" record as well, the words read two
+    // ways (Great King Street in North Dunedin, or Great King Street North), so neither is certain: Tim picks from both.
+    expect(cert('588 Great King Street, North Dunedin', ['588 Great King Street North Dunedin']) === '' && offer('588 Great King Street, North Dunedin', ['588 Great King Street North Dunedin']) === '588 Great King Street North Dunedin', 'match (review): Great King Street North offered, not certain');
+    expect(cert('588 Great King Street, North Dunedin', ['588 Great King Street North Dunedin', '588 Great King Street Dunedin']) === '' && offer('588 Great King Street, North Dunedin', ['588 Great King Street North Dunedin', '588 Great King Street Dunedin']) === '588 Great King Street Dunedin|588 Great King Street North Dunedin', 'match (review): with the plain record too: both offered, neither certain');
+    expect(cert('588 Great King Street', ['588 Great King Street North Dunedin']) === '' && offer('588 Great King Street', ['588 Great King Street North Dunedin']) === '', 'match: no place typed: Great King Street North is another street, not offered');
+    expect(cert('588 Great King Street North, Dunedin', ['588 Great King Street North Dunedin']) === '588 Great King Street North Dunedin', 'match: the direction typed: that street, certain');
+    expect(cert('3 Main Road, North Taieri', ['3 Main Road North Taieri']) === '3 Main Road North Taieri' && offer('3 Main Road', ['3 Main Road North Taieri']) === '3 Main Road North Taieri' && cert('3 Main Road', ['3 Main Road North Taieri']) === '', 'match: North Taieri is a real place (not a direction): certain when typed, offered when not');
+    expect(cert('20 Thames Street', ['2/20 Thames Street Dunedin']) === '', 'match: a record with a unit form is never certain');
     expect(cert('1 Wilkinson Street', ['1 Wilkinsons Street Dunedin', '11 Wilkinson Street Dunedin', '1A Wilkinson Street Dunedin']) === '', 'match: another street name or number is never a match');
-    expect(cert('Flat 2, 7 Kew Road, Kew', ['7 Kew Road Dunedin']) === '7 Kew Road Dunedin' && core.typedParts('2/7 Kew Rd').number === '7', 'match: flat prefixes stripped');
+    expect(cert('Flat 2, 7 Kew Road, Kew', ['7 Kew Road Dunedin']) === '' && offer('Flat 2, 7 Kew Road, Kew', ['7 Kew Road Dunedin']) === '7 Kew Road Dunedin' && core.typedParts('2/7 Kew Rd').number === '7' && core.typedParts('2/7 Kew Rd').unit && core.typedParts('Flat 2, 7 Kew Rd').search === '7 KEW' && !core.typedParts('7 Kew Rd').unit, 'match: flat prefixes stripped for the search; a unit typed is offered, not certain');
     expect(core.typedParts('Nowhere Road') === null && dm('Nowhere Road', ['1 Nowhere Road Dunedin']).offer.length === 0, 'match: no house number, no match');
     const many = dm('9 Same Street', ['9 Same Street Waitati', '9 Same Street Brighton', '9 Same Street Outram', '9 Same Street Middlemarch', '9 Same Street Allanton', '9 Same Street Karitane']).offer.map(r => r.Formatted_address);
     expect(many.length === 5 && many.join('|') === '9 Same Street Allanton|9 Same Street Brighton|9 Same Street Karitane|9 Same Street Middlemarch|9 Same Street Outram', 'match: up to 5 offered, in a fixed order: ' + many.join('|'));
@@ -344,10 +390,14 @@ const { makeFetch } = require('./files/council-fixtures.js');
       expect(m1.status === 'ok' && memo.orcUntil === t + core.FINDER_MEMO_MS && memo.orcError === 'network', 'memo: set when the regional finder fails: ' + JSON.stringify(memo));
       t += 60_000; const f2 = makeFetch('dcc');
       const m2 = await core.lookup({ address: '25 Gourley Street, St Kilda' }, { fetch: f2, finderMemo: memo, timeoutMs: 300 });
-      expect(m2.status === 'ok' && m2.finder === 'dcc' && !f2.asked.some(u => /maps\.orc\.govt\.nz/.test(u)) && m2.sources[0].id === 'orc_locator' && m2.sources[0].status === 'failed' && m2.sources[0].note === 'not asked: it did not answer a moment ago', 'memo: the regional finder skipped a minute later');
+      expect(m2.status === 'ok' && m2.finder === 'dcc' && !f2.asked.some(u => /maps\.orc\.govt\.nz/.test(u)) && m2.sources[0].id === 'orc_locator' && m2.sources[0].status === 'skipped' && m2.sources[0].note === 'not asked: it did not answer a moment ago', 'memo: the regional finder skipped a minute later');
       t += core.FINDER_MEMO_MS; const f3 = makeFetch('dcc');
       const m3 = await core.lookup({ address: '1 Wilkinson Street, Liberton' }, { fetch: f3, finderMemo: memo, timeoutMs: 300 });
       expect(f3.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === 1 && m3.finder === 'orc' && !memo.orcUntil, 'memo: one real try after it runs out; it answered, so the memo is cleared: ' + m3.finder);
+      // (review) an error the server answered with (HTTP 400) is not "not answering": no memo
+      const m4 = {}; const f4 = makeFetch('dcc', { http: { OtagoAddress_Locator: 400 } });
+      const r4 = await core.lookup({ address: '1 Wilkinson Street, Liberton' }, { fetch: f4, finderMemo: m4, timeoutMs: 300 });
+      expect(r4.finder === 'dcc' && !m4.orcUntil, 'memo: not set on HTTP 400: ' + JSON.stringify(m4));
     } finally { Date.now = realNow; }
     // wording
     const allD = JSON.stringify([r, c1, u1, p1, w1]); expect(!/—/.test(allD) && !/verified/i.test(allD), 'dcc: no em dashes, never "verified"'); }
