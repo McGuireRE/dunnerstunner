@@ -2504,7 +2504,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (d.loading) return shell(`<h3>Public records</h3><p class="small cr-wait" role="status">Looking up ${nt(ctx.address)} on public records...</p>`);
     if (d.offline) return shell(`<h3>Public records</h3><p class="small" role="status">The public records lookup will be available when there's signal. Everything else here carries on as normal.</p><div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
     // (15 Dec 2026) when the regional council's address finder is what didn't answer, say so, with what the lookup tried instead
-    const orcDown = x => ((x && x.sources) || []).some(s => s.id === 'orc_locator' && (s.status === 'failed' || s.status === 'timeout'));
+    // ("skipped": not asked because it failed a moment ago, or Tim picked from the council's list)
+    const orcDown = x => ((x && x.sources) || []).some(s => s.id === 'orc_locator' && (s.status === 'failed' || s.status === 'timeout' || s.status === 'skipped'));
     const infoLines = x => ((x && x.info) || []).map(i => `<p class="small cr-info">${esc(i)}</p>`).join('');
     const ORC_DOWN = 'The Otago Regional Council\'s map server is not answering, so the address could not be found there. Try again in a moment. Everything else here carries on as normal.';
     if (d.slow) return shell(`<h3>Public records</h3><p class="small" role="status">${orcDown(d.result) ? ORC_DOWN : 'The public records lookup is taking longer than usual. Try again in a moment. Everything else here carries on as normal.'}</p>${infoLines(d.result)}<div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
@@ -2513,6 +2514,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const links = (r.links || []).filter(l => /^https:\/\//.test(l.url)).map(l => `<p class="small" style="margin:6px 0 0"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a></p>`).join('');
     if (r.status === 'weak' || r.status === 'choose') return shell(`<h3>Public records</h3><p class="small" style="margin:0 0 8px">${r.status === 'weak' ? `No clear match for ${nt(r.asked || ctx.address)} on public records, so nothing is shown. Did you mean:` : r.finder === 'dcc' ? `The Otago Regional Council's map server is not answering, so these are the Dunedin City Council's rating records for that house number and street. Which one is ${nt(r.asked || ctx.address)}?` : `More than one place matches ${nt(r.asked || ctx.address)}. Which one?`}</p>
       ${(r.candidates || []).map((c, i) => `<button class="btn ghost cr-cand" type="button" data-cr-cand="${i}">${nt(c.label || c.address)}</button>`).join('')}
+      ${r.status === 'choose' && r.finder === 'dcc' ? infoLines({ info: (r.info || []).slice(1) }) : ''}
       <button class="btn link" type="button" data-cr-wrong>None of these</button>${other}`);
     // flats, units and cross-leases: never one picked for Tim
     if (r.status === 'choose_unit') return shell(`<h3>Public records</h3><p class="small" style="margin:0 0 8px">There's more than one rating unit at ${nt(r.matched_address || r.asked || ctx.address)} (flats, units or a cross-lease), so nothing is shown yet. Which one is it?</p>
@@ -2534,16 +2536,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${c.where === 'signed_agreement' ? '' : `<label class="cr-ch"><input type="radio" name="crch_${esc(v.key)}" value="replace" data-cr-ch="${esc(v.key)}" ${ch === 'replace' ? 'checked' : ''}> Use the public record</label>`}</div>` : ''}
       </div>`; };
     const groups = CR_GROUPS.map(g => { const vs = vals.filter(v => v.group === g); return vs.length ? `<h4 class="cr-g">${esc(g)}</h4>${vs.map(row).join('')}` : ''; }).join('');
-    const down = (r.sources || []).filter(s => s.status === 'failed' || s.status === 'timeout');
+    const down = (r.sources || []).filter(s => s.status === 'failed' || s.status === 'timeout');   // never "skipped" (not asked)
+    // (15 Dec 2026) found the second way: what Tim typed beside the council's record, with the warning, right under the address
+    const dccLine = r.finder === 'dcc' ? (r.info || []).find(i => /found by house number and street/.test(i)) : null;
     const downNames = [...new Set(down.map(s => s.name.replace(/:.*$/, '').replace(/ \(.*\)$/, '')))];
     return shell(`<div class="cr-head"><h3>Found on public records</h3><span class="cr-flag">Not checked</span></div>
       <div class="cr-match"><span class="small">Rating unit</span><strong>${nt(r.unit_address || r.matched_address)}</strong><span class="small">${esc(r.council || '')}${r.valuation_ref ? ` · valuation ${nt(r.valuation_ref)}` : ''}${r.units_here > 1 ? ` · one of ${r.units_here} rating units here` : ''}</span>${r.unit_address && crNorm(r.unit_address) !== crNorm(r.matched_address) ? `<span class="small">The address finder matched ${nt(r.matched_address)}</span>` : ''}</div>
+      ${dccLine ? `<div class="card warnc tight cr-dccwarn" data-cr-dccwarn><p class="small" style="margin:0">You typed: ${nt(r.asked || ctx.address)}</p><p class="small" style="margin:0 0 4px">Council record: ${nt(r.matched_address)}</p><p class="small" style="margin:0">${esc(dccLine)}</p></div>` : ''}
       <button class="btn link" type="button" data-cr-wrong>Not the right property?</button>${other}
       <p class="small cr-when">${d.cached ? 'Looked up' : 'Found'} ${esc(fmtDT(d.created_at))}. <button class="btn link" type="button" data-cr-again>Look again</button></p>
       ${downNames.length ? `<p class="small cr-down">Didn't answer this time: ${esc(downNames.join(', '))}. What they hold isn't shown; look again later.</p>` : ''}
       ${groups || '<p class="small">Nothing usable came back.</p>'}
-      ${(r.info || []).map(i => `<p class="small cr-info">${esc(i)}</p>`).join('')}${links}
-      <div class="toolbar"><button class="btn primary" type="button" data-cr-use ${ctx.canUse === false ? 'disabled' : ''}>${esc(ctx.useLabel || 'Accept')}</button></div>
+      ${(r.info || []).filter(i => i !== dccLine).map(i => `<p class="small cr-info">${esc(i)}</p>`).join('')}${links}
+      <div class="toolbar"><button class="btn primary" type="button" data-cr-use ${ctx.canUse === false ? 'disabled' : ''}>${esc(ctx.useLabel || 'Accept')}</button>${ctx.keepBeside && dccLine && d.lookup_id ? '<button class="btn ghost" type="button" data-cr-keep>Keep these on this lead</button>' : ''}</div>
       ${ctx.useNote ? `<p class="small" style="margin:4px 0 0">${esc(ctx.useNote)}</p>` : ''}
       <div class="err" data-cr-err role="alert"></div>
       <p class="small cr-credit">${(r.credits || []).map(esc).join('. ')}.</p>`, 'cr-found');
@@ -2561,6 +2566,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     qq('[data-cr-unit]').forEach(b => b.addEventListener('click', () => { const r = S.data.result, u = r.units[+b.dataset.crUnit]; go(r.asked || ctx.address, false, false, { unitRef: u.ref, finder: r.finder }); }));
     qq('[data-cr-tick]').forEach(b => b.addEventListener('change', () => { const k = b.dataset.crTick; if (b.checked) S.ticks.add(k); else S.ticks.delete(k); b.closest('.cr-row').classList.toggle('on', b.checked); }));
     qq('[data-cr-ch]').forEach(b => b.addEventListener('change', () => { if (b.checked) S.choice[b.dataset.crCh] = b.value; }));
+    // (15 Dec 2026) a lead's profile: a lookup found the second way is recorded beside only on Tim's tap
+    const kb = q('[data-cr-keep]'); if (kb) kb.addEventListener('click', async () => { kb.disabled = true; const ok = await ctx.keepBeside(S.data.lookup_id); if (!ok) kb.disabled = false; });
     const use = q('[data-cr-use]'); if (!use) return;
     use.addEventListener('click', async () => {
       const err = q('[data-cr-err]'), vals = (S.data.result.values || []), keys = vals.map(v => v.key).filter(k => S.ticks.has(k));
@@ -11214,7 +11221,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (!facts.some(f => f.source === 'council' || (f.others || []).some(o => o.source === 'council'))) {
             const r = await crFetch(p.address, p.id, false, false);
             lastPick = !!(r && r.result && ['weak', 'choose', 'choose_unit'].includes(r.result.status));
-            if (r && r.lookup_id && r.result && r.result.status === 'ok') {
+            // (15 Dec 2026) found the second way (the regional council's finder not answering): shown on the card with its warning, and
+            // recorded beside only when Tim taps "Keep these on this lead"; a regional result is recorded by itself, as before
+            if (r && r.lookup_id && r.result && r.result.status === 'ok' && r.result.finder !== 'dcc') {
               let x; try { x = await sb.rpc('agent_lead_council', { p_id: d.id, p_lookup: r.lookup_id }); } catch (e) { x = { error: e }; }
               if (!x.error && x.data && x.data.recorded && $('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), [], p.id); wireProf(); }
             }
@@ -11223,7 +11232,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!$('#ldCouncil')) return;
         // (15 Dec 2026) when the lookup just made needs Tim to pick the place or the rating unit, the card shows that choice
         const PICK = ['weak', 'choose', 'choose_unit'];
-        const S = crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: lastPick ? 'lookup' : 'cached', onUsed: () => redraw('Used. Each one says where it came from.') });
+        const S = crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: lastPick ? 'lookup' : 'cached', onUsed: () => redraw('Used. Each one says where it came from.'),
+          keepBeside: p.profile_only ? async lookupId => { let x; try { x = await sb.rpc('agent_lead_council', { p_id: d.id, p_lookup: lookupId }); } catch (e) { x = { error: e }; }
+            if (x.error) { toast(netErr(x.error) ? 'No signal. Nothing was changed.' : (x.error.message || 'That didn\'t work.'), 'err'); return false; }
+            if ($('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), [], p.id); wireProf(); }
+            toast('Kept on this lead. Each one says where it came from.'); return true; } : null });
         // the fold's line says what came back and that nothing is used until he ticks it, or that it needs his pick
         const sum = () => { const el = $('#ldCouncilSum'); if (!el || !S) return; const st = S.data && S.data.result && S.data.result.status; const n = st === 'ok' ? (S.data.result.values || []).length : 0; const used = Object.keys(p.found || {}).length;
           el.textContent = n ? `Public records: ${n} found${used ? `, ${used} used` : ', none used yet'}. Accept what to use` : PICK.includes(st) ? 'Public records: needs your pick' : 'Public records'; };

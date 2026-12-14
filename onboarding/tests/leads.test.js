@@ -516,6 +516,26 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   d = await db(p); expect(!(d.property_fact_values || []).some(f => f.property_id === rk.property_id && f.source === 'council'), '(15 Dec) nothing recorded from a lookup that needs a pick');
   expect(!(await side(p)), '(15 Dec) no sideways scroll with the pick at 390 px');
 
+  // ── 9c3. (review, 15 Dec 2026) a lookup found the second way is NOT recorded on a lead's profile by itself: the card shows it with
+  // its warning, and "Keep these on this lead" records it (agent_lead_council) on Tim's tap ──
+  const DCC_FOUND = "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one.";
+  await p.evaluate(([k, v]) => { const m = JSON.parse(localStorage.getItem('councilResults') || '{}'); m[k] = v; localStorage.setItem('councilResults', JSON.stringify(m)); },
+    ['31 second way kenmure dunedin', Object.assign({}, COUNCIL, { asked: '31 Second Way, Kenmure, Dunedin', matched_address: '31 Second Way Dunedin', unit_address: '31 Second Way Dunedin', finder: 'dcc', info: [DCC_FOUND].concat(COUNCIL.info || []) })]);
+  const rw = await cap({ kind: 'seller', address: '31 Second Way, Kenmure, Dunedin' });
+  await go(p, 'leads/' + rw.id, 2600);
+  d = await db(p);
+  const councilOn = pid => (d.property_fact_values || []).filter(f => f.property_id === pid && f.source === 'council').length;
+  out.dccLead = { recorded: councilOn(rw.property_id), sum: await txt(p, '#ldCouncilSum') };
+  expect(out.dccLead.recorded === 0 && /Public records: \d+ found, none used yet/.test(out.dccLead.sum), '(review) a second-way result is not recorded on the profile by itself: ' + JSON.stringify(out.dccLead));
+  await p.click('#ldCouncilFold summary'); await wait(p, 300);
+  expect(/You typed: 31 Second Way, Kenmure, Dunedin/.test(await txt(p, '#ldCouncil [data-cr-dccwarn]')) && /Check the address above is the right one/.test(await txt(p, '#ldCouncil [data-cr-dccwarn]')) && (await txt(p, '#ldCouncil [data-cr-keep]')) === 'Keep these on this lead', '(review) the card shows the warning and "Keep these on this lead"');
+  await p.click('#ldCouncil [data-cr-keep]'); await wait(p, 1200); d = await db(p);
+  expect(councilOn(rw.property_id) === 3 && /OT1A\/100/.test(await txt(p, '#ldProfile')), '(review) on his tap, the values are recorded beside on the profile: ' + councilOn(rw.property_id));
+  expect(!(await side(p)), '(review) no sideways scroll with the warning at 390 px');
+  // a regional result on a lead still records by itself (9 above), and its card has no keep button
+  await go(p, 'leads/' + ra.id, 1800); await p.click('#ldCouncilFold summary'); await wait(p, 300);
+  expect(!!(await p.$('#ldCouncil [data-cr-use]')) && !(await p.$('#ldCouncil [data-cr-keep]')) && !(await p.$('#ldCouncil [data-cr-dccwarn]')), '(review) a regional result: its card has Accept, no keep button, no warning');
+
   // ── 9d. Accept on the property file's own view (a lead that has become a file) uses the ticked values ──
   await councilFor('22 Accept Road, Kenmure, Dunedin');
   const re = await cap({ kind: 'seller', address: '22 Accept Road, Kenmure, Dunedin' });

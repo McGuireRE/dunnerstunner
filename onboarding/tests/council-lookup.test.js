@@ -49,7 +49,8 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
     RESULTS[norm('20 Thames Street')] = await down('20 Thames Street');
     RESULTS[norm('20 Thames Street') + '#0@dcc'] = await down('20 Thames Street', { candidate: 0, finder: 'dcc' });
     RESULTS[norm('5 Twin Street')] = await down('5 Twin Street');
-    RESULTS[norm('5 Twin Street') + '|27000-10000-B@dcc'] = await down('5 Twin Street', { unitRef: '27000-10000-B', finder: 'dcc' }); }
+    RESULTS[norm('5 Twin Street') + '#1@dcc'] = await down('5 Twin Street', { candidate: 1, finder: 'dcc' });
+    RESULTS[norm('2/20 Thames Street, Mosgiel')] = await down('2/20 Thames Street, Mosgiel'); }
   // a property whose land area is found as 2071, then (a newer lookup) 2100: the Dunedin answer with its asked address and land area changed
   const keptResult = area => { const r = JSON.parse(JSON.stringify(RESULTS[norm('100 Gladstone Road, Dunedin')])); r.asked = '30 Kept Street, Dunedin';
     const la = r.values.find(v => v.key === 'land_area'); la.value = area; la.display = area.toLocaleString('en-NZ') + ' m²'; la.also = []; return r; };
@@ -327,19 +328,28 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
     // a pick from the council's records: no score, nothing printing null, the heading says whose records they are
     await other('20 Thames Street');
     out.dccChoose = (await card()).replace(/\s+/g, ' ');
-    expect(/these are the Dunedin City Council's rating records for that house number and street\. Which one is 20 Thames Street\?/.test(out.dccChoose) && (await p.$$eval('[data-cr-cand]', e => e.map(x => x.textContent))).join('|') === '20 Thames Street Mosgiel' && !/null|undefined|NaN/.test(out.dccChoose), 'dcc choose: heading, one candidate, nothing null: ' + out.dccChoose);
+    expect(/these are the Dunedin City Council's rating records for that house number and street\. Which one is 20 Thames Street\?/.test(out.dccChoose) && (await p.$$eval('[data-cr-cand]', e => e.map(x => x.textContent))).join('|') === '20 Thames Street Mosgiel (valuation 28020-08500)' && !/null|undefined|NaN/.test(out.dccChoose), 'dcc choose: heading, one candidate, nothing null: ' + out.dccChoose);
     await p.click('[data-cr-cand="0"]'); await p.waitForTimeout(500);
     let bl = (await bodies()).slice(-1)[0];
     expect(bl.candidate === 0 && bl.finder === 'dcc' && bl.address === '20 Thames Street', 'the pick goes back with its finder: ' + JSON.stringify(bl));
     const c2 = (await card()).replace(/\s+/g, ' ');
     expect((await p.textContent('.cr-match strong')) === '20 Thames Street Mosgiel' && c2.includes("The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one.") && c2.includes("The regional council's own rates and its copy of the valuation are not shown while its server is not answering.") && /\$930,000/.test(await row('capital_value')), 'the picked record shown, with both info lines: ' + c2.slice(0, 300));
     expect(!/null|undefined|NaN/.test(c2) && !(await p.$('[data-cr-key="rates_orc"]')), 'nothing null, no regional rates');
-    // rating units from the council's records: the unit pick also goes back with its finder
+    // (review) what he typed beside the council's record, with the warning, right under the address (and not again below the values)
+    out.dccWarn = (await p.textContent('[data-cr-dccwarn]')).replace(/\s+/g, ' ').trim();
+    expect(out.dccWarn === "You typed: 20 Thames StreetCouncil record: 20 Thames Street MosgielThe Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one." && c2.split('found by house number and street').length === 2, 'warning beside the address, once: ' + out.dccWarn);
+    expect(await p.$eval('[data-cr-dccwarn]', e => { const m = document.querySelector('.cr-match'); return !!(m.compareDocumentPosition(e) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(e.compareDocumentPosition(document.querySelector('[data-cr-key]')) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the warning sits between the address and the values');
+    expect(!(await p.$('.cr-down')) && (await db()).council_lookups.slice(-1)[0].result.sources.filter(x => x.status === 'skipped').length === 2, '(review) skipped sources are not in "Didn\'t answer this time"');
+    expect((await p.$$eval('[data-cr-tick]', l => l.length > 0 && l.every(x => x.checked))), 'values still start ticked (7 Dec)');
+    // (review) several records at one address: a pick by index, each with its valuation reference (no "rating units")
     await other('5 Twin Street');
-    expect((await p.$$eval('[data-cr-unit]', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join('|') === '5 Twin Street DunedinValuation 27000-10000-A|5 Twin Street DunedinValuation 27000-10000-B' && !/null|undefined/.test(await card()), 'dcc units listed, nothing null');
-    await p.click('[data-cr-unit="1"]'); await p.waitForTimeout(500);
+    expect((await p.$$eval('[data-cr-cand]', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join('|') === '5 Twin Street Dunedin (valuation 27000-10000-A)|5 Twin Street Dunedin (valuation 27000-10000-B)' && !(await p.$('[data-cr-unit]')) && !/null|undefined/.test(await card()), 'dcc records listed with their references, nothing null');
+    await p.click('[data-cr-cand="1"]'); await p.waitForTimeout(500);
     bl = (await bodies()).slice(-1)[0];
-    expect(bl.unit_ref === '27000-10000-B' && bl.finder === 'dcc' && /\$455,000/.test(await row('capital_value')), 'the unit pick goes back with its finder: ' + JSON.stringify(bl));
+    expect(bl.candidate === 1 && bl.finder === 'dcc' && /\$455,000/.test(await row('capital_value')), 'the pick goes back with its finder: ' + JSON.stringify(bl));
+    // (review) a typed unit: offered with the line that the council's records show no unit numbers
+    await other('2/20 Thames Street, Mosgiel');
+    expect(/do not show flat or unit numbers, so check it is the right one/.test(await card()) && (await p.$$('[data-cr-cand]')).length === 1, 'typed unit: offered, with the unit line');
     // a plain lookup carries no finder
     await other('1 Wilkinson Street, Liberton');
     bl = (await bodies()).slice(-1)[0];
