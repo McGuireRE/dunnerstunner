@@ -241,7 +241,7 @@ function typedPlace(toks: string[]): string {
   if (CITY_SUBURBS.has(p) || COUNCIL_PLACES.has(p) || w.length < 2 || w[w.length - 1] !== "DUNEDIN") return p;
   return w.slice(0, -1).join(" ");
 }
-export type Typed = { number: string; street: string[]; dir: boolean; locs: string[]; unit: boolean; search: string };
+export type Typed = { number: string; street: string[]; dir: boolean; locs: string[]; unit: boolean; search: string; farPost: boolean };
 // what Tim typed: the house number (with its letter), the street through its type word (and a direction straight after it), the
 // places after it, whether he typed a flat or unit, and the words to search the rating records by
 export function typedParts(asked: unknown): Typed | null {
@@ -253,10 +253,16 @@ export function typedParts(asked: unknown): Typed | null {
   if (end < 1) return null;
   let dir = false;
   if (end + 1 < first.length && DIRS[first[end + 1]]) { end++; dir = true; }
-  const locs = [first.slice(end + 1), ...segs.slice(1)].map(typedPlace).filter((p) => !NO_PLACE.has(p));
-  // the search: the number and the street's first word ("St"/"Saint" and "Mt"/"Mount" by their first letter, so either spelling is found)
-  const w = first[1], word = w === "ST" || w === "SAINT" ? "S" : w === "MT" || w === "MOUNT" ? "M" : w;
-  return { number: first[0], street: first.slice(1, end + 1), dir, locs, unit: UNIT_RE.test(plain(asked)), search: `${first[0]} ${word}` };
+  const after = [first.slice(end + 1), ...segs.slice(1)];
+  const locs = after.map(typedPlace).filter((p) => !NO_PLACE.has(p));
+  // a postcode outside Dunedin's own (90xx) says the place is elsewhere: never certain from a "Dunedin" record
+  const farPost = after.flat().some((w) => /^\d{4}$/.test(w) && !w.startsWith("90"));
+  // the search: the number and the street's first word ("St"/"Saint" and "Mt"/"Mount" by their first letter, so either spelling is
+  // found; a word typed with an apostrophe by the letters before it, so "O'Neill" finds "ONeill" too)
+  const raw = (String(asked ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/\u2019/g, "'").match(/\d+[A-Z]?\s+([A-Z']+)/) || [])[1] || "";
+  const w = first[1], apos = raw.includes("'") && /^[A-Z]+'/.test(raw) ? raw.split("'")[0] : null;
+  const word = apos || (w === "ST" || w === "SAINT" ? "S" : w === "MT" || w === "MOUNT" ? "M" : w);
+  return { number: first[0], street: first.slice(1, end + 1), dir, locs, unit: UNIT_RE.test(plain(asked)), search: `${first[0]} ${word}`, farPost };
 }
 // the second way's rates search, from typedParts (dccRatesUrl is left as it is for the regional path)
 export const dccSearchUrl = (t: Typed) => `${DCC}/Rates/FeatureServer/0/query?${new URLSearchParams({ where: `Formatted_address LIKE '${t.search.replace(/'/g, "''")}%'`, outFields: "*", returnGeometry: "false", f: "json" })}`;
@@ -292,8 +298,13 @@ export function dccMatch(asked: unknown, rowsIn: any[]): { certain: any[]; offer
   const twoWays = offered.some((x) => x.f.dirLed);
   const sure = (x: { r: any; f: { place: string; dirLed: boolean } }) => {
     if (t.unit || twoWays || x.f.dirLed || !x.f.place || UNIT_RE.test(plain(x.r.Formatted_address))) return false;
-    if (x.f.place === "DUNEDIN") return t.locs.length ? t.locs.every((l) => CITY_SUBURBS.has(l)) : places.size === 1;
-    return t.locs.includes(x.f.place);
+    // "Dunedin": only when every fitting record is in the one place, no postcode from elsewhere was typed, and no place or only city
+    // suburbs were typed ("5 Camp Street" with nothing typed stays certain: the accepted limit, the warning box beside the address is
+    // the guard)
+    if (x.f.place === "DUNEDIN") return places.size === 1 && !t.farPost && (!t.locs.length || t.locs.every((l) => CITY_SUBURBS.has(l)));
+    // the council's own place: only when every place typed is that place; one that is also a city suburb (Saint Kilda, written either
+    // way by the council) only when no other place fits
+    return t.locs.length > 0 && t.locs.every((l) => l === x.f.place) && (!CITY_SUBURBS.has(x.f.place) || places.size === 1);
   };
   return { certain: offered.filter(sure).map((x) => x.r), offer: offered.slice(0, 5).map((x) => x.r), blank: fits.length > good.length, unit: t.unit };
 }
@@ -434,6 +445,8 @@ export async function lookup(input: LookupInput, deps: Deps) {
     const m = dccMatch(asked, rows);
     track("dcc_rates", "Dunedin City Council rates", rUrl, rR, rR.ok ? m.offer.length > 0 : null, "found by house number and street");
     if (!rR.ok) return fail(DCC_RATES_DOWN_INFO);
+    // a cut-off answer is not a list to match against
+    if (rR.data?.exceededTransferLimit === true) { sources[sources.length - 1] = Object.assign(sources[sources.length - 1], { status: "failed", note: "cut off (exceededTransferLimit)" }); return fail(DCC_RATES_DOWN_INFO); }
     // Tim picks (by index, each with its valuation reference): several certain records, none certain, or a flat or unit typed
     const choose = () => {
       const candidates = m.offer.map((r, i) => { const a = str(r.Formatted_address); return { index: i, address: a, label: `${a} (valuation ${str(r.VGNumber)})`, score: null }; });

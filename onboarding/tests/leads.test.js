@@ -531,6 +531,12 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(/You typed: 31 Second Way, Kenmure, Dunedin/.test(await txt(p, '#ldCouncil [data-cr-dccwarn]')) && /Check the address above is the right one/.test(await txt(p, '#ldCouncil [data-cr-dccwarn]')) && (await txt(p, '#ldCouncil [data-cr-keep]')) === 'Keep these on this lead', '(review) the card shows the warning and "Keep these on this lead"');
   await p.click('#ldCouncil [data-cr-keep]'); await wait(p, 1200); d = await db(p);
   expect(councilOn(rw.property_id) === 3 && /OT1A\/100/.test(await txt(p, '#ldProfile')), '(review) on his tap, the values are recorded beside on the profile: ' + councilOn(rw.property_id));
+  expect((await txt(p, '#ldCouncil [data-cr-keep]')) === 'Kept on this lead' && await p.isDisabled('#ldCouncil [data-cr-keep]'), '(second review) after the keep: "Kept on this lead", off');
+  // drawn again, a second keep adds nothing (the stand-in's profile_record reuses the newest same council value, as 028/059 do)
+  await go(p, 'leads/' + rw.id, 2200); await p.click('#ldCouncilFold summary'); await wait(p, 300);
+  expect((await txt(p, '#ldCouncil [data-cr-keep]')) === 'Keep these on this lead', '(second review) drawn again: the button is back');
+  await p.click('#ldCouncil [data-cr-keep]'); await wait(p, 1200); d = await db(p);
+  expect(councilOn(rw.property_id) === 3, '(second review) a second keep adds no rows: ' + councilOn(rw.property_id));
   expect(!(await side(p)), '(review) no sideways scroll with the warning at 390 px');
   // a regional result on a lead still records by itself (9 above), and its card has no keep button
   await go(p, 'leads/' + ra.id, 1800); await p.click('#ldCouncilFold summary'); await wait(p, 300);

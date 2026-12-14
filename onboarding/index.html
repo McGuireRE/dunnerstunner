@@ -12980,7 +12980,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     qq('[data-cr-tick]').forEach(b => b.addEventListener('change', () => { const k = b.dataset.crTick; if (b.checked) S.ticks.add(k); else S.ticks.delete(k); b.closest('.cr-row').classList.toggle('on', b.checked); }));
     qq('[data-cr-ch]').forEach(b => b.addEventListener('change', () => { if (b.checked) S.choice[b.dataset.crCh] = b.value; }));
     // (15 Dec 2026) a lead's profile: a lookup found the second way is recorded beside only on Tim's tap
-    const kb = q('[data-cr-keep]'); if (kb) kb.addEventListener('click', async () => { kb.disabled = true; const ok = await ctx.keepBeside(S.data.lookup_id); if (!ok) kb.disabled = false; });
+    const kb = q('[data-cr-keep]'); if (kb) kb.addEventListener('click', async () => { kb.disabled = true; const ok = await ctx.keepBeside(S.data.lookup_id); if (!ok) kb.disabled = false; else kb.textContent = 'Kept on this lead'; });
     const use = q('[data-cr-use]'); if (!use) return;
     use.addEventListener('click', async () => {
       const err = q('[data-cr-err]'), vals = (S.data.result.values || []), keys = vals.map(v => v.key).filter(k => S.ticks.has(k));
