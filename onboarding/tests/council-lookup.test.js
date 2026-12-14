@@ -344,7 +344,13 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
     await other('1 Wilkinson Street, Liberton');
     bl = (await bodies()).slice(-1)[0];
     expect(!('finder' in bl) && (await p.textContent('.cr-match strong')) === '1 Wilkinson Street Dunedin' && /\$530,000/.test(await row('capital_value')), 'a plain lookup sends no finder; found the second way');
-    expect(!(await sideways()), 'dcc card at 390 px'); }
+    expect(!(await sideways()), 'dcc card at 390 px');
+    // a stored lookup found the second way is not taken from the 30-day store: the regional council is tried again
+    const insp = async () => { await p.click('#navHome'); await p.waitForTimeout(400); await p.click('#homeInspect'); await p.waitForTimeout(400); await p.fill('#insAddr', '1 Wilkinson Street, Liberton'); await p.press('#insAddr', 'Tab'); await p.waitForTimeout(600); };
+    await insp(); const nI = await calls(); const dI = await db();
+    expect(dI.council_lookups.some(l => l.asked === '1 Wilkinson Street, Liberton' && !l.property_id && l.status === 'ok' && l.result.finder === 'dcc'), 'a stored dcc lookup with no property');
+    await insp();
+    expect(await calls() === nI + 1 && (await p.textContent('.cr-match strong')) === '1 Wilkinson Street Dunedin', 'a stored dcc lookup is looked up again, not reused: ' + (await calls()) + ' vs ' + nI); }
 
   // 8. a direct write of found is refused, even for Tim
   const direct = await p.evaluate(async () => { const c = window.supabase.createClient(); const r = await c.from('properties').update({ found: { x: { value: 1 } } }).eq('id', 'PR1'); return r.error && r.error.message; });
