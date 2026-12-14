@@ -2194,7 +2194,9 @@ function councilInvoke(o){ const mode=localStorage.getItem('councilMode');
   const b=(o&&o.body)||{}; if(b.mode!=='lookup') return ok({ok:true,suggestions:[]});
   const all=JSON.parse(localStorage.getItem('councilResults')||'{}'); const asked=String(b.address||'').replace(/\s+/g,' ').trim();
   const key=cNorm(asked)+(b.unit_ref?'|'+b.unit_ref:'')+(b.candidate!=null?'#'+b.candidate:'');
-  const result=all[key]||{status:'not_found',asked,values:[],sources:[],links:[],info:[]};
+  // (15 Dec 2026) each lookup's body is kept in councilBodies; a pick sent with a finder is looked for as key@finder first
+  const bodies=JSON.parse(localStorage.getItem('councilBodies')||'[]'); bodies.push(b); localStorage.setItem('councilBodies',JSON.stringify(bodies));
+  const result=(b.finder&&all[key+'@'+b.finder])||all[key]||{status:'not_found',asked,values:[],sources:[],links:[],info:[]};
   const row={id:uid(),property_id:b.property_id||null,asked,asked_norm:cNorm(asked),matched_address:result.matched_address||null,council:result.council||null,status:result.status,result:JSON.parse(JSON.stringify(result)),created_by:S.user.email,created_at:now()};
   CL().push(row); save(); const resp={ok:true,saved:true,lookup_id:row.id,created_at:row.created_at,result};
   const dl=+localStorage.getItem('councilDelay')||0; return dl?new Promise(r=>setTimeout(()=>r({data:resp,error:null}),dl)):ok(resp); }

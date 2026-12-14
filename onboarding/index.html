@@ -12864,22 +12864,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const crAddrOk = a => /\d/.test(a) && a.replace(/\s+/g, ' ').trim().length >= 8;
   const crNorm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
   // a lookup: the stored one (30 days) unless fresh, else the edge function, raced against CR_WAIT. Never throws.
-  // extra: { unitRef } when Tim chose a rating unit, { candidate } when he chose between two places with the same address
+  // extra: { unitRef } when Tim chose a rating unit, { candidate } when he chose between two places with the same address, and with
+  // either the finder whose list it came from (15 Dec 2026: "orc", or "dcc" when the regional council's address finder wasn't answering)
   async function crFetch(address, pid, fresh, cachedOnly, extra) {
     extra = extra || {};
     if (!fresh && extra.unitRef == null && extra.candidate == null) {
-      try { const { data, error } = await sb.rpc('agent_council_cached', { p_asked: address, p_property: pid || null }); if (!error && data && data.result) return { lookup_id: data.id, created_at: data.created_at, result: data.result, cached: true }; if (error && netErr(error)) return { offline: true }; } catch (e) { if (netErr(e)) return { offline: true }; }
+      // a stored lookup found the second way is shown only where nothing is fetched; otherwise the regional council is tried again
+      try { const { data, error } = await sb.rpc('agent_council_cached', { p_asked: address, p_property: pid || null }); if (!error && data && data.result && (cachedOnly || data.result.finder !== 'dcc')) return { lookup_id: data.id, created_at: data.created_at, result: data.result, cached: true }; if (error && netErr(error)) return { offline: true }; } catch (e) { if (netErr(e)) return { offline: true }; }
       if (cachedOnly) return null;
     }
     if (navigator.onLine === false) return { offline: true };
     const body = { mode: 'lookup', address, property_id: pid || null, fresh: !!fresh };
     if (extra.unitRef != null) body.unit_ref = extra.unitRef; if (extra.candidate != null) body.candidate = extra.candidate;
+    if ((extra.unitRef != null || extra.candidate != null) && extra.finder) body.finder = extra.finder;
     const r = await crRace(sb.functions.invoke('property-lookup', { body }), CR_WAIT);
     if (r.timeout) return { slow: true };
     const err = r.error;
     if (err) { const m = String(err.message || err); if (netErr(err) || /Failed to send|FunctionsFetchError|FunctionsRelayError/i.test(m + ' ' + (err.name || ''))) return { offline: true }; return { error: 'The public records lookup didn\'t work just now. Try again shortly.' }; }
     const d = r.data || {}; if (!d.result) return { error: d.error || 'The public records lookup didn\'t answer.' };
-    if (d.result.status === 'slow') return { slow: true };
+    if (d.result.status === 'slow') return { slow: true, result: d.result };
     return { lookup_id: d.saved === false ? null : d.lookup_id, created_at: d.created_at || new Date().toISOString(), result: d.result, cached: false };
   }
   // ctx: { address, pid, cur: {title_ref, legal_description, pLand}, canUse, useNote, useLabel, before: async () => pid, onUsed(res), auto: 'cached' | 'lookup' | null }
@@ -12912,11 +12915,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!d) return shell(PORTAL ? `<h3>Public records ${qm(intro.replace(/<[^>]+>/g, '').replace(/&#39;|\\'/g, "'"))}</h3><div class="toolbar">${goBtn('Look up public records')}</div>` : `<h3>Public records</h3>${intro}<div class="toolbar">${goBtn('Look up public records')}</div>`);
     if (d.loading) return shell(`<h3>Public records</h3><p class="small cr-wait" role="status">Looking up ${nt(ctx.address)} on public records...</p>`);
     if (d.offline) return shell(`<h3>Public records</h3><p class="small" role="status">The public records lookup will be available when there's signal. Everything else here carries on as normal.</p><div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
-    if (d.slow) return shell(`<h3>Public records</h3><p class="small" role="status">The public records lookup is taking longer than usual. Try again in a moment. Everything else here carries on as normal.</p><div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
+    // (15 Dec 2026) when the regional council's address finder is what didn't answer, say so, with what the lookup tried instead
+    const orcDown = x => ((x && x.sources) || []).some(s => s.id === 'orc_locator' && (s.status === 'failed' || s.status === 'timeout'));
+    const infoLines = x => ((x && x.info) || []).map(i => `<p class="small cr-info">${esc(i)}</p>`).join('');
+    const ORC_DOWN = 'The Otago Regional Council\'s map server is not answering, so the address could not be found there. Try again in a moment. Everything else here carries on as normal.';
+    if (d.slow) return shell(`<h3>Public records</h3><p class="small" role="status">${orcDown(d.result) ? ORC_DOWN : 'The public records lookup is taking longer than usual. Try again in a moment. Everything else here carries on as normal.'}</p>${infoLines(d.result)}<div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
     if (d.error) return shell(`<h3>Public records</h3><p class="small">${esc(d.error)}</p><div class="toolbar">${goBtn('Try again')}</div>`);
     const r = d.result || {}, other = `<div class="cr-other" data-cr-other hidden><label class="f" for="crAddr_${S.run}">Look up another address</label><input type="text" id="crAddr_${S.run}" data-cr-addr value="${esc(ctx.address || '')}" autocomplete="off"><div class="toolbar"><button class="btn ghost" type="button" data-cr-other-go>Look it up</button></div></div>`;
     const links = (r.links || []).filter(l => /^https:\/\//.test(l.url)).map(l => `<p class="small" style="margin:6px 0 0"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a></p>`).join('');
-    if (r.status === 'weak' || r.status === 'choose') return shell(`<h3>Public records</h3><p class="small" style="margin:0 0 8px">${r.status === 'weak' ? `No clear match for ${nt(r.asked || ctx.address)} on public records, so nothing is shown. Did you mean:` : `More than one place matches ${nt(r.asked || ctx.address)}. Which one?`}</p>
+    if (r.status === 'weak' || r.status === 'choose') return shell(`<h3>Public records</h3><p class="small" style="margin:0 0 8px">${r.status === 'weak' ? `No clear match for ${nt(r.asked || ctx.address)} on public records, so nothing is shown. Did you mean:` : r.finder === 'dcc' ? `The Otago Regional Council's map server is not answering, so these are the Dunedin City Council's rating records for that house number and street. Which one is ${nt(r.asked || ctx.address)}?` : `More than one place matches ${nt(r.asked || ctx.address)}. Which one?`}</p>
       ${(r.candidates || []).map((c, i) => `<button class="btn ghost cr-cand" type="button" data-cr-cand="${i}">${nt(c.label || c.address)}</button>`).join('')}
       <button class="btn link" type="button" data-cr-wrong>None of these</button>${other}`);
     // flats, units and cross-leases: never one picked for Tim
@@ -12925,7 +12932,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ? `<button class="btn ghost cr-cand cr-unit" type="button" data-cr-unit="${i}">${nt(u.address)}<span class="small">Valuation ${nt(u.ref)}${u.legal ? ` · ${nt(u.legal)}` : ''}</span></button>`
         : `<button class="btn ghost cr-cand cr-unit" type="button" data-cr-unit="${i}">Valuation ${nt(u.ref)}${u.legal ? ` · ${nt(u.legal)}` : ''}<span class="small">Address not given in the record</span></button>`).join('')}
       <button class="btn link" type="button" data-cr-wrong>None of these</button>${other}`);
-    if (r.status !== 'ok') return shell(`<h3>Public records</h3><p class="small">${r.status === 'unavailable' ? 'The address finder didn\'t answer just now. Try again in a moment.' : `Nothing found on public records for ${nt(r.asked || ctx.address)}. A new subdivision may not be on the roll yet.`}</p>${links}<div class="toolbar">${goBtn('Look again')}<button class="btn link" type="button" data-cr-wrong>Try another address</button></div>${other}`);
+    if (r.status !== 'ok') return shell(`<h3>Public records</h3><p class="small">${r.status === 'unavailable' ? (orcDown(r) ? ORC_DOWN : 'The address finder didn\'t answer just now. Try again in a moment.') : `Nothing found on public records for ${nt(r.asked || ctx.address)}. A new subdivision may not be on the roll yet.`}</p>${r.status === 'unavailable' ? infoLines(r) : ''}${links}<div class="toolbar">${goBtn('Look again')}<button class="btn link" type="button" data-cr-wrong>Try another address</button></div>${other}`);
     const vals = r.values || [];
     const row = v => { const c = S.conf[v.key], on = S.ticks.has(v.key), ch = S.choice[v.key];
       return `<div class="cr-row ${on ? 'on' : ''}" data-cr-key="${esc(v.key)}">
@@ -12961,8 +12968,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const og = q('[data-cr-other-go]'); if (og) og.addEventListener('click', () => { const a = q('[data-cr-addr]').value.replace(/\s+/g, ' ').trim(); if (a.length >= 3) go(a, true); });
     qq('[data-cr-cand]').forEach(b => b.addEventListener('click', () => { const r = S.data.result, c = r.candidates[+b.dataset.crCand];
       // a weak match is looked up again by its own address; a choice between places with the same address goes back by its number
-      if (r.status === 'choose') go(r.asked || ctx.address, false, false, { candidate: c.index }); else go(c.address, false); }));
-    qq('[data-cr-unit]').forEach(b => b.addEventListener('click', () => { const r = S.data.result, u = r.units[+b.dataset.crUnit]; go(r.asked || ctx.address, false, false, { unitRef: u.ref }); }));
+      // (15 Dec 2026) with the finder whose list it is, so the number means the same place
+      if (r.status === 'choose') go(r.asked || ctx.address, false, false, { candidate: c.index, finder: r.finder }); else go(c.address, false); }));
+    qq('[data-cr-unit]').forEach(b => b.addEventListener('click', () => { const r = S.data.result, u = r.units[+b.dataset.crUnit]; go(r.asked || ctx.address, false, false, { unitRef: u.ref, finder: r.finder }); }));
     qq('[data-cr-tick]').forEach(b => b.addEventListener('change', () => { const k = b.dataset.crTick; if (b.checked) S.ticks.add(k); else S.ticks.delete(k); b.closest('.cr-row').classList.toggle('on', b.checked); }));
     qq('[data-cr-ch]').forEach(b => b.addEventListener('change', () => { if (b.checked) S.choice[b.dataset.crCh] = b.value; }));
     const use = q('[data-cr-use]'); if (!use) return;
@@ -21612,10 +21620,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const cb = $('#ldCouncil');
     if (cb && crAddrOk(String(p.address || ''))) {
       (async () => {
+        let lastPick = false;
         if (p.profile_only) {
           const facts = await profileLoad(p.id);
           if (!facts.some(f => f.source === 'council' || (f.others || []).some(o => o.source === 'council'))) {
             const r = await crFetch(p.address, p.id, false, false);
+            lastPick = !!(r && r.result && ['weak', 'choose', 'choose_unit'].includes(r.result.status));
             if (r && r.lookup_id && r.result && r.result.status === 'ok') {
               let x; try { x = await sb.rpc('agent_lead_council', { p_id: d.id, p_lookup: r.lookup_id }); } catch (e) { x = { error: e }; }
               if (!x.error && x.data && x.data.recorded && $('#ldProfile')) { $('#ldProfile').innerHTML = profileGridHTML(await profileLoad(p.id), [], p.id); wireProf(); }
@@ -21623,10 +21633,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           }
         }
         if (!$('#ldCouncil')) return;
-        const S = crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: 'cached', onUsed: () => redraw('Used. Each one says where it came from.') });
-        // the fold's line says what came back and that nothing is used until he ticks it
-        const sum = () => { const el = $('#ldCouncilSum'); if (!el || !S) return; const n = S.data && S.data.result && S.data.result.status === 'ok' ? (S.data.result.values || []).length : 0; const used = Object.keys(p.found || {}).length;
-          el.textContent = n ? `Public records: ${n} found${used ? `, ${used} used` : ', none used yet'}. Accept what to use` : 'Public records'; };
+        // (15 Dec 2026) when the lookup just made needs Tim to pick the place or the rating unit, the card shows that choice
+        const PICK = ['weak', 'choose', 'choose_unit'];
+        const S = crMount($('#ldCouncil'), { address: p.address, pid: p.id, cur: { title_ref: p.title_ref, pLand: (p.description || {}).pLand }, auto: lastPick ? 'lookup' : 'cached', onUsed: () => redraw('Used. Each one says where it came from.') });
+        // the fold's line says what came back and that nothing is used until he ticks it, or that it needs his pick
+        const sum = () => { const el = $('#ldCouncilSum'); if (!el || !S) return; const st = S.data && S.data.result && S.data.result.status; const n = st === 'ok' ? (S.data.result.values || []).length : 0; const used = Object.keys(p.found || {}).length;
+          el.textContent = n ? `Public records: ${n} found${used ? `, ${used} used` : ', none used yet'}. Accept what to use` : PICK.includes(st) ? 'Public records: needs your pick' : 'Public records'; };
         for (let i = 0; i < 30 && S && S.data && S.data.loading; i++) await new Promise(r => setTimeout(r, 200));
         sum();
       })();

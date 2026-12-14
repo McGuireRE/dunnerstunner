@@ -41,6 +41,15 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
     [norm('9 Sent Street, Balclutha')]: await look('sent', '9 Sent Street, Balclutha'),
     [norm('8 Slow Street, Dunedin')]: { status: 'slow', asked: '8 Slow Street, Dunedin', values: [], sources: [], links: [], info: [] },
   };
+  // (15 Dec 2026) the regional council's address finder not answering: the second way, from the real core and recorded answers
+  { const down = (address, extra, fail) => core.lookup(Object.assign({ address }, extra || {}), { fetch: makeFetch('dcc', fail ? { fail: ['OtagoAddress_Locator'] } : { slow: ['OtagoAddress_Locator'] }), timeoutMs: 300 });
+    RESULTS[norm('1 Wilkinson Street, Liberton')] = await down('1 Wilkinson Street, Liberton');
+    RESULTS[norm('10 Ardmore Street, Wanaka')] = await down('10 Ardmore Street, Wanaka');
+    RESULTS[norm('14 Gladstone Road, Dalmore')] = await down('14 Gladstone Road, Dalmore', null, true);
+    RESULTS[norm('20 Thames Street')] = await down('20 Thames Street');
+    RESULTS[norm('20 Thames Street') + '#0@dcc'] = await down('20 Thames Street', { candidate: 0, finder: 'dcc' });
+    RESULTS[norm('5 Twin Street')] = await down('5 Twin Street');
+    RESULTS[norm('5 Twin Street') + '|27000-10000-B@dcc'] = await down('5 Twin Street', { unitRef: '27000-10000-B', finder: 'dcc' }); }
   // a property whose land area is found as 2071, then (a newer lookup) 2100: the Dunedin answer with its asked address and land area changed
   const keptResult = area => { const r = JSON.parse(JSON.stringify(RESULTS[norm('100 Gladstone Road, Dunedin')])); r.asked = '30 Kept Street, Dunedin';
     const la = r.values.find(v => v.key === 'land_area'); la.value = area; la.display = area.toLocaleString('en-NZ') + ' m²'; la.also = []; return r; };
@@ -301,6 +310,41 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   await p.click('#crStart'); await p.waitForTimeout(500);
   await p.click('[data-cr-wrong]'); await p.fill('[data-cr-addr]', '8 Slow Street, Dunedin'); await p.click('[data-cr-other-go]'); await p.waitForTimeout(500);
   expect(/taking longer than usual\. Try again in a moment/.test(await card()) && !/signal/.test(await card()), 'slow: says so, not no signal');
+
+  // 7g. (15 Dec 2026) the regional council's map server not answering: the card names it, shows what was tried instead, and a pick
+  // from the Dunedin City Council's list goes back with its finder
+  { const bodies = () => p.evaluate(() => JSON.parse(localStorage.getItem('councilBodies') || '[]'));
+    const other = async a => { await p.click('[data-cr-wrong]'); await p.fill('[data-cr-addr]', a); await p.click('[data-cr-other-go]'); await p.waitForTimeout(500); };
+    const ORC_DOWN = "The Otago Regional Council's map server is not answering, so the address could not be found there. Try again in a moment. Everything else here carries on as normal.";
+    await openProp('100 Gladstone Road, Dunedin'); await p.click('#crStart'); await p.waitForTimeout(500);
+    await other('10 Ardmore Street, Wanaka');
+    out.orcDownSlow = (await card()).replace(/\s+/g, ' ');
+    expect(out.orcDownSlow.includes(ORC_DOWN) && /not found by house number and street in the Dunedin City Council's rating records/.test(out.orcDownSlow) && !/taking longer than usual/.test(out.orcDownSlow), 'slow, regional finder down: named, with the info line: ' + out.orcDownSlow);
+    await openProp('100 Gladstone Road, Dunedin'); await p.click('#crStart'); await p.waitForTimeout(500);
+    await other('14 Gladstone Road, Dalmore');
+    out.orcDownUnavail = (await card()).replace(/\s+/g, ' ');
+    expect(out.orcDownUnavail.includes(ORC_DOWN) && /not found by house number and street/.test(out.orcDownUnavail) && !/didn't answer just now/.test(out.orcDownUnavail), 'unavailable, regional finder down: named, with the info line: ' + out.orcDownUnavail);
+    // a pick from the council's records: no score, nothing printing null, the heading says whose records they are
+    await other('20 Thames Street');
+    out.dccChoose = (await card()).replace(/\s+/g, ' ');
+    expect(/these are the Dunedin City Council's rating records for that house number and street\. Which one is 20 Thames Street\?/.test(out.dccChoose) && (await p.$$eval('[data-cr-cand]', e => e.map(x => x.textContent))).join('|') === '20 Thames Street Mosgiel' && !/null|undefined|NaN/.test(out.dccChoose), 'dcc choose: heading, one candidate, nothing null: ' + out.dccChoose);
+    await p.click('[data-cr-cand="0"]'); await p.waitForTimeout(500);
+    let bl = (await bodies()).slice(-1)[0];
+    expect(bl.candidate === 0 && bl.finder === 'dcc' && bl.address === '20 Thames Street', 'the pick goes back with its finder: ' + JSON.stringify(bl));
+    const c2 = (await card()).replace(/\s+/g, ' ');
+    expect((await p.textContent('.cr-match strong')) === '20 Thames Street Mosgiel' && c2.includes("The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one.") && c2.includes("The regional council's own rates and its copy of the valuation are not shown while its server is not answering.") && /\$930,000/.test(await row('capital_value')), 'the picked record shown, with both info lines: ' + c2.slice(0, 300));
+    expect(!/null|undefined|NaN/.test(c2) && !(await p.$('[data-cr-key="rates_orc"]')), 'nothing null, no regional rates');
+    // rating units from the council's records: the unit pick also goes back with its finder
+    await other('5 Twin Street');
+    expect((await p.$$eval('[data-cr-unit]', e => e.map(x => x.textContent.replace(/\s+/g, ' ')))).join('|') === '5 Twin Street DunedinValuation 27000-10000-A|5 Twin Street DunedinValuation 27000-10000-B' && !/null|undefined/.test(await card()), 'dcc units listed, nothing null');
+    await p.click('[data-cr-unit="1"]'); await p.waitForTimeout(500);
+    bl = (await bodies()).slice(-1)[0];
+    expect(bl.unit_ref === '27000-10000-B' && bl.finder === 'dcc' && /\$455,000/.test(await row('capital_value')), 'the unit pick goes back with its finder: ' + JSON.stringify(bl));
+    // a plain lookup carries no finder
+    await other('1 Wilkinson Street, Liberton');
+    bl = (await bodies()).slice(-1)[0];
+    expect(!('finder' in bl) && (await p.textContent('.cr-match strong')) === '1 Wilkinson Street Dunedin' && /\$530,000/.test(await row('capital_value')), 'a plain lookup sends no finder; found the second way');
+    expect(!(await sideways()), 'dcc card at 390 px'); }
 
   // 8. a direct write of found is refused, even for Tim
   const direct = await p.evaluate(async () => { const c = window.supabase.createClient(); const r = await c.from('properties').update({ found: { x: { value: 1 } } }).eq('id', 'PR1'); return r.error && r.error.message; });

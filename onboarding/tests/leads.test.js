@@ -502,6 +502,20 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await p.click('#pfAcceptGo'); await wait(p, 1800); d = await db(p);
   expect(JSON.stringify(prD()) === '["pLand","title_ref"]', '(7 Dec) a second tap uses only what is ticked: ' + JSON.stringify(prD()));
 
+  // ── 9c2. (15 Dec 2026) a lookup that needs Tim's pick (here from the Dunedin City Council's records, the regional finder down):
+  // the folded line says so, and the card shows the choice; nothing is recorded on the profile ──
+  await p.evaluate(([k, v]) => { const m = JSON.parse(localStorage.getItem('councilResults') || '{}'); m[k] = v; localStorage.setItem('councilResults', JSON.stringify(m)); },
+    ['20 pick street', { status: 'choose', asked: '20 Pick Street', unit_ref: null, candidate: null, finder: 'dcc', candidates: [{ index: 0, address: '20 Pick Street Mosgiel', label: '20 Pick Street Mosgiel', score: null }], sources: [{ id: 'orc_locator', name: 'Otago Regional Council address locator', url: 'https://maps.orc.govt.nz/x', status: 'timeout' }], values: [], links: [], info: [] }]);
+  const rk = await cap({ kind: 'seller', address: '20 Pick Street' });
+  await go(p, 'leads/' + rk.id, 2600);
+  out.pickSum = await txt(p, '#ldCouncilSum');
+  expect(out.pickSum === 'Public records: needs your pick', '(15 Dec) the folded line says a pick is needed: ' + out.pickSum);
+  await p.click('#ldCouncilFold summary'); await wait(p, 300);
+  out.pickCard = await txt(p, '#ldCouncil');
+  expect(/Dunedin City Council's rating records for that house number and street/.test(out.pickCard) && !!(await p.$('#ldCouncil [data-cr-cand="0"]')) && !/null|undefined/.test(out.pickCard), '(15 Dec) the card shows the pick, nothing null: ' + out.pickCard.slice(0, 200));
+  d = await db(p); expect(!(d.property_fact_values || []).some(f => f.property_id === rk.property_id && f.source === 'council'), '(15 Dec) nothing recorded from a lookup that needs a pick');
+  expect(!(await side(p)), '(15 Dec) no sideways scroll with the pick at 390 px');
+
   // ── 9d. Accept on the property file's own view (a lead that has become a file) uses the ticked values ──
   await councilFor('22 Accept Road, Kenmure, Dunedin');
   const re = await cap({ kind: 'seller', address: '22 Accept Road, Kenmure, Dunedin' });
