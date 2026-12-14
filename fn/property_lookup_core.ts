@@ -16,15 +16,20 @@ export type RouteResult = { status: number; json?: any; error?: string };
 export type Route = { name: string; get: (url: string, ms: number) => Promise<RouteResult> };   // ms: the time it has
 // routes: per host. routeMemo: per host, until when to use the route without trying directly first (kept by the caller, so it lasts
 // for the life of an edge function instance); after that, one direct try again, so it heals itself if the host is fixed.
-export type Deps = { fetch: FetchFn; now?: () => Date; timeoutMs?: number; deadlineMs?: number; routes?: Record<string, Route>; routeMemo?: Record<string, number>; routeMemoMs?: number };
+// finderMemo: kept by the caller like routeMemo. After the regional council's address finder fails, lookups skip it until orcUntil
+// (FINDER_MEMO_MS) and go straight to the second way; then one real try again.
+export type FinderMemo = { orcUntil?: number; orcError?: string };
+export type Deps = { fetch: FetchFn; now?: () => Date; timeoutMs?: number; deadlineMs?: number; routes?: Record<string, Route>; routeMemo?: Record<string, number>; routeMemoMs?: number; finderMemo?: FinderMemo; finderMemoMs?: number };
 export const ROUTE_MEMO_MS = 10 * 60_000;
+export const FINDER_MEMO_MS = 5 * 60_000;
 export type Value = {
   key: string; group: string; label: string; value: string | number; display: string; kind: string;
   field: string | null; source: string; source_name: string; source_url: string; as_of: string | null; as_of_label: string | null;
   fetched_at: string; note: string; also: { display: string; source_name: string; as_of_label: string | null }[];
 };
 export type Source = { id: string; name: string; url: string; status: string; http?: number; ms?: number; note?: string };
-export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string };
+// finder: which address finder's list a candidate index belongs to ("orc" when not given); see lookup()
+export type LookupInput = { address: string; magicKey?: string; candidate?: number; unitRef?: string; finder?: "orc" | "dcc" };
 
 export const ORC = "https://maps.orc.govt.nz/arcgis/rest/services";
 export const ORC_HZ = "https://services6.arcgis.com/ALxeDxaeNjQo1Mf0/arcgis/rest/services";
@@ -191,6 +196,81 @@ export function dccRatesUrl(matched: string) {
   const prefix = `${first[i]} ${first[i + 1]}`.replace(/'/g, "''");
   return `${DCC}/Rates/FeatureServer/0/query?${new URLSearchParams({ where: `Formatted_address LIKE '${prefix}%'`, outFields: "*", returnGeometry: "false", f: "json" })}`;
 }
+// the Dunedin City Council's own address finder, asked only for a rating record's own address (it is a fuzzy matcher: never trusted
+// to match what Tim typed; its answer is used only when its PropertyID is the record's own)
+export const dccLocatorUrl = (address: string) => `${DCC}/PropertyLocator/GeocodeServer/findAddressCandidates?${new URLSearchParams({ SingleLine: address, maxLocations: "5", outSR: "4326", outFields: "PropertyID", f: "json" })}`;
+
+// ── the second way to find a Dunedin address (Tim, 15 Dec 2026): the Dunedin City Council's rating records by house number and
+// street, matched here by our own rules, never by a score. The council writes "<number> <street name and type> <locality>", no
+// commas, the locality "Dunedin" for every city suburb and a township's own name otherwise; a direction can follow the street type
+// ("14 Gladstone Road Nth Mosgiel"). An older form ("100 GLADSTONE RD, DUNEDIN") is read the same way.
+const TYPE_WORDS: Record<string, string> = { STREET: "STREET", ST: "STREET", ROAD: "ROAD", RD: "ROAD", AVENUE: "AVENUE", AVE: "AVENUE", PLACE: "PLACE", PL: "PLACE", CRESCENT: "CRESCENT", CRES: "CRESCENT", TERRACE: "TERRACE", TCE: "TERRACE", DRIVE: "DRIVE", DR: "DRIVE", LANE: "LANE", LN: "LANE", WAY: "WAY", COURT: "COURT", CT: "COURT", GROVE: "GROVE", GR: "GROVE", CLOSE: "CLOSE", CL: "CLOSE", PARADE: "PARADE", PDE: "PARADE", HIGHWAY: "HIGHWAY", HWY: "HIGHWAY", QUAY: "QUAY", ESPLANADE: "ESPLANADE", RISE: "RISE", ROW: "ROW", SQUARE: "SQUARE", TRACK: "TRACK", VIEW: "VIEW", HEIGHTS: "HEIGHTS" };
+const DIRS: Record<string, string> = { NTH: "NORTH", NORTH: "NORTH", STH: "SOUTH", SOUTH: "SOUTH", E: "EAST", EAST: "EAST", W: "WEST", WEST: "WEST" };
+// places in the city's area that the council names on their own (not "Dunedin"): when Tim types one of these, a row that says only
+// "Dunedin" is not taken as certain (he picks instead). A place missing here only means a suburb row is accepted as the brief allows;
+// a place here that the council writes as "Dunedin" only costs Tim one tap.
+const TOWNSHIPS = new Set(["MOSGIEL", "WARRINGTON", "ROSENEATH", "PORT CHALMERS", "SAWYERS BAY", "CAREYS BAY", "DEBORAH BAY", "SAINT LEONARDS", "BRIGHTON", "OCEAN VIEW", "WALDRONVILLE", "FAIRFIELD", "WAIKOUAITI", "KARITANE", "PUKETERAKI", "WAITATI", "PURAKAUNUI", "LONG BEACH", "ARAMOANA", "SEACLIFF", "MIDDLEMARCH", "OUTRAM", "MOMONA", "ALLANTON", "EAST TAIERI", "NORTH TAIERI", "WINGATUI", "HENLEY", "TAIERI MOUTH", "PORTOBELLO", "MACANDREW BAY", "BROAD BAY", "OTAKOU"]);
+const meanings = (t: string) => [t, TYPE_WORDS[t], DIRS[t], t === "ST" ? "SAINT" : null, t === "MT" ? "MOUNT" : null].filter(Boolean) as string[];
+const sameTok = (a: string, b: string) => a === b || meanings(a).some((m) => meanings(b).includes(m));
+function addrTokens(s: unknown): string[][] {
+  const t = String(s ?? "").toUpperCase().replace(/'/g, "").trim().replace(/^(FLAT|UNIT|APARTMENT|APT)\.?\s+[0-9A-Z]+\s*,?\s*/, "").replace(/^[0-9A-Z]+\s*\/\s*/, "");
+  return t.split(",").map((seg) => seg.replace(/[^A-Z0-9 ]/g, " ").trim().split(/\s+/).filter(Boolean)).filter((a) => a.length);
+}
+// a locality for comparing: "St" read as "Saint", postcodes and "Dunedin", "Otago", "New Zealand", "NZ" left out
+function locKey(toks: string[]): string {
+  const out: string[] = [];
+  for (let i = 0; i < toks.length; i++) {
+    const w = toks[i] === "ST" ? "SAINT" : toks[i] === "MT" ? "MOUNT" : toks[i];
+    if (/^\d{4}$/.test(w) || w === "DUNEDIN" || w === "OTAGO" || w === "NZ") continue;
+    if (w === "NEW" && toks[i + 1] === "ZEALAND") { i++; continue; }
+    out.push(w);
+  }
+  return out.join(" ");
+}
+// what Tim typed: the house number (with its letter), the street through its type word (and a direction straight after it), and the
+// localities after it (after the type word or after commas). With no type word, the whole first part is the street.
+export function typedParts(asked: unknown): { number: string; street: string[]; dir: boolean; locs: string[] } | null {
+  const segs = addrTokens(asked), first = segs[0] || [];
+  if (!first.length || !/^\d+[A-Z]?$/.test(first[0])) return null;
+  let end = -1;
+  for (let i = 2; i < first.length; i++) if (TYPE_WORDS[first[i]]) { end = i; while (end + 1 < first.length && TYPE_WORDS[first[end + 1]] && first[end + 1] !== "ST") end++; break; }
+  if (end < 0) end = first.length - 1;
+  if (end < 1) return null;
+  let dir = false;
+  if (end + 1 < first.length && DIRS[first[end + 1]]) { end++; dir = true; }
+  const locs = [first.slice(end + 1), ...segs.slice(1)].map(locKey).filter(Boolean);
+  return { number: first[0], street: first.slice(1, end + 1), dir, locs };
+}
+// one council address against what Tim typed: the same number and street (through the type word, and the same direction or none);
+// what is left is its locality
+function rowFit(t: { number: string; street: string[]; dir: boolean; locs: string[] }, address: unknown) {
+  const toks = addrTokens(address).flat();
+  if (toks[0] !== t.number) return null;
+  for (let k = 0; k < t.street.length; k++) if (!toks[k + 1] || !sameTok(toks[k + 1], t.street[k])) return null;
+  const rest = toks.slice(t.street.length + 1), loc = locKey(rest);
+  // a direction Tim didn't type is another street ("Gladstone Road Nth"), unless it is the start of the place he typed ("East Taieri")
+  if (!t.dir && rest.length && DIRS[rest[0]] && !t.locs.includes(loc)) return null;
+  return { dunedin: rest.filter((w) => !/^\d{4}$/.test(w)).join(" ") === "DUNEDIN", loc };
+}
+const byAddr = (a: any, b: any) => { const x = str(a.Formatted_address), y = str(b.Formatted_address); if (x !== y) return x < y ? -1 : 1; const p = str(a.VGNumber), q = str(b.VGNumber); return p < q ? -1 : p > q ? 1 : 0; };
+// the rows that are the same street (offer: up to 5, in a fixed order, so an index means the same row next time), and of those the
+// certain ones: its locality is exactly "Dunedin" (a city suburb Tim typed can't be checked against that), or a place Tim typed.
+// A place Tim typed that is another row's own place wins over "Dunedin"; so does a township Tim typed that no row names.
+export function dccMatch(asked: unknown, rowsIn: any[]): { certain: any[]; offer: any[] } {
+  const t = typedParts(asked); if (!t) return { certain: [], offer: [] };
+  const seen = new Set<string>(); const rows = rowsIn.filter((r) => { const k = String(r.Property_ID ?? "") + "|" + refKey(r.VGNumber); if (seen.has(k)) return false; seen.add(k); return true; });
+  const fits = rows.map((r) => ({ r, f: rowFit(t, r.Formatted_address) })).filter((x): x is { r: any; f: { dunedin: boolean; loc: string } } => !!x.f).sort((a, b) => byAddr(a.r, b.r));
+  const placeRow = fits.some((x) => x.f.loc && t.locs.includes(x.f.loc));
+  const township = t.locs.some((l) => TOWNSHIPS.has(l));
+  const certain = fits.filter((x) => (x.f.loc && t.locs.includes(x.f.loc)) || (x.f.dunedin && !placeRow && !township)).map((x) => x.r);
+  return { certain, offer: fits.slice(0, 5).map((x) => x.r) };
+}
+export const DCC_FOUND_INFO = "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one.";
+export const DCC_NO_ORC_INFO = "The regional council's own rates and its copy of the valuation are not shown while its server is not answering.";
+export const DCC_CHOOSE_INFO = "The Otago Regional Council's address finder is not answering, so these are the Dunedin City Council's rating records for that house number and street.";
+export const DCC_NONE_INFO = "The Otago Regional Council's address finder is not answering, and this address was not found by house number and street in the Dunedin City Council's rating records.";
+export const DCC_RATES_DOWN_INFO = "The Otago Regional Council's address finder is not answering, and the Dunedin City Council's rating records did not answer either.";
+export const DCC_NO_POINT_INFO = "The Otago Regional Council's address finder is not answering. The Dunedin City Council's rating records have this property, but it could not be placed on the map.";
 
 // ── address suggestions (ORC locator, all of Otago) ──
 export async function suggest(text: string, deps: Deps) {
@@ -250,25 +330,51 @@ export async function lookup(input: LookupInput, deps: Deps) {
   // every call gets what is left of the deadline, at most one call's timeout
   const get = (url: string) => getJson(url, Object.assign({}, deps, { timeoutMs: Math.max(1, Math.min(deps.timeoutMs ?? CALL_TIMEOUT_MS, end - Date.now())) }));
   const sources: Source[] = []; const values: Value[] = []; const links: { label: string; url: string }[] = []; const info: string[] = [];
-  const base = { asked, unit_ref: input.unitRef || null, candidate: input.candidate ?? null };
+  // finder is added once an address finder has answered: "orc" (the regional council's) or "dcc" (the second way)
+  const base: { asked: string; unit_ref: string | null; candidate: number | null; finder?: string } = { asked, unit_ref: input.unitRef || null, candidate: input.candidate ?? null };
   const track = (id: string, name: string, url: string, r: any, found: boolean | null, note?: string) => {
     sources.push({ id, name, url, status: !r.ok ? (r.error === "timeout" ? "timeout" : "failed") : found === false ? "none" : "ok", http: r.status, ms: r.ms, note: note || (!r.ok ? r.error : undefined) });
   };
   if (asked.length < 3) return { status: "no_address", ...base, sources, values, links, info };
 
-  // 1. the address and its point (strong matches only; the matched address is always returned)
+  // 1. the address and its point (strong matches only; the matched address is always returned). The regional council's address
+  // finder first, unchanged whenever it answers. Only when it doesn't (or didn't a moment ago, finderMemo), the second way: the
+  // Dunedin City Council's rating records by house number and street (dccWay). A candidate index belongs to the list of the finder
+  // named with it ("orc" when none is named); a pick from the council's list goes straight to the second way.
   const gUrl = geocodeUrl(asked, input.magicKey);
-  const g = await get(gUrl);
-  const cands = g.ok ? (g.data?.candidates || []).filter((c: any) => c && c.location && Number.isFinite(+c.location.x) && Number.isFinite(+c.location.y)) : [];
-  track("orc_locator", "Otago Regional Council address locator", gUrl, g, g.ok ? cands.length > 0 : null);
-  if (!g.ok) return { status: g.error === "timeout" ? "slow" : "unavailable", ...base, sources, values, links, info };
+  const ORC_LOC = "Otago Regional Council address locator";
+  const fm = deps.finderMemo;
+  const pickedDcc = input.finder === "dcc" && (input.candidate != null || !!input.unitRef);
+  let g: GetResult | null = null, orcErr: string | undefined;
+  if (pickedDcc) sources.push({ id: "orc_locator", name: ORC_LOC, url: gUrl, status: "failed", note: "not asked: you chose from the Dunedin City Council's records" });
+  else if (fm && (fm.orcUntil || 0) > Date.now()) { orcErr = fm.orcError; sources.push({ id: "orc_locator", name: ORC_LOC, url: gUrl, status: orcErr === "timeout" ? "timeout" : "failed", note: "not asked: it did not answer a moment ago" }); }
+  else {
+    g = await get(gUrl);
+    if (fm) { if (g.ok) { delete fm.orcUntil; delete fm.orcError; } else { fm.orcUntil = Date.now() + (deps.finderMemoMs ?? FINDER_MEMO_MS); fm.orcError = g.error; } }
+    if (!g.ok) orcErr = g.error;
+  }
+  let x = 0, y = 0, wkid = 4326, matched = "", score: number | null = null;
+  let dcc: { row: any; ratesR: GetResult; ratesUrl: string; units: number; unitNote: string | null } | null = null;
+  if (!g || !g.ok) {
+    if (g) track("orc_locator", ORC_LOC, gUrl, g, null);
+    const failed = () => ({ status: orcErr === "timeout" ? "slow" : "unavailable", ...base, sources, values, links, info });
+    // an index from the regional finder's list is never read against the council's
+    if (input.candidate != null && !pickedDcc) return failed();
+    const w = await dccWay(failed);
+    if ("done" in w) return w.done;
+    dcc = w.pick; x = w.x; y = w.y; matched = str(w.pick.row.Formatted_address);
+    base.finder = "dcc";
+  } else {
+  base.finder = "orc";
+  const cands = (g.data?.candidates || []).filter((c: any) => c && c.location && Number.isFinite(+c.location.x) && Number.isFinite(+c.location.y));
+  track("orc_locator", ORC_LOC, gUrl, g, cands.length > 0);
   // the same address text at two different places (the same street name in two towns) is two candidates, not one
   const seen = new Set<string>(); const list = cands.slice().sort((a: any, b: any) => (+b.score || 0) - (+a.score || 0))
     .filter((c: any) => { const k = str(c.address).toUpperCase() + "@" + (+c.location.x).toFixed(4) + "," + (+c.location.y).toFixed(4); if (seen.has(k)) return false; seen.add(k); return true; })
     .map((c: any, i: number) => ({ index: i, address: str(c.address), label: str(c.address), score: Math.round((+c.score || 0) * 100) / 100, x: +c.location.x, y: +c.location.y }));
   if (!list.length) return { status: "not_found", ...base, sources, values, links, info };
   const strong = list.filter((c: any) => c.score >= MIN_SCORE);
-  const wkid = +(g.data?.spatialReference?.latestWkid || g.data?.spatialReference?.wkid || 4326);
+  wkid = +(g.data?.spatialReference?.latestWkid || g.data?.spatialReference?.wkid || 4326);
   let best: any = null;
   if (input.candidate != null) {
     best = strong.find((c: any) => c.index === input.candidate) || null;
@@ -278,8 +384,51 @@ export async function lookup(input: LookupInput, deps: Deps) {
     if (strong.length > 1 && !input.magicKey && strong[0].score - strong[1].score < 1) return { status: "choose", ...base, candidates: await labelled(strong.slice(0, 5)), sources, values, links, info };
     best = strong[0];
   }
-  const { x, y } = best;
-  const matched = best.address;
+  x = best.x; y = best.y; matched = best.address; score = best.score;
+  }
+
+  // the second way: rating records by house number and street, our own strict match, then the council's own point for that record
+  async function dccWay(failed: () => any): Promise<{ done: any } | { pick: { row: any; ratesR: GetResult; ratesUrl: string; units: number; unitNote: string | null }; x: number; y: number }> {
+    const fail = (line: string) => { info.push(line); return { done: failed() }; };
+    const rUrl = dccRatesUrl(asked);
+    if (!rUrl) return fail(DCC_NONE_INFO);
+    const rR = await get(rUrl);
+    const rows = rR.ok ? attrs(rR.data) : [];
+    const m = dccMatch(asked, rows);
+    track("dcc_rates", "Dunedin City Council rates", rUrl, rR, rR.ok ? m.offer.length > 0 : null, "found by house number and street");
+    if (!rR.ok) return fail(DCC_RATES_DOWN_INFO);
+    const dbase = () => Object.assign(base, { finder: "dcc" });
+    const units = () => m.certain.map((r) => ({ ref: str(r.VGNumber), address: str(r.Formatted_address) || null, legal: null, title: null }));
+    const chooseUnit = () => ({ done: { status: "choose_unit", ...dbase(), matched_address: str(m.certain[0].Formatted_address), units: units(), sources, values, links, info: [DCC_CHOOSE_INFO, ...info] } });
+    const choose = () => {
+      const texts = m.offer.map((r) => str(r.Formatted_address).toUpperCase());
+      const candidates = m.offer.map((r, i) => { const a = str(r.Formatted_address); return { index: i, address: a, label: texts.filter((t) => t === a.toUpperCase()).length > 1 ? `${a} (valuation ${str(r.VGNumber)})` : a, score: null }; });
+      return { done: { status: "choose", ...dbase(), candidates, sources, values, links, info: [DCC_CHOOSE_INFO, ...info] } };
+    };
+    let row: any = null, unitNote: string | null = null;
+    if (input.candidate != null) {
+      row = m.offer[input.candidate] || null;
+      if (!row) return m.offer.length ? choose() : fail(DCC_NONE_INFO);
+    } else if (input.unitRef && m.certain.length) {
+      row = m.certain.find((r) => sameRef(r.VGNumber, input.unitRef)) || null;
+      if (!row) return chooseUnit();
+    } else if (m.certain.length > 1) {
+      // several rating units at the address: one is used only when the unit Tim typed matches the council's own address for it
+      const typed = parseUnit(asked);
+      const hits = typed ? m.certain.filter((r) => { const pu = parseUnit(str(r.Formatted_address)); return pu && pu.unit === typed.unit && pu.number === typed.number; }) : [];
+      if (hits.length !== 1) return chooseUnit();
+      row = hits[0]; unitNote = `Matched to unit ${typed!.unit} by the council's own address for it.`;
+    } else if (m.certain.length) row = m.certain[0];
+    else if (m.offer.length) return choose();
+    else return fail(DCC_NONE_INFO);
+    // the point: the council's own address finder, asked for the record's own address, used only for that same property
+    const lUrl = dccLocatorUrl(str(row.Formatted_address));
+    const lR = row.Property_ID != null ? await get(lUrl) : ({ ok: false, error: "no property id", ms: 0, at: "" } as GetResult);
+    const c = lR.ok ? (lR.data?.candidates || []).find((k: any) => k && k.location && Number.isFinite(+k.location.x) && Number.isFinite(+k.location.y) && k.attributes && k.attributes.PropertyID != null && String(k.attributes.PropertyID).trim() === String(row.Property_ID).trim()) : null;
+    track("dcc_locator", "Dunedin City Council address finder", lUrl, lR, lR.ok ? !!c : null);
+    if (!c) return fail(DCC_NO_POINT_INFO);
+    return { pick: { row, ratesR: rR, ratesUrl: rUrl, units: Math.max(1, m.certain.length), unitNote }, x: +c.location.x, y: +c.location.y };
+  }
   // candidates whose text is the same get the council area added, so Tim can tell them apart
   async function labelled(cs: any[]) {
     const texts = cs.map((c) => c.address.toUpperCase()); const dup = (t: string) => texts.filter((z) => z === t).length > 1;
@@ -293,14 +442,15 @@ export async function lookup(input: LookupInput, deps: Deps) {
   // 2. at the point, all at once: ORC Properties (every Otago council's roll), LINZ property boundaries, and the ORC hazard maps
   const orcUrl = pointQuery(ORC, "PropertyExternal/MapServer/0", x, y, wkid);
   const linzUrl = pointQuery(LINZ, "LINZ_NZ_Property_Boundaries/FeatureServer/0", x, y, wkid);
-  const orcP = get(orcUrl), linzP = get(linzUrl);
+  // on the second way ORC Properties is not asked: its server is the one not answering, and it would only use up the deadline
+  const orcP = dcc ? null : get(orcUrl), linzP = get(linzUrl);
   const hazP = orcHazards(x, y, wkid, get, track);
-  const orcR = await orcP;
+  const orcR: GetResult = orcP ? await orcP : { ok: false, error: "not asked", ms: 0, at: (deps.now ? deps.now() : new Date()).toISOString() };
   const orcAll = orcR.ok ? attrs(orcR.data).filter((a) => a.RatingAuthority && String(a.RatingAuthority).toUpperCase() !== "NA") : [];
   // one entry per rating unit
   const orcUnits: any[] = []; orcAll.forEach((a) => { if (!orcUnits.some((u) => sameRef(u.ValuationReference || u.VNZ, a.ValuationReference || a.VNZ))) orcUnits.push(a); });
-  track("orc_properties", "Otago Regional Council, ORC Properties", orcUrl, orcR, orcR.ok ? orcUnits.length > 0 : null, orcUnits.length > 1 ? `${orcUnits.length} rating units at this point` : undefined);
-  let council = orcUnits.length ? councilId(orcUnits[0].RatingAuthority) : null;
+  track("orc_properties", "Otago Regional Council, ORC Properties", orcUrl, orcR, orcR.ok ? orcUnits.length > 0 : null, dcc ? "not asked: the regional council's map server is not answering" : orcUnits.length > 1 ? `${orcUnits.length} rating units at this point` : undefined);
+  let council = dcc ? "DCC" : orcUnits.length ? councilId(orcUnits[0].RatingAuthority) : null;
   const linzR: any = await linzP;
   const linzRows = linzR.ok ? attrs(linzR.data) : [];
   if (!council && linzRows.length) council = councilId(linzRows[0].territorial_authority);
@@ -313,14 +463,17 @@ export async function lookup(input: LookupInput, deps: Deps) {
   }
 
   // 3. the council's own layer (one query), used to settle which rating unit when there are several
-  const layer = council ? councilLayer(council, matched, x, y, wkid) : null;
-  const layerP = layer ? get(layer.url) : null;
+  // (on the second way: the rates answer already in hand, never fetched twice)
+  const layer0 = council ? councilLayer(council, matched, x, y, wkid) : null;
+  const layer = layer0 && dcc ? Object.assign(layer0, { url: dcc.ratesUrl }) : layer0;
+  const layerP = layer ? (dcc ? Promise.resolve(dcc.ratesR) : get(layer.url)) : null;
   // only the unit Tim typed counts: the address finder's own match may have picked one flat for him
   const typed = parseUnit(asked);
-  let orc: any = null, unitNote: string | null = null;
+  let orc: any = null, unitNote: string | null = dcc ? dcc.unitNote : null;
   const layerR: any = layerP ? await layerP : null;
   const layerRows = layer && layerR?.ok ? (layer.pick ? layer.pick(attrs(layerR.data)) : attrs(layerR.data)) : [];
-  if (input.unitRef) {
+  if (dcc) { /* the rating unit was settled by the council's own record */ }
+  else if (input.unitRef) {
     orc = orcUnits.find((u) => sameRef(u.ValuationReference || u.VNZ, input.unitRef)) || null;
     if (!orc && orcUnits.length) return { status: "choose_unit", ...base, matched_address: matched, units: unitList(), sources, values, links, info };
   } else if (orcUnits.length > 1) {
@@ -341,7 +494,7 @@ export async function lookup(input: LookupInput, deps: Deps) {
       return { ref, address: (c && layer ? layer.addr(c) : "") || orcAddr(u) || null, legal: str(u.LegalDescription) || null, title: str(u.CertificateOfTitle) || null };
     });
   }
-  const ref = str(orc?.ValuationReference || orc?.VNZ) || null;
+  const ref = (dcc ? str(dcc.row.VGNumber) : str(orc?.ValuationReference || orc?.VNZ)) || null;
   // LINZ: the record for this rating unit; with several and no ORC unit to tie to, Tim chooses
   let linz: any = null;
   if (ref) { linz = linzRows.find((a) => sameRef(a.valuation_reference, ref)) || null; if (!linz && linzRows.length) info.push("The LINZ record at this point doesn't carry this rating unit's valuation reference, so nothing is used from it."); }
@@ -358,9 +511,10 @@ export async function lookup(input: LookupInput, deps: Deps) {
   let cRow: any = null, cs: any = null;
   if (layer) {
     let note: string | undefined;
-    if (!lref) note = "not cross-checked: no valuation reference";
+    if (dcc) cRow = dcc.row;   // already tracked, as the record the address was found by
+    else if (!lref) note = "not cross-checked: no valuation reference";
     else { const hit = layerRows.filter((a) => sameRef(a[layer.refField], lref)); cRow = hit[0] || null; if (!cRow && layerRows.length) note = "valuation reference did not match; nothing used from this layer"; }
-    track(layer.id, layer.name, layer.url, layerR, layerR.ok ? !!cRow : null, note);
+    if (!dcc) track(layer.id, layer.name, layer.url, layerR, layerR.ok ? !!cRow : null, note);
     if (cRow) cs = { id: layer.id, name: layer.name, url: layer.url, at: layerR.at, asOf: layer.asOf(cRow), asOfLabel: layer.asOfLabel(cRow) };
   }
   const unitAddress = (cRow && layer ? layer.addr(cRow) : "") || orcAddr(orc) || null;
@@ -411,7 +565,7 @@ export async function lookup(input: LookupInput, deps: Deps) {
   const areaC = (n: number | null, s: any) => (n == null || n <= 0 ? null : C(Math.round(n), m2(n), s));
   const textC = (t: unknown, s: any) => (str(t) ? C(str(t), str(t), s) : null);
 
-  pick("valuation_ref", "Title and land", "Valuation reference", "fact", null, [textC(orc?.ValuationReference || orc?.VNZ, orcS), textC(linz?.valuation_reference, linzS)], () => "", sameRefC);
+  pick("valuation_ref", "Title and land", "Valuation reference", "fact", null, dcc ? [textC(cr?.VGNumber, cs), textC(linz?.valuation_reference, linzS)] : [textC(orc?.ValuationReference || orc?.VNZ, orcS), textC(linz?.valuation_reference, linzS)], () => "", sameRefC);
   // the title: LINZ, then the council's own; ORC's single title is a hint only, so it is shown beside but never offered
   pick("title_ref", "Title and land", "Title reference", "fact", "title_ref", [textC(linz?.title_no, linzS), textC(council === "WDC" ? cr?.CERT_TITLE : council === "QLDC" ? cr?.titles : null, cs)], () => "The title document is the authority.", sameText);
   const tv = values.find((v) => v.key === "title_ref"), ot = textC(orc?.CertificateOfTitle, orcS);
@@ -447,13 +601,14 @@ export async function lookup(input: LookupInput, deps: Deps) {
   if (council === "CDC") info.push("Clutha District Council's public property layer is updated less often than its rates; check the date beside each value.");
   if (!council && taName) info.push(`This property is in ${taName}, outside the councils this lookup knows. Only the LINZ record is shown.`);
   if (unitNote) info.unshift(unitNote);
+  if (dcc) info.unshift(DCC_FOUND_INFO, DCC_NO_ORC_INFO);
   info.push("Floor area, year built, bedrooms and owners' names are not published by councils. They come from the title, the LIM and your inspection.");
   const credits = ["Otago Regional Council"]; if (linz) credits.push(LINZ_CREDIT); if (council && cs) credits.push(COUNCILS[council].name);
   const order = ["Title and land", "Council rating valuation", "Rates", "Plan and hazards"];
   values.sort((a, b) => order.indexOf(a.group) - order.indexOf(b.group));
   return {
-    status: values.length ? "ok" : "not_found", ...base, matched_address: matched, unit_address: unitAddress, units_here: orcUnits.length,
-    score: best.score, point: { x, y, wkid },
+    status: values.length ? "ok" : "not_found", ...base, matched_address: matched, unit_address: unitAddress, units_here: dcc ? dcc.units : orcUnits.length,
+    score, point: { x, y, wkid },
     council: council ? COUNCILS[council].name : taName, council_id: council, valuation_ref: lref,
     values, sources, links, info, credits,
   };

@@ -90,6 +90,49 @@ SCENARIOS.dunedinHazards = Object.assign({}, SCENARIOS.dunedin, {
   },
 });
 
+// ── the second way (15 Dec 2026): the regional council's address finder not answering, Dunedin addresses found by house number and
+// street in the Dunedin City Council's rating records, placed by the council's own address finder. The rating rows below are as the
+// council returned them from a browser in Dunedin on 15 Dec 2026 (padded strings kept); fields it was not asked for are left out.
+// Invented (not recorded): Assessment_Number, Total_rates, Land_Use and Rateable_Year for rows other than 1 Wilkinson Street; the
+// points for 25 Gourley Street, 22 MacLeod Avenue and 523 Pine Hill Road; the LINZ record (valuation reference, title, legal
+// description, area); the 2GP zone; and the whole "5 Twin Street" scenario (two rating units at one address).
+const DCC_ROWS = {
+  '1 WILKINSON': feat({ OBJECTID: 101, Assessment_Number: 2014323, Formatted_address: '1 Wilkinson Street Dunedin                  ', Diff_Category: 'Residential', Land_Use: '91   ', Land_Use_Descript: 'Residential : Single Unit excluding bach      ', Rateable_Value: 530000, Rateable_Year: '2026-2027 ', Area_Ha: 0.0844, Total_rates: 3994.73, Assessment_ID: 14323, Property_ID: 5014323, VGNumber: '26780-59000   ' }),
+  '25 GOURLEY': feat({ OBJECTID: 102, Formatted_address: '25 Gourley Street Dunedin            ', Rateable_Value: 680000, Rateable_Year: '2026-2027 ', Area_Ha: 0.0436, Total_rates: 4410.2, Property_ID: 5059653, VGNumber: '27500-71500    ' }),
+  '523 PINE': feat({ OBJECTID: 103, Formatted_address: '523 Pine Hill Road Dunedin           ', Rateable_Value: 780000, Rateable_Year: '2026-2027 ', Area_Ha: 0.2023, Total_rates: 4980.5, Property_ID: 5011825, VGNumber: '26750-52500    ' }),
+  '22 MACLEOD': feat({ OBJECTID: 104, Formatted_address: '22 MacLeod Avenue Dunedin            ', Rateable_Value: 1150000, Rateable_Year: '2026-2027 ', Area_Ha: 0.2, Total_rates: 6201.9, Property_ID: 5140129, VGNumber: '27841-52633    ' }),
+  '20 THAMES': feat({ OBJECTID: 105, Formatted_address: '20 Thames Street Mosgiel             ', Land_Use_Descript: 'Residential : Multi Unit   ', Rateable_Value: 930000, Rateable_Year: '2026-2027 ', Area_Ha: 0.0971, Total_rates: 5320.4, Property_ID: 5056556, VGNumber: '28020-08500    ' }),
+  '14B GLADSTONE': feat({ OBJECTID: 106, Formatted_address: '14B Gladstone Road Dunedin           ', Rateable_Value: 475000, Rateable_Year: '2026-2027 ', Area_Ha: 0.0845, Total_rates: 3601.1, Property_ID: 5116400, VGNumber: '26780-32500-B  ' }),
+  '14 GLADSTONE': feat({ OBJECTID: 107, Formatted_address: '14 Gladstone Road Nth Mosgiel        ', Rateable_Value: 610000, Rateable_Year: '2026-2027 ', Area_Ha: 0.07, Total_rates: 3800, Property_ID: 5054699, VGNumber: '28010-01400    ' }),
+  '5 TWIN': feat({ OBJECTID: 108, Formatted_address: '5 Twin Street Dunedin   ', Rateable_Value: 410000, Rateable_Year: '2026-2027', Area_Ha: 0.03, Total_rates: 2900, Property_ID: 5999001, VGNumber: '27000-10000-A' },
+    { OBJECTID: 109, Formatted_address: '5 Twin Street Dunedin   ', Rateable_Value: 455000, Rateable_Year: '2026-2027', Area_Ha: 0.03, Total_rates: 3100, Property_ID: 5999002, VGNumber: '27000-10000-B' }),
+  '10 ARDMORE': NONE,
+};
+const dccPoint = (address, id, x, y) => ({ spatialReference: { wkid: 4326, latestWkid: 4326 }, candidates: [{ address, location: { x, y }, score: 100, attributes: { PropertyID: id } }] });
+// the council's address finder, by the SingleLine asked (lower case); anything else gets candidates: []
+const DCC_LOCATOR = {
+  '1 wilkinson street dunedin': { spatialReference: { wkid: 4326, latestWkid: 4326 }, candidates: [{ address: '1 Wilkinson Street Dunedin', location: { x: 170.517733791844, y: -45.844993138498 }, score: 100, attributes: { PropertyID: 5014323 } }] },
+  '25 gourley street dunedin': dccPoint('25 Gourley Street Dunedin', 5059653, 170.4932, -45.8935),
+  '22 macleod avenue dunedin': dccPoint('22 MacLeod Avenue Dunedin', 5140129, 170.4703, -45.8571),
+  '523 pine hill road dunedin': dccPoint('523 Pine Hill Road Dunedin', 5011825, 170.5236, -45.8327),
+  '20 thames street mosgiel': dccPoint('20 Thames Street Mosgiel', 5056556, 170.36064, -45.86942),
+  '14b gladstone road dunedin': dccPoint('14B Gladstone Road Dunedin', 5116400, 170.51846, -45.85428),
+  '41 clyde street roseneath': dccPoint('41 Clyde Street Roseneath', 5058020, 170.60406, -45.82644),
+  '15 view street warrington': dccPoint('15 View Street Warrington', 5132713, 170.59335, -45.71209),
+  '5 twin street dunedin': { spatialReference: { wkid: 4326 }, candidates: [{ address: '5 Twin Street Dunedin', location: { x: 170.5, y: -45.86 }, score: 100, attributes: { PropertyID: 5999001 } }, { address: '5 Twin Street Dunedin', location: { x: 170.5001, y: -45.8601 }, score: 100, attributes: { PropertyID: 5999002 } }] },
+};
+SCENARIOS.dcc = {
+  asked: '1 Wilkinson Street, Liberton',
+  // the regional council's finder: only used when a test lets it answer (normally it is made to time out or fail)
+  locator: { spatialReference: { wkid: 4326, latestWkid: 4326 }, candidates: [{ address: '1 Wilkinson Street, Liberton, Dunedin', location: { x: 170.5177, y: -45.845 }, score: 100 }] },
+  orc: NONE,
+  dccRatesBy: DCC_ROWS, dccLocator: DCC_LOCATOR,
+  linz: feat({ valuation_reference: '26780/59000', legal_description: 'Lot 12 DP 4567', title_no: 'OT1B/234', title_type: 'Freehold', territorial_authority: 'Dunedin City', area: 846.2 }),
+  dccZone: { 0: feat({ Zone: 'Residential', Sub_Zone: 'General Residential 1', Name: 'General Residential 1' }) },
+  dccHaz: {},
+  hazards: {},
+};
+
 function respond(body, status) {
   const text = typeof body === 'string' ? body : JSON.stringify(body);
   return { ok: (status || 200) >= 200 && (status || 200) < 300, status: status || 200, text: async () => text };
@@ -107,11 +150,14 @@ function makeFetch(name, opts) {
     for (const [frag, st] of Object.entries(opts.http || {})) if (url.includes(frag)) return respond({ error: { code: st } }, st);
     const u = new URL(url), p = u.pathname;
     if (p.endsWith('/GeocodeServer/suggest')) return respond({ suggestions: s && s.locator ? s.locator.candidates.map((c, i) => ({ text: c.address, magicKey: 'mk' + i })) : [] });
+    if (p.endsWith('/PropertyLocator/GeocodeServer/findAddressCandidates')) return respond((s.dccLocator || {})[(u.searchParams.get('SingleLine') || '').toLowerCase()] || { spatialReference: { wkid: 4326, latestWkid: 4326 }, candidates: [] });
     if (p.endsWith('/findAddressCandidates')) return respond(s.locator);
     if (p.includes('/PropertyExternal/MapServer/0/query')) return respond(s.orc || NONE);
     if (p.includes('/LINZ_NZ_Property_Boundaries/FeatureServer/0/query')) return respond(s.linz || NONE);
     if (p.includes('/Otago_Boundaries/MapServer/3/query')) { const gx = (u.searchParams.get('geometry') || '').split(',')[0]; return respond((s.boundaries || {})[String(+gx)] || NONE); }
-    if (p.includes('/Public/Rates/FeatureServer/0/query')) { const w = u.searchParams.get('where') || ''; return respond(/^Formatted_address LIKE '100 GLADSTONE%'$/.test(w) ? s.dccRates : NONE); }
+    if (p.includes('/Public/Rates/FeatureServer/0/query')) { const w = u.searchParams.get('where') || '';
+      if (s.dccRatesBy) { const m2 = w.match(/^Formatted_address LIKE '(.+)%'$/); return respond((m2 && s.dccRatesBy[m2[1]]) || NONE); }
+      return respond(/^Formatted_address LIKE '100 GLADSTONE%'$/.test(w) ? s.dccRates : NONE); }
     let m = p.match(/SecondGenerationPlan_Zones\/MapServer\/(\d+)\/query/); if (m) return respond((s.dccZone || {})[m[1]] || NONE);
     m = p.match(/SecondGenerationPlan_OverlayZones\/MapServer\/(\d+)\/query/); if (m) return respond((s.dccHaz || {})[m[1]] || NONE);
     if (p.includes('/WDC_PARCELS_view/FeatureServer/0/query')) return respond(s.wdc || NONE);

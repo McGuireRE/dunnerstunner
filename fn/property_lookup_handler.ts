@@ -2,11 +2,14 @@
 //   GET  ?health=1      whether each upstream host answers (cached for a minute, so repeated anonymous calls can't hammer
 //                       the councils); no property data, no database writes
 //   POST, agent only:  { mode: "suggest", text }
-//                       { mode: "lookup", address, magicKey?, candidate?, unit_ref?, property_id?, fresh? }
+//                       { mode: "lookup", address, magicKey?, candidate?, unit_ref?, finder?, property_id?, fresh? }
 // A lookup reuses a stored one for the same address (and the same choice of address and unit) less than 30 days old, unless Tim
 // asks to look again (fresh). However asked, the same address is fetched from the councils at most once a minute: a repeat within
 // the minute gets the stored answer. Every fresh lookup is saved, so the page and agent_council_accept work from what was stored.
-import { health, lookup, suggest, type Route } from "./property_lookup_core.ts";
+// finder ("orc" or "dcc", 15 Dec 2026): which address finder's list a candidate or unit choice came from; part of "the same choices".
+// A lookup found the second way (finder "dcc", the regional council's address finder not answering) is reused only by the
+// once-a-minute rule, never by the 30-day one, so a later look tries the regional council again.
+import { health, lookup, suggest, type FinderMemo, type Route } from "./property_lookup_core.ts";
 
 export type Stored = { id: string; created_at: string; status: string; property_id: string | null; result: any };
 export type HandlerDeps = {
@@ -17,6 +20,7 @@ export type HandlerDeps = {
   save: (row: Record<string, unknown>) => Promise<{ id: string; created_at: string } | null>;
   fetch: (url: string, init?: any) => Promise<any>;
   routes?: Record<string, Route>;   // per host: another way in when a direct connection fails (maps.orc.govt.nz, by the database)
+  finderMemo?: FinderMemo;          // for tests: the regional address finder's memo (otherwise the instance's own)
   now?: () => number;
 };
 
@@ -51,10 +55,11 @@ export const norm = (t: unknown) => String(t ?? "").toLowerCase().replace(/[^a-z
 const ANSWERED = ["ok", "weak", "choose", "choose_unit", "not_found"];
 
 // per instance: the health answer (one shared promise, so simultaneous calls make one check, at most once a minute), and which
-// hosts are reached by their route for now
+// hosts are reached by their route for now, and until when the regional address finder is skipped (it failed a moment ago)
 let healthCache: { at: number; body: Promise<any> } | null = null;
 let routeMemo: Record<string, number> = {};
-export function resetHealthCache() { healthCache = null; routeMemo = {}; }
+let finderMemo: FinderMemo = {};
+export function resetHealthCache() { healthCache = null; routeMemo = {}; finderMemo = {}; }
 
 export function makeHandler(d: HandlerDeps) {
   const now = () => (d.now ? d.now() : Date.now());
@@ -81,19 +86,22 @@ export function makeHandler(d: HandlerDeps) {
       const magicKey = body.magicKey ? String(body.magicKey).slice(0, 400) : undefined;
       const candidate = Number.isInteger(body.candidate) && body.candidate >= 0 && body.candidate < 10 ? body.candidate : undefined;
       const unitRef = body.unit_ref ? String(body.unit_ref).slice(0, 40) : undefined;
+      const finder: "orc" | "dcc" | undefined = body.finder === "orc" || body.finder === "dcc" ? body.finder : undefined;
       const pid = body.property_id ? String(body.property_id) : null;
       if (pid && !UUID.test(pid)) return json({ error: "Bad property" }, 400);
       if (pid && !(await d.propertyExists(pid))) return json({ error: "Property not found" }, 404);
 
       // reuse: the same address and the same choices, not tied to another property
       const n = norm(address);
-      const same = (s: Stored) => (s.result?.unit_ref || null) === (unitRef || null) && (s.result?.candidate ?? null) === (candidate ?? null) && (!s.property_id || !pid || s.property_id === pid);
+      // with a choice (a candidate or a unit), the same finder's list too ("orc" when not named)
+      const same = (s: Stored) => (s.result?.unit_ref || null) === (unitRef || null) && (s.result?.candidate ?? null) === (candidate ?? null) && (!s.property_id || !pid || s.property_id === pid)
+        && (candidate == null && !unitRef ? true : (s.result?.finder || "orc") === (finder || "orc"));
       const rows = (await d.recent(n, new Date(now() - REUSE_DAYS * 864e5).toISOString())).filter(same);
       const repeat = rows.find((s) => ANSWERED.includes(s.status) && now() - Date.parse(s.created_at) < REPEAT_MS);
       if (repeat) return json({ ok: true, saved: true, reused: true, limited: !!body.fresh, lookup_id: repeat.id, created_at: repeat.created_at, result: repeat.result });
-      if (!body.fresh) { const ok = rows.find((s) => s.status === "ok"); if (ok) return json({ ok: true, saved: true, reused: true, lookup_id: ok.id, created_at: ok.created_at, result: ok.result }); }
+      if (!body.fresh) { const ok = rows.find((s) => s.status === "ok" && s.result?.finder !== "dcc"); if (ok) return json({ ok: true, saved: true, reused: true, lookup_id: ok.id, created_at: ok.created_at, result: ok.result }); }
 
-      const result: any = await lookup({ address, magicKey, candidate, unitRef }, { fetch: d.fetch, routes: d.routes, routeMemo });
+      const result: any = await lookup({ address, magicKey, candidate, unitRef, finder }, { fetch: d.fetch, routes: d.routes, routeMemo, finderMemo: d.finderMemo || finderMemo });
       const saved = await d.save({ property_id: pid, asked: address, matched_address: result.matched_address || null, council: result.council || null, status: result.status, result, created_by: who });
       if (!saved) return json({ ok: true, saved: false, error: "Not saved", result });
       return json({ ok: true, saved: true, lookup_id: saved.id, created_at: saved.created_at, result });
