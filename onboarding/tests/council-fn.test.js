@@ -120,5 +120,54 @@ const { makeFetch } = require('./files/council-fixtures.js');
     const r = await post(H2, lookupBody(), TOKEN); const j = await r.json();
     expect(!j.reused && j.lookup_id === 'S2', 'an unavailable answer a few seconds ago doesn\'t block a retry'); }
 
+  // (15 Dec 2026) the second way to find a Dunedin address: finder passed through and part of "the same choices"; a result found the
+  // second way reused within the minute but never by the 30-day rule; the 5-minute skip of the regional finder and its one retry
+  { H.resetHealthCache();
+    const mk2 = (opts, memo) => { const rows = [], f = makeFetch('dcc', opts);
+      const h = H.makeHandler({ cors: {}, fetch: f, now: () => clock, finderMemo: memo, agent: async a => (a === TOKEN ? 'agent@example.com' : null), propertyExists: async () => true,
+        recent: async (n, since) => rows.filter(x => x.asked_norm === n && x.created_at >= since).sort((a, b) => (a.created_at < b.created_at ? 1 : -1)),
+        save: async row => { const x = Object.assign({ id: 'D' + (rows.length + 1), created_at: new Date(clock).toISOString(), asked_norm: H.norm(row.asked) }, row); rows.push(x); return { id: x.id, created_at: x.created_at }; } });
+      return { h, rows, f }; };
+    const realNow = Date.now; let t = Date.parse('2026-12-15T01:00:00Z'); Date.now = () => t;
+    try {
+      const memo = {};
+      const { h, rows, f } = mk2({ fail: ['OtagoAddress_Locator'] }, memo);
+      const body = extra => Object.assign({ mode: 'lookup', address: '1 Wilkinson Street, Liberton' }, extra || {});
+      let j = await (await post(h, body(), TOKEN)).json();
+      expect(j.result.status === 'ok' && j.result.finder === 'dcc' && rows[0].status === 'ok' && rows[0].matched_address === '1 Wilkinson Street Dunedin', 'handler: found the second way and saved: ' + j.result.status);
+      expect(memo.orcUntil === t + 5 * 60_000, 'handler: the memo it was given is set');
+      const n1 = f.asked.length;
+      clock += 20_000; t += 20_000; j = await (await post(h, body(), TOKEN)).json();
+      expect(j.reused && j.lookup_id === 'D1' && f.asked.length === n1, 'handler: a dcc result reused by the one-minute rule');
+      clock += 2 * 3600e3; t += 2 * 3600e3; j = await (await post(h, body(), TOKEN)).json();
+      expect(!j.reused && j.lookup_id === 'D2' && f.asked.length > n1, 'handler: a dcc result never reused by the 30-day rule');
+      expect(f.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === 2, 'handler: after the memo ran out (2 hours), the regional finder tried once again');
+      // within 5 minutes of that failure: the regional finder is skipped
+      const n2 = f.asked.filter(u => /OtagoAddress_Locator/.test(u)).length;
+      clock += 60_000; t += 60_000; j = await (await post(h, body({ address: '25 Gourley Street, St Kilda' }), TOKEN)).json();
+      expect(j.result.status === 'ok' && f.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === n2 && j.result.sources[0].note === 'not asked: it did not answer a moment ago', 'handler: skipped within 5 minutes');
+      // a pick from the council's list: finder passed through, the regional finder not asked; a pick with another finder is not the same
+      clock += 6 * 60_000; t += 6 * 60_000;
+      j = await (await post(h, body({ address: '20 Thames Street' }), TOKEN)).json();
+      expect(j.result.status === 'choose' && j.result.finder === 'dcc', 'handler: choose from the council\'s list');
+      const n3 = f.asked.filter(u => /OtagoAddress_Locator/.test(u)).length;
+      clock += 61_000; t += 61_000;
+      j = await (await post(h, body({ address: '20 Thames Street', candidate: 0, finder: 'dcc' }), TOKEN)).json();
+      expect(j.result.status === 'ok' && j.result.matched_address === '20 Thames Street Mosgiel' && f.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === n3 && rows[rows.length - 1].result.candidate === 0, 'handler: candidate with finder dcc goes straight to the second way');
+      j = await (await post(h, body({ address: '20 Thames Street', candidate: 0, finder: 'orc' }), TOKEN)).json();
+      expect(!j.reused && j.result.status === 'unavailable', 'handler: the same index with finder orc is not the same choice, and not read against the council\'s list: ' + j.result.status);
+      j = await (await post(h, body({ address: '20 Thames Street', candidate: 0, finder: 'dcc' }), TOKEN)).json();
+      expect(j.reused && j.result.finder === 'dcc', 'handler: the same pick with the same finder reused within the minute');
+      j = await (await post(h, body({ address: '20 Thames Street', candidate: 0, finder: 'other' }), TOKEN)).json();
+      expect(j.result.status === 'unavailable' && !j.reused, 'handler: an unknown finder is ignored (means orc)');
+      // the instance's own memo, reset by resetHealthCache
+      H.resetHealthCache(); const { h: h3, f: f3 } = mk2({ fail: ['OtagoAddress_Locator'] });
+      await post(h3, body({ address: '523 Pine Hill Road' }), TOKEN); clock += 61_000; t += 61_000; await post(h3, body({ address: '22 MacLeod Avenue, Halfway Bush' }), TOKEN);
+      expect(f3.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === 1, 'handler: its own memo skips the regional finder on the next lookup');
+      H.resetHealthCache(); clock += 61_000; t += 61_000; await post(h3, body({ address: '14B Gladstone Road' }), TOKEN);
+      expect(f3.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === 2, 'handler: resetHealthCache clears the memo');
+      H.resetHealthCache();
+    } finally { Date.now = realNow; } }
+
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));

@@ -117,6 +117,7 @@ const DCC_LOCATOR = {
   '523 pine hill road dunedin': dccPoint('523 Pine Hill Road Dunedin', 5011825, 170.5236, -45.8327),
   '20 thames street mosgiel': dccPoint('20 Thames Street Mosgiel', 5056556, 170.36064, -45.86942),
   '14b gladstone road dunedin': dccPoint('14B Gladstone Road Dunedin', 5116400, 170.51846, -45.85428),
+  '14 gladstone road nth mosgiel': dccPoint('14 Gladstone Road Nth Mosgiel', 5054699, 170.3655, -45.8702),   // invented point
   '41 clyde street roseneath': dccPoint('41 Clyde Street Roseneath', 5058020, 170.60406, -45.82644),
   '15 view street warrington': dccPoint('15 View Street Warrington', 5132713, 170.59335, -45.71209),
   '5 twin street dunedin': { spatialReference: { wkid: 4326 }, candidates: [{ address: '5 Twin Street Dunedin', location: { x: 170.5, y: -45.86 }, score: 100, attributes: { PropertyID: 5999001 } }, { address: '5 Twin Street Dunedin', location: { x: 170.5001, y: -45.8601 }, score: 100, attributes: { PropertyID: 5999002 } }] },

@@ -22,6 +22,7 @@ const { makeFetch } = require('./files/council-fixtures.js');
   { const { r, asked } = await run('dunedin');
     out.dunedin = r.values.map(v => `${v.key}=${v.display}`);
     expect(r.status === 'ok', 'dunedin status ' + r.status);
+    expect(r.finder === 'orc' && Object.keys(r).slice(0, 5).join() === 'status,asked,unit_ref,candidate,finder', '(15 Dec) the regional finder answered: finder "orc"');
     expect(r.matched_address === '100 Gladstone Road, Dalmore, Dunedin', 'matched address returned');
     expect(r.council === 'Dunedin City Council' && r.council_id === 'DCC', 'council from ORC');
     expect(val(r, 'valuation_ref').value === '26780/29604', 'valuation ref from ORC');
@@ -237,6 +238,119 @@ const { makeFetch } = require('./files/council-fixtures.js');
     const h = await core.health({ fetch: makeFetch('dunedin', { fail: ['maps.orc.govt.nz'] }), routes: { 'maps.orc.govt.nz': route }, routeMemo: {} });
     expect(h.hosts['maps.orc.govt.nz'].ok && h.hosts['maps.orc.govt.nz'].via === 'database' && h.hosts['apps.dunedin.govt.nz'].via === 'direct', 'health reports the route that answered');
     out.routeHealth = h.hosts['maps.orc.govt.nz']; }
+
+  // 19. (15 Dec 2026) the second way: the regional council's address finder doesn't answer, so a Dunedin address is found by house
+  // number and street in the Dunedin City Council's rating records, matched by our own rules, and placed by the council's own finder
+  { const S = require('./files/council-fixtures.js').SCENARIOS;
+    const dcc = (address, opts, extra) => run('dcc', Object.assign({ slow: ['OtagoAddress_Locator'], timeoutMs: 300 }, opts || {}), Object.assign({ address }, extra || {}));
+    const { r, asked } = await dcc('1 Wilkinson Street, Liberton');
+    out.dccWilkinson = { status: r.status, finder: r.finder, matched: r.matched_address, values: r.values.map(v => `${v.key}=${v.display}`), info: r.info.slice(0, 2), sources: r.sources.filter(s => /orc_locator|orc_properties|dcc_rates|dcc_locator/.test(s.id)).map(s => `${s.id}:${s.status}:${s.note || ''}`) };
+    expect(r.status === 'ok' && r.finder === 'dcc' && r.matched_address === '1 Wilkinson Street Dunedin' && r.unit_address === '1 Wilkinson Street Dunedin', 'dcc: found the second way: ' + JSON.stringify(out.dccWilkinson).slice(0, 300));
+    expect(r.valuation_ref === '26780-59000' && val(r, 'valuation_ref').value === '26780-59000' && val(r, 'valuation_ref').source === 'dcc_rates', 'dcc: valuation reference from the council row');
+    const cv = val(r, 'capital_value'); expect(cv && cv.value === 530000 && cv.display === '$530,000' && cv.as_of === '2026-2027' && cv.note === 'Council rating valuation (as at 2026-2027 rating year), not a market value.' && !cv.also.length, 'dcc: capital value with the 2026-2027 label: ' + JSON.stringify(cv));
+    expect(val(r, 'rates_council').value === 3994.73 && val(r, 'rates_council').display === '$3,994.73', 'dcc: council rates');
+    expect(val(r, 'land_area').value === 844 && val(r, 'land_area').display === '844 m²' && val(r, 'land_area').source === 'dcc_rates', 'dcc: land area 844 m²');
+    expect(val(r, 'title_ref').value === 'OT1B/234' && val(r, 'legal_description').value === 'Lot 12 DP 4567' && val(r, 'title_ref').source === 'linz_boundaries', 'dcc: title and legal from LINZ, whose reference matches');
+    expect(!val(r, 'rates_orc') && !val(r, 'land_value') && r.values.every(v => v.source !== 'orc_properties'), 'dcc: nothing from ORC Properties');
+    expect(val(r, 'zone') && val(r, 'zone').value === 'Residential: General Residential 1', 'dcc: zone');
+    const pt = '170.517733791844,-45.844993138498';
+    expect(asked.filter(u => /SecondGenerationPlan_(Zones|OverlayZones)|LINZ_NZ_Property_Boundaries|services6\.arcgis\.com.*\/query/.test(u)).every(u => new URL(u).searchParams.get('geometry') === pt && new URL(u).searchParams.get('inSR') === '4326'), 'dcc: zone, hazards and LINZ asked at the council finder\'s point');
+    expect(asked.some(u => /Liquefaction_and_ground_class_Otago\/FeatureServer\/65\/query/.test(u)) && asked.some(u => /OverlayZones\/MapServer\/9\/query/.test(u)), 'dcc: ORC hazard maps and the 2GP overlays asked');
+    expect(asked.filter(u => new URL(u).hostname === 'maps.orc.govt.nz').length === 1 && /OtagoAddress_Locator/.test(asked.find(u => new URL(u).hostname === 'maps.orc.govt.nz')), 'dcc: no maps.orc.govt.nz address after the first failed one');
+    expect(asked.filter(u => /Public\/Rates\/FeatureServer\/0\/query/.test(u)).length === 1, 'dcc: the rates asked once, reused as the council record');
+    const loc = asked.find(u => /PropertyLocator\/GeocodeServer\/findAddressCandidates/.test(u)); const lp = loc && new URL(loc).searchParams;
+    expect(lp && lp.get('SingleLine') === '1 Wilkinson Street Dunedin' && lp.get('outSR') === '4326' && lp.get('outFields') === 'PropertyID', 'dcc: the council finder asked for the record\'s own address: ' + loc);
+    expect(r.info[0] === "The Otago Regional Council's address finder is not answering, so this was found by house number and street in the Dunedin City Council's rating records. Check the address above is the right one." && r.info[1] === "The regional council's own rates and its copy of the valuation are not shown while its server is not answering." && r.info.includes("Floor area, year built, bedrooms and owners' names are not published by councils. They come from the title, the LIM and your inspection."), 'dcc: the two info lines first, the usual last line kept');
+    const src = id => r.sources.find(s => s.id === id) || {};
+    expect(src('orc_locator').status === 'timeout' && src('orc_properties').status === 'failed' && /^not asked: the regional council's map server is not answering$/.test(src('orc_properties').note) && src('dcc_rates').status === 'ok' && src('dcc_locator').status === 'ok' && src('dcc_locator').name === 'Dunedin City Council address finder', 'dcc: each source tracked: ' + JSON.stringify(out.dccWilkinson.sources));
+    expect(r.point.x === 170.517733791844 && r.point.y === -45.844993138498 && r.point.wkid === 4326 && r.council === 'Dunedin City Council' && r.council_id === 'DCC' && r.score === null, 'dcc: point, council');
+    expect(hostsOk(asked) && core.HOSTS.length === 6, 'dcc: hosts allow-list holds and has not grown');
+    // the LINZ record at the point carries another valuation reference: nothing used from it, the existing line
+    const keep = S.dcc.linz; S.dcc.linz = { features: [{ attributes: Object.assign({}, keep.features[0].attributes, { valuation_reference: '26780/59001' }) }] };
+    const { r: r2 } = await dcc('1 Wilkinson Street, Liberton'); S.dcc.linz = keep;
+    expect(r2.status === 'ok' && !val(r2, 'title_ref') && !val(r2, 'legal_description') && !val(r2, 'title_type') && r2.info.includes("The LINZ record at this point doesn't carry this rating unit's valuation reference, so nothing is used from it."), 'dcc: LINZ with another reference: nothing used, said');
+    // case, suburbs, "St Kilda", abbreviations: certain
+    for (const [a, m] of [['25 Gourley Street, St Kilda, Dunedin', '25 Gourley Street Dunedin'], ['22 macleod avenue, halfway bush', '22 MacLeod Avenue Dunedin'], ['1 Wilkinson St', '1 Wilkinson Street Dunedin'], ['523 Pine Hill Rd, Dalmore, Dunedin 9010', '523 Pine Hill Road Dunedin'], ['14B Gladstone Road, Dalmore', '14B Gladstone Road Dunedin']]) {
+      const { r: x } = await dcc(a); expect(x.status === 'ok' && x.finder === 'dcc' && x.matched_address === m, `dcc: "${a}" certain: ${x.status} ${x.matched_address}`); }
+    // "20 Thames Street" with only the Mosgiel row: Tim picks; then the pick goes straight to the second way
+    const { r: c1 } = await dcc('20 Thames Street');
+    out.dccChoose = c1.candidates;
+    expect(c1.status === 'choose' && c1.finder === 'dcc' && JSON.stringify(c1.candidates) === JSON.stringify([{ index: 0, address: '20 Thames Street Mosgiel', label: '20 Thames Street Mosgiel', score: null }]) && !c1.values.length, 'dcc: Mosgiel row offered, never silently used: ' + JSON.stringify(c1.candidates));
+    const { r: c2, asked: a2 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '20 Thames Street', candidate: 0, finder: 'dcc' });
+    expect(c2.status === 'ok' && c2.matched_address === '20 Thames Street Mosgiel' && c2.valuation_ref === '28020-08500' && !a2.some(u => /maps\.orc\.govt\.nz/.test(u)), 'dcc: a pick from the council\'s list: ok, the regional finder not asked: ' + c2.status);
+    expect(c2.sources[0].id === 'orc_locator' && /^not asked: you chose/.test(c2.sources[0].note), 'dcc: the regional finder noted as not asked');
+    // an index from the regional finder's list is never read against the council's
+    for (const fx of [undefined, 'orc']) { const { r: c3, asked: a3 } = await dcc('20 Thames Street', null, { candidate: 0, finder: fx });
+      expect(c3.status === 'slow' && !c3.values.length && !a3.some(u => /Public\/Rates/.test(u)), 'dcc: a candidate with finder ' + fx + ' and the regional finder down: failure as before: ' + c3.status); }
+    const { r: c4 } = await dcc('20 Thames Street, Mosgiel'); expect(c4.status === 'ok' && c4.matched_address === '20 Thames Street Mosgiel', 'dcc: "20 Thames Street, Mosgiel" certain straight away');
+    // "20 Thames Street, Dunedin" names no place ("Dunedin" is left out), so the Mosgiel row is offered, not used
+    const { r: c5 } = await dcc('20 Thames Street, Dunedin'); expect(c5.status === 'choose' && c5.candidates.length === 1, 'dcc: "Dunedin" typed is not Mosgiel: a pick');
+    // "14 Gladstone Road, Dalmore": the only row is Gladstone Road Nth, Mosgiel, another street: never used, not even offered
+    for (const a of ['14 Gladstone Road, Dalmore', '14 Gladstone Road']) { const { r: g } = await dcc(a);
+      expect(g.status === 'slow' && !g.values.length && !g.candidates && g.info[0] === "The Otago Regional Council's address finder is not answering, and this address was not found by house number and street in the Dunedin City Council's rating records.", `dcc: "${a}": Nth Mosgiel is another street, not used or offered: ${g.status}`); }
+    const { r: g2 } = await dcc('14 Gladstone Road North, Mosgiel'); expect(g2.status === 'ok' && g2.matched_address === '14 Gladstone Road Nth Mosgiel', 'dcc: with the direction and the town typed, it is that street');
+    // the council's finder gives another property, or nothing: not used
+    const keepL = S.dcc.dccLocator;
+    S.dcc.dccLocator = Object.assign({}, keepL, { '1 wilkinson street dunedin': { spatialReference: { wkid: 4326 }, candidates: [{ address: '1 Wilkinson Street Dunedin', location: { x: 170.5, y: -45.8 }, score: 100, attributes: { PropertyID: 5014324 } }] } });
+    const { r: p1, asked: pa } = await dcc('1 Wilkinson Street, Liberton');
+    S.dcc.dccLocator = Object.assign({}, keepL); delete S.dcc.dccLocator['1 wilkinson street dunedin'];
+    const { r: p2 } = await dcc('1 Wilkinson Street, Liberton', { slow: [], fail: ['OtagoAddress_Locator'] });
+    S.dcc.dccLocator = keepL;
+    const NOPOINT = "The Otago Regional Council's address finder is not answering. The Dunedin City Council's rating records have this property, but it could not be placed on the map.";
+    expect(p1.status === 'slow' && !p1.values.length && p1.info[0] === NOPOINT && !pa.some(u => /SecondGeneration|LINZ/.test(u)) && p1.sources.find(s => s.id === 'dcc_locator').status === 'none', 'dcc: another PropertyID: not used, slow, said: ' + p1.status);
+    expect(p2.status === 'unavailable' && !p2.values.length && p2.info[0] === NOPOINT, 'dcc: no point at all: unavailable (the regional finder failed, not slow), said: ' + p2.status);
+    // the council finder itself failing
+    const { r: p3 } = await dcc('1 Wilkinson Street, Liberton', { slow: [], fail: ['OtagoAddress_Locator', 'PropertyLocator'] });
+    expect(p3.status === 'unavailable' && p3.info[0] === NOPOINT && p3.sources.find(s => s.id === 'dcc_locator').status === 'failed', 'dcc: the council finder down: not used');
+    // an address outside Dunedin: as before, plus the line; never "not found"
+    const { r: w1 } = await dcc('10 Ardmore Street, Wanaka');
+    const { r: w2 } = await dcc('10 Ardmore Street, Wanaka', { slow: [], fail: ['OtagoAddress_Locator'] });
+    expect(w1.status === 'slow' && w2.status === 'unavailable' && !w1.values.length && w1.info.length === 1 && /not found by house number and street/.test(w1.info[0]) && /not found by house number and street/.test(w2.info[0]), 'dcc: outside Dunedin: slow or unavailable as before, with the line: ' + w1.status + ' ' + w2.status);
+    // the rates themselves don't answer
+    const { r: w3 } = await dcc('1 Wilkinson Street, Liberton', { slow: [], fail: ['OtagoAddress_Locator', 'Public/Rates'] });
+    expect(w3.status === 'unavailable' && /rating records did not answer either/.test(w3.info[0]), 'dcc: rates down: unavailable, said');
+    // two rating units at one address: Tim picks the unit; the unit reference picks that row
+    const { r: u1 } = await dcc('5 Twin Street');
+    expect(u1.status === 'choose_unit' && u1.finder === 'dcc' && JSON.stringify(u1.units) === JSON.stringify([{ ref: '27000-10000-A', address: '5 Twin Street Dunedin', legal: null, title: null }, { ref: '27000-10000-B', address: '5 Twin Street Dunedin', legal: null, title: null }]), 'dcc: two units: choose_unit: ' + JSON.stringify(u1.units));
+    const { r: u2, asked: ua } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', unitRef: '27000/10000B', finder: 'dcc' });
+    expect(u2.status === 'ok' && u2.valuation_ref === '27000-10000-B' && val(u2, 'capital_value').value === 455000 && u2.units_here === 2 && !ua.some(u => /maps\.orc\.govt\.nz/.test(u)), 'dcc: unit B picked by its reference, at its own point: ' + u2.status);
+    expect(ua.some(u => u.includes('170.5001')), 'dcc: unit B\'s own point used (its PropertyID)');
+    const { r: u3 } = await run('dcc', { fail: ['OtagoAddress_Locator'] }, { address: '5 Twin Street', unitRef: '99999/1', finder: 'dcc' });
+    expect(u3.status === 'choose_unit', 'dcc: an unknown unit: asked again');
+    // the match rules on their own
+    const dm = (a, rows) => core.dccMatch(a, rows.map(f => ({ Formatted_address: f, VGNumber: f, Property_ID: f })));
+    const cert = (a, rows) => dm(a, rows).certain.map(r => r.Formatted_address).join('|');
+    expect(cert('100 Gladstone Road, Dunedin', ['100 GLADSTONE RD, DUNEDIN    ', '100 GLADSTONE RD NORTH, MOSGIEL']) === '100 GLADSTONE RD, DUNEDIN    ', 'match: the older form with commas and RD');
+    expect(cert('20 Thames Street, Mosgiel', ['20 Thames Street Dunedin', '20 Thames Street Mosgiel']) === '20 Thames Street Mosgiel', 'match: a place typed that is another row\'s place wins over "Dunedin"');
+    expect(cert('20 Thames Street, Mosgiel', ['20 Thames Street Dunedin']) === '' && dm('20 Thames Street, Mosgiel', ['20 Thames Street Dunedin']).offer.length === 1, 'match: a township typed is not taken from a "Dunedin" row (offered instead)');
+    expect(cert('41 Clyde St, Roseneath', ['41 Clyde Street Roseneath']) === '41 Clyde Street Roseneath' && cert('15 View Street, Warrington', ['15 View Street Warrington']) === '15 View Street Warrington', 'match: townships, and "View" as a street name');
+    expect(cert('3 Main Road, East Taieri', ['3 Main Road East Taieri']) === '3 Main Road East Taieri', 'match: a direction word that starts the place typed');
+    expect(cert('1 Wilkinson Street, Saint Clair', ['1 Wilkinson Street Dunedin']) === '1 Wilkinson Street Dunedin' && cert('10 St Andrew St, St Clair', ['10 St Andrew Street Dunedin']) === '10 St Andrew Street Dunedin', 'match: Saint and St');
+    expect(cert('1 Wilkinson Street', ['1 Wilkinsons Street Dunedin', '11 Wilkinson Street Dunedin', '1A Wilkinson Street Dunedin']) === '', 'match: another street name or number is never a match');
+    expect(cert('Flat 2, 7 Kew Road, Kew', ['7 Kew Road Dunedin']) === '7 Kew Road Dunedin' && core.typedParts('2/7 Kew Rd').number === '7', 'match: flat prefixes stripped');
+    expect(core.typedParts('Nowhere Road') === null && dm('Nowhere Road', ['1 Nowhere Road Dunedin']).offer.length === 0, 'match: no house number, no match');
+    const many = dm('9 Same Street', ['9 Same Street Waitati', '9 Same Street Brighton', '9 Same Street Outram', '9 Same Street Middlemarch', '9 Same Street Allanton', '9 Same Street Karitane']).offer.map(r => r.Formatted_address);
+    expect(many.length === 5 && many.join('|') === '9 Same Street Allanton|9 Same Street Brighton|9 Same Street Karitane|9 Same Street Middlemarch|9 Same Street Outram', 'match: up to 5 offered, in a fixed order: ' + many.join('|'));
+    // the one deadline holds on the second way: a slow council can't run past it
+    for (const slow of [['Public/Rates'], ['PropertyLocator'], ['SecondGenerationPlan', 'LINZ_NZ', 'Liquefaction', 'Tsunami']]) {
+      const t0 = Date.now(); const f = makeFetch('dcc', { fail: ['OtagoAddress_Locator'], slow });
+      const x = await core.lookup({ address: '1 Wilkinson Street, Liberton' }, { fetch: f, timeoutMs: 5000, deadlineMs: 500 });
+      expect(Date.now() - t0 < 1500, 'dcc: deadline holds with ' + slow[0] + ' slow: ' + (Date.now() - t0) + ' ms ' + x.status); }
+    // the memo: after the regional finder fails, the next lookups skip it for FINDER_MEMO_MS, then try it once again
+    const memo = {}; let t = Date.parse('2026-12-15T01:00:00Z'); const realNow = Date.now; Date.now = () => t;
+    try {
+      const f1 = makeFetch('dcc', { fail: ['OtagoAddress_Locator'] });
+      const m1 = await core.lookup({ address: '1 Wilkinson Street, Liberton' }, { fetch: f1, finderMemo: memo, timeoutMs: 300 });
+      expect(m1.status === 'ok' && memo.orcUntil === t + core.FINDER_MEMO_MS && memo.orcError === 'network', 'memo: set when the regional finder fails: ' + JSON.stringify(memo));
+      t += 60_000; const f2 = makeFetch('dcc');
+      const m2 = await core.lookup({ address: '25 Gourley Street, St Kilda' }, { fetch: f2, finderMemo: memo, timeoutMs: 300 });
+      expect(m2.status === 'ok' && m2.finder === 'dcc' && !f2.asked.some(u => /maps\.orc\.govt\.nz/.test(u)) && m2.sources[0].id === 'orc_locator' && m2.sources[0].status === 'failed' && m2.sources[0].note === 'not asked: it did not answer a moment ago', 'memo: the regional finder skipped a minute later');
+      t += core.FINDER_MEMO_MS; const f3 = makeFetch('dcc');
+      const m3 = await core.lookup({ address: '1 Wilkinson Street, Liberton' }, { fetch: f3, finderMemo: memo, timeoutMs: 300 });
+      expect(f3.asked.filter(u => /OtagoAddress_Locator/.test(u)).length === 1 && m3.finder === 'orc' && !memo.orcUntil, 'memo: one real try after it runs out; it answered, so the memo is cleared: ' + m3.finder);
+    } finally { Date.now = realNow; }
+    // wording
+    const allD = JSON.stringify([r, c1, u1, p1, w1]); expect(!/—/.test(allD) && !/verified/i.test(allD), 'dcc: no em dashes, never "verified"'); }
 
   // 12. wording: no em dashes, and never "verified"
   { const all = JSON.stringify((await run('dunedinHazards')).r) + JSON.stringify((await run('centralOtago')).r) + JSON.stringify((await run('units')).r);
