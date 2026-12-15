@@ -1926,30 +1926,33 @@ html.qa-on { overflow: hidden; }
 .abs .abs-ph figcaption { font-size: 13px; overflow-wrap: anywhere; }
 .abs .abs-ph .choice { margin: 4px 0 0; padding: 2px 4px; min-height: 0; }
 /* the chosen photos in order, dragged to a new place (the shared engine DRAGORD, drag-order-core.js) */
-.abs-order { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr)); gap: 10px; }
-.abs-ot { margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; display: flex; flex-direction: column; gap: 2px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.abs-order { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 6px; }
+.abs-ot { margin: 0; padding: 2px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; display: flex; flex-direction: column; gap: 1px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .abs-order:not(.abs-ro) .abs-oi { cursor: grab; }
 .abs-oi { position: relative; }
-.abs-oi img, .abs-nopic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; -webkit-user-drag: none; pointer-events: none; }
-.abs-nopic { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); background: var(--bg); }
-.abs-on { position: absolute; left: 4px; top: 4px; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: var(--banner); color: var(--banner-ink); font-size: 13px; line-height: 22px; text-align: center; z-index: 1; }
-.abs-oc { font-size: 13px; overflow-wrap: anywhere; line-height: 1.25; }
+.abs-oi img, .abs-nopic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 5px; display: block; -webkit-user-drag: none; pointer-events: none; }
+.abs-nopic { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--muted); background: var(--bg); }
+.abs-on { position: absolute; left: 3px; top: 3px; min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box; border-radius: 9px; background: var(--banner); color: var(--banner-ink); font-size: 11px; line-height: 18px; text-align: center; z-index: 1; pointer-events: none; }
+.abs-oc { font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 1px; }
 .abs-oc:empty { display: none; }
-.abs-main { display: none; font-size: 12px; font-weight: 600; color: var(--ok-text); }
+.abs-main { display: none; order: 3; margin-left: auto; font-size: 12px; font-weight: 600; color: var(--ok-text); padding-right: 3px; }
+.abs-vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .abs-ot:first-child .abs-main { display: block; }
 .abs-ot:first-child { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
 .abs-ot:first-child .abs-mk { display: none; }
-.abs-ob { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 2px; }
-.abs-ob .btn { min-width: 34px; min-height: 34px; padding: 0 6px; font-size: 13px; }
-.abs-ob .abs-mk { margin-left: auto; }
-.abs-rm { position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: var(--banner); color: var(--banner-ink); font-size: 18px; line-height: 28px; text-align: center; cursor: pointer; z-index: 1; opacity: .9; }
-.abs-rm:hover, .abs-rm:focus-visible { background: var(--accent-fill); color: var(--on-accent); opacity: 1; }
+.abs-ob { display: flex; align-items: center; margin-top: auto; min-height: 36px; }
+.abs-ob .btn { min-width: 34px; height: 36px; min-height: 36px; padding: 0; font-size: 14px; flex: none; }
+.abs-ob .abs-mk { order: 3; margin-left: auto; min-width: 34px; padding: 0 2px; font-size: 12px; }
 .abs-ob .btn[disabled] { opacity: .35; }
+.abs-ro .abs-ob { min-height: 0; }
+.abs-rm { position: absolute; right: -4px; top: -4px; width: 36px; height: 36px; padding: 0; border: 0; background: transparent; cursor: pointer; z-index: 1; }
+.abs-rm::before { content: '\00d7'; position: absolute; right: 8px; top: 8px; width: 20px; height: 20px; border-radius: 10px; background: var(--banner); color: var(--banner-ink); font-size: 15px; line-height: 20px; text-align: center; opacity: .9; }
+.abs-rm:hover::before, .abs-rm:focus-visible::before { background: var(--accent-fill); color: var(--on-accent); opacity: 1; }
 .abs-order.ord-live .abs-ot { transition: transform .12s; }
 .abs-ot.ord-ghost { opacity: .35; border-style: dashed; }
-.ord-float { position: fixed; left: 0; top: 0; z-index: 3000; margin: 0; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); opacity: .95; box-sizing: border-box; padding: 6px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ink); }
+.ord-float { position: fixed; left: 0; top: 0; z-index: 3000; margin: 0; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); opacity: .95; box-sizing: border-box; padding: 3px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); list-style: none; display: flex; flex-direction: column; gap: 1px; font-size: 12px; color: var(--ink); }
 .ord-float .abs-oi { position: relative; }
-.ord-float img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
+.ord-float img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 5px; display: block; }
 .ord-float .abs-ob, .ord-float .abs-main, .ord-float .abs-rm, .ord-float .abs-on { display: none; }
 .abs .abs-line { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .abs .abs-line textarea { min-height: 64px; }
@@ -25155,7 +25158,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(phUrls[d.id].url)}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
           : '<p class="small" style="margin:0">No photos on the property file yet. Photos taken at the first visit, filed by room, appear here.</p>'}
         ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order, the first is the main photo.${sent ? '' : ' Drag a photo to move it (on a phone, press and hold it first), or use the arrows.'}</p><ol class="abs-order${sent ? ' abs-ro' : ''}" id="absOrder" aria-label="The chosen photos, in order">${chosen().map((x, i, L) => { const d = photos.find(p => p.id === x) || {}, nm = [d.room, d.caption].filter(Boolean).join(', '), who = nm || 'photo ' + (i + 1);
-          return `<li class="abs-ot" data-ord="${esc(x)}"><div class="abs-oi"><span class="abs-on">${i + 1}</span>${sent ? '' : `<button class="abs-rm" type="button" data-abrm="${esc(x)}" aria-label="Remove from the mockup: ${esc(who)}" title="Remove">&#215;</button>`}${phUrls[x] ? `<img src="${esc(phUrls[x].url)}" alt="${esc(nm || 'Photo ' + (i + 1))}" draggable="false">` : '<span class="abs-nopic">No picture</span>'}</div><span class="abs-oc">${esc(nm)}</span><span class="abs-main">Main photo</span>${sent ? '' : `<span class="abs-ob"><button class="btn link" type="button" data-abup="${i}" aria-label="Move earlier: ${esc(who)}" title="Move earlier"${i ? '' : ' disabled'}>&#8592;</button><button class="btn link" type="button" data-abdn="${i}" aria-label="Move later: ${esc(who)}" title="Move later"${i < L.length - 1 ? '' : ' disabled'}>&#8594;</button><button class="btn link abs-mk" type="button" data-abmk="${i}" aria-label="Make main photo: ${esc(who)}"${i ? '' : ' disabled'}>Make main</button></span>`}</li>`; }).join('')}</ol>` : ''}
+          return `<li class="abs-ot" data-ord="${esc(x)}"><div class="abs-oi"><span class="abs-on">${i + 1}</span>${sent ? '' : `<button class="abs-rm" type="button" data-abrm="${esc(x)}" aria-label="Remove from the mockup: ${esc(who)}" title="Remove"></button>`}${phUrls[x] ? `<img src="${esc(phUrls[x].url)}" alt="${esc(nm || 'Photo ' + (i + 1))}" draggable="false">` : '<span class="abs-nopic">No picture</span>'}</div><span class="abs-oc" title="${esc(nm)}">${esc(nm)}</span><span class="abs-ob"><span class="abs-main" title="Main photo">Main<span class="abs-vh"> photo</span></span>${sent ? '' : `<button class="btn link" type="button" data-abup="${i}" aria-label="Move earlier: ${esc(who)}" title="Move earlier"${i ? '' : ' disabled'}>&#8592;</button><button class="btn link" type="button" data-abdn="${i}" aria-label="Move later: ${esc(who)}" title="Move later"${i < L.length - 1 ? '' : ' disabled'}>&#8594;</button><button class="btn link abs-mk" type="button" data-abmk="${i}" aria-label="Make main photo: ${esc(who)}"${i ? '' : ' disabled'} title="Make main photo">Main</button>`}</span></li>`; }).join('')}</ol>` : ''}
         <h3>Key details</h3><p class="small" style="margin:0 0 6px">From the property profile. The rooms read as you called each room at the first visit. Never the owners or anything from Relab.</p>
         ${offer.length ? `<div class="choices">${offer.map(x => `<label class="choice cb"><input type="checkbox" data-abf="${esc(x.key)}"${factOn(x.key) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${esc(x.label)}</span><span class="cd">${esc(x.value)}</span></span></label>`).join('')}</div>` : '<p class="small" style="margin:0">No facts on the profile yet.</p>'}
         ${wording ? '' : '<p class="small" style="margin:6px 0 0">No room wording yet: make your call on each room on the first visit.</p>'}

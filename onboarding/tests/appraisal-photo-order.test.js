@@ -71,7 +71,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   // pictures for a photo: a plain coloured picture with its number, drawn as an SVG so the thumbnails look real in the pictures for Tim
   const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', '#4a9aa8', '#b08a3f', '#6b6b6b', '#a85a3a', '#4f8a4f', '#7a5aa0'];
   const SHOTS = process.env.SHOTS_DIR || '';
-  const PH = [['P01', 'Kitchen', 'Bench'], ['P02', 'Living', 'Morning sun'], ['P03', null, null], ['P04', null, ''], ['P05', 'Bedroom', null], ['P06', null, null], ['P07', 'Bathroom', 'New vanity'], ['P08', null, null], ['P09', null, null], ['P10', 'Garden', 'Back lawn'], ['P11', null, null]];
+  const PH = [['P01', 'Kitchen', 'Bench'], ['P02', 'Living', 'Morning sun'], ['P03', null, null], ['P04', null, ''], ['P05', 'Bedroom', null], ['P06', null, null], ['P07', 'Bathroom', 'New vanity'], ['P08', null, null], ['P09', null, null], ['P10', 'Garden', 'Back lawn'], ['P11', null, null], ['P12', null, null], ['P13', 'Lounge', null], ['P14', null, null], ['P15', null, null], ['P16', null, ''], ['P17', null, null]];
   const mkSeed = () => {
     const s = SEED(); s.property_documents = PH.map(([id, room, cap], i) => photo(id, room, cap, '2026-11-27T01:' + String(10 + i) + ':00Z'));
     // a sent appraisal on the same property, with three photos already chosen
@@ -81,7 +81,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   const picRoute = async ctx => ctx.route(u => /\.jpg(\?|$)/.test(u.toString()) && !u.toString().startsWith(PK), r => { const m = /(P\d\d)/.exec(r.request().url()), n = m ? +m[1].slice(1) : 0;
     r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${COLS[n % COLS.length]}"/><rect x="40" y="170" width="320" height="90" fill="rgba(255,255,255,.35)"/><text x="200" y="130" font-size="90" text-anchor="middle" fill="#fff" font-family="sans-serif">${n}</text></svg>` }); });
   const order = p => p.$$eval('#absOrder [data-ord]', l => l.map(x => x.dataset.ord));
-  const centre = async (p, id) => { await p.evaluate(() => { document.querySelector('#absOrder').scrollIntoView({ block: 'start' }); window.scrollBy(0, -80); }); return p.$eval(`#absOrder [data-ord="${id}"] .abs-oi`, e => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); };
+  const centre = async (p, id) => { await p.evaluate(() => { document.querySelector('#absOrder').scrollIntoView({ block: 'start' }); window.scrollBy(0, -130); }); return p.$eval(`#absOrder [data-ord="${id}"] .abs-oi`, e => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); };
   const saved = async p => ((await av(p)).setup.home || {}).photos || [];
   // a mouse drag: press, move in steps, let go
   const mouseDrag = async (p, from, to) => { const a = await centre(p, from), z = await centre(p, to); await p.mouse.move(a.x, a.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) await p.mouse.move(a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8); await wait(p, 100); await p.mouse.up(); await wait(p, 300); };
@@ -93,8 +93,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   const choose = async (p, n) => { for (const id of ids(n)) { await tick(p, `[data-abp="${id}"]`); await wait(p, 120); } };
   const shotOrder = async (p, name, live) => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true });
     // mid-drag, the picture is of the screen as it is (a full-page picture would resize the window and move the photos under the pointer)
-    if (live) { const bx = await p.$eval('#absHome', e => { const o = document.querySelector('#absOrder').getBoundingClientRect(), h = e.getBoundingClientRect(); return { x: Math.max(0, h.left), y: Math.max(0, o.top - 60), w: h.width, h: Math.min(window.innerHeight - Math.max(0, o.top - 60), o.height + 60) }; });
-      return p.screenshot({ path: path.join(SHOTS, name), clip: { x: bx.x, y: bx.y, width: bx.w, height: bx.h } }); }
+    if (live) return p.screenshot({ path: path.join(SHOTS, name), clip: { x: 0, y: 100, width: await p.evaluate(() => window.innerWidth), height: await p.evaluate(() => window.innerHeight - 100 - 70) } });
     await p.evaluate(() => window.scrollTo(0, 0)); await wait(p, 150);
     const bx = await p.$eval('#absHome', e => { const o = document.querySelector('#absOrder').getBoundingClientRect(), h = e.getBoundingClientRect(), wide = window.innerWidth > 600; return { x: wide ? 0 : Math.max(0, h.left), y: Math.max(0, o.top + window.scrollY - 70), w: wide ? window.innerWidth : h.width, h: o.height + 90 }; });
     await p.screenshot({ path: path.join(SHOTS, name), fullPage: true, clip: { x: bx.x, y: bx.y, width: bx.w, height: bx.h } }); };
@@ -115,7 +114,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   expect(out.captions.join() === '1:Kitchen, Bench,2:Living, Morning sun,3:,4:,5:Bedroom,6:,7:Bathroom, New vanity,8:,9:,10:Garden, Back lawn,11:', 'numbers, and the room and caption under each, nothing when there is none: ' + out.captions.join('|'));
   expect(await noUndefined(p), 'nothing prints undefined, null or NaN for a photo with no room or caption');
   const mainShown = await p.$$eval('#absOrder .abs-main', l => l.map(x => !!x.offsetParent)); expect(mainShown[0] && mainShown.slice(1).every(v => !v), 'only the first is marked Main photo');
-  expect(!(await side(p)), '390 px: no sideways scroll with 11 photos'); await shotOrder(p, 'order-390-light.png');
+  expect(!(await side(p)), '390 px: no sideways scroll with 11 photos'); 
   expect((await p.$$('#absOrder .abs-ob button:not([disabled])')).length > 0 && !(await p.$eval('#absOrder', e => /\bUp\b|\bDown\b/.test(e.innerText))), 'no more anonymous Up and Down rows');
 
   // ── 2. a mouse drag: photo 3 to place 1; the others shift while it is held; the saved order is the new one ──
@@ -189,12 +188,24 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   expect(await noUndefined(p), 'sent: no "undefined"'); expect(!(await side(p)), 'sent, 390 px: no sideways scroll');
   await X.ctx.close();
 
-  // ── 8. dark at 390 px, and a desktop width in dark ──
-  X = await mk(390, 'dark'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 9);
+  // ── 8. 17 photos, most with no room: three across at 390 px, five or six across on a desktop; light, dark, and the sizes of the controls ──
+  const lay = async (p, label) => { const r = await p.$eval('#absOrder', e => { const L = [...e.children], tops = [...new Set(L.map(x => Math.round(x.getBoundingClientRect().top + scrollY)))]; const t0 = L[0].getBoundingClientRect(), o = e.getBoundingClientRect();
+      const small = [...e.querySelectorAll('.abs-ob button:not([disabled]), .abs-rm')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
+      const hs = L.map(x => Math.round(x.getBoundingClientRect().height)), cap = [...e.querySelectorAll('.abs-oc')].filter(c => c.offsetParent).map(c => c.getBoundingClientRect().height);
+      return { n: L.length, rows: tops.length, across: L.filter(x => Math.round(x.getBoundingClientRect().top) === Math.round(t0.top)).length, height: Math.round(o.height), tile: Math.round(t0.width), minTap: Math.round(Math.min(...small)), tileH: [...new Set(hs)].join('/'), capMax: Math.max(0, ...cap) }; }); out[label] = r; return r; };
+  X = await mk(390, 'light'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 17);
+  { const r = await lay(p, 'layout390'); expect(r.n === 17 && r.across === 3 && r.rows === 6, '390 px: 17 photos, three across: ' + JSON.stringify(r)); expect(r.minTap >= 34, 'every arrow, Main link and x has at least 34 px wide and 36 high: ' + r.minTap); expect(r.capMax < 20, 'room and caption on one line'); }
+  expect(!(await side(p)), '390 px, 17 photos: no sideways scroll'); await shotOrder(p, 'order-390-light.png');
+  { const a = await centre(p, 'P03'), z = await centre(p, 'P01'); await p.mouse.move(a.x, a.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) await p.mouse.move(a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8); await wait(p, 100); await shotOrder(p, 'order-dragging.png', true); await p.mouse.up(); await wait(p, 300); }
+  expect((await order(p)).slice(0, 3).join() === 'P03,P01,P02', '390 px, small tiles: a mouse drag of photo 3 to place 1');
+  expect(await fingerDrag(p, 'P05', 'P02') && (await order(p)).slice(0, 4).join() === 'P03,P01,P05,P02', '390 px, small tiles: a touch-type drag of photo 5 to place 3: ' + (await order(p)).slice(0, 4).join());
+  await X.ctx.close();
+  X = await mk(390, 'dark'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 17);
   expect(!(await side(p)), 'dark, 390 px: no sideways scroll'); await shotOrder(p, 'order-390-dark.png');
   { const bg = await p.$eval('.abs-ot', e => getComputedStyle(e).backgroundColor); out.darkTile = bg; expect(/rgb\(34, 33, 32\)/.test(bg), 'dark: the thumbnail card is dark: ' + bg); }
   await X.ctx.close();
-  X = await mk(1100, 'dark'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 11);
+  X = await mk(1100, 'dark'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 17);
+  { const r = await lay(p, 'layoutDesktop'); expect(r.n === 17 && (r.across === 5 || r.across === 6) && r.rows <= 4, 'desktop: 17 photos, five or six across, at most four rows: ' + JSON.stringify(r)); expect(r.minTap >= 34, 'desktop: tap areas at least 34 px'); }
   expect(!(await side(p)), 'desktop, dark: no sideways scroll');
   await mouseDrag(p, 'P05', 'P02'); expect((await order(p)).slice(0, 3).join() === 'P01,P05,P02', 'desktop: a mouse drag of photo 5 to place 2: ' + (await order(p)).slice(0, 3).join());
   await shotOrder(p, 'order-desktop-dark.png');
