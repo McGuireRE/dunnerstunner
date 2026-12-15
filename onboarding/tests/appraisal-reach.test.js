@@ -81,7 +81,7 @@ A.brand.site = site(true, true, true);
 const MSG = 'Your contact line ({{reach}}) can go in your note and other paragraphs, but not in a heading or name.';
 out.refuse = { part: A.checkSetup(Object.assign({}, setup, { campaign: { kind: 'standard' } }), [{ key: 'A', option: 'Home {{reach}}', low: 1, high: 2 }]), preparedFor: A.checkSetup(Object.assign({}, setup, { preparedFor: 'Robin {{reach}}' }), ranges),
   adTitle: A.checkSections(Object.assign({}, setup, { home: { ad: { title: 'Sunny {{reach}}', body: '', ticked: true } } })), note: A.checkSetup(setup, ranges), sections: A.checkSections(setup) };
-expect(out.refuse.part === MSG && out.refuse.preparedFor === MSG && out.refuse.adTitle === MSG && out.refuse.note === '' && out.refuse.sections === '', 'a heading or name with {{reach}} is refused plainly; paragraphs, lines and tags take it: ' + JSON.stringify(out.refuse));
+expect(out.refuse.part === MSG && out.refuse.preparedFor === MSG && out.refuse.note === '' && /^The advertisement: your contact line \(\{\{reach\}\}\) can't go in the mockup advertisement\. End with a call to action instead, such as "Contact Tim, today\."/.test(out.refuse.adTitle) && out.refuse.sections === out.refuse.adTitle, 'a heading or name with {{reach}} is refused plainly, and the advertisement (title or wording) refuses it too (16 Dec); paragraphs, lines and tags take it: ' + JSON.stringify(out.refuse));
 // short forms at a real sentence end (Tim's rule, 29 November 2026), every way off
 A.brand.site = site(false, false, false);
 const SHORT = [['Call Dr. Smith or {{reach}}.', ''], ['Call Mrs. Jones, Ms. Lee or {{reach}}.', ''], ['Chattels, curtains etc. Any questions, {{reach}}.', 'Chattels, curtains etc.'], ['No. Call {{reach}}.', 'No.'],

@@ -858,6 +858,7 @@
     const named = [].concat(((s.heard && s.heard.lines) || []).map((l, i) => ['Line ' + (i + 1) + ' of What I heard', l && l.text]),
       [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
+    if (/\{\{reach\}\}/.test(String(ad.title || '') + '\n' + String(ad.body || ''))) return 'The advertisement: your contact line ({{reach}}) can\'t go in the mockup advertisement. ' + AD_CTA_WHY() + ' Change it or take it out, then save.';
     if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
     const off = reachOffProblem(s); if (off) return off;
     for (const [where, t] of named) { const w = wordingProblem(t) || contactProblem(t); if (w) return where + ': ' + w.charAt(0).toLowerCase() + w.slice(1) + ' Change it or take it out, then save.'; }
@@ -871,19 +872,22 @@
   // {{reach}} with every way to reach Tim off) and so refuses nothing more and nothing less; it only says which and why. [] when nothing.
   // `where` is 'title' or 'wording'. The note never cuts anything: the box keeps what Tim typed.
   function adRefusals(title, body) {
-    const out = [], WHY_REACH = reachText() ? 'Type {{reach}} where it would go, and your contact details fill in from About and contact.' : 'Your contact line needs Call, Text or Email turned on in About and contact first.';
+    const out = [], WHY = AD_CTA_WHY();
     [['title', title], ['wording', body]].forEach(([where, t]) => {
       const s = String(t || ''), at = where === 'title' ? 'In the title: ' : '';
-      if (CONTACT_RE[2].test(s)) out.push({ kind: 'phone', where, text: at + 'A phone number can\'t go in the mockup advertisement. ' + WHY_REACH });
-      if (CONTACT_RE[3].test(s)) out.push({ kind: 'email', where, text: at + 'An email address can\'t go in the mockup advertisement. ' + WHY_REACH });
-      if (CONTACT_RE[0].test(s) || CONTACT_RE[1].test(s)) out.push({ kind: 'link', where, text: at + 'A web link can\'t go in the mockup advertisement.' });
+      if (CONTACT_RE[2].test(s)) out.push({ kind: 'phone', where, text: at + 'A phone number can\'t go in the mockup advertisement. ' + WHY });
+      if (CONTACT_RE[3].test(s)) out.push({ kind: 'email', where, text: at + 'An email address can\'t go in the mockup advertisement. ' + WHY });
+      if (CONTACT_RE[0].test(s) || CONTACT_RE[1].test(s)) out.push({ kind: 'link', where, text: at + 'A web link can\'t go in the mockup advertisement. ' + WHY });
       if (BANNED[0].test(s)) out.push({ kind: 'asis', where, text: at + 'The words "as is" can\'t go in the mockup advertisement. Write "current condition" instead.' });
       else if (feeWords(s)) out.push({ kind: 'fee', where, text: at + 'Fee or commission wording can\'t go in the mockup advertisement.' });
+      if (/\{\{reach\}\}/.test(s)) out.push({ kind: 'reach-' + (where === 'title' ? 'title' : 'wording'), where, text: at + 'Your contact line ({{reach}}) can\'t go in the mockup advertisement. ' + WHY });
     });
-    if (/\{\{reach\}\}/.test(String(title || ''))) out.push({ kind: 'reach-title', where: 'title', text: 'In the title: your contact line ({{reach}}) can go in the wording, but not in the title.' });
-    if (reachOffProblem({ home: { ad: { title, body } } })) out.push({ kind: 'reach-off', where: 'wording', text: 'Your contact line ({{reach}}) is in the advertisement, but Call, Text and Email are all switched off in About and contact. Turn one on, or take {{reach}} out.' });
     return out;
   }
+  // The advertisement never says how to reach Tim (Tim, 16 December 2026): it ends with a call to action, "Contact Tim, today." or
+  // "Contact Tim, now." The first name comes from About and contact; with no name there it reads "Contact me, today."
+  function adCta(word) { return 'Contact ' + (String(site().name || '').trim().split(/\s+/)[0] || 'me') + ', ' + (word || 'today') + '.'; }
+  function AD_CTA_WHY() { return 'End with a call to action instead, such as "' + adCta() + '"'; }
   const styleOf = sec => 'object-position:' + num0((sec.focus || {}).x, 0, 100, 50) + '% ' + num0((sec.focus || {}).y, 0, 100, 50) + '%;transform-origin:' + num0((sec.focus || {}).x, 0, 100, 50) + '% ' + num0((sec.focus || {}).y, 0, 100, 50) + '%;transform:scale(' + num0(sec.zoom, 1, 3, 1) + ');filter:brightness(' + num0(sec.bright, 0.5, 1.5, 1) + ')';
   // the header: a photo, or a video that plays muted and looped, with its still frame for paper and for reduced motion. A library
   // photo is credited "DunedinNZ"; Tim's own carries his credit line if he wrote one. Nothing to show: no header at all.
@@ -1555,5 +1559,5 @@
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
-    shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
+    shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();
