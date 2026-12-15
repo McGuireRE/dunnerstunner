@@ -271,6 +271,37 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   d = await db(p); out.adInputs = d.appraisal_drafts.find(x => x.part === 'ad').inputs;
   expect(out.adInputs.facts.join() === 'pType,pLand,pHeat', 'the advertisement is drafted from the ticked key details: ' + out.adInputs.facts.join());
   expect(await p.inputValue('#absAdTitle') === AD.title && !(await p.isChecked('#absAdTick')), 'the draft arrives unticked');
+  // small build 1 (c): the wording guard for the advertisement says so at the box, before and when it bites, and never cuts what was typed
+  out.adHint = await p.evaluate(() => ({ hint: (document.getElementById('absAdHint') || {}).textContent, note: (document.getElementById('absAdNote') || {}).textContent, after: !!document.querySelector('#absAdBody + #absAdHint + #absAdNote') }));
+  expect(out.adHint.hint === 'Can\'t go in the advertisement: a phone number, email or web link, the words "as is", or fee or commission wording. Your contact details stay in one place, About and contact, so its switches always apply. To end with how to reach you, type {{reach}} and it fills in as "call or text me on 027 562 7207".' && out.adHint.note === '' && out.adHint.after, 'the hint under the Wording box names what cannot go in and why; no note until something is refused: ' + JSON.stringify(out.adHint));
+  const adNote = () => p.evaluate(() => Array.from(document.querySelectorAll('#absAdNote p')).map(x => x.textContent));
+  const BODY_PHONE = 'Morning sun pours into the living room.\n\nSo, to discover the ease of sunny mornings, call me, Tim, on 027 123 4567 today.';
+  await p.fill('#absAdBody', BODY_PHONE); const svNote = await saveSections(p);
+  out.adPhone = { save: svNote, note: await adNote(), body: await p.inputValue('#absAdBody'), stored: ((await av(p)).setup.home || {}).ad };
+  expect(/^The advertisement: take out the link, phone number or email/.test(svNote || '') && out.adPhone.body === BODY_PHONE, 'a phone number is still refused at Save, and what was typed stays in the box: ' + JSON.stringify([svNote, out.adPhone.body]));
+  expect(out.adPhone.note.join('|') === 'A phone number can\'t go in the mockup advertisement. Type {{reach}} where it would go, and your contact details fill in from About and contact.|Nothing was cut: your wording is still in the box. Change it, then save.', 'the note at the box names the phone number: ' + JSON.stringify(out.adPhone.note));
+  expect(!/027 123 4567/.test(JSON.stringify(out.adPhone.stored || {})), 'nothing was saved with it');
+  // Tim's own number is refused on this screen too (the guard is as strict as it was; the sealed copy's check excepts his own)
+  await p.fill('#absAdBody', 'Sunny mornings. Call me, Tim, on 027 562 7207.'); await saveSections(p);
+  expect((await adNote())[0] === 'A phone number can\'t go in the mockup advertisement. Type {{reach}} where it would go, and your contact details fill in from About and contact.', 'his own number is refused here as before: ' + JSON.stringify(await adNote()));
+  // the note follows the box: change the wording and it changes, then clears
+  await p.fill('#absAdBody', 'Call me, Tim, on {{reach}}'); await wait(p, 200);
+  expect((await adNote()).length === 0, 'with {{reach}} in place of the number, the note clears: ' + JSON.stringify(await adNote()));
+  await p.fill('#absAdTitle', 'To rb@example.test as is'); await p.fill('#absAdBody', 'See https://x.example.test and our fee.'); await saveSections(p);
+  out.adMany = await adNote();
+  expect(out.adMany.join('|') === 'In the title: An email address can\'t go in the mockup advertisement. Type {{reach}} where it would go, and your contact details fill in from About and contact.|In the title: The words "as is" can\'t go in the mockup advertisement. Write "current condition" instead.|A web link can\'t go in the mockup advertisement.|Fee or commission wording can\'t go in the mockup advertisement.|Nothing was cut: your wording is still in the box. Change it, then save.', 'each thing refused is named, title and wording apart: ' + JSON.stringify(out.adMany));
+  await p.fill('#absAdTitle', 'To park the boat {{reach}}'); await p.fill('#absAdBody', 'Plain wording.'); await saveSections(p);
+  expect((await adNote()).join('|') === 'In the title: your contact line ({{reach}}) can go in the wording, but not in the title.|Nothing was cut: your wording is still in the box. Change it, then save.', '{{reach}} in the title is named: ' + JSON.stringify(await adNote()));
+  expect(!(await side(p)), 'the hint and the note: no sideways scroll at 390 px'); await shot(p, '4_adnote');
+  { const el = await p.$('#absAdBody'); const bb = await el.boundingBox(); const nb = await (await p.$('#absAdNote')).boundingBox(); await p.evaluate(() => document.getElementById('absAdTitle').scrollIntoView({ block: 'start' })); await wait(p, 200);
+    const t = await (await p.$('#absAdTitle')).boundingBox(); const n2 = await (await p.$('#absAdNote')).boundingBox(); await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_b_ad_guard_390.png'), clip: { x: 0, y: Math.max(0, t.y - 40), width: 390, height: Math.min(840, n2.y + n2.height - t.y + 60) } }); }
+  // a draft that holds a phone number is left whole in the box, with the note naming it (and not the server's general line twice)
+  await setLS(p, { draftResult_ad: { title: 'To park the boat and the bikes', paras: ['Room for it all.', 'So, to discover the ease of it, call me, Tim, on 027 123 4567 today.'], private_note: '', problems: ['Take out the link, phone number or email: they don\'t belong in this wording.'] } });
+  await p.click('#absadDraft'); await wait(p, 900);
+  out.adDraft = { body: await p.inputValue('#absAdBody'), note: await adNote(), probs: await p.evaluate(() => (document.querySelector('[data-abprob="ad"]') || {}).textContent || null) };
+  expect(/call me, Tim, on 027 123 4567 today\.$/.test(out.adDraft.body) && out.adDraft.note[0] === 'A phone number can\'t go in the mockup advertisement. Type {{reach}} where it would go, and your contact details fill in from About and contact.' && out.adDraft.note[1] === 'Nothing was cut: the draft is still in the box. Change it, then save.' && out.adDraft.probs === null, 'a drafted advertisement holding a phone number is kept whole, with the note at the box: ' + JSON.stringify(out.adDraft));
+  await setLS(p, { draftResult_ad: AD }); await p.click('#absadDraft'); await wait(p, 900);
+  expect((await adNote()).length === 0 && await p.inputValue('#absAdTitle') === AD.title, 'a clean draft: no note');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved with the photos and no ticked advertisement');
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
   out.way2 = await p.evaluate(() => { const w = document.getElementById('apvWay'); return w ? w.textContent.replace(/\s+/g, ' ').trim() : null; });

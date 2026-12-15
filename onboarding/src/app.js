@@ -14646,6 +14646,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const privBox = part => { const p = pending[part]; return p && p.private_note ? `<div class="abs-private" data-abpriv="${part}"><p class="small" style="margin:6px 0 0"><strong>For your private notes only</strong> (never on their page): ${esc(p.private_note)}</p><button class="btn link" type="button" data-abnote="${part}"${dis}>Add to my private notes</button></div>` : ''; };
     const probs = part => { const p = pending[part]; return p && (p.problems || []).length ? `<p class="small" data-abprob="${part}" style="margin:6px 0 0">${(p.problems || []).map(esc).join(' ')}</p>` : ''; };
     const drafted = (part, label) => `<button class="btn ghost" type="button" id="abs${part}Draft"${dis}>${label}</button>`;
+    // Small build 1, part (c) (Tim, 12 December 2026: his advertisement "ended mid-sentence at call me, Tim," after the guard refused a phone
+    // number). The guard is unchanged (APPR.checkSections). The hint says before what can't go in; when a save or a draft meets something
+    // refused, a note at the box names it. Nothing is ever cut: the box keeps what is typed or drafted.
+    const adHint = () => { const r = APPR.reachText(); return 'Can\'t go in the advertisement: a phone number, email or web link, the words "as is", or fee or commission wording. Your contact details stay in one place, About and contact, so its switches always apply. To end with how to reach you, type {{reach}}' + (r ? ' and it fills in as "' + r + '"' : '') + '.'; };
+    let adNoteOn = null;   // null, 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right)
+    const adNoteHTML = () => { if (!adNoteOn || sent) return ''; const r = APPR.adRefusals(S.home.ad.title, S.home.ad.body); if (!r.length) return '';
+      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. Change it, then save.</p>`; };
+    const refreshAdNote = scroll => { const n = $('#absAdNote'); if (!n) return; n.innerHTML = adNoteHTML();
+      if (scroll && n.firstChild) { const rc = n.getBoundingClientRect(); if (rc.top < 70 || rc.bottom > window.innerHeight) n.scrollIntoView({ block: 'center' }); } };
     const byRoom = {}; photos.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).forEach(d => { (byRoom[d.room || 'Other photos'] ||= []).push(d); });
     const chosen = () => S.home.photos.filter(x => photos.some(d => d.id === x));
     // the header's preview and its controls (redrawn on their own when the library link changes, so nothing else is redrawn mid-click)
@@ -14694,6 +14703,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${drafted('ad', S.home.ad.title || S.home.ad.body ? 'Draft again with AI' : 'Draft with AI')}${probs('ad')}
         <label class="f" for="absAdTitle">Title</label><input type="text" id="absAdTitle" maxlength="120" value="${esc(S.home.ad.title || '')}" placeholder="To ..."${dis}>
         <label class="f" for="absAdBody">Wording <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="absAdBody" rows="7"${dis}>${esc(S.home.ad.body || '')}</textarea>
+        <p class="small" id="absAdHint" style="margin:4px 0 0">${esc(adHint())}</p><div class="abs-adnote" id="absAdNote" role="status" aria-live="polite">${adNoteHTML()}</div>
         <div class="choices"><label class="choice cb"><input type="checkbox" id="absAdTick"${S.home.ad.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Ready for them to see</span></span></label></div>${privBox('ad')}</div>`}
       ${tpl ? '' : `<h2>The ideal buyers</h2>
       <div class="card tight" id="absBuyers"><p class="small" style="margin:0 0 6px">A short summary, in your voice, of their story and the ideal buyers you brainstormed at the first visit.</p>
@@ -14742,7 +14752,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (error || !data) { atBtn(btn, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); return false; }
         rec.setup = Object.assign({}, data.setup || {}, { v: 1 }); JDIRTY = false; atBtn(btn, okMsg || 'Saved. New appraisals from this template start with these.', 'ok'); return true;
       }
-      const bad = APPR.checkSections(S); if (bad) { atBtn(btn, bad, 'err'); return false; }
+      const bad = APPR.checkSections(S); if (bad) { if (APPR.adRefusals(S.home.ad.title, S.home.ad.body).length) { adNoteOn = 'save'; refreshAdNote(true); } atBtn(btn, bad, 'err'); return false; }
       if (pvTyped && !APPR.videoEmbed(pvTyped)) { atBtn(btn, 'The video link must be a YouTube or Vimeo video (youtube.com, youtu.be or vimeo.com), starting https://. Fix it or clear it, then save.', 'err'); return false; }
       S.home.details =offer.filter(x => factOn(x.key)).map(x => [x.label, x.value]);
       const ranges = ((rec.fields || {}).ranges || []).map(r => ({ key: r.key, option: r.option, low: r.low, high: r.high }));
@@ -14831,7 +14841,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!d || !d.ok) return atBtn(btn, (d && (d.message || d.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
       const r = d.result || {};
       if (part === 'heard') { S.heard.lines = S.heard.lines.filter(l => l.ticked).concat((r.lines || []).map(l => ({ id: crypto.randomUUID(), text: l.text, ticked: false }))); pending.heard = { private_note: r.private_note || '', problems: (r.lines || []).filter(l => l.problem).map(l => l.problem) }; }
-      if (part === 'ad') { S.home.ad = { title: r.title || '', body: (r.paras || []).join('\n\n'), ticked: false }; pending.ad = { private_note: r.private_note || '', problems: r.problems || [] }; }
+      if (part === 'ad') { S.home.ad = { title: r.title || '', body: (r.paras || []).join('\n\n'), ticked: false };
+        const refused = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length > 0; adNoteOn = refused ? 'draft' : null;   // named at the box; the draft is left whole
+        pending.ad = { private_note: r.private_note || '', problems: (r.problems || []).filter(p => !refused || /^The title should start with/.test(p)) }; }
       if (part === 'buyers') { S.buyers = { text: r.summary || '', tags: r.tags || [], ticked: false }; pending.buyers = { private_note: r.private_note || '', problems: r.problems || [] }; }
       JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y);
       atBtn($('#abs' + part + 'Draft'), 'Drafted. Read it, change anything you like, and tick ' + (part === 'heard' ? 'each line' : 'it') + ' you want them to see. Then save.', 'ok');
@@ -14841,6 +14853,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('input[name="absHeader"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; setTimeout(redraw, 0); }));
       $$('input[name="absClip"]').forEach(i => i.addEventListener('change', () => { JDIRTY = true; read(); $$('#absHeader .hl-thumb').forEach(l => l.classList.toggle('on', !!$('input', l).checked)); $('#absPrev').innerHTML = previewHTML(header_()); wireFrame(); }));
       wireFrame();
+      ['#absAdTitle', '#absAdBody'].forEach(q => { const e = $(q); if (e) e.addEventListener('input', () => { if (adNoteOn) { read(); refreshAdNote(false); } }); });   // the note follows the box until the wording is right
       const hf = $('#absHeaderFile'); if (hf) hf.addEventListener('change', () => upload('header', hf.files && hf.files[0], hf));
       const inf = $('#absIntroFile'); if (inf) inf.addEventListener('change', () => upload('intro', inf.files && inf.files[0], inf));
       wireRest();
