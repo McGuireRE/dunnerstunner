@@ -1925,6 +1925,32 @@ html.qa-on { overflow: hidden; }
 .abs .abs-ph img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
 .abs .abs-ph figcaption { font-size: 13px; overflow-wrap: anywhere; }
 .abs .abs-ph .choice { margin: 4px 0 0; padding: 2px 4px; min-height: 0; }
+/* the chosen photos in order, dragged to a new place (the shared engine DRAGORD, drag-order-core.js) */
+.abs-order { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr)); gap: 10px; }
+.abs-ot { margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; display: flex; flex-direction: column; gap: 2px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.abs-order:not(.abs-ro) .abs-oi { cursor: grab; }
+.abs-oi { position: relative; }
+.abs-oi img, .abs-nopic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; -webkit-user-drag: none; pointer-events: none; }
+.abs-nopic { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); background: var(--bg); }
+.abs-on { position: absolute; left: 4px; top: 4px; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: var(--banner); color: var(--banner-ink); font-size: 13px; line-height: 22px; text-align: center; z-index: 1; }
+.abs-oc { font-size: 13px; overflow-wrap: anywhere; line-height: 1.25; }
+.abs-oc:empty { display: none; }
+.abs-main { display: none; font-size: 12px; font-weight: 600; color: var(--ok-text); }
+.abs-ot:first-child .abs-main { display: block; }
+.abs-ot:first-child { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.abs-ot:first-child .abs-mk { display: none; }
+.abs-ob { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 2px; }
+.abs-ob .btn { min-width: 34px; min-height: 34px; padding: 0 6px; font-size: 13px; }
+.abs-ob .abs-mk { margin-left: auto; }
+.abs-rm { position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: var(--banner); color: var(--banner-ink); font-size: 18px; line-height: 28px; text-align: center; cursor: pointer; z-index: 1; opacity: .9; }
+.abs-rm:hover, .abs-rm:focus-visible { background: var(--accent-fill); color: var(--on-accent); opacity: 1; }
+.abs-ob .btn[disabled] { opacity: .35; }
+.abs-order.ord-live .abs-ot { transition: transform .12s; }
+.abs-ot.ord-ghost { opacity: .35; border-style: dashed; }
+.ord-float { position: fixed; left: 0; top: 0; z-index: 3000; margin: 0; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); opacity: .95; box-sizing: border-box; padding: 6px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ink); }
+.ord-float .abs-oi { position: relative; }
+.ord-float img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
+.ord-float .abs-ob, .ord-float .abs-main, .ord-float .abs-rm, .ord-float .abs-on { display: none; }
 .abs .abs-line { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .abs .abs-line textarea { min-height: 64px; }
 .abs .abs-frame { position: relative; touch-action: none; cursor: grab; user-select: none; }
@@ -8190,6 +8216,104 @@ window.JOURNEY_MEDIA_HINTS = {
     document.addEventListener('keydown', e => { if (st || (e.key !== 'Enter' && e.key !== ' ')) return; const el = e.target && e.target.matches && e.target.matches(selector) ? e.target : null; if (el) run(el, e); });
   }
   window.LBX = { open, close, go, attach, get index() { return st ? st.i : -1; }, get isOpen() { return !!st; } };
+})();
+
+</script>
+<script>
+// A shared "drag to reorder" engine (Tim, 15 December 2026: "this is unworkable ... a drag and drop format"). Behaviour only: it moves
+// the items of one container on screen and tells the page the new order; the page decides what to save. Its look is in styles.html
+// (.ord-ghost, .ord-float, .ord-live).
+//
+//   DRAGORD.attach(container, { item, id, onOrder, onPreview, disabled, hold })   returns { destroy() }
+//        container:  the element holding the items (a list or a grid)
+//        item:       a selector for the draggable children (default '[data-ord]')
+//        id(el):     the id of an item (default el.dataset.ord)
+//        onOrder(ids): called once on a drop that changed the order, with every id in the new order
+//        onPreview(els): called while dragging, each time the others shift (to renumber, for instance); optional
+//        disabled:   true, or a function returning true, to switch dragging off (a sent, read-only page)
+//        hold:       milliseconds a finger or pen must stay still before a drag starts (default 350)
+//
+// A mouse starts a drag by pressing and moving 4 px. A finger or pen must press and hold for `hold` ms without moving more than 10 px,
+// and a finger that moves first is left to scroll the page as normal; once the drag has started the page does not scroll under it.
+// Buttons, links and form fields inside an item are never a drag start. While dragging, the item's picture follows the pointer and the
+// others shift to show where it will land. Dropping outside the container, Esc, or an interrupted touch puts everything back and
+// calls nothing. The page keeps its own buttons for anyone who cannot drag; this engine does no keyboard work.
+(function () {
+  'use strict';
+  if (typeof document === 'undefined') return;
+  const NO_START = 'button, a, input, select, textarea, label, [contenteditable]';
+  function attach(container, o) {
+    o = o || {};
+    const sel = o.item || '[data-ord]', idOf = o.id || (el => el.dataset.ord), hold = o.hold == null ? 350 : o.hold;
+    const off = () => typeof o.disabled === 'function' ? !!o.disabled() : !!o.disabled;
+    const items = () => Array.from(container.children).filter(c => c.matches(sel));
+    let p = null;   // the press or drag in progress
+    const clear = () => {
+      if (!p) return; clearTimeout(p.timer); clearInterval(p.scroller);
+      document.removeEventListener('pointermove', move, true); document.removeEventListener('pointerup', up, true); document.removeEventListener('pointercancel', cancel, true);
+      document.removeEventListener('keydown', key, true); document.removeEventListener('touchmove', block, true); document.removeEventListener('contextmenu', block, true);
+      if (p.fl) p.fl.remove(); if (p.el) p.el.classList.remove('ord-ghost'); container.classList.remove('ord-live'); p = null;
+    };
+    const block = e => { if (p && p.on && e.cancelable) e.preventDefault(); };   // while dragging: no page scroll, no long-press menu
+    const restore = () => { if (!p || !p.start) return; p.start.forEach(el => container.appendChild(el)); if (o.onPreview) o.onPreview(items()); };
+    const begin = () => {
+      if (!p || p.on) return; p.on = true; const r = p.el.getBoundingClientRect();
+      p.dx = p.x - r.left; p.dy = p.y - r.top; p.start = items();
+      const fl = p.el.cloneNode(true); fl.removeAttribute('id'); fl.classList.add('ord-float'); fl.setAttribute('aria-hidden', 'true');
+      fl.style.width = r.width + 'px'; document.body.appendChild(fl); p.fl = fl;
+      p.el.classList.add('ord-ghost'); container.classList.add('ord-live'); place();
+      try { p.el.setPointerCapture(p.pid); } catch (_) { }
+      p.scroller = setInterval(() => { if (!p || !p.on) return; const h = window.innerHeight || 800; if (p.y < 50) window.scrollBy(0, -14); else if (p.y > h - 50) window.scrollBy(0, 14); shift(); }, 40);
+    };
+    const place = () => { if (p && p.fl) p.fl.style.transform = 'translate(' + (p.x - p.dx) + 'px,' + (p.y - p.dy) + 'px) scale(1.04)'; };
+    // is the pointer over the container (a margin of 24 px round it counts)?
+    const inside = () => { const b = container.getBoundingClientRect(); return p.x >= b.left - 24 && p.x <= b.right + 24 && p.y >= b.top - 24 && p.y <= b.bottom + 24; };
+    const shift = () => {
+      if (!p || !p.on) return; place();
+      if (!inside()) { restore(); return; }
+      const own = p.el.getBoundingClientRect();
+      if (p.x >= own.left && p.x <= own.right && p.y >= own.top && p.y <= own.bottom) return;   // over its own gap: nothing to shift
+      const L = items(); let best = null, bd = Infinity;
+      L.forEach(el => { if (el === p.el) return; const b = el.getBoundingClientRect(), cx = b.left + b.width / 2, cy = b.top + b.height / 2;
+        const d = (p.x >= b.left && p.x <= b.right && p.y >= b.top && p.y <= b.bottom) ? -1 : Math.hypot(p.x - cx, p.y - cy); if (d < bd) { bd = d; best = el; } });
+      if (!best) return;
+      if (L.indexOf(best) > L.indexOf(p.el)) best.after(p.el); else best.before(p.el);
+      if (o.onPreview) o.onPreview(items());
+    };
+    const move = e => {
+      if (!p || e.pointerId !== p.pid) return; p.x = e.clientX; p.y = e.clientY;
+      if (!p.on) {
+        const d = Math.hypot(p.x - p.x0, p.y - p.y0);
+        if (p.mouse) { if (d > 4) begin(); } else if (d > 10) { clear(); return; }   // a finger that moves before the hold is a scroll
+        if (!p || !p.on) return;
+      }
+      if (e.cancelable) e.preventDefault(); shift();
+    };
+    const up = e => {
+      if (!p || e.pointerId !== p.pid) return;
+      if (!p.on) { clear(); return; }
+      p.x = e.clientX; p.y = e.clientY; const ok = inside(); if (ok) shift();
+      const before = p.start.map(idOf), L = items(), after = L.map(idOf), changed = ok && before.join('|') !== after.join('|');
+      if (!ok) restore();
+      clear(); if (changed && o.onOrder) o.onOrder(after);
+    };
+    const cancel = e => { if (!p || e.pointerId !== p.pid) return; restore(); clear(); };
+    const key = e => { if (p && p.on && e.key === 'Escape') { e.preventDefault(); restore(); clear(); } };
+    const down = e => {
+      if (off() || p || (e.pointerType === 'mouse' && e.button !== 0) || e.isPrimary === false) return;
+      const el = e.target.closest && e.target.closest(sel); if (!el || el.parentNode !== container) return;
+      const bad = e.target.closest(NO_START); if (bad && el.contains(bad)) return;   // a button, link or field inside the item
+      const mouse = e.pointerType === 'mouse';
+      p = { el, pid: e.pointerId, x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, mouse, on: false };
+      document.addEventListener('pointermove', move, true); document.addEventListener('pointerup', up, true); document.addEventListener('pointercancel', cancel, true);
+      document.addEventListener('keydown', key, true); document.addEventListener('touchmove', block, { capture: true, passive: false }); document.addEventListener('contextmenu', block, true);
+      if (!mouse) p.timer = setTimeout(begin, hold);
+    };
+    container.addEventListener('pointerdown', down);
+    container.addEventListener('dragstart', e => { if (!off()) e.preventDefault(); });   // the browser's own picture drag must not start
+    return { destroy() { clear(); container.removeEventListener('pointerdown', down); } };
+  }
+  window.DRAGORD = { attach };
 })();
 
 </script>
@@ -25030,7 +25154,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${tpl ? '</div>' : `
         <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(phUrls[d.id].url)}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
           : '<p class="small" style="margin:0">No photos on the property file yet. Photos taken at the first visit, filed by room, appear here.</p>'}
-        ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order:</p><ol class="apv-list" id="absOrder">${chosen().map((x, i) => { const d = photos.find(p => p.id === x); return `<li>${esc((d && d.room) || 'Photo')}${d && d.caption ? ', ' + esc(d.caption) : ''} <button class="btn link" type="button" data-abup="${i}"${i ? '' : ' disabled'}${dis}>Up</button> <button class="btn link" type="button" data-abdn="${i}"${i < chosen().length - 1 ? '' : ' disabled'}${dis}>Down</button></li>`; }).join('')}</ol>` : ''}
+        ${chosen().length ? `<p class="small" style="margin:12px 0 4px">In this order, the first is the main photo.${sent ? '' : ' Drag a photo to move it (on a phone, press and hold it first), or use the arrows.'}</p><ol class="abs-order${sent ? ' abs-ro' : ''}" id="absOrder" aria-label="The chosen photos, in order">${chosen().map((x, i, L) => { const d = photos.find(p => p.id === x) || {}, nm = [d.room, d.caption].filter(Boolean).join(', '), who = nm || 'photo ' + (i + 1);
+          return `<li class="abs-ot" data-ord="${esc(x)}"><div class="abs-oi"><span class="abs-on">${i + 1}</span>${sent ? '' : `<button class="abs-rm" type="button" data-abrm="${esc(x)}" aria-label="Remove from the mockup: ${esc(who)}" title="Remove">&#215;</button>`}${phUrls[x] ? `<img src="${esc(phUrls[x].url)}" alt="${esc(nm || 'Photo ' + (i + 1))}" draggable="false">` : '<span class="abs-nopic">No picture</span>'}</div><span class="abs-oc">${esc(nm)}</span><span class="abs-main">Main photo</span>${sent ? '' : `<span class="abs-ob"><button class="btn link" type="button" data-abup="${i}" aria-label="Move earlier: ${esc(who)}" title="Move earlier"${i ? '' : ' disabled'}>&#8592;</button><button class="btn link" type="button" data-abdn="${i}" aria-label="Move later: ${esc(who)}" title="Move later"${i < L.length - 1 ? '' : ' disabled'}>&#8594;</button><button class="btn link abs-mk" type="button" data-abmk="${i}" aria-label="Make main photo: ${esc(who)}"${i ? '' : ' disabled'}>Make main</button></span>`}</li>`; }).join('')}</ol>` : ''}
         <h3>Key details</h3><p class="small" style="margin:0 0 6px">From the property profile. The rooms read as you called each room at the first visit. Never the owners or anything from Relab.</p>
         ${offer.length ? `<div class="choices">${offer.map(x => `<label class="choice cb"><input type="checkbox" data-abf="${esc(x.key)}"${factOn(x.key) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${esc(x.label)}</span><span class="cd">${esc(x.value)}</span></span></label>`).join('')}</div>` : '<p class="small" style="margin:0">No facts on the profile yet.</p>'}
         ${wording ? '' : '<p class="small" style="margin:6px 0 0">No room wording yet: make your call on each room on the first visit.</p>'}
@@ -25210,8 +25335,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if ($('#absHeardAdd')) $('#absHeardAdd').addEventListener('click', () => { read(); S.heard.lines.push({ id: crypto.randomUUID(), text: '', ticked: false }); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const t = $('#absL' + (S.heard.lines.length - 1)); if (t) t.focus(); });
       $$('[data-abr]').forEach(b => b.addEventListener('click', () => { read(); S.heard.lines.splice(+b.dataset.abr, 1); JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); }));
       $$('[data-abp]').forEach(c => c.addEventListener('change', () => { read(); const x = c.dataset.abp; S.home.photos = c.checked ? S.home.photos.filter(p => p !== x).concat([x]) : S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
-      const mv = (i, d) => { read(); const L = chosen(), j = i + d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; S.home.photos = L; JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); };
+      // the order: the arrows, "Make main" and dragging all end in the same S.home.photos the Up and Down links used to change
+      const setOrder = (L, focus) => { S.home.photos = L; JDIRTY = true; const y = window.scrollY; draw(); window.scrollTo(0, y); const b = (focus || []).map(q => $(q)).find(x => x && !x.disabled); if (b) b.focus(); };
+      // after a move, focus stays on the same photo's same arrow (or its other arrow when that one is now at the end)
+      const mv = (i, d) => { read(); const L = chosen(), j = i + d; if (j < 0 || j >= L.length) return; [L[i], L[j]] = [L[j], L[i]]; const at = `[data-ord="${CSS.escape(L[j])}"] `; setOrder(L, [at + `[data-ab${d < 0 ? 'up' : 'dn'}]`, at + `[data-ab${d < 0 ? 'dn' : 'up'}]`]); };
       $$('[data-abup]').forEach(b => b.addEventListener('click', () => mv(+b.dataset.abup, -1))); $$('[data-abdn]').forEach(b => b.addEventListener('click', () => mv(+b.dataset.abdn, 1)));
+      $$('[data-abmk]').forEach(b => b.addEventListener('click', () => { read(); const L = chosen(), i = +b.dataset.abmk; if (!i || i >= L.length) return; L.unshift(L.splice(i, 1)[0]); setOrder(L, ['[data-abdn="0"]']); }));
+      $$('[data-abrm]').forEach(b => b.addEventListener('click', () => { read(); const x = b.dataset.abrm; S.home.photos = S.home.photos.filter(p => p !== x); JDIRTY = true; redraw(); }));
+      { const box = $('#absOrder'); if (box && !sent) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((el, i) => { const n = $('.abs-on', el); if (n) n.textContent = i + 1; }), onOrder: ids => { read(); setOrder(ids.concat(S.home.photos.filter(p => !ids.includes(p)))); } }); }
       $$('[data-abnote]').forEach(b => b.addEventListener('click', () => { const p = pending[b.dataset.abnote]; const ta = $('#absPrivate'); if (!p || !ta) return; ta.value = (ta.value.trim() ? ta.value.trim() + '\n\n' : '') + p.private_note; p.private_note = ''; JDIRTY = true; atBtn(b, 'Added to your private notes. Save to keep it.', 'ok'); }));
       $('#absSave').addEventListener('click', e => save(e.currentTarget));
     };

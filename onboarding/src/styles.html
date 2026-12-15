@@ -1917,6 +1917,32 @@ html.qa-on { overflow: hidden; }
 .abs .abs-ph img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
 .abs .abs-ph figcaption { font-size: 13px; overflow-wrap: anywhere; }
 .abs .abs-ph .choice { margin: 4px 0 0; padding: 2px 4px; min-height: 0; }
+/* the chosen photos in order, dragged to a new place (the shared engine DRAGORD, drag-order-core.js) */
+.abs-order { list-style: none; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 124px), 1fr)); gap: 10px; }
+.abs-ot { margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); min-width: 0; display: flex; flex-direction: column; gap: 2px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.abs-order:not(.abs-ro) .abs-oi { cursor: grab; }
+.abs-oi { position: relative; }
+.abs-oi img, .abs-nopic { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; -webkit-user-drag: none; pointer-events: none; }
+.abs-nopic { display: flex; align-items: center; justify-content: center; font-size: 12px; color: var(--muted); background: var(--bg); }
+.abs-on { position: absolute; left: 4px; top: 4px; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: var(--banner); color: var(--banner-ink); font-size: 13px; line-height: 22px; text-align: center; z-index: 1; }
+.abs-oc { font-size: 13px; overflow-wrap: anywhere; line-height: 1.25; }
+.abs-oc:empty { display: none; }
+.abs-main { display: none; font-size: 12px; font-weight: 600; color: var(--ok-text); }
+.abs-ot:first-child .abs-main { display: block; }
+.abs-ot:first-child { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+.abs-ot:first-child .abs-mk { display: none; }
+.abs-ob { display: flex; flex-wrap: wrap; align-items: center; gap: 0 2px; margin-top: 2px; }
+.abs-ob .btn { min-width: 34px; min-height: 34px; padding: 0 6px; font-size: 13px; }
+.abs-ob .abs-mk { margin-left: auto; }
+.abs-rm { position: absolute; right: 4px; top: 4px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 14px; background: var(--banner); color: var(--banner-ink); font-size: 18px; line-height: 28px; text-align: center; cursor: pointer; z-index: 1; opacity: .9; }
+.abs-rm:hover, .abs-rm:focus-visible { background: var(--accent-fill); color: var(--on-accent); opacity: 1; }
+.abs-ob .btn[disabled] { opacity: .35; }
+.abs-order.ord-live .abs-ot { transition: transform .12s; }
+.abs-ot.ord-ghost { opacity: .35; border-style: dashed; }
+.ord-float { position: fixed; left: 0; top: 0; z-index: 3000; margin: 0; pointer-events: none; box-shadow: 0 8px 24px rgba(0,0,0,.35); opacity: .95; box-sizing: border-box; padding: 6px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--ink); }
+.ord-float .abs-oi { position: relative; }
+.ord-float img { width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px; display: block; }
+.ord-float .abs-ob, .ord-float .abs-main, .ord-float .abs-rm, .ord-float .abs-on { display: none; }
 .abs .abs-line { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .abs .abs-line textarea { min-height: 64px; }
 .abs .abs-frame { position: relative; touch-action: none; cursor: grab; user-select: none; }
