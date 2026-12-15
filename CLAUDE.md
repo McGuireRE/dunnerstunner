@@ -9,6 +9,22 @@ The only plan for the portal is Tim's central build plan, https://claude.ai/arti
 engine that does the job, and make no new table for people, files, emails, history or signatures without a row there first.
 The plan files in `onboarding/` are technical notes only.
 
+## How we work
+From 16 December 2026 the portal is run from Tim's Claude project (his words: "let's turn it into a project").
+There is no master builder chat and no handover line to paste. The project conversation hands out the work, and
+each thread does one job on its own branch. One thread at a time builds (code, the database, a function, the live
+site); other threads may read, plan, or add a request row to the plan. Every thread starts here and at the plan's
+"Current state" section, checks that page against the code, GitHub and the live database (read only) before acting,
+and keeps it current as it works. Where the plan or these files say "master builder" or "planner chat", read "the
+thread doing that work". The project's instructions are kept in `PROJECT-INSTRUCTIONS.md`: change that file and
+the project's settings together. A portal request that arrives in a chat outside the project is added to the plan
+as a request row, not built there.
+
+Main is the live site. Nothing reaches main, the database or a deployed function without Tim's own "put it live".
+
+This repository is public. Nothing about a client, lead, vendor or buyer (names, addresses, emails, phone numbers,
+figures) goes into code, tests, comments, commit messages or these files. Those belong on the plan's state page.
+
 ## What lives here
 - `onboarding/`: the vendor onboarding system at packages.dunnerstunner.co.nz/onboarding (appraisal page,
   pre-listing questionnaire, agency agreement, signing, AML files, variations, notices, dashboard).
