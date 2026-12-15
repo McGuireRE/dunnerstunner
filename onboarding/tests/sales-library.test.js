@@ -430,7 +430,7 @@ const SEED = () => ({ properties: [
     await wait(p, 3800);
     out.part = { line: await bring(CA), names: (await mediaOf(CA)).map(m => m.file_name), pos: (await mediaOf(CA)).map(m => m.position), editor: !!(await p.$('#cmpEditor')), log: await logOf() };
     expect(out.part.line && out.part.line.text === '7 of 10 photos brought across.' && out.part.line.retry && out.part.line.state === 'partial' && out.part.editor, 'a failed photo is skipped: "7 of 10 photos brought across." with Try again, and the open editor is left alone: ' + JSON.stringify(out.part));
-    expect(out.part.names.join() === ['a1', 'a3', 'a4', 'a6', 'a7', 'a8', 'a10'].map(n => 'RB-A_' + n + '.jpg').join() && out.part.pos.join() === '1,3,4,6,7,8,10', 'the seven that came are in the library\'s order (by position, not by how they were stored): ' + JSON.stringify([out.part.names, out.part.pos]));
+    expect(out.part.names.join() === ['a1', 'a3', 'a4', 'a6', 'a7', 'a8', 'a10'].map(n => 'RB-A_' + n + '.jpg').join() && out.part.pos.join() === '1,2,3,4,5,6,7', 'the seven that came are in the library\'s order (by position, not by how they were stored), numbered one after another: ' + JSON.stringify([out.part.names, out.part.pos]));
     expect(out.part.log.length === 10 && new Set(out.part.log).size === 10 && out.part.log[0] === 'sales/RB-A/a1.jpg' && out.part.log[9] === 'sales/RB-A/a10.jpg', 'each library photo was asked for once, in the library\'s order: ' + JSON.stringify(out.part.log));
     await p.click('#cfCancel'); await wait(p, 1200);
     out.part2 = await rowOf('21 Rbzed');
@@ -443,7 +443,7 @@ const SEED = () => ({ properties: [
     const m2 = await mediaOf(CA);
     out.retry = { names: m2.map(m => m.file_name), pos: m2.map(m => m.position), log: await logOf(), line: await bring(CA), row: await rowOf('21 Rbzed') };
     expect(out.retry.log.join() === 'sales/RB-A/a2.jpg,sales/RB-A/a5.jpg,sales/RB-A/a9.jpg', 'the retry asked for only the three missing: ' + JSON.stringify(out.retry.log));
-    expect(out.retry.names.join() === Array.from({ length: 10 }, (_, i) => 'RB-A_a' + (i + 1) + '.jpg').join() && out.retry.pos.join() === '1,2,3,4,5,6,7,8,9,10' && new Set(out.retry.names).size === 10, 'ten photos, none twice, in the library\'s order: ' + JSON.stringify([out.retry.names, out.retry.pos]));
+    expect(out.retry.names.join() === ['a1','a3','a4','a6','a7','a8','a10','a2','a5','a9'].map(n => 'RB-A_' + n + '.jpg').join() && out.retry.pos.join() === '1,2,3,4,5,6,7,8,9,10' && new Set(out.retry.names).size === 10, 'ten photos, none twice, the retried ones after everything there: ' + JSON.stringify([out.retry.names, out.retry.pos]));
     expect(out.retry.line.text === '10 photos brought across' && !out.retry.line.retry && out.retry.row.photos === 10 && (out.retry.row.note.match(/Photos from an earlier listing/g) || []).length === 1, 'then "10 photos brought across", ten on screen, the note once: ' + JSON.stringify(out.retry));
     expect(!(await side(p)), 'ten photos on a comparable: no sideways scroll at 390'); await p.evaluate(c => document.querySelector('[data-cmp="' + c + '"]').scrollIntoView({ block: 'start' }), CA); await wait(p, 200);
     await p.evaluate(() => Array.from(document.querySelectorAll('header, .top, .bar')).forEach(e => { if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) e.style.visibility = 'hidden'; })); await (await p.$('[data-cmp="' + CA + '"]')).screenshot({ path: path.join(SH, 'sales_library_brought_390.png') });
@@ -472,6 +472,84 @@ const SEED = () => ({ properties: [
     const V2 = await mk(390); await signIn(V2.p, VENDOR, null); await V2.p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(await db(p))); await V2.p.goto(PB); await wait(V2.p, 800);
     out.vdl = await V2.p.evaluate(async () => { const r = await window.supabase.createClient().storage.from('sales-library').download('sales/RB-A/a1.jpg'); return { data: !!r.data, err: !!r.error }; });
     expect(!out.vdl.data && out.vdl.err, 'a vendor cannot read a library photo: ' + JSON.stringify(out.vdl)); await V2.ctx.close();
+  }
+
+  // ── small build 1, part (a) fix round: one run at a time, the right screen, positions, the note first, reasons, remove, send ──
+  {
+    const libPh = (n, tag, ext) => Array.from({ length: n }, (_, i) => ({ path: `sales/RB-${tag}/${tag.toLowerCase()}${i + 1}.${ext || 'jpg'}`, position: i + 1 }));
+    const SOY = {}, add = (list) => list.forEach(x => { SOY[x.path] = { size: 150000, mime: 'image/jpeg', bucket: 'sales-library', url: pic(1, '#456') }; });
+    const PE = libPh(6, 'E'), PG = libPh(3, 'G'), PH = libPh(3, 'H'), PI = libPh(2, 'I'), PJ = libPh(6, 'J'), PF = [{ path: 'sales/RB-F/f1.jpg', position: 1 }, { path: 'sales/RB-F/f2.jpg', position: 2 }, { path: 'sales/RB-F/f3.gif', position: 3 }, { path: 'sales/RB-F/f4.jpg', position: 4 }];
+    add(PE); add(PG); add(PH); add(PI); add(PJ); SOY['sales/RB-F/f1.jpg'] = { size: 1, mime: 'image/jpeg', bucket: 'sales-library', url: pic(1, '#456') };
+    SOY['sales/RB-F/f2.jpg'] = { size: 1, mime: 'image/jpeg', bucket: 'sales-library', url: pic(1, '#456'), big: true }; SOY['sales/RB-F/f3.gif'] = { size: 1, mime: 'image/gif', bucket: 'sales-library', url: pic(1, '#456') };   // f4 is not in the library any more
+    const D1 = await db(p), L = (id, tag, ph, x) => sale(id, 'Rbzed', 20, 500000, id + ' Rbfix Street', 'house', Object.assign({ listing_id: 'RB-' + tag, photos: ph }, x || {}));
+    D1.market_sales.push(L('E', 'E', PE), L('F', 'F', PF), L('G', 'G', PG), L('H', 'H', PH), L('I', 'I', PI, { photos_earlier: true }), L('J', 'J', PJ));
+    Object.assign(D1.storage_objects, SOY);
+    D1.appraisal_views.push({ id: 'AVB2', property_id: 'P1', title: 'q', address: '88 Rbother Road, Rbvale', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] });
+    const cm = (id, sid, n) => comp(id, 'AVL', n, { sale_id: 'MS' + sid, address: sid + ' Rbfix Street', suburb: 'Rbzed' });
+    D1.appraisal_comps.push(cm('CM1', 'E', 3), cm('CM2', 'F', 4), cm('CM3', 'G', 5), cm('CM4', 'H', 6), cm('CM5', 'I', 7), cm('CM6', 'J', 8), comp('CB1', 'AVB2', 1, { address: '77 Rbother Road, Rbvale' }));
+    await p.evaluate(s => { localStorage.setItem('mockdb', s); ['mockSlDownDelay', 'mockSlDownFail', 'mockSlDownLog'].forEach(k => localStorage.removeItem(k)); }, JSON.stringify(D1));
+    const go = to => p.evaluate(t => { const a = document.createElement('a'); a.href = '#'; a.dataset.plink = t; document.body.appendChild(a); a.click(); a.remove(); }, to);
+    const media = async cid => ((await db(p)).appraisal_media || []).filter(m => m.comp_id === cid).sort((x, y) => x.position - y.position);
+    const nm = async cid => (await media(cid)).map(m => m.file_name + '@' + m.position);
+    const bl = id => p.evaluate(i => { const e = document.getElementById('cmpBring-' + i); return e ? { text: e.querySelector('.cmp-bring-t').textContent, retry: !!document.getElementById('cmpBringBtn-' + i) } : null; }, id);
+    // M1: two taps in the same tick, and a tap while it goes: every photo once
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1500);
+    await p.evaluate(() => localStorage.setItem('mockSlDownDelay', '150'));
+    await p.evaluate(() => { const b = document.getElementById('cmpBringBtn-CM1'); b.click(); b.click(); });
+    await wait(p, 300); out.m1tap = await p.evaluate(() => { const b = document.getElementById('cmpBringBtn-CM1'); return b ? b.disabled : 'gone'; });
+    await wait(p, 2500);
+    out.m1 = await nm('CM1'); out.m1log = (await p.evaluate(() => JSON.parse(localStorage.getItem('mockSlDownLog') || '[]'))).filter(x => /RB-E/.test(x));
+    expect(out.m1.join() === [1, 2, 3, 4, 5, 6].map(i => 'RB-E_e' + i + '.jpg@' + i).join() && out.m1log.length === 6 && (out.m1tap === true || out.m1tap === 'gone'), 'two taps in the same tick: each photo once, the button disabled while it goes: ' + JSON.stringify([out.m1, out.m1log.length, out.m1tap]));
+    // two tabs: another tab files e1..e3 on a fresh comparable while this one is running: nothing doubled
+    await p.evaluate(() => localStorage.setItem('mockSlDownLog', '[]'));
+    // M2 and send: photos arriving for a comparable on A while Tim is on B's Comparables screen, and on A's Send step
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1500);
+    await p.evaluate(() => localStorage.setItem('mockSlDownDelay', '700'));
+    await p.click('#cmpBringBtn-CM3'); await wait(p, 500);
+    await go('appraisals/AVL/send'); await wait(p, 1200);
+    await p.evaluate(() => { const r = document.querySelector('#apSendPage input[type=checkbox]'); });
+    out.sendMsg = await p.evaluate(async () => { const b = document.getElementById('apSendBtn'); b.click(); await new Promise(r => setTimeout(r, 400)); const n = b.parentElement.querySelector('.btn-note, [role=status]') || document.getElementById('bn-apSendBtn'); return n ? n.textContent : null; });
+    expect(out.sendMsg === 'Photos are still coming across from the Sales library for a comparable. Wait for them to finish, then send.', 'Send says plainly to wait while photos are still coming: ' + out.sendMsg);
+    await go('appraisals/AVB2/comps'); await wait(p, 1200);
+    out.m2a = await p.evaluate(() => ({ lede: (document.querySelector('#cmpPage .lede') || {}).textContent, ids: Array.from(document.querySelectorAll('li[data-cmp]')).map(l => l.dataset.cmp) }));
+    await wait(p, 3500);
+    out.m2b = await p.evaluate(() => ({ lede: (document.querySelector('#cmpPage .lede') || {}).textContent, ids: Array.from(document.querySelectorAll('li[data-cmp]')).map(l => l.dataset.cmp), aid: document.getElementById('cmpPage').dataset.aid }));
+    expect(out.m2a.ids.join() === 'CB1' && out.m2b.ids.join() === 'CB1' && /88 Rbother Road/.test(out.m2b.lede) && out.m2b.aid === 'AVB2', 'B keeps its own list and address when the photos for A finish: ' + JSON.stringify([out.m2a, out.m2b]));
+    out.m2c = await nm('CM3'); expect(out.m2c.length === 3, 'and A\'s photos are on A: ' + JSON.stringify(out.m2c));
+    await go('appraisals/AVL/send'); await wait(p, 1000);
+    out.sendOk = await p.evaluate(async () => { const b = document.getElementById('apSendBtn'); b.click(); await new Promise(r => setTimeout(r, 400)); const n = document.getElementById('bn-apSendBtn'); return n ? n.textContent : null; });
+    expect(!/Photos are still coming/.test(out.sendOk || ''), 'once they have finished, Send no longer says to wait: ' + out.sendOk);
+    // SF4: reasons, and no Try again for what can never work
+    await p.evaluate(() => localStorage.setItem('mockSlDownDelay', '0'));
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1500);
+    await p.click('#cmpBringBtn-CM2'); await wait(p, 2500);
+    out.sf4 = await bl('CM2'); out.sf4n = await nm('CM2');
+    expect(out.sf4 && out.sf4.text === '1 of 4 photos brought across. 1 is over 15 MB, 1 is not a JPEG, PNG or WebP photo and 1 is no longer in the Sales library, so they were left out.' && !out.sf4.retry && out.sf4n.join() === 'RB-F_f1.jpg@1', 'each reason said, no Try again for what can never work: ' + JSON.stringify([out.sf4, out.sf4n]));
+    // SF2: a hand photo takes the next place, a retried library photo goes after everything there
+    await p.evaluate(() => localStorage.setItem('mockSlDownFail', JSON.stringify(['sales/RB-H/h2.jpg'])));
+    await p.click('#cmpBringBtn-CM4'); await wait(p, 2000);
+    out.sf2a = await nm('CM4');
+    await p.setInputFiles('[data-cmp-photos="CM4"]', { name: 'hand.png', mimeType: 'image/png', buffer: Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082', 'hex') }); await wait(p, 1800);
+    out.sf2b = await nm('CM4'); expect((await bl('CM4')) && (await bl('CM4')).retry, 'a failed one offers Try again');
+    await p.evaluate(() => localStorage.setItem('mockSlDownFail', '[]')); await p.click('#cmpBringBtn-CM4'); await wait(p, 2000);
+    out.sf2c = await nm('CM4');
+    expect(out.sf2a.join() === 'RB-H_h1.jpg@1,RB-H_h3.jpg@2' && out.sf2b.join() === 'RB-H_h1.jpg@1,RB-H_h3.jpg@2,hand.png@3' && out.sf2c.join() === 'RB-H_h1.jpg@1,RB-H_h3.jpg@2,hand.png@3,RB-H_h2.jpg@4', 'places from the largest, never the count: ' + JSON.stringify([out.sf2a, out.sf2b, out.sf2c]));
+    // SF3 / P4: the note first, and an open editor still holding the saved note gets it, so its Save cannot wipe it
+    await p.evaluate(() => localStorage.setItem('mockSlDownDelay', '400'));
+    await p.click('#cmpEdit-CM5'); await wait(p, 500); await p.click('#cmpBringBtn-CM5'); await wait(p, 900);
+    out.sf3 = { box: await p.inputValue('#cfPriv'), db: ((await db(p)).appraisal_comps.find(c => c.id === 'CM5') || {}).private_note, photosYet: (await nm('CM5')).length };
+    expect(out.sf3.db === 'Photos from an earlier listing.' && out.sf3.box === 'Photos from an earlier listing.' && out.sf3.photosYet < 6, 'the note is written before the photos, and into the open editor: ' + JSON.stringify(out.sf3));
+    await wait(p, 1500); await p.click('#cfSave'); await wait(p, 1200);
+    out.sf3b = ((await db(p)).appraisal_comps.find(c => c.id === 'CM5') || {}).private_note;
+    expect(out.sf3b === 'Photos from an earlier listing.', 'Save keeps the note: ' + out.sf3b);
+    // SF5: removing the comparable while its photos arrive stops the run and takes the files with it
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1500);
+    await p.click('#cmpBringBtn-CM6'); await wait(p, 1000);
+    await p.click('#cmpRm-CM6'); await wait(p, 3500);
+    D = await db(p);
+    out.sf5 = { comp: D.appraisal_comps.some(c => c.id === 'CM6'), media: D.appraisal_media.filter(m => m.comp_id === 'CM6').length, files: Object.keys(D.storage_objects).filter(k => /\/comps\/CM6\//.test(k)).length };
+    expect(!out.sf5.comp && out.sf5.media === 0 && out.sf5.files === 0, 'removed while photos arrive: the run stops and no file is left behind: ' + JSON.stringify(out.sf5));
+    expect(!(await side(p)), 'the comparables screen after the fix round: no sideways scroll');
   }
 
   await b.close();

@@ -1616,7 +1616,7 @@ function salesBucket(){ return {
     const dl=+localStorage.getItem('mockSlDownDelay')||0; if(dl) await new Promise(r=>setTimeout(r,dl));   // mockSlDownDelay: ms each download takes (to see a comparable mid-way)
     if(offline()) return {data:null,error:{message:'Failed to fetch'}}; const o=SO()[p]; if(!isAgentMe()||!o||o.bucket!==SLB) return {data:null,error:{message:'Object not found'}};
     try{ if((JSON.parse(localStorage.getItem('mockSlDownFail')||'[]')).includes(p)) return {data:null,error:{message:'Failed to fetch'}}; }catch(_){}
-    const bl=(window.__repoBlobs||{})[p]; if(bl) return {data:bl,error:null}; const r=await fetch(o.url||PNG1); const b=await r.blob(); return {data:new Blob([b],{type:o.mime||b.type}),error:null}; },
+    const bl=(window.__repoBlobs||{})[p]; if(bl) return {data:bl,error:null}; const r=await fetch(o.url||PNG1); const b=await r.blob(); return {data:new Blob(o.big?[b,new Uint8Array(16000000)]:[b],{type:o.mime||b.type}),error:null}; },   // o.big: a photo over 15 MB (a test's stand-in)
   remove:()=>ok([]) }; }   // no delete policy: nothing is ever removed
 function apSuburbSales(raw){ const sub=apSubName(raw); if(!sub) return null; const {from,to}=apPastYear(), subs=apJoined(sub), want=new Set(subs.map(x=>x.toLowerCase())), cmp=(a,c)=>a<c?-1:a>c?1:0;
   // 054: through the one reader (Tim's corrections applied; notes for prospects only)

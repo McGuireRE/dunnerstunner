@@ -117,7 +117,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   // small build 1 (b): on the appraisal's own page, one short line says what is missing, each part a link to that place on Sections
   await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
   out.way1 = await p.evaluate(() => { const w = document.getElementById('apvWay'); return w ? { text: w.textContent.replace(/\s+/g, ' ').trim(), links: Array.from(w.querySelectorAll('a')).map(a => a.textContent + '>' + a.dataset.plink), after: !!document.querySelector('#apvTools + #apvWay') } : null; });
-  expect(out.way1 && out.way1.text === 'No photos on the mock-up yet. Choose photos The advertisement is not ticked for them to see yet. Finish it' && out.way1.links.join() === 'Choose photos>appraisals/AVB/sections,Finish it>appraisals/AVB/sections' && out.way1.after, 'mockup on, no photo, no ticked advertisement: the line, under the buttons: ' + JSON.stringify(out.way1));
+  expect(out.way1 && out.way1.text === 'No photos on the mockup yet. Choose photos The advertisement is not ticked for them to see yet. Finish it' && out.way1.links.join() === 'Choose photos>appraisals/AVB/sections,Finish it>appraisals/AVB/sections' && out.way1.after, 'mockup on, no photo, no ticked advertisement: the line, under the buttons: ' + JSON.stringify(out.way1));
   expect(!(await side(p)), 'the appraisal page with the line: no sideways scroll at 390 px');
   await p.click('#apvWay a[data-abs-go="absHomeH"]'); await wait(p, 1200);
   out.go1 = await p.evaluate(() => ({ url: location.pathname, top: Math.round(document.getElementById('absHomeH').getBoundingClientRect().top), y: Math.round(window.scrollY) }));
@@ -378,6 +378,13 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   out.reduced = await p.evaluate(() => { const v = document.querySelector('.apv-hero video'); return v ? { paused: v.paused, autoplay: v.hasAttribute('autoplay') } : null; });
   expect(out.reduced && out.reduced.paused && !out.reduced.autoplay, 'reduced motion: the header video stays still: ' + JSON.stringify(out.reduced));
   expect(!(await side(p)), 'dark: presenting, no sideways scroll');
+  await X.ctx.close();
+  // small build 1 (c) fix: with Call, Text and Email all off the hint and the note never tell him to type {{reach}}
+  X = await mk(390, 'light'); p = X.p; const seed3 = SEED(); seed3.site_profile = [{ id: true, name: 'Tim McGuire', licence: '', phone: '027 562 7207', email: 'tim@mcguire.co.nz', photo_path: null, about: {}, channels: [{ key: 'call', on: false }, { key: 'text', on: false }, { key: 'email', on: false }, { key: 'form', on: true }], updated_at: new Date().toISOString() }];
+  await signIn(p, seed3); await p.goto(sections()); await wait(p, 1200);
+  await p.fill('#absAdBody', 'Call me on 027 123 4567.'); await saveSections(p);
+  out.adOff = await p.evaluate(() => ({ hint: document.getElementById('absAdHint').textContent, note: document.getElementById('absAdNote').textContent }));
+  expect(/Your contact line needs Call, Text or Email turned on in About and contact first\.$/.test(out.adOff.hint) && !/type \{\{reach\}\}/.test(out.adOff.hint) && /A phone number can't go in the mockup advertisement\. Your contact line needs Call, Text or Email turned on in About and contact first\./.test(out.adOff.note) && !/Type \{\{reach\}\}/.test(out.adOff.note), 'all ways to reach him off: no advice to type {{reach}}: ' + JSON.stringify(out.adOff));
   await X.ctx.close();
   // small build 1 (b): the line under the buttons on a desktop, in dark mode (a picture for Tim: out/appraisal_b_way_in_1100_dark.png)
   X = await mk(1100, 'dark'); p = X.p; const seed2 = SEED(); seed2.appraisal_views[0].setup.home = { on: true, photos: [], facts: {}, ad: { title: '', body: '', ticked: false } };

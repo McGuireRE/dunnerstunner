@@ -10412,7 +10412,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // the menu, the up link and every portal link: a new history entry, then the page
   async function portalNav(path, sigAsked) {
-    if (!(await leaveOk(sigAsked))) return;
+    if (!(await leaveOk(sigAsked))) { ABS_GO = null; return; }   // he stayed: a way-in link tapped just now must not scroll a later visit
     try { if (path !== CUR) history.pushState({ portal: path }, '', PORTAL_BASE + path); } catch (_) { }
     return portalOpen(path);
   }
@@ -12455,7 +12455,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Tim's own page only (never a vendor's), never on a sent appraisal (the mockup can't change there).
     const hm = (rec.setup && rec.setup.home) || {}, noPh = hm.on === true && !(Array.isArray(hm.photos) && hm.photos.length), noAd = hm.on === true && !(hm.ad && hm.ad.ticked === true);
     const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/sections`)}" data-plink="${esc(`appraisals/${rec.id}/sections`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
-    const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mock-up yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
+    const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mockup yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
     ABS_GO = null;
     const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
       ${mockWay}
@@ -12677,6 +12677,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['#apSub', '#apBody'].forEach(s => $(s).addEventListener('input', () => { edited = true; }));
     const sb_ = $('#apSendBtn');
     sb_.addEventListener('click', async () => {
+      if (Object.values(CMP_RUN).some(r => r.aid === rec.id)) return atBtn(sb_, 'Photos are still coming across from the Sales library for a comparable. Wait for them to finish, then send.', 'err');   // photos still arriving in this tab
       const to = chosen().map(c => c.email), sub = $('#apSub').value.trim(), body = $('#apBody').value;
       if (!to.length) return atBtn(sb_, 'Choose who it goes to.', 'err');
       if (!sub) return atBtn(sb_, 'Add a subject.', 'err');
@@ -13463,7 +13464,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const ms = (data || []).filter(m => compIds.includes(m.comp_id)).sort((a, b) => (+!!b.cover - +!!a.cover) || ((a.position || 0) - (b.position || 0)) || (a.created_at < b.created_at ? -1 : 1));
       if (!ms.length) return out;
       const { data: urls } = await sb.storage.from(AMB).createSignedUrls(ms.map(m => m.path), 3600);
-      ms.forEach(m => { const u = (urls || []).find(x => x.path === m.path); if (u && u.signedUrl) (out[m.comp_id] ||= []).push({ id: m.id, url: u.signedUrl, path: m.path, cover: !!m.cover }); });
+      ms.forEach(m => { const u = (urls || []).find(x => x.path === m.path); if (u && u.signedUrl) (out[m.comp_id] ||= []).push({ id: m.id, url: u.signedUrl, path: m.path, cover: !!m.cover, position: m.position || 0 }); });
     } catch (_) { }
     return out;
   }
@@ -13759,11 +13760,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what is happening per comparable, in this tab only, while the page redraws: { state: 'look' | 'busy' | 'done' | 'partial', text, earlier }.
   // A photo already brought is told by its file name, which carries the library path's own name (cmpLibName); a retry brings only the rest.
   let CMP_BRING = {};
+  const CMP_RUN = {};    // one run at a time per comparable: { p: the promise, aid: its appraisal }; a second tap joins it, and Send waits for it
+  const CMP_STOP = {};   // a comparable removed while its photos arrive: the run stops before the next photo
   let ABS_GO = null;   // (b) the part of the Sections screen to scroll to, set by the line under the appraisal's buttons ('absHomeH' or 'absAdHead')
   const cmpLibName = p => String(p || '').replace(/^sales\//, '').replace(/\//g, '_').slice(-200);
   const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
   const cmpBringHTML = cid => { const b = CMP_BRING[cid]; if (!b || b.state === 'look') return '';
-    const retry = b.state === 'partial';
+    const retry = b.state === 'partial' && b.retry !== false;   // no Try again when what failed can never work (too big, wrong type, gone from the library)
     return `<p class="small cmp-bring" id="cmpBring-${esc(cid)}" data-state="${b.state}" role="status"><span class="cmp-bring-t">${esc(b.text)}</span>${b.state === 'done' && b.earlier ? '<span class="cmp-bring-earlier">. Photos from an earlier listing.</span>' : ''}${retry ? ` <button class="btn link" type="button" data-cmp-bring="${esc(cid)}" id="cmpBringBtn-${esc(cid)}">Try again</button>` : ''}</p>`; };
   const CMP_REPORT_KIND = 'Comparables or market report';
   const RPT_SRC = { relab: 'Relab', reinz: 'REINZ', other: 'another source' };
@@ -13868,7 +13871,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${cs.length ? `<h4>Comparables</h4><ul class="cmp-files cmp-rv">${cs.map(c => `<li><label class="choice cb"><input type="checkbox" data-rv-c="${esc(c.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(c.address)}</span><span class="cd">Page ${esc(c.page)}: ${esc(APPR.reportLine(c) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : '<p class="small">No comparables found in it.</p>'}
         ${ms.length ? `<h4>Market figures</h4><ul class="cmp-files cmp-rv">${ms.map(m => `<li><label class="choice cb"><input type="checkbox" data-rv-m="${esc(m.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(m.area)}, ${esc(MKT.monthName(m.month + '-01'))}</span><span class="cd">Page ${esc(m.page)}: ${esc(mline(m) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : ''}
         <div class="toolbar"><button class="btn primary" type="button" data-rv-imp="${esc(rp.id)}" id="rvImp-${esc(rp.id)}">Bring in the ticked items</button><button class="btn link" type="button" data-rv-skip="${esc(rp.id)}" id="rvSkip-${esc(rp.id)}">Set this report aside</button></div></div>`; };
-    main().innerHTML = `<div class="view-pad cmp" id="cmpPage"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
+    main().innerHTML = `<div class="view-pad cmp" id="cmpPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
       <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
       <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
       ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so its comparables can\'t be changed. A sent copy never changes.</p></div>' : ''}
@@ -13906,7 +13909,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn ghost" type="button" id="grpAdd">Add to the list</button></div></div>
     </div>`;
     if (!keep) top();
-    const again = async (btnId, msg, kind) => { const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true); window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); };
+    // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
+    const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
+    const again = async (btnId, msg, kind) => { if (!here()) return; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true); window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); };
     const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
     $('#cmpCheck').addEventListener('click', e => { const r = APPR.compsRule(comps, { today: todayNZ(), suburb, groups, buyers }); $('#cmpRuleList').outerHTML = `<ul class="cmp-rule" id="cmpRuleList">${r.items.map(x => `<li data-kind="${x.kind}">${esc(x.text)}</li>`).join('')}</ul>`;
       atBtn(e.currentTarget, r.ok ? 'Meets the comparables rule. Check the points below before you present.' : 'Not yet: see what is still needed above.', r.ok ? 'ok' : 'err'); });
@@ -14036,7 +14041,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // its photos follow from the library, on the comparable itself, without holding up the rest of the screen
       const sid = b.dataset.cmpPick; CMP_BRING[data.id] = { state: 'look', text: '' };
       await again('cmpPickOpen', 'Added as comparable ' + data.position + ', with its figures from the Sales library.', 'ok'); bring(data.id, sid); }));
-    $$('[data-cmp-bring]').forEach(b => { b.dataset.bound = '1'; b.addEventListener('click', () => { const c = comps.find(x => x.id === b.dataset.cmpBring); if (c && c.sale_id) { delete CMP_BRING[c.id]; bring(c.id, c.sale_id); } }); });
+    $$('[data-cmp-bring]').forEach(b => { b.dataset.bound = '1'; b.addEventListener('click', () => { const c = comps.find(x => x.id === b.dataset.cmpBring); if (!c || !c.sale_id) return; b.disabled = true;   // a busy entry is never deleted from a tap
+      if (!CMP_RUN[c.id]) delete CMP_BRING[c.id]; bring(c.id, c.sale_id); }); });
     $$('[data-cmp-edit]').forEach(b => b.addEventListener('click', () => { CMP_EDIT = b.dataset.cmpEdit; again(); }));
     const ce = $('#cfCancel'); if (ce) ce.addEventListener('click', () => { CMP_EDIT = null; again(); });
     const cs = $('#cfSave'); if (cs) cs.addEventListener('click', async () => {
@@ -14078,7 +14084,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       again((+b.dataset.cmpMove < 0 ? 'cmpUp-' : 'cmpDown-') + b.dataset.id, 'Moved. It is number ' + (j + 1) + ' now.', 'ok'); }));
     $$('[data-cmp-rm]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpRm);
       if (!confirm('Remove ' + c.address + ' and its photos from this appraisal? To keep it but leave it off the appraisal, choose Hide instead.')) return;
-      atBtn(b, 'Removing...', 'busy'); const paths = (photos[c.id] || []).map(m => m.path);
+      atBtn(b, 'Removing...', 'busy');
+      // photos still arriving from the library: stop that run first, then take every file now on it (not only those drawn on screen)
+      if (CMP_RUN[c.id]) { CMP_STOP[c.id] = true; try { await CMP_RUN[c.id].p; } catch (_) { } }
+      let paths = (photos[c.id] || []).map(m => m.path); try { paths = ((await must(sb.from('appraisal_media').select('path').eq('comp_id', c.id))) || []).map(m => m.path); } catch (_) { }
       try { await must(sb.from('appraisal_comps').delete().eq('id', c.id)); } catch (e) { return fail(b, e, 'Not removed'); }
       if (paths.length) { try { await sb.storage.from(AMB).remove(paths); } catch (_) { } }
       again('cmpAdd', 'Removed ' + c.address + '.', 'ok'); }));
@@ -14086,7 +14095,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // hands: the photos chosen. The Sales library's photos come through here too (bring, below), one file at a time, with `have` set
     // to the slot each belongs in, so the checks, the filing and the defaults (none is the print photo, so the first shows as it) are the same
     const upload = async (cid, files, source, have0) => { let n = 0; const why = [];
-      const have = have0 != null ? have0 : (photos[cid] || []).length;
+      const have = have0 != null ? have0 : (photos[cid] || []).reduce((mx, m) => Math.max(mx, m.position || 0), 0);   // the largest place taken, never the count
       for (const f of files) {
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
         if (f.size > CMP_PHOTO_MAX) { why.push(f.name + ' is over 15 MB'); continue; }
@@ -14099,39 +14108,56 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return { n, why }; };
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
     // name: cmpLibName of the library path), so a retry never doubles one. A photo that fails is skipped; the comparable is never lost.
-    const bring = async (cid, saleId) => {
-      if (CMP_BRING[cid] && CMP_BRING[cid].state === 'busy') return;
+    // One run at a time per comparable (a second tap, or Try again, joins the run going and adds nothing); two tabs are covered by reading
+    // the comparable's photo names again just before each photo is filed.
+    const bring = (cid, saleId) => { if (CMP_RUN[cid]) return CMP_RUN[cid].p; const run = { aid: rec.id }; CMP_RUN[cid] = run;
+      run.p = bringRun(cid, saleId).finally(() => { if (CMP_RUN[cid] === run) delete CMP_RUN[cid]; delete CMP_STOP[cid]; }); return run.p; };
+    const bringRun = async (cid, saleId) => {
       const st = CMP_BRING[cid] = { state: 'look', text: '', earlier: false };
-      const show = () => { const el = document.getElementById('cmpBring-' + cid), html = cmpBringHTML(cid);
+      const show = () => { if (!here()) return; const el = document.getElementById('cmpBring-' + cid), html = cmpBringHTML(cid);
         if (el) { if (html) el.outerHTML = html; else el.remove(); } else if (html) { const li = document.querySelector('[data-cmp="' + cid + '"]'), old = document.getElementById('cmpBringOffer-' + cid), at = li && li.querySelector('.cmp-tools');
           if (old) old.remove(); if (at) at.insertAdjacentHTML('beforebegin', html); }
-        const bt = document.getElementById('cmpBringBtn-' + cid); if (bt && !bt.dataset.bound) { bt.dataset.bound = '1'; bt.addEventListener('click', () => { delete CMP_BRING[cid]; bring(cid, saleId); }); } };
+        const bt = document.getElementById('cmpBringBtn-' + cid); if (bt && !bt.dataset.bound) { bt.dataset.bound = '1'; bt.addEventListener('click', () => { bt.disabled = true; if (!CMP_RUN[cid]) delete CMP_BRING[cid]; bring(cid, saleId); }); } };
       const say = t => { st.text = t; const el = document.querySelector('#cmpBring-' + cid + ' .cmp-bring-t'); if (el) el.textContent = t; else show(); };
-      const redraw = () => { if (!$('#cmpPage')) return; const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.closest('#cmpPage') && document.activeElement.id !== 'cmpPickQ';
+      const redraw = () => { if (!here()) return; const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.closest('#cmpPage') && document.activeElement.id !== 'cmpPickQ';
         if (CMP_EDIT || CMP_FETCH || typing) show(); else again(); };
       try {
         const { data: s, error: e1 } = await sb.rpc('agent_sale_get', { p_id: saleId });
         if (e1 || !s) throw e1 || new Error('The sale could not be read');
         const lib = (s.photos || []).filter(p => p && p.path).slice().sort((a, b2) => (a.position || 0) - (b2.position || 0));
         if (!lib.length) { delete CMP_BRING[cid]; return redraw(); }
-        const rows = (await must(sb.from('appraisal_media').select('file_name,position').eq('comp_id', cid))) || [];
+        const names = async () => (await must(sb.from('appraisal_media').select('file_name,position').eq('comp_id', cid))) || [];
+        let rows = await names();
         const had = new Set(rows.map(m => m.file_name)), todo = lib.filter(p => !had.has(cmpLibName(p.path)));
-        const base = rows.filter(m => !lib.some(p => cmpLibName(p.path) === m.file_name)).reduce((mx, m) => Math.max(mx, m.position || 0), 0);   // hand-added photos keep their places; the library's follow
-        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length;
+        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 };
+        // the earlier-listing note goes into Tim's own note FIRST, before any photo, so nothing after can lose it; an editor open on this
+        // comparable that still holds the note as last saved gets it too, so its Save cannot wipe it
+        if (s.photos_earlier) { try { const cur = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0], pn = String((cur || {}).private_note || '');
+          if (cur && !/Photos from an earlier listing/.test(pn)) { const next = (pn.trim() ? pn.trim() + '\n' : '') + 'Photos from an earlier listing.';
+            await must(sb.from('appraisal_comps').update({ private_note: next }).eq('id', cid));
+            const box = CMP_EDIT === cid && document.getElementById('cfPriv'); if (box && box.value.trim() === pn.trim()) box.value = next; } } catch (_) { } }
         if (todo.length) { st.state = 'busy'; st.text = 'Bringing ' + cmpPlural(todo.length) + ' from the Sales library...'; show(); }
         for (const p of todo) {
+          if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }   // the comparable was removed meanwhile
           try {
-            const { data: blob, error: e2 } = await sb.storage.from(SL_BUCKET).download(p.path); if (e2 || !blob) continue;
+            const { data: blob, error: e2 } = await sb.storage.from(SL_BUCKET).download(p.path);
+            if (e2 || !blob) { if (/not found|no longer|does not exist|404/i.test(String((e2 || {}).message || ''))) bad.gone++; else bad.net++; continue; }
             const ext = (/\.(jpe?g|png|webp)$/i.exec(p.path) || [])[1], t = CMP_PHOTO_TYPES.includes(blob.type) ? blob.type : ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[String(ext || '').toLowerCase()] || blob.type);
-            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', base + lib.indexOf(p));
-            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
-          } catch (_) { }
+            if (blob.size > CMP_PHOTO_MAX) { bad.big++; continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; continue; }
+            rows = await names(); if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
+            if (rows.some(m => m.file_name === cmpLibName(p.path))) { got++; continue; }   // already there (another tab brought it)
+            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
+            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
+            else if (r.why.some(w => /\bsent\b|can't be changed|cannot be changed|never changes/i.test(w))) { delete CMP_BRING[cid]; return; }   // sent meanwhile: stop quietly
+            else bad.net++;
+          } catch (_) { bad.net++; }
         }
-        if (s.photos_earlier && got) {   // the one place a note can go: Tim's own note on the comparable (never on the appraisal)
-          try { const cur = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0]; const pn = String((cur || {}).private_note || '');
-            if (cur && !/Photos from an earlier listing/.test(pn)) await must(sb.from('appraisal_comps').update({ private_note: (pn.trim() ? pn.trim() + '\n' : '') + 'Photos from an earlier listing.' }).eq('id', cid)); } catch (_) { } }
-        st.state = got >= lib.length ? 'done' : 'partial'; st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.';
-      } catch (e) { st.state = 'partial'; st.text = 'The photos could not be brought across' + (netErr(e) ? ' (no signal).' : '.'); }
+        if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
+        const perm = bad.big + bad.type + bad.gone, sayParts = [bad.big && bad.big + (bad.big === 1 ? ' is' : ' are') + ' over 15 MB', bad.type && bad.type + (bad.type === 1 ? ' is not a JPEG, PNG or WebP photo' : ' are not JPEG, PNG or WebP photos'), bad.gone && bad.gone + (bad.gone === 1 ? ' is' : ' are') + ' no longer in the Sales library'].filter(Boolean);
+        const why = !sayParts.length ? '' : ' ' + (sayParts.length > 2 ? sayParts.slice(0, -1).join(', ') + ' and ' + sayParts[sayParts.length - 1] : sayParts.join(' and ')) + ', so ' + (perm === 1 ? 'it was' : 'they were') + ' left out.';
+        st.state = got >= lib.length ? 'done' : 'partial'; st.retry = bad.net > 0 || got + perm < lib.length;   // Try again only when something that failed could work next time
+        st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.' + why;
+      } catch (e) { st.state = 'partial'; st.retry = true; st.text = 'The photos could not be brought across' + (netErr(e) ? ' (no signal).' : '.'); }
       redraw(); };
     $$('[data-cmp-photos]').forEach(inp => inp.addEventListener('change', async () => { const cid = inp.dataset.cmpPhotos, lab = $('#cmpPh-' + cid), files = Array.from(inp.files || []); if (!files.length) return;
       atBtn(lab, 'Adding ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + '...', 'busy'); const r = await upload(cid, files, 'upload');
@@ -14653,7 +14679,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // Small build 1, part (c) (Tim, 12 December 2026: his advertisement "ended mid-sentence at call me, Tim," after the guard refused a phone
     // number). The guard is unchanged (APPR.checkSections). The hint says before what can't go in; when a save or a draft meets something
     // refused, a note at the box names it. Nothing is ever cut: the box keeps what is typed or drafted.
-    const adHint = () => { const r = APPR.reachText(); return 'Can\'t go in the advertisement: a phone number, email or web link, the words "as is", or fee or commission wording. Your contact details stay in one place, About and contact, so its switches always apply. To end with how to reach you, type {{reach}}' + (r ? ' and it fills in as "' + r + '"' : '') + '.'; };
+    const adHint = () => { const r = APPR.reachText(); return 'Can\'t go in the advertisement: a phone number, email or web link, the words "as is", or fee or commission wording. Your contact details stay in one place, About and contact, so its switches always apply. ' + (r ? 'To end with how to reach you, type {{reach}} and it fills in as "' + r + '".' : 'Your contact line needs Call, Text or Email turned on in About and contact first.'); };
     let adNoteOn = null;   // null, 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right)
     const adNoteHTML = () => { if (!adNoteOn || sent) return ''; const r = APPR.adRefusals(S.home.ad.title, S.home.ad.body); if (!r.length) return '';
       return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. Change it, then save.</p>`; };

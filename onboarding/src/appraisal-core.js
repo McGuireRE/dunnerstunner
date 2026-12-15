@@ -871,7 +871,7 @@
   // {{reach}} with every way to reach Tim off) and so refuses nothing more and nothing less; it only says which and why. [] when nothing.
   // `where` is 'title' or 'wording'. The note never cuts anything: the box keeps what Tim typed.
   function adRefusals(title, body) {
-    const out = [], WHY_REACH = 'Type {{reach}} where it would go, and your contact details fill in from About and contact.';
+    const out = [], WHY_REACH = reachText() ? 'Type {{reach}} where it would go, and your contact details fill in from About and contact.' : 'Your contact line needs Call, Text or Email turned on in About and contact first.';
     [['title', title], ['wording', body]].forEach(([where, t]) => {
       const s = String(t || ''), at = where === 'title' ? 'In the title: ' : '';
       if (CONTACT_RE[2].test(s)) out.push({ kind: 'phone', where, text: at + 'A phone number can\'t go in the mockup advertisement. ' + WHY_REACH });
