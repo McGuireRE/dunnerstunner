@@ -103,6 +103,9 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   let h = await doc(p);
   ['apv-hero', 'A short video from me', 'What I heard from you', 'Your home, as buyers would see it', 'The buyers I have in mind', 'Which buyers would be attracted to your property', 'What my clients say', 'What clients say', 'A short video from Tim', 'Mockup'].forEach(t => expect(!h.includes(t), 'before anything is added: no ' + t));
   expect(!!(await p.$('#apvTools a[data-plink="appraisals/AVB/sections"]')), 'the appraisal\'s tools open the sections screen');
+  // small build 1 (b): the Sections button has its question-mark balloon; with the mockup off there is no "what is missing" line
+  out.qmWay = await p.evaluate(() => { const a = document.querySelector('#apvTools a[data-plink="appraisals/AVB/sections"]'), q = a && a.nextElementSibling; return { qm: !!q && q.classList.contains('qm'), text: q ? q.dataset.qm : null, way: !!document.getElementById('apvWay') }; });
+  expect(out.qmWay.qm && out.qmWay.text === 'Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.' && !out.qmWay.way, 'the Sections button has its balloon, and the mockup off means no line: ' + JSON.stringify(out.qmWay));
   await p.goto(sections()); await wait(p, 900); await shot(p, '1_empty');
   expect(!(await side(p)), 'the sections screen: no sideways scroll at 390 px');
   out.tiles = await p.$$eval('#absPage h2', l => l.map(x => x.textContent));
@@ -111,6 +114,18 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await tick(p, '#absHomeOn'); await tick(p, '#absRevOn'); expect(/Saved/.test(await saveSections(p) || ''), 'saved with sections on but empty');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
   ['Your home, as buyers would see it', 'What my clients say', 'What clients say', 'apv-hero'].forEach(t => expect(!h.includes(t), 'switched on but empty: no ' + t + ' when presenting'));
+  // small build 1 (b): on the appraisal's own page, one short line says what is missing, each part a link to that place on Sections
+  await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
+  out.way1 = await p.evaluate(() => { const w = document.getElementById('apvWay'); return w ? { text: w.textContent.replace(/\s+/g, ' ').trim(), links: Array.from(w.querySelectorAll('a')).map(a => a.textContent + '>' + a.dataset.plink), after: !!document.querySelector('#apvTools + #apvWay') } : null; });
+  expect(out.way1 && out.way1.text === 'No photos on the mock-up yet. Choose photos The advertisement is not ticked for them to see yet. Finish it' && out.way1.links.join() === 'Choose photos>appraisals/AVB/sections,Finish it>appraisals/AVB/sections' && out.way1.after, 'mockup on, no photo, no ticked advertisement: the line, under the buttons: ' + JSON.stringify(out.way1));
+  expect(!(await side(p)), 'the appraisal page with the line: no sideways scroll at 390 px');
+  await p.click('#apvWay a[data-abs-go="absHomeH"]'); await wait(p, 1200);
+  out.go1 = await p.evaluate(() => ({ url: location.pathname, top: Math.round(document.getElementById('absHomeH').getBoundingClientRect().top), y: Math.round(window.scrollY) }));
+  expect(/appraisals\/AVB\/sections$/.test(out.go1.url) && out.go1.top >= 0 && out.go1.top < 140 && out.go1.y > 200, 'Choose photos opens Sections scrolled to "Their home as a mockup listing": ' + JSON.stringify(out.go1));
+  await p.goBack(); await wait(p, 900); await p.click('#apvWay a[data-abs-go="absAdHead"]'); await wait(p, 1200);
+  out.go2 = await p.evaluate(() => ({ top: Math.round(document.getElementById('absAdHead').getBoundingClientRect().top), y: Math.round(window.scrollY) }));
+  expect(out.go2.top >= 0 && out.go2.top < 140 && out.go2.y > out.go1.y, 'Finish it opens Sections at The advertisement: ' + JSON.stringify(out.go2));
+  await p.goto(sections()); await wait(p, 900); out.noGo = await p.evaluate(() => Math.round(window.scrollY)); expect(out.noGo === 0, 'Sections opened any other way still opens at the top: ' + out.noGo);
 
   // ── 2. the header: Leave it to Claude, from the header library (041, Tim 30 November 2026) ──
   await p.goto(sections()); await wait(p, 900);
@@ -257,9 +272,14 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   expect(out.adInputs.facts.join() === 'pType,pLand,pHeat', 'the advertisement is drafted from the ticked key details: ' + out.adInputs.facts.join());
   expect(await p.inputValue('#absAdTitle') === AD.title && !(await p.isChecked('#absAdTick')), 'the draft arrives unticked');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved with the photos and no ticked advertisement');
+  await p.goto(PB + 'appraisals/AVB'); await wait(p, 900);
+  out.way2 = await p.evaluate(() => { const w = document.getElementById('apvWay'); return w ? w.textContent.replace(/\s+/g, ' ').trim() : null; });
+  expect(out.way2 === 'The advertisement is not ticked for them to see yet. Finish it', 'photos chosen: only the advertisement is said to be missing: ' + out.way2);
+  await p.goto(sections()); await wait(p, 900);
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
   expect(/Your home, as buyers would see it/.test(h) && />Mockup</.test(h) && /Nothing here is advertised or live/.test(h) && !/To wake up/.test(h), 'photos only: the mockup shows, without the unticked advertisement');
   await p.goto(sections()); await wait(p, 900); await tick(p, '#absAdTick'); expect(/Saved/.test(await saveSections(p) || ''), 'advertisement ticked');
+  await p.goto(PB + 'appraisals/AVB'); await wait(p, 900); expect(!(await p.$('#apvWay')) && !!(await p.$('#apvTools .qm')), 'both done: no line (the balloon stays)');
   await p.goto(PB + 'appraisals/AVB/present'); await wait(p, 900); h = await doc(p);
   expect(/To wake up to the morning sun/.test(h) && /call me, Tim/.test(h) && /2 bedrooms plus study/.test(h) && /650 m²/.test(h) && !/RB-OWNER-NAME|RB-AI-AD-PRIVATE/.test(h), 'presenting: the advertisement, the key details, never the owners or the private note');
   expect(h.indexOf('photos/D1') < 0 || true, 'photos load through signed links');
@@ -309,6 +329,9 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   // ── 11. a sent appraisal is read only; the hand-loaded one has no sections ──
   await p.goto(sections('AVS')); await wait(p, 900);
   expect(/has been sent/.test(await p.textContent('#absPage')) && !(await p.$('#absSave')) && await p.$eval('#absPrivate', e => e.disabled), 'a sent appraisal: read only');
+  await p.goto(PB + 'appraisals/AVS'); await wait(p, 900);
+  out.sentWay = await p.evaluate(() => ({ way: !!document.getElementById('apvWay'), qm: !!document.querySelector('#apvTools a[data-plink$="/sections"] + .qm') }));
+  expect(!out.sentWay.way && out.sentWay.qm, 'a sent appraisal: the buttons and balloon as before, no "what is missing" line: ' + JSON.stringify(out.sentWay));
   await p.goto(sections('AVH')); await wait(p, 900); expect(/loaded by hand/.test(await p.textContent('#absHand')), 'the hand-loaded appraisal has no sections screen');
   await p.goto(PB + 'appraisals/AVH'); await wait(p, 900); expect(/Loaded by hand\./.test(await doc(p)), 'the hand-loaded appraisal draws as before');
   await X.ctx.close();
@@ -324,6 +347,13 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   out.reduced = await p.evaluate(() => { const v = document.querySelector('.apv-hero video'); return v ? { paused: v.paused, autoplay: v.hasAttribute('autoplay') } : null; });
   expect(out.reduced && out.reduced.paused && !out.reduced.autoplay, 'reduced motion: the header video stays still: ' + JSON.stringify(out.reduced));
   expect(!(await side(p)), 'dark: presenting, no sideways scroll');
+  await X.ctx.close();
+  // small build 1 (b): the line under the buttons on a desktop, in dark mode (a picture for Tim: out/appraisal_b_way_in_1100_dark.png)
+  X = await mk(1100, 'dark'); p = X.p; const seed2 = SEED(); seed2.appraisal_views[0].setup.home = { on: true, photos: [], facts: {}, ad: { title: '', body: '', ticked: false } };
+  await signIn(p, seed2); await p.goto(PB + 'appraisals/AVB'); await wait(p, 1200);
+  { const bx = await p.evaluate(() => { const a = document.getElementById('apvTools').getBoundingClientRect(), w = document.getElementById('apvWay').getBoundingClientRect(); return { x: 0, y: Math.max(0, Math.round(a.top) - 20), w: window.innerWidth, h: Math.round(w.bottom - a.top) + 40 }; });
+    expect(!(await side(p)) && bx.h > 40, 'desktop dark: the line under the buttons, no sideways scroll');
+    await p.screenshot({ path: path.join(__dirname, 'out', 'appraisal_b_way_in_1100_dark.png'), clip: { x: bx.x, y: bx.y, width: bx.w, height: bx.h } }); }
   await X.ctx.close();
   await b.close();
   console.log(JSON.stringify({ out, errs }, null, 1));

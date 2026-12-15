@@ -12446,13 +12446,22 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ev.subject && okId(rec.property_id) && ev.comps.some(c => c[k] != null) && ev.subject[k] == null ? `Their home has no ${w} on file, so the "Yours" column shows a dash for ${w}. To fill it, ${how} on ${plink(`properties/${rec.property_id}`, 'the property file', 'btn link')}.` : '')].filter(Boolean);
     const sent = rec.status === 'sent', sd = present ? null : await apSentData(rec.id);   // LW3 phase E (037): what was sent, and what they did
     if (!$('#main .loading')) return;
-    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
+    // Small build 1, part (b) (Tim, 15 December 2026: "can't see the link or pathway"): when the mockup listing is on but has no photo chosen,
+    // or its advertisement isn't ticked, one short line under the buttons says so, each part a link straight to that place on Sections.
+    // Tim's own page only (never a vendor's), never on a sent appraisal (the mockup can't change there).
+    const hm = (rec.setup && rec.setup.home) || {}, noPh = hm.on === true && !(Array.isArray(hm.photos) && hm.photos.length), noAd = hm.on === true && !(hm.ad && hm.ad.ticked === true);
+    const wayLink = (to, text) => `<a href="${esc(PORTAL_BASE + `appraisals/${rec.id}/sections`)}" data-plink="${esc(`appraisals/${rec.id}/sections`)}" data-abs-go="${to}" class="btn link">${text}</a>`;
+    const mockWay = !present && !sent && (noPh || noAd) ? `<p class="small no-print" id="apvWay" style="margin:0 0 8px">${noPh ? 'No photos on the mock-up yet. ' + wayLink('absHomeH', 'Choose photos') : ''}${noPh && noAd ? ' ' : ''}${noAd ? 'The advertisement is not ticked for them to see yet. ' + wayLink('absAdHead', 'Finish it') : ''}</p>` : '';
+    ABS_GO = null;
+    const tools = present ? '' : `<div class="toolbar no-print" id="apvTools">${sent ? '' : plink(`appraisals/${rec.id}/send`, sd && sd.snaps.length ? 'Send updated version' : 'Send to the vendor', 'btn primary')}${plink(`appraisals/${rec.id}/setup`, sent ? 'The set-up' : 'Change the set-up', sent ? 'btn ghost' : 'btn primary')}${plink(`appraisals/${rec.id}/sections`, 'Sections', 'btn ghost')}${qm('Their home as a mockup listing (photos, key details, the advertisement), what you heard, the ideal buyers and the other parts of the appraisal.')}${plink(`appraisals/${rec.id}/comps`, 'Comparables', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}<button class="btn ghost" type="button" id="apvPrint">Print</button></div>
+      ${mockWay}
       ${prompts.length ? `<div class="card note tight no-print" id="apvPrompts">${prompts.map(p => `<p class="small" style="margin:0 0 6px">${p}</p>`).join('')}</div>` : ''}
       ${sd ? apPendingHTML(rec) + apSentHTML(rec, sd) : ''}
       ${present ? '' : '<section class="card no-print" id="apPri"><h2>Your priorities</h2><p class="small">Loading...</p></section>'}
       ${String(rec.private_notes || '').trim() ? `<details class="acc no-print" id="apsNotes"><summary>Your private notes</summary><div class="in"><p class="small" style="white-space:pre-wrap;margin:0">${esc(rec.private_notes)}</p></div></details>` : ''}`;
     main().innerHTML = `<div class="view-pad apv${present ? ' apv-show' : ''}" id="apvPage">${present ? '' : '<span class="agent-flag af-plain no-print">Only you see this</span>'}${tools}<div id="apvDoc"></div>
       ${present ? `<p class="apv-exit no-print">${plink(`appraisals/${rec.id}`, 'Finish presenting')}</p>${themeFloat()}` : ''}</div>`;
+    $$('[data-abs-go]').forEach(a => a.addEventListener('click', () => { ABS_GO = a.dataset.absGo; }));
     if (sd && sd.snaps.length) ev.docOpens = await apDocOpens(sd.chain, sd.snaps);
     AP_DOCS = { mode: 'agent', files: Object.fromEntries(Object.entries(ev.docFiles || {}).map(([k, v]) => ['d-' + k, v.path]).concat(Object.entries(ev.libFiles || {}).map(([k, v]) => ['g-' + k, v.path]))) };
     $('#apvDoc').innerHTML = APPR.render(APPR.withDefaultHeader(rec, ev.headerDefault), ev); abWireVideos($('#apvDoc'));
@@ -13746,6 +13755,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what is happening per comparable, in this tab only, while the page redraws: { state: 'look' | 'busy' | 'done' | 'partial', text, earlier }.
   // A photo already brought is told by its file name, which carries the library path's own name (cmpLibName); a retry brings only the rest.
   let CMP_BRING = {};
+  let ABS_GO = null;   // (b) the part of the Sections screen to scroll to, set by the line under the appraisal's buttons ('absHomeH' or 'absAdHead')
   const cmpLibName = p => String(p || '').replace(/^sales\//, '').replace(/\//g, '_').slice(-200);
   const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
   const cmpBringHTML = cid => { const b = CMP_BRING[cid]; if (!b || b.state === 'look') return '';
@@ -14670,7 +14680,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div id="absLines">${S.heard.lines.map((l, i) => `<div class="abs-line" data-abline="${i}"><label class="f" for="absL${i}" style="margin-top:0">Line ${i + 1}</label><textarea id="absL${i}" data-abl="${i}" rows="2"${dis}>${esc(l.text || '')}</textarea>
           <div class="choices"><label class="choice cb"><input type="checkbox" data-abt="${i}"${l.ticked ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show this line</span></span></label></div><button class="btn link" type="button" data-abr="${i}"${dis}>Remove this line</button></div>`).join('') || '<p class="small" style="margin:8px 0 0">No lines yet.</p>'}</div>
         <button class="btn link" type="button" id="absHeardAdd"${dis}>Add a line</button>${privBox('heard')}</div>`}
-      <h2>Their home as a mockup listing</h2>
+      <h2 id="absHomeH">Their home as a mockup listing</h2>
       <div class="card tight" id="absHome"><div class="choices"><label class="choice cb"><input type="checkbox" id="absHomeOn"${S.home.on ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Show the mockup listing</span><span class="cd">Labelled on their page as a mockup, not live. It shows once it has a photo or a ticked advertisement.</span></span></label></div>
         ${tpl ? '</div>' : `
         <h3>Photos</h3>${photos.length ? Object.keys(byRoom).map(rm => `<p class="small" style="margin:10px 0 4px"><strong>${esc(rm)}</strong></p><div class="abs-ph">${byRoom[rm].map(d => `<figure class="${S.home.photos.includes(d.id) ? 'on' : ''}">${phUrls[d.id] ? `<img src="${esc(phUrls[d.id].url)}" alt="${esc(rm)}">` : ''}<figcaption>${esc(d.caption || '')}</figcaption><label class="choice cb"><input type="checkbox" data-abp="${esc(d.id)}"${S.home.photos.includes(d.id) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">Use</span></span></label></figure>`).join('')}</div>`).join('')
@@ -14680,7 +14690,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <h3>Key details</h3><p class="small" style="margin:0 0 6px">From the property profile. The rooms read as you called each room at the first visit. Never the owners or anything from Relab.</p>
         ${offer.length ? `<div class="choices">${offer.map(x => `<label class="choice cb"><input type="checkbox" data-abf="${esc(x.key)}"${factOn(x.key) ? ' checked' : ''}${dis}><span class="mark"></span><span><span class="ct">${esc(x.label)}</span><span class="cd">${esc(x.value)}</span></span></label>`).join('')}</div>` : '<p class="small" style="margin:0">No facts on the profile yet.</p>'}
         ${wording ? '' : '<p class="small" style="margin:6px 0 0">No room wording yet: make your call on each room on the first visit.</p>'}
-        <h3>The advertisement</h3><p class="small" style="margin:0 0 6px">Drafted in your "To..." style from the key details ticked above and the ideal buyers. Edit it, then tick it when it is ready for them.</p>
+        <h3 id="absAdHead">The advertisement</h3><p class="small" style="margin:0 0 6px">Drafted in your "To..." style from the key details ticked above and the ideal buyers. Edit it, then tick it when it is ready for them.</p>
         ${drafted('ad', S.home.ad.title || S.home.ad.body ? 'Draft again with AI' : 'Draft with AI')}${probs('ad')}
         <label class="f" for="absAdTitle">Title</label><input type="text" id="absAdTitle" maxlength="120" value="${esc(S.home.ad.title || '')}" placeholder="To ..."${dis}>
         <label class="f" for="absAdBody">Wording <span class="opt">(a blank line starts a new paragraph)</span></label><textarea id="absAdBody" rows="7"${dis}>${esc(S.home.ad.body || '')}</textarea>
@@ -14868,6 +14878,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $('#absSave').addEventListener('click', e => save(e.currentTarget));
     };
     draw(); if (!keep) top();
+    if (!keep && ABS_GO && !tpl) { const to = document.getElementById(ABS_GO); ABS_GO = null; if (to) to.scrollIntoView({ block: 'start', behavior: 'auto' }); }   // from the line on the appraisal's page
   }
 
   // Tim's Google reviews from his "Tim McGuire" profile: the monthly pack (mre.reviews/1) pasted in, and the ones he ticks show on his
