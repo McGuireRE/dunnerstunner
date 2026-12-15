@@ -316,15 +316,16 @@ const norm = t => String(t || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim
   // from the Dunedin City Council's list goes back with its finder
   { const bodies = () => p.evaluate(() => JSON.parse(localStorage.getItem('councilBodies') || '[]'));
     const other = async a => { await p.click('[data-cr-wrong]'); await p.fill('[data-cr-addr]', a); await p.click('[data-cr-other-go]'); await p.waitForTimeout(500); };
-    const ORC_DOWN = "The Otago Regional Council's map server is not answering, so the address could not be found there. Try again in a moment. Everything else here carries on as normal.";
+    const ORC_ONCE = "The Otago Regional Council's address finder is not answering, and this address was not found by house number and street in the Dunedin City Council's rating records. Try again in a moment. Everything else here carries on as normal.";
+    const once = t => t.includes(ORC_ONCE) && (t.match(/address finder is not answering/g) || []).length === 1 && !/map server is not answering/.test(t);
     await openProp('100 Gladstone Road, Dunedin'); await p.click('#crStart'); await p.waitForTimeout(500);
     await other('10 Ardmore Street, Wanaka');
     out.orcDownSlow = (await card()).replace(/\s+/g, ' ');
-    expect(out.orcDownSlow.includes(ORC_DOWN) && /not found by house number and street in the Dunedin City Council's rating records/.test(out.orcDownSlow) && !/taking longer than usual/.test(out.orcDownSlow), 'slow, regional finder down: named, with the info line: ' + out.orcDownSlow);
+    expect(once(out.orcDownSlow) && !/taking longer than usual/.test(out.orcDownSlow), 'slow, regional finder down: the outage said once, with the advice: ' + out.orcDownSlow);
     await openProp('100 Gladstone Road, Dunedin'); await p.click('#crStart'); await p.waitForTimeout(500);
     await other('14 Gladstone Road, Dalmore');
     out.orcDownUnavail = (await card()).replace(/\s+/g, ' ');
-    expect(out.orcDownUnavail.includes(ORC_DOWN) && /not found by house number and street/.test(out.orcDownUnavail) && !/didn't answer just now/.test(out.orcDownUnavail), 'unavailable, regional finder down: named, with the info line: ' + out.orcDownUnavail);
+    expect(once(out.orcDownUnavail) && !/didn't answer just now/.test(out.orcDownUnavail), 'unavailable, regional finder down: the outage said once, with the advice: ' + out.orcDownUnavail);
     // a pick from the council's records: no score, nothing printing null, the heading says whose records they are
     await other('20 Thames Street');
     out.dccChoose = (await card()).replace(/\s+/g, ' ');

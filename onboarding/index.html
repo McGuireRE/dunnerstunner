@@ -668,6 +668,8 @@ body.is-agent .tr-help { display: none; }
 .cr-match { display: flex; flex-direction: column; gap: 2px; margin: 4px 0 2px; padding: 10px 12px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); }
 .cr-match strong { font-size: 19px; line-height: 1.3; }
 .cr-dccwarn { margin: 6px 0 2px; overflow-wrap: anywhere; }
+.cr-dccwarn .small { color: var(--ink); }
+.cr-ref { white-space: nowrap; }
 .cr-when, .cr-down, .cr-info { margin: 8px 0 0; }
 .cr-down { color: var(--warn); }
 .cr-g { margin: 16px 0 4px; font-size: 13px; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
@@ -13074,7 +13076,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const orcDown = x => ((x && x.sources) || []).some(s => s.id === 'orc_locator' && (s.status === 'failed' || s.status === 'timeout' || s.status === 'skipped'));
     const infoLines = x => ((x && x.info) || []).map(i => `<p class="small cr-info">${esc(i)}</p>`).join('');
     const ORC_DOWN = 'The Otago Regional Council\'s map server is not answering, so the address could not be found there. Try again in a moment. Everything else here carries on as normal.';
-    if (d.slow) return shell(`<h3>Public records</h3><p class="small" role="status">${orcDown(d.result) ? ORC_DOWN : 'The public records lookup is taking longer than usual. Try again in a moment. Everything else here carries on as normal.'}</p>${infoLines(d.result)}<div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
+    // (15 Dec 2026) when an info line already says the regional finder is not answering, the outage is said once: that line, then the
+    // advice. The line is then left out of the info lines below.
+    const ORC_INFO = /^The Otago Regional Council's address finder is not answering/;
+    const outage = x => { const l = ((x && x.info) || []).find(i => ORC_INFO.test(String(i))); return l ? { text: l + ' Try again in a moment. Everything else here carries on as normal.', rest: { info: x.info.filter(i => i !== l) } } : { text: ORC_DOWN, rest: x }; };
+    if (d.slow) return shell(`<h3>Public records</h3><p class="small" role="status">${orcDown(d.result) ? outage(d.result).text : 'The public records lookup is taking longer than usual. Try again in a moment. Everything else here carries on as normal.'}</p>${infoLines(orcDown(d.result) ? outage(d.result).rest : d.result)}<div class="toolbar">${goBtn('Try again')}</div>`, 'cr-off');
     if (d.error) return shell(`<h3>Public records</h3><p class="small">${esc(d.error)}</p><div class="toolbar">${goBtn('Try again')}</div>`);
     const r = d.result || {}, other = `<div class="cr-other" data-cr-other hidden><label class="f" for="crAddr_${S.run}">Look up another address</label><input type="text" id="crAddr_${S.run}" data-cr-addr value="${esc(ctx.address || '')}" autocomplete="off"><div class="toolbar"><button class="btn ghost" type="button" data-cr-other-go>Look it up</button></div></div>`;
     const links = (r.links || []).filter(l => /^https:\/\//.test(l.url)).map(l => `<p class="small" style="margin:6px 0 0"><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a></p>`).join('');
@@ -13088,7 +13094,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ? `<button class="btn ghost cr-cand cr-unit" type="button" data-cr-unit="${i}">${nt(u.address)}<span class="small">Valuation ${nt(u.ref)}${u.legal ? ` · ${nt(u.legal)}` : ''}</span></button>`
         : `<button class="btn ghost cr-cand cr-unit" type="button" data-cr-unit="${i}">Valuation ${nt(u.ref)}${u.legal ? ` · ${nt(u.legal)}` : ''}<span class="small">Address not given in the record</span></button>`).join('')}
       <button class="btn link" type="button" data-cr-wrong>None of these</button>${other}`);
-    if (r.status !== 'ok') return shell(`<h3>Public records</h3><p class="small">${r.status === 'unavailable' ? (orcDown(r) ? ORC_DOWN : 'The address finder didn\'t answer just now. Try again in a moment.') : `Nothing found on public records for ${nt(r.asked || ctx.address)}. A new subdivision may not be on the roll yet.`}</p>${r.status === 'unavailable' ? infoLines(r) : ''}${links}<div class="toolbar">${goBtn('Look again')}<button class="btn link" type="button" data-cr-wrong>Try another address</button></div>${other}`);
+    if (r.status !== 'ok') return shell(`<h3>Public records</h3><p class="small">${r.status === 'unavailable' ? (orcDown(r) ? outage(r).text : 'The address finder didn\'t answer just now. Try again in a moment.') : `Nothing found on public records for ${nt(r.asked || ctx.address)}. A new subdivision may not be on the roll yet.`}</p>${r.status === 'unavailable' ? infoLines(orcDown(r) ? outage(r).rest : r) : ''}${links}<div class="toolbar">${goBtn('Look again')}<button class="btn link" type="button" data-cr-wrong>Try another address</button></div>${other}`);
     const vals = r.values || [];
     const row = v => { const c = S.conf[v.key], on = S.ticks.has(v.key), ch = S.choice[v.key];
       return `<div class="cr-row ${on ? 'on' : ''}" data-cr-key="${esc(v.key)}">
@@ -13107,7 +13113,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const dccLine = r.finder === 'dcc' ? (r.info || []).find(i => /found by house number and street/.test(i)) : null;
     const downNames = [...new Set(down.map(s => s.name.replace(/:.*$/, '').replace(/ \(.*\)$/, '')))];
     return shell(`<div class="cr-head"><h3>Found on public records</h3><span class="cr-flag">Not checked</span></div>
-      <div class="cr-match"><span class="small">Rating unit</span><strong>${nt(r.unit_address || r.matched_address)}</strong><span class="small">${esc(r.council || '')}${r.valuation_ref ? ` · valuation ${nt(r.valuation_ref)}` : ''}${r.units_here > 1 ? ` · one of ${r.units_here} rating units here` : ''}</span>${r.unit_address && crNorm(r.unit_address) !== crNorm(r.matched_address) ? `<span class="small">The address finder matched ${nt(r.matched_address)}</span>` : ''}</div>
+      <div class="cr-match"><span class="small">Rating unit</span><strong>${nt(r.unit_address || r.matched_address)}</strong><span class="small">${esc(r.council || '')}${r.valuation_ref ? ` · valuation <span class="cr-ref">${nt(r.valuation_ref)}</span>` : ''}${r.units_here > 1 ? ` · one of ${r.units_here} rating units here` : ''}</span>${r.unit_address && crNorm(r.unit_address) !== crNorm(r.matched_address) ? `<span class="small">The address finder matched ${nt(r.matched_address)}</span>` : ''}</div>
       ${dccLine ? `<div class="card warnc tight cr-dccwarn" data-cr-dccwarn><p class="small" style="margin:0">You typed: ${nt(r.asked || ctx.address)}</p><p class="small" style="margin:0 0 4px">Council record: ${nt(r.matched_address)}</p><p class="small" style="margin:0">${esc(dccLine)}</p></div>` : ''}
       <button class="btn link" type="button" data-cr-wrong>Not the right property?</button>${other}
       <p class="small cr-when">${d.cached ? 'Looked up' : 'Found'} ${esc(fmtDT(d.created_at))}. <button class="btn link" type="button" data-cr-again>Look again</button></p>

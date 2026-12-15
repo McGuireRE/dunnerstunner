@@ -68,6 +68,9 @@ const wait = (p, ms) => p.waitForTimeout(ms || 600);
       await openCard(p);
       const card = (await p.textContent('[data-cr-card]')).replace(/\s+/g, ' ');
       expect(/You typed: 1 Wilkinson Street, Liberton/.test(card) && /Council record: 1 Wilkinson Street Dunedin/.test(card) && (await p.$$eval('[data-cr-tick]', l => l.length > 0 && l.every(x => x.checked))), scheme + ' ok card: warning and ticks: ' + card.slice(0, 200));
+      // (d) the warning box's text has the same contrast as the card's own text (dark mode too), and a valuation reference stays on one line
+      { const c = await p.evaluate(() => { const w = document.querySelector('[data-cr-dccwarn] .small'), ink = getComputedStyle(document.body).color, ref = document.querySelector('.cr-ref'); const lines = ref ? Math.round(ref.getBoundingClientRect().height / parseFloat(getComputedStyle(ref).lineHeight || 20)) : 0; return { warn: getComputedStyle(w).color, ink, ref: !!ref, oneLine: ref ? ref.getClientRects().length === 1 : false }; });
+        expect(c.warn === c.ink && c.ref && c.oneLine, scheme + ' warning text is as bright as the page text; the valuation reference is on one line: ' + JSON.stringify(c)); }
       await shot(p, '[data-cr-card]', `lookup-ok-${scheme}.png`, 760);
       if (scheme === 'light') {
         // 3. a second-way "choose": the heading and the council's records with their valuation references
@@ -76,7 +79,8 @@ const wait = (p, ms) => p.waitForTimeout(ms || 600);
         await shot(p, '[data-cr-card]', 'lookup-choose-light.png');
         // 4. the regional server not answering and the address not in the council's records
         await other(p, '10 Ardmore Street, Wanaka');
-        expect(/map server is not answering/.test(await p.textContent('[data-cr-card]')) && /not found by house number and street/.test(await p.textContent('[data-cr-card]')), 'outage card');
+        { const t = (await p.textContent('[data-cr-card]')).replace(/\s+/g, ' ');
+          expect(t.includes("The Otago Regional Council's address finder is not answering, and this address was not found by house number and street in the Dunedin City Council's rating records. Try again in a moment. Everything else here carries on as normal.") && (t.match(/is not answering/g) || []).length === 1 && !/map server/.test(t), 'outage card: said once: ' + t.slice(0, 400)); }
         await shot(p, '[data-cr-card]', 'lookup-outage-light.png');
       }
       await ctx.close();
