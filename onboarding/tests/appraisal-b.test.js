@@ -279,22 +279,22 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await p.fill('#absAdBody', BODY_PHONE); const svNote = await saveSections(p);
   out.adPhone = { save: svNote, note: await adNote(), body: await p.inputValue('#absAdBody'), stored: ((await av(p)).setup.home || {}).ad };
   expect(/^The advertisement: take out the link, phone number or email/.test(svNote || '') && out.adPhone.body === BODY_PHONE, 'a phone number is still refused at Save, and what was typed stays in the box: ' + JSON.stringify([svNote, out.adPhone.body]));
-  expect(out.adPhone.note.join('|') === 'A phone number can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."|Nothing was cut: your wording is still in the box. Change it, then save.', 'the note at the box names the phone number: ' + JSON.stringify(out.adPhone.note));
+  expect(out.adPhone.note.join('|') === 'A phone number can\'t go in the mockup advertisement.|Nothing was cut: your wording is still in the box. Change it, then save.', 'the note at the box names the phone number: ' + JSON.stringify(out.adPhone.note));
   expect(!/027 123 4567/.test(JSON.stringify(out.adPhone.stored || {})), 'nothing was saved with it');
   // Tim's own number is refused on this screen too (the guard is as strict as it was; the sealed copy's check excepts his own)
   await p.fill('#absAdBody', 'Sunny mornings. Call me, Tim, on 027 562 7207.'); await saveSections(p);
-  expect((await adNote())[0] === 'A phone number can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."', 'his own number is refused here as before: ' + JSON.stringify(await adNote()));
+  expect((await adNote())[0] === 'A phone number can\'t go in the mockup advertisement.', 'his own number is refused here as before: ' + JSON.stringify(await adNote()));
   // the note follows the box: change the wording and it changes, then clears
   await p.fill('#absAdBody', 'Call me, Tim, on {{reach}}'); await wait(p, 200);
   expect((await adNote())[0] === 'Your contact line ({{reach}}) can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."', '{{reach}} in the wording is refused too, with the call to action named: ' + JSON.stringify(await adNote()));
-  { const sv = await saveSections(p); expect(/^The advertisement: your contact line \(\{\{reach\}\}\) can't go in the mockup advertisement\. End with a call to action instead/.test(sv || ''), 'and Save refuses it: ' + sv); }
+  { const sv = await saveSections(p); expect(/^The mockup advertisement holds your contact line \(\{\{reach\}\}\)\. The advertisement doesn't say how to reach you\. End with a call to action instead/.test(sv || ''), 'and Save refuses it: ' + sv); }
   await p.fill('#absAdBody', 'Call me, Tim, to see it for yourself today.'); await wait(p, 200);
   expect((await adNote()).length === 0, 'the word call alone is not refused (no number or link): ' + JSON.stringify(await adNote()));
   await p.fill('#absAdBody', 'Room for it all.\n\nSo, to discover the ease of it, contact Tim, today.'); await wait(p, 200);
   expect((await adNote()).length === 0 && !/refus/.test((await saveSections(p)) || ''), 'a call to action ending "contact Tim, today." passes cleanly');
   await p.fill('#absAdTitle', 'To rb@example.test as is'); await p.fill('#absAdBody', 'See https://x.example.test and our fee.'); await saveSections(p);
   out.adMany = await adNote();
-  expect(out.adMany.join('|') === 'In the title: An email address can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."|In the title: The words "as is" can\'t go in the mockup advertisement. Write "current condition" instead.|A web link can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."|Fee or commission wording can\'t go in the mockup advertisement.|Nothing was cut: your wording is still in the box. Change it, then save.', 'each thing refused is named, title and wording apart: ' + JSON.stringify(out.adMany));
+  expect(out.adMany.join('|') === 'In the title: An email address can\'t go in the mockup advertisement.|In the title: The words "as is" can\'t go in the mockup advertisement. Write "current condition" instead.|A web link can\'t go in the mockup advertisement.|Fee or commission wording can\'t go in the mockup advertisement.|Nothing was cut: your wording is still in the box. Change it, then save.', 'each thing refused is named, title and wording apart: ' + JSON.stringify(out.adMany));
   await p.fill('#absAdTitle', 'To park the boat {{reach}}'); await p.fill('#absAdBody', 'Plain wording.'); await saveSections(p);
   expect((await adNote()).join('|') === 'In the title: Your contact line ({{reach}}) can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."|Nothing was cut: your wording is still in the box. Change it, then save.', '{{reach}} in the title is named: ' + JSON.stringify(await adNote()));
   expect(!(await side(p)), 'the hint and the note: no sideways scroll at 390 px'); await shot(p, '4_adnote');
@@ -304,7 +304,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await setLS(p, { draftResult_ad: { title: 'To park the boat and the bikes', paras: ['Room for it all.', 'So, to discover the ease of it, call me, Tim, on 027 123 4567 today.'], private_note: '', problems: ['Take out the link, phone number or email: they don\'t belong in this wording.'] } });
   await p.click('#absadDraft'); await wait(p, 900);
   out.adDraft = { body: await p.inputValue('#absAdBody'), note: await adNote(), probs: await p.evaluate(() => (document.querySelector('[data-abprob="ad"]') || {}).textContent || null) };
-  expect(/call me, Tim, on 027 123 4567 today\.$/.test(out.adDraft.body) && out.adDraft.note[0] === 'A phone number can\'t go in the mockup advertisement. End with a call to action instead, such as "Contact Tim, today."' && out.adDraft.note[1] === 'Nothing was cut: the draft is still in the box. Change it, then save.' && out.adDraft.probs === null, 'a drafted advertisement holding a phone number is kept whole, with the note at the box: ' + JSON.stringify(out.adDraft));
+  expect(/call me, Tim, on 027 123 4567 today\.$/.test(out.adDraft.body) && out.adDraft.note[0] === 'A phone number can\'t go in the mockup advertisement.' && out.adDraft.note[1] === 'Nothing was cut: the draft is still in the box. Change it, then save.' && out.adDraft.probs === null, 'a drafted advertisement holding a phone number is kept whole, with the note at the box: ' + JSON.stringify(out.adDraft));
   await setLS(p, { draftResult_ad: AD }); await p.click('#absadDraft'); await wait(p, 900);
   expect((await adNote()).length === 0 && await p.inputValue('#absAdTitle') === AD.title && /call me, Tim, to see it for yourself today\.$/.test(await p.inputValue('#absAdBody')), 'a draft from the old instructions (call me, Tim, ... today.) is not refused: no note');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved with the photos and no ticked advertisement');
@@ -389,7 +389,7 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   await signIn(p, seed3); await p.goto(sections()); await wait(p, 1200);
   await p.fill('#absAdBody', 'Call me on 027 123 4567.'); await saveSections(p);
   out.adOff = await p.evaluate(() => ({ hint: document.getElementById('absAdHint').textContent, note: document.getElementById('absAdNote').textContent }));
-  expect(!/Call, Text and Email are all switched off|Text or Email turned on|type \{\{reach\}\}/i.test(out.adOff.hint + out.adOff.note) && /End with a call to action instead/.test(out.adOff.note), 'with the ways to reach him off the advertisement says the same: a call to action, nothing about switches: ' + JSON.stringify(out.adOff));
+  expect(!/Call, Text and Email are all switched off|Text or Email turned on|type \{\{reach\}\}/i.test(out.adOff.hint + out.adOff.note) && /A phone number can't go in the mockup advertisement/.test(out.adOff.note), 'with the ways to reach him off the advertisement says the same: a call to action, nothing about switches: ' + JSON.stringify(out.adOff));
   await X.ctx.close();
   // small build 1 (b): the line under the buttons on a desktop, in dark mode (a picture for Tim: out/appraisal_b_way_in_1100_dark.png)
   X = await mk(1100, 'dark'); p = X.p; const seed2 = SEED(); seed2.appraisal_views[0].setup.home = { on: true, photos: [], facts: {}, ad: { title: '', body: '', ticked: false } };

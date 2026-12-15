@@ -12689,6 +12689,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // against the contact it seals, so a page loaded before a switch went off can't get round it). The shown comparables' wording a
       // vendor reads counts too: the ticked "how it compares" and the advertisement.
       const compWords = (comps || []).filter(c => c.shown).map(c => [c.compare_ticked ? c.compare_text || '' : '', c.ad_text || '']);
+      // the mockup advertisement never carries the contact line (Tim, 16 December 2026): if it would be sent and holds {{reach}}, stop here
+      // (the same rule as the Sections save; the database's own check of it is a later job)
+      { const ar = APPR.sendAdProblem(rec.setup), dn = $('#apSendDone'); if (dn) dn.innerHTML = ar ? `<p class="small">${plink(`appraisals/${rec.id}/sections`, 'Open Sections', 'btn link')}</p>` : ''; if (ar) return atBtn(sb_, ar, 'err'); }
       await siteReady(); const off = APPR.reachOffProblem(rec.setup, [rec.sections, rec.fields, compWords]); if (off) return atBtn(sb_, off, 'err');
       const pq = apPending(rec);
       if (pq && !confirm(`${apPendingWords(pq).replace(/^./, c => c.toUpperCase())} from the version you sent didn't copy to this one, so ${pq.media + (pq.header ? 1 : 0) + (pq.intro ? 1 : 0) === 1 ? 'it isn\'t' : 'they aren\'t'} in what you are about to send. Send without ${pq.media + (pq.header ? 1 : 0) + (pq.intro ? 1 : 0) === 1 ? 'it' : 'them'}?`)) return;
@@ -14677,7 +14680,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const probs = part => { const p = pending[part]; return p && (p.problems || []).length ? `<p class="small" data-abprob="${part}" style="margin:6px 0 0">${(p.problems || []).map(esc).join(' ')}</p>` : ''; };
     const drafted = (part, label) => `<button class="btn ghost" type="button" id="abs${part}Draft"${dis}>${label}</button>`;
     // Small build 1, part (c) (Tim, 12 December 2026: his advertisement "ended mid-sentence at call me, Tim," after the guard refused a phone
-    // number). The guard is unchanged (APPR.checkSections). The hint says before what can't go in; when a save or a draft meets something
+    // number). The guard is APPR.checkSections (16 December 2026: it also refuses {{reach}}, the contact line, in the advertisement; the Send
+    // page asks APPR.sendAdProblem, the same rule). The hint says before what can't go in; when a save or a draft meets something
     // refused, a note at the box names it. Nothing is ever cut: the box keeps what is typed or drafted.
     const adHint = () => 'Can\'t go in the advertisement: a phone number, email, web link or your contact line, the words "as is", or fee or commission wording. The advertisement doesn\'t say how to reach you. End with a call to action, such as "' + APPR.adCta('today') + '" or "' + APPR.adCta('now') + '"';
     let adNoteOn = null;   // null, 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right)

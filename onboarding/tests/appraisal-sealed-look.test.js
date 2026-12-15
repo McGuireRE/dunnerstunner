@@ -46,8 +46,8 @@ const comp = (id, i, address, price, o) => Object.assign({ id, appraisal_id: AV,
 const sale = (i, suburb, month, dd, price, address, bed) => ({ id: 'MS' + i, suburb, sold_on: month + '-' + String(dd).padStart(2, '0'), price, address, bedrooms: bed, bathrooms: 1, floor_m2: 110 + i, land_m2: 600 + i * 10, property_type: 'house', days_to_sell: 20 + i, source: 'reinz', source_ref: 'RB-' + i, gathered_at: now });
 const SETUP = { v: 1, suburb: 'Rbvale', preparedFor: 'Robin', note: 'Robin, thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'claude', tabs: { reinz: true }, market: false,
   pvideo: { provider: 'vimeo', id: '123456789', hash: 'abc123def0' },
-  // single line breaks (parasNl, lw3-look 4920694) in the draft ad and the buyers text, with {{reach}} on a line of the ad
-  home: { on: true, ad: { ticked: true, title: 'RB ad title', body: 'RB-AD line one\nRB-AD line two, {{reach}}.\n\nRB-AD second para' } },
+  // single line breaks (parasNl, lw3-look 4920694) in the draft ad and the buyers text, (the ad ends with a call to action: the home advertisement never holds {{reach}}; it is drawn from the comparables' and the buyers' wording and a paragraph below)
+  home: { on: true, ad: { ticked: true, title: 'RB ad title', body: 'RB-AD line one\nRB-AD line two. Contact Tim, today.\n\nRB-AD second para' } },
   buyers: { ticked: true, text: 'RB-BUY first line\nRB-BUY second line\n\nRB-BUY next para', tags: ['RB-TAG one'] } };
 const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
   property_people: [{ id: '44444444-dddd-4ddd-8ddd-0000000000a1', property_id: P1, position: 1, legal_name: 'Robin Rbowner', pref_name: 'Robin', email: OWNER, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now }],
@@ -133,7 +133,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   expect(out.reachLive === 'text me on 027 000 1111' && !/\{\{reach\}\}/.test(live), 'the contact line renders as the switches allow (Call off, Text on): ' + out.reachLive);
   out.compLive = { cmp: /RB-TICKED: a little smaller than yours\. RB-CMP-REACH, text me on (<span translate="no">)?027 000 1111(<\/span>)?\./.test(live), ad: /RB-AD-COMP: a sunny home\.<br>RB-AD-COMP-REACH, text me on (<span translate="no">)?027 000 1111(<\/span>)?\./.test(live) };
   expect(out.compLive.cmp && out.compLive.ad, 'the comparables\' own {{reach}} (how it compares, and the advertisement) draws as the switches allow: ' + JSON.stringify(out.compLive));
-  out.breaksLive = { ad: /RB-AD line one<br>RB-AD line two, text me on (<span translate="no">)?027 000 1111(<\/span>)?\.<\/p><p>RB-AD second para<\/p>/.test(live), buyers: /RB-BUY first line<br>RB-BUY second line<\/p><p>RB-BUY next para<\/p>/.test(live) };
+  out.breaksLive = { ad: /RB-AD line one<br>RB-AD line two\. Contact Tim, today\.<\/p><p>RB-AD second para<\/p>/.test(live), buyers: /RB-BUY first line<br>RB-BUY second line<\/p><p>RB-BUY next para<\/p>/.test(live) };
   expect(out.breaksLive.ad && out.breaksLive.buyers, 'single line breaks in the ad and buyers text draw as line breaks on the live page: ' + JSON.stringify(out.breaksLive));
 
   // ── Send ──
@@ -153,8 +153,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   const c1S = S && (S.content.comps || []).find(c => c.id === C1);
   expect(c1S && c1S.compare_text === 'RB-TICKED: a little smaller than yours. RB-CMP-REACH, {{reach}}.' && c1S.ad_text === 'RB-AD-COMP: a sunny home.\nRB-AD-COMP-REACH, {{reach}}.', 'the comparables\' wording sealed with {{reach}} as typed (drawn from the sealed contact): ' + JSON.stringify(c1S && [c1S.compare_text, c1S.ad_text]));
   const hmS = S && S.content.sections.find(s => s.type === 'home'), byS = S && S.content.sections.find(s => s.type === 'buyers');
-  expect(hmS && hmS.ad && JSON.stringify(hmS.ad.paras) === JSON.stringify(['RB-AD line one\nRB-AD line two, {{reach}}.', 'RB-AD second para']) && byS && byS.text === 'RB-BUY first line\nRB-BUY second line\n\nRB-BUY next para',
-    'the ad and buyers text sealed with their single line breaks, {{reach}} kept as the token (drawn from the sealed contact): ' + JSON.stringify([hmS && hmS.ad, byS && byS.text]));
+  expect(hmS && hmS.ad && JSON.stringify(hmS.ad.paras) === JSON.stringify(['RB-AD line one\nRB-AD line two. Contact Tim, today.', 'RB-AD second para']) && byS && byS.text === 'RB-BUY first line\nRB-BUY second line\n\nRB-BUY next para',
+    'the ad and buyers text sealed with their single line breaks, the ad ends with its call to action, no contact line in it: ' + JSON.stringify([hmS && hmS.ad, byS && byS.text]));
   expect(S && !JSON.stringify(S.content).includes('RB-UNTICKED') && !JSON.stringify(S.content).includes('TIM-ONLY') && !JSON.stringify(S.content).includes('RB-PRIVATE'), 'nothing Tim keeps to himself');
 
   // ── the sealed copy draws exactly as the live page did ──
@@ -222,7 +222,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   await q.goto(PB + 'appraisals/' + AV); await wait(q, 1800);
   const liveTok = await drawn(q); const liveTokText = plain(liveTok).replace(/\s+/g, ' ');
   out.offLive = { keep: /RB-KEEP stays\. RB-AFTER stays too\./.test(liveTokText), gone: !/RB-GONE/.test(liveTokText), noQuestions: !/Any questions/.test(liveTokText), noToken: !/\{\{reach\}\}/.test(liveTok),
-    adLine: /RB-AD line one<\/p><p>RB-AD second para<\/p>/.test(liveTok) && !/RB-AD line two/.test(liveTok), buyers: /RB-BUY first line<br>RB-BUY second line<\/p>/.test(liveTok) };
+    adLine: /RB-AD line one<br>RB-AD line two\. Contact Tim, today\.<\/p><p>RB-AD second para<\/p>/.test(liveTok), buyers: /RB-BUY first line<br>RB-BUY second line<\/p>/.test(liveTok) };
   expect(Object.values(out.offLive).every(Boolean), 'all ways off: the live page drops only the sentence holding {{reach}} (and a paragraph that was only that sentence): ' + JSON.stringify(out.offLive));
   const REACH_OFF = await q.evaluate(() => window.APPR.REACH_OFF);
   await q.goto(PB + 'appraisals/' + AV + '/send'); await wait(q, 1500);
@@ -236,11 +236,33 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', 
   const rpcOff = await q.evaluate(async ([id]) => { const c = window.supabase.createClient(); const r = await c.rpc('agent_appraisal_send', { p_id: id, p_recipients: ['rb-owner@example.com'], p_subject: 'RB', p_body: 'RB [the appraisal link]' }); return { err: r.error && r.error.message, data: !!r.data }; }, [AV]);
   d = await db(q);
   expect(rpcOff.err === REACH_OFF && !rpcOff.data && !(d.appraisal_snapshots || []).length, 'the database refuses {{reach}} with every way off, in the same words: ' + JSON.stringify(rpcOff));
+  // small build 1: the advertisement never carries the contact line, so Send refuses a draft whose ticked advertisement holds {{reach}},
+  // wherever Sections was not reopened; it does not block when the advertisement is unticked or the mockup is off
+  const calls0 = await q.evaluate(() => JSON.parse(localStorage.getItem('mockApCalls') || '[]').filter(c => c.name === 'agent_appraisal_send').length);
+  const sendAd = async () => { await q.goto(PB + 'appraisals/' + AV + '/send'); await wait(q, 1500);
+    await q.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
+    await q.click('#apSendBtn'); await wait(q, 1200);
+    return { page: await q.textContent('#apSendPage'), link: await q.evaluate(() => { const a = document.querySelector('#apSendDone a[data-plink]'); return a ? a.dataset.plink : null; }),
+      calls: await q.evaluate(() => JSON.parse(localStorage.getItem('mockApCalls') || '[]').filter(c => c.name === 'agent_appraisal_send').length) }; };
+  const ADMSG = /The mockup advertisement holds your contact line \(\{\{reach\}\}\)\. The advertisement doesn't say how to reach you\. Open Sections, end it with a call to action such as "Contact \w+, today\.", save, then send\./;
+  await edit(q, `d.appraisal_views[0].setup.home.ad.body += ' Ring {{reach}}'; d.appraisal_views[0].setup.home.ad.ticked = true; d.appraisal_views[0].setup.home.on = true;`);
+  out.sendAdOn = await sendAd();
+  expect(ADMSG.test(out.sendAdOn.page) && out.sendAdOn.link === 'appraisals/' + AV + '/sections' && out.sendAdOn.calls === calls0, 'Send refuses a ticked advertisement holding {{reach}}, in plain words with a way to Sections, and asks the database for nothing: ' + JSON.stringify(out.sendAdOn));
+  await edit(q, `d.appraisal_views[0].setup.home.ad.ticked = false;`);
+  out.sendAdUnticked = await sendAd(); expect(!ADMSG.test(out.sendAdUnticked.page), 'an unticked advertisement is not sent, so not blocked: ' + out.sendAdUnticked.page.slice(-200));
+  await edit(q, `d.appraisal_views[0].setup.home.ad.ticked = true; d.appraisal_views[0].setup.home.on = false;`);
+  out.sendAdOff = await sendAd(); expect(!ADMSG.test(out.sendAdOff.page), 'with the mockup off the advertisement is not sent, so not blocked');
+  await edit(q, `d.appraisal_views[0].setup.home.on = true;`);
+  out.sendAdOn2 = await sendAd();
+  await q.evaluate(() => (document.getElementById('apSendPage').scrollIntoView(), 0)); await q.evaluate(() => { Array.from(document.querySelectorAll('body *')).forEach(e => { const c = getComputedStyle(e).position; if (c === 'sticky' || c === 'fixed') e.style.visibility = 'hidden'; }); const b = document.getElementById('apSendBtn'); window.scrollTo(0, b.getBoundingClientRect().top + window.scrollY - 420); });
+  await wait(q, 300); await q.screenshot({ path: path.join(__dirname, 'out', 'send_refuses_390.png') });
+  expect(ADMSG.test(out.sendAdOn2.page), 'ticked again with the mockup on: refused again');
+  await edit(q, `d.appraisal_views[0].setup.home.ad.body = d.appraisal_views[0].setup.home.ad.body.replace(' Ring {{reach}}', '');`);
   // Tim takes {{reach}} out (the set-up's ad and his own lines); now it sends, sealed with no way to reach him
   await edit(q, `const r = d.appraisal_views[0]; Object.assign(r, JSON.parse(JSON.stringify({ setup: r.setup, sections: r.sections }).replace(/, \\{\\{reach\\}\\}/g, '')));`);
   await q.goto(PB + 'appraisals/' + AV); await wait(q, 1800);
   const liveOff = await drawn(q); const liveOffText = plain(liveOff).replace(/\s+/g, ' ');
-  expect(/RB-KEEP stays\. Any questions\. RB-AFTER stays too\./.test(liveOffText) && /RB-GONE: any questions\./.test(liveOffText) && /RB-AD line one<br>RB-AD line two\.<\/p>/.test(liveOff) && !/\{\{reach\}\}/.test(liveOff),
+  expect(/RB-KEEP stays\. Any questions\. RB-AFTER stays too\./.test(liveOffText) && /RB-GONE: any questions\./.test(liveOffText) && /RB-AD line one<br>RB-AD line two\. Contact Tim, today\.<\/p>/.test(liveOff) && !/\{\{reach\}\}/.test(liveOff),
     'the token taken out: the live page draws Tim\'s lines as written, line breaks kept');
   // a ticked "how it compares" is sealed too, so {{reach}} there is refused by the database as well; an unticked one is never sealed
   await edit(q, `d.appraisal_comps[0].compare_text = 'RB-TICKED: a little smaller than yours. Questions, {{reach}}.'; d.appraisal_comps[1].compare_text = 'RB-UNTICKED, {{reach}}.';`);

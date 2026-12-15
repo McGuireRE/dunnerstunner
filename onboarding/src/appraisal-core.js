@@ -858,7 +858,7 @@
     const named = [].concat(((s.heard && s.heard.lines) || []).map((l, i) => ['Line ' + (i + 1) + ' of What I heard', l && l.text]),
       [['The advertisement', ad.title], ['The advertisement', ad.body], ['The ideal buyers', by.text]], (by.tags || []).map(t => ['The ideal buyers', t]),
       [['The credit line', ho.credit]], (hm.details || []).map(d => ['A key detail', (d || []).join(' ')]));
-    if (/\{\{reach\}\}/.test(String(ad.title || '') + '\n' + String(ad.body || ''))) return 'The advertisement: your contact line ({{reach}}) can\'t go in the mockup advertisement. ' + AD_CTA_WHY() + ' Change it or take it out, then save.';
+    if (adReachProblem(ad)) return adReachProblem(ad);
     if ([ad.title, ho.credit].concat((hm.details || []).map(d => (d || []).join(' '))).some(t => /\{\{reach\}\}/.test(String(t || '')))) return REACH_HEADING;
     const off = reachOffProblem(s); if (off) return off;
     for (const [where, t] of named) { const w = wordingProblem(t) || contactProblem(t); if (w) return where + ': ' + w.charAt(0).toLowerCase() + w.slice(1) + ' Change it or take it out, then save.'; }
@@ -868,16 +868,16 @@
   const CONTACT_RE = [/\b(?:https?:\/\/|www\.)\S+/i, /\]\([^)]*\)/, /(?:\+\s?64|\b0)[\s().-]*\d(?:[\s().-]*\d){5,10}\b/, /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+\.[A-Za-z]/];
   const contactProblem = t => CONTACT_RE.some(re => re.test(String(t || ''))) ? 'Take out the link, phone number or email: they don\'t belong in this wording.' : '';
   // Small build 1, part (c) (Tim, 12 and 15 December 2026): what the wording guard refuses in the mockup advertisement (title and wording), in
-  // plain words, for the note at the box. It runs the very same tests as checkSections (wordingProblem, CONTACT_RE, {{reach}} in a title,
-  // {{reach}} with every way to reach Tim off) and so refuses nothing more and nothing less; it only says which and why. [] when nothing.
+  // plain words, for the note at the box. It runs the very same tests as checkSections (wordingProblem, CONTACT_RE, and {{reach}} in the title or wording,
+  // which the advertisement never takes: 16 December 2026) and so refuses nothing more and nothing less; it only says which and why. [] when nothing.
   // `where` is 'title' or 'wording'. The note never cuts anything: the box keeps what Tim typed.
   function adRefusals(title, body) {
     const out = [], WHY = AD_CTA_WHY();
     [['title', title], ['wording', body]].forEach(([where, t]) => {
       const s = String(t || ''), at = where === 'title' ? 'In the title: ' : '';
-      if (CONTACT_RE[2].test(s)) out.push({ kind: 'phone', where, text: at + 'A phone number can\'t go in the mockup advertisement. ' + WHY });
-      if (CONTACT_RE[3].test(s)) out.push({ kind: 'email', where, text: at + 'An email address can\'t go in the mockup advertisement. ' + WHY });
-      if (CONTACT_RE[0].test(s) || CONTACT_RE[1].test(s)) out.push({ kind: 'link', where, text: at + 'A web link can\'t go in the mockup advertisement. ' + WHY });
+      if (CONTACT_RE[2].test(s)) out.push({ kind: 'phone', where, text: at + 'A phone number can\'t go in the mockup advertisement.' });
+      if (CONTACT_RE[3].test(s)) out.push({ kind: 'email', where, text: at + 'An email address can\'t go in the mockup advertisement.' });
+      if (CONTACT_RE[0].test(s) || CONTACT_RE[1].test(s)) out.push({ kind: 'link', where, text: at + 'A web link can\'t go in the mockup advertisement.' });
       if (BANNED[0].test(s)) out.push({ kind: 'asis', where, text: at + 'The words "as is" can\'t go in the mockup advertisement. Write "current condition" instead.' });
       else if (feeWords(s)) out.push({ kind: 'fee', where, text: at + 'Fee or commission wording can\'t go in the mockup advertisement.' });
       if (/\{\{reach\}\}/.test(s)) out.push({ kind: 'reach-' + (where === 'title' ? 'title' : 'wording'), where, text: at + 'Your contact line ({{reach}}) can\'t go in the mockup advertisement. ' + WHY });
@@ -887,6 +887,14 @@
   // The advertisement never says how to reach Tim (Tim, 16 December 2026): it ends with a call to action, "Contact Tim, today." or
   // "Contact Tim, now." The first name comes from About and contact; with no name there it reads "Contact me, today."
   function adCta(word) { return 'Contact ' + (String(site().name || '').trim().split(/\s+/)[0] || 'me') + ', ' + (word || 'today') + '.'; }
+  // the one rule for {{reach}} in the mockup advertisement: Sections save, and the Send page when the advertisement would be sent
+  function adReachProblem(ad, forSend) {
+    if (!/\{\{reach\}\}/.test(String((ad || {}).title || '') + '\n' + String((ad || {}).body || ''))) return '';
+    return 'The mockup advertisement holds your contact line ({{reach}}). The advertisement doesn\'t say how to reach you. ' + (forSend ? 'Open Sections, end it with a call to action such as "' + adCta() + '", save, then send.' : AD_CTA_WHY() + ' Change it or take it out, then save.');
+  }
+  // does the advertisement go in what is sent? the same test as phaseB: the mockup on, the advertisement ticked and not blank
+  function adIsSent(s) { const hm = (s && s.home) || {}, ad = hm.ad || {}; return !!(hm.on && ad.ticked && (String(ad.title || '').trim() || String(ad.body || '').trim())); }
+  function sendAdProblem(s) { return adIsSent(s) ? adReachProblem(s.home.ad, true) : ''; }
   function AD_CTA_WHY() { return 'End with a call to action instead, such as "' + adCta() + '"'; }
   const styleOf = sec => 'object-position:' + num0((sec.focus || {}).x, 0, 100, 50) + '% ' + num0((sec.focus || {}).y, 0, 100, 50) + '%;transform-origin:' + num0((sec.focus || {}).x, 0, 100, 50) + '% ' + num0((sec.focus || {}).y, 0, 100, 50) + '%;transform:scale(' + num0(sec.zoom, 1, 3, 1) + ');filter:brightness(' + num0(sec.bright, 0.5, 1.5, 1) + ')';
   // the header: a photo, or a video that plays muted and looped, with its still frame for paper and for reduced motion. A library
@@ -1559,5 +1567,5 @@
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
     DEFAULT_NOTE, SELL_HEADING, BUYERS_HEADING, DALMORE_LINE, HEAD_AND_SHOULDERS, VALUATION_LABEL,
     TPL_ORDER, TPL_BLOCKS, TPL_OFFABLE, TPL_KEYS, DEFAULT_WORDS, WORD_LEN, wordsOf, orderOf, offOf, hillLine, templateClean, templateDefaults, TEMPLATE_SEEDS, suggestTemplate, applyTemplate, switchSummary, switchKeeps, setupFromTemplate, checkTemplate,
-    shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
+    shownComps, compsInOrder, isShown, phaseB, checkSections, adRefusals, adCta, sendAdProblem, homeFacts, CLIP, clipSpeed, clipLen, HOME_FACTS, HOME_FACT_KEYS, MOCKUP_LABEL, LIBRARY_CREDIT, STAGES, reviewsShown, httpsUrl, VIDEO_URL };
 })();
