@@ -47,8 +47,8 @@ const comp = (id, i, address, price, o) => Object.assign({ id, appraisal_id: AV,
 const sale = (i, suburb, month, dd, price, address, bed) => ({ id: 'MS' + i, suburb, sold_on: month + '-' + String(dd).padStart(2, '0'), price, address, bedrooms: bed, bathrooms: 1, floor_m2: 110 + i, land_m2: 600 + i * 10, property_type: 'house', days_to_sell: 20 + i, source: 'reinz', source_ref: 'RB-' + i, gathered_at: now });
 const SETUP = { v: 1, suburb: 'Rbvale', preparedFor: 'Robin', note: 'Robin, thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'claude', tabs: { reinz: true }, market: false,
   pvideo: { provider: 'vimeo', id: '123456789', hash: 'abc123def0' },
-  // single line breaks (parasNl, lw3-look 4920694) in the draft ad and the buyers text, with {{reach}} on a line of the ad
-  home: { on: true, ad: { ticked: true, title: 'RB ad title', body: 'RB-AD line one\nRB-AD line two, {{reach}}.\n\nRB-AD second para' } },
+  // single line breaks (parasNl, lw3-look 4920694) in the draft ad and the buyers text (the ad ends with a call to action: no {{reach}} in a home advertisement)
+  home: { on: true, ad: { ticked: true, title: 'RB ad title', body: 'RB-AD line one\nRB-AD line two. Contact Tim, today.\n\nRB-AD second para' } },
   buyers: { ticked: true, text: 'RB-BUY first line\nRB-BUY second line\n\nRB-BUY next para', tags: ['RB-TAG one'] } };
 const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Seal Road, Rbvale', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
   property_people: [{ id: '44444444-dddd-4ddd-8ddd-0000000000a1', property_id: P1, position: 1, legal_name: 'Robin Rbowner', pref_name: 'Robin', email: OWNER, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now }],
