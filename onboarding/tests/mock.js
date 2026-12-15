@@ -1609,6 +1609,14 @@ function salesBucket(){ return {
     const mime=(o&&o.contentType)||blob.type; if(!AM_MIME.includes(mime)) return bad('mime type '+mime+' is not supported'); SO()[p]={size:blob.size,mime,bucket:SLB}; (window.__repoBlobs||={})[p]=blob; save(); return ok({path:p}); },
   createSignedUrls:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok((ps||[]).map(p=>({path:p,signedUrl:null,error:'Object not found'}))); return ok((ps||[]).map(p=>{ const bl=(window.__repoBlobs||{})[p], o=SO()[p]; return o&&o.bucket===SLB?{path:p,signedUrl:bl?URL.createObjectURL(bl):(o.url||PNG1),error:null}:{path:p,signedUrl:null,error:'Object not found'}; })); },
   createSignedUrl:p=>{ if(offline()) return netFail(); const o=SO()[p]; if(!isAgentMe()||!o||o.bucket!==SLB) return bad('Object not found'); return ok({signedUrl:o.url||PNG1}); },
+  // download (small build 1, part a): Tim's sign-in reads a library photo (policy sales_library_agent_read: is_agent()); a vendor gets nothing.
+  // localStorage mockSlDownFail = a JSON list of library paths whose download fails (as a dropped signal would), for the retry tests;
+  // localStorage mockSlDownLog = every path asked for, in order.
+  download:async p=>{ try{ const l=JSON.parse(localStorage.getItem('mockSlDownLog')||'[]'); l.push(p); localStorage.setItem('mockSlDownLog',JSON.stringify(l)); }catch(_){}
+    const dl=+localStorage.getItem('mockSlDownDelay')||0; if(dl) await new Promise(r=>setTimeout(r,dl));   // mockSlDownDelay: ms each download takes (to see a comparable mid-way)
+    if(offline()) return {data:null,error:{message:'Failed to fetch'}}; const o=SO()[p]; if(!isAgentMe()||!o||o.bucket!==SLB) return {data:null,error:{message:'Object not found'}};
+    try{ if((JSON.parse(localStorage.getItem('mockSlDownFail')||'[]')).includes(p)) return {data:null,error:{message:'Failed to fetch'}}; }catch(_){}
+    const bl=(window.__repoBlobs||{})[p]; if(bl) return {data:bl,error:null}; const r=await fetch(o.url||PNG1); const b=await r.blob(); return {data:new Blob([b],{type:o.mime||b.type}),error:null}; },
   remove:()=>ok([]) }; }   // no delete policy: nothing is ever removed
 function apSuburbSales(raw){ const sub=apSubName(raw); if(!sub) return null; const {from,to}=apPastYear(), subs=apJoined(sub), want=new Set(subs.map(x=>x.toLowerCase())), cmp=(a,c)=>a<c?-1:a>c?1:0;
   // 054: through the one reader (Tim's corrections applied; notes for prospects only)

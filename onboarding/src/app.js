@@ -13740,6 +13740,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // report last saved but not read (so Tim can try the reading again)
   let CMP_FETCH = null, CMP_REPORT_RETRY = null;
   let CMP_PICK = null;   // 054: the Sales library picker open on the Comparables screen ({ q, res }), kept while the page redraws
+  // Small build 1, part (a) (Tim, 12 December 2026): a comparable picked from the Sales library brings that sale's photos into its own
+  // photos, by the same code path as "Add photos" (the page's `upload`). The library's photos are private to Tim's sign-in, so each is read
+  // here and filed into the appraisal's own media store, which is what the appraisal, print and a vendor's sent copy read. CMP_BRING keeps
+  // what is happening per comparable, in this tab only, while the page redraws: { state: 'look' | 'busy' | 'done' | 'partial', text, earlier }.
+  // A photo already brought is told by its file name, which carries the library path's own name (cmpLibName); a retry brings only the rest.
+  let CMP_BRING = {};
+  const cmpLibName = p => String(p || '').replace(/^sales\//, '').replace(/\//g, '_').slice(-200);
+  const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
+  const cmpBringHTML = cid => { const b = CMP_BRING[cid]; if (!b || b.state === 'look') return '';
+    const retry = b.state === 'partial';
+    return `<p class="small cmp-bring" id="cmpBring-${esc(cid)}" data-state="${b.state}" role="status"><span class="cmp-bring-t">${esc(b.text)}</span>${b.state === 'done' && b.earlier ? '<span class="cmp-bring-earlier">. Photos from an earlier listing.</span>' : ''}${retry ? ` <button class="btn link" type="button" data-cmp-bring="${esc(cid)}" id="cmpBringBtn-${esc(cid)}">Try again</button>` : ''}</p>`; };
   const CMP_REPORT_KIND = 'Comparables or market report';
   const RPT_SRC = { relab: 'Relab', reinz: 'REINZ', other: 'another source' };
   const BUYER_WORDS = { owner: 'Likely a family or owner-occupier sale', investor: 'Likely an investor or student sale', unclear: 'Unclear' };
@@ -13752,7 +13763,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const fnJson = async (data, error) => { if (data) return data; try { return error && error.context && typeof error.context.json === 'function' ? await error.context.json() : null; } catch (_) { return null; } };
   async function viewAppraisalComps(id, keep) {
     header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { CMP_EDIT = null; CMP_PICK = null; main().innerHTML = '<div class="loading">Loading...</div>'; }
+    if (!keep) { CMP_EDIT = null; CMP_PICK = null; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
     let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
     await siteReady();   // the contact switches, for the {{reach}} check on save and draft
     if (!keep && !$('#main .loading')) return;
@@ -13764,6 +13775,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let comps = [], groups = [], photos = {}, failed = false;
     try { comps = APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || []).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
     if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id));
+    // a comparable from the Sales library with no photos of its own: has its sale photos to bring? (never on a sent appraisal)
+    const slInfo = {};
+    if (!failed && rec.status !== 'sent') await Promise.all(comps.filter(c => c.sale_id && !(photos[c.id] || []).length && !CMP_BRING[c.id]).map(async c => {
+      try { const { data } = await sb.rpc('agent_sale_get', { p_id: c.sale_id }); if (data) slInfo[c.id] = { n: (data.photos || []).filter(p => p && p.path).length }; } catch (_) { } }));
     // C2 (035): readings of uploaded reports still to be ticked, and the latest case-by-case check (Tim's alone)
     let reports = [], buyers = null;
     if (!failed) {
@@ -13815,6 +13830,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
         ${ph.length ? `<div class="cmp-photos">${ph.map((m, k) => `<figure data-media="${esc(m.id)}"><img src="${esc(m.url)}" alt="Photo ${k + 1}"><figcaption>${m.cover || (!ph.some(x => x.cover) && k === 0) ? '<span class="pill okp">In print</span>' : (ro ? '' : `<button class="btn link" type="button" data-med-cover="${esc(m.id)}" id="medCover-${esc(m.id)}">Use in print</button>`)}${ro ? '' : `<button class="btn link" type="button" data-med-rm="${esc(m.id)}" id="medRm-${esc(m.id)}">Remove</button>`}</figcaption></figure>`).join('')}</div>` : ''}
+        ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 ? ' disabled' : ''} aria-label="Move down">Down</button>
           <label class="btn ghost cmp-addph" id="cmpPh-${esc(c.id)}">Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-cmp-photos="${esc(c.id)}" hidden></label><button class="btn ghost" type="button" data-cmp-fetch="${esc(c.id)}" id="cmpFetch-${esc(c.id)}">Photos from a listing</button><button class="btn ghost" type="button" data-cmp-draft="${esc(c.id)}" id="cmpDraft-${esc(c.id)}">Draft the comparison</button><button class="btn link" type="button" data-cmp-rm="${esc(c.id)}" id="cmpRm-${esc(c.id)}">Remove</button></div>`}
@@ -14002,7 +14018,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pg_ = $('#cmpPickGo'); if (pg_) { pg_.addEventListener('click', pickFind); $('#cmpPickQ').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); pickFind(); } }); }
     $$('[data-cmp-pick]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; atBtn(b, 'Adding...', 'busy');
       const { data, error } = await sb.rpc('agent_comp_from_sale', { p_appraisal: rec.id, p_sale: b.dataset.cmpPick }); b.disabled = false;
-      if (error || !data) return fail(b, error, 'Not added'); again('cmpPickOpen', 'Added as comparable ' + data.position + ', with its figures from the Sales library.', 'ok'); }));
+      if (error || !data) return fail(b, error, 'Not added');
+      // its photos follow from the library, on the comparable itself, without holding up the rest of the screen
+      const sid = b.dataset.cmpPick; CMP_BRING[data.id] = { state: 'look', text: '' };
+      await again('cmpPickOpen', 'Added as comparable ' + data.position + ', with its figures from the Sales library.', 'ok'); bring(data.id, sid); }));
+    $$('[data-cmp-bring]').forEach(b => { b.dataset.bound = '1'; b.addEventListener('click', () => { const c = comps.find(x => x.id === b.dataset.cmpBring); if (c && c.sale_id) { delete CMP_BRING[c.id]; bring(c.id, c.sale_id); } }); });
     $$('[data-cmp-edit]').forEach(b => b.addEventListener('click', () => { CMP_EDIT = b.dataset.cmpEdit; again(); }));
     const ce = $('#cfCancel'); if (ce) ce.addEventListener('click', () => { CMP_EDIT = null; again(); });
     const cs = $('#cfSave'); if (cs) cs.addEventListener('click', async () => {
@@ -14049,8 +14069,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (paths.length) { try { await sb.storage.from(AMB).remove(paths); } catch (_) { } }
       again('cmpAdd', 'Removed ' + c.address + '.', 'ok'); }));
     // photos: Tim's own, per comparable
-    const upload = async (cid, files, source) => { let n = 0; const why = [];
-      const have = (photos[cid] || []).length;
+    // hands: the photos chosen. The Sales library's photos come through here too (bring, below), one file at a time, with `have` set
+    // to the slot each belongs in, so the checks, the filing and the defaults (none is the print photo, so the first shows as it) are the same
+    const upload = async (cid, files, source, have0) => { let n = 0; const why = [];
+      const have = have0 != null ? have0 : (photos[cid] || []).length;
       for (const f of files) {
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
         if (f.size > CMP_PHOTO_MAX) { why.push(f.name + ' is over 15 MB'); continue; }
@@ -14061,6 +14083,42 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (e2) { why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove([path]); } catch (_) { } continue; }
         n++; }
       return { n, why }; };
+    // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
+    // name: cmpLibName of the library path), so a retry never doubles one. A photo that fails is skipped; the comparable is never lost.
+    const bring = async (cid, saleId) => {
+      if (CMP_BRING[cid] && CMP_BRING[cid].state === 'busy') return;
+      const st = CMP_BRING[cid] = { state: 'look', text: '', earlier: false };
+      const show = () => { const el = document.getElementById('cmpBring-' + cid), html = cmpBringHTML(cid);
+        if (el) { if (html) el.outerHTML = html; else el.remove(); } else if (html) { const li = document.querySelector('[data-cmp="' + cid + '"]'), old = document.getElementById('cmpBringOffer-' + cid), at = li && li.querySelector('.cmp-tools');
+          if (old) old.remove(); if (at) at.insertAdjacentHTML('beforebegin', html); }
+        const bt = document.getElementById('cmpBringBtn-' + cid); if (bt && !bt.dataset.bound) { bt.dataset.bound = '1'; bt.addEventListener('click', () => { delete CMP_BRING[cid]; bring(cid, saleId); }); } };
+      const say = t => { st.text = t; const el = document.querySelector('#cmpBring-' + cid + ' .cmp-bring-t'); if (el) el.textContent = t; else show(); };
+      const redraw = () => { if (!$('#cmpPage')) return; const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && document.activeElement.closest('#cmpPage') && document.activeElement.id !== 'cmpPickQ';
+        if (CMP_EDIT || CMP_FETCH || typing) show(); else again(); };
+      try {
+        const { data: s, error: e1 } = await sb.rpc('agent_sale_get', { p_id: saleId });
+        if (e1 || !s) throw e1 || new Error('The sale could not be read');
+        const lib = (s.photos || []).filter(p => p && p.path).slice().sort((a, b2) => (a.position || 0) - (b2.position || 0));
+        if (!lib.length) { delete CMP_BRING[cid]; return redraw(); }
+        const rows = (await must(sb.from('appraisal_media').select('file_name,position').eq('comp_id', cid))) || [];
+        const had = new Set(rows.map(m => m.file_name)), todo = lib.filter(p => !had.has(cmpLibName(p.path)));
+        const base = rows.filter(m => !lib.some(p => cmpLibName(p.path) === m.file_name)).reduce((mx, m) => Math.max(mx, m.position || 0), 0);   // hand-added photos keep their places; the library's follow
+        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length;
+        if (todo.length) { st.state = 'busy'; st.text = 'Bringing ' + cmpPlural(todo.length) + ' from the Sales library...'; show(); }
+        for (const p of todo) {
+          try {
+            const { data: blob, error: e2 } = await sb.storage.from(SL_BUCKET).download(p.path); if (e2 || !blob) continue;
+            const ext = (/\.(jpe?g|png|webp)$/i.exec(p.path) || [])[1], t = CMP_PHOTO_TYPES.includes(blob.type) ? blob.type : ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[String(ext || '').toLowerCase()] || blob.type);
+            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', base + lib.indexOf(p));
+            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
+          } catch (_) { }
+        }
+        if (s.photos_earlier && got) {   // the one place a note can go: Tim's own note on the comparable (never on the appraisal)
+          try { const cur = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0]; const pn = String((cur || {}).private_note || '');
+            if (cur && !/Photos from an earlier listing/.test(pn)) await must(sb.from('appraisal_comps').update({ private_note: (pn.trim() ? pn.trim() + '\n' : '') + 'Photos from an earlier listing.' }).eq('id', cid)); } catch (_) { } }
+        st.state = got >= lib.length ? 'done' : 'partial'; st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.';
+      } catch (e) { st.state = 'partial'; st.text = 'The photos could not be brought across' + (netErr(e) ? ' (no signal).' : '.'); }
+      redraw(); };
     $$('[data-cmp-photos]').forEach(inp => inp.addEventListener('change', async () => { const cid = inp.dataset.cmpPhotos, lab = $('#cmpPh-' + cid), files = Array.from(inp.files || []); if (!files.length) return;
       atBtn(lab, 'Adding ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + '...', 'busy'); const r = await upload(cid, files, 'upload');
       again('cmpPh-' + cid, (r.n ? 'Added ' + r.n + ' photo' + (r.n === 1 ? '' : 's') + '.' : 'No photos added.') + (r.why.length ? ' Not added: ' + r.why.join('; ') + '.' : ''), r.why.length ? 'err' : 'ok'); }));

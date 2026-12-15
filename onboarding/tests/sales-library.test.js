@@ -379,6 +379,101 @@ const SEED = () => ({ properties: [
   expect(/Database/.test(out.space) && /Database\s*50 MB of 8 GB \(0\.6%\)/.test(out.space) && /Photos and files\s*85 GB of 100 GB \(85%\)/.test(out.space), 'the space used at the foot of the library: ' + out.space);
   expect(/Assumed: the Supabase Pro plan's included 8 GB database disk and 100 GB file storage/.test(out.space), 'the assumption is said');
 
+  // ── small build 1, part (a) (Tim, 12 December 2026): a comparable picked from the library brings the library's photos ──
+  // Sale A has ten photos (stored in the reverse of the library's order, so the order is proved), from an earlier listing; sale D has
+  // three; sale B has none. A comparable that came from sale D earlier has no photos. The sent appraisal's comparable is linked to D too.
+  {
+    const libPh = (n, tag) => Array.from({ length: n }, (_, i) => ({ path: `sales/RB-${tag}/${tag.toLowerCase()}${i + 1}.jpg`, position: i + 1 })).reverse();
+    const PA = libPh(10, 'A'), PD = libPh(3, 'D'), SOX = {};
+    // real PNG bytes (solid colours), as a data address: a picture a browser can draw, where the SVG panels above are not valid as a JPEG
+    const crc = b => { let c, t = [], r = 0xffffffff; for (let n = 0; n < 256; n++) { c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } for (const x of b) r = t[(r ^ x) & 255] ^ (r >>> 8); return (r ^ 0xffffffff) >>> 0; };
+    const chunk = (ty, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(ty), d]), c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+    const png = (r, g, bl) => { const w = 120, h = 80, ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2; const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: w }, () => [r, g, bl]).flat())]);
+      return 'data:image/png;base64,' + Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', require('zlib').deflateSync(Buffer.concat(Array.from({ length: h }, () => row)))), chunk('IEND', Buffer.alloc(0))]).toString('base64'); };
+    [...PA, ...PD].forEach((x, i) => { SOX[x.path] = { size: 150000, mime: 'image/jpeg', bucket: 'sales-library', url: png(60 + (i * 37) % 150, 90 + (i * 61) % 120, 110 + (i * 23) % 100) }; });
+    const D0 = await db(p);
+    D0.market_sales.push(sale('A', 'Rbzed', 15, 520000, '21 Rbzed Street', 'house', { listing_id: 'RB-A', photos: PA, photos_earlier: true }), sale('B', 'Rbzed', 16, 530000, '23 Rbzed Street', 'house', { listing_id: 'RB-B' }),
+      sale('D', 'Rbzed', 17, 540000, '25 Rbzed Street', 'house', { listing_id: 'RB-D', photos: PD }));
+    Object.assign(D0.storage_objects, SOX);
+    D0.appraisal_views.push({ id: 'AVL', property_id: 'P1', title: 'z', address: '9 Rbhome Street, Rbvale', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] });
+    D0.appraisal_comps.push(comp('CL1', 'AVL', 1, { sale_id: 'MSD', address: '25 Rbzed Street', suburb: 'Rbzed' }), comp('CL3', 'AVL', 2, { address: '3 Rbhand Road', suburb: 'Rbzed' }));
+    D0.appraisal_comps.find(c => c.id === 'CS1').sale_id = 'MSD';
+    await p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(D0));
+    const bring = id => p.evaluate(i => { const e = document.getElementById('cmpBring-' + i); return e ? { text: e.querySelector('.cmp-bring-t').textContent, state: e.dataset.state, retry: !!document.getElementById('cmpBringBtn-' + i), full: e.textContent.replace(/\s+/g, ' ').trim() } : null; }, id);
+    const mediaOf = async cid => ((await db(p)).appraisal_media || []).filter(m => m.comp_id === cid).sort((x, y) => x.position - y.position);
+    const rowOf = addr => p.evaluate(a => { const li = Array.from(document.querySelectorAll('li[data-cmp]')).find(l => l.querySelector('strong').textContent.startsWith(a)); return li ? { id: li.dataset.cmp, photos: li.querySelectorAll('.cmp-photos figure').length, bring: (li.querySelector('.cmp-bring') || {}).textContent || null, note: (li.querySelector('.cmp-priv') || {}).textContent || '' } : null; }, addr);
+    const logOf = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockSlDownLog') || '[]'));
+    const SH = path.join(__dirname, 'out');
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1500);
+    // 2. an older comparable from the library with no photos: the small button; a hand-typed one has none
+    out.bl = await p.evaluate(() => ({ b1: (document.getElementById('cmpBringBtn-CL1') || {}).textContent || null, b3: !!document.getElementById('cmpBringBtn-CL3'), n: document.querySelectorAll('[data-cmp-bring]').length }));
+    expect(out.bl.b1 === 'Bring the photos from the Sales library' && !out.bl.b3 && out.bl.n === 1, 'a photo-less comparable from the library offers the button, a typed one does not: ' + JSON.stringify(out.bl));
+    expect(!(await side(p)), 'the bring button: no sideways scroll at 390');
+    await p.evaluate(() => localStorage.removeItem('mockSlDownLog'));
+    await p.click('#cmpBringBtn-CL1'); await wait(p, 1800);
+    let m1 = await mediaOf('CL1');
+    out.cl1 = { names: m1.map(m => m.file_name), pos: m1.map(m => m.position), cover: m1.map(m => m.cover), src: m1.map(m => m.source), row: await rowOf('25 Rbzed'), line: await bring('CL1') };
+    expect(out.cl1.names.join() === 'RB-D_d1.jpg,RB-D_d2.jpg,RB-D_d3.jpg' && out.cl1.pos.join() === '1,2,3' && out.cl1.cover.every(c => !c) && out.cl1.src.every(s => s === 'upload'), 'three photos in the library\'s order, filed like a hand upload (none the print photo, source upload): ' + JSON.stringify(out.cl1));
+    expect(out.cl1.row.photos === 3 && out.cl1.line.text === '3 photos brought across' && !out.cl1.line.retry && out.cl1.row.note === '' && !(await p.$('#cmpBringBtn-CL1')), 'shown on the Comparables screen, with "3 photos brought across", no button, no note (the sale is not from an earlier listing): ' + JSON.stringify([out.cl1.row, out.cl1.line]));
+    // 1. picking a library sale: the comparable is added at once, its photos follow with progress, the screen stays free, a failed photo is skipped
+    await p.evaluate(() => { localStorage.setItem('mockSlDownDelay', '250'); localStorage.setItem('mockSlDownFail', JSON.stringify(['sales/RB-A/a2.jpg', 'sales/RB-A/a5.jpg', 'sales/RB-A/a9.jpg'])); localStorage.removeItem('mockSlDownLog'); });
+    await p.click('#cmpPickOpen'); await wait(p, 600);
+    await p.fill('#cmpPickQ', 'Rbzed Street'); await p.click('#cmpPickGo'); await wait(p, 900);
+    await p.click('#cmpPick-MSA'); await wait(p, 900);
+    const ra = await rowOf('21 Rbzed'); const CA = ra && ra.id;
+    out.mid = { row: ra, line: CA && await bring(CA), add: await p.evaluate(() => !document.getElementById('cmpAdd').disabled) };
+    expect(CA && out.mid.line && /^Bringing 10 photos from the Sales library\.\.\./.test(out.mid.line.text) && out.mid.line.state === 'busy' && out.mid.row.photos === 0 && out.mid.add, 'the comparable is there with its progress line at once, the rest of the screen free: ' + JSON.stringify(out.mid));
+    expect(!(await side(p)), 'mid-way: no sideways scroll at 390'); await p.evaluate(c => document.querySelector('[data-cmp="' + c + '"]').scrollIntoView({ block: 'start' }), CA); await wait(p, 200);
+    await p.evaluate(() => Array.from(document.querySelectorAll('header, .top, .bar')).forEach(e => { if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) e.style.visibility = 'hidden'; })); await (await p.$('[data-cmp="' + CA + '"]')).screenshot({ path: path.join(SH, 'sales_library_bringing_390.png') });
+    await p.click('#cmpAdd'); await wait(p, 300);   // the screen is not blocked: the editor opens while the photos come
+    expect(!!(await p.$('#cmpEditor')), 'the editor opens while the photos are coming');
+    await wait(p, 3800);
+    out.part = { line: await bring(CA), names: (await mediaOf(CA)).map(m => m.file_name), pos: (await mediaOf(CA)).map(m => m.position), editor: !!(await p.$('#cmpEditor')), log: await logOf() };
+    expect(out.part.line && out.part.line.text === '7 of 10 photos brought across.' && out.part.line.retry && out.part.line.state === 'partial' && out.part.editor, 'a failed photo is skipped: "7 of 10 photos brought across." with Try again, and the open editor is left alone: ' + JSON.stringify(out.part));
+    expect(out.part.names.join() === ['a1', 'a3', 'a4', 'a6', 'a7', 'a8', 'a10'].map(n => 'RB-A_' + n + '.jpg').join() && out.part.pos.join() === '1,3,4,6,7,8,10', 'the seven that came are in the library\'s order (by position, not by how they were stored): ' + JSON.stringify([out.part.names, out.part.pos]));
+    expect(out.part.log.length === 10 && new Set(out.part.log).size === 10 && out.part.log[0] === 'sales/RB-A/a1.jpg' && out.part.log[9] === 'sales/RB-A/a10.jpg', 'each library photo was asked for once, in the library\'s order: ' + JSON.stringify(out.part.log));
+    await p.click('#cfCancel'); await wait(p, 1200);
+    out.part2 = await rowOf('21 Rbzed');
+    expect(out.part2.photos === 7 && /7 of 10 photos brought across\. Try again/.test(out.part2.bring) && /Photos from an earlier listing/.test(out.part2.note), 'seven photos on the comparable, the partial line, and the earlier-listing note in Tim\'s own note: ' + JSON.stringify(out.part2));
+    await p.evaluate(c => document.querySelector('[data-cmp="' + c + '"]').scrollIntoView({ block: 'start' }), CA); await wait(p, 200);
+    await p.evaluate(() => Array.from(document.querySelectorAll('header, .top, .bar')).forEach(e => { if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) e.style.visibility = 'hidden'; })); await (await p.$('[data-cmp="' + CA + '"]')).screenshot({ path: path.join(SH, 'sales_library_partial_390.png') });
+    // the retry brings only the missing three: no duplicates
+    await p.evaluate(() => { localStorage.setItem('mockSlDownDelay', '0'); localStorage.setItem('mockSlDownFail', '[]'); localStorage.removeItem('mockSlDownLog'); });
+    await p.click('#cmpBringBtn-' + CA); await wait(p, 2500);
+    const m2 = await mediaOf(CA);
+    out.retry = { names: m2.map(m => m.file_name), pos: m2.map(m => m.position), log: await logOf(), line: await bring(CA), row: await rowOf('21 Rbzed') };
+    expect(out.retry.log.join() === 'sales/RB-A/a2.jpg,sales/RB-A/a5.jpg,sales/RB-A/a9.jpg', 'the retry asked for only the three missing: ' + JSON.stringify(out.retry.log));
+    expect(out.retry.names.join() === Array.from({ length: 10 }, (_, i) => 'RB-A_a' + (i + 1) + '.jpg').join() && out.retry.pos.join() === '1,2,3,4,5,6,7,8,9,10' && new Set(out.retry.names).size === 10, 'ten photos, none twice, in the library\'s order: ' + JSON.stringify([out.retry.names, out.retry.pos]));
+    expect(out.retry.line.text === '10 photos brought across' && !out.retry.line.retry && out.retry.row.photos === 10 && (out.retry.row.note.match(/Photos from an earlier listing/g) || []).length === 1, 'then "10 photos brought across", ten on screen, the note once: ' + JSON.stringify(out.retry));
+    expect(!(await side(p)), 'ten photos on a comparable: no sideways scroll at 390'); await p.evaluate(c => document.querySelector('[data-cmp="' + c + '"]').scrollIntoView({ block: 'start' }), CA); await wait(p, 200);
+    await p.evaluate(() => Array.from(document.querySelectorAll('header, .top, .bar')).forEach(e => { if (['fixed', 'sticky'].includes(getComputedStyle(e).position)) e.style.visibility = 'hidden'; })); await (await p.$('[data-cmp="' + CA + '"]')).screenshot({ path: path.join(SH, 'sales_library_brought_390.png') });
+    // the appraisal shows them (it reads the appraisal's own photos), in that order
+    await p.goto(PB + 'appraisals/AVL'); await wait(p, 1500);
+    out.onAppr = await p.evaluate(c => { const car = document.querySelector('.apv-comp[data-comp="' + c + '"] .apv-car'); return car ? { n: car.dataset.n, imgs: car.querySelectorAll('img').length } : null; }, CA);
+    expect(out.onAppr && out.onAppr.n === '10' && out.onAppr.imgs === 10, 'the appraisal shows the ten photos: ' + JSON.stringify(out.onAppr));
+    out.onAppr1 = await p.evaluate(() => { const car = document.querySelector('.apv-comp[data-comp="CL1"] .apv-car'); return car ? car.querySelectorAll('img').length : null; });
+    expect(out.onAppr1 === 3, 'and the older comparable\'s three: ' + out.onAppr1);
+    // a sale with no photos: nothing added, nothing shown; reload keeps it so; a typed comparable is untouched
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1200);
+    await p.click('#cmpPickOpen'); await wait(p, 500); await p.fill('#cmpPickQ', 'Rbzed Street'); await p.click('#cmpPickGo'); await wait(p, 800);
+    await p.click('#cmpPick-MSB'); await wait(p, 1500);
+    const rb = await rowOf('23 Rbzed');
+    out.none = { row: rb, media: rb && (await mediaOf(rb.id)).length, btn: await p.evaluate(() => document.querySelectorAll('[data-cmp-bring]').length) };
+    expect(rb && out.none.media === 0 && rb.bring === null && out.none.btn === 0, 'a sale with no photos adds none and shows nothing extra: ' + JSON.stringify(out.none));
+    await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1200);
+    out.none2 = await p.evaluate(() => ({ btn: document.querySelectorAll('[data-cmp-bring]').length, lines: document.querySelectorAll('.cmp-bring').length, hand: Array.from(document.querySelectorAll('li[data-cmp]')).find(l => l.dataset.cmp === 'CL3').querySelectorAll('.cmp-bring').length }));
+    expect(out.none2.btn === 0 && out.none2.lines === 0 && out.none2.hand === 0, 'after a reload: no button anywhere (the ten and the three are filed, the sale with none has none, the typed one is untouched): ' + JSON.stringify(out.none2));
+    // a sent appraisal offers nothing
+    await p.goto(PB + 'appraisals/AVS/comps'); await wait(p, 1200);
+    out.sent = await p.evaluate(() => ({ btn: document.querySelectorAll('[data-cmp-bring]').length, lines: document.querySelectorAll('.cmp-bring').length, pick: !!document.getElementById('cmpPickOpen'), row: !!document.querySelector('li[data-cmp="CS1"]') }));
+    expect(out.sent.row && out.sent.btn === 0 && out.sent.lines === 0 && !out.sent.pick, 'a sent appraisal offers nothing, though its comparable came from the library: ' + JSON.stringify(out.sent));
+    // a vendor cannot read a library photo, and nothing here changes that
+    const dv = await p.evaluate(() => window.__mockDB && 1); expect(dv, 'the mock is there');
+    const V2 = await mk(390); await signIn(V2.p, VENDOR, null); await V2.p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(await db(p))); await V2.p.goto(PB); await wait(V2.p, 800);
+    out.vdl = await V2.p.evaluate(async () => { const r = await window.supabase.createClient().storage.from('sales-library').download('sales/RB-A/a1.jpg'); return { data: !!r.data, err: !!r.error }; });
+    expect(!out.vdl.data && out.vdl.err, 'a vendor cannot read a library photo: ' + JSON.stringify(out.vdl)); await V2.ctx.close();
+  }
+
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });
