@@ -386,12 +386,12 @@ function trVisible(r){ if(r.status!=='approved') return false; if(r.scope==='scr
   if(r.scope==='variation'){ const v=(DB.agreement_variations||[]).find(x=>x.id===r.ref); return !!v&&v.status!=='draft'&&partyOf(v.agreement_id); } return false; }
 function logCall(k){ try{ const l=JSON.parse(localStorage.getItem('callLog')||'[]'); l.push(k); localStorage.setItem('callLog',JSON.stringify(l)); }catch(_){} }
 function q(table){ logCall('from:'+table);
-  let rows=null, op='select', payload=null, filters=[], single=false, sel='*', order=null, wantSel=false;
+  let rows=null, op='select', payload=null, filters=[], single=false, sel='*', order=null, orders=null, wantSel=false;
   const b={
     select(c){ if(op==='select'){sel=c||'*';} else wantSel=true; return b;},
     insert(p){op='insert';payload=p;return b;}, update(p){op='update';payload=p;return b;}, delete(){op='delete';return b;},
     eq(k,v){filters.push(r=>r[k]===v);return b;}, neq(k,v){filters.push(r=>r[k]!==v);return b;}, gt(k,v){filters.push(r=>r[k]>v);return b;}, gte(k,v){filters.push(r=>r[k]>=v);return b;}, lt(k,v){filters.push(r=>r[k]<v);return b;}, is(k,v){filters.push(r=>(v===null?r[k]==null:r[k]===v));return b;}, in(k,vs){filters.push(r=>vs.includes(r[k]));return b;},
-    order(k,o){order=[k,o&&o.ascending===false?-1:1];return b;}, limit(){return b;}, single(){single=true;return b;},
+    order(k,o){order=[k,o&&o.ascending===false?-1:1]; (orders||=[]).push(order); return b;}, limit(){return b;}, single(){single=true;return b;},
     then(res,rej){ if(localStorage.getItem('trHang')==='1'&&table==='user_language') return; try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
   };
   function run(){
@@ -465,7 +465,8 @@ function q(table){ logCall('from:'+table);
     if(op==='update'){ out.forEach(r=>{ if(table==='aml_files'&&r.locked_at&&payload.data) throw new Error('locked'); guard(table,r,payload); const old=JSON.parse(JSON.stringify(r)); Object.assign(r,payload,{updated_at:now()}); if(table==='appraisal_comps') slCompHook(r,old); if(table==='agreements') syncAgreement(r,old); if(table==='prelistings') syncPrelisting(r,old); if(table==='agreement_people') personSync(r,old); if(table==='aml_files'&&payload.locked_at){ const p=DB.agreement_people.find(x=>x.id===r.person_id); if(p)p.id_verified_at=payload.locked_at; } }); save(); return {data:out,error:null}; }
     if(op==='delete'){ if(['form_signatures','guide_receipts','signatures'].includes(table)&&out.length) return {data:null,error:{message:'Records in '+table+' cannot be changed or deleted'}}; if(table==='property_forms'&&out.some(r=>(DB.form_signatures||[]).some(x=>x.form_id===r.id))) return {data:null,error:{message:"This document has been signed, so it can't be removed"}}; if(table==='agreement_people') out.forEach(personGone); DB[table]=(DB[table]||[]).filter(r=>!out.includes(r)); save(); return {data:null,error:null}; }
     out=out.map(r=>{ const c=Object.assign({},r); if(sel.includes('agreement_people(')) c.agreement_people=DB.agreement_people.filter(p=>p.agreement_id===r.id); if(table==='properties'){ if(sel.includes('property_people(')) c.property_people=PP().filter(x=>x.property_id===r.id); if(sel.includes('agreements(')) c.agreements=(DB.agreements||[]).filter(x=>x.property_id===r.id); if(sel.includes('prelistings(')) c.prelistings=(DB.prelistings||[]).filter(x=>x.property_id===r.id); } return c;});
-    if(order) out.sort((a,b)=>(a[order[0]]>b[order[0]]?1:-1)*order[1]);
+    if(orders&&orders.length>1) out.sort((a,b)=>{ for(const [k,d] of orders){ if(a[k]===b[k]||(a[k]==null&&b[k]==null)) continue; return (a[k]>b[k]?1:-1)*d; } return 0; });   // .order('a').order('b') sorts by a, then b, as the database does
+    else if(order) out.sort((a,b)=>(a[order[0]]>b[order[0]]?1:-1)*order[1]);
     return {data: single?out[0]:out, error: single&&!out[0]?{message:'not found'}:null};
   }
   return b;
@@ -1719,7 +1720,7 @@ function apBuild(r){
     let ad=null; if(String(c.ad_text||'').trim()){ if(apprWording(c.ad_text)) left_out.push({what:'advertisement',comp:c.address,why:apprWording(c.ad_text)}); else if(apContact(c.ad_text)) left_out.push({what:'advertisement',comp:c.address,why:'It holds a link, a phone number or an email.'}); else ad=c.ad_text; }
     const o={id:c.id,position:c.position,status:c.status,address:c.address,suburb:c.suburb||undefined,price:c.price,sold_on:c.sold_on,listed_on:c.listed_on,method:c.method||undefined,days_to_sell:c.days_to_sell,bedrooms:c.bedrooms,bathrooms:c.bathrooms,living_areas:c.living_areas,floor_m2:c.floor_m2,land_m2:c.land_m2,cv:c.cv,agency:c.agency||undefined,sold_by_tim:!!c.sold_by_tim,ad_text:ad,compare_text:cmp,compare_ticked:cmp!=null,ring:c.ring,distance_m:c.distance_m,shown:true};
     Object.keys(o).forEach(k=>{ if(o[k]==null) delete o[k]; }); comps.push(o);
-    (DB.appraisal_media||[]).filter(m=>m.comp_id===c.id).sort((a,b)=>(+!!b.cover-+!!a.cover)||((a.position||0)-(b.position||0))).forEach(m=>{ (photos[c.id]||=[]).push({path:m.path,cover:!!m.cover}); paths.push({bucket:AMB,path:m.path}); }); });
+    (DB.appraisal_media||[]).filter(m=>m.comp_id===c.id).sort((a,b)=>(+!!b.cover-+!!a.cover)||((a.position||0)-(b.position||0))||(String(a.created_at||'')<String(b.created_at||'')?-1:String(a.created_at||'')>String(b.created_at||'')?1:0)||(String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0)).forEach(m=>{ (photos[c.id]||=[]).push({path:m.path,cover:!!m.cover}); paths.push({bucket:AMB,path:m.path}); }); });
   // the market report: only the area and the twelve months it draws (market-core.js pickArea and lastYear), through the reader (064)
   let months=[]; if(r.setup&&r.setup.market===true){ const MM=DB.market_months||[], area=window.MKT?window.MKT.pickArea(MM,(r.setup||{}).marketArea||''):'';
     if(area){ const ix=d=>{ const x=/^(\d{4})-(\d{2})/.exec(String(d)); return x?+x[1]*12+(+x[2]-1):null; }, rows=MM.filter(m=>m.area===area), hi=Math.max(...rows.map(m=>ix(m.month)));

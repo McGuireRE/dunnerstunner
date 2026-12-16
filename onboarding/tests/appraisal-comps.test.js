@@ -270,9 +270,10 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   out.filed = await note(p, 'cmpFolderPick'); d = await db(p);
   expect(/^Filed 2 photos\. 1 left out: no comparable chosen\.\|ok$/.test(out.filed || '') && d.appraisal_media.filter(m => m.comp_id === r1.id).length === 3 && d.appraisal_media.filter(m => m.comp_id === r4.id && m.source === 'folder').length === 1, 'folder photos filed: ' + out.filed);
   const third = d.appraisal_media.filter(m => m.comp_id === r1.id).sort((x, y) => x.position - y.position)[2];
-  await p.click('#medCover-' + third.id); await wait(p, 700);
-  d = await db(p); expect(d.appraisal_media.find(m => m.id === third.id).cover && d.appraisal_media.filter(m => m.comp_id === r1.id && m.cover).length === 1, 'the chosen photo is the print photo');
-  expect(/In print/.test(await p.$eval(`[data-media="${third.id}"]`, e => e.textContent)), 'marked In print on Tim\'s screen');
+  // the first photo is the one in print: moving the third to first place (two arrows) takes the place of "Use in print"
+  await p.click(`[data-ord="${third.id}"] [data-ord-mv="-1"]`); await wait(p, 700); await p.click(`[data-ord="${third.id}"] [data-ord-mv="-1"]`); await wait(p, 700);
+  d = await db(p); expect(d.appraisal_media.find(m => m.id === third.id).position === 1 && d.appraisal_media.filter(m => m.comp_id === r1.id && m.cover).length === 0, 'the moved photo is first and is the print photo (the order decides, no mark kept)');
+  expect(await p.$eval(`[data-ord="${third.id}"]:first-child .ord-badge-first`, e => !!e.offsetParent && /In print/.test(e.textContent)) && !/Use in print/.test(await p.evaluate(() => document.body.innerText)), 'marked In print on Tim\'s screen');
   expect(!(await side(p)), 'comparables screen with photos: no sideways scroll at 390 light'); await shot(p, 'full_390_light');
 
   // ── 7. The market report: imported once a month into the shared store, switched on for this appraisal ──
