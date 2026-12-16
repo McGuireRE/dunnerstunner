@@ -207,11 +207,12 @@
   // the bands add up to more homes than the "Homes sold" figure beside them: the sentence says so plainly (the review of 6ca24e4).
   function libNote(ms, withBands, area) {
     const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
-    const rec = "McGuire Real Estate's own record of " + esc(area) + ' home sales';
-    const more = ', which usually holds more sales than the monthly totals above, so the two will not add up to the same number.';
-    if (fromLib && bandsLib) return ' The middle half of sales and the price bands are worked out from ' + rec + more;
-    if (fromLib) return ' The middle half of sales is worked out from ' + rec + '.';
-    if (bandsLib) return ' The price bands are worked out from ' + rec + more;
+    // "keeps on file", not "own record": the library is Tim's copy of recorded sales, not only homes he sold (the second review)
+    const rec = 'the ' + area + ' home sales McGuire Real Estate keeps on file.';
+    const more = ' That list usually holds more sales than the monthly totals above, so the price bands add up to more homes than the "Homes sold" figure.';
+    if (fromLib && bandsLib) return esc(' The middle half of sales and the price bands are worked out from ' + rec + more);
+    if (fromLib) return esc(' The middle half of sales is worked out from ' + rec);
+    if (bandsLib) return esc(' The price bands are worked out from ' + rec + more);
     return '';
   }
   function report(months, ranges, o) {

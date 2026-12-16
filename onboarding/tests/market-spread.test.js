@@ -66,8 +66,10 @@ const SEED = (o) => { const sales = (o && o.noSales) ? [] : SALES();
     sale_corrections: sales.length ? [{ id: 'SC1', sale_id: 'MS101', prop_key: 'sale:MS101', field: 'price', value: 460000, sold_on: on(1, 12), set_by: TIM.email, set_at: now, updated_at: now, cleared_at: null, note: 'RB: the right price', was: 9999000, was_source: 'reinz', was_at: now }] : [],
     property_notes: [] }; };
 // the library holds more home sales than the published monthly totals, and the sentence says so plainly (the review of 6ca24e4)
-const MORE = ', which usually holds more sales than the monthly totals above, so the two will not add up to the same number.';
-const SENTENCE_BOTH = " The middle half of sales and the price bands are worked out from McGuire Real Estate's own record of Dunedin home sales" + MORE;
+const FILE = 'the Dunedin home sales McGuire Real Estate keeps on file.';
+const MORE = ' That list usually holds more sales than the monthly totals above, so the price bands add up to more homes than the "Homes sold" figure.';
+const SENTENCE_BOTH = ' The middle half of sales and the price bands are worked out from ' + FILE + MORE;
+const asHtml = t => t.replace(/"/g, '&quot;');   // as the report writes it into the page
 
 (async () => {
   // ── first, without a browser: a month with no mark draws exactly as market-core.js did before 064 (0f6f33b) ──
@@ -82,15 +84,15 @@ const SENTENCE_BOTH = " The middle half of sales and the price bands are worked 
     // with marks, only the source line gains the sentence (the charts, tiles and legend are as the old code draws the same figures)
     const marked = unmarked.map(m => m.month === mon(1) ? Object.assign({}, m, { lower_quartile: 557500, upper_quartile: 752500, spread_from: 'library', bands: [{ to: 400000, count: 0 }, { from: 400000, to: 500000, count: 4 }], bands_from: 'library' }) : m);
     const a = N.report(marked, rg, {}), bOld = O.report(marked, rg, {});
-    out.onlySentence = a === bOld.replace(/\.<\/p><\/div>$/, '.' + SENTENCE_BOTH + '</p></div>');
+    out.onlySentence = a === bOld.replace(/\.<\/p><\/div>$/, '.' + asHtml(SENTENCE_BOTH) + '</p></div>');
     expect(out.onlySentence, 'marked months: the only change is the sentence after the source line');
     const spreadOnly = unmarked.map(m => m.month === mon(1) ? Object.assign({}, m, { lower_quartile: 557500, upper_quartile: 752500, spread_from: 'library' }) : m);
-    expect(N.report(spreadOnly, [], {}).includes(". The middle half of sales is worked out from McGuire Real Estate's own record of Dunedin home sales.</p></div>"), 'spread only: its own sentence');
+    expect(N.report(spreadOnly, [], {}).includes('. The middle half of sales is worked out from ' + FILE + '</p></div>'), 'spread only: its own sentence');
     const bandsOnly = unmarked.map(m => m.month === mon(1) ? Object.assign({}, m, { bands: [{ to: 400000, count: 3 }], bands_from: 'library' }) : m);
-    expect(N.report(bandsOnly, [], {}).includes(". The price bands are worked out from McGuire Real Estate's own record of Dunedin home sales" + MORE + "</p></div>"), 'bands only: its own sentence');
+    expect(N.report(bandsOnly, [], {}).includes('. The price bands are worked out from ' + asHtml(FILE + MORE) + '</p></div>'), 'bands only: its own sentence');
     // a library-marked band month that is not the one drawn (a newer month has its own bands) says nothing about bands
     const olderBands = unmarked.map(m => m.month === mon(2) ? Object.assign({}, m, { bands: [{ to: 400000, count: 3 }], bands_from: 'library' }) : m.month === mon(1) ? Object.assign({}, m, { bands: [{ to: 400000, count: 1 }] }) : m);
-    expect(!/own record/.test(N.report(olderBands, [], {})), 'the bands drawn are the source\'s own: no sentence about them');
+    expect(!/keeps on file/.test(N.report(olderBands, [], {})), 'the bands drawn are the source\'s own: no sentence about them');
   }
 
   const b = await chromium.launch();

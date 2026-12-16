@@ -14556,6 +14556,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             ${s.home ? `<label class="choice cb"><input type="checkbox" id="mktOut-${id}" data-mkt-out="${id}" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Leave out of appraisals</span><span class="cd">Only you see this switch.</span></span></label>
             <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
   }
+  let MKT_PREVIEW_TURN = 0;   // 064: counts the preview's redraws after a "Leave out" switch, so only the newest answer draws
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
@@ -14598,7 +14599,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       dhNudge(); const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
       if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; }
       // 064: the preview's band and bands follow the switch (the reader again; the preview stays as it is if the reader fails)
-      if ($('#mktPreview')) { const rm = await mktReportMonths(), pv = $('#mktPreview'); if (rm && pv) pv.innerHTML = MKT.report(rm, [], {}); } }));
+      // Only the newest answer draws, so two quick switches can never leave an older state showing (the second review).
+      if ($('#mktPreview')) { const turn = ++MKT_PREVIEW_TURN, rm = await mktReportMonths(), pv = $('#mktPreview'); if (rm && pv && turn === MKT_PREVIEW_TURN) pv.innerHTML = MKT.report(rm, [], {}); } }));
     $('#mktImport').addEventListener('click', async e => { const b = e.currentTarget; let pk = null;
       try { pk = JSON.parse($('#mktPack').value); } catch (_) { return atBtn(b, 'That isn\'t a pack: paste the whole of it, from the first { to the last }.', 'err'); }
       if (!pk || pk.format !== 'mre.market/1') return atBtn(b, 'That isn\'t a market pack (format mre.market/1).', 'err');

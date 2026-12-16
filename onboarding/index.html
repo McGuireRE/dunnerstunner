@@ -8788,11 +8788,12 @@ window.JOURNEY_MEDIA_HINTS = {
   // the bands add up to more homes than the "Homes sold" figure beside them: the sentence says so plainly (the review of 6ca24e4).
   function libNote(ms, withBands, area) {
     const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
-    const rec = "McGuire Real Estate's own record of " + esc(area) + ' home sales';
-    const more = ', which usually holds more sales than the monthly totals above, so the two will not add up to the same number.';
-    if (fromLib && bandsLib) return ' The middle half of sales and the price bands are worked out from ' + rec + more;
-    if (fromLib) return ' The middle half of sales is worked out from ' + rec + '.';
-    if (bandsLib) return ' The price bands are worked out from ' + rec + more;
+    // "keeps on file", not "own record": the library is Tim's copy of recorded sales, not only homes he sold (the second review)
+    const rec = 'the ' + area + ' home sales McGuire Real Estate keeps on file.';
+    const more = ' That list usually holds more sales than the monthly totals above, so the price bands add up to more homes than the "Homes sold" figure.';
+    if (fromLib && bandsLib) return esc(' The middle half of sales and the price bands are worked out from ' + rec + more);
+    if (fromLib) return esc(' The middle half of sales is worked out from ' + rec);
+    if (bandsLib) return esc(' The price bands are worked out from ' + rec + more);
     return '';
   }
   function report(months, ranges, o) {
@@ -25153,6 +25154,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             ${s.home ? `<label class="choice cb"><input type="checkbox" id="mktOut-${id}" data-mkt-out="${id}" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Leave out of appraisals</span><span class="cd">Only you see this switch.</span></span></label>
             <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
   }
+  let MKT_PREVIEW_TURN = 0;   // 064: counts the preview's redraws after a "Leave out" switch, so only the newest answer draws
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
@@ -25195,7 +25197,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       dhNudge(); const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
       if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; }
       // 064: the preview's band and bands follow the switch (the reader again; the preview stays as it is if the reader fails)
-      if ($('#mktPreview')) { const rm = await mktReportMonths(), pv = $('#mktPreview'); if (rm && pv) pv.innerHTML = MKT.report(rm, [], {}); } }));
+      // Only the newest answer draws, so two quick switches can never leave an older state showing (the second review).
+      if ($('#mktPreview')) { const turn = ++MKT_PREVIEW_TURN, rm = await mktReportMonths(), pv = $('#mktPreview'); if (rm && pv && turn === MKT_PREVIEW_TURN) pv.innerHTML = MKT.report(rm, [], {}); } }));
     $('#mktImport').addEventListener('click', async e => { const b = e.currentTarget; let pk = null;
       try { pk = JSON.parse($('#mktPack').value); } catch (_) { return atBtn(b, 'That isn\'t a pack: paste the whole of it, from the first { to the last }.', 'err'); }
       if (!pk || pk.format !== 'mre.market/1') return atBtn(b, 'That isn\'t a market pack (format mre.market/1).', 'err');
