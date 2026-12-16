@@ -13317,7 +13317,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { let saving = false; const box = $('#hlOrder');
       if (box) DRAGORD.wireTiles(box, { busy: () => saving, onOrder: async (ids, how) => { if (saving) return; saving = true;
         // every live clip's place is written, not only the ones this screen thinks have moved, so a second tab cannot leave two in one place
-        try { await Promise.all(ids.map((id, k) => must(sb.from('header_clips').update({ sort_order: k + 1 }).eq('id', id).select()))); }
+        try { const rs = await Promise.allSettled(ids.map(async (id, k) => { const { error } = await sb.from('header_clips').update({ sort_order: k + 1 }).eq('id', id).select(); if (error) throw error; })), bad = rs.find(r => r.status === 'rejected'); if (bad) throw bad.reason || new Error('Not saved'); }   // every write is waited for, also after one has failed
         catch (e) { await again('hlOrderHint', netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); saving = false; return; }
         await again('hlOrderHint', 'Saved. Your header picker now offers them in this order.', 'ok'); saving = false; DRAGORD.refocus($('#hlOrder'), how); } }); }
     $$('[data-hl-title]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.hlTitle, t = $('#hlTitle-' + id).value.replace(/\s+/g, ' ').trim();
@@ -13777,7 +13777,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let CMP_EDIT = null;   // the comparable open for editing ('new' for a new one), kept while the page redraws
   // the Comparables screen can be asked to redraw twice at once (a photo move saving while photos arrive from the Sales library). Only
   // the redraw asked for last may draw: it read the database last, so an older reading never lands on top of a newer one
-  let CMP_GEN = 0;
+  let CMP_GEN = 0, CMP_DREW = 0;   // the redraw asked for last, and the one that last drew
   let CMP_ORD_BUSY = false;   // a photo move or removal is saving: the next one waits (kept here, not in the screen, so a redraw cannot forget it)
   // C2: photos from a listing page for one comparable ({ cid, res: the fetch's answer, page }), kept while the page redraws; and the
   // report last saved but not read (so Tim can try the reading again)
@@ -13807,13 +13807,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const grpModeName = v => GRP_MODES.find(m => m[0] === grpModeOf(v))[1];
   // a function's answer, also when it came back with an error status (its JSON body says why)
   const fnJson = async (data, error) => { if (data) return data; try { return error && error.context && typeof error.context.json === 'function' ? await error.context.json() : null; } catch (_) { return null; } };
-  async function viewAppraisalComps(id, keep) {
+  async function viewAppraisalComps(id, keep, opt) {
     const gen = ++CMP_GEN;
     header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { CMP_EDIT = null; CMP_PICK = null; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
-    let rec = null; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; }
+    if (!keep) { CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
+    let rec = null, readFailed = false; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; readFailed = true; }
     await siteReady();   // the contact switches, for the {{reach}} check on save and draft
     if (!keep && !$('#main .loading')) return;
+    // a redraw after a photo move that could not read the appraisal (no signal): the screen stays, and the move says what happened
+    if (!rec && keep && readFailed && opt && opt.stay && $('#cmpPage')) return;
     if (!rec) return viewPortalMissing();
     if (!(rec.setup && rec.setup.v)) {
       main().innerHTML = `<div class="view-pad" id="cmpHand"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1><div class="card note tight"><p class="small" style="margin:0">This appraisal was loaded by hand, so its comparables are part of its own wording. Change its figures on its own page.</p></div><div class="toolbar">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn primary')}</div></div>`;
@@ -13866,6 +13868,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2"><div><label class="f" for="cfSrc">Source</label>${sel('cfSrc', CMP_SRC, v.source || 'tim')}</div>${inp('cfGot', 'Gathered on', v.gathered_at ? new Date(v.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) : '', { type: 'date' })}</div>
         ${inp('cfUrl', 'Link to it <span class="opt">(optional)</span>', v.source_url, { ph: 'https://' })}
         <div class="toolbar"><button class="btn primary" type="button" id="cfSave">${isNew ? 'Add this comparable' : 'Save changes'}</button><button class="btn ghost" type="button" id="cfCancel">Cancel</button></div></div>`; };
+    // a comparable's photos as the shared tiles (DRAGORD): the first is the one in print
+    const ordGrid = (cid, ph) => DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + cid, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' });
     const row = (c, i) => { const ph = photos[c.id] || [];
       // numbered as the vendor sees them: the shown ones 1 to n, a hidden one no number (Tim, 30 November 2026: "Tables follow the comparables")
       const n = APPR.isShown(c) ? APPR.shownComps(comps).indexOf(c) + 1 : 0;
@@ -13877,7 +13881,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
-        ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + c.id, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' })}` : ''}
+        ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
         ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 ? ' disabled' : ''} aria-label="Move down">Down</button>
@@ -13902,6 +13906,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${cs.length ? `<h4>Comparables</h4><ul class="cmp-files cmp-rv">${cs.map(c => `<li><label class="choice cb"><input type="checkbox" data-rv-c="${esc(c.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(c.address)}</span><span class="cd">Page ${esc(c.page)}: ${esc(APPR.reportLine(c) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : '<p class="small">No comparables found in it.</p>'}
         ${ms.length ? `<h4>Market figures</h4><ul class="cmp-files cmp-rv">${ms.map(m => `<li><label class="choice cb"><input type="checkbox" data-rv-m="${esc(m.id)}"><span class="mark"></span><span><span class="ct" translate="no">${esc(m.area)}, ${esc(MKT.monthName(m.month + '-01'))}</span><span class="cd">Page ${esc(m.page)}: ${esc(mline(m) || 'no figures printed')}</span></span></label></li>`).join('')}</ul>` : ''}
         <div class="toolbar"><button class="btn primary" type="button" data-rv-imp="${esc(rp.id)}" id="rvImp-${esc(rp.id)}">Bring in the ticked items</button><button class="btn link" type="button" data-rv-skip="${esc(rp.id)}" id="rvSkip-${esc(rp.id)}">Set this report aside</button></div></div>`; };
+    CMP_DREW = gen;
     main().innerHTML = `<div class="view-pad cmp" id="cmpPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>Comparables</h1>
       <p class="lede" translate="no">${esc(rec.address || rec.title || '')}</p>
       <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
@@ -13942,7 +13947,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!keep) top();
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
     const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
-    const again = async (btnId, msg, kind) => { if (!here()) return; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true); window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); };
+    // redraws from the database; answers whether this redraw was the one that drew (false: its reading failed, or a newer redraw has been asked for)
+    const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true, opt); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
     const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
     $('#cmpCheck').addEventListener('click', e => { const r = APPR.compsRule(comps, { today: todayNZ(), suburb, groups, buyers }); $('#cmpRuleList').outerHTML = `<ul class="cmp-rule" id="cmpRuleList">${r.items.map(x => `<li data-kind="${x.kind}">${esc(x.text)}</li>`).join('')}</ul>`;
       atBtn(e.currentTarget, r.ok ? 'Meets the comparables rule. Check the points below before you present.' : 'Not yet: see what is still needed above.', r.ok ? 'ok' : 'err'); });
@@ -14201,26 +14207,38 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         try { if (m) await sb.storage.from(AMB).remove([m.path]); } catch (_) { }
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
       } finally { CMP_ORD_BUSY = false; } };
-    $$('.cmp-ord').forEach(box => { if (ro) return; const cid = box.id.replace(/^cmpOrd-/, '');
+    // one request to the database, with no pop-up of its own: the move says in one place what happened
+    const quiet = async q => { const { data, error } = await q; if (error) throw error; return data; };
+    // every write is waited for, also after one has failed, so nothing is still on its way when the screen is drawn again
+    const allDone = async list => { const rs = await Promise.allSettled(list), bad = rs.find(r => r.status === 'rejected'); if (bad) throw bad.reason || new Error('Not saved'); };
+    const sayAt = (cid, msg) => { const at = document.getElementById('cmpPh-' + cid); if (at) atBtn(at, msg, 'err'); else toast(msg, 'err'); };
+    const wireOrd = box => { if (ro || !box) return; const cid = box.id.replace(/^cmpOrd-/, '');
       DRAGORD.wireTiles(box, { ro, busy: () => CMP_ORD_BUSY,
-        onOrder: async (ids, how) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true; const was = (photos[cid] || []).map(m => m.id); let wrote = false, err = null;
+        onOrder: async (ids, how) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true; const was = (photos[cid] || []).map(m => m.id); let wrote = false, placed = false, err = null;
           try {
             try {
               // the comparable's photos as the database holds them now. One this screen did not draw (its picture would not open, it was added
               // in another tab, it is still arriving from the Sales library) keeps its turn after the ones just ordered, so no two share a place
-              const rows = (await must(sb.from('appraisal_media').select('id,position,cover,created_at').eq('comp_id', cid))) || [];
+              const rows = (await quiet(sb.from('appraisal_media').select('id,position,cover,created_at').eq('comp_id', cid))) || [];
               const next = ids.filter(x => rows.some(r => r.id === x)).concat(rows.filter(r => !ids.includes(r.id)).sort(cmpMediaSort).map(r => r.id));
               // the places first, the old print mark last: if the signal drops part way, the photo in print is still the one it was
-              wrote = true; await Promise.all(next.map((mid, k) => must(sb.from('appraisal_media').update({ position: k + 1 }).eq('id', mid))));
-              if (rows.some(r => r.cover)) await must(sb.from('appraisal_media').update({ cover: false }).eq('comp_id', cid).eq('cover', true));
+              wrote = true; await allDone(next.map((mid, k) => quiet(sb.from('appraisal_media').update({ position: k + 1 }).eq('id', mid)))); placed = true;
+              if (rows.some(r => r.cover)) await quiet(sb.from('appraisal_media').update({ cover: false }).eq('comp_id', cid).eq('cover', true));
             } catch (e) { err = e || new Error('Not saved'); }
             if (!err) { await again('cmpPh-' + cid, 'Saved. The first photo is the one in print.', 'ok'); DRAGORD.refocus(document.getElementById('cmpOrd-' + cid), how); return; }
             // not saved, or saved only in part: draw what the database really holds, and say which
-            await again(); if (!here()) return;
-            const g = document.getElementById('cmpOrd-' + cid), now = g ? Array.from(g.querySelectorAll('[data-ord]')).map(x => x.dataset.ord) : [], part = wrote && now.join('|') !== was.join('|');
-            const at = document.getElementById('cmpPh-' + cid); if (at) atBtn(at, part ? 'Only part of that move was saved. The photos are shown as they are saved now: check the order, then move them again.' : netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'), 'err');
+            const drew = await again(null, null, null, { stay: true }); if (!here()) return;
+            if (!drew) {
+              // the database could not be read either (no signal), or a newer redraw is on its way: put this comparable's photos back as they
+              // were drawn, so the screen never shows the order that was not saved
+              const g = document.getElementById('cmpOrd-' + cid); if (g && g === box) { g.outerHTML = ordGrid(cid, photos[cid] || []); wireOrd(document.getElementById('cmpOrd-' + cid)); }
+              return sayAt(cid, wrote ? 'That move may not have saved. Check you have signal, then open this page again to see the photos as they are saved.' : 'Not saved. Check you have signal, then try again.');
+            }
+            const g = document.getElementById('cmpOrd-' + cid), now = g ? Array.from(g.querySelectorAll('[data-ord]')).map(x => x.dataset.ord) : [], part = placed || (wrote && now.join('|') !== was.join('|'));
+            sayAt(cid, part ? 'Only part of that move was saved. The photos are shown as they are saved now: check the order, then move them again.' : netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'));
           } finally { CMP_ORD_BUSY = false; } },
-        onRemove: mid => removePhoto(cid, mid, box.querySelector('[data-ord-rm="' + CSS.escape(mid) + '"]')) }); });
+        onRemove: mid => removePhoto(cid, mid, box.querySelector('[data-ord-rm="' + CSS.escape(mid) + '"]')) }); };
+    $$('.cmp-ord').forEach(wireOrd);
     // photos from the download folder, matched by file name
     let dropped = [];
     const drawDrop = () => { const box = $('#cmpFolderList'); if (!dropped.length) { box.innerHTML = ''; return; }

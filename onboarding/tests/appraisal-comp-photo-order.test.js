@@ -66,7 +66,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
   const comps = (av, id) => PB + 'appraisals/' + (av || 'AVB') + '/comps';
   const grid = cid => '#cmpOrd-' + cid;
   const order = (p, cid) => p.$$eval(grid(cid) + ' [data-ord]', l => l.map(x => x.dataset.ord));
-  const dbOrder = async (p, cid) => (await db(p)).appraisal_media.filter(m => m.comp_id === cid).sort((a, b) => (+!!b.cover - +!!a.cover) || ((a.position || 0) - (b.position || 0)) || (a.created_at < b.created_at ? -1 : 1)).map(m => m.id);
+  const dbOrder = async (p, cid) => (await db(p)).appraisal_media.filter(m => m.comp_id === cid).sort((a, b) => (+!!b.cover - +!!a.cover) || ((a.position || 0) - (b.position || 0)) || (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0) || (String(a.id) < String(b.id) ? -1 : 1)).map(m => m.id);
   const positions = async (p, cid) => (await db(p)).appraisal_media.filter(m => m.comp_id === cid).sort((a, b) => a.position - b.position).map(m => m.id + ':' + m.position + (m.cover ? 'C' : '')).join();
   const others = async (p, skip) => JSON.stringify((await db(p)).appraisal_media.filter(m => m.comp_id !== skip).sort((a, b) => a.id < b.id ? -1 : 1));
   const note = (p, cid) => p.evaluate(i => { const n = document.getElementById('bn-cmpPh-' + i); return n && !n.hidden ? n.textContent + '|' + n.dataset.kind : null; }, cid);
@@ -193,6 +193,18 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
       expect(L[0].id === o[2] && L[1].id === o[0] && un && un.position === L.length && ps.join() === ps.map((_, i) => i + 1).join(), 'the unseen photo goes after the ones just ordered, and no two share a place: ' + L.map(m => m.id.slice(0, 6) + ':' + m.position).join());
       expect((await order(p, CA)).join() === (await dbOrder(p, CA)).join() && (await order(p, CA))[0] === o[2] && (await order(p, CA)).length === L.length, 'the redrawn screen shows the saved order, the moved photo first, the unseen one now last: ' + (await order(p, CA)).join()); }
     await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_media = d.appraisal_media.filter(m => m.file_name !== 'unseen-rb.jpg'); localStorage.setItem('mockdb', JSON.stringify(d)); }); await reset(null); }
+
+  // ── 8c. no signal at all (found in the second review): the photo writes fail AND the redraw cannot read the appraisal. The screen stays
+  //        the Comparables screen, the photos go back to the order that is saved, and it says so. Then, with signal, a move saves. ──
+  { const o = await order(p, CA), snap = JSON.stringify((await db(p)).appraisal_media);
+    await setLS(p, { mockFailWrite: 'appraisal_media', mockFailTable: 'appraisal_views' }); await mouseDrag(p, CA, o[2], o[0]); await setLS(p, { mockFailWrite: null, mockFailTable: null });
+    expect(!!(await p.$('#cmpPage')) && !/This page isn.t here/.test(await p.evaluate(() => document.body.innerText)), 'no signal: the Comparables screen stays, not "This page isn\'t here"');
+    expect((await order(p, CA)).join() === o.join() && JSON.stringify((await db(p)).appraisal_media) === snap && !(await p.$('.ord-float')) && (await firstBadge(p, CA))[0], 'no signal: the photos are back in the order that is saved, nothing was written: ' + (await order(p, CA)).join());
+    expect((await p.$$eval(grid(CA) + ' .ord-n', l => l.map(x => x.textContent).join())) === o.map((_, i) => i + 1).join() && await p.$eval(`${grid(CA)} [data-ord="${o[0]}"] [data-ord-mv="-1"]`, e => e.disabled), 'and the numbers and arrows are right for that order');
+    expect((await note(p, CA)) === 'That move may not have saved. Check you have signal, then open this page again to see the photos as they are saved.|err', 'it says the move may not have saved: ' + await note(p, CA));
+    await mouseDrag(p, CA, o[2], o[0]);
+    expect((await order(p, CA))[0] === o[2] && (await dbOrder(p, CA))[0] === o[2] && (await note(p, CA)) === 'Saved. The first photo is the one in print.|ok', 'with signal again the same move saves (nothing is left stuck): ' + (await order(p, CA)).join());
+  }
 
   // ── 9. the sealed copy lists the photos in the order of the tiles, first photo first ──
   { const shown = await order(p, CA);
