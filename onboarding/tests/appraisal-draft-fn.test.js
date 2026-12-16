@@ -128,5 +128,97 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'market-core.js'), 'utf8'), ctx);
   [false, true].forEach(cv => expect(JSON.stringify(S.yoursOf(yc[0], yc[1], cv)) === JSON.stringify(win.APPR.subjectOf(yc[0], yc[1], cv)), 'the vendor\'s figures are the same in the function and the portal (cv ' + cv + '): ' + JSON.stringify([S.yoursOf(yc[0], yc[1], cv), win.APPR.subjectOf(yc[0], yc[1], cv)])));
 
+  // ── 066: the comparison scale and reason chips (Tim, 16 December 2026) ──
+  const OLD = await import(path.join(__dirname, 'files', 'prefill_shared-b34e535.ts'));
+  const sentOf = () => JSON.parse(models[models.length - 1][0].messages[0].content[0].text.replace(/^[^\n]*\n/, ''));
+  const noSys = q => { const o = Object.assign({}, q); delete o.system; return JSON.stringify(o); };
+  const draftWith = async (extra, answer) => { raw = base(); raw.facts = raw.facts.concat([{ key: 'pBath', value: '2', value_id: 'f7', source: 'tim' }]); raw.comps = [Object.assign({}, COMP, extra)]; models = []; calls = []; logs = []; modelAnswer = answer || tool('record_compare', { text: 'This home sold well, and yours has much to offer too.' }); const res = await go('compare', { comp_id: 'c1' }); return res; };
+  // no step and no chips (today's behaviour): for a sold and a for-context home, the request is byte for byte the b34e535 one, apart from the instructions
+  for (const st of ['sold', 'context']) {
+    for (const blank of [{}, { compare_step: null, compare_lifted: [], compare_held: [] }]) {
+      const ex = Object.assign({ status: st }, blank); rc = await draftWith(ex);
+      const was = OLD.buildDraftRequest('compare', OLD.draftInputs('compare', raw, null, 'c1').data);
+      expect(noSys(models[0][0]) === noSys(was), '066: no step and no chips (' + st + ', ' + JSON.stringify(blank) + '): the request is byte for byte as at b34e535 apart from the instructions');
+      const oldInputs = OLD.draftInputs('compare', raw, null, 'c1').inputs, newSave = calls.find(c => c[0] === 'appraisal_draft_save');
+      expect(newSave && JSON.stringify(newSave[1].p_inputs) === JSON.stringify(oldInputs), '066: no step and no chips: the draft is saved with the same inputs as before: ' + JSON.stringify(newSave && newSave[1].p_inputs));
+      expect(rc.body.ok && !rc.body.result.problems.length, '066: no step: a kind draft has no flag');
+    }
+  }
+  expect(S.DRAFT_SYSTEM.compare !== OLD.DRAFT_SYSTEM.compare && S.DRAFT_SYSTEM.heard === OLD.DRAFT_SYSTEM.heard && S.DRAFT_SYSTEM.ad === OLD.DRAFT_SYSTEM.ad && S.DRAFT_SYSTEM.buyers === OLD.DRAFT_SYSTEM.buyers, '066: only the compare instructions changed');
+  const SYS = S.DRAFT_SYSTEM.compare;
+  ['Tim is obliged to compare and contrast the two homes and to say where the sellers\' home sits against this one, so do that warmly and diplomatically.',
+    'Where tims_view is given, it is Tim\'s own judgement of where the sellers\' home sits against this one, and it decides the verdict.',
+    'Never use the words "inferior" or "superior" about either home.', 'They describe this home, never the sellers\' home.',
+    'It is only ever given for a home that has sold.', 'If buyers_allowed_for_some_work is true, say only that buyers allowed for some work it needed, and never say or guess what the work was.',
+    'Never mention a building, consent, compliance, drainage, structural or weathertightness issue about any home.', 'For a home that is still for sale, never mention any drawback of it.',
+    'never list, name or hint at a fault, weak point or shortcoming of their home, in any words; a note about one goes in private_note for Tim.',
+    'Never give a price or a price range for their home.'].forEach(t => expect(SYS.includes(t), '066: the compare instructions hold: ' + t));
+  const oldTail = 'goes in private_note for Tim, never in the text. ', aboutThem = OLD.DRAFT_SYSTEM.compare.slice(OLD.DRAFT_SYSTEM.compare.indexOf(oldTail) + oldTail.length);
+  expect(aboutThem.length > 50 && SYS.startsWith(OLD.DRAFT_SYSTEM.compare.split('Your task:')[0]) && SYS.endsWith('\n\n' + aboutThem), '066: the compare instructions keep Tim\'s voice first and the same about-them rules last');
+  expect(!/[–—]/.test(SYS), '066: no dash in the instructions');
+  // each of the seven steps reaches the data as its phrase, and the inputs say a step was read
+  const PH = { '-3': 'this home is a clear step ahead of yours', '-2': 'this home has the edge over yours', '-1': 'this home has a slight edge over yours', '0': 'the two homes are much alike', '1': 'yours has a slight edge over this home', '2': 'yours has the edge over this home', '3': 'yours is a clear step ahead of this home' };
+  for (let s = -3; s <= 3; s++) {
+    await draftWith({ compare_step: s }); const dd = sentOf(), sv = calls.find(c => c[0] === 'appraisal_draft_save');
+    expect(dd.tims_view && dd.tims_view.where_yours_sits === PH[String(s)] && sv[1].p_inputs.scale === true && !('lifted' in sv[1].p_inputs), '066: step ' + s + ' sent as "' + PH[String(s)] + '": ' + JSON.stringify(dd.tims_view));
+    expect(!JSON.stringify(dd).includes('compare_step') && !/\b(inferior|superior)\b/i.test(JSON.stringify(dd)), '066: step ' + s + ': the column and the words inferior and superior are never in the data');
+  }
+  ['4', -4, 1.5, true, 'x', ''].forEach(v => expect(S.compareStep(v) === null, '066: a step out of range is no step: ' + JSON.stringify(v)));
+  expect(S.compareStep('2') === 2 && S.compareStep(0) === 0, '066: a step from the database reads as its number');
+  // chips mapped to soft words; his own chip in his words (cleaned, capped at 80); each once
+  const own = 'Big   double garage with a workshop — and loft ' + 'x'.repeat(90);
+  await draftWith({ compare_step: -2, compare_lifted: ['Superior presentation', 'Superior location', 'Views', 'Views', own], compare_held: ['Steep driveway', 'Dated or original', 'Too little living for the bedrooms', 'Needs a new fence'] });
+  let dd = sentOf(); let sw = calls.find(c => c[0] === 'appraisal_draft_save');
+  out.chipsSent = { lifted: dd.what_lifted_this_home, held: dd.what_held_this_home_back };
+  expect(JSON.stringify(dd.what_lifted_this_home.slice(0, 3)) === JSON.stringify(['polished presentation', 'a sought-after location', 'its views']) && dd.what_lifted_this_home.length === 4, '066: lifted chips in soft words, each once: ' + JSON.stringify(dd.what_lifted_this_home));
+  const ownSent = dd.what_lifted_this_home[3];
+  expect(ownSent.startsWith('Big double garage with a workshop') && ownSent.length <= 80 && !/[–—]/.test(ownSent), '066: his own chip in his words, cleaned (spaces, dashes) and capped at 80: ' + ownSent);
+  expect(JSON.stringify(dd.what_held_this_home_back) === JSON.stringify(['a steep driveway', 'an original interior ready for updating', 'less living space than its bedrooms suggest', 'Needs a new fence']), '066: held chips in soft words, his own in his: ' + JSON.stringify(dd.what_held_this_home_back));
+  expect(!/Superior presentation|Superior location|Steep driveway|Dated or original|Too little living/.test(JSON.stringify(dd)) && !('buyers_allowed_for_some_work' in dd), '066: the chip labels themselves never reach the model; no work flag without such a chip');
+  expect(sw[1].p_inputs.scale === true && sw[1].p_inputs.lifted === 4 && sw[1].p_inputs.held === 4 && !sw[1].p_inputs.held_work && !JSON.stringify(sw[1].p_inputs).includes('driveway'), '066: saved with counts only, never the words: ' + JSON.stringify(sw[1].p_inputs));
+  // the never-named words: collapsed to the flag, the words nowhere in the request, sold or for context; for sale: dropped, no flag
+  const NN = ['Building issues', 'Unconsented sleepout', 'Drainage problems', 'Leaky home', 'Weathertightness'];
+  for (const st of ['sold', 'context', 'listed']) {
+    await draftWith({ status: st, method: st === 'listed' ? 'Auction' : COMP.method, compare_step: 1, compare_lifted: ['Views', 'Consented extension'], compare_held: NN.concat(['Parking']) });
+    dd = sentOf(); sw = calls.find(c => c[0] === 'appraisal_draft_save'); const js = JSON.stringify(models[0][0].messages);
+    expect(!/building|consent|drainage|leak|weathertight/i.test(js), '066: ' + st + ': building, consent and drainage words appear nowhere in what the model reads: ' + js.slice(0, 300));
+    expect(JSON.stringify(dd.what_lifted_this_home) === JSON.stringify(['its views']), '066: ' + st + ': a lifted chip of his own that names such an issue is not sent');
+    if (st === 'listed') expect(!('what_held_this_home_back' in dd) && !('buyers_allowed_for_some_work' in dd) && !('held' in sw[1].p_inputs) && !('held_work' in sw[1].p_inputs), '066: a home for sale: its drawbacks are dropped entirely, no flag either: ' + JSON.stringify(dd));
+    else expect(dd.buyers_allowed_for_some_work === true && JSON.stringify(dd.what_held_this_home_back) === JSON.stringify(['limited parking']) && sw[1].p_inputs.held_work === true && sw[1].p_inputs.held === 1, '066: ' + st + ': the never-named chips collapse to buyers_allowed_for_some_work, the rest in soft words: ' + JSON.stringify(dd));
+  }
+  // a home for sale: price only where its method carries one; days on the market as typed, never days to sell
+  const LST = { status: 'listed', listed_on: '2026-11-20', price: 650000, days_to_sell: 21 };
+  for (const [m, shown] of [['Auction', false], ['Deadline sale', false], ['By negotiation', false], ['Tender', false], ['Tenders close 12 December', false], ['P.O.A.', false], ['Enquiries over', true], ['Asking price', true], ['Offers over', true], ['', true], ['Asking price, negotiable', true]]) {
+    await draftWith(Object.assign({}, LST, { method: m, days_on_market: 26 })); dd = sentOf();
+    expect((dd.this_home.price === 650000) === shown && !('days_to_sell' in dd.this_home) && dd.this_home.days_on_market === 26 && dd.this_home.status === 'on the market', '066: for sale, "' + m + '": price ' + (shown ? 'sent' : 'never sent') + ', typed days on the market: ' + JSON.stringify(dd.this_home));
+  }
+  await draftWith(Object.assign({}, LST, { method: 'Enquiries over' })); dd = sentOf();
+  expect(!('days_on_market' in dd.this_home) && !('days_to_sell' in dd.this_home), '066: for sale, no typed days: none sent (never days to sell)');
+  await draftWith({ days_on_market: 9 }); dd = sentOf();
+  expect(dd.this_home.days_to_sell === 21 && !('days_on_market' in dd.this_home) && dd.this_home.price === 560000, '066: a sold home keeps its price and days to sell');
+  // the four new flags, with the step Tim set; the text is never changed
+  const flagsOf = async (step, text, extra) => { const res = await draftWith(Object.assign({ compare_step: step }, extra || {}), tool('record_compare', { text })); return { text: res.body.result.text, problems: res.body.result.problems }; };
+  let f = await flagsOf(0, 'This home is inferior to yours in size, and yours has a lovely garden.');
+  expect(f.problems.some(p => /"inferior" or "superior"/.test(p)) && f.text.includes('inferior'), '066: "inferior" flagged, never removed: ' + JSON.stringify(f));
+  f = await flagsOf(-1, 'This home had a new drainage system, and yours has a lovely garden.');
+  expect(f.problems.some(p => /building, consent, drainage/.test(p)), '066: a never-named word flagged: ' + JSON.stringify(f.problems));
+  f = await flagsOf(-2, 'This home is a lovely one, but yours has the edge with its extra bedroom.');
+  expect(f.problems.some(p => /says theirs has the edge, but you set this home ahead/.test(p)), '066: a draft saying theirs is ahead when Tim set this one ahead is flagged: ' + JSON.stringify(f.problems));
+  f = await flagsOf(2, 'This home has the edge over yours with its views.');
+  expect(f.problems.some(p => /says this home has the edge, but you set theirs ahead/.test(p)), '066: a draft saying this one is ahead when Tim set theirs ahead is flagged: ' + JSON.stringify(f.problems));
+  f = await flagsOf(-2, 'This home has the edge over yours with its views.');
+  expect(!f.problems.length, '066: a draft that agrees with the scale has no flag: ' + JSON.stringify(f.problems));
+  f = await flagsOf(null, 'This home has the edge over yours. Yours has a lovely garden.');
+  expect(!f.problems.length, '066: with no step, no verdict flag');
+  f = await flagsOf(1, 'This home sold for $560,000. Yours could reach $600,000 with its extra room.');
+  expect(f.problems.filter(p => /dollar figure beside theirs/.test(p)).length === 1, '066: a dollar figure in a sentence about theirs is flagged, once; the comparable\'s own price is fine: ' + JSON.stringify(f.problems));
+  f = await flagsOf(1, 'This home has 118 m² of floor, and yours has a little more room.');
+  expect(!f.problems.length, '066: square metres are not a dollar figure: ' + JSON.stringify(f.problems));
+  f = await flagsOf(-3, 'This home is a clear step ahead of yours, with its renovated kitchen.');
+  expect(!f.problems.length, '066: Tim\'s own phrase, used as given, has no flag: ' + JSON.stringify(f.problems));
+  // the portal's never-named words and the function's are the same
+  expect(S.NEVER_NAMED.source === win.APPR.NEVER_NAMED.source && S.NEVER_NAMED.flags === win.APPR.NEVER_NAMED.flags, '066: the never-named words are the same in the function and the portal');
+  expect(!/\(\?<[=!]/.test(S.NEVER_NAMED.source) && !/\(\?<[=!]/.test(S.NO_PRICE.source), '066: no lookbehind');
+
   console.log(JSON.stringify({ out, errs }, null, 1));
 })();

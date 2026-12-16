@@ -798,7 +798,8 @@ export function draftInputs(part: string, raw: DraftRaw, tickedFacts: unknown, c
 // 066 (Tim, 16 December 2026): also where Tim set their home against this one (tims_view, from compare_step) and the reason chips he
 // tapped, in soft words (what_lifted_this_home; what_held_this_home_back only for a home that has sold). Building, consent, drainage and
 // the like are never named: only buyers_allowed_for_some_work. A home still for sale: no drawback of it is sent at all, and its price only
-// when its marketing method carries one (the page's own rule). With no step and no chips, the request is exactly as before.
+// when its marketing method carries one (the page's own rule), and its typed days on the market in place of days to sell. For a home
+// that has sold, with no step and no chips, the data sent is exactly as before (only the instructions changed).
 function compareInputs(raw: DraftRaw, compId: unknown) {
   const c = (raw.comps || []).find((x) => x && String(x.id) === String(compId || ""));
   if (!c) return { data: {}, inputs: { comp: String(compId || ""), facts: [], questions: [], visit_notes: false }, empty: true };
@@ -814,7 +815,7 @@ function compareInputs(raw: DraftRaw, compId: unknown) {
   if (listed) {
     if (!listedPriceShown(c.method)) theirs.price = undefined;
     theirs.days_to_sell = undefined;
-    const dom = num(c.days_on_market); if (dom !== undefined && Number.isInteger(dom) && dom >= 0) theirs.days_on_market = dom;
+    const dom = typeof c.days_on_market === "boolean" ? undefined : num(c.days_on_market); if (dom !== undefined && dom >= 0) theirs.days_on_market = Math.round(dom);
   }
   const ad = scrubAd(c.ad_text, { address: c.address, agency: c.agency }); if (ad) theirs.advertisement = clean(ad, 2500);
   Object.keys(theirs).forEach((k) => theirs[k] === undefined && delete theirs[k]);
