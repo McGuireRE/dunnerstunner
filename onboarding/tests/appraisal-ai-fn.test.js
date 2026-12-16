@@ -9,7 +9,7 @@
 // with appraisal_id and files 1; the reading saved with Tim's email. For the buyer check: only shown sales in case-by-case suburbs
 // (from the data, never from code); nothing to check needs no model; the facts sent without addresses, with the price per bedroom, the
 // advertisement capped and sent as data; verdicts kept only from the three and only for keys sent; failure soft with no flag; logged.
-const path = require('path'), fs = require('fs');
+const path = require('path'), fs = require('fs'), vm = require('vm');
 (async () => {
   const errs = [], out = {};
   const expect = (ok, msg) => { if (!ok) errs.push(msg); };
@@ -123,5 +123,29 @@ const path = require('path'), fs = require('fs');
   { const rows = []; const db = { from: () => ({ insert: async (x) => { rows.push(x); } }) };
     await S.logAiCall(db, { purpose: 'p', model: 'm', ok: true, error: null, input_tokens: 1, output_tokens: 1 }, 'a'); await S.logAiCall(db, { purpose: 'p', model: 'm', ok: true, error: null, input_tokens: 1, output_tokens: 1, appraisal_id: AID, files: 1 }, 'a');
     expect(rows[0].files === 0 && !('appraisal_id' in rows[0]) && rows[1].files === 1 && rows[1].appraisal_id === AID, 'logAiCall: unchanged for older calls, with appraisal_id when given'); }
+  // 066: the function's copies of the page's rules stay in step with the page (a home for sale's price, the never-named words, the chips)
+  { const win = {}; const vctx = vm.createContext({ window: win, globalThis: win, console, Math, JSON, Number, String, Array, Object, RegExp, isFinite, Set, Date, Intl });
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'appraisal-core.js'), 'utf8'), vctx);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'src', 'property-lists.js'), 'utf8'), vctx);
+    const P = win.APPR;
+    expect(JSON.stringify(S.LIST_METHODS) === JSON.stringify(P.LIST_METHODS), '066: the marketing methods are the same in the function and the page');
+    const coreSrc = fs.readFileSync(path.join(__dirname, '..', 'src', 'appraisal-core.js'), 'utf8'), m = /const NO_PRICE = (\/.*\/i);/.exec(coreSrc);
+    expect(m && m[1] === '/' + S.NO_PRICE.source + '/' + S.NO_PRICE.flags, '066: the no-price words are the same pattern as the page\'s');
+    ['Auction', 'Tenders close 12 December', 'For sale by negotiation', 'P.O.A.', 'Set date of sale', 'Negotiable', 'Asking price, negotiable', 'No deadline, enquiries over', 'Enquiries over', 'Deadline  sale', 'EOI', 'expressions of interest', '', null].forEach(x => expect(S.noPrice(x) === P.noPrice(x), '066: no-price rule the same for ' + JSON.stringify(x)));
+    // the price goes where the card shows it: the card's line holds a dollar figure exactly when the function sends the price
+    ['Auction', 'Deadline sale', 'By negotiation', 'Tender', 'Tenders close 12 December', 'Enquiries over', 'Asking price', 'Offers over', '', 'Asking price, negotiable', 'Price by negotiation'].forEach(mth => {
+      const line = P.forSaleLine({ status: 'listed', method: mth, price: 650000 });
+      expect(/\$/.test(line) === S.listedPriceShown(mth), '066: price sent exactly when the card shows it, for ' + JSON.stringify(mth) + ': ' + line); });
+    expect(S.NEVER_NAMED.source === P.NEVER_NAMED.source && S.NEVER_NAMED.flags === P.NEVER_NAMED.flags, '066: the never-named words are the same pattern as the page\'s');
+    const L = win.PLISTS && win.PLISTS.COMP_LIFTED, H = win.PLISTS && win.PLISTS.COMP_HELD;
+    expect(Array.isArray(L) && Array.isArray(H), '066: the chip lists load');
+    if (L && H) {
+      expect(L.every(x => S.LIFTED_WORDS[x]) && Object.keys(S.LIFTED_WORDS).every(x => L.includes(x)), '066: every lifted chip has its soft words, and no others: ' + L.filter(x => !S.LIFTED_WORDS[x]).join());
+      const heldOk = H.filter(x => !P.NEVER_NAMED.test(x));
+      expect(heldOk.every(x => S.HELD_WORDS[x]) && Object.keys(S.HELD_WORDS).every(x => heldOk.includes(x)), '066: every held chip has its soft words, except the never-named ones, which have none: ' + heldOk.filter(x => !S.HELD_WORDS[x]).join());
+      expect(H.filter(x => P.NEVER_NAMED.test(x)).length === 3 && S.heldWords(H).work === true && !S.heldWords(H).words.some(w => S.NEVER_NAMED.test(w)), '066: the three building, consent and drainage chips collapse to the work flag');
+      Object.values(S.LIFTED_WORDS).concat(Object.values(S.HELD_WORDS)).forEach(w => expect(!S.NEVER_NAMED.test(w) && !/[\u2013\u2014]/.test(w) && !/\b(inferior|superior)\b/i.test(w), '066: soft words never name an issue, a dash or a verdict word: ' + w));
+    }
+  }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + (e && e.stack || e)] }, null, 1)));

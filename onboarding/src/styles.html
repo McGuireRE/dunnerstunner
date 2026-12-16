@@ -1232,6 +1232,7 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .apv-tag.st-listed { color: var(--ink); border-color: var(--muted); }
 .apv-tag.st-context { color: var(--muted); border-color: var(--line); }
 .apv-tag.tim { color: var(--accent); border-color: var(--accent); }
+.apv-tag.edge { color: var(--ink); border-color: var(--ink); max-width: 100%; white-space: normal; }
 .apv-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 14px; margin: 12px 0 0; }
 .apv-figs div { min-width: 0; }
 .apv-figs dt { font-size: 12.5px; font-weight: 600; color: var(--muted); }
@@ -1339,6 +1340,46 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .abs-adnote p { margin: 0 0 4px; }
 .abs-adnote p:last-child { margin: 0; }
 .cmp-src { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+/* 066: the shared step scale (step-scale-core.js): one row of equal steps, each at least 44 px tall, so seven fit 390 px; the middle
+   one a little larger, the chosen one filled. From the page's own colours, so light and dark follow. */
+.stp { margin: 4px 0 2px; min-width: 0; }
+.stp-row { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
+.stp-row::before { content: ""; position: absolute; left: 7%; right: 7%; top: 50%; height: 2px; margin-top: -1px; background: var(--line); }
+.stp-b { position: relative; font: inherit; color: inherit; border: 0; background: transparent; min-height: 44px; height: 44px; min-width: 0; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 10px; -webkit-tap-highlight-color: transparent; }
+.stp-b i { display: block; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); }
+.stp-b.mid i { width: 22px; height: 22px; }
+.stp-b[aria-checked="true"] i { width: 30px; height: 30px; background: var(--accent-fill); border-color: var(--accent-fill); box-shadow: 0 0 0 4px var(--accent-soft); }
+.stp-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.stp-b:disabled { cursor: default; }
+.stp.ro .stp-b:not([aria-checked="true"]) i { border-color: var(--line); }
+.stp-ends { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; font-size: 13px; color: var(--muted); }
+.stp-ends span { min-width: 0; overflow-wrap: anywhere; }
+.stp-ends span:nth-child(2) { text-align: center; }
+.stp-ends span:nth-child(3) { text-align: right; }
+/* 066: where their home sits against each comparable, and the reason chips (Tim only) */
+.cmp-scale { margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); min-width: 0; }
+.cmp-scale h4 { font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 12px 0 4px; }
+.cmp-scale h4:first-child { margin-top: 0; }
+.cmp-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 4px 0 0; }
+.cmp-says strong { font-size: 16px; }
+.cmp-says .btn.link { padding: 10px 0; min-height: 44px; }
+.cmp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+.cmp-chip { font: inherit; font-size: 14.5px; font-weight: 500; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
+.cmp-chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.cmp-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cmp-chip:disabled { cursor: default; }
+.cmp-scale .cmp-more, .cmp-own > summary { display: inline-block; min-height: 44px; padding: 10px 0 4px; }
+.cmp-own { margin: 2px 0 0; }
+.cmp-own > summary { list-style: none; cursor: pointer; color: var(--accent); text-decoration: underline; font-size: 14.5px; }
+.cmp-own > summary::-webkit-details-marker { display: none; }
+.cmp-own .fv-own input { width: 100%; box-sizing: border-box; }
+.cmp-scale .cmp-hint { margin: 6px 0 0; color: var(--muted); }
+.cmp-scale .cmp-cmpline { margin: 10px 0 0; }
+.cmp-tick { margin: 6px 0 0; }
+.cmp-sees { margin: 2px 0 0; color: var(--muted); }
+.cmp-scale .cmp-flags { margin: 8px 0 0; }
+.cmp-scale .cmp-flags ul { margin: 0; padding-left: 18px; }
+.cmp-scale-note:empty { display: none; }
 .cmp-tools { flex-wrap: wrap; }
 .cmp-tools .btn { padding-left: 12px; padding-right: 12px; }
 .cmp-addph { cursor: pointer; }
@@ -1495,6 +1536,9 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-tag.st-context { background: var(--line); color: var(--muted); }
 .apv-doc .apv-tag.tim, .apv-doc .apv-tag.mock, .apv-doc .apv-mc .apv-tag, .apv-doc .apv-plan .apv-tag, .apv-doc .apv-methods .apv-tag { background: var(--accent-fill); color: var(--on-accent); }
 .apv-doc .apv-tag.near { background: var(--accent-soft); color: var(--accent); }
+/* 066 (look 12): where Tim set their home against this one. An outline, not a fill, so it reads the same in light, dark and print (a
+   printer that leaves backgrounds out keeps the words); a long tag wraps under the other pills, never widening the card */
+.apv-doc .apv-tag.edge { background: transparent; color: var(--ink); border: 1px solid var(--ink); padding: 2px 9px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .apv-doc .apv-tags .apv-tag { font-size: 13.5px; font-weight: 400; border-radius: 6px; padding: 3px 9px; background: var(--bg); border: 1px solid var(--line); }
 /* tables keep the portal's phone behaviour (rows become cards); the sample's quieter heading row */
 .apv-doc .apv-tbl { font-size: 15px; }

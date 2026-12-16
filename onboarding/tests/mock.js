@@ -392,7 +392,13 @@ function q(table){ logCall('from:'+table);
     insert(p){op='insert';payload=p;return b;}, update(p){op='update';payload=p;return b;}, delete(){op='delete';return b;},
     eq(k,v){filters.push(r=>r[k]===v);return b;}, neq(k,v){filters.push(r=>r[k]!==v);return b;}, gt(k,v){filters.push(r=>r[k]>v);return b;}, gte(k,v){filters.push(r=>r[k]>=v);return b;}, lt(k,v){filters.push(r=>r[k]<v);return b;}, is(k,v){filters.push(r=>(v===null?r[k]==null:r[k]===v));return b;}, in(k,vs){filters.push(r=>vs.includes(r[k]));return b;},
     order(k,o){order=[k,o&&o.ascending===false?-1:1]; (orders||=[]).push(order); return b;}, limit(){return b;}, single(){single=true;return b;},
-    then(res,rej){ if(localStorage.getItem('trHang')==='1'&&table==='user_language') return; try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
+    then(res,rej){ if(localStorage.getItem('trHang')==='1'&&table==='user_language') return;
+      // 066: mockTickOffline = the update that only ticks a comparison is lost (no signal), while every other update goes through
+      if(table==='appraisal_comps'&&op==='update'&&payload&&payload.compare_ticked===true&&Object.keys(payload).length===1&&localStorage.getItem('mockTickOffline')==='1'){ res({data:null,error:{message:'Failed to fetch'}}); return; }
+      // 066: mockCompDelay = ms a comparable's update takes to answer (written when it answers), to see a tap made while one is saving
+      // mockCompFormDelay = more ms for the Edit form's own update (the one that carries the address), so it answers after a tap sent later
+      const cd=table==='appraisal_comps'&&op==='update'?(+localStorage.getItem('mockCompDelay')||0)+(payload&&'address' in payload?+localStorage.getItem('mockCompFormDelay')||0:0):0; if(cd){ setTimeout(()=>{ try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } },cd); return; }
+      try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
   };
   function run(){
     // localStorage mockFailTable = a table name: reading it fails, as with a dropped connection or a database error
@@ -1117,7 +1123,7 @@ function lw3cTable(table,op,payload,rows,single){
     rows.forEach(r=>(DB.sale_removals||=[]).push({id:uid(),sale_id:r.id,listing_id:r.listing_id||null,addr_key:slAddrKey(r.address,r.suburb),suburb:r.suburb,sold_on:r.sold_on,price:r.price,address:r.address||'',removed_by:meEmail(),removed_at:now(),restored_at:null,restored_by:null})); }
   if(op==='delete'){ DB[table]=(DB[table]||[]).filter(r=>!rows.includes(r)); save(); return {data:null,error:null}; }
   return null; }
-function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,living_areas:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
+function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,living_areas:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,compare_step:null,compare_lifted:[],compare_held:[],private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
 // the checks on appraisal_comps (the table's own checks and guard_appraisal_comp's wording guard)
 function compCheck(n){ const ck=c=>{ throw new Error('new row for relation "appraisal_comps" violates check constraint "appraisal_comps_'+c+'_check"'); };
   if(String(n.address||'').trim().length<3||String(n.address).length>300) ck('address'); if(n.status!=null&&!['sold','listed','context'].includes(n.status)) ck('status');
@@ -1127,6 +1133,10 @@ function compCheck(n){ const ck=c=>{ throw new Error('new row for relation "appr
   if(n.living_areas!=null&&!(Number.isInteger(n.living_areas)&&n.living_areas>=0&&n.living_areas<=9)) ck('living_areas');
   // 065: days on the market, a whole number from 0 to 3650, or empty (worked out from the listing date)
   if(n.days_on_market!=null&&!(Number.isInteger(n.days_on_market)&&n.days_on_market>=0&&n.days_on_market<=3650)) ck('days_on_market');
+  // 066: where their home sits, -3 to 3 or not set; the two chip lists never empty (null), at most 24 items and 2,000 characters in all
+  if(n.compare_step!=null&&!(Number.isInteger(n.compare_step)&&n.compare_step>=-3&&n.compare_step<=3)) ck('compare_step');
+  ['compare_lifted','compare_held'].forEach(k=>{ if(!(k in n)) return; const v=n[k]; if(v==null) throw new Error('null value in column "'+k+'" of relation "appraisal_comps" violates not-null constraint');
+    if(!Array.isArray(v)||v.some(x=>typeof x!=='string')) throw new Error('malformed array literal'); if(v.length>24||v.join('').length>2000) ck(k); });
   if(String(n.compare_text||'').length>4000) ck('compare_text'); if(String(n.ad_text||'').length>8000) ck('ad_text'); if(String(n.private_note||'').length>4000) ck('private_note');
   const w=apprWording([n.compare_text||'',n.method||'']); if(w) throw new Error(w); }
 function apprBucket(){ return {
@@ -1724,7 +1734,9 @@ function apBuild(r){
     w=apprWording([c.address,c.suburb||'',c.method||'',c.agency||'']); if(w) throw new Error('The comparable at '+c.address+': '+w);
     let cmp=null; if(c.compare_ticked&&String(c.compare_text||'').trim()){ w=apprWording(c.compare_text); if(w) throw new Error('How '+c.address+' compares: '+w); if(apContact(c.compare_text)) throw new Error('How '+c.address+' compares holds a link, a phone number or an email. Change it on the Comparables screen, then send.'); cmp=c.compare_text; }
     let ad=null; if(String(c.ad_text||'').trim()){ if(apprWording(c.ad_text)) left_out.push({what:'advertisement',comp:c.address,why:apprWording(c.ad_text)}); else if(apContact(c.ad_text)) left_out.push({what:'advertisement',comp:c.address,why:'It holds a link, a phone number or an email.'}); else ad=c.ad_text; }
-    const o={id:c.id,position:c.position,status:c.status,address:c.address,suburb:c.suburb||undefined,price:c.price,sold_on:c.sold_on,listed_on:c.listed_on,method:c.method||undefined,days_to_sell:c.days_to_sell,...(c.status==='listed'?(()=>{ const d=c.days_on_market!=null?c.days_on_market:c.listed_on?Math.max(0,Math.round(dayN(domAt)-dayN(c.listed_on))):null; return d==null?{}:{days_on_market:d,days_at:domAt}; })():{}),bedrooms:c.bedrooms,bathrooms:c.bathrooms,living_areas:c.living_areas,floor_m2:c.floor_m2,land_m2:c.land_m2,cv:c.cv,agency:c.agency||undefined,sold_by_tim:!!c.sold_by_tim,ad_text:ad,compare_text:cmp,compare_ticked:cmp!=null,ring:c.ring,distance_m:c.distance_m,shown:true};
+    const o={id:c.id,position:c.position,status:c.status,address:c.address,suburb:c.suburb||undefined,price:c.price,sold_on:c.sold_on,listed_on:c.listed_on,method:c.method||undefined,days_to_sell:c.days_to_sell,...(c.status==='listed'?(()=>{ const d=c.days_on_market!=null?c.days_on_market:c.listed_on?Math.max(0,Math.round(dayN(domAt)-dayN(c.listed_on))):null; return d==null?{}:{days_on_market:d,days_at:domAt}; })():{}),bedrooms:c.bedrooms,bathrooms:c.bathrooms,living_areas:c.living_areas,floor_m2:c.floor_m2,land_m2:c.land_m2,cv:c.cv,agency:c.agency||undefined,sold_by_tim:!!c.sold_by_tim,ad_text:ad,compare_text:cmp,compare_ticked:cmp!=null,
+      // 066: the step only with sealed wording, and only when set; the chips (compare_lifted, compare_held) are never sealed
+      compare_step:cmp!=null&&Number.isInteger(c.compare_step)?c.compare_step:null,ring:c.ring,distance_m:c.distance_m,shown:true};
     Object.keys(o).forEach(k=>{ if(o[k]==null) delete o[k]; }); comps.push(o);
     (DB.appraisal_media||[]).filter(m=>m.comp_id===c.id).sort((a,b)=>(+!!b.cover-+!!a.cover)||((a.position||0)-(b.position||0))||(String(a.created_at||'')<String(b.created_at||'')?-1:String(a.created_at||'')>String(b.created_at||'')?1:0)||(String(a.id)<String(b.id)?-1:String(a.id)>String(b.id)?1:0)).forEach(m=>{ (photos[c.id]||=[]).push({path:m.path,cover:!!m.cover}); paths.push({bucket:AMB,path:m.path}); }); });
   // the market report: only the area and the twelve months it draws (market-core.js pickArea and lastYear), through the reader (064)
@@ -1744,7 +1756,7 @@ function apBuild(r){
   const reviews=[]; const rs=secs.find(s=>s.type==='reviews'); if(rs){ const max=Math.max(1,Math.min(12,+rs.max||6));
     (DB.tim_reviews||[]).filter(v=>v.ticked&&!v.removed_at&&v.rating>=1&&v.rating<=5).sort((a,b)=>a.reviewed_on<b.reviewed_on?1:-1).forEach(v=>{ if(reviews.length>=max) return; if(apprWording([v.body||'',v.reviewer])||apContact(v.body)){ left_out.push({what:'review',reviewer:v.reviewer,why:'It mentions a fee or "as is", or holds a link, a phone number or an email.'}); return; }
       const o={id:v.id,reviewer:v.reviewer,rating:v.rating,reviewed_on:v.reviewed_on,ticked:true}; if(v.body) o.body=v.body; if(/^https:\/\/\S+$/.test(v.url||'')) o.url=v.url; reviews.push(o); }); }
-  return {content:{v:1,look:11,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
+  return {content:{v:1,look:12,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:r.prepared_on,kind:r.kind,sections:secs,fields:flds,setup:{v:1,market:!!(r.setup&&r.setup.market===true),marketArea:String((r.setup||{}).marketArea||'')},comps,photos,months,assets,homePhotos:home,reviews},paths,left_out}; }
 // 037 appraisal_tim_reach: how to reach Tim in words, as a contact's switches allow ('' with every way off)
 function apTimReachM(st){ st=st||{}; const k=(Array.isArray(st.channels)?st.channels:[]).filter(c=>c&&typeof c==='object').map(c=>c.key), ph=String(st.phone||'').trim(), em=String(st.email||'').trim();
   if(ph&&k.includes('call')&&k.includes('text')) return 'Call or text Tim on '+ph; if(ph&&k.includes('call')) return 'Call Tim on '+ph; if(ph&&k.includes('text')) return 'Text Tim on '+ph;
@@ -3451,7 +3463,11 @@ function apprAiInvoke(o){ const b=(o&&o.body)||{}; c2Log(Object.assign({fn:'doc-
       const logS=(ok_)=>(DB.ai_calls||=[]).push({id:(DB.ai_calls.length+1),at:now(),purpose:'appraisal compare draft',model:'claude-sonnet-5-5',ok:ok_,files:0,appraisal_id:av.id,agent:S.user.email});
       if(m==='fail'){ logS(false); save(); return ok({ok:false,reason:'failed',message:"The AI didn't give a usable draft this time. Try again, or write it yourself."}); }
       const R=JSON.parse(localStorage.getItem('draftResult_compare')||'null')||{text:'This home ('+cp.address+') has '+(cp.bedrooms||'some')+' bedrooms; yours has the bigger section.',private_note:'',problems:[]}; logS(true);
-      const row={id:uid(),appraisal_id:av.id,part,result:R,inputs:{comp:cp.id,questions:[],facts:[],visit_notes:false},model:'claude-sonnet-5-5',made_by:S.user.email,made_at:now()}; (DB.appraisal_drafts||=[]).push(row); save();
+      // 066: what the draft read of the scale and chips, as the function records it (counts and a flag, never the chips' words)
+      const sold_=cp.status==='sold'||cp.status==='context', NN=window.APPR&&window.APPR.NEVER_NAMED, LIFT=(window.PLISTS&&window.PLISTS.COMP_LIFTED)||[], lif=(cp.compare_lifted||[]).filter(x=>LIFT.includes(x)||!(NN&&NN.test(x))).length;
+      const HK=x=>(window.APPR&&window.APPR.heldKind?window.APPR.heldKind(x):''), hl=sold_?(cp.compare_held||[]).filter(x=>!HK(x)).length:0, hw=sold_&&(cp.compare_held||[]).some(x=>HK(x)==='work');
+      const inp={comp:cp.id,questions:[],facts:[],visit_notes:false}; if(Number.isInteger(cp.compare_step)){ inp.scale=true; inp.step=cp.compare_step; } if(lif) inp.lifted=Math.min(12,lif); if(hl) inp.held=Math.min(12,hl); if(hw) inp.held_work=true;
+      const row={id:uid(),appraisal_id:av.id,part,result:R,inputs:inp,model:'claude-sonnet-5-5',made_by:S.user.email,made_at:now()}; (DB.appraisal_drafts||=[]).push(row); save();
       return ok({ok:true,draft_id:row.id,part,result:R}); }
     const IB=k=>/^ib_/.test(k)||k==='ideal_for'||/^story_/.test(k), NEVER=['client_heart','tim_price_fit','tim_motivation_fit','tim_time_fit'];
     const ans=(DB.qa_answers||[]).filter(x=>x.property_id===av.property_id&&!NEVER.includes(x.question_key));

@@ -55,7 +55,8 @@ Deno.serve(async (req) => {
           const { data: a } = await dbA.from("appraisal_views").select("id, property_id, status, setup").eq("id", aid).maybeSingle();
           if (!a) return null;
           // 038: the comparables, for drafting how one compares (their address and agency are read only to scrub them out of the advertisement)
-          const { data: comps } = await dbA.from("appraisal_comps").select("id, status, suburb, price, sold_on, listed_on, method, days_to_sell, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, ring, sold_by_tim, ad_text, address, agency").eq("appraisal_id", aid);
+          // 066: with where Tim set their home (compare_step), the reason chips he tapped, and a home for sale's typed days on the market
+          const { data: comps } = await dbA.from("appraisal_comps").select("id, status, suburb, price, sold_on, listed_on, method, days_to_sell, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, ring, sold_by_tim, ad_text, address, agency, compare_step, compare_lifted, compare_held, days_on_market").eq("appraisal_id", aid);
           if (!a.property_id) return { appraisal: a, answers: [], questions: [], visitNotes: [], facts: [], rooms: [], comps: comps || [] };
           const { data: answers } = await userClient.from("qa_answers").select("question_key, value, by_vendor, source").eq("property_id", a.property_id).neq("question_key", "client_heart");
           const { data: questions } = await userClient.from("qa_questions").select("key, text");

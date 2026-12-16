@@ -587,7 +587,9 @@ one `for all` policy each, `to authenticated`, `is_agent()` both ways; nothing f
 references revoked from authenticated.
 - `appraisal_comps`: appraisal_id (cascade), position, shown, status sold|listed|context, address (3 to 300), suburb, price, sold_on,
   listed_on, method, days_to_sell, days_on_market (065, 0 to 3650, a home for sale only), bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
-  words, up to 8,000), compare_text and compare_ticked (only ticked wording reaches a vendor), private_note (Tim only, never drawn),
+  words, up to 8,000), compare_text and compare_ticked (only ticked wording reaches a vendor), compare_step (066, -3 to 3 or empty: where
+  the vendors' home sits against this one; sealed only with ticked wording), compare_lifted and compare_held (066, text[] of tapped chip
+  labels, at most 24 each; Tim only, never sealed or drawn), private_note (Tim only, never drawn),
   ring suburb|750m|1500m|further, distance_m, source reinz|relab|listing|tim|other, source_ref (unique per appraisal and source),
   source_url (https only), gathered_at, photo_hints (jsonb list of {file, url} from a pack), created_by, created_at, updated_at.
   `guard_appraisal_comp`: nothing changes on a sent appraisal; a comparable stays on its appraisal; the wording guard on compare_text
@@ -1234,3 +1236,23 @@ Additive: one new nullable column and two functions replaced with only what must
   <date>". A copy sealed at look 10 or below draws exactly as before (tests/files/appraisal-core-1aa5ae3.js and market-core-1aa5ae3.js).
 Tests: tests/for-sale-homes-rollback.js/.sql (local stand-in chain to 064; also meant for the practice run on live), tests/appraisal-for-sale-core.test.js,
 tests/appraisal-for-sale.test.js (the mock seals look 11 in the two groups with the days fixed, and checks the column's range).
+
+## 066_compare_scale.sql (The comparison scale and reason chips, look 12, 16 December 2026; written and tested on the local stand-in chain to 065 only, NOT applied)
+Additive: three new columns and two functions replaced with only what must change. No row, policy, grant or trigger changes.
+- `appraisal_comps.compare_step` smallint, check -3 to 3 (`appraisal_comps_compare_step_check`), null when not set: where the vendors'
+  own home sits against this comparable, as Tim set it (-3 much inferior, 0 comparable, 3 much superior).
+- `appraisal_comps.compare_lifted` and `compare_held` text[] not null default '{}', each at most 24 items and 2,000 characters in all
+  (`appraisal_comps_compare_lifted_check`, `appraisal_comps_compare_held_check`): the reason chips Tim tapped (what lifted the other
+  home, what held it back), stored as the chips' labels. Tim only: never sealed, never drawn for a vendor. The chips come from the tap
+  lists `comp_lifted` and `comp_held` (src/property-lists.js); his own added chips are kept in `tap_list_extras` through
+  `agent_tap_extra`, unchanged. All three are written by Tim on the Comparables screen through the existing agent policy.
+- `appraisal_snapshot_build` (065's text, live body md5 a75d27aa754b62a4d7e38402333e56b3) replaced: seals look 12; a sealed comparable
+  carries `compare_step` only when its wording is sealed too (ticked, not empty, passed both checks) and the step is set. The sealed key
+  list stays explicit, so the chip lists never reach a vendor. Same grants.
+- `agent_appraisal_new_version` (065's text, live body md5 8cbd37eb5483cdd73e49d69291493a58) replaced: copies the step and both chip
+  lists too.
+- Look 12 (appraisal-core.js): a comparable whose wording is shown and that carries a step draws one more pill after the others, from
+  "This home has a clear edge" (-3) through "Much alike" (0) to "Yours has a clear edge" (3). A copy sealed at look 11 or below draws
+  exactly as before (tests/files/appraisal-core-b34e535.js).
+Tests: tests/compare-scale-rollback.js/.sql (local stand-in chain to 065; also meant for the practice run on live),
+tests/appraisal-compare-scale.test.js (the mock seals look 12 with the same step rule, never the chips).

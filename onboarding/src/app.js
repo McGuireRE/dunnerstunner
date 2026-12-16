@@ -13791,6 +13791,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   let CMP_BRING = {};
   const CMP_RUN = {};    // one run at a time per comparable: { p: the promise, aid: its appraisal }; a second tap joins it, and Send waits for it
   const CMP_STOP = {};   // a comparable removed while its photos arrive: the run stops before the next photo
+  // 066: where their home sits against each comparable (the shared step scale) and the reason chips (Tim, 16 December 2026: "just a
+  // couple of taps"). Per comparable: saved (as the database last answered), want (as tapped since), q (the saves, one at a time, each
+  // writing whatever is wanted when its turn comes, so a second tap while one is saving is never lost), busy (saves still to answer),
+  // note (the last thing said about it). CMP_MORE: the comparables whose second chip list Tim opened. CMP_SC_UI: the screen now drawn.
+  const CMP_SC = {}, CMP_MORE = {}, CMP_OWN_OPEN = {};
+  let CMP_SC_UI = null;
+  const CMP_STEPS = [[-3, 'Much inferior'], [-2, 'Inferior'], [-1, 'Slightly inferior'], [0, 'Comparable'], [1, 'Slightly superior'], [2, 'Superior'], [3, 'Much superior']];
+  const CMP_SC_KEYS = ['compare_step', 'compare_lifted', 'compare_held', 'compare_ticked'];
+  const cmpScOf = c => ({ compare_step: Number.isInteger(c.compare_step) && c.compare_step >= -3 && c.compare_step <= 3 ? c.compare_step : null,
+    compare_lifted: Array.isArray(c.compare_lifted) ? c.compare_lifted.filter(x => typeof x === 'string') : [], compare_held: Array.isArray(c.compare_held) ? c.compare_held.filter(x => typeof x === 'string') : [], compare_ticked: !!c.compare_ticked });
+  const cmpScCopy = s => ({ compare_step: s.compare_step, compare_lifted: s.compare_lifted.slice(), compare_held: s.compare_held.slice(), compare_ticked: s.compare_ticked });
+  // every save of the scale and chips still to answer, so a draft (one or all) waits for them before it reads the comparable
+  const cmpScSettled = ids => Promise.all((ids || Object.keys(CMP_SC)).map(id => CMP_SC[id] && CMP_SC[id].q).filter(Boolean));
   let ABS_GO = null;   // (b) the part of the Sections screen to scroll to, set by the line under the appraisal's buttons ('absHomeH' or 'absAdHead')
   const cmpLibName = p => String(p || '').replace(/^sales\//, '').replace(/\//g, '_').slice(-200);
   const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
@@ -13835,10 +13848,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { reports = ((await must(sb.from('appraisal_reports').select('*').eq('appraisal_id', id).order('read_at'))) || []).filter(r => !r.imported_at && r.result); } catch (_) { reports = []; }
       try { const bc = (await must(sb.from('appraisal_buyer_checks').select('*').eq('appraisal_id', id).order('checked_at'))) || []; buyers = bc.length ? bc[bc.length - 1] : null; } catch (_) { buyers = null; }
     }
+    // 066: their own figures (the "Yours" column's, APPR.subjectOf), for the "Smaller than theirs, yet stronger" heading, and Tim's own
+    // added reason chips (the tap lists' additions, kept on the phone too)
+    let subj = null;
+    if (!failed && comps.length && rec.status !== 'sent') { try { subj = await apvSubject(rec); } catch (_) { subj = null; } }
+    if (!failed && comps.length) { try { await fvExtras(); } catch (_) { } }
+    // 066: what the draft's own check said about each comparison (kept with the draft, appraisal_drafts): shown on the row for as long as
+    // the row still holds that very wording, so a warning is never lost in a passing message or by "Draft all"
+    // Every draft of a comparison is kept, oldest first: the row shows the newest one whose words it still holds, so a later draft that
+    // never reached the row (no signal, or ticked meanwhile) does not hide the warning about the words that are there.
+    const cmpFlags = {};
+    const cmpFlagsRead = async () => { const got = {}; ((await must(sb.from('appraisal_drafts').select('result,inputs,made_at').eq('appraisal_id', id).eq('part', 'compare').order('made_at'))) || []).forEach(x => { const k = x && x.inputs && x.inputs.comp; if (k) (got[k] = got[k] || []).push({ result: x.result || {}, step: Number.isInteger(x.inputs.step) ? x.inputs.step : null }); });
+      Object.keys(cmpFlags).forEach(k => { delete cmpFlags[k]; }); Object.assign(cmpFlags, got); };
+    if (!failed && comps.length && rec.status !== 'sent') { try { await cmpFlagsRead(); } catch (_) { } }
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#cmpPage')) return;
     if (gen !== CMP_GEN) return;   // a newer redraw has been asked for since this one read the database: that one draws
     const sent = rec.status === 'sent', ro = sent || failed;
+    // 066: each comparable's scale and chips as the database holds them, unless a save of them is still to answer (then as tapped)
+    comps.forEach(c => { const s = CMP_SC[c.id];
+      if (s && s.busy) Object.assign(c, cmpScCopy(s.want));
+      else CMP_SC[c.id] = { saved: cmpScOf(c), want: cmpScOf(c), q: s ? s.q : Promise.resolve(), busy: 0, note: null }; });
     const suburb = String((rec.setup || {}).suburb || APPR.suburbOf(rec.address) || '');
     const rule = APPR.compsRule(comps, { today: todayNZ(), suburb, groups, buyers });
     const anyCbc = groups.some(g => g.mode === 'case_by_case');
@@ -13904,17 +13934,58 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const grpOf = c => c && c.status === 'listed' ? 'listed' : 'sold';
     const anyLs = comps.some(c => c.status === 'listed');
     const grpHead = (c, i) => anyLs && (i === 0 || grpOf(comps[i - 1]) !== grpOf(c)) ? `<li class="cmp-grp-h" data-grp-h="${grpOf(c)}"><h3>${grpOf(c) === 'listed' ? 'For sale now' : 'Recent sales'}</h3></li>` : '';
+    // 066: where their home sits against this one, and what lifted or held back this one. The scale says it of THEIR home; the chips
+    // describe THIS one. Tim's alone: the chips never reach a vendor; the step reaches them as a tag only beside ticked wording.
+    const cmpHasText = c => !!String(c.compare_text || '').trim();
+    const isFig = v => v != null && v !== '' && typeof v !== 'boolean' && isFinite(+v);
+    const smaller = c => !!subj && ['bedrooms', 'floor_m2'].some(k => isFig(c[k]) && isFig(subj[k]) && +c[k] < +subj[k]);
+    const pillsHTML = c => `<span class="cmp-pills" id="cmpPills-${esc(c.id)}"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span>`;
+    const scaleHTML = c => {
+      const S = CMP_SC[c.id] || { want: cmpScOf(c) }, s = S.want, step = s.compare_step, cid = esc(c.id), listed = c.status === 'listed', hasT = cmpHasText(c);
+      const withTapped = (list, on) => list.concat(on.filter(x => !list.some(y => y.toLowerCase() === x.toLowerCase())));   // a tapped chip no longer on his list still shows
+      const L = withTapped(fvList('comp_lifted', PLISTS.COMP_LIFTED), s.compare_lifted), H = withTapped(fvList('comp_held', PLISTS.COMP_HELD), s.compare_held);
+      const liftHead = step != null && step < 0 && smaller(c) ? 'Smaller than theirs, yet stronger. What lifted it?' : 'What lifted this home?', heldHead = 'What held this home back?';
+      const says = step == null ? (ro ? 'Not set.' : 'Not set yet. Tap where their home sits.') : 'Theirs is ' + CMP_STEPS.find(x => x[0] === step)[1].toLowerCase();
+      const scale = STEPSCALE.html({ id: 'cmpStp-' + c.id, steps: CMP_STEPS, value: step, ends: ['Inferior', 'Comparable', 'Superior'], labelledby: 'cmpScH-' + c.id, disabled: ro });
+      // a home for sale: no drawback is written at all, so only that hint. A sold home: a building, consent or drainage reason becomes
+      // "buyers allowed for some work"; one about a hazard, the neighbours or insurance (no work on the home itself) is left out
+      const heldHints = () => (listed ? (s.compare_held.length ? `<p class="small cmp-hint" id="cmpHintSale-${cid}">A drawback of a home still for sale steers the verdict only. It is never written.</p>` : '')
+        : (s.compare_held.some(x => APPR.heldKind(x) === 'work') ? `<p class="small cmp-hint" id="cmpHintNever-${cid}">Building, consent and drainage issues are never named in writing: the wording says only that buyers allowed for some work.</p>` : '')
+        + (s.compare_held.some(x => APPR.heldKind(x) === 'out') ? `<p class="small cmp-hint" id="cmpHintOut-${cid}">A reason about a hazard, the surroundings or insurance is left out of the draft.</p>` : ''));
+      const section = k => { const isL = k === 'l', list = isL ? L : H, on = isL ? s.compare_lifted : s.compare_held, name = isL ? 'comp_lifted' : 'comp_held';
+        return `<h4 id="cmpChH-${k}-${cid}">${esc(isL ? liftHead : heldHead)}</h4><div class="cmp-chips" role="group" aria-labelledby="cmpChH-${k}-${cid}" data-cmp-chips="${k}">${list.map(x => `<button type="button" class="cmp-chip" data-cmp-chip="${k}" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`
+          + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary>Add your own</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>`
+          + (isL ? (s.compare_lifted.some(x => APPR.NEVER_NAMED.test(x)) ? `<p class="small cmp-hint" id="cmpHintLift-${cid}">A reason that names a building, consent or drainage matter is left out of the draft.</p>` : '') : heldHints()); };
+      const first = step == null || step <= 0 ? 'l' : 'h', second = first === 'l' ? 'h' : 'l';
+      const showSecond = CMP_MORE[c.id] || (second === 'l' ? s.compare_lifted : s.compare_held).length > 0;
+      // read-only (a sent appraisal): what was set, and the chips tapped, as words; nothing to change
+      const roChips = [['What lifted this home', s.compare_lifted], ['What held this home back', s.compare_held]].filter(x => x[1].length).map(x => `<p class="small cmp-hint">${esc(x[0])}: ${esc(x[1].join(', '))}.</p>`).join('');
+      const tag = step != null ? APPR.edgeTag(step) : '';
+      // what the draft's own check said, only while the row still holds the drafted wording word for word
+      const fl = !ro && hasT ? (cmpFlags[c.id] || []).filter(x => String(x.result.text || '').trim() === String(c.compare_text || '').trim()).pop() : null;
+      const flags = fl ? (Array.isArray(fl.result.problems) ? fl.result.problems : []).filter(x => typeof x === 'string' && x.trim()) : [];
+      // the draft's check read the scale where it was then: once the scale has moved, the note says so
+      const flagsOld = !!fl && flags.length > 0 && fl.step !== step;
+      return `<div class="cmp-scale" id="cmpScale-${cid}" data-cmp-scale="${cid}"><h4 id="cmpScH-${cid}">Their home, against this one</h4>${scale}
+        <p class="cmp-says" id="cmpSays-${cid}"><strong>${esc(says)}</strong>${step != null && !ro ? `<button class="btn link" type="button" data-cmp-clear id="cmpClear-${cid}">Clear</button>` : ''}</p>
+        ${ro ? roChips : section(first) + (showSecond ? section(second) : `<button class="btn link cmp-more" type="button" data-cmp-more="${second}" id="cmpMore-${cid}">${esc(second === 'l' ? 'What lifted this home?' : heldHead)}</button>`)}
+        ${hasT ? `<p class="small cmp-cmpline"><strong>How it compares${s.compare_ticked ? '' : ' (not ticked yet)'}:</strong> ${esc(c.compare_text)}</p>` : ''}
+        ${flags.length ? `<div class="card warnc tight cmp-flags" id="cmpFlags-${cid}"><p class="small" style="margin:0 0 4px"><strong>Check this draft before you tick it:</strong></p><ul class="small">${flags.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${flagsOld ? '<p class="small cmp-flags-old" style="margin:4px 0 0">This was checked with the scale where it was when drafted. Draft it again to check it against where the scale is now.</p>' : ''}</div>` : ''}
+        ${hasT && !ro ? `<label class="choice cb cmp-tick"><input type="checkbox" data-cmp-tick id="cmpTick-${cid}"${s.compare_ticked ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Show this to the vendor</span></span></label>` : ''}
+        ${hasT && tag ? `<p class="small cmp-sees" id="cmpSees-${cid}">The vendor will see: "${esc(tag)}"${s.compare_ticked ? '' : ', once ticked'}</p>` : ''}
+        <p class="small btn-note cmp-scale-note" id="cmpScNote-${cid}" role="status" aria-live="polite"${S.note ? ` data-kind="${S.note[1]}"` : ''}>${S.note ? esc(S.note[0]) : ''}</p></div>`;
+    };
     const row = (c, i) => { const ph = photos[c.id] || [];
       // numbered as the vendor sees them: the shown ones 1 to n, a hidden one no number (Tim, 30 November 2026: "Tables follow the comparables")
       const n = APPR.isShown(c) ? APPR.shownComps(comps).indexOf(c) + 1 : 0;
       return `<li class="card tight cmp-row${c.shown === false ? ' off' : ''}" data-cmp="${esc(c.id)}"${n ? ` data-n="${n}"` : ''}><div class="cmp-top">${n ? `<span class="apv-comp-n" aria-hidden="true">${n}</span>` : ''}<div class="cmp-what"><strong translate="no">${esc(c.address)}</strong>
         <span class="small">${esc(line(c) || 'No price or date yet')}</span>
-        <span class="cmp-pills"><span class="pill">${esc(stName(c.status))}</span>${c.sale_id ? `<a class="pill sl-pill" href="${esc(PORTAL_BASE + 'appraisals/sales/' + c.sale_id)}" data-plink="${esc('appraisals/sales/' + c.sale_id)}">From the Sales library</a>` : ''}${c.sold_by_tim ? '<span class="pill">Sold by Tim</span>' : ''}${c.shown === false ? '<span class="pill warnp">Hidden</span>' : ''}${APPR.cmpShown(c) ? '<span class="pill okp">Comparison ticked</span>' : ''}</span></div></div>
+        ${pillsHTML(c)}</div></div>
         ${c.shown === false && !ro ? `<div class="cmp-hidden-strip" id="cmpHiddenStrip-${esc(c.id)}"><span>Hidden: not on the appraisal.</span><button class="btn primary" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowTop-${esc(c.id)}">Show it again</button></div>` : ''}
-        ${String(c.compare_text || '').trim() ? `<p class="small cmp-cmpline"><strong>How it compares${c.compare_ticked ? '' : ' (not ticked yet)'}:</strong> ${esc(c.compare_text)}</p>` : ''}
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
+        ${scaleHTML(c)}
         ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
         ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
@@ -13955,7 +14026,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${comps.length ? `<ol class="cmp-list" id="cmpList">${comps.map((c, i) => grpHead(c, i) + row(c, i)).join('')}</ol>` : '<div class="card note tight"><p class="small" style="margin:0">No comparables yet. Add one, or import a pack gathered from REINZ.</p></div>'}
       ${ro ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="cmpAdd">Add a comparable</button><button class="btn ghost" type="button" id="cmpPickOpen">${CMP_PICK ? 'Close the Sales library' : 'Pick from the Sales library'}</button><button class="btn ghost" type="button" id="cmpSaleOpen">Add a home for sale</button>${comps.length ? '<button class="btn ghost" type="button" id="cmpDraftAll">Draft all the comparisons</button>' : ''}</div>
         <p class="small" id="cmpSaleNote" style="margin:0 0 8px">A Relab report with current listings can also be uploaded in the usual place, under "Upload a report (PDF)" below: its homes for sale come in as "For sale now".</p>${CMP_EDIT === 'sale' ? saleForm() : ''}
-        ${comps.length ? '<p class="small" style="margin:0 0 8px">The AI drafts how each home compares with theirs, from both homes\' figures, the advertisement and your first-visit notes. Each draft arrives unticked: read it, change it, then tick it. Weak points of their home go to your private note, never the page.</p>' : ''}${CMP_EDIT === 'new' ? editor(null) : ''}${CMP_PICK ? slPickerHTML(CMP_PICK) : ''}`}
+        ${comps.length ? '<p class="small" style="margin:0 0 8px">The AI drafts how each home compares with theirs, from both homes\' figures, the advertisement and your first-visit notes. Set the scale and tap a reason or two first, and the draft follows them. Each draft arrives unticked: read it, change it, then tick it. Faults of their home never go on the page: they go to your private note.</p>' : ''}${CMP_EDIT === 'new' ? editor(null) : ''}${CMP_PICK ? slPickerHTML(CMP_PICK) : ''}`}
       ${ro ? '' : `<h2>Import a pack</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">Paste the comparables pack gathered from REINZ or Relab (format mre.comps/1). Its source and date are kept; your ticked wording is never replaced; the listing's words are only ever quoted.</p>
         <label class="f" for="cmpPack" style="margin-top:0">Pack</label><textarea id="cmpPack" rows="5" data-nodirty spellcheck="false" placeholder='{"format":"mre.comps/1","comps":[...]}'></textarea>
@@ -13999,6 +14070,93 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const { data, error } = await sb.rpc('agent_appraisal_save', { p_id: rec.id, p_setup: next, p_fields: null, p_sections: null, p_title: null, p_prepared_for: null, p_private_notes: null, p_status: null });
       if (error || !data) { scv.checked = !scv.checked; fail(scv, error); return; }
       rec.setup = next; atBtn(scv, scv.checked ? 'Saved. Their rating valuation shows in the Yours column.' : 'Saved. Their rating valuation stays off the page.', 'ok'); });    if (ro) return;
+    // ── 066: the scale and the reason chips. Every tap saves at once to that comparable only, one save at a time per comparable; only
+    // that comparable's block is drawn again (the scroll place, an open editor and the rest of the screen stay as they are) ──
+    const scComp = cid => (CMP_SC_UI && CMP_SC_UI.comps.find(x => x.id === cid)) || comps.find(x => x.id === cid);
+    // the focused control, so it is focused again in the block drawn again
+    const scFocusKey = el => { if (!el || !el.closest || !el.closest('.cmp-scale')) return null; if (el.classList.contains('stp-b')) return '.stp-b[data-stp-v="' + CSS.escape(el.dataset.stpV) + '"]';
+      if (el.dataset.cmpChip) return '[data-cmp-chip="' + el.dataset.cmpChip + '"][data-v="' + CSS.escape(el.dataset.v) + '"]'; return el.id ? '#' + CSS.escape(el.id) : null; };
+    const scDraw = (cid, focus) => { const old = document.getElementById('cmpScale-' + cid), c = scComp(cid); if (!old || !c || !CMP_SC_UI) return;
+      const fk = focus || scFocusKey(document.activeElement);
+      Object.assign(c, cmpScCopy(CMP_SC[cid].want)); old.outerHTML = CMP_SC_UI.html(c);
+      const pl = document.getElementById('cmpPills-' + cid); if (pl) pl.outerHTML = CMP_SC_UI.pills(c);
+      const nb = document.getElementById('cmpScale-' + cid); CMP_SC_UI.wire(c, nb);
+      if (fk) { const f = nb.querySelector(fk) || (/^#/.test(fk) && document.querySelector(fk)); if (f) f.focus({ preventScroll: true }); } };
+    const scSay = (cid, msg, kind) => { CMP_SC[cid].note = msg ? [msg, kind || 'ok'] : null; };
+    // the save: whatever is wanted and not yet saved, in one update. A refused or lost save puts every control of this comparable back
+    // to what the database holds, and says so.
+    const scSave = cid => { const S = CMP_SC[cid]; S.busy++;
+      S.q = S.q.then(async () => {
+        const w = cmpScCopy(S.want), sv = S.saved, upd = {};
+        if (w.compare_step !== sv.compare_step) upd.compare_step = w.compare_step;
+        ['compare_lifted', 'compare_held'].forEach(k => { if (w[k].join('\n') !== sv[k].join('\n')) upd[k] = w[k]; });
+        // the tick goes with every write of the step, whatever this page last knew of it: wording ticked in another tab, or by the Edit
+        // form meanwhile, is unticked by a move of the scale all the same, so the tag and the words a vendor reads never disagree
+        if (w.compare_ticked !== sv.compare_ticked || 'compare_step' in upd) upd.compare_ticked = w.compare_ticked;
+        if (!Object.keys(upd).length) return;
+        // a tick is only ever of the wording this page shows: the update finds no row when the wording was drafted or changed elsewhere
+        // meanwhile, and then the row is read again and he is told, with nothing ticked
+        // (the wording as it stood when he tapped the tick, and the step this page shows: a tick is never written beside words or a step
+        // he was not looking at)
+        const shown = S.tickText != null ? S.tickText : String((scComp(cid) || {}).compare_text || '');
+        const put = async (u, guard) => { try { let qy = sb.from('appraisal_comps').update(u).eq('id', cid);
+          if (guard) { qy = qy.eq('compare_text', shown); qy = w.compare_step == null ? qy.is('compare_step', null) : qy.eq('compare_step', w.compare_step); }
+          const { data, error } = await qy.select(); return { error, n: (data || []).length }; } catch (e) { return { error: e, n: 0 }; } };
+        const lost = error => { S.want = cmpScCopy(S.saved); scSay(cid, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); scDraw(cid); };
+        // a tick goes as its own guarded update, after the scale and chips sent with it (which never depend on the wording), so a tick
+        // that is refused loses none of his taps. A step sent before it unticks first, as every write of the step does.
+        const tickOn = upd.compare_ticked === true, rest = Object.assign({}, upd);
+        if (tickOn) { delete rest.compare_ticked; if ('compare_step' in rest) rest.compare_ticked = false; }
+        if (Object.keys(rest).length) { const r = await put(rest, false); if (r.error || !r.n) return lost(r.error || { message: 'this comparable is no longer here. Open the page again.' }); S.saved = Object.assign(cmpScCopy(S.saved), rest); }
+        if (!tickOn) return;
+        const r = await put({ compare_ticked: true }, true);
+        // the tick alone did not go (no signal, say): the scale and chips sent before it are saved, and taps made since are kept
+        if (r.error) { if (S.want.compare_ticked === w.compare_ticked) S.want = Object.assign(cmpScCopy(S.want), { compare_ticked: S.saved.compare_ticked });
+          scSay(cid, netErr(r.error) ? 'Not ticked. Check you have signal, then tick it again. Your other taps are saved.' : 'Not ticked: ' + ((r.error && r.error.message) || 'try again.'), 'err'); scDraw(cid); return; }
+        if (r.n) { S.saved = Object.assign(cmpScCopy(S.saved), { compare_ticked: true }); return; }
+        // no row held the wording and the step this page shows: read it again, with what the draft's own check said of the newer wording
+        let fresh = null; try { fresh = ((await must(sb.from('appraisal_comps').select('*').eq('id', cid))) || [])[0]; } catch (e) { return lost(e); }
+        if (!fresh) return lost({ message: 'this comparable is no longer here. Open the page again.' });
+        try { await cmpFlagsRead(); } catch (_) { }
+        // what the database holds now, keeping any tap made since this save began (its own save is still to come)
+        const c0 = scComp(cid), nw = cmpScOf(fresh); if (c0) Object.assign(c0, fresh);
+        CMP_SC_KEYS.forEach(k => { if (JSON.stringify(S.want[k]) !== JSON.stringify(w[k])) nw[k] = S.want[k]; });
+        if (nw.compare_step !== cmpScOf(fresh).compare_step) nw.compare_ticked = false;
+        S.saved = cmpScOf(fresh); S.want = nw;
+        scSay(cid, fresh.compare_ticked ? 'Its wording or its scale changed since you opened this page, and it is ticked. Read it again here.' : 'Not ticked: its wording or its scale changed since you opened this page. Read it again here, then tick it.', 'err'); scDraw(cid);
+      }).catch(() => { }).finally(() => { S.busy--; });
+      return S.q; };
+    const scChange = (cid, patch, why, focus) => { const S = CMP_SC[cid], c = scComp(cid); if (!S || !c) return;
+      const next = Object.assign(cmpScCopy(S.want), patch); let msg = null;
+      // the tag and the words a vendor reads never disagree: moving the scale unticks ticked wording, in the same update
+      // (the open Edit form's own tick box too, ticked there but not yet saved)
+      if (why === 'step' && next.compare_step !== S.want.compare_step) { const fb = CMP_EDIT === cid ? $('#cfTick') : null, formOn = !!(fb && fb.checked && $('#cfCmp') && $('#cfCmp').value.trim());
+        if (S.want.compare_ticked || formOn) msg = 'You moved the scale, so the wording is unticked. Read it again or draft it again, then tick it.';
+        if (S.want.compare_ticked) next.compare_ticked = false; if (fb) fb.checked = false; }
+      S.want = next; scSay(cid, msg, 'ok'); scDraw(cid, focus); scSave(cid); };
+    const scWire = (c, el) => { if (!el || ro) return; const cid = c.id;
+      STEPSCALE.wire($('[data-stp]', el), { onPick: v => scChange(cid, { compare_step: v }, 'step') });
+      const cl = $('[data-cmp-clear]', el); if (cl) cl.addEventListener('click', () => scChange(cid, { compare_step: null }, 'step', '.stp-b.mid'));
+      $$('[data-cmp-chip]', el).forEach(b => b.addEventListener('click', () => { const k = b.dataset.cmpChip === 'l' ? 'compare_lifted' : 'compare_held', v = b.dataset.v, cur = CMP_SC[cid].want[k];
+        if (!cur.includes(v) && cur.length >= 24) { scSay(cid, 'Up to 24 reasons on each list. Untap one first.', 'err'); return scDraw(cid); }
+        scChange(cid, { [k]: cur.includes(v) ? cur.filter(x => x !== v) : cur.concat([v]) }, 'chip'); }));
+      const mo = $('[data-cmp-more]', el); if (mo) mo.addEventListener('click', () => { CMP_MORE[cid] = true; scDraw(cid, '[data-cmp-chips="' + mo.dataset.cmpMore + '"] .cmp-chip'); });
+      // his own reason: added to his tap list for good (the tap lists' own way), and tapped here at once; every comparable offers it next
+      fvOwnWire(el, (name, it) => { const k = name === 'comp_lifted' ? 'compare_lifted' : 'compare_held', cur = CMP_SC[cid].want[k];
+        const label = (fvList(name, name === 'comp_lifted' ? PLISTS.COMP_LIFTED : PLISTS.COMP_HELD).find(x => x.toLowerCase() === it.toLowerCase())) || it;
+        CMP_OWN_OPEN[cid] = name === 'comp_lifted' ? 'l' : 'h';
+        if (!cur.includes(label) && cur.length < 24) scChange(cid, { [k]: cur.concat([label]) }, 'chip'); else scDraw(cid);
+        delete CMP_OWN_OPEN[cid];
+        (CMP_SC_UI ? CMP_SC_UI.comps : comps).filter(x => x.id !== cid).forEach(x => scDraw(x.id)); });
+      const tk = $('[data-cmp-tick]', el); if (tk) tk.addEventListener('change', () => { const c2 = scComp(cid);
+        if (tk.checked) { const w = APPR.wordingProblem(c2.compare_text) || APPR.wordingProblem(c2.method) || APPR.reachOffProblem([c2.compare_text, c2.ad_text, c2.method]);
+          if (w) { tk.checked = false; scSay(cid, w, 'err'); return scDraw(cid); } }
+        if (CMP_EDIT === cid && $('#cfTick')) $('#cfTick').checked = tk.checked;
+        CMP_SC[cid].tickText = String(c2.compare_text || '');   // the words he is looking at as he ticks
+        scChange(cid, { compare_ticked: tk.checked }, 'tick'); });
+    };
+    CMP_SC_UI = { comps, html: scaleHTML, pills: pillsHTML, wire: scWire };
+    comps.forEach(c => scWire(c, document.getElementById('cmpScale-' + c.id)));
     // 038: the AI drafts how a comparable compares with their home (Sonnet, through doc-prefill). The draft goes in unticked, so the
     // vendor sees nothing until Tim reads, changes and ticks it; a weak point of their home goes to his private note on the comparable.
     // Ticked wording is Tim's: a draft never replaces it. The save itself only touches a row that is still unticked and still holds the
@@ -14017,26 +14175,29 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return { ok: true, problems: r.problems || [] };
     };
     $$('[data-cmp-draft]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpDraft);
-      if (c.compare_ticked && hasText(c)) return atBtn(b, 'Its wording is ticked, so it is kept. To draft again, untick it in Edit first.', 'err');
+      // 066: the draft reads the scale and chips from the database, so any save of them still to answer is waited for first
+      if (CMP_SC[c.id] && CMP_SC[c.id].busy) { b.disabled = true; atBtn(b, 'Saving your taps first...', 'busy'); await cmpScSettled([c.id]); b.disabled = false; }
+      if (c.compare_ticked && hasText(c)) return atBtn(b, 'Its wording is ticked, so it is kept. To draft again, untick it first.', 'err');
       if (hasText(c) && !window.confirm('This comparable already has wording you haven\'t ticked. Replace it with a new draft?')) return atBtn(b, 'Kept your wording.', 'ok');
       b.disabled = true; atBtn(b, 'Drafting...', 'busy');
       const r = await draftCmp(c); b.disabled = false;
       if (!r.ok) return atBtn(b, r.msg, 'err');
-      again('cmpDraft-' + c.id, 'Drafted. It is unticked: read it, change it if you like, then tick it in Edit.' + (r.problems.length ? ' Check: ' + r.problems.join(' ') : ''), r.problems.length ? 'err' : 'ok'); }));
+      again('cmpDraft-' + c.id, 'Drafted. It is unticked: read it, change it if you like, then tick it.' + (r.problems.length ? ' There is something to check: see the note on this row.' : ''), r.problems.length ? 'err' : 'ok'); }));
     // "Draft all" skips ticked wording and hidden comparables, asks once before replacing unticked wording, and says what it did and why
     const dall = $('#cmpDraftAll');
     if (dall) dall.addEventListener('click', async () => {
+      if (comps.some(c => CMP_SC[c.id] && CMP_SC[c.id].busy)) { dall.disabled = true; atBtn(dall, 'Saving your taps first...', 'busy'); await cmpScSettled(comps.map(c => c.id)); dall.disabled = false; }
       const ticked = comps.filter(c => c.compare_ticked && hasText(c)), hidden = comps.filter(c => c.shown === false && !ticked.includes(c));
       const rest = comps.filter(c => !ticked.includes(c) && !hidden.includes(c)), mine = rest.filter(hasText);
       const replace = mine.length ? window.confirm(mine.length + (mine.length === 1 ? ' comparable already has wording' : ' comparables already have wording') + ' you haven\'t ticked. Replace ' + (mine.length === 1 ? 'it' : 'them') + ' with new drafts? Cancel keeps ' + (mine.length === 1 ? 'it' : 'them') + ' and drafts only the empty ones.') : false;
       const todo = rest.filter(c => replace || !hasText(c)), kept = replace ? 0 : mine.length;
-      dall.disabled = true; let done = 0, bad = 0, late = 0, firstErr = '';
-      for (const c of todo) { atBtn(dall, 'Drafting ' + (done + bad + late + 1) + ' of ' + todo.length + '...', 'busy'); const r = await draftCmp(c); if (r.ok) done++; else if (r.ticked) late++; else { bad++; firstErr = firstErr || r.msg; } }
+      dall.disabled = true; let done = 0, bad = 0, late = 0, flagged = 0, firstErr = '';
+      for (const c of todo) { atBtn(dall, 'Drafting ' + (done + bad + late + 1) + ' of ' + todo.length + '...', 'busy'); const r = await draftCmp(c); if (r.ok) { done++; if ((r.problems || []).length) flagged++; } else if (r.ticked) late++; else { bad++; firstErr = firstErr || r.msg; } }
       dall.disabled = false;
       const why = [ticked.length ? ticked.length + ' ticked, so kept' : '', late ? late + ' ticked or changed in another tab meanwhile, so kept' : '', hidden.length ? hidden.length + ' hidden from the page' : '', kept ? kept + ' with your own wording kept' : ''].filter(Boolean);
       const skipped = ticked.length + late + hidden.length + kept;
-      const msg = (todo.length ? 'Drafted ' + done + ' of ' + todo.length + '.' + (done ? ' Each is unticked until you read and tick it.' : '') : 'Nothing to draft.') + (skipped ? ' Skipped ' + skipped + ': ' + why.join(', ') + '.' : '') + (bad ? ' ' + bad + ' not drafted: ' + firstErr : '');
-      again('cmpDraftAll', msg, bad ? 'err' : 'ok'); });
+      const msg = (todo.length ? 'Drafted ' + done + ' of ' + todo.length + '.' + (done ? ' Each is unticked until you read and tick it.' : '') : 'Nothing to draft.') + (skipped ? ' Skipped ' + skipped + ': ' + why.join(', ') + '.' : '') + (flagged ? ' ' + flagged + (flagged === 1 ? ' draft has' : ' drafts have') + ' something to check: see the note on ' + (flagged === 1 ? 'that row' : 'those rows') + '.' : '') + (bad ? ' ' + bad + ' not drafted: ' + firstErr : '');
+      again('cmpDraftAll', msg, bad || flagged ? 'err' : 'ok'); });
     const cmpTa = $('#cfCmp'), cmpHint = $('#cfCmpHint');
     if (cmpTa && cmpHint) { const chk = () => { const t = cmpTa.value.trim(), both = /\byours?\b/i.test(t) && /\b(this|that) (home|house|property|one)\b/i.test(t);
       cmpHint.dataset.kind = !t || both ? '' : 'err'; cmpHint.textContent = !t || both ? 'Compare and contrast: say something about this home and something about theirs ("this home" and "yours"), where they are alike and where they differ.' : 'It should mention both homes: this one and theirs ("yours").'; };
@@ -14166,6 +14327,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
+      // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
+      // (and where the row's own tick box stood then)
+      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false, stepElsewhere = false;
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
@@ -14173,12 +14337,36 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         for (const k of fix) { const { error } = await sb.rpc('agent_sale_correct', { p_id: lc.sale_id, p_field: k, p_value: row_[k] == null ? '' : row_[k], p_note: '' });
           if (error) { cs.disabled = false; return fail(cs, error, 'Not saved (' + (SL_LABEL[k] || k).toLowerCase() + ')'); } }
         if (fix.length) dhNudge(); SL_COMP_FIGS.forEach(k => { delete row_[k]; }); }
+      // 066: the Edit form's save takes its turn in this comparable's queue of saves, after any tap on the scale or a chip still saving and
+      // before any tap made while it saves, so the two never race and the screen drawn afterwards shows what the database holds
       try {
         if (isNew) await must(sb.from('appraisal_comps').insert(Object.assign({ appraisal_id: rec.id, position: comps.length ? Math.max(...comps.map(c => c.position || 0)) + 1 : 1 }, row_)).select());
-        else await must(sb.from('appraisal_comps').update(row_).eq('id', CMP_EDIT).select());
+        else { const eid = CMP_EDIT, Sq = CMP_SC[eid];
+          // a move of the scale saved since the form was read (while a Sales library figure was being corrected, say) has unticked the
+          // wording: the form's own tick, read before that move, must not put it back
+          // A tick is only written beside the step he was looking at: when the scale was moved on another screen meanwhile (his phone,
+          // say), the form's words are saved unticked and he is told.
+          const put = async () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
+            if (!row_.compare_ticked) return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+            let qy = sb.from('appraisal_comps').update(row_).eq('id', eid); qy = step0 == null ? qy.is('compare_step', null) : qy.eq('compare_step', step0);
+            const got = await must(qy.select()); if (got && got.length) return got;
+            row_.compare_ticked = false; const g2 = await must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+            if (!g2 || !g2.length) throw { message: 'this comparable is no longer here. Open the page again.' };
+            stepElsewhere = true; return g2; };
+          if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
+            // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
+            // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
+            // A tick or untick tapped on the row itself since the form was read is his later word: it stands, and is saved now.
+            Sq.saved.compare_ticked = !!row_.compare_ticked;
+            if (Sq.want.compare_ticked === tick0) Sq.want.compare_ticked = Sq.want.compare_step !== Sq.saved.compare_step ? false : !!row_.compare_ticked;
+            else if (Sq.want.compare_ticked !== Sq.saved.compare_ticked) scSave(eid);
+            await Sq.q;
+            movedUntick = !stepElsewhere && formTick && !!row_.compare_text && Sq.saved.compare_step !== step0 && !Sq.saved.compare_ticked; }
+          else await put(); }
       } catch (e) { cs.disabled = false; return fail(cs, e); }
       const at = isNew ? 'cmpAdd' : 'cmpEdit-' + CMP_EDIT; CMP_EDIT = null;
-      again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.', 'ok');
+      if (stepElsewhere) return again(at, 'Saved, but not ticked: the scale was moved on another screen since you opened this. Check where it sits, then tick it.', 'err');
+      again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.' + (movedUntick ? ' You moved the scale while it saved, so the wording is unticked. Read it again, then tick it.' : ''), 'ok');
     });
     $$('[data-cmp-hide]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpHide); atBtn(b, 'Saving...', 'busy');
       try { await must(sb.from('appraisal_comps').update({ shown: c.shown === false }).eq('id', c.id).select()); } catch (e) { return fail(b, e); }
