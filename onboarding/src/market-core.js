@@ -5,7 +5,10 @@
 //
 //   MKT.dots(points, ranges)        price evidence at a glance, as drawn up to look 3: each comparable a numbered dot along a price line
 //   MKT.scatter(points, ranges)     price evidence at a glance from look 4: price up the side, date along the bottom, the range shaded
-//   MKT.report(months, ranges, o)   the Dunedin market report: median with its spread, days to sell, sales per month, price bands
+//   MKT.report(months, ranges, o)   the Dunedin market report: median with its spread, days to sell, sales per month, price bands.
+//                                   The months come through the database reader market_report_months (064): the stored monthly figures,
+//                                   with the middle half of sales and the price bands worked out from the Sales library's home sales
+//                                   where a month has none of its own (marked spread_from / bands_from 'library'); the source line says so.
 //   MKT.pickArea(months, prefer)    the area to chart (Tim's choice, else Dunedin, else the area with most months)
 //   MKT.lastYear(months, area)      that area's months, oldest first, the latest twelve
 (function () {
@@ -197,6 +200,21 @@
   }
   // months: rows of market_months; ranges: the appraisal's fields.ranges; o: { area, title }
   const SOURCES = { reinz: 'REINZ', other: 'other published figures' };
+  // 064: the middle half of sales and the price bands may be worked out from the Sales library (the reader market_report_months marks
+  // such a month spread_from / bands_from 'library'); the source line then says so, after its own sentence. Only what is drawn counts:
+  // the bands are drawn from one month (withBands). A month with no mark (every copy sent before 064) adds nothing, so it draws as before.
+  // The library holds more home sales than the published monthly totals (about a fifth more over a year on live, 16 December 2026), so
+  // the bands add up to more homes than the "Homes sold" figure beside them: the sentence says so plainly (the review of 6ca24e4).
+  function libNote(ms, withBands, area) {
+    const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
+    // "keeps on file", not "own record": the library is Tim's copy of recorded sales, not only homes he sold (the second review)
+    const rec = 'the ' + area + ' home sales McGuire Real Estate keeps on file.';
+    const more = ' That list usually holds more sales than the monthly totals above, so the price bands can add up to more homes than the "Homes sold" figure.';
+    if (fromLib && bandsLib) return esc(' The middle half of sales and the price bands are worked out from ' + rec + more);
+    if (fromLib) return esc(' The middle half of sales is worked out from ' + rec);
+    if (bandsLib) return esc(' The price bands are worked out from ' + rec + more);
+    return '';
+  }
   function report(months, ranges, o) {
     o = o || {}; const area = pickArea(months, o.area), ms = lastYear(months, area); if (!ms.length) return '';
     const latest = ms[ms.length - 1], withBands = ms.slice().reverse().find(m => (m.bands || []).length);
@@ -220,7 +238,7 @@
     const tiles = tl.length ? '<div class="mk-tiles">' + tl.map(([k, v, s]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>').join('') + '</div>' : '';
     return '<div class="mk-report" data-area="' + esc(area) + '">' + (lede ? '<p class="mk-lede">' + esc(lede) + '</p>' : '') + tiles
       + '<div class="mk-grid">' + charts + '</div>'
-      + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.</p></div>';
+      + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands, area) + '</p></div>';
   }
   window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES };
 })();

@@ -1190,3 +1190,28 @@ Tests: tests/several-leads-rollback.js/.sql, tests/several-leads.test.js, tests/
 - Replaced from live with lines marked 063: `guard_property_document`, `log_property_document`, `agent_repo_add` ("That item is filed
   with a person" for a person's key), `lead_person_join` ("Same person" moves the duplicate's files to the kept person), `agent_leads`.
 Tests: tests/person-files-rollback.js/.sql; the page: tests/lead-photos-2.test.js. Notes: LEADS-PLAN.md.
+
+## 064_market_spread.sql (The market band, 15 December 2026; written and tested on the local stand-in chain only, NOT applied)
+Nothing new is stored: no table, column, trigger or row. The middle half of sales and the price bands are worked out each time they are
+read, and one reader hands the merged months to Tim's draft page and to the sealing of a sent appraisal, so the two never differ.
+- `ap_is_home(type)` (040, replaced from live with one word added): a type naming livestock ("Livestock - Finishing", "Livestock") is
+  not a home (Tim, 16 December 2026: "Yes, farms are not homes"). Every reader of `home` and `sales_kind` follows (such a sale is kind 'other'),
+  including the appraisal's "Every home sold in ..." and the buyer area report's medians.
+- `market_spread(area)` (internal, security definer): for Dunedin or Dunedin City only (else `[]`, the library being Dunedin City sales),
+  each month's `lower_quartile` and `upper_quartile` (percentile_cont 0.25 and 0.75, rounded) and `bands` (7 fixed bands: under $400,000,
+  $100,000 steps to $800,000, $800,000 to $1,000,000, $1,000,000 and over; in the stored shape, no `from` on the first, no `to` on the
+  last, every band even at 0) and `homes`, from `sales_library_read('prospects')` where not left out, a home and counted (054's
+  appraisal_suburb_sales rule: Tim's corrected price, date and type). A month only when it has a `market_months` row for that exact
+  area, at least 30 homes, homes at least half its stored `sales`, lower < upper, and the stored median inside them.
+- `market_report_months(area)` (internal, security definer): THE reader of an area's months for the report. Each stored month as 053's
+  sealing built it (jsonb_strip_nulls of area, month, median, lower_quartile, upper_quartile, sales, days_to_sell, bands, source,
+  gathered_at), except: no stored pair of quartiles and the month in market_spread: the library's pair and `spread_from: 'library'`;
+  no stored bands and the month in market_spread: the library's bands and `bands_from: 'library'`. A figure the source supplied wins.
+- `agent_market_report_months()` (security definer, `is_agent()`, granted to authenticated): every area's months through the reader,
+  ordered by area then month. The draft appraisal and the Market figures preview read it, falling back to the table if it fails.
+- `appraisal_snapshot_build` (053's text, live body md5 87428d2dd711bc1ffc063742aaf1eec4) replaced with only the statement that fills
+  the market report's `months` changed: the same area and twelve months, read through `market_report_months`. Same grants.
+- market-core.js: a month marked from the library adds one sentence after the source line; an unmarked month (every copy sealed before)
+  draws exactly as before. Vendors read the sealed content whole (037), so the marks reach their view unchanged.
+Tests: tests/market-spread-rollback.js/.sql (local stand-in chain to 055 plus 062, with tests/market-spread-standin.sql; also meant for
+the practice run on live), tests/market-spread.test.js (the mock mirrors the reader and the livestock word).

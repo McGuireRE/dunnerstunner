@@ -12978,12 +12978,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // what an appraisal written from its set-up draws beyond its sections: the shown comparables (vendor fields only: never Tim's notes),
   // their photos (signed links, the print photo first), and the market months when Tim has switched the report on. Anything that
   // fails to load is left out, so the page is then exactly as phase A drew it.
+  // 064: every area's months for the market report through the database reader (market_report_months): the stored monthly figures, plus
+  // the middle half of sales and the price bands worked out from the Sales library's home sales where a month has none of its own. The
+  // same months Send seals. null when the reader fails or answers with anything but a list (the caller then reads the stored months).
+  async function mktReportMonths() {
+    try { const { data, error } = await sb.rpc('agent_market_report_months'); if (!error && Array.isArray(data)) return data; } catch (_) { /* the stored months instead */ }
+    return null;
+  }
   async function apvEvidence(rec) {
     const ev = { comps: [], photos: {}, months: [], market: !!(rec.setup && rec.setup.market), area: String((rec.setup || {}).marketArea || '') };
     if (!(rec.setup && rec.setup.v)) return ev;
+    // 064: the months through the one reader Send also seals from (agent_market_report_months). Started here and awaited at the end, so
+    // its read of the Sales library runs beside the other loads, not after them (the review of 6ca24e4). It never rejects.
+    const monthsP = ev.market ? mktReportMonths() : null;
     try { const { data, error } = await sb.from('appraisal_comps').select('*').eq('appraisal_id', rec.id).order('position'); if (!error) ev.comps = APPR.shownComps(APPR.compsInOrder(data)).filter(c => okId(c.id)).map(APPR.vendorComp); } catch (_) { ev.comps = []; }
     if (ev.comps.length) ev.photos = await cmpPhotoUrls(rec.id, ev.comps.map(c => c.id));
-    if (ev.market) { try { const { data, error } = await sb.from('market_months').select('*').order('month'); if (!error) ev.months = data || []; } catch (_) { ev.months = []; } }
     // LW3 phase B (036): only what the sections name: the header and video files, the mockup's photos, and Tim's ticked reviews.
     // Anything that fails to load is left out, and a section with nothing left to show isn't drawn.
     // 041: the header library's default, drawn when the appraisal has no header of its own (APPR.withDefaultHeader; nothing saved)
@@ -13000,6 +13009,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // valuation only when he has ticked it), and everything that sold in their suburb last month (full street addresses)
     if (ev.comps.length && okId(rec.property_id)) ev.subject = await apvSubject(rec);
     ev.suburbSales = await apvSuburbSales(rec);
+    // 064: the reader failing falls back to the stored months exactly as before, so the report never blanks
+    if (ev.market) { const rm = await monthsP; if (rm) ev.months = rm; else { try { const { data, error } = await sb.from('market_months').select('*').order('month'); if (!error) ev.months = data || []; } catch (_) { ev.months = []; } } }
     // 049: Key documents: the REA guides the site serves today (guides.json, as the agreement flow), and the PDFs on the property file
     // the list names that can still be shared (only those are drawn, as Send seals only those)
     ev.stdDocs = await apStdDocs();
@@ -14545,6 +14556,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             ${s.home ? `<label class="choice cb"><input type="checkbox" id="mktOut-${id}" data-mkt-out="${id}" data-nodirty${s.left_out ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Leave out of appraisals</span><span class="cd">Only you see this switch.</span></span></label>
             <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
   }
+  let MKT_PREVIEW_TURN = 0;   // 064: counts the preview's redraws after a "Leave out" switch, so only the newest answer draws
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
@@ -14555,6 +14567,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // sale counts as a home and the flags are worked out there, by the same rule the appraisals use.
     let review = null;
     if (!failed) { try { const { data, error } = await sb.rpc('agent_market_sales_review'); if (!error && data && Array.isArray(data.sales)) { review = data; nSales = +data.stored || 0; } } catch (_) { review = null; } }
+    // 064: the preview draws the months the appraisals draw (the reader); the reader failing falls back to the stored months
+    const rmonths = failed ? null : await mktReportMonths(), shown = rmonths || months;
+    const libWorked = !!rmonths && rmonths.some(m => m && (m.spread_from === 'library' || m.bands_from === 'library'));
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#mktPage')) return;
     const areas = {}; months.forEach(m => { (areas[m.area] ||= []).push(m); });
@@ -14565,13 +14580,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <h2>What is loaded</h2>
       <div class="card tight" id="mktHave">${Object.keys(areas).length ? `<ul class="needs">${Object.keys(areas).sort().map(a => { const L = areas[a].slice().sort((x, y) => (x.month < y.month ? -1 : 1)), last = L[L.length - 1];
         return `<li><div class="what"><strong translate="no">${esc(a)}</strong><span class="small">${L.length} month${L.length === 1 ? '' : 's'}, to ${esc(MKT.monthName(last.month))}; gathered ${esc(MKT.longDate(last.gathered_at))}</span></div></li>`; }).join('')}</ul>` : '<p class="small" style="margin:0">No market figures yet.</p>'}
+        ${libWorked ? '<p class="small" style="margin:8px 0 0" id="mktLib">The middle half of sales and the price bands are worked out from your Sales library\'s home sales, each time the report is drawn.</p>' : ''}
         ${review ? `<p class="small" style="margin:8px 0 0" id="mktCount">${nSales} individual sale${nSales === 1 ? '' : 's'} stored. Their addresses are for you only.</p>` : ''}</div>
       ${mktSalesHTML(review, failed)}
       <h2>Import figures</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">Paste the market pack gathered from REINZ (format mre.market/1). A newer gathering replaces an older one for the same month; the same sale twice is stored once.</p>
         <label class="f" for="mktPack" style="margin-top:0">Pack</label><textarea id="mktPack" rows="5" data-nodirty spellcheck="false" placeholder='{"format":"mre.market/1","months":[...]}'></textarea>
         <div class="toolbar"><button class="btn primary" type="button" id="mktImport">Import the figures</button></div></div>
-      ${months.length ? `<h2>How it reads on an appraisal</h2><div class="apv-doc" id="mktPreview">${MKT.report(months, [], {})}</div>` : ''}
+      ${shown.length ? `<h2>How it reads on an appraisal</h2><div class="apv-doc" id="mktPreview">${MKT.report(shown, [], {})}</div>` : ''}
     </div>`;
     if (!keep) top();
     // Tim's switch: left out of every appraisal's "Every home sold in ..." from now on (a copy already sent never changes)
@@ -14581,7 +14597,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       cb.disabled = false;
       if (err || !res) { cb.checked = !on; if (note) { note.textContent = netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'); note.dataset.kind = 'err'; } return; }
       dhNudge(); const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
-      if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; } }));
+      if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; }
+      // 064: the preview's band and bands follow the switch (the reader again; the preview stays as it is if the reader fails)
+      // Only the newest answer draws, so two quick switches can never leave an older state showing (the second review).
+      if ($('#mktPreview')) { const turn = ++MKT_PREVIEW_TURN, rm = await mktReportMonths(), pv = $('#mktPreview'); if (rm && pv && turn === MKT_PREVIEW_TURN) pv.innerHTML = MKT.report(rm, [], {}); } }));
     $('#mktImport').addEventListener('click', async e => { const b = e.currentTarget; let pk = null;
       try { pk = JSON.parse($('#mktPack').value); } catch (_) { return atBtn(b, 'That isn\'t a pack: paste the whole of it, from the first { to the last }.', 'err'); }
       if (!pk || pk.format !== 'mre.market/1') return atBtn(b, 'That isn\'t a market pack (format mre.market/1).', 'err');
