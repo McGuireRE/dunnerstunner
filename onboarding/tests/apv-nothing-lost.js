@@ -10,14 +10,16 @@
 //   lost, unless the new look puts it on paper only on purpose (PRINT_ONLY, each listed).
 // lost(oldHtml, newHtml) returns what is missing, or [] when nothing is.
 const SCOPED_RELABEL = {
-  comp: { 'Price': 'the price in large type', 'Date': 'the "Sold ..." line', 'Method': 'the line under the price', 'Days to sell': '"sold in N days" on that line',
+  // 065 (look 11): a home on the market is tagged "For sale now", and its price reads "Asking price $X" (see alt below)
+  comp: { 'On the market': 'the "For sale now" tag', 'Price': 'the price in large type', 'Date': 'the "Sold ..." line', 'Method': 'the line under the price', 'Days to sell': '"sold in N days" on that line',
     'How near': 'the near tag', 'Capital value': 'the table\'s "Rating valuation" row', 'Agency': 'the line under the price', 'How it compares with your home': 'How it compares with yours' },
-  chart: { 'My range': 'My range: $X to $Y', 'Median sale price': 'Median sale price, and the spread around it' },
+  chart: { 'On the market': '"For sale now" in the key and the figures', 'My range': 'My range: $X to $Y', 'Median sale price': 'Median sale price, and the spread around it' },
   plan: { 'incl. GST': 'Including GST.', 'Recommended': 'Recommended for your home' },
   opinion: { 'Your home': 'the line over the range: "... expect your home to sell between"' },
 };
-// section headings the new look renames (null: dropped, as the sample's letter has no heading)
-const HEADINGS = { 'Recent sales nearby': 'Sales and current listings', 'On the market now': 'Sales and current listings', 'Price evidence at a glance': 'The price evidence at a glance',
+// section headings the new look renames (null: dropped, as the sample's letter has no heading; a list: any one of them). Look 11 (065)
+// splits "Sales and current listings" into "Recent sales" and "For sale now".
+const HEADINGS = { 'Recent sales nearby': ['Sales and current listings', 'Recent sales'], 'On the market now': ['Sales and current listings', 'For sale now'], 'Price evidence at a glance': 'The price evidence at a glance',
   'Your home as a listing': 'Your home, as buyers would see it', 'A note from Tim': null };
 // headings the new look sets as smaller headings (h3), and where: nothing else may lose its section heading
 const DEMOTED = { 'Tim is not like other agents': 'the point of difference card', 'Every way to sell, explained': 'the ways to sell card', 'Marketing plans': 'inside the campaign, over the plans' };
@@ -78,7 +80,7 @@ function lost(oldHtml, newHtml) {
       return;
     }
     if (!p.po && take(poRegion[p.region] || new Map(), p.t)) { if (!PRINT_ONLY.some(([re]) => re.test(p.t))) miss.push('moved to print only: ' + p.t); return; }
-    if (p.h2 && Object.prototype.hasOwnProperty.call(HEADINGS, p.t) && (HEADINGS[p.t] === null || newH2.has(HEADINGS[p.t]))) return;
+    if (p.h2 && Object.prototype.hasOwnProperty.call(HEADINGS, p.t) && (HEADINGS[p.t] === null || [].concat(HEADINGS[p.t]).some(h => newH2.has(h)))) return;
     if (k !== 'rest') {
       if (SCOPED_RELABEL[k] && Object.prototype.hasOwnProperty.call(SCOPED_RELABEL[k], p.t)) return;
       // Tim's range left the early charts (Tim, 28 November 2026) and is drawn in the opinion's pyramid instead: a chart's range label
@@ -90,7 +92,7 @@ function lost(oldHtml, newHtml) {
         if (/^\$\d+(\.\d+)?[KM]$/.test(p.t) || (p.region === 'chart:bands' && p.t === 'Yes')) return;
       }
       const alt = [];
-      if (k === 'comp') { const s = /^Sold for (.+)$/.exec(p.t), l = /^Listed (.+)$/.exec(p.t); if (s) alt.push(s[1]); if (l) alt.push('On the market since ' + l[1]); if (/^\d+ days$/.test(p.t)) alt.push('sold in ' + p.t); }
+      if (k === 'comp') { const s = /^Sold for (.+)$/.exec(p.t), l = /^Listed (.+)$/.exec(p.t); if (s) alt.push(s[1]); if (l) alt.push('On the market since ' + l[1]); const ak = /^Asking (\$.+)$/.exec(p.t); if (ak) alt.push('Asking price ' + ak[1]); if (/^\d+ days$/.test(p.t)) alt.push('sold in ' + p.t); }
       if (k === 'chart' && /Your range/.test(p.t)) alt.push(p.t.replace(/Your range/g, 'My range'));
       if (alt.some(x => take(b, x))) return;
     }

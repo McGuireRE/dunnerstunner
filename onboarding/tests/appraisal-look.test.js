@@ -4,7 +4,7 @@
 // kicker and the title over the header, What I heard as cards, the mockup with its carousel and facts grid, the price dots, every
 // comparable as a card with its carousel, pills and table, the market tiles and charts, the opinion card, the buyer wave with its
 // bracket, the steps, the ways to sell, the swipeable plan cards with arrows and dots, the panel and the closing line. Then the
-// controls: a jump chip moves to its section, All / Sold / On the market narrows the list, a dot opens its home, the plan arrows and
+// controls: a jump chip moves to its section, (look 11, 065) the homes in two groups, Recent sales then For sale now, a dot opens its home, the plan arrows and
 // dots move the strip. And: the sample's fonts and colours, no sideways scroll, the rest of the portal unchanged (scoped styles), no
 // private note anywhere, and print as the sample's paper (no chips or buttons, one photo per home).
 // Set LOOK_FONTS=1 to let the page load its Google fonts (for comparison screenshots); by default they are stubbed, as in every test.
@@ -115,7 +115,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
       plans: Array.from(d.querySelectorAll('.apv-plan')).map(x => [x.dataset.plan, x.classList.contains('apv-rec')]), pdots: d.querySelectorAll('.apv-pdot').length, planPrice: (() => { const e = d.querySelector('.apv-plan-price'); const t = e && (e.querySelector('span') || e); return t ? parseFloat(getComputedStyle(t).fontSize) : 0; })(), panel: !!d.querySelector('.apv-panel .apv-panel-h'),
       close: (d.querySelector('.apv-close h2, .apv-cp h2') || {}).textContent || '', reviews: d.querySelectorAll('.apv-rev').length, buyers: d.querySelectorAll('.apv-buyers .apv-tag').length,
       homeImgs: Array.from(d.querySelectorAll('.apv-home .apv-car img')).map(i => ({ blob: /^blob:/.test(i.src), ok: i.complete && i.naturalWidth > 100, w: Math.round(i.getBoundingClientRect().width) })),
-      swipe: (d.querySelector('.apv-evidence .apv-lede.no-print') || {}).innerText || '', planNote: (d.querySelector('.apv-plans-h + .apv-note') || {}).innerText || '',
+      swipe: ((d.querySelector('.apv-evidence p.no-print .apv-narrow') || {}).parentElement || {}).innerText || '',   /* look 11 (065): the swipe line is a note above the two groups */ planNote: (d.querySelector('.apv-plans-h + .apv-note') || {}).innerText || '',
       rangeLab: Array.from(d.querySelectorAll('.mk-dots .mk-range-lab')).map(x => x.textContent), pyr: (d.querySelector('.apv-opinion .apv-cher-svg') || { getAttribute: () => null }).getAttribute('aria-label'), sig: (d.querySelector('.apv-sig') || {}).textContent || '',
       by: (() => { const e = d.querySelector('.apv-by'); return e ? getComputedStyle(e).display : 'none'; })(), noteK: /note from Tim/i.test(d.innerText),
       jump: (() => { const j = d.querySelector('.apv-jump'); return { wrap: getComputedStyle(j).flexWrap, ox: getComputedStyle(j).overflowX, allIn: Array.from(j.children).every(c => { const r = c.getBoundingClientRect(); return r.width > 0 && r.left >= 0 && r.right <= innerWidth; }) }; })(),
@@ -140,12 +140,12 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   out.fontReq = { google: GREQ.slice(), own: FREQ.length };
   expect(!out.fontReq.google.length && out.fontReq.own >= 2 && out.fonts.barlow && out.fonts.cormorant, 'the appraisal\'s fonts come from the site itself, never from Google: ' + JSON.stringify([out.fontReq, out.fonts]));
   let s = await info(p); out.phone = Object.assign({}, s, { text: undefined });
-  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Sales and listings|Dunedin market|Price opinion|Campaign|Reviews|Documents|Next step', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
+  expect(s && s.top && s.chips.join('|') === 'What I heard|Your home|Your buyers|Price evidence|Recent sales|For sale now|Dunedin market|Price opinion|Campaign|Reviews|Documents|Next step', 'the top bar: the logo and a jump chip for each section: ' + JSON.stringify(s && s.chips));
   expect(/^Appraisal · /.test(s.kick) && s.h1 === 'RB 7 Look Road, Rbvale', 'the kicker and the address over the header: ' + JSON.stringify([s.kick, s.h1]));
   expect(s.heard === 4 && s.facts === 8 && s.homeCar === 3 && s.adTitle === 'To wake up to the hills' && s.mockPill === 'Mockup', 'What I heard as cards; the mockup with its carousel, advertisement and facts grid: ' + JSON.stringify([s.heard, s.facts, s.homeCar, s.adTitle, s.mockPill]));
-  expect(s.dots === 6 && s.dotsShown === 'mk-v n' && s.cards.length === 6 && s.cards.filter(c => c.car).length === 5 && s.cards.every(c => c.rows === 5 && c.pills.length >= 2 && c.price) && s.cards.find(c => c.n === '2').pills.includes('Sold by Tim') && s.cards.find(c => c.n === '3').price === 'Asking $579,000',
-    'the comparables: a card each, with carousel, pills, price in large type and the figures table: ' + JSON.stringify(s.cards));
-  expect(s.filters.join('|') === 'All|Sold|On the market', 'All, Sold and On the market, as in the sample: ' + s.filters);
+  expect(s.dots === 5 && s.dotsShown === 'mk-v n' && s.cards.length === 6 && s.cards.filter(c => c.car).length === 5 && s.cards.every(c => c.rows === 5 && c.pills.length >= 2 && c.price) && s.cards.find(c => c.n === '2').pills.includes('Sold by Tim') && s.cards.find(c => c.n === '6').price === 'Deadline sale',
+    'the comparables: a card each (the home for sale by deadline sale last, number 6, with no square on the chart, so 5 dots: look 11), with carousel, pills, price in large type and the figures table: ' + JSON.stringify(s.cards));
+  expect(!s.filters.length, 'look 11: no All / Sold / On the market buttons (the two groups instead): ' + s.filters);
   expect(s.tiles === 4 && s.charts.join() === 'median,days_to_sell,sales,bands', 'the market tiles and charts: ' + JSON.stringify([s.tiles, s.charts]));
   expect(s.opinion === '$555,000 to $595,000' && /^In today's market, buyers are expected to pay between$/.test(s.opinKick), 'the opinion of price card: ' + JSON.stringify([s.opinion, s.opinKick]));
   expect(s.brack === '80% of buyers' && s.steps === 4 && s.methods === 5, 'the buyer wave with its bracket, the steps and the ways to sell: ' + JSON.stringify([s.brack, s.steps, s.methods]));
@@ -169,12 +169,9 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   await p.evaluate(() => Array.from(document.querySelectorAll('.apv-jump .apv-chip')).find(x => x.textContent === 'Campaign').focus()); await p.keyboard.press('Enter'); await wait(p, 1200);
   out.keyJump = await p.evaluate(() => { const c = Array.from(document.querySelectorAll('.apv-jump .apv-chip')).find(x => x.textContent === 'Campaign'); return { focus: document.activeElement && document.activeElement.id, want: c.dataset.apvGo }; });
   expect(out.keyJump.focus === out.keyJump.want, 'Enter on a chip moves focus to its section: ' + JSON.stringify(out.keyJump));
-  await p.click('[data-apv-f="listed"]'); await wait(p, 200);
-  out.filt = await p.evaluate(() => Array.from(document.querySelectorAll('.apv-comp')).filter(c => !c.hidden).map(c => c.dataset.n).join());
-  await p.click('[data-apv-f="all"]'); await wait(p, 200);
-  out.filtAll = await p.evaluate(() => document.querySelectorAll('.apv-comp:not([hidden])').length);
-  expect(out.filt === '3' && out.filtAll === 6, 'On the market shows only the listing, All shows every home: ' + JSON.stringify([out.filt, out.filtAll]));
-  await p.click('[data-apv-f="sold"]'); await wait(p, 200);
+  // look 11 (065): the two groups, each with its own cards, numbered straight through
+  out.groups = await p.evaluate(() => Array.from(document.querySelectorAll('.apv-comps')).map(g => (g.dataset.group || '-') + '=' + Array.from(g.querySelectorAll('.apv-comp')).map(c => c.dataset.n).join(',')));
+  expect(out.groups.join('|') === 'sold=1,2,3,4,5|listed=6', 'the homes in two groups, numbered straight through: ' + JSON.stringify(out.groups));
   await p.evaluate(() => document.querySelector('.mk-dot[data-n="3"]').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await wait(p, 900);
   out.dot = await p.evaluate(() => { const c = document.querySelector('.apv-comp[data-n="3"]'), r = c.getBoundingClientRect(); return { shown: !c.hidden, inView: r.top < innerHeight && r.bottom > 0, all: document.querySelectorAll('.apv-comp:not([hidden])').length }; });
   expect(out.dot.shown && out.dot.inView && out.dot.all === 6, 'a price dot opens its home (the list shows everything again): ' + JSON.stringify(out.dot));
@@ -255,7 +252,7 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
       await p.emulateMedia({ media: 'print' }); await wait(p, 300);
       out.print = await p.evaluate(() => { const vis = e => !!e && getComputedStyle(e).display !== 'none' && e.getClientRects().length > 0;
         return { logo: vis(document.querySelector('.apv-logo img.logo-light')), chips: vis(document.querySelector('.apv-jump')), filters: vis(document.querySelector('.apv-filters')), pnav: vis(document.querySelector('.apv-pnav')), carBtn: Array.from(document.querySelectorAll('.apv-car-btn')).some(vis),
-          by: vis(document.querySelector('.apv-by')), swipe: vis(document.querySelector('.apv-evidence .apv-lede.no-print')), hero: (() => { const r = document.querySelector('.apv-hero').getBoundingClientRect(); return { l: Math.round(r.left), w: Math.round(r.width), vw: innerWidth }; })(),
+          by: vis(document.querySelector('.apv-by')), swipe: vis((document.querySelector('.apv-evidence p.no-print .apv-narrow') || {}).parentElement), hero: (() => { const r = document.querySelector('.apv-hero').getBoundingClientRect(); return { l: Math.round(r.left), w: Math.round(r.width), vw: innerWidth }; })(),
           photos: Array.from(document.querySelectorAll('.apv-comp')).map(c => Array.from(c.querySelectorAll('.apv-car img')).filter(vis).length), plans: Array.from(document.querySelectorAll('.apv-plan')).filter(vis).length, open: Array.from(document.querySelectorAll('details.apv-mc')).every(d => d.open), portalBar: vis(document.querySelector('header.top')) }; });
       expect(out.print.by && !out.print.swipe && out.print.hero.l <= 0 && out.print.hero.w >= out.print.hero.vw - 2, 'print: "Prepared for" shown, no swipe wording, the header to the paper\'s edge: ' + JSON.stringify([out.print.by, out.print.swipe, out.print.hero]));
       expect(out.print.logo && !out.print.chips && !out.print.filters && !out.print.pnav && !out.print.carBtn && !out.print.portalBar && out.print.photos.every(n => n <= 1) && out.print.photos.filter(n => n === 1).length === 5 && out.print.plans >= 3 && out.print.open,

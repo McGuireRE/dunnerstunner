@@ -160,7 +160,8 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   expect(hp.length === 3 && s.open && s.src === hp[0] && s.at === '1 of 3' && s.cap === 'Your home, RB 7 Look Road, Rbvale' && s.label === 'Photos of your home', 'the mockup listing\'s photos: ' + JSON.stringify([hp.length, s.at, s.cap, s.label]));
   await p.keyboard.press('Escape');
   // a comparable with a single photo: no previous, next or count
-  await p.click('.apv-comp[data-n="5"] .apv-car-strip img'); s = await st(p);
+  // the for-context home, number 4 since look 11 groups the home for sale last
+  await p.click('.apv-comp[data-comp="C5"] .apv-car-strip img'); s = await st(p);
   expect(s.open && s.at === '' && s.btns.filter(x => x[1]).map(x => x[0]).join() === 'Close', 'one photo: only the close button: ' + JSON.stringify(s.btns));
   await p.keyboard.press('ArrowRight'); s = await st(p); expect(s.open && s.at === '', 'one photo: the arrows do nothing');
   await p.keyboard.press('Escape');
@@ -173,7 +174,8 @@ const GREQ = [], FREQ = [];   // requests to Google's fonts, and to the site's o
   await p.keyboard.press('Escape');
   // presenting
   await p.goto(PB + 'appraisals/AVL/present'); await wait(p, 1400);
-  await p.click('.apv-comp[data-n="3"] .apv-car-strip img:first-child'); s = await st(p);
+  // the home for sale, number 6 since look 11
+  await p.click('.apv-comp[data-comp="C3"] .apv-car-strip img:first-child'); s = await st(p);
   expect(s.open && s.at === '1 of 2' && s.cap === 'RB 8 Sample Crescent', 'presenting: a photo opens the same way: ' + JSON.stringify([s.at, s.cap]));
   await lshot(p, '390_present'); await p.keyboard.press('Escape'); s = await st(p); expect(!s.open, 'presenting: Esc closes');
   await X.ctx.close();
