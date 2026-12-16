@@ -1,6 +1,15 @@
-// A shared "drag to reorder" engine (Tim, 15 December 2026: "this is unworkable ... a drag and drop format"). Behaviour only: it moves
+// A shared "drag to reorder" engine (Tim, 15 December 2026: "this is unworkable ... a drag and drop format"). It moves
 // the items of one container on screen and tells the page the new order; the page decides what to save. Its look is in styles.html
-// (.ord-ghost, .ord-float, .ord-live).
+// (.ord-grid, .ord-tile and the rest, .ord-ghost, .ord-float, .ord-live). Beside the engine are two helpers so every place that holds
+// several pictures draws and wires the same tiles:
+//
+//   DRAGORD.tilesHTML(items, o)   the markup of one grid of tiles. items: [{ id, src, alt, caption, who, badge }].
+//        o: { id, label, ro, rm, first, firstBadge }. ro: nothing movable (numbers and badges only). rm: the text of the x button
+//        ("Remove this photo"), none when absent. first: { tag, more, title, btn, make } adds the "Main" label on the first tile and a
+//        make-first button on the others. firstBadge: a pill shown only on whichever tile is first, so it follows the first place.
+//   DRAGORD.wireTiles(box, o)     wires that grid: dragging, the two arrows, make-first and the x. o: { ro, busy, onOrder(ids, how),
+//        onRemove(id) }; how is { id, by } with by one of 'drag', 'earlier', 'later', 'first'. It saves nothing itself.
+//   DRAGORD.refocus(box, how)     after the page has redrawn the grid, puts focus back on the moved tile's same arrow.
 //
 //   DRAGORD.attach(container, { item, id, onOrder, onPreview, disabled, hold })   returns { destroy() }
 //        container:  the element holding the items (a list or a grid)
@@ -91,5 +100,50 @@
     container.addEventListener('dragstart', e => { if (!off()) e.preventDefault(); });   // the browser's own picture drag must not start
     return { destroy() { clear(); container.removeEventListener('pointerdown', down); } };
   }
-  window.DRAGORD = { attach };
+  // plain text for the markup the helpers write (this file does not depend on app.js)
+  const esc = v => v == null ? '' : String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  function tilesHTML(items, o) {
+    o = o || {}; items = items || []; const ro = !!o.ro, f = o.first;
+    return '<ol class="ord-grid' + (ro ? ' ord-ro' : '') + '" id="' + esc(o.id) + '" aria-label="' + esc(o.label) + '">' + items.map((x, i, L) => {
+      const who = esc(x.who != null && x.who !== '' ? x.who : 'photo ' + (i + 1)), cap = esc(x.caption);
+      return '<li class="ord-tile" data-ord="' + esc(x.id) + '"><div class="ord-pic"><span class="ord-n">' + (i + 1) + '</span>'
+        + (o.rm && !ro ? '<button class="ord-x" type="button" data-ord-rm="' + esc(x.id) + '" aria-label="' + esc(o.rm) + ': ' + who + '" title="Remove"></button>' : '')
+        + (x.src ? '<img src="' + esc(x.src) + '" alt="' + esc(x.alt) + '" draggable="false">' : '<span class="ord-nopic">No picture</span>')
+        + (x.badge ? '<span class="ord-badge">' + esc(x.badge) + '</span>' : '')
+        + (o.firstBadge ? '<span class="ord-badge ord-badge-first">' + esc(o.firstBadge) + '</span>' : '')
+        + '</div><span class="ord-cap" title="' + cap + '">' + cap + '</span><span class="ord-bar">'
+        + (f ? '<span class="ord-first" title="' + esc(f.title) + '">' + esc(f.tag) + '<span class="ord-vh">' + esc(f.more) + '</span></span>' : '')
+        + (ro ? '' : '<button class="btn link" type="button" data-ord-mv="-1" aria-label="Move earlier: ' + who + '" title="Move earlier"' + (i ? '' : ' disabled') + '>&#8592;</button>'
+          + '<button class="btn link" type="button" data-ord-mv="1" aria-label="Move later: ' + who + '" title="Move later"' + (i < L.length - 1 ? '' : ' disabled') + '>&#8594;</button>'
+          + (f ? '<button class="btn link ord-mk" type="button" data-ord-first="' + esc(x.id) + '" aria-label="' + esc(f.make) + ': ' + who + '"' + (i ? '' : ' disabled') + ' title="' + esc(f.make) + '">' + esc(f.btn) + '</button>' : ''))
+        + '</span></li>';
+    }).join('') + '</ol>';
+  }
+  function wireTiles(box, o) {
+    if (!box) return null; o = o || {};
+    const ids = () => Array.from(box.children).filter(c => c.matches('[data-ord]')).map(c => c.dataset.ord);
+    const busy = () => !!o.ro || !!(o.busy && o.busy());
+    const go = (list, how) => { if (!box.isConnected || busy() || !o.onOrder) return; o.onOrder(list, how); };
+    const tileOf = el => el.closest('[data-ord]');
+    box.querySelectorAll('[data-ord-mv]').forEach(b => b.addEventListener('click', () => {
+      const t = tileOf(b), L = ids(), i = L.indexOf(t.dataset.ord), d = +b.dataset.ordMv, j = i + d; if (i < 0 || j < 0 || j >= L.length) return;
+      L.splice(j, 0, L.splice(i, 1)[0]); go(L, { id: t.dataset.ord, by: d < 0 ? 'earlier' : 'later' });
+    }));
+    box.querySelectorAll('[data-ord-first]').forEach(b => b.addEventListener('click', () => {
+      const id = b.dataset.ordFirst, L = ids(), i = L.indexOf(id); if (i < 1) return; L.unshift(L.splice(i, 1)[0]); go(L, { id, by: 'first' });
+    }));
+    box.querySelectorAll('[data-ord-rm]').forEach(b => b.addEventListener('click', () => { if (box.isConnected && !(o.busy && o.busy()) && o.onRemove) o.onRemove(b.dataset.ordRm); }));
+    if (o.ro) return null;
+    return attach(box, { item: '[data-ord]', disabled: () => !!o.ro || !!(o.busy && o.busy()),
+      onPreview: els => els.forEach((el, i) => { const n = el.querySelector('.ord-n'); if (n) n.textContent = i + 1; }),
+      onOrder: list => go(list, { id: null, by: 'drag' }) });
+  }
+  function refocus(box, how) {
+    if (!box || !how || !how.id || how.by === 'drag') return;
+    const tile = Array.from(box.children).find(c => c.dataset && c.dataset.ord === how.id); if (!tile) return;
+    const mv = d => tile.querySelector('[data-ord-mv="' + d + '"]');
+    const want = how.by === 'first' ? [box.querySelector('[data-ord]:first-child [data-ord-mv="1"]')] : how.by === 'earlier' ? [mv(-1), mv(1)] : [mv(1), mv(-1)];
+    const b = want.find(x => x && !x.disabled); if (b) b.focus();
+  }
+  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus };
 })();
