@@ -67,7 +67,7 @@ const SEED = (o) => { const sales = (o && o.noSales) ? [] : SALES();
     property_notes: [] }; };
 // the library holds more home sales than the published monthly totals, and the sentence says so plainly (the review of 6ca24e4)
 const FILE = 'the Dunedin home sales McGuire Real Estate keeps on file.';
-const MORE = ' That list usually holds more sales than the monthly totals above, so the price bands add up to more homes than the "Homes sold" figure.';
+const MORE = ' That list usually holds more sales than the monthly totals above, so the price bands can add up to more homes than the "Homes sold" figure.';
 const SENTENCE_BOTH = ' The middle half of sales and the price bands are worked out from ' + FILE + MORE;
 const asHtml = t => t.replace(/"/g, '&quot;');   // as the report writes it into the page
 

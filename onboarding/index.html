@@ -8790,7 +8790,7 @@ window.JOURNEY_MEDIA_HINTS = {
     const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
     // "keeps on file", not "own record": the library is Tim's copy of recorded sales, not only homes he sold (the second review)
     const rec = 'the ' + area + ' home sales McGuire Real Estate keeps on file.';
-    const more = ' That list usually holds more sales than the monthly totals above, so the price bands add up to more homes than the "Homes sold" figure.';
+    const more = ' That list usually holds more sales than the monthly totals above, so the price bands can add up to more homes than the "Homes sold" figure.';
     if (fromLib && bandsLib) return esc(' The middle half of sales and the price bands are worked out from ' + rec + more);
     if (fromLib) return esc(' The middle half of sales is worked out from ' + rec);
     if (bandsLib) return esc(' The price bands are worked out from ' + rec + more);
