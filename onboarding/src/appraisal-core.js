@@ -1239,8 +1239,9 @@
   // a method that never shows a price, even when one is stored: the listed no-price methods, and his own words that say the same
   // ("Tenders close 12 December", "For sale by negotiation", "P.O.A.", "Set date of sale"). "Negotiable" and "Deadline" count only when
   // they lead, so "Asking price, negotiable" and "No deadline, enquiries over" keep their price. No lookbehind: older phones refuse it.
-  const NO_PRICE = /^(negotiable|deadline)(?![a-z])|(^|[^a-z])(negotiation|by neg|auctions?|tenders?|deadline sale|by deadline|set (sale )?date|price on (request|application)|p\.?o\.?a\.?|expressions? of interest|eoi)(?![a-z])/i;
-  const noPrice = m => NO_PRICE.test(String(m || '').trim());
+  const NO_PRICE = /^(negotiable|deadline)(?![a-z])|(^|[^a-z])(negotiation|by neg|auctions?|tenders?|deadline sale|by deadline|set (sale )?date|price on (request|application)|p\.?o\.?a\.?|expressions? of interest|e\.?o\.?i\.?)(?![a-z])/i;
+  // spaces and line breaks inside the words are squeezed first, as the card's line does, so the card, the graph and the editor agree
+  const noPrice = m => NO_PRICE.test(String(m || '').replace(/\s+/g, ' ').trim());
   // one of the listed methods that carry a price (Enquiries over, Asking price, Offers over), with no price given: the words alone would
   // read as half a sentence, so the card leaves the line out and the checker asks Tim for the price
   const pricedMethod = m => LIST_METHODS.some(x => x[1] && x[0].toLowerCase() === String(m || '').replace(/\s+/g, ' ').trim().toLowerCase());
