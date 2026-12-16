@@ -399,6 +399,8 @@ function q(table){ logCall('from:'+table);
     if(op==='select'&&localStorage.getItem('mockFailTable')===table) throw new Error('Failed to fetch');
     // localStorage mockFailWrite = a table name: writing to it fails, as with no signal
     if(op!=='select'&&localStorage.getItem('mockFailWrite')===table) throw new Error('Failed to fetch');
+    // localStorage mockFailWriteCol = "table.column": only an update that sets that column fails (a save that fails part way)
+    if(op==='update'&&payload){ const fc=String(localStorage.getItem('mockFailWriteCol')||'').split('.'); if(fc[0]===table&&fc[1]&&(fc[1] in payload)) throw new Error('Failed to fetch'); }
     // 026: the views of what stands (read only; security invoker, so the same rules as the tables they read)
     // migration 032: appraisal views are Tim's alone (is_agent() select, insert and update); nobody deletes a row
     if(table==='appraisal_views'&&(!isAgentMe()||op==='delete')) throw new Error('permission denied for table appraisal_views');

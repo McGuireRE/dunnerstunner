@@ -158,6 +158,42 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     expect((await order(p, CA)).join() === o.join() && JSON.stringify((await db(p)).appraisal_media) === snap, 'a failed save: the screen shows the database\'s order, nothing changed: ' + (await order(p, CA)).join());
     expect((await note(p, CA)) === 'Not saved. Check you have signal, then try again.|err', 'and says Not saved: ' + await note(p, CA)); }
 
+  // ── 8b. a save that fails PART WAY, with an old print mark in place (found in review): the photo in print never changes unless the
+  //        whole move saved, the screen shows what is really saved, and it says which of the two happened ──
+  { const CAID = '33333333-cccc-4ccc-8ccc-0000000000a1';
+    const reset = async mark => { await p.evaluate(([cid, mk]) => { const d = JSON.parse(localStorage.getItem('mockdb')); const L = d.appraisal_media.filter(m => m.comp_id === cid).sort((a, b) => a.id < b.id ? -1 : 1); L.forEach((m, i) => { m.cover = m.id === mk; m.position = i + 1; }); localStorage.setItem('mockdb', JSON.stringify(d)); }, [CAID, mark]); await p.goto(comps()); await wait(p, 1300); };
+    expect(CA === CAID, 'sanity: the comparable under test');
+    // (i) the places fail: nothing at all is written, the old print mark stays, the screen is as it was
+    await reset('MA04'); let o = await order(p, CA), snap = JSON.stringify((await db(p)).appraisal_media);
+    expect(o[0] === 'MA04', 'the marked photo shows first: ' + o.join());
+    await setLS(p, { mockFailWriteCol: 'appraisal_media.position' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockFailWriteCol: null });
+    expect(JSON.stringify((await db(p)).appraisal_media) === snap && (await order(p, CA)).join() === o.join() && (await firstBadge(p, CA))[0], 'the places failed: nothing was written, the print mark is still on the same photo, and it is still first: ' + (await order(p, CA)).join());
+    expect((await note(p, CA)) === 'Not saved. Check you have signal, then try again.|err', 'it says Not saved: ' + await note(p, CA));
+    // (ii) the places save but clearing the old mark fails: the marked photo is still the one in print, the rest follow the new places,
+    //      the screen shows exactly that and says only part was saved
+    await setLS(p, { mockFailWriteCol: 'appraisal_media.cover' }); await mouseDrag(p, CA, o[3], o[0]); await setLS(p, { mockFailWriteCol: null });
+    const after = await order(p, CA), held = await dbOrder(p, CA);
+    expect(after[0] === 'MA04' && (await positions(p, CA)).includes('MA04:2C') && after.join() === held.join() && after.join() !== o.join(), 'the mark could not be cleared: the photo in print is still the marked one, and the screen shows the order as saved: ' + after.join() + ' / ' + await positions(p, CA));
+    expect(/^Only part of that move was saved\. The photos are shown as they are saved now: check the order, then move them again\.\|err$/.test((await note(p, CA)) || ''), 'it says only part was saved: ' + await note(p, CA));
+    { const ps = (await db(p)).appraisal_media.filter(m => m.comp_id === CA).map(m => m.position).sort((a, b) => a - b); expect(ps.join() === ps.map((_, i) => i + 1).join(), 'no two photos share a place: ' + ps.join()); }
+    // the same move again, with signal: now it saves whole, and the mark is gone
+    await mouseDrag(p, CA, after[1], after[0]);
+    expect(!(await positions(p, CA)).includes('C') && (await order(p, CA))[0] === after[1] && (await note(p, CA)) === 'Saved. The first photo is the one in print.|ok', 'moved again with signal: saved whole, the mark cleared: ' + await positions(p, CA));
+    // (iii) a photo this screen has not drawn (added in another tab, in the same place as the first): a move puts it after the ones
+    //       just ordered, so no two share a place and nothing unseen jumps ahead
+    await reset(null); o = await order(p, CA);
+    // added through the database while this screen stays as drawn (what another tab does), in place 1, the same place as the first photo
+    out.unseen = await p.evaluate(async cid => { const c = window.supabase.createClient(), path = 'appraisals/AVB/comps/' + cid + '/unseen-rb.jpg';
+      const up = await c.storage.from('appraisal-media').upload(path, new Blob(['x'], { type: 'image/jpeg' }), { contentType: 'image/jpeg', upsert: false });
+      const ins = await c.from('appraisal_media').insert({ appraisal_id: 'AVB', comp_id: cid, path, file_name: 'unseen-rb.jpg', position: 1, source: 'upload' });
+      return { up: up.error ? up.error.message : 'ok', ins: ins.error ? ins.error.message : 'ok' }; }, CA);
+    expect(out.unseen.ins === 'ok' && !(await order(p, CA)).some(x => !o.includes(x)), 'an unseen photo is in the database and not on this screen: ' + JSON.stringify(out.unseen));
+    await mouseDrag(p, CA, o[2], o[0]);
+    { const L = (await db(p)).appraisal_media.filter(m => m.comp_id === CA).sort((a, b) => a.position - b.position), ps = L.map(m => m.position), un = L.find(m => m.file_name === 'unseen-rb.jpg');
+      expect(L[0].id === o[2] && L[1].id === o[0] && un && un.position === L.length && ps.join() === ps.map((_, i) => i + 1).join(), 'the unseen photo goes after the ones just ordered, and no two share a place: ' + L.map(m => m.id.slice(0, 6) + ':' + m.position).join());
+      expect((await order(p, CA)).join() === (await dbOrder(p, CA)).join() && (await order(p, CA))[0] === o[2] && (await order(p, CA)).length === L.length, 'the redrawn screen shows the saved order, the moved photo first, the unseen one now last: ' + (await order(p, CA)).join()); }
+    await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_media = d.appraisal_media.filter(m => m.file_name !== 'unseen-rb.jpg'); localStorage.setItem('mockdb', JSON.stringify(d)); }); await reset(null); }
+
   // ── 9. the sealed copy lists the photos in the order of the tiles, first photo first ──
   { const shown = await order(p, CA);
     // the reorder, then Send through the database's own function: the sealed copy is what the vendor is shown
