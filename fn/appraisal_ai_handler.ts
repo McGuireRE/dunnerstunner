@@ -124,7 +124,8 @@ export async function draftPart(d: AiDeps, body: any, agent: string): Promise<Ou
   const base = { purpose: DRAFT_PURPOSE[part], model: MODEL_DRAFT, input_tokens: usage.input_tokens || 0, output_tokens: usage.output_tokens || 0, appraisal_id: aid, files: 0 };
   const soft = "The AI didn't give a usable draft this time. Try again, or write it yourself.";
   if (!r.ok) { const msg = String(r.body?.error?.message || r.status).slice(0, 300); await d.logAi({ ...base, ok: false, error: msg }, agent); return { status: 200, body: { ok: false, reason: "failed", message: r.status === 401 || /credit|billing/i.test(msg) ? friendly(r.status, msg) : soft } }; }
-  let res: ReturnType<typeof readDraftResult> | null = null; try { res = readDraftResult(part, r.body, inp.inputs.questions); } catch (_) { res = null; }
+  // 066: the compare draft's flags read where Tim set their home (inp.ctx), so a draft that contradicts his scale is flagged for him
+  let res: ReturnType<typeof readDraftResult> | null = null; try { res = readDraftResult(part, r.body, inp.inputs.questions as string[], (inp as { ctx?: { step: number | null; listed: boolean } }).ctx); } catch (_) { res = null; }
   if (!res || res.noTool) { await d.logAi({ ...base, ok: false, error: noToolError(r.body) }, agent); return { status: 200, body: { ok: false, reason: "failed", message: soft } }; }
   await d.logAi({ ...base, ok: true, error: null }, agent);
   const saved = await d.rpc("appraisal_draft_save", { p_appraisal: aid, p_part: part, p_result: res.result, p_inputs: inp.inputs, p_model: MODEL_DRAFT, p_actor: agent });

@@ -392,7 +392,10 @@ function q(table){ logCall('from:'+table);
     insert(p){op='insert';payload=p;return b;}, update(p){op='update';payload=p;return b;}, delete(){op='delete';return b;},
     eq(k,v){filters.push(r=>r[k]===v);return b;}, neq(k,v){filters.push(r=>r[k]!==v);return b;}, gt(k,v){filters.push(r=>r[k]>v);return b;}, gte(k,v){filters.push(r=>r[k]>=v);return b;}, lt(k,v){filters.push(r=>r[k]<v);return b;}, is(k,v){filters.push(r=>(v===null?r[k]==null:r[k]===v));return b;}, in(k,vs){filters.push(r=>vs.includes(r[k]));return b;},
     order(k,o){order=[k,o&&o.ascending===false?-1:1]; (orders||=[]).push(order); return b;}, limit(){return b;}, single(){single=true;return b;},
-    then(res,rej){ if(localStorage.getItem('trHang')==='1'&&table==='user_language') return; try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
+    then(res,rej){ if(localStorage.getItem('trHang')==='1'&&table==='user_language') return;
+      // 066: mockCompDelay = ms a comparable's update takes to answer (written when it answers), to see a tap made while one is saving
+      const cd=table==='appraisal_comps'&&op==='update'?+localStorage.getItem('mockCompDelay')||0:0; if(cd){ setTimeout(()=>{ try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } },cd); return; }
+      try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
   };
   function run(){
     // localStorage mockFailTable = a table name: reading it fails, as with a dropped connection or a database error
@@ -3457,7 +3460,11 @@ function apprAiInvoke(o){ const b=(o&&o.body)||{}; c2Log(Object.assign({fn:'doc-
       const logS=(ok_)=>(DB.ai_calls||=[]).push({id:(DB.ai_calls.length+1),at:now(),purpose:'appraisal compare draft',model:'claude-sonnet-5-5',ok:ok_,files:0,appraisal_id:av.id,agent:S.user.email});
       if(m==='fail'){ logS(false); save(); return ok({ok:false,reason:'failed',message:"The AI didn't give a usable draft this time. Try again, or write it yourself."}); }
       const R=JSON.parse(localStorage.getItem('draftResult_compare')||'null')||{text:'This home ('+cp.address+') has '+(cp.bedrooms||'some')+' bedrooms; yours has the bigger section.',private_note:'',problems:[]}; logS(true);
-      const row={id:uid(),appraisal_id:av.id,part,result:R,inputs:{comp:cp.id,questions:[],facts:[],visit_notes:false},model:'claude-sonnet-5-5',made_by:S.user.email,made_at:now()}; (DB.appraisal_drafts||=[]).push(row); save();
+      // 066: what the draft read of the scale and chips, as the function records it (counts and a flag, never the chips' words)
+      const sold_=cp.status==='sold'||cp.status==='context', NN=window.APPR&&window.APPR.NEVER_NAMED, lif=(cp.compare_lifted||[]).filter(x=>!(NN&&NN.test(x))&&!['Superior presentation','Renovated kitchen','Renovated bathroom','Sunny or sheltered','Indoor-outdoor flow','Garage, sleepout, extras','Superior location','Views','Outdoor living'].includes(x)).length+(cp.compare_lifted||[]).filter(x=>['Superior presentation','Renovated kitchen','Renovated bathroom','Sunny or sheltered','Indoor-outdoor flow','Garage, sleepout, extras','Superior location','Views','Outdoor living'].includes(x)).length;
+      const hl=sold_?(cp.compare_held||[]).filter(x=>!(NN&&NN.test(x))).length:0, hw=sold_&&(cp.compare_held||[]).some(x=>NN&&NN.test(x));
+      const inp={comp:cp.id,questions:[],facts:[],visit_notes:false}; if(Number.isInteger(cp.compare_step)) inp.scale=true; if(lif) inp.lifted=Math.min(12,lif); if(hl) inp.held=Math.min(12,hl); if(hw) inp.held_work=true;
+      const row={id:uid(),appraisal_id:av.id,part,result:R,inputs:inp,model:'claude-sonnet-5-5',made_by:S.user.email,made_at:now()}; (DB.appraisal_drafts||=[]).push(row); save();
       return ok({ok:true,draft_id:row.id,part,result:R}); }
     const IB=k=>/^ib_/.test(k)||k==='ideal_for'||/^story_/.test(k), NEVER=['client_heart','tim_price_fit','tim_motivation_fit','tim_time_fit'];
     const ans=(DB.qa_answers||[]).filter(x=>x.property_id===av.property_id&&!NEVER.includes(x.question_key));
