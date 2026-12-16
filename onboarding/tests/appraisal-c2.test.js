@@ -140,7 +140,7 @@ const READING = { report: { source: 'relab', title: 'RB Invented Comparables Rep
   out.kept = await note(p, 'cmpPh-CM1'); d = await db(p);
   const med = d.appraisal_media.filter(m => m.comp_id === 'CM1');
   expect(/^Kept 2 photos from the listing\. 2 left out and deleted\.\|ok$/.test(out.kept || '') && med.length === 2 && med.every(m => m.source === 'url' && m.page_url === 'https://listings.example.com/rb/7' && /^https:\/\/photos\.example\.com\//.test(m.source_url)) && Object.keys(d.storage_objects).filter(k => /\/comps\/CM1\/fetch-/.test(k)).length === 2, 'kept ones filed with their links; the rest deleted: ' + out.kept);
-  expect((await p.$$eval('[data-cmp="CM1"] .cmp-photos img', l => l.length)) === 2 && !(await p.$('#cmpFetchBox')), 'the kept photos show on the comparable');
+  expect((await p.$$eval('[data-cmp="CM1"] .cmp-ord img', l => l.length)) === 2 && !(await p.$('#cmpFetchBox')), 'the kept photos show on the comparable');
   // the pack's photo links; closing deletes what was fetched
   await p.click('#cmpFetch-CM1'); await wait(p, 400); await p.click('#cfFetchHints'); await wait(p, 900);
   d = await db(p); expect(/^Fetched 1 photo\./.test((await note(p, 'cfFetchHints')) || '') && Object.keys(d.storage_objects).filter(k => /\/comps\/CM1\/fetch-/.test(k)).length === 3, 'the pack\'s photo link fetched');

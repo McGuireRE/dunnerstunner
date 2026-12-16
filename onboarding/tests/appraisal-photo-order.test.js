@@ -81,7 +81,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   const picRoute = async ctx => ctx.route(u => /\.jpg(\?|$)/.test(u.toString()) && !u.toString().startsWith(PK), r => { const m = /(P\d\d)/.exec(r.request().url()), n = m ? +m[1].slice(1) : 0;
     r.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="${COLS[n % COLS.length]}"/><rect x="40" y="170" width="320" height="90" fill="rgba(255,255,255,.35)"/><text x="200" y="130" font-size="90" text-anchor="middle" fill="#fff" font-family="sans-serif">${n}</text></svg>` }); });
   const order = p => p.$$eval('#absOrder [data-ord]', l => l.map(x => x.dataset.ord));
-  const centre = async (p, id) => { await p.evaluate(() => { document.querySelector('#absOrder').scrollIntoView({ block: 'start' }); window.scrollBy(0, -130); }); return p.$eval(`#absOrder [data-ord="${id}"] .abs-oi`, e => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); };
+  const centre = async (p, id) => { await p.evaluate(() => { document.querySelector('#absOrder').scrollIntoView({ block: 'start' }); window.scrollBy(0, -130); }); return p.$eval(`#absOrder [data-ord="${id}"] .ord-pic`, e => { const b = e.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; }); };
   const saved = async p => ((await av(p)).setup.home || {}).photos || [];
   // a mouse drag: press, move in steps, let go
   const mouseDrag = async (p, from, to) => { const a = await centre(p, from), z = await centre(p, to); await p.mouse.move(a.x, a.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) await p.mouse.move(a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8); await wait(p, 100); await p.mouse.up(); await wait(p, 300); };
@@ -109,21 +109,21 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   await choose(p, 11);
   // ── 1. the thumbnails, in order, with a number, the room or caption, and the first marked the main photo ──
   expect(JSON.stringify(await order(p)) === JSON.stringify(ids(11)), 'the chosen photos are in the order ticked: ' + (await order(p)).join());
-  expect(!(await p.$('#absOrder li button[data-abup]:not([aria-label^="Move earlier"])')) && !!(await p.$('#absOrder [data-ord] img')), 'each is a picture with a labelled move-earlier button');
-  out.captions = await p.$$eval('#absOrder [data-ord]', l => l.map(x => x.querySelector('.abs-on').textContent + ':' + x.querySelector('.abs-oc').textContent));
+  expect(!(await p.$('#absOrder li button[data-ord-mv="-1"]:not([aria-label^="Move earlier"])')) && !!(await p.$('#absOrder [data-ord] img')), 'each is a picture with a labelled move-earlier button');
+  out.captions = await p.$$eval('#absOrder [data-ord]', l => l.map(x => x.querySelector('.ord-n').textContent + ':' + x.querySelector('.ord-cap').textContent));
   expect(out.captions.join() === '1:Kitchen, Bench,2:Living, Morning sun,3:,4:,5:Bedroom,6:,7:Bathroom, New vanity,8:,9:,10:Garden, Back lawn,11:', 'numbers, and the room and caption under each, nothing when there is none: ' + out.captions.join('|'));
   expect(await noUndefined(p), 'nothing prints undefined, null or NaN for a photo with no room or caption');
-  const mainShown = await p.$$eval('#absOrder .abs-main', l => l.map(x => !!x.offsetParent)); expect(mainShown[0] && mainShown.slice(1).every(v => !v), 'only the first is marked Main photo');
+  const mainShown = await p.$$eval('#absOrder .ord-first', l => l.map(x => !!x.offsetParent)); expect(mainShown[0] && mainShown.slice(1).every(v => !v), 'only the first is marked Main photo');
   expect(!(await side(p)), '390 px: no sideways scroll with 11 photos'); 
-  expect((await p.$$('#absOrder .abs-ob button:not([disabled])')).length > 0 && !(await p.$eval('#absOrder', e => /\bUp\b|\bDown\b/.test(e.innerText))), 'no more anonymous Up and Down rows');
+  expect((await p.$$('#absOrder .ord-bar button:not([disabled])')).length > 0 && !(await p.$eval('#absOrder', e => /\bUp\b|\bDown\b/.test(e.innerText))), 'no more anonymous Up and Down rows');
 
   // ── 2. a mouse drag: photo 3 to place 1; the others shift while it is held; the saved order is the new one ──
   { const a = await centre(p, 'P03'), z = await centre(p, 'P01'); await p.mouse.move(a.x, a.y); await p.mouse.down(); for (let i = 1; i <= 8; i++) await p.mouse.move(a.x + (z.x - a.x) * i / 8, a.y + (z.y - a.y) * i / 8); await wait(p, 100);
-    out.during = await order(p); out.floating = await p.evaluate(() => ({ float: !!document.querySelector('.ord-float'), ghost: document.querySelectorAll('.ord-ghost').length, nums: [...document.querySelectorAll('#absOrder .abs-on')].map(x => x.textContent).join() }));
+    out.during = await order(p); out.floating = await p.evaluate(() => ({ float: !!document.querySelector('.ord-float'), ghost: document.querySelectorAll('.ord-ghost').length, nums: [...document.querySelectorAll('#absOrder .ord-n')].map(x => x.textContent).join() }));
     await shotOrder(p, 'order-dragging.png', true); await p.mouse.up(); await wait(p, 300); }
   expect(out.during.slice(0, 3).join() === 'P03,P01,P02' && out.floating.float && out.floating.ghost === 1 && out.floating.nums === '1,2,3,4,5,6,7,8,9,10,11', 'while held: the others shift to show the place, a picture follows, the numbers keep up: ' + JSON.stringify(out));
   expect((await order(p)).join() === 'P03,P01,P02,P04,P05,P06,P07,P08,P09,P10,P11' && !(await p.$('.ord-float')), 'dropped: photo 3 is now first, nothing left floating: ' + (await order(p)).join() + ' float=' + (await p.$$('.ord-float')).length);
-  expect(await p.$$eval('#absOrder .abs-on', l => l.map(x => x.textContent).join()) === '1,2,3,4,5,6,7,8,9,10,11', 'the numbers follow the new order');
+  expect(await p.$$eval('#absOrder .ord-n', l => l.map(x => x.textContent).join()) === '1,2,3,4,5,6,7,8,9,10,11', 'the numbers follow the new order');
   expect(/Saved/.test(await saveSections(p) || ''), 'saved after the drag');
   expect((await saved(p)).join() === 'P03,P01,P02,P04,P05,P06,P07,P08,P09,P10,P11', 'the saved order after "Save and write the appraisal" is the new order: ' + (await saved(p)).join());
   const sv = await saved(p); expect(sv.every(x => typeof x === 'string'), 'the same plain list of photo ids as before');
@@ -162,17 +162,17 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
 
   // ── 6. the arrows, Make main and Remove, for anyone who cannot drag ──
   await p.goto(sections()); await wait(p, 1000); let o = await order(p);
-  expect(await p.$eval(`[data-ord="${o[0]}"] [data-abup]`, e => e.disabled) && await p.$eval(`[data-ord="${o[o.length - 1]}"] [data-abdn]`, e => e.disabled) && !(await p.$eval(`[data-ord="${o[0]}"] [data-abdn]`, e => e.disabled)), 'move earlier is off on the first, move later is off on the last');
-  expect(await p.$eval(`[data-ord="${o[0]}"] [data-abmk]`, e => e.disabled), 'Make main is off on the main photo');
-  await p.click(`[data-ord="${o[0]}"] [data-abdn]`); await wait(p, 200); let o2 = await order(p);
+  expect(await p.$eval(`[data-ord="${o[0]}"] [data-ord-mv="-1"]`, e => e.disabled) && await p.$eval(`[data-ord="${o[o.length - 1]}"] [data-ord-mv="1"]`, e => e.disabled) && !(await p.$eval(`[data-ord="${o[0]}"] [data-ord-mv="1"]`, e => e.disabled)), 'move earlier is off on the first, move later is off on the last');
+  expect(await p.$eval(`[data-ord="${o[0]}"] [data-ord-first]`, e => e.disabled), 'Make main is off on the main photo');
+  await p.click(`[data-ord="${o[0]}"] [data-ord-mv="1"]`); await wait(p, 200); let o2 = await order(p);
   expect(o2[0] === o[1] && o2[1] === o[0], 'move later: the first goes to place 2');
   expect(await p.evaluate(id => document.activeElement && document.activeElement.closest('[data-ord]') && document.activeElement.closest('[data-ord]').dataset.ord === id, o[0]), 'focus stays with the photo that moved');
-  await p.click(`[data-ord="${o[0]}"] [data-abup]`); await wait(p, 200); expect(JSON.stringify(await order(p)) === JSON.stringify(o), 'move earlier puts it back');
-  const lastId = o[o.length - 1]; await p.click(`[data-ord="${lastId}"] [data-abup]`); await wait(p, 200); o2 = await order(p); expect(o2[o.length - 2] === lastId, 'move earlier on the last');
-  await p.click(`[data-ord="${lastId}"] [data-abdn]`); await wait(p, 200); expect(JSON.stringify(await order(p)) === JSON.stringify(o), 'and the last again');
-  await p.click(`[data-ord="${o[4]}"] [data-abmk]`); await wait(p, 200); o2 = await order(p); expect(o2[0] === o[4] && o2.slice(1).join() === o.filter(x => x !== o[4]).join(), 'Make main puts it first, the rest keep their order');
+  await p.click(`[data-ord="${o[0]}"] [data-ord-mv="-1"]`); await wait(p, 200); expect(JSON.stringify(await order(p)) === JSON.stringify(o), 'move earlier puts it back');
+  const lastId = o[o.length - 1]; await p.click(`[data-ord="${lastId}"] [data-ord-mv="-1"]`); await wait(p, 200); o2 = await order(p); expect(o2[o.length - 2] === lastId, 'move earlier on the last');
+  await p.click(`[data-ord="${lastId}"] [data-ord-mv="1"]`); await wait(p, 200); expect(JSON.stringify(await order(p)) === JSON.stringify(o), 'and the last again');
+  await p.click(`[data-ord="${o[4]}"] [data-ord-first]`); await wait(p, 200); o2 = await order(p); expect(o2[0] === o[4] && o2.slice(1).join() === o.filter(x => x !== o[4]).join(), 'Make main puts it first, the rest keep their order');
   expect(/Saved/.test(await saveSections(p) || '') && JSON.stringify(await saved(p)) === JSON.stringify(o2), 'saved after Make main');
-  const rm = o2[3]; await p.click(`[data-ord="${rm}"] [data-abrm]`); await wait(p, 300); const o3 = await order(p);
+  const rm = o2[3]; await p.click(`[data-ord="${rm}"] [data-ord-rm]`); await wait(p, 300); const o3 = await order(p);
   expect(o3.length === o2.length - 1 && !o3.includes(rm) && !(await p.isChecked(`[data-abp="${rm}"]`)), 'Remove unticks the photo above and takes it out of the order');
   expect(o3.join() === o2.filter(x => x !== rm).join(), 'the others stay in order');
   expect(/Saved/.test(await saveSections(p) || '') && JSON.stringify(await saved(p)) === JSON.stringify(o3), 'saved after Remove');
@@ -181,7 +181,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   // ── 7. a sent appraisal: the thumbnails in order, nothing can be dragged or moved ──
   await p.goto(sections('AVS')); await wait(p, 1000);
   expect((await order(p)).join() === 'P02,P01,P03', 'a sent appraisal shows its photos in order: ' + (await order(p)).join());
-  expect(!(await p.$('#absOrder button')) && !(await p.$('#absOrder [data-abup]')), 'a sent appraisal: no arrows, no Make main, no Remove');
+  expect(!(await p.$('#absOrder button')) && !(await p.$('#absOrder [data-ord-mv="-1"]')), 'a sent appraisal: no arrows, no Make main, no Remove');
   { const a = await centre(p, 'P03'), z = await centre(p, 'P02'); await p.mouse.move(a.x, a.y); await p.mouse.down(); await p.mouse.move(a.x + 5, a.y + 5); await p.mouse.move(z.x, z.y, { steps: 6 }); const f = await p.$('.ord-float'); await p.mouse.up(); await wait(p, 200);
     expect(!f && (await order(p)).join() === 'P02,P01,P03', 'a sent appraisal: dragging does nothing'); }
   expect((await db(p)).appraisal_views.find(v => v.id === 'AVS').setup.home.photos.join() === 'P02,P01,P03', 'and nothing about it changed');
@@ -190,8 +190,8 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
 
   // ── 8. 17 photos, most with no room: three across at 390 px, five or six across on a desktop; light, dark, and the sizes of the controls ──
   const lay = async (p, label) => { const r = await p.$eval('#absOrder', e => { const L = [...e.children], tops = [...new Set(L.map(x => Math.round(x.getBoundingClientRect().top + scrollY)))]; const t0 = L[0].getBoundingClientRect(), o = e.getBoundingClientRect();
-      const small = [...e.querySelectorAll('.abs-ob button:not([disabled]), .abs-rm')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
-      const hs = L.map(x => Math.round(x.getBoundingClientRect().height)), cap = [...e.querySelectorAll('.abs-oc')].filter(c => c.offsetParent).map(c => c.getBoundingClientRect().height);
+      const small = [...e.querySelectorAll('.ord-bar button:not([disabled]), .ord-x')].map(b => { const q = b.getBoundingClientRect(); return Math.min(q.width, q.height); });
+      const hs = L.map(x => Math.round(x.getBoundingClientRect().height)), cap = [...e.querySelectorAll('.ord-cap')].filter(c => c.offsetParent).map(c => c.getBoundingClientRect().height);
       return { n: L.length, rows: tops.length, across: L.filter(x => Math.round(x.getBoundingClientRect().top) === Math.round(t0.top)).length, height: Math.round(o.height), tile: Math.round(t0.width), minTap: Math.round(Math.min(...small)), tileH: [...new Set(hs)].join('/'), capMax: Math.max(0, ...cap) }; }); out[label] = r; return r; };
   X = await mk(390, 'light'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 17);
   { const r = await lay(p, 'layout390'); expect(r.n === 17 && r.across === 3 && r.rows === 6, '390 px: 17 photos, three across: ' + JSON.stringify(r)); expect(r.minTap >= 34, 'every arrow, Main link and x has at least 34 px wide and 36 high: ' + r.minTap); expect(r.capMax < 20, 'room and caption on one line'); }
@@ -202,7 +202,7 @@ const SEED = () => ({ properties: [prop('P1', 'RB 3 Home Road, Rbvale'), prop('P
   await X.ctx.close();
   X = await mk(390, 'dark'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 17);
   expect(!(await side(p)), 'dark, 390 px: no sideways scroll'); await shotOrder(p, 'order-390-dark.png');
-  { const bg = await p.$eval('.abs-ot', e => getComputedStyle(e).backgroundColor); out.darkTile = bg; expect(/rgb\(34, 33, 32\)/.test(bg), 'dark: the thumbnail card is dark: ' + bg); }
+  { const bg = await p.$eval('.ord-tile', e => getComputedStyle(e).backgroundColor); out.darkTile = bg; expect(/rgb\(34, 33, 32\)/.test(bg), 'dark: the thumbnail card is dark: ' + bg); }
   await X.ctx.close();
   X = await mk(1100, 'dark'); p = X.p; await X.ctx.addInitScript(SWAP); await picRoute(X.ctx); await signIn(p, mkSeed()); await p.goto(sections()); await wait(p, 1200); await choose(p, 17);
   { const r = await lay(p, 'layoutDesktop'); expect(r.n === 17 && (r.across === 5 || r.across === 6) && r.rows <= 4, 'desktop: 17 photos, five or six across, at most four rows: ' + JSON.stringify(r)); expect(r.minTap >= 34, 'desktop: tap areas at least 34 px'); }

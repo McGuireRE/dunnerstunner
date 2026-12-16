@@ -265,8 +265,8 @@ const PACK = o => Object.assign({ format: 'mre.reviews/1', profile: 'Tim McGuire
   expect(!/RB-OWNER-NAME/.test(await p.textContent('#absHome')) && /2 bedrooms plus study/.test(await p.textContent('#absHome')), 'the key details never offer the Relab owners; the rooms read as Tim called them');
   out.factTicks = await p.$$eval('[data-abf]', l => l.map(x => x.dataset.abf + ':' + x.checked)); expect(out.factTicks.join() === 'rooms:true,pType:true,pLand:false,pHeat:true', 'ticked as on the profile, the rooms on: ' + out.factTicks.join());
   await tick(p, '[data-abp="D3"]'); await wait(p, 300); await tick(p, '[data-abp="D1"]'); await wait(p, 300);
-  await p.click('[data-abup="1"]'); await wait(p, 300);
-  expect(JSON.stringify(await p.$$eval('#absOrder [data-ord] .abs-oc', l => l.map(x => x.textContent))) === JSON.stringify(['Kitchen, Bench', 'Living, Fireplace']), 'Tim orders the photos (thumbnails, the arrow under the second one)');
+  await p.click('[data-ord]:nth-child(2) [data-ord-mv="-1"]'); await wait(p, 300);
+  expect(JSON.stringify(await p.$$eval('#absOrder [data-ord] .ord-cap', l => l.map(x => x.textContent))) === JSON.stringify(['Kitchen, Bench', 'Living, Fireplace']), 'Tim orders the photos (thumbnails, the arrow under the second one)');
   await tick(p, '[data-abf="pLand"]'); await setLS(p, { draftResult_ad: AD }); await p.click('#absadDraft'); await wait(p, 700);
   d = await db(p); out.adInputs = d.appraisal_drafts.find(x => x.part === 'ad').inputs;
   expect(out.adInputs.facts.join() === 'pType,pLand,pHeat', 'the advertisement is drafted from the ticked key details: ' + out.adInputs.facts.join());

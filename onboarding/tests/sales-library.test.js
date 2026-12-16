@@ -401,7 +401,7 @@ const SEED = () => ({ properties: [
     await p.evaluate(s => localStorage.setItem('mockdb', s), JSON.stringify(D0));
     const bring = id => p.evaluate(i => { const e = document.getElementById('cmpBring-' + i); return e ? { text: e.querySelector('.cmp-bring-t').textContent, state: e.dataset.state, retry: !!document.getElementById('cmpBringBtn-' + i), full: e.textContent.replace(/\s+/g, ' ').trim() } : null; }, id);
     const mediaOf = async cid => ((await db(p)).appraisal_media || []).filter(m => m.comp_id === cid).sort((x, y) => x.position - y.position);
-    const rowOf = addr => p.evaluate(a => { const li = Array.from(document.querySelectorAll('li[data-cmp]')).find(l => l.querySelector('strong').textContent.startsWith(a)); return li ? { id: li.dataset.cmp, photos: li.querySelectorAll('.cmp-photos figure').length, bring: (li.querySelector('.cmp-bring') || {}).textContent || null, note: (li.querySelector('.cmp-priv') || {}).textContent || '' } : null; }, addr);
+    const rowOf = addr => p.evaluate(a => { const li = Array.from(document.querySelectorAll('li[data-cmp]')).find(l => l.querySelector('strong').textContent.startsWith(a)); return li ? { id: li.dataset.cmp, photos: li.querySelectorAll('.cmp-ord [data-ord]').length, bring: (li.querySelector('.cmp-bring') || {}).textContent || null, note: (li.querySelector('.cmp-priv') || {}).textContent || '' } : null; }, addr);
     const logOf = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockSlDownLog') || '[]'));
     const SH = path.join(__dirname, 'out');
     await p.goto(PB + 'appraisals/AVL/comps'); await wait(p, 1500);
