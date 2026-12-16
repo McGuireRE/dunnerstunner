@@ -242,7 +242,16 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   expect(S.NEVER_NAMED.source === win.APPR.NEVER_NAMED.source && S.NEVER_NAMED.flags === win.APPR.NEVER_NAMED.flags, '066: the never-named words are the same in the function and the portal');
   expect(S.NEVER_HELD.source === win.APPR.NEVER_HELD.source && S.NEVER_HELD.flags === win.APPR.NEVER_HELD.flags, '066: the wider held-back words are the same in the function and the portal');
   { const probe = ['Roof needs replacing', 'New roof', 'Flooded with light', 'Wet basement', 'Busy road', 'Council requisition', 'Drainage issues', 'Uneven section'];
-    expect(probe.map(x => S.neverHeld(x)).join() === probe.map(x => win.APPR.neverHeld(x)).join(), '066: neverHeld answers the same in the function and the portal'); }
+    expect(probe.map(x => S.neverHeld(x)).join() === probe.map(x => win.APPR.neverHeld(x)).join(), '066: neverHeld answers the same in the function and the portal');
+    const probe2 = probe.concat(['Building site next door', 'Flood zone', 'Insurance issues', 'Earthquake-prone', 'Apartment building', 'Steep driveway']);
+    expect(S.HELD_OUT.source === win.APPR.HELD_OUT.source && S.HELD_OUT.flags === win.APPR.HELD_OUT.flags && probe2.map(x => S.heldKind(x)).join() === probe2.map(x => win.APPR.heldKind(x)).join(), '066: the left-out words and heldKind are the same in the function and the portal'); }
+  // after the third review: a reason about a hazard, the neighbours or insurance is left out, and is never turned into "some work"
+  { const h3 = S.heldWords(['Building site next door', 'Flood zone', 'Insurance issues', 'Earthquake-prone', 'Steep driveway']);
+    expect(h3.work === false && JSON.stringify(h3.words) === JSON.stringify(['a steep driveway']), '066: left-out reasons are neither sent nor called work: ' + JSON.stringify(h3));
+    const h4 = S.heldWords(['Building site next door', "Builder's report", 'Rewire needed', 'Sagging floor']);
+    expect(h4.work === true && !h4.words.length, '066: more of his own building words collapse to the work flag: ' + JSON.stringify(h4));
+    await draftWith({ compare_step: -1, compare_held: ['Flood zone', 'Building site next door'] }); const d3 = sentOf(), s3 = calls.filter(c => c[0] === 'appraisal_draft_save').pop();
+    expect(!('buyers_allowed_for_some_work' in d3) && !('what_held_this_home_back' in d3) && !/flood|building site/i.test(JSON.stringify(d3)) && !s3[1].p_inputs.held_work && !s3[1].p_inputs.held, '066: a left-out reason reaches the model in no form: ' + JSON.stringify([d3.what_held_this_home_back, s3[1].p_inputs])); }
   expect(!/\(\?<[=!]/.test(S.NEVER_NAMED.source) && !/\(\?<[=!]/.test(S.NEVER_HELD.source) && !/\(\?<[=!]/.test(S.NO_PRICE.source), '066: no lookbehind');
   // after the second review: more of his own words for what held a home back collapse to the work flag; good news on the lifted side stays
   { const more = ['Water ingress', 'Wet basement', 'Moisture issues', 'Land slip', 'Unstable ground', 'Uneven floors', 'Needs re-stumping', 'Monolithic cladding', 'Roof needs replacing', 'Not to code', 'LIM issues', 'Notice to fix', 'Old wiring', 'Soak hole', 'Blocked pipes', 'Plumbing problems', 'EQC claim', 'Quake damage', 'Uninsurable', 'Requires remediation', 'P lab', 'Bowing walls', 'Out of plumb'];
@@ -259,6 +268,10 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   expect(!f.problems.length, '066: its own price, rounded, has no flag: ' + JSON.stringify(f.problems));
   for (const t of ['This home is like yours, which could fetch 650 grand.', 'This home is like yours, which may sit in the 600s.', 'This home is like yours, worth six hundred and fifty thousand.']) {
     f = await flagsOf(1, t); expect(f.problems.filter(p => /dollar figure that is not this home's own/.test(p)).length === 1 && f.text === t, '066: a price for theirs in more shapes is flagged: ' + t + ' ' + JSON.stringify(f.problems)); }
+  for (const t of ['This home is one in a million for presentation, while yours has the bigger section.', 'This home has a thousand square metres of garden, and yours has the sun.', 'This home has a million-dollar view, and yours has the bigger section.']) {
+    f = await flagsOf(-1, t); expect(!f.problems.length, '066: an amount in words that is not a price raises nothing: ' + t + ' ' + JSON.stringify(f.problems)); }
+  f = await flagsOf(-1, 'This home is flooded in light and floods of sun reach its deck, which gave it a slight edge over yours.');
+  expect(!f.problems.length, '066: light and sun flooding in is not a flood: ' + JSON.stringify(f.problems));
   f = await flagsOf(-1, 'This home, a villa from the 1900s, has 118 m² and three bedrooms, like yours.');
   expect(!f.problems.length, '066: a decade is not a price: ' + JSON.stringify(f.problems));
   // comparable: a draft that gives each home an edge in something is balanced, and is not flagged

@@ -851,11 +851,16 @@ export const HELD_WORDS: Record<string, string> = {
   "Too little living for the bedrooms": "less living space than its bedrooms suggest", "Parking": "limited parking" };
 // never named in writing, whatever the chip's words (Tim: building, consent and drainage issues): only "buyers allowed for some work".
 // The same patterns as APPR.NEVER_NAMED and APPR.NEVER_HELD in onboarding/src/appraisal-core.js (a test keeps them in step). Whole words, no lookbehind.
-export const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|sign-?offs?|notice to fix|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|water (ingress|damage)|moisture|structural(ly)?|foundations?|subsid(ed|ing|ence)|flood(s|ed|ing)?(?! with)|asbestos|meth|methamphetamine|contaminat(ed|ion)|remediat(e|ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?)(?![a-z])/i;
+export const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|sign-?offs?|notice to fix|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|water (ingress|damage)|moisture|structural(ly)?|foundations?|subsid(ed|ing|ence)|flood(s|ed|ing)?(?! (with|in|of|by) (natural |morning |afternoon |evening |all-day |the )?(light|sun|sunshine|sunlight))|asbestos|meth|methamphetamine|contaminat(ed|ion)|remediat(e|ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?)(?![a-z])/i;
 // a wider list for what HELD a home back only: there a catch costs nothing (the reason becomes "buyers allowed for some work"),
 // while on the lifted side and in a draft's own words these stay ("New roof", "Rewired", "Recently re-piled" are good news)
-export const NEVER_HELD = /(^|[^a-z])(council (issues?|notices?|problems?|requisitions?)|requisitions?|to code|lim|soak ?holes?|gully ?traps?|plumbing|pipes?|wet basement|water (issues?|problems?)|sinking|unstable|uneven floors?|bowing|out of plumb|(land)?slips?|slip-prone|(re-?)?pil(es?|ing|ed)|(re-?)?stump(s|ed|ing)?|retaining|earthquakes?|quakes?|eqc|seismic|p-? ?lab|uninsurable|crack(s|ed|ing)?|illegal(ly)?|cladding|monolithic|(re-?)?wir(ing|ed)|(re-?)?roof(s|ed|ing)?)(?![a-z])/i;
+export const NEVER_HELD = /(^|[^a-z])(council (issues?|notices?|problems?|requisitions?)|requisitions?|to code|lim|soak ?holes?|gully ?traps?|plumbing|pipes?|wet basement|water (issues?|problems?)|sinking|unstable|uneven floors?|bowing|out of plumb|(land)?slips?|slip-prone|(re-?)?pil(es?|ing|ed)|(re-?)?stump(s|ed|ing)?|retaining|earthquakes?|quakes?|eqc|seismic|p-? ?lab|crack(s|ed|ing)?|illegal(ly)?|cladding|monolithic|re-?wir(e|ing|ed)|wiring|(re-?)?roof(s|ed|ing)?|builder'?s?|unauthori[sz]ed|owner-?built|diy|unlevel|out of level|(sloping|sagging|sunken) floors?|sunken|movement in|underpinn(ing|ed)|spouting|downpipes?|ponding|pooling|condensation|scrim|harditex|chimneys?|water under|wet underfloor|(un)?insur(e|ed|ance|able)|liquefaction|hazards?)(?![a-z])/i;
 export const neverHeld = (x: string): boolean => NEVER_NAMED.test(x) || NEVER_HELD.test(x);
+// a held-back reason that is about a hazard, the neighbours or insurance, not work on the home itself: left out of the draft, and
+// never turned into "buyers allowed for some work" (which would not be true of it)
+export const HELD_OUT = /(^|[^a-z])(next door|next to|nearby|neighbou?r(s|ing|hood)?|across the (road|street)|over the (road|fence)|sites?|zones?|plains?|prone|risk|hazards?|junk|rubbish|(un)?insur(e|ed|ance|able)|liquefaction|(apartment|commercial|office|industrial|school|church|tall|high-rise) buildings?)(?![a-z])/i;
+// what a held-back reason becomes: 'work' (only "buyers allowed for some work"), 'out' (left out), or '' (sent in soft words)
+export const heldKind = (x: string): string => (neverHeld(x) ? (HELD_OUT.test(x) ? "out" : "work") : "");
 const chipList = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x) => typeof x === "string").map((x) => clean(x, 80)).filter(Boolean);
 // a standard chip is known by its label whatever its case or spacing, so a label saved a little differently still gets its soft words
 const chipKey = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
@@ -872,7 +877,7 @@ export function liftedWords(v: unknown): string[] {
 export function heldWords(v: unknown): { words: string[]; work: boolean } {
   const out: string[] = []; let work = false;
   const soft = softOf(HELD_WORDS);
-  chipList(v).forEach((x) => { if (neverHeld(x)) { work = true; return; } const w = soft(x) || x; if (!out.includes(w)) out.push(w); });
+  chipList(v).forEach((x) => { const k = heldKind(x); if (k) { if (k === "work") work = true; return; } const w = soft(x) || x; if (!out.includes(w)) out.push(w); });
   return { words: out.slice(0, 12), work };
 }
 // a home for sale's price goes only where its card shows it: the page's rule (onboarding/src/appraisal-core.js LIST_METHODS, NO_PRICE and
@@ -952,7 +957,12 @@ export function moneyIn(text: string): number[] {
   return out;
 }
 // a price hinted at in words: "the mid six hundreds", "the high 600s", "in the 600s", "six hundred and fifty thousand", "a million"
-const VAGUE_PRICE = /\b(low|lower|mid|middle|high|upper)[ -](to[ -](low|mid|high)[ -])?((one|two|three|four|five|six|seven|eight|nine)[ -])?(hundreds|millions?)\b|\b(low|lower|mid|middle|high|upper)[ -]\$?\d00s\b|\$\d00s\b|\b(in|into|around|about|near) the \$?\d00s\b|\b(a|one|two|three|four|five|six|seven|eight|nine|ten|hundred|[a-z]+ty([ -][a-z]+)?) (thousand|million)\b/i;
+const VAGUE_PRICE = /\b(low|lower|mid|middle|high|upper)[ -](to[ -](low|mid|high)[ -])?((one|two|three|four|five|six|seven|eight|nine)[ -])?(hundreds|millions?)\b|\b(low|lower|mid|middle|high|upper)[ -]\$?\d00s\b|\$\d00s\b|\b(in|into|around|about|near) the \$?\d00s\b/i;
+// an amount in words ("six hundred and fifty thousand", "a million") is a price only beside a price word in the same sentence, so "one in
+// a million" and "a thousand square metres" raise nothing
+const SPELLED_AMOUNT = /\b(a|one|two|three|four|five|six|seven|eight|nine|ten|hundred|[a-z]+ty([ -][a-z]+)?) (thousand|million)\b(?![ -]dollar[ -](view|outlook))(?! (square |sq )?(metres?|m2|m²|little|reasons?|times))/i;
+const PRICE_WORD = /\$|\b(dollars?|sold|sells?|selling|fetch(ed|es)?|worth|price[ds]?|valued?|offers?|paid|pay|asking|reach(ed|es)?)\b/i;
+const spelledPrice = (t: string) => t.split(/[.!?;]+/).some((x) => SPELLED_AMOUNT.test(x) && PRICE_WORD.test(x));
 // a figure the draft may quote: one it was given, or that figure rounded as people say it ("$560k" for $562,500, "$1.2 million" for $1,235,000)
 const sig2 = (n: number) => { if (!(n > 0)) return n; const p = Math.pow(10, Math.floor(Math.log10(n)) - 1); return Math.round(n / p) * p; };
 const figureOk = (n: number, ok: number[]) => ok.some((o) => n === o || (o > 0 && (Math.abs(n - o) <= o * 0.01 || n === sig2(o))));
@@ -969,7 +979,7 @@ export function compareFlags(text: string, ctx?: { step?: number | null; listed?
   // a price for their home: any dollar figure that is not one the draft was given (this home's own price or rating valuation, or their
   // rating valuation where Tim shows it), or a price hinted at in words. This home's own price beside "yours" is the normal comparison.
   if (ctx && Array.isArray(ctx.figures)) { const ok = ctx.figures.map((n) => Math.round(Number(n)));
-    if (moneyIn(t).some((n) => !figureOk(n, ok)) || VAGUE_PRICE.test(t)) out.push("It gives a dollar figure that is not this home's own. The wording never gives a price for their home: check the figure, or take it out."); }
+    if (moneyIn(t).some((n) => !figureOk(n, ok)) || VAGUE_PRICE.test(t) || spelledPrice(t)) out.push("It gives a dollar figure that is not this home's own. The wording never gives a price for their home: check the figure, or take it out."); }
   return out;
 }
 // ctx (066, compare only): { step: where Tim set their home (-3 to 3, or null), listed: a home still for sale, figures: the dollar

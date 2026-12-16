@@ -364,12 +364,34 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   // another tab drafts this row again (the draft row and the new wording land in the database behind this page)
   await behind(v, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_text = 'This home is superior to yours.'; c.compare_ticked = false;
     d.appraisal_drafts.push({ id: 'dr-elsewhere', appraisal_id: '${AV}', part: 'compare', result: { text: 'This home is superior to yours.', private_note: '', problems: [${JSON.stringify(PROB)}] }, inputs: { comp: '${S2}', questions: [], facts: [], visit_notes: false }, model: 'x', made_by: '${TIM}', made_at: new Date(Date.now() + 1000).toISOString() });`);
-  await v.click(`#cmpTick-${S2}`, { force: true }); await wait(v, 900);
+  // two chips tapped just before the tick (the first still saving): the tick is refused, the taps are kept
+  await v.evaluate(() => localStorage.setItem('mockCompDelay', '500'));
+  await chip(v, S2, 'l', 'Views', 0); await chip(v, S2, 'l', 'Renovated kitchen', 0);
+  await v.click(`#cmpTick-${S2}`, { force: true }); await wait(v, 3500); await v.evaluate(() => localStorage.removeItem('mockCompDelay'));
   let c2g = await cmpOf(v, S2), b2g = await blk(v, S2);
+  expect(c2g.compare_lifted.join('|') === 'Views|Renovated kitchen' && b2g.on.join('|') === 'Renovated kitchen|Views', 'chips tapped with a tick that is refused are saved and still shown: ' + JSON.stringify([c2g.compare_lifted, b2g.on]));
   out.guard = { shownBefore, ticked: c2g.compare_ticked, text: c2g.compare_text, tick: b2g.tick, note: b2g.note, kind: b2g.noteKind, line: b2g.line, flags: await flagsOn(v, S2), pill: b2g.pill };
   expect(/one more bedroom/.test(shownBefore) && c2g.compare_ticked === false && c2g.compare_text === 'This home is superior to yours.', 'wording changed elsewhere is not ticked by a tick on a page that showed other words: ' + JSON.stringify(out.guard));
-  expect(b2g.tick === false && !b2g.pill && /Not ticked: its wording changed since this page was drawn\. Read it again here, then tick it\./.test(b2g.note) && b2g.noteKind === 'err' && /superior to yours/.test(b2g.line), 'he is told, the row shows the newer wording, and nothing is ticked: ' + JSON.stringify(out.guard));
+  expect(b2g.tick === false && !b2g.pill && /Not ticked: its wording changed since you opened this page\. Read it again here, then tick it\./.test(b2g.note) && b2g.noteKind === 'err' && /superior to yours/.test(b2g.line), 'he is told, the row shows the newer wording, and nothing is ticked: ' + JSON.stringify(out.guard));
   expect(out.guard.flags && out.guard.flags[0] === PROB, 'and the newer draft\'s own warning shows with it: ' + JSON.stringify(out.guard.flags));
+  // a later draft that never reached the row (no signal, or ticked meanwhile) does not hide the warning about the words that are there
+  await edit(v, `d.appraisal_drafts.push({ id: 'dr-lost', appraisal_id: '${AV}', part: 'compare', result: { text: 'This home and yours are much alike in every way.', private_note: '', problems: [] }, inputs: { comp: '${L1}', questions: [], facts: [], visit_notes: false }, model: 'x', made_by: '${TIM}', made_at: new Date(Date.now() + 5000).toISOString() });`);
+  await openComps(v);
+  out.lostDraft = { l1: await flagsOn(v, L1), text: (await cmpOf(v, L1)).compare_text };
+  expect(/inferior to yours/.test(out.lostDraft.text) && out.lostDraft.l1 && out.lostDraft.l1[0] === PROB, 'the row still holds the first draft, so its warning still shows though a later draft exists: ' + JSON.stringify(out.lostDraft));
+  // the check read the scale where it was when drafted: once the scale moves, the note says so
+  const oldNote = (pg, id) => pg.evaluate(cid => !!document.querySelector('#cmpFlags-' + cid + ' .cmp-flags-old'), id);
+  expect((await oldNote(v, L1)) === false, 'scale not moved since the draft: the note stands as it is');
+  await step(v, L1, 1);
+  expect((await oldNote(v, L1)) === true && /Draft it again to check it against where the scale is now/.test(await v.evaluate(id => document.getElementById('cmpFlags-' + id).textContent, L1)), 'scale moved since the draft: the note says it was checked at the old setting');
+  expect(!(await side(v)), 'no sideways scroll with the longer note');
+  // held-back hints: on a sold home a building reason says "some work", a reason about the neighbours or a hazard says it is left out;
+  // on a home for sale only the for-sale hint shows (no drawback is written at all)
+  await edit(v, `d.appraisal_comps.find(c => c.id === '${S3}').compare_held = ['Drainage issues', 'Building site next door', 'Steep driveway']; d.appraisal_comps.find(c => c.id === '${L1}').compare_held = ['Drainage issues', 'Flood zone'];`);
+  await openComps(v);
+  out.heldHints = { sold: (await blk(v, S3)).hints, sale: (await blk(v, L1)).hints };
+  expect(out.heldHints.sold.some(h => /buyers allowed for some work/.test(h)) && out.heldHints.sold.some(h => /hazard, the neighbours or insurance is left out of the draft/.test(h)), 'a sold home: both hints: ' + JSON.stringify(out.heldHints.sold));
+  expect(out.heldHints.sale.some(h => /still for sale steers the verdict only/.test(h)) && !out.heldHints.sale.some(h => /some work|left out of the draft/.test(h)), 'a home for sale: only the for-sale hint: ' + JSON.stringify(out.heldHints.sale));
   // the words on the screen, unchanged in the database, tick as before
   await edit(v, `d.appraisal_comps.find(c => c.id === '${S3}').compare_text = 'This home and yours are much alike.';`);
   await openComps(v);
@@ -385,14 +407,28 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   await edit(v, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_ticked = false; c.compare_step = null;`);
   await openComps(v);
   await v.click(`#cmpEdit-${S1}`); await wait(v, 500);
-  await v.evaluate(() => localStorage.setItem('mockCompDelay', '1200'));
+  await v.evaluate(() => { localStorage.setItem('mockCompDelay', '600'); localStorage.setItem('mockCompFormDelay', '1500'); });
   await v.evaluate(() => { const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); });
   await wait(v, 150);
   await v.evaluate(id => { const bt = document.querySelector(`#cmpStp-${id} .stp-b[data-stp-v="2"]`); if (bt) bt.click(); }, S1);
-  await wait(v, 5000); await v.evaluate(() => localStorage.removeItem('mockCompDelay'));
+  await wait(v, 5000); await v.evaluate(() => { localStorage.removeItem('mockCompDelay'); localStorage.removeItem('mockCompFormDelay'); });
   let c1g = await cmpOf(v, S1);
-  out.race = { step: c1g.compare_step, ticked: c1g.compare_ticked };
-  expect(!(c1g.compare_step === 2 && c1g.compare_ticked === true), 'a move of the scale during an Edit save never leaves the new step beside ticked wording: ' + JSON.stringify(out.race));
+  out.race = { step: c1g.compare_step, ticked: c1g.compare_ticked, note: await v.evaluate(id => (document.getElementById('bn-cmpEdit-' + id) || {}).textContent || '', S1) };
+  // (the form's update is made to answer 1.5 seconds slower than the tap's: without the one queue it would land last and tick the wording beside the new step)
+  expect(c1g.compare_step === 2 && c1g.compare_ticked === false, 'a move of the scale during an Edit save lands after it and unticks: ' + JSON.stringify(out.race));
+  expect(/Saved\. You moved the scale while it saved, so the wording is unticked\./.test(out.race.note), 'and the Saved message says the wording is unticked: ' + out.race.note);
+  // (e) a comparable from the Sales library: a figure changed in the form is first saved in the library; a move of the scale tapped
+  // during that lands before the form's own update, and the form's tick (read before the move) does not put the tick back
+  await edit(v, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_ticked = false; c.compare_step = null; c.sale_id = 'MS1'; (d.sale_corrections = d.sale_corrections || []); (d.property_notes = d.property_notes || []);
+    d.market_sales = [{ id: 'MS1', suburb: 'Saint Clair', sold_on: c.sold_on, price: c.price, address: '12 Sample Street', bedrooms: 2, bathrooms: 1, floor_m2: 110, land_m2: 640, property_type: 'House', days_to_sell: 20, method: 'Deadline sale', living_areas: null, listing_id: null, photos: [], photos_earlier: false, field_sources: {}, source: 'reinz', source_ref: 'RB-R1', gathered_at: c.created_at, left_out: false, created_at: c.created_at, updated_at: c.created_at }];`);
+  await openComps(v);
+  await v.click(`#cmpEdit-${S1}`); await wait(v, 500);
+  await v.evaluate(id => { document.querySelector('#cfBeds').value = '4'; const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); document.querySelector(`#cmpStp-${id} .stp-b[data-stp-v="-1"]`).click(); }, S1);
+  await wait(v, 2500);
+  d = await db(v); c1g = d.appraisal_comps.find(c => c.id === S1);
+  out.libRace = { step: c1g.compare_step, ticked: c1g.compare_ticked, corrections: (d.sale_corrections || []).length };
+  expect(out.libRace.corrections >= 1, 'the figure was saved in the Sales library first: ' + JSON.stringify(out.libRace));
+  expect(c1g.compare_step === -1 && c1g.compare_ticked === false, 'a move of the scale during the library save is not ticked over by the form: ' + JSON.stringify(out.libRace));
   await V.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

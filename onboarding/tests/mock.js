@@ -394,7 +394,8 @@ function q(table){ logCall('from:'+table);
     order(k,o){order=[k,o&&o.ascending===false?-1:1]; (orders||=[]).push(order); return b;}, limit(){return b;}, single(){single=true;return b;},
     then(res,rej){ if(localStorage.getItem('trHang')==='1'&&table==='user_language') return;
       // 066: mockCompDelay = ms a comparable's update takes to answer (written when it answers), to see a tap made while one is saving
-      const cd=table==='appraisal_comps'&&op==='update'?+localStorage.getItem('mockCompDelay')||0:0; if(cd){ setTimeout(()=>{ try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } },cd); return; }
+      // mockCompFormDelay = more ms for the Edit form's own update (the one that carries the address), so it answers after a tap sent later
+      const cd=table==='appraisal_comps'&&op==='update'?(+localStorage.getItem('mockCompDelay')||0)+(payload&&'address' in payload?+localStorage.getItem('mockCompFormDelay')||0:0):0; if(cd){ setTimeout(()=>{ try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } },cd); return; }
       try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
   };
   function run(){
@@ -3462,7 +3463,7 @@ function apprAiInvoke(o){ const b=(o&&o.body)||{}; c2Log(Object.assign({fn:'doc-
       const R=JSON.parse(localStorage.getItem('draftResult_compare')||'null')||{text:'This home ('+cp.address+') has '+(cp.bedrooms||'some')+' bedrooms; yours has the bigger section.',private_note:'',problems:[]}; logS(true);
       // 066: what the draft read of the scale and chips, as the function records it (counts and a flag, never the chips' words)
       const sold_=cp.status==='sold'||cp.status==='context', NN=window.APPR&&window.APPR.NEVER_NAMED, LIFT=(window.PLISTS&&window.PLISTS.COMP_LIFTED)||[], lif=(cp.compare_lifted||[]).filter(x=>LIFT.includes(x)||!(NN&&NN.test(x))).length;
-      const NH=x=>!!(window.APPR&&window.APPR.neverHeld&&window.APPR.neverHeld(x)), hl=sold_?(cp.compare_held||[]).filter(x=>!NH(x)).length:0, hw=sold_&&(cp.compare_held||[]).some(NH);
+      const HK=x=>(window.APPR&&window.APPR.heldKind?window.APPR.heldKind(x):''), hl=sold_?(cp.compare_held||[]).filter(x=>!HK(x)).length:0, hw=sold_&&(cp.compare_held||[]).some(x=>HK(x)==='work');
       const inp={comp:cp.id,questions:[],facts:[],visit_notes:false}; if(Number.isInteger(cp.compare_step)){ inp.scale=true; inp.step=cp.compare_step; } if(lif) inp.lifted=Math.min(12,lif); if(hl) inp.held=Math.min(12,hl); if(hw) inp.held_work=true;
       const row={id:uid(),appraisal_id:av.id,part,result:R,inputs:inp,model:'claude-sonnet-5-5',made_by:S.user.email,made_at:now()}; (DB.appraisal_drafts||=[]).push(row); save();
       return ok({ok:true,draft_id:row.id,part,result:R}); }

@@ -13855,8 +13855,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!failed && comps.length) { try { await fvExtras(); } catch (_) { } }
     // 066: what the draft's own check said about each comparison (kept with the draft, appraisal_drafts): shown on the row for as long as
     // the row still holds that very wording, so a warning is never lost in a passing message or by "Draft all"
+    // Every draft of a comparison is kept, oldest first: the row shows the newest one whose words it still holds, so a later draft that
+    // never reached the row (no signal, or ticked meanwhile) does not hide the warning about the words that are there.
     const cmpFlags = {};
-    if (!failed && comps.length && rec.status !== 'sent') { try { ((await must(sb.from('appraisal_drafts').select('result,inputs,made_at').eq('appraisal_id', id).eq('part', 'compare').order('made_at'))) || []).forEach(x => { const k = x && x.inputs && x.inputs.comp; if (k) cmpFlags[k] = x.result || {}; }); } catch (_) { } }
+    const cmpFlagsRead = async () => { const got = {}; ((await must(sb.from('appraisal_drafts').select('result,inputs,made_at').eq('appraisal_id', id).eq('part', 'compare').order('made_at'))) || []).forEach(x => { const k = x && x.inputs && x.inputs.comp; if (k) (got[k] = got[k] || []).push({ result: x.result || {}, step: Number.isInteger(x.inputs.step) ? x.inputs.step : null }); });
+      Object.keys(cmpFlags).forEach(k => { delete cmpFlags[k]; }); Object.assign(cmpFlags, got); };
+    if (!failed && comps.length && rec.status !== 'sent') { try { await cmpFlagsRead(); } catch (_) { } }
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#cmpPage')) return;
     if (gen !== CMP_GEN) return;   // a newer redraw has been asked for since this one read the database: that one draws
@@ -13943,8 +13947,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const liftHead = step != null && step < 0 && smaller(c) ? 'Smaller than theirs, yet stronger. What lifted it?' : 'What lifted this home?', heldHead = 'What held this home back?';
       const says = step == null ? (ro ? 'Not set.' : 'Not set yet. Tap where their home sits.') : 'Theirs is ' + CMP_STEPS.find(x => x[0] === step)[1].toLowerCase();
       const scale = STEPSCALE.html({ id: 'cmpStp-' + c.id, steps: CMP_STEPS, value: step, ends: ['Inferior', 'Comparable', 'Superior'], labelledby: 'cmpScH-' + c.id, disabled: ro });
-      const heldHints = () => (listed && s.compare_held.length ? `<p class="small cmp-hint" id="cmpHintSale-${cid}">A drawback of a home still for sale steers the verdict only. It is never written.</p>` : '')
-        + (s.compare_held.some(x => APPR.neverHeld(x)) ? `<p class="small cmp-hint" id="cmpHintNever-${cid}">Building, consent and drainage issues are never named in writing: the wording says only that buyers allowed for some work.</p>` : '');
+      // a home for sale: no drawback is written at all, so only that hint. A sold home: a building, consent or drainage reason becomes
+      // "buyers allowed for some work"; one about a hazard, the neighbours or insurance (no work on the home itself) is left out
+      const heldHints = () => (listed ? (s.compare_held.length ? `<p class="small cmp-hint" id="cmpHintSale-${cid}">A drawback of a home still for sale steers the verdict only. It is never written.</p>` : '')
+        : (s.compare_held.some(x => APPR.heldKind(x) === 'work') ? `<p class="small cmp-hint" id="cmpHintNever-${cid}">Building, consent and drainage issues are never named in writing: the wording says only that buyers allowed for some work.</p>` : '')
+        + (s.compare_held.some(x => APPR.heldKind(x) === 'out') ? `<p class="small cmp-hint" id="cmpHintOut-${cid}">A reason about a hazard, the neighbours or insurance is left out of the draft.</p>` : ''));
       const section = k => { const isL = k === 'l', list = isL ? L : H, on = isL ? s.compare_lifted : s.compare_held, name = isL ? 'comp_lifted' : 'comp_held';
         return `<h4 id="cmpChH-${k}-${cid}">${esc(isL ? liftHead : heldHead)}</h4><div class="cmp-chips" role="group" aria-labelledby="cmpChH-${k}-${cid}" data-cmp-chips="${k}">${list.map(x => `<button type="button" class="cmp-chip" data-cmp-chip="${k}" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`
           + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary>Add your own</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>`
@@ -13955,12 +13962,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const roChips = [['What lifted this home', s.compare_lifted], ['What held this home back', s.compare_held]].filter(x => x[1].length).map(x => `<p class="small cmp-hint">${esc(x[0])}: ${esc(x[1].join(', '))}.</p>`).join('');
       const tag = step != null ? APPR.edgeTag(step) : '';
       // what the draft's own check said, only while the row still holds the drafted wording word for word
-      const fl = cmpFlags[c.id], flags = !ro && hasT && fl && String(fl.text || '').trim() === String(c.compare_text || '').trim() ? (Array.isArray(fl.problems) ? fl.problems : []).filter(x => typeof x === 'string' && x.trim()) : [];
+      const fl = !ro && hasT ? (cmpFlags[c.id] || []).filter(x => String(x.result.text || '').trim() === String(c.compare_text || '').trim()).pop() : null;
+      const flags = fl ? (Array.isArray(fl.result.problems) ? fl.result.problems : []).filter(x => typeof x === 'string' && x.trim()) : [];
+      // the draft's check read the scale where it was then: once the scale has moved, the note says so
+      const flagsOld = !!fl && flags.length > 0 && fl.step !== step;
       return `<div class="cmp-scale" id="cmpScale-${cid}" data-cmp-scale="${cid}"><h4 id="cmpScH-${cid}">Their home, against this one</h4>${scale}
         <p class="cmp-says" id="cmpSays-${cid}"><strong>${esc(says)}</strong>${step != null && !ro ? `<button class="btn link" type="button" data-cmp-clear id="cmpClear-${cid}">Clear</button>` : ''}</p>
         ${ro ? roChips : section(first) + (showSecond ? section(second) : `<button class="btn link cmp-more" type="button" data-cmp-more="${second}" id="cmpMore-${cid}">${esc(second === 'l' ? 'What lifted this home?' : heldHead)}</button>`)}
         ${hasT ? `<p class="small cmp-cmpline"><strong>How it compares${s.compare_ticked ? '' : ' (not ticked yet)'}:</strong> ${esc(c.compare_text)}</p>` : ''}
-        ${flags.length ? `<div class="card warnc tight cmp-flags" id="cmpFlags-${cid}"><p class="small" style="margin:0 0 4px"><strong>Check this draft before you tick it:</strong></p><ul class="small">${flags.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+        ${flags.length ? `<div class="card warnc tight cmp-flags" id="cmpFlags-${cid}"><p class="small" style="margin:0 0 4px"><strong>Check this draft before you tick it:</strong></p><ul class="small">${flags.map(x => `<li>${esc(x)}</li>`).join('')}</ul>${flagsOld ? '<p class="small cmp-flags-old" style="margin:4px 0 0">This was checked with the scale where it was when drafted. Draft it again to check it against where the scale is now.</p>' : ''}</div>` : ''}
         ${hasT && !ro ? `<label class="choice cb cmp-tick"><input type="checkbox" data-cmp-tick id="cmpTick-${cid}"${s.compare_ticked ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Show this to the vendor</span></span></label>` : ''}
         ${hasT && tag ? `<p class="small cmp-sees" id="cmpSees-${cid}">The vendor will see: "${esc(tag)}"${s.compare_ticked ? '' : ', once ticked'}</p>` : ''}
         <p class="small btn-note cmp-scale-note" id="cmpScNote-${cid}" role="status" aria-live="polite"${S.note ? ` data-kind="${S.note[1]}"` : ''}>${S.note ? esc(S.note[0]) : ''}</p></div>`;
@@ -14087,14 +14097,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // a tick is only ever of the wording this page shows: the update finds no row when the wording was drafted or changed elsewhere
         // meanwhile, and then the row is read again and he is told, with nothing ticked
         const shown = String((scComp(cid) || {}).compare_text || '');
-        let error = null, data = null; try { let qy = sb.from('appraisal_comps').update(upd).eq('id', cid); if (upd.compare_ticked === true) qy = qy.eq('compare_text', shown); ({ data, error } = await qy.select()); } catch (e) { error = e; }
-        if (!error && !(data && data.length) && upd.compare_ticked === true) { let fresh = null; try { fresh = ((await must(sb.from('appraisal_comps').select('*').eq('id', cid))) || [])[0]; } catch (_) { fresh = null; }
-          // and what the draft's own check said of that newer wording, where it was a draft, so its note shows with it
-          if (fresh) { try { ((await must(sb.from('appraisal_drafts').select('result,inputs,made_at').eq('appraisal_id', id).eq('part', 'compare').order('made_at'))) || []).forEach(x => { const k = x && x.inputs && x.inputs.comp; if (k) cmpFlags[k] = x.result || {}; }); } catch (_) { } }
-          if (fresh) { const c0 = scComp(cid); if (c0) Object.assign(c0, fresh); S.saved = cmpScOf(fresh); S.want = cmpScOf(fresh); scSay(cid, 'Not ticked: its wording changed since this page was drawn. Read it again here, then tick it.', 'err'); scDraw(cid); return; } }
-        if (!error && !(data && data.length)) error = { message: 'this comparable is no longer here. Open the page again.' };
-        if (error) { S.want = cmpScCopy(S.saved); scSay(cid, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); scDraw(cid); return; }
-        S.saved = Object.assign(cmpScCopy(S.saved), upd);
+        const put = async (u, guard) => { try { let qy = sb.from('appraisal_comps').update(u).eq('id', cid); if (guard) qy = qy.eq('compare_text', shown); const { data, error } = await qy.select(); return { error, n: (data || []).length }; } catch (e) { return { error: e, n: 0 }; } };
+        const lost = error => { S.want = cmpScCopy(S.saved); scSay(cid, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); scDraw(cid); };
+        // a tick goes as its own guarded update, after the scale and chips sent with it (which never depend on the wording), so a tick
+        // that is refused loses none of his taps. A step sent before it unticks first, as every write of the step does.
+        const tickOn = upd.compare_ticked === true, rest = Object.assign({}, upd);
+        if (tickOn) { delete rest.compare_ticked; if ('compare_step' in rest) rest.compare_ticked = false; }
+        if (Object.keys(rest).length) { const r = await put(rest, false); if (r.error || !r.n) return lost(r.error || { message: 'this comparable is no longer here. Open the page again.' }); S.saved = Object.assign(cmpScCopy(S.saved), rest); }
+        if (!tickOn) return;
+        const r = await put({ compare_ticked: true }, true); if (r.error) return lost(r.error);
+        if (r.n) { S.saved = Object.assign(cmpScCopy(S.saved), { compare_ticked: true }); return; }
+        // no row held the wording this page shows: read it again, with what the draft's own check said of the newer wording
+        let fresh = null; try { fresh = ((await must(sb.from('appraisal_comps').select('*').eq('id', cid))) || [])[0]; } catch (e) { return lost(e); }
+        if (!fresh) return lost({ message: 'this comparable is no longer here. Open the page again.' });
+        try { await cmpFlagsRead(); } catch (_) { }
+        // what the database holds now, keeping any tap made since this save began (its own save is still to come)
+        const c0 = scComp(cid), nw = cmpScOf(fresh); if (c0) Object.assign(c0, fresh);
+        CMP_SC_KEYS.forEach(k => { if (JSON.stringify(S.want[k]) !== JSON.stringify(w[k])) nw[k] = S.want[k]; });
+        if (nw.compare_step !== cmpScOf(fresh).compare_step) nw.compare_ticked = false;
+        S.saved = cmpScOf(fresh); S.want = nw;
+        scSay(cid, fresh.compare_ticked ? 'Its wording changed since you opened this page, and it is ticked. Read it again here.' : 'Not ticked: its wording changed since you opened this page. Read it again here, then tick it.', 'err'); scDraw(cid);
       }).catch(() => { }).finally(() => { S.busy--; });
       return S.q; };
     const scChange = (cid, patch, why, focus) => { const S = CMP_SC[cid], c = scComp(cid); if (!S || !c) return;
@@ -14295,6 +14317,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
+      // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
+      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, formTick = !!row_.compare_ticked; let movedUntick = false;
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
@@ -14306,15 +14330,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // before any tap made while it saves, so the two never race and the screen drawn afterwards shows what the database holds
       try {
         if (isNew) await must(sb.from('appraisal_comps').insert(Object.assign({ appraisal_id: rec.id, position: comps.length ? Math.max(...comps.map(c => c.position || 0)) + 1 : 1 }, row_)).select());
-        else { const eid = CMP_EDIT, Sq = CMP_SC[eid], put = () => must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+        else { const eid = CMP_EDIT, Sq = CMP_SC[eid];
+          // a move of the scale saved since the form was read (while a Sales library figure was being corrected, say) has unticked the
+          // wording: the form's own tick, read before that move, must not put it back
+          const put = () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false; return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select()); };
           if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
-            Sq.saved.compare_ticked = !!row_.compare_ticked; Sq.want.compare_ticked = Sq.want.compare_step !== Sq.saved.compare_step ? false : !!row_.compare_ticked; await Sq.q; }
+            Sq.saved.compare_ticked = !!row_.compare_ticked; Sq.want.compare_ticked = Sq.want.compare_step !== Sq.saved.compare_step ? false : !!row_.compare_ticked; await Sq.q;
+            movedUntick = formTick && !!row_.compare_text && !Sq.saved.compare_ticked; }
           else await put(); }
       } catch (e) { cs.disabled = false; return fail(cs, e); }
       const at = isNew ? 'cmpAdd' : 'cmpEdit-' + CMP_EDIT; CMP_EDIT = null;
-      again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.', 'ok');
+      again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.' + (movedUntick ? ' You moved the scale while it saved, so the wording is unticked. Read it again, then tick it.' : ''), 'ok');
     });
     $$('[data-cmp-hide]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpHide); atBtn(b, 'Saving...', 'busy');
       try { await must(sb.from('appraisal_comps').update({ shown: c.shown === false }).eq('id', c.id).select()); } catch (e) { return fail(b, e); }
