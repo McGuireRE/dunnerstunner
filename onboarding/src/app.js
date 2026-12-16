@@ -13851,7 +13851,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : [c.price ? APPR.dollars(c.price) : '', c.sold_on ? 'sold ' + fmtDate(c.sold_on) : '', APPR.ringWords(c.ring)].filter(Boolean).join(', ');
     // 065: a home for sale's marketing method, picked from a short list or in Tim's own words (stored in method, as before)
     const lsKey = m => { const t = String(m || '').trim(); if (!t) return ''; const k = APPR.LIST_METHODS.find(x => x[0].toLowerCase() === t.toLowerCase()); return k ? k[0] : 'other'; };
-    const lsPriced = k => !k || k === 'other' || !!(APPR.LIST_METHODS.find(x => x[0] === k) || [])[1];
+    // does the method carry an advertised price? A listed method by its own flag; his own words by the card's own rule (APPR.noPrice), so
+    // the price box shows exactly when the vendor's card would show the price
+    const lsPriced = (k, words) => !k || (k === 'other' ? !APPR.noPrice(words) : !!(APPR.LIST_METHODS.find(x => x[0] === k) || [])[1]);
+    const LS_NO_PRICE = 'This method shows no price, so none is asked for.';
     const LS_OPTS = [['', 'Not set yet']].concat(APPR.LIST_METHODS.map(x => [x[0], x[0]]), [['other', 'Other (your own words)']]);
     const domHint = typed => typed ? 'Your figure. Clear it to work it out from the date.' : 'Worked out from the date';
     const srcName = k => (CMP_SRC.find(s => s[0] === k) || CMP_SRC[0])[1];
@@ -13860,7 +13863,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const saleFields = (px, v) => { const k = lsKey(v.method), dd = APPR.daysOnMarket(Object.assign({}, v, { days_on_market: null }), domAt), typed = v.days_on_market != null && v.days_on_market !== '';
       return `<div class="row2 stack"><div><label class="f" for="${px}Method">Marketing method</label><select id="${px}Method" data-ls-method="${px}">${LS_OPTS.map(([a, t]) => `<option value="${esc(a)}"${a === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
         <div id="${px}OwnWrap"${k === 'other' ? '' : ' hidden'}><label class="f" for="${px}Own">In your own words</label><input type="text" id="${px}Own" maxlength="100" value="${esc(k === 'other' ? v.method : '')}" placeholder="Price by negotiation"></div></div>
-        <div class="row2 stack"><div id="${px}PriceWrap"${lsPriced(k) ? '' : ' hidden'}><label class="f" for="${px}Price">Advertised price</label><input type="text" id="${px}Price" inputmode="decimal" value="${esc(v.price == null ? '' : v.price)}" placeholder="$"></div><div></div></div>
+        <div class="row2 stack"><div id="${px}PriceWrap"${lsPriced(k, v.method) ? '' : ' hidden'}><label class="f" for="${px}Price">Advertised price</label><input type="text" id="${px}Price" inputmode="decimal" value="${esc(v.price == null ? '' : v.price)}" placeholder="$"></div><div></div></div>
+        <p class="small" id="${px}NoPrice" style="margin:0 0 8px"${lsPriced(k, v.method) ? ' hidden' : ''}>${esc(LS_NO_PRICE)}</p>
         <div class="row2"><div><label class="f" for="${px}Listed">Date listed</label><input type="date" id="${px}Listed" data-ls-listed="${px}" value="${esc(v.listed_on || '')}"></div>
           <div><label class="f" for="${px}Dom">Days on market</label><input type="text" id="${px}Dom" data-ls-dom="${px}" inputmode="numeric" pattern="[0-9]*" value="${esc(typed ? v.days_on_market : '')}" placeholder="${dd != null ? dd : ''}"><p class="small cmp-dom-hint" id="${px}DomHint" style="margin:4px 0 0">${esc(domHint(typed))}</p></div></div>`; };
     const saleForm = () => `<div class="card tight cmp-editor" id="cmpSaleForm"><h3 style="margin-top:0">Add a home for sale</h3>
@@ -14100,8 +14104,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 065: "Add a home for sale", typed by hand (never read from a listing site)
     $('#cmpSaleOpen').addEventListener('click', () => { CMP_EDIT = CMP_EDIT === 'sale' ? null : 'sale'; again().then(() => { const i = $('#cfsAddr'); if (i) i.focus({ preventScroll: true }); }); });
     const lsMethod = px => { const k = $('#' + px + 'Method').value; return k === 'other' ? $('#' + px + 'Own').value.replace(/\s+/g, ' ').trim() : k; };
-    $$('[data-ls-method]').forEach(s0 => s0.addEventListener('change', () => { const px = s0.dataset.lsMethod, k = s0.value;
-      $('#' + px + 'OwnWrap').hidden = k !== 'other'; $('#' + px + 'PriceWrap').hidden = !lsPriced(k); }));
+    // the price box follows the method as he picks it or types his own words
+    const lsPriceShow = px => { const k = $('#' + px + 'Method').value, p = lsPriced(k, $('#' + px + 'Own').value); $('#' + px + 'PriceWrap').hidden = !p; $('#' + px + 'NoPrice').hidden = p; };
+    $$('[data-ls-method]').forEach(s0 => { const px = s0.dataset.lsMethod;
+      s0.addEventListener('change', () => { $('#' + px + 'OwnWrap').hidden = s0.value !== 'other'; lsPriceShow(px); });
+      $('#' + px + 'Own').addEventListener('input', () => lsPriceShow(px)); });
     const domShow = px => { const d = APPR.daysOnMarket({ listed_on: $('#' + px + 'Listed').value || null }, domAt), dm = $('#' + px + 'Dom'); dm.placeholder = d != null ? String(d) : ''; $('#' + px + 'DomHint').textContent = domHint(!!dm.value.trim()); };
     $$('[data-ls-listed]').forEach(x => x.addEventListener('input', () => domShow(x.dataset.lsListed)));
     $$('[data-ls-dom]').forEach(x => x.addEventListener('input', () => domShow(x.dataset.lsDom)));
@@ -14112,7 +14119,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (pt && !/^[0-9]+$/.test(pt)) return { err: 'Advertised price: whole dollars only, such as 695000.' };
       if (dt && !(/^[0-9]+$/.test(dt) && +dt <= 3650)) return { err: 'Days on market: a whole number from 0 to 3650, or leave it empty to work it out from the date.' };
       const o = { method: m, listed_on: $('#' + px + 'Listed').value || null, days_on_market: dt ? +dt : null };
-      if (lsPriced(k)) o.price = pt && +pt > 0 ? +pt : null;
+      if (lsPriced(k, m)) o.price = pt && +pt > 0 ? +pt : null;
       return o; };
     const cfsC = $('#cfsCancel'); if (cfsC) cfsC.addEventListener('click', () => { CMP_EDIT = null; again(); });
     const cfsS = $('#cfsSave'); if (cfsS) cfsS.addEventListener('click', async () => {

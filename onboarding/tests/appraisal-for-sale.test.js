@@ -130,6 +130,12 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Sale Road, Rbvale', 
   expect(e.priceHidden && e.own, 'Auction: no advertised price field');
   await p.selectOption('#cfLsMethod', 'other'); e = await ed();
   expect(!e.priceHidden && !e.own, 'Other: his own words, and the price');
+  // after the second review: the price box follows his own words as he types, by the card's own rule
+  const noteHidden = () => p.evaluate(() => document.getElementById('cfLsNoPrice').hidden);
+  await p.fill('#cfLsOwn', 'Tenders close 12 December'); e = await ed();
+  expect(e.priceHidden && !(await noteHidden()) && /shows no price/.test(await p.textContent('#cfLsNoPrice')), 'his own words that carry no price: the price box goes and a line says why');
+  await p.fill('#cfLsOwn', 'Asking price, negotiable'); e = await ed();
+  expect(!e.priceHidden && (await noteHidden()), 'his own words that carry a price: the price box is back');
   await p.fill('#cfLsOwn', ''); await p.click('#cfSave'); await wait(p, 300);
   expect(/Write the marketing method in your own words/.test((await note(p, 'cfSave')) || ''), 'Other with no words: refused, in plain words');
   await p.selectOption('#cfLsMethod', 'Auction'); await p.fill('#cfLsListed', day(10)); await wait(p, 100); e = await ed();

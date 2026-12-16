@@ -148,10 +148,15 @@ expect(/sold homes/.test(NEW.COMPS_RULE_LINE) && /never counted/.test(NEW.COMPS_
 expect(NEW.forSaleLine({ method: 'For sale by negotiation', price: 700000 }) === 'For sale by negotiation' && NEW.forSaleLine({ method: 'Negotiable', price: 700000 }) === 'Negotiable' && NEW.noPrice('Set date of sale, auction on site') && !NEW.noPrice('Buyer enquiry over'),
   'a no-price word anywhere in his own words hides a stored price');
 expect(NEW.forSaleLine({ method: 'Asking price' }) === '' && NEW.forSaleLine({ method: ' enquiries  over ', price: 0 }) === '' && NEW.forSaleLine({ method: 'Set date of sale' }) === 'Set date of sale', 'a listed price method with no price: no large line; his own words alone still show');
+// after the second review: the plural, the dotted and the spelt-out forms hide a price too; a word that only qualifies a price does not
+['Tenders close 12 December', 'P.O.A.', 'POA', 'Price on application', 'EOI', 'Auctions on site', 'By neg', 'Set date of sale', 'Set sale date', 'Deadline sale', 'Deadline private treaty', 'Negotiable', 'Price by negotiation', 'Sale by deadline']
+  .forEach(m => expect(NEW.noPrice(m) && NEW.forSaleLine({ method: m, price: 700000 }) === m, '"' + m + '" shows no price: ' + NEW.forSaleLine({ method: m, price: 700000 })));
+['Asking price, negotiable', 'Offers over, vendor negotiable', 'No deadline, enquiries over', 'Buyer enquiry over', 'Enquiries over', 'Buyer budget from', 'Tenderly presented, asking']
+  .forEach(m => expect(!NEW.noPrice(m) && NEW.forSaleLine({ method: m, price: 700000 }) === m + ' $700,000', '"' + m + '" keeps its price: ' + NEW.forSaleLine({ method: m, price: 700000 })));
 const bare = NEW.render(recOf(0), { comps: [{ id: 'B1', position: 1, status: 'listed', address: '8 Placeholder Place, Rbvale', suburb: 'Rbvale', method: 'Enquiries over', listed_on: '2026-11-20', ring: 'suburb' }], photos: {}, months: [] });
 expect(!/apv-comp-price/.test(bare) && /Listed 20 November 2026, 26 days on the market at 16 December 2026/.test(bare), 'on the page, "Enquiries over" with no price shows no large line, and the listed line stays');
 const rule3 = NEW.compsRule([{ id: 'b', status: 'listed', address: 'RB 2 B Road', suburb: 'Rbvale', method: 'Offers over', ring: 'suburb' }, { id: 'c', status: 'listed', address: 'RB 3 C Road', suburb: 'Rbvale', method: 'Auction', ring: 'suburb' }], { today: '2026-12-16', suburb: 'Rbvale' }).items.map(x => x.kind + ':' + x.text);
-expect(rule3.filter(x => /^warn:Add the advertised price for /.test(x)).join('|') === 'warn:Add the advertised price for RB 2 B Road, or choose a marketing method without one. Until then its card shows no method.', 'the checker asks for the price of a price method with none, and not for an auction: ' + JSON.stringify(rule3));
+expect(rule3.filter(x => /^warn:Add the advertised price for /.test(x)).join('|') === 'warn:Add the advertised price for RB 2 B Road, or choose a marketing method without one. Until then its card shows no price line.', 'the checker asks for the price of a price method with none, and not for an auction: ' + JSON.stringify(rule3));
 // no em dashes anywhere new
 expect(!/—/.test([live, NEW.FOR_SALE_LEDE, NEW.SALES_LEDE, NEW.COMPS_RULE_LINE].join('')), 'no em dash');
 

@@ -1236,9 +1236,10 @@
   const grouped = list => { const l = (list || []).filter(Boolean); return l.filter(c => c.status !== 'listed').concat(l.filter(c => c.status === 'listed')); };
   // the marketing methods Tim picks from for a home for sale; true: the method carries the advertised price
   const LIST_METHODS = [['Enquiries over', true], ['Asking price', true], ['Offers over', true], ['By negotiation', false], ['Deadline sale', false], ['Auction', false], ['Tender', false]];
-  // a method that never shows a price, even when one is stored, wherever the word sits in his own words ("Auction 12 December", "For
-  // sale by negotiation", "Negotiable")
-  const NO_PRICE = /\b(negotiation|negotiable|deadline|auction|tender|price on request|poa|expressions? of interest)\b/i;
+  // a method that never shows a price, even when one is stored: the listed no-price methods, and his own words that say the same
+  // ("Tenders close 12 December", "For sale by negotiation", "P.O.A.", "Set date of sale"). "Negotiable" and "Deadline" count only when
+  // they lead, so "Asking price, negotiable" and "No deadline, enquiries over" keep their price. No lookbehind: older phones refuse it.
+  const NO_PRICE = /^(negotiable|deadline)(?![a-z])|(^|[^a-z])(negotiation|by neg|auctions?|tenders?|deadline sale|by deadline|set (sale )?date|price on (request|application)|p\.?o\.?a\.?|expressions? of interest|eoi)(?![a-z])/i;
   const noPrice = m => NO_PRICE.test(String(m || '').trim());
   // one of the listed methods that carry a price (Enquiries over, Asking price, Offers over), with no price given: the words alone would
   // read as half a sentence, so the card leaves the line out and the checker asks Tim for the price
@@ -1513,7 +1514,7 @@
     else add('err', (truth.length ? 'Only ' + truth.length + ' true comparable' + (truth.length === 1 ? '' : 's') + ' sold' : 'No true comparables sold yet') + ': three sold homes are needed. Go further back in time until you find ' + (3 - truth.length === 1 ? 'one more' : (3 - truth.length) + ' more') + '.');
     if (!shown.some(c => c.status === 'listed')) add('info', 'No home for sale now is shown. Add any homes for sale that compete with this one: buyers will compare them. They are never counted as sales.');
     shown.filter(c => c.status !== 'listed' && !c.sold_on).forEach(c => add('warn', 'Add the sale date for ' + c.address + '.'));
-    shown.filter(needsPrice).forEach(c => add('warn', 'Add the advertised price for ' + c.address + ', or choose a marketing method without one. Until then its card shows no method.'));
+    shown.filter(needsPrice).forEach(c => add('warn', 'Add the advertised price for ' + c.address + ', or choose a marketing method without one. Until then its card shows no price line.'));
     shown.filter(c => !c.ring).forEach(c => add('warn', 'Set how near ' + c.address + ' is: same suburb, within 750 m, within 1.5 km, or further.'));
     shown.filter(c => !cmpShown(c)).forEach(c => add('warn', 'How ' + c.address + ' compares ' + (String(c.compare_text || '').trim() ? 'isn\'t ticked yet' : 'isn\'t written yet') + ', so the vendor won\'t see a comparison.'));
     shown.filter(c => String(c.ad_text || '').trim() && !adShown(c)).forEach(c => add('warn', 'The advertisement wording for ' + c.address + ' isn\'t shown to the vendor: ' + wordingProblem(c.ad_text).replace(/\.$/, '') + '.'));
