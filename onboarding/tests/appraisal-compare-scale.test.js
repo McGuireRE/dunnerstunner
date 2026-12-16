@@ -258,6 +258,40 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   expect(out.dark.dark && out.dark.chipBg !== out.dark.chipFg && out.dark.chipBg !== out.dark.offBg && out.dark.dot, 'dark: the chosen step and tapped chips stand out: ' + JSON.stringify(out.dark));
   expect(!(await side(Z.p)), 'Tim\'s screen: no sideways scroll at 390 px, dark');
   await Z.ctx.close();
+
+  // ── 6. drafting: Draft all still drafts every unticked row, and a draft waits for a tap still saving ──
+  const W = await mk(390); const q = W.p; await signIn(q, TIM, SEED());
+  await edit(q, `const c3 = d.appraisal_comps.find(c => c.id === '${S3}'); c3.compare_ticked = false; c3.compare_text = ''; d.appraisal_comps.find(c => c.id === '${L1}').compare_ticked = false; d.appraisal_comps.find(c => c.id === '${S2}').compare_step = 1;`);
+  await openComps(q);
+  await q.click('#cmpDraftAll'); await wait(q, 2000);
+  d = await db(q); const drafted = d.appraisal_drafts.filter(x => x.part === 'compare').map(x => x.inputs.comp).sort();
+  out.draftAll = { drafted, note: await q.evaluate(() => (document.getElementById('bn-cmpDraftAll') || {}).textContent || ''), ticked: d.appraisal_comps.map(c => [c.position, c.compare_ticked]) };
+  expect(drafted.join() === [S2, S3, L1].sort().join() && /Drafted 3 of 3\./.test(out.draftAll.note) && /1 ticked, so kept/.test(out.draftAll.note), 'Draft all drafts every unticked row (the ticked one kept): ' + JSON.stringify(out.draftAll));
+  expect(d.appraisal_comps.filter(c => c.id !== S1).every(c => c.compare_ticked === false && /^This home \(/.test(c.compare_text)) && d.appraisal_comps.find(c => c.id === S1).compare_ticked === true, 'each drafted row unticked with its new wording; the ticked one untouched');
+  const S2d = d.appraisal_drafts.find(x => x.inputs.comp === S2);
+  expect(S2d && S2d.inputs.scale === true && !S2d.inputs.lifted, 'the draft read the step set on that row: ' + JSON.stringify(S2d && S2d.inputs));
+  expect(d.appraisal_comps.find(c => c.id === S2).compare_step === 1, 'drafting never moves the scale');
+  // a chip tapped while its save is slow: Draft waits for it, so the draft reads it
+  await openComps(q);
+  await q.evaluate(() => localStorage.setItem('mockCompDelay', '1500'));
+  await chip(q, S3, 'l', 'Views', 0); await chip(q, S3, 'l', 'Renovated kitchen', 0);
+  out.saving = await q.evaluate(id => [...document.querySelectorAll(`#cmpScale-${id} .cmp-chip[aria-pressed="true"]`)].map(x => x.textContent), S3);
+  await q.click(`[data-cmp-draft="${S3}"]`); await wait(q, 300);
+  out.waitNote = await q.evaluate(id => (document.getElementById('bn-cmpDraft-' + id) || {}).textContent || '', S3);
+  await wait(q, 4500); await q.evaluate(() => localStorage.removeItem('mockCompDelay'));
+  d = await db(q); const last = d.appraisal_drafts.filter(x => x.part === 'compare' && x.inputs.comp === S3).pop(), c3d = d.appraisal_comps.find(c => c.id === S3);
+  out.waited = { saving: out.saving, note: out.waitNote, inputs: last && last.inputs, lifted: c3d.compare_lifted, n: d.appraisal_drafts.filter(x => x.inputs.comp === S3).length };
+  expect(out.saving.join('|') === 'Renovated kitchen|Views' && /Saving your taps first/.test(out.waitNote), 'the draft button waits while the taps save, and says so: ' + JSON.stringify(out.waited));
+  expect(out.waited.n === 2 && last.inputs.lifted === 2 && c3d.compare_lifted.join('|') === 'Views|Renovated kitchen' && c3d.compare_ticked === false, 'then drafts, reading both chips: ' + JSON.stringify(out.waited));
+  // Draft all waits too
+  await openComps(q);
+  await q.evaluate(() => localStorage.setItem('mockCompDelay', '1500'));
+  await chip(q, L1, 'l', 'Views', 0); await q.click('#cmpDraftAll'); await wait(q, 300);
+  const allNote = await q.evaluate(() => (document.getElementById('bn-cmpDraftAll') || {}).textContent || '');
+  await wait(q, 5000); await q.evaluate(() => localStorage.removeItem('mockCompDelay'));
+  d = await db(q); const lastL = d.appraisal_drafts.filter(x => x.part === 'compare' && x.inputs.comp === L1).pop();
+  expect(/Saving your taps first/.test(allNote) && lastL && lastL.inputs.lifted === 1 && d.appraisal_comps.find(c => c.id === L1).compare_lifted.join() === 'Views', 'Draft all waits for a tap still saving, then reads it: ' + JSON.stringify([allNote, lastL && lastL.inputs]));
+  await W.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify({ errs: ['crash: ' + e.message] })); process.exit(1); });
