@@ -83,7 +83,7 @@ expect(/For sale now<\/td>/.test(fig) && !/On the market/.test(fig), 'the figure
 const subN = [...live.matchAll(/data-comp-n="(\d+)"[\s\S]*?Comparable (\d+)<\/span> ([^<]+)</g)].map(m => m[1] + '/' + m[2] + ':' + m[3]);
 out.subN = subN;
 expect(subN.join('|') === '3/3:20 Model Road, Rbvale|1/1:12 Sample Street, Rbvale', '"Comparable N" in the suburb\'s sales uses the same numbers: ' + subN.join('|'));
-expect(/<p class="apv-lede">3 comparable homes sold between \$655,000 and \$742,000 since October 2026, and 2 homes are for sale now\.<\/p>/.test(live) || /<p class="apv-lede">2 comparable homes sold between \$655,000 and \$742,000 since October 2026, and 2 homes are for sale now\.<\/p>/.test(live), 'the line under the price evidence reads with the new names: ' + (/<h2 id="[^"]+">The price evidence at a glance<\/h2>(<p class="apv-lede">[^<]*<\/p>)/.exec(live) || [])[1]);
+expect(/<p class="apv-lede">2 comparable homes sold between \$655,000 and \$742,000 since October 2026, and 2 homes are for sale now\.<\/p>/.test(live), 'the line under the price evidence reads with the new names: ' + (/<h2 id="[^"]+">The price evidence at a glance<\/h2>(<p class="apv-lede">[^<]*<\/p>)/.exec(live) || [])[1]);
 expect(!/on the market now/.test(live), 'no "on the market now" in look 11');
 // no for-sale home: no "For sale now" group; no sold home: no "Recent sales" group
 const soldOnly = NEW.render(recOf(0), evOf(variants.soldOnly)), listedOnly = NEW.render(recOf(0), evOf(variants.listedOnly));
@@ -143,6 +143,15 @@ expect(rule.includes('err:Only 1 nearby sale of sold homes: at least five are ne
 const rule2 = NEW.compsRule(C, { today: '2026-12-16', suburb: 'Rbvale' }).items.map(x => x.kind + ':' + x.text);
 expect(!rule2.some(x => /No home for sale now/.test(x)) && rule2.some(x => /^err:Only 2 nearby sales of sold homes/.test(x)), 'with a home for sale shown, no prompt; for-sale homes are never counted: ' + JSON.stringify(rule2));
 expect(/sold homes/.test(NEW.COMPS_RULE_LINE) && /never counted/.test(NEW.COMPS_RULE_LINE), 'the line above the checker says it counts sold homes');
+// after the first review: his own words with "negotiation" anywhere never show a stored price or a square; a listed price method with no
+// price leaves the large line out, and the checker asks for the price
+expect(NEW.forSaleLine({ method: 'For sale by negotiation', price: 700000 }) === 'For sale by negotiation' && NEW.forSaleLine({ method: 'Negotiable', price: 700000 }) === 'Negotiable' && NEW.noPrice('Set date of sale, auction on site') && !NEW.noPrice('Buyer enquiry over'),
+  'a no-price word anywhere in his own words hides a stored price');
+expect(NEW.forSaleLine({ method: 'Asking price' }) === '' && NEW.forSaleLine({ method: ' enquiries  over ', price: 0 }) === '' && NEW.forSaleLine({ method: 'Set date of sale' }) === 'Set date of sale', 'a listed price method with no price: no large line; his own words alone still show');
+const bare = NEW.render(recOf(0), { comps: [{ id: 'B1', position: 1, status: 'listed', address: '8 Placeholder Place, Rbvale', suburb: 'Rbvale', method: 'Enquiries over', listed_on: '2026-11-20', ring: 'suburb' }], photos: {}, months: [] });
+expect(!/apv-comp-price/.test(bare) && /Listed 20 November 2026, 26 days on the market at 16 December 2026/.test(bare), 'on the page, "Enquiries over" with no price shows no large line, and the listed line stays');
+const rule3 = NEW.compsRule([{ id: 'b', status: 'listed', address: 'RB 2 B Road', suburb: 'Rbvale', method: 'Offers over', ring: 'suburb' }, { id: 'c', status: 'listed', address: 'RB 3 C Road', suburb: 'Rbvale', method: 'Auction', ring: 'suburb' }], { today: '2026-12-16', suburb: 'Rbvale' }).items.map(x => x.kind + ':' + x.text);
+expect(rule3.filter(x => /^warn:Add the advertised price for /.test(x)).join('|') === 'warn:Add the advertised price for RB 2 B Road, or choose a marketing method without one. Until then its card shows no method.', 'the checker asks for the price of a price method with none, and not for an auction: ' + JSON.stringify(rule3));
 // no em dashes anywhere new
 expect(!/—/.test([live, NEW.FOR_SALE_LEDE, NEW.SALES_LEDE, NEW.COMPS_RULE_LINE].join('')), 'no em dash');
 
