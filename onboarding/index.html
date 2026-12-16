@@ -1240,6 +1240,7 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .apv-tag.st-listed { color: var(--ink); border-color: var(--muted); }
 .apv-tag.st-context { color: var(--muted); border-color: var(--line); }
 .apv-tag.tim { color: var(--accent); border-color: var(--accent); }
+.apv-tag.edge { color: var(--ink); border-color: var(--ink); max-width: 100%; white-space: normal; }
 .apv-figs { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px 14px; margin: 12px 0 0; }
 .apv-figs div { min-width: 0; }
 .apv-figs dt { font-size: 12.5px; font-weight: 600; color: var(--muted); }
@@ -1347,6 +1348,44 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .abs-adnote p { margin: 0 0 4px; }
 .abs-adnote p:last-child { margin: 0; }
 .cmp-src { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+/* 066: the shared step scale (step-scale-core.js): one row of equal steps, each at least 44 px tall, so seven fit 390 px; the middle
+   one a little larger, the chosen one filled. From the page's own colours, so light and dark follow. */
+.stp { margin: 4px 0 2px; min-width: 0; }
+.stp-row { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; }
+.stp-row::before { content: ""; position: absolute; left: 7%; right: 7%; top: 50%; height: 2px; margin-top: -1px; background: var(--line); }
+.stp-b { position: relative; font: inherit; color: inherit; border: 0; background: transparent; min-height: 44px; height: 44px; min-width: 0; padding: 0; margin: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; border-radius: 10px; -webkit-tap-highlight-color: transparent; }
+.stp-b i { display: block; box-sizing: border-box; width: 18px; height: 18px; border-radius: 50%; background: var(--surface); border: 2px solid var(--muted); }
+.stp-b.mid i { width: 22px; height: 22px; }
+.stp-b[aria-checked="true"] i { width: 30px; height: 30px; background: var(--accent-fill); border-color: var(--accent-fill); box-shadow: 0 0 0 4px var(--accent-soft); }
+.stp-b:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.stp-b:disabled { cursor: default; }
+.stp.ro .stp-b:not([aria-checked="true"]) i { border-color: var(--line); }
+.stp-ends { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; font-size: 13px; color: var(--muted); }
+.stp-ends span { min-width: 0; overflow-wrap: anywhere; }
+.stp-ends span:nth-child(2) { text-align: center; }
+.stp-ends span:nth-child(3) { text-align: right; }
+/* 066: where their home sits against each comparable, and the reason chips (Tim only) */
+.cmp-scale { margin: 12px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); min-width: 0; }
+.cmp-scale h4 { font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; margin: 12px 0 4px; }
+.cmp-scale h4:first-child { margin-top: 0; }
+.cmp-says { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; margin: 4px 0 0; }
+.cmp-says strong { font-size: 16px; }
+.cmp-says .btn.link { padding: 10px 0; min-height: 44px; }
+.cmp-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; }
+.cmp-chip { font: inherit; font-size: 14.5px; font-weight: 500; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 8px 13px; min-height: 44px; max-width: 100%; overflow-wrap: anywhere; text-align: left; cursor: pointer; }
+.cmp-chip[aria-pressed="true"] { background: var(--ink); color: var(--surface); border-color: var(--ink); }
+.cmp-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cmp-chip:disabled { cursor: default; }
+.cmp-scale .cmp-more, .cmp-own > summary { display: inline-block; min-height: 44px; padding: 10px 0 4px; }
+.cmp-own { margin: 2px 0 0; }
+.cmp-own > summary { list-style: none; cursor: pointer; color: var(--accent); text-decoration: underline; font-size: 14.5px; }
+.cmp-own > summary::-webkit-details-marker { display: none; }
+.cmp-own .fv-own input { width: 100%; box-sizing: border-box; }
+.cmp-scale .cmp-hint { margin: 6px 0 0; color: var(--muted); }
+.cmp-scale .cmp-cmpline { margin: 10px 0 0; }
+.cmp-tick { margin: 6px 0 0; }
+.cmp-sees { margin: 2px 0 0; color: var(--muted); }
+.cmp-scale-note:empty { display: none; }
 .cmp-tools { flex-wrap: wrap; }
 .cmp-tools .btn { padding-left: 12px; padding-right: 12px; }
 .cmp-addph { cursor: pointer; }
@@ -1503,6 +1542,9 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .apv-doc .apv-tag.st-context { background: var(--line); color: var(--muted); }
 .apv-doc .apv-tag.tim, .apv-doc .apv-tag.mock, .apv-doc .apv-mc .apv-tag, .apv-doc .apv-plan .apv-tag, .apv-doc .apv-methods .apv-tag { background: var(--accent-fill); color: var(--on-accent); }
 .apv-doc .apv-tag.near { background: var(--accent-soft); color: var(--accent); }
+/* 066 (look 12): where Tim set their home against this one. An outline, not a fill, so it reads the same in light, dark and print (a
+   printer that leaves backgrounds out keeps the words); a long tag wraps under the other pills, never widening the card */
+.apv-doc .apv-tag.edge { background: transparent; color: var(--ink); border: 1px solid var(--ink); padding: 2px 9px; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .apv-doc .apv-tags .apv-tag { font-size: 13.5px; font-weight: 400; border-radius: 6px; padding: 3px 9px; background: var(--bg); border: 1px solid var(--line); }
 /* tables keep the portal's phone behaviour (rows become cards); the sample's quieter heading row */
 .apv-doc .apv-tbl { font-size: 15px; }
@@ -8394,6 +8436,75 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
+// A shared step scale (066, Tim, 16 December 2026: "create a 7 point slider ... by default, comparable"): a short row of steps to tap,
+// the middle one a little larger, the chosen one filled, with words under the two ends and the middle. It knows nothing about what the
+// steps mean, so any page can use it (the appraisal's comparables first; the buyer area report later). Its look is in styles.html
+// (.stp and the rest), from the page's own colours, light and dark.
+//
+//   STEPSCALE.html(o)   the markup. o: { id, steps: [[value, label], ...], value (one of the values, or null for none chosen yet),
+//        ends: [left, middle, right] (words under the scale; any may be ''), label (the group's name for a screen reader) or
+//        labelledby (the id of a heading that names it), disabled (drawn read-only: nothing can be chosen), mid (the index of the
+//        larger middle step; default the centre), cls (the page's own extra class) }. Each step is a radio button with its label as
+//        its name; the group is a radiogroup. A value of null draws nothing chosen.
+//   STEPSCALE.wire(el, o)   wires a scale already on the page: a tap on a step, or the arrow keys (Home and End too) on the focused one,
+//        chooses it at once and calls o.onPick(value, before), before being the value chosen until then (null for none). The page
+//        decides what to save; if the save fails, it puts the scale back with STEPSCALE.set(el, before). Wiring twice does nothing more.
+//   STEPSCALE.set(el, value)   shows value as chosen (null: none), without calling onPick.
+//   STEPSCALE.value(el)   the value shown as chosen, or null.
+// The steps sit in one row of equal columns, each at least 44 px tall, so seven fit a 390 px phone with room to spare and never
+// scroll sideways. Only one step is in the tab order at a time (the chosen one, else the middle): the arrow keys move between them.
+(function (root) {
+  'use strict';
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const key = v => v == null ? '' : String(v);
+  function html(o) {
+    o = o || {};
+    const steps = o.steps || [], mid = o.mid != null ? o.mid : Math.floor((steps.length - 1) / 2);
+    const at = steps.findIndex(s => o.value != null && key(s[0]) === key(o.value)), focus = at >= 0 ? at : mid;
+    const ends = o.ends || [];
+    return '<div class="stp' + (o.cls ? ' ' + esc(o.cls) : '') + (o.disabled ? ' ro' : '') + '"' + (o.id ? ' id="' + esc(o.id) + '"' : '') + ' data-stp>'
+      + '<div class="stp-row" role="radiogroup"' + (o.labelledby ? ' aria-labelledby="' + esc(o.labelledby) + '"' : ' aria-label="' + esc(o.label || 'Scale') + '"') + (o.disabled ? ' aria-disabled="true"' : '') + '>'
+      + steps.map((s, i) => '<button type="button" role="radio" class="stp-b' + (i === mid ? ' mid' : '') + '" data-stp-v="' + esc(key(s[0])) + '" aria-checked="' + (i === at) + '" aria-label="' + esc(s[1]) + '" title="' + esc(s[1]) + '"'
+        + ' tabindex="' + (i === focus ? 0 : -1) + '"' + (o.disabled ? ' disabled' : '') + '><i aria-hidden="true"></i></button>').join('')
+      + '</div>'
+      + (ends.some(Boolean) ? '<div class="stp-ends" aria-hidden="true"><span>' + esc(ends[0] || '') + '</span><span>' + esc(ends[1] || '') + '</span><span>' + esc(ends[2] || '') + '</span></div>' : '')
+      + '</div>';
+  }
+  const btns = el => Array.prototype.slice.call(el.querySelectorAll('.stp-b'));
+  // the value as the page gave it: a whole number stays a number ("-1" comes back as -1)
+  const read = b => { const v = b.getAttribute('data-stp-v'); return /^-?\d+$/.test(v) ? +v : v; };
+  function value(el) { const b = btns(el).find(x => x.getAttribute('aria-checked') === 'true'); return b ? read(b) : null; }
+  function set(el, v) {
+    const bs = btns(el); if (!bs.length) return;
+    const at = bs.findIndex(b => v != null && b.getAttribute('data-stp-v') === key(v));
+    const mid = Math.max(0, bs.findIndex(b => b.classList.contains('mid')));
+    bs.forEach((b, i) => { b.setAttribute('aria-checked', String(i === at)); b.tabIndex = i === (at >= 0 ? at : mid) ? 0 : -1; });
+  }
+  function wire(el, o) {
+    if (!el || el._stp) return; el._stp = true; o = o || {};
+    const pick = (b, focus) => {
+      if (!b || b.disabled) return;
+      const before = value(el), v = read(b);
+      if (focus) b.focus();
+      if (before === v) return;
+      set(el, v);
+      if (typeof o.onPick === 'function') o.onPick(v, before);
+    };
+    el.addEventListener('click', e => { const b = e.target.closest('.stp-b'); if (b && el.contains(b)) pick(b, false); });
+    el.addEventListener('keydown', e => {
+      const b = e.target.closest('.stp-b'); if (!b) return;
+      const bs = btns(el).filter(x => !x.disabled), i = bs.indexOf(b); if (i < 0) return;
+      const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: bs.length - 1 }[e.key];
+      if (to == null) return;
+      e.preventDefault();
+      pick(bs[Math.max(0, Math.min(bs.length - 1, to))], true);
+    });
+  }
+  root.STEPSCALE = { html, wire, set, value };
+})(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
 /* The question engine (migration 050, Tim, 1 December 2026): one place for a set of questions a vendor answers one at a time, so "Your
    priorities" on the appraisal, and later LW4's presentation mode and the appointment confirmations, share it. No database or page state
    here: the set's shape and its cleaning rule (the same as 050's ap_pri_set, which a test compares), what an answer may hold, the
@@ -9245,8 +9356,10 @@ window.JOURNEY_MEDIA_HINTS = {
   // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel) or 8 (050: no library documents)
   // or 9 (051/052) or 10 (053: the earlier closing blurb; homes on the market in one mixed list with All / Sold / On the market)
   // 11 (065, for-sale homes, December 2026): "Recent sales" then "For sale now", numbered straight through; a for-sale card shows its
-  // marketing method and days on the market, fixed at sealing
-  const LOOK = 11;
+  // marketing method and days on the market, fixed at sealing (a copy sealed at 11 has no tag of where their home sits)
+  // 12 (066, the comparison scale, December 2026): a comparable whose comparison is shown and that carries Tim's step (compare_step)
+  // has one more pill, from "This home has a clear edge" to "Yours has a clear edge" (EDGE_TAGS)
+  const LOOK = 12;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -10108,8 +10221,14 @@ window.JOURNEY_MEDIA_HINTS = {
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
   // 065: days_on_market (Tim's typed figure on a live row; the fixed figure in a sealed copy) and days_at (the date it was counted to,
   // sealed with it)
-  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
-  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); return o; };
+  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
+  // 066: compare_step (where Tim set their home against this one) goes only with a comparison that is shown, as the sealing does; the
+  // reason chips he tapped (compare_lifted, compare_held) are his alone and are never in this list
+  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; return o; };
+  // 066: the vendor's tag for each step of the scale, -3 (this home well ahead) to 3 (theirs well ahead); Tim's screen shows the same words
+  const EDGE_TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
+  const edgeStep = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isInteger(+v) && +v >= -3 && +v <= 3 ? +v : null;
+  const edgeTag = v => { const s = edgeStep(v); return s == null ? '' : EDGE_TAGS[String(s)]; };
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
   // suburb's sales; the shown ones are numbered 1 to n. One rule, used by the live page, Tim's screens and the drawing of a sealed copy,
@@ -10197,7 +10316,9 @@ window.JOURNEY_MEDIA_HINTS = {
     const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
     const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
     const body = '<div class="apv-comp-body"><header class="apv-comp-h">'
-      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(fs ? FOR_SALE : STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '') + '</p>'
+      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(fs ? FOR_SALE : STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '')
+        // 066 (look 12): where Tim set their home against this one, only beside wording the vendor reads
+        + (OLD_LOOK >= 12 && cmpShown(c) && edgeTag(c.compare_step) ? '<span class="apv-tag edge" data-step="' + edgeStep(c.compare_step) + '">' + esc(edgeTag(c.compare_step)) + '</span>' : '') + '</p>'
       + '<h3>' + esc(c.address) + '</h3></header>'
       + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
       + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
@@ -10525,7 +10646,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
@@ -10640,12 +10761,20 @@ window.JOURNEY_MEDIA_HINTS = {
     'Work from homers', 'Entertainers', 'Diplomats', 'Executives', 'Horse lovers', 'Hosts and B&B operators', 'Mechanics', 'Performers and dancers',
     'Luxury and sports cars'];
 
+  // 066: the reason chips on an appraisal's comparables (Tim, 16 December 2026: "balloons/chips to tap"). They describe the OTHER home,
+  // never the vendors' own: what lifted it, and what held it back. Stored on the comparable as these labels (compare_lifted,
+  // compare_held); his own added chips join them the way every tap list grows. Never shown to a vendor.
+  const COMP_LIFTED = ['Superior presentation', 'Renovated kitchen', 'Renovated bathroom', 'Sunny or sheltered', 'Indoor-outdoor flow', 'Garage, sleepout, extras',
+    'Superior location', 'Views', 'Outdoor living'];
+  const COMP_HELD = ['Access', 'Steep driveway', 'Dilapidation (kitchen, bathroom)', 'Dated or original', 'Unusual spaces or rooms', 'Too little living for the bedrooms',
+    'Parking', 'Building issues', 'Consenting issues', 'Drainage issues'];
+
   // every list that Tim can add his own items to, by name (tap_list_extras.list)
-  const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR };
+  const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR, comp_lifted: COMP_LIFTED, comp_held: COMP_HELD };
   FACTS.forEach(f => { if (f[3]) LISTS[f[0]] = f[3]; });
 
   root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
-    PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
+    COMP_LIFTED, COMP_HELD, PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
 })(typeof window !== 'undefined' ? window : globalThis);
 
 </script>

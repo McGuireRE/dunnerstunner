@@ -350,8 +350,10 @@
   // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel) or 8 (050: no library documents)
   // or 9 (051/052) or 10 (053: the earlier closing blurb; homes on the market in one mixed list with All / Sold / On the market)
   // 11 (065, for-sale homes, December 2026): "Recent sales" then "For sale now", numbered straight through; a for-sale card shows its
-  // marketing method and days on the market, fixed at sealing
-  const LOOK = 11;
+  // marketing method and days on the market, fixed at sealing (a copy sealed at 11 has no tag of where their home sits)
+  // 12 (066, the comparison scale, December 2026): a comparable whose comparison is shown and that carries Tim's step (compare_step)
+  // has one more pill, from "This home has a clear edge" to "Yours has a clear edge" (EDGE_TAGS)
+  const LOOK = 12;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -1213,8 +1215,14 @@
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
   // 065: days_on_market (Tim's typed figure on a live row; the fixed figure in a sealed copy) and days_at (the date it was counted to,
   // sealed with it)
-  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
-  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); return o; };
+  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m', 'compare_step'];
+  // 066: compare_step (where Tim set their home against this one) goes only with a comparison that is shown, as the sealing does; the
+  // reason chips he tapped (compare_lifted, compare_held) are his alone and are never in this list
+  const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); if (!cmpShown(o)) delete o.compare_step; return o; };
+  // 066: the vendor's tag for each step of the scale, -3 (this home well ahead) to 3 (theirs well ahead); Tim's screen shows the same words
+  const EDGE_TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
+  const edgeStep = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isInteger(+v) && +v >= -3 && +v <= 3 ? +v : null;
+  const edgeTag = v => { const s = edgeStep(v); return s == null ? '' : EDGE_TAGS[String(s)]; };
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
   // suburb's sales; the shown ones are numbered 1 to n. One rule, used by the live page, Tim's screens and the drawing of a sealed copy,
@@ -1302,7 +1310,9 @@
     const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
     const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
     const body = '<div class="apv-comp-body"><header class="apv-comp-h">'
-      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(fs ? FOR_SALE : STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '') + '</p>'
+      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(fs ? FOR_SALE : STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '')
+        // 066 (look 12): where Tim set their home against this one, only beside wording the vendor reads
+        + (OLD_LOOK >= 12 && cmpShown(c) && edgeTag(c.compare_step) ? '<span class="apv-tag edge" data-step="' + edgeStep(c.compare_step) + '">' + esc(edgeTag(c.compare_step)) + '</span>' : '') + '</p>'
       + '<h3>' + esc(c.address) + '</h3></header>'
       + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
       + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
@@ -1630,7 +1640,7 @@
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,

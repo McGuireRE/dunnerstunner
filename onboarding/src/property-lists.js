@@ -102,10 +102,18 @@
     'Work from homers', 'Entertainers', 'Diplomats', 'Executives', 'Horse lovers', 'Hosts and B&B operators', 'Mechanics', 'Performers and dancers',
     'Luxury and sports cars'];
 
+  // 066: the reason chips on an appraisal's comparables (Tim, 16 December 2026: "balloons/chips to tap"). They describe the OTHER home,
+  // never the vendors' own: what lifted it, and what held it back. Stored on the comparable as these labels (compare_lifted,
+  // compare_held); his own added chips join them the way every tap list grows. Never shown to a vendor.
+  const COMP_LIFTED = ['Superior presentation', 'Renovated kitchen', 'Renovated bathroom', 'Sunny or sheltered', 'Indoor-outdoor flow', 'Garage, sleepout, extras',
+    'Superior location', 'Views', 'Outdoor living'];
+  const COMP_HELD = ['Access', 'Steep driveway', 'Dilapidation (kitchen, bathroom)', 'Dated or original', 'Unusual spaces or rooms', 'Too little living for the bedrooms',
+    'Parking', 'Building issues', 'Consenting issues', 'Drainage issues'];
+
   // every list that Tim can add his own items to, by name (tap_list_extras.list)
-  const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR };
+  const LISTS = { room_features: ROOM_FEATURES, ideal_for: IDEAL_FOR, comp_lifted: COMP_LIFTED, comp_held: COMP_HELD };
   FACTS.forEach(f => { if (f[3]) LISTS[f[0]] = f[3]; });
 
   root.PLISTS = { ROOMS, EXTRA_ROOMS, ROOM_SORTS, roomSort, ROOM_COUNTS, ROOM_EXTRAS, ROOM_DERIVED, ROOM_CLASSES, ROOM_FEATURES, FACTS, FACT_GROUPS, STORY, IDEAL_BUYER, IDEAL_FOR, LISTS,
-    PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
+    COMP_LIFTED, COMP_HELD, PROPERTY_TYPES, TENURE, STANDARD_CHATTELS, FEATURED_CHATTELS, OUTDOOR, OUTLOOK };
 })(typeof window !== 'undefined' ? window : globalThis);
