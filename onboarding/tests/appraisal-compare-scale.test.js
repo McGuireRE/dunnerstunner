@@ -1,0 +1,263 @@
+// The comparison scale and reason chips on an appraisal's comparables (066, look 12, Tim, 16 December 2026: "a 7 point slider ...
+// by default, comparable"; "just a couple of taps"), against the mock database, with made-up homes only (Saint Clair).
+// Covers, in the browser at 390 px: (1) Tim's Comparables screen: the scale and both chip lists on sold and for-sale rows, the likely
+// list first and the other one tap away, the "Smaller than theirs, yet stronger" heading only when their home has more bedrooms or floor;
+// one tap sets the step and it is still there when the screen is drawn again from the database; Clear puts it back to not set; chips
+// toggle and persist, two quick taps both kept; an own chip is added to his list, tapped here, and offered on the next comparable; the
+// for-sale and never-named hints; moving the scale on ticked wording unticks it in the same update and says so; the row's tick writes
+// compare_ticked and refuses wording that breaks the rules; a failed save (no signal) puts the control back and says so; saving the Edit
+// form keeps the step and chips; the helper paragraph's words; (2) the vendor's draft view: the tag for each of the seven steps only when
+// ticked AND set, none for a ticked comparable with no step, and no chip text anywhere; (3) Send seals look 12 with compare_step beside
+// ticked wording only and never a chip; the vendor's page and Tim's copy show the tags; the seven steps in a sealed copy; a look 11 copy
+// draws no tag; (4) a sent appraisal shows the scale read-only; (5) no sideways scroll on Tim's screen or the vendor's page, light and
+// dark. Screenshots: tests/out/appraisal_compare_scale_*.
+const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
+const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
+const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK + '/onboarding/';
+const out = {}; const errs = [];
+const expect = (c, m) => { if (!c) errs.push(m); };
+const now = new Date().toISOString();
+const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+const AV = '11111111-aaaa-4aaa-8aaa-0000000000c6', P1 = '22222222-bbbb-4bbb-8bbb-0000000000c6';
+const S1 = '33333333-cccc-4ccc-8ccc-0000000000c1', S2 = '33333333-cccc-4ccc-8ccc-0000000000c2', S3 = '33333333-cccc-4ccc-8ccc-0000000000c3', L1 = '33333333-cccc-4ccc-8ccc-0000000000c4';
+const TIM = 'agent-test@example.com', OWNER = 'rb-owner@example.com';
+const TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
+const comp = (id, pos, address, price, o) => Object.assign({ id, appraisal_id: AV, position: pos, shown: true, status: 'sold', address, suburb: 'Saint Clair', price, sold_on: day(20 + pos), listed_on: null,
+  method: 'Deadline sale', days_to_sell: 20, days_on_market: null, bedrooms: 3, bathrooms: 1, floor_m2: 120, land_m2: 640, cv: null, agency: '', sold_by_tim: false, ad_text: '', compare_text: '', compare_ticked: false,
+  compare_step: null, compare_lifted: [], compare_held: [], private_note: '', ring: 'suburb', distance_m: 300, source: 'reinz', photo_hints: [], created_at: now, updated_at: now }, o || {});
+const SETUP = { v: 1, suburb: 'Saint Clair', preparedFor: 'Robin', note: 'Robin, thank you for having me through.', campaign: { kind: 'standard' }, method: 'deadline', plan: 'premium', basis: 'comparables', header: 'claude', tabs: { reinz: true }, market: false };
+const SEED = () => ({ properties: [{ id: P1, address: '4 Example Road, Saint Clair', title_ref: null, legal_description: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: now, cycle_at: null, created_at: now, updated_at: now }],
+  property_people: [{ id: '44444444-dddd-4ddd-8ddd-0000000000c6', property_id: P1, position: 1, legal_name: 'Robin Rbowner', pref_name: 'Robin', email: OWNER, phone: '', user_id: null, source: 'agreement', name_from: 'agreement', role: 'owner', created_at: now, updated_at: now }],
+  agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [],
+  // their home: three bedrooms (Tim's room calls), so a comparable with two is smaller
+  property_rooms: [1, 2, 3].map(i => ({ id: 'R' + i, property_id: P1, base: 'bedroom', label: 'Bedroom ' + i, position: i, tim_class: 'bedroom', archived_at: null })),
+  property_fact_values: [], property_profile: [], tap_list_extras: [],
+  appraisal_views: [{ id: AV, property_id: P1, title: 'x', address: '4 Example Road, Saint Clair', prepared_for: 'Robin', prepared_on: day(0), status: 'draft', created_by: TIM, created_at: now, updated_at: now, setup: SETUP, kind: 'standard', private_notes: '', fields: {}, sections: [] }],
+  appraisal_comps: [comp(S1, 1, '12 Sample Street, Saint Clair', 742000, { bedrooms: 2, floor_m2: 110, compare_text: 'This home is much like yours, with a little less room.', compare_ticked: true }),
+    comp(S2, 2, '5 Example Terrace, Saint Clair', 655000, { bedrooms: 4, compare_text: 'This home has an extra bedroom compared with yours.' }),
+    comp(S3, 3, '20 Model Road, Saint Clair', 610000, { compare_text: 'This home is a good guide for yours.', compare_ticked: true }),
+    comp(L1, 4, '8 Placeholder Place, Saint Clair', 695000, { status: 'listed', sold_on: null, listed_on: day(26), method: 'Enquiries over', days_to_sell: null, ring: '750m', source: 'tim', compare_text: 'Buyers will weigh this home against yours.', compare_ticked: true })],
+  appraisal_media: [], storage_objects: {},
+  site_profile: [{ id: true, name: 'RB Tim', licence: 'RB licence line', phone: '027 000 1111', email: 'rb-tim@example.com', photo_path: null, about: {}, channels: [{ key: 'call', on: true }, { key: 'text', on: true }], updated_at: now }],
+  suburb_groups: [], market_months: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [], contact_messages: [], appraisal_reports: [], market_sales: [] });
+// every chip text tapped in this test: none may ever reach a vendor
+const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage issues', 'Steep driveway', 'Character bay window', 'Dated or original'];
+
+(async () => {
+  const b = await chromium.launch();
+  const mk = async (w, scheme) => {
+    const ctx = await b.newContext({ viewport: { width: w, height: 900 }, colorScheme: scheme || 'light', hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(10000);
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
+    await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+    await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
+    await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
+    await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
+    await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
+    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only|sent copy never changes/.test(m.text())) errs.push('console: ' + m.text()); });
+    p.on('dialog', d => d.accept());
+    return { ctx, p };
+  };
+  const wait = (p, ms) => p.waitForTimeout(ms || 600);
+  const shot = (p, n) => p.screenshot({ path: path.join(__dirname, 'out', `appraisal_compare_scale_${n}.png`), fullPage: true });
+  const shotEl = async (p, sel, n) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(__dirname, 'out', `appraisal_compare_scale_${n}.png`) }); };
+  const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+  const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
+  const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
+  const cmpOf = async (p, id) => (await db(p)).appraisal_comps.find(c => c.id === id);
+  // one row's block, as Tim sees it
+  const blk = (p, id) => p.evaluate(cid => { const el = document.getElementById('cmpScale-' + cid); if (!el) return null;
+    const t = s => ((el.querySelector(s) || {}).textContent || '').replace(/\s+/g, ' ').trim();
+    return { radios: [...el.querySelectorAll('[role=radiogroup] [role=radio]')].map(r => r.getAttribute('aria-label') + (r.getAttribute('aria-checked') === 'true' ? '*' : '') + (r.disabled ? '!' : '')),
+      group: !!el.querySelector('[role=radiogroup][aria-labelledby="cmpScH-' + cid + '"]'), head: t('h4'), says: t('.cmp-says strong'), clear: !!el.querySelector('[data-cmp-clear]'),
+      ends: [...el.querySelectorAll('.stp-ends span')].map(x => x.textContent).join('|'),
+      lists: [...el.querySelectorAll('h4[id^="cmpChH-"]')].map(h => h.textContent), more: t('[data-cmp-more]'),
+      on: [...el.querySelectorAll('.cmp-chip[aria-pressed="true"]')].map(x => x.textContent), chips: [...el.querySelectorAll('.cmp-chip')].map(x => x.textContent),
+      hints: [...el.querySelectorAll('.cmp-hint')].map(x => x.textContent), note: t('.cmp-scale-note'), noteKind: (el.querySelector('.cmp-scale-note') || {}).dataset ? el.querySelector('.cmp-scale-note').dataset.kind || '' : '',
+      tick: el.querySelector('[data-cmp-tick]') ? el.querySelector('[data-cmp-tick]').checked : null, sees: t('.cmp-sees'), line: t('.cmp-cmpline'),
+      pill: !!document.querySelector('#cmpPills-' + cid + ' .okp'), tall: Math.min(...[...el.querySelectorAll('.stp-b')].map(x => x.getBoundingClientRect().height)) }; }, id);
+  const step = async (p, id, v) => { await p.click(`#cmpStp-${id} .stp-b[data-stp-v="${v}"]`); await wait(p, 400); };
+  const chip = async (p, id, k, v, ms) => { await p.click(`#cmpScale-${id} [data-cmp-chip="${k}"][data-v="${v}"]`); await wait(p, ms == null ? 400 : ms); };
+  const tagsOf = p => p.evaluate(() => Object.fromEntries([...document.querySelectorAll('#apvDoc .apv-comp')].map(c => [c.querySelector('h3').textContent, (c.querySelector('.apv-tag.edge') || {}).textContent || ''])));
+  const docHtml = p => p.evaluate(() => (document.querySelector('#apvDoc') || {}).innerHTML || '');
+
+  // ── 1. Tim's Comparables screen ──
+  const X = await mk(390); const p = X.p;
+  await signIn(p, TIM, SEED());
+  await p.goto(PB + 'appraisals'); await wait(p, 600);
+  await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')), r = d.appraisal_views[0];
+    const w = window.APPR.writeStandard(r.setup, [{ key: 'A', option: 'Your home', low: 690000, high: 740000 }], { address: r.address, preparedOn: r.prepared_on, cat: { PACKAGES, ITEMS, CATALOGUE } });
+    Object.assign(r, { sections: w.sections, fields: w.fields, title: w.title }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+  const openComps = async (q) => { await q.goto(PB + 'appraisals/' + AV + '/comps'); await wait(q, 1500); };
+  await openComps(p); await shot(p, 'screen_390_light');
+  let a = await blk(p, S1), l = await blk(p, L1); out.first = { a, l };
+  expect(a && a.group && a.radios.join('|') === 'Much inferior|Inferior|Slightly inferior|Comparable|Slightly superior|Superior|Much superior' && a.ends === 'Inferior|Comparable|Superior' && a.head === 'Their home, against this one',
+    'a sold row: the heading, seven steps in a radiogroup and the end words: ' + JSON.stringify(a));
+  expect(a.says === 'Not set yet. Tap where their home sits.' && !a.clear && a.lists.join('|') === 'What lifted this home?' && a.more === 'What held this home back?' && a.tall >= 44, 'not set: nothing chosen, the likely list first, the other one tap away, tap targets 44 px tall: ' + JSON.stringify(a));
+  expect(l && l.radios.length === 7 && l.lists.join('|') === 'What lifted this home?' && l.chips.length === 9, 'a for-sale row has the scale and the chips too: ' + JSON.stringify(l));
+  expect(a.chips.join('|') === 'Superior presentation|Renovated kitchen|Renovated bathroom|Sunny or sheltered|Indoor-outdoor flow|Garage, sleepout, extras|Superior location|Views|Outdoor living', 'the lifted list in Tim\'s order: ' + a.chips.join('|'));
+  out.helper = await p.evaluate(() => [...document.querySelectorAll('#main p.small')].map(x => x.textContent).find(t => /The AI drafts how each home compares/.test(t)) || '');
+  expect(/Set the scale and tap a reason or two first, and the draft follows them\./.test(out.helper) && /Faults of their home never go on the page: they go to your private note\./.test(out.helper) && !/Weak points/.test(out.helper), 'the helper paragraph: ' + out.helper);
+  expect(!(await side(p)), 'Tim\'s screen: no sideways scroll at 390 px, light');
+
+  // one tap: slightly inferior on ticked wording; the wording is unticked in the same update and he is told
+  await step(p, S1, -1); a = await blk(p, S1); let c1 = await cmpOf(p, S1); out.step1 = { a, c1: [c1.compare_step, c1.compare_ticked] };
+  expect(c1.compare_step === -1 && c1.compare_ticked === false && a.says === 'Theirs is slightly inferior' && a.clear && a.radios[2] === 'Slightly inferior*', 'one tap sets the step and saves it: ' + JSON.stringify(out.step1));
+  expect(a.note === 'You moved the scale, so the wording is unticked. Read it again or draft it again, then tick it.' && a.tick === false && !a.pill, 'ticked wording unticked by the move, said so, the "Comparison ticked" pill gone: ' + JSON.stringify(a));
+  expect(a.lists[0] === 'Smaller than theirs, yet stronger. What lifted it?', 'theirs slightly inferior to a home with fewer bedrooms: the "Smaller than theirs" heading: ' + a.lists.join('|'));
+  out.focus = await p.evaluate(() => document.activeElement && document.activeElement.getAttribute('aria-label'));
+  // another row, the same step, but not smaller than theirs: the plain heading
+  await step(p, S2, -1); let a2 = await blk(p, S2);
+  expect(a2.lists[0] === 'What lifted this home?' && (await cmpOf(p, S2)).compare_step === -1 && (await cmpOf(p, S2)).compare_ticked === false, 'not smaller than theirs: the plain heading: ' + a2.lists.join('|'));
+  // drawn again from the database: still there
+  await openComps(p); a = await blk(p, S1);
+  expect(a.says === 'Theirs is slightly inferior' && a.radios[2] === 'Slightly inferior*' && a.note === '', 'drawn again from the database, the step is still there: ' + JSON.stringify(a));
+
+  // chips toggle and persist; two quick taps are both kept
+  await chip(p, S1, 'l', 'Renovated kitchen', 0); await chip(p, S1, 'l', 'Views', 0); await chip(p, S1, 'l', 'Superior presentation', 900);
+  c1 = await cmpOf(p, S1); a = await blk(p, S1);
+  expect(c1.compare_lifted.join('|') === 'Renovated kitchen|Views|Superior presentation' && a.on.join('|') === 'Superior presentation|Renovated kitchen|Views', 'three quick taps, all saved: ' + JSON.stringify([c1.compare_lifted, a.on]));
+  await chip(p, S1, 'l', 'Superior presentation'); c1 = await cmpOf(p, S1);
+  expect(c1.compare_lifted.join('|') === 'Renovated kitchen|Views' && c1.compare_ticked === false && c1.compare_step === -1, 'tapped again: off; chips never untick or move anything: ' + JSON.stringify(c1.compare_lifted));
+  // the other list is one tap away; opened, it stays open while it holds a tapped chip
+  await p.click('#cmpMore-' + S1); await wait(p, 300); a = await blk(p, S1);
+  expect(a.lists.join('|') === 'Smaller than theirs, yet stronger. What lifted it?|What held this home back?' && !a.more && a.chips.includes('Drainage issues'), 'the held-back list opened: ' + JSON.stringify(a.lists));
+  await chip(p, S1, 'h', 'Drainage issues'); await chip(p, S1, 'h', 'Dated or original'); a = await blk(p, S1); c1 = await cmpOf(p, S1);
+  expect(c1.compare_held.join('|') === 'Drainage issues|Dated or original' && a.hints.join('|') === 'Building, consent and drainage issues are never named in writing: the wording says only that buyers allowed for some work.', 'a never-named chip: saved, with the hint under the list: ' + JSON.stringify(a.hints));
+  await openComps(p); a = await blk(p, S1);
+  expect(a.lists.length === 2 && a.on.join('|') === 'Renovated kitchen|Views|Dated or original|Drainage issues', 'drawn again: both lists shown (one holds tapped chips), the taps kept: ' + JSON.stringify(a));
+  // a home for sale with a held-back chip: the steering hint
+  await p.click('#cmpMore-' + L1); await wait(p, 300); await chip(p, L1, 'h', 'Steep driveway'); l = await blk(p, L1);
+  expect(l.hints.join('|') === 'A drawback of a home still for sale steers the verdict only. It is never written.' && (await cmpOf(p, L1)).compare_held.join() === 'Steep driveway', 'a home for sale with a drawback: the hint: ' + JSON.stringify(l.hints));
+  // above zero: what held it back shows first
+  await step(p, L1, 2); l = await blk(p, L1);
+  expect(l.lists[0] === 'What held this home back?' && l.says === 'Theirs is superior' && (await cmpOf(p, L1)).compare_ticked === false, 'theirs superior: what held this home back shows first: ' + JSON.stringify(l.lists));
+  // Clear: back to not set
+  await p.click('#cmpClear-' + L1); await wait(p, 500); l = await blk(p, L1);
+  expect((await cmpOf(p, L1)).compare_step === null && l.says === 'Not set yet. Tap where their home sits.' && !l.radios.some(r => r.endsWith('*')) && !l.clear, 'Clear puts it back to not set: ' + JSON.stringify(l));
+  // the arrow keys move it
+  await p.focus(`#cmpStp-${S3} .stp-b[data-stp-v="0"]`); await p.keyboard.press('ArrowRight'); await wait(p, 500);
+  let c3 = await cmpOf(p, S3); out.keys = [c3.compare_step, await p.evaluate(() => document.activeElement && document.activeElement.getAttribute('aria-label'))];
+  expect(c3.compare_step === 1 && out.keys[1] === 'Slightly superior' && c3.compare_ticked === false, 'an arrow key moves the scale, the focus follows: ' + JSON.stringify(out.keys));
+  await p.keyboard.press('ArrowLeft'); await wait(p, 500); c3 = await cmpOf(p, S3);
+  expect(c3.compare_step === 0, 'and back to Comparable: ' + c3.compare_step);
+
+  // his own chip: added to his list, tapped here, offered on the next comparable
+  await p.click(`#cmpScale-${S1} [data-cmp-own="l"] summary`); await p.fill(`#cmpScale-${S1} [data-fvown-in="comp_lifted"]`, 'Character bay window'); await p.click('#cmpOwn-l-' + S1); await wait(p, 900);
+  let d = await db(p); c1 = d.appraisal_comps.find(c => c.id === S1); a = await blk(p, S1); a2 = await blk(p, S2);
+  expect((d.tap_list_extras || []).some(x => x.list === 'comp_lifted' && x.item === 'Character bay window') && c1.compare_lifted.includes('Character bay window') && a.on.includes('Character bay window'), 'his own chip: on his list for good, and tapped here: ' + JSON.stringify(c1.compare_lifted));
+  expect(a2.chips.includes('Character bay window') && !a2.on.includes('Character bay window'), 'the next comparable offers it: ' + JSON.stringify(a2.chips));
+  out.ownNote = await p.evaluate(id => (document.getElementById('bn-cmpOwn-l-' + id) || {}).textContent || '', S1);
+  expect(/Added "Character bay window" to your list/.test(out.ownNote), 'the add says so: ' + out.ownNote);
+
+  // the row's tick: writes compare_ticked; refuses wording that breaks the rules
+  a = await blk(p, S1);
+  expect(a.tick === false && a.sees === 'The vendor will see: "This home has a slight edge", once ticked', 'the row tick and what the vendor will see: ' + JSON.stringify([a.tick, a.sees]));
+  await p.click('#cmpScale-' + S1 + ' .cmp-tick .ct'); await wait(p, 600); a = await blk(p, S1); c1 = await cmpOf(p, S1);
+  expect(c1.compare_ticked === true && a.tick === true && a.pill && a.sees === 'The vendor will see: "This home has a slight edge"', 'ticked from the row: saved: ' + JSON.stringify([c1.compare_ticked, a.sees]));
+  await edit(p, `d.appraisal_comps.find(c => c.id === '${S2}').compare_text = 'Sold as is, much like yours.';`);
+  await openComps(p); const up0 = (await cmpOf(p, S2)).updated_at;
+  await p.click('#cmpScale-' + S2 + ' .cmp-tick .ct'); await wait(p, 500); a2 = await blk(p, S2);
+  expect(a2.tick === false && /current condition/.test(a2.note) && a2.noteKind === 'err' && (await cmpOf(p, S2)).compare_ticked === false && (await cmpOf(p, S2)).updated_at === up0, 'wording that breaks the rules is refused from the row, as the Edit form refuses it: ' + JSON.stringify(a2.note));
+  await edit(p, `d.appraisal_comps.find(c => c.id === '${S2}').compare_text = 'This home has an extra bedroom compared with yours.';`);
+
+  // a failed save (no signal): the control goes back and he is told
+  await openComps(p);
+  await p.evaluate(() => localStorage.setItem('mockOffline', '1'));
+  await step(p, S3, -3); await wait(p, 300); let a3 = await blk(p, S3);
+  expect((await cmpOf(p, S3)).compare_step === 0 && a3.radios[3] === 'Comparable*' && a3.says === 'Theirs is comparable' && a3.note === 'Not saved. Check you have signal, then try again.' && a3.noteKind === 'err', 'no signal: the scale goes back, and says so: ' + JSON.stringify(a3));
+  await chip(p, S3, 'l', 'Views', 700); a3 = await blk(p, S3);
+  expect(!a3.on.includes('Views') && (await cmpOf(p, S3)).compare_lifted.length === 0, 'no signal: a chip goes back too: ' + JSON.stringify(a3.on));
+  await p.evaluate(() => localStorage.removeItem('mockOffline'));
+  await step(p, S3, -3); expect((await cmpOf(p, S3)).compare_step === -3, 'signal back: the tap saves');
+
+  // saving the Edit form keeps the step and the chips
+  await p.click('#cmpEdit-' + S1); await wait(p, 500);
+  await p.fill('#cfCmp', 'This home has fewer bedrooms than yours, and a renovated kitchen buyers valued.'); await p.click('#cfSave'); await wait(p, 900);
+  c1 = await cmpOf(p, S1);
+  expect(c1.compare_step === -1 && c1.compare_lifted.join('|') === 'Renovated kitchen|Views|Character bay window' && c1.compare_held.join('|') === 'Drainage issues|Dated or original' && c1.compare_text.startsWith('This home has fewer'), 'the Edit form saved its wording and left the step and chips alone: ' + JSON.stringify(c1));
+  await shotEl(p, `li[data-cmp="${S1}"]`, 'sold_row_390_light'); await shotEl(p, `li[data-cmp="${L1}"]`, 'sale_row_390_light');
+  expect(!(await side(p)), 'Tim\'s screen with both lists open: no sideways scroll at 390 px');
+
+  // ── 2. the vendor's draft view: the tag only beside ticked wording with a step; never a chip ──
+  // S1 ticked, -1; S2 unticked, -1; S3 ticked, -3; L1 ticked (unticked by the moves, ticked again here), no step
+  await edit(p, `d.appraisal_comps.find(c => c.id === '${L1}').compare_ticked = true; d.appraisal_comps.find(c => c.id === '${S3}').compare_ticked = true;`);
+  await p.goto(PB + 'appraisals/' + AV); await wait(p, 1800);
+  let T = await tagsOf(p); out.draftTags = T;
+  expect(T['12 Sample Street, Saint Clair'] === TAGS['-1'] && T['5 Example Terrace, Saint Clair'] === '' && T['20 Model Road, Saint Clair'] === TAGS['-3'] && T['8 Placeholder Place, Saint Clair'] === '', 'the draft view: a tag only when ticked and set: ' + JSON.stringify(T));
+  let H = await docHtml(p); out.leakDraft = CHIPS.filter(x => H.includes(x));
+  expect(!out.leakDraft.length && !/compare_lifted|compare_held/.test(H), 'no chip text anywhere on the vendor\'s draft view: ' + out.leakDraft);
+  for (const s of Object.keys(TAGS)) {
+    await edit(p, `d.appraisal_comps.find(c => c.id === '${S1}').compare_step = ${s};`); await p.reload(); await wait(p, 1500);
+    T = await tagsOf(p); expect(T['12 Sample Street, Saint Clair'] === TAGS[s], 'step ' + s + ' draws "' + TAGS[s] + '": ' + T['12 Sample Street, Saint Clair']);
+  }
+  await edit(p, `d.appraisal_comps.find(c => c.id === '${S1}').compare_step = -1;`);
+
+  // ── 3. Send: look 12, the step beside ticked wording only, never a chip ──
+  await p.goto(PB + 'appraisals/' + AV + '/send'); await wait(p, 1500);
+  await p.evaluate(() => { document.querySelectorAll('[data-apto]').forEach(x => { if (!x.checked) x.click(); }); const r = document.querySelector('#apRead'); if (!r.checked) r.click(); });
+  await p.click('#apSendBtn'); await wait(p, 2500);
+  d = await db(p); const SN = (d.appraisal_snapshots || [])[0];
+  const sc = SN && Object.fromEntries(SN.content.comps.map(c => [c.address.split(',')[0], c.compare_step === undefined ? 'none' : c.compare_step]));
+  out.sealed = sc;
+  expect(SN && SN.content.look === 12 && sc['12 Sample Street'] === -1 && sc['5 Example Terrace'] === 'none' && sc['20 Model Road'] === -3 && sc['8 Placeholder Place'] === 'none', 'sealed at look 12, the step only beside ticked wording: ' + JSON.stringify(sc));
+  const sj = SN ? JSON.stringify(SN.content) : ''; out.leakSealed = CHIPS.filter(x => sj.includes(x));
+  expect(!out.leakSealed.length && !/compare_lifted|compare_held/.test(sj), 'no chip anywhere in the sealed content: ' + out.leakSealed);
+  await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800);
+  T = await tagsOf(p); expect(T['12 Sample Street, Saint Clair'] === TAGS['-1'] && T['20 Model Road, Saint Clair'] === TAGS['-3'] && T['5 Example Terrace, Saint Clair'] === '', 'Tim\'s copy shows the sealed tags: ' + JSON.stringify(T));
+  for (const scheme of ['light', 'dark']) {
+    const Y = await mk(390, scheme); await signIn(Y.p, OWNER, await db(p));
+    await Y.p.goto(OB + '?appraisal=' + AV); await wait(Y.p, 2000); await shot(Y.p, 'vendor_390_' + scheme);
+    await shotEl(Y.p, `#apvDoc .apv-comp[data-comp="${S1}"]`, 'vendor_card_390_' + scheme);
+    T = await tagsOf(Y.p); H = await docHtml(Y.p);
+    expect(T['12 Sample Street, Saint Clair'] === TAGS['-1'] && T['20 Model Road, Saint Clair'] === TAGS['-3'] && T['5 Example Terrace, Saint Clair'] === '' && T['8 Placeholder Place, Saint Clair'] === '', scheme + ': the vendor\'s page shows the tags as sealed: ' + JSON.stringify(T));
+    expect(!CHIPS.some(x => H.includes(x)), scheme + ': no chip text on the vendor\'s page');
+    out['pill_' + scheme] = await Y.p.evaluate(() => { const t = document.querySelector('#apvDoc .apv-tag.edge'), cs = t && getComputedStyle(t), card = t && t.closest('.apv-comp');
+      return t ? { color: cs.color, border: cs.borderTopColor, bg: getComputedStyle(card).backgroundColor, inside: t.getBoundingClientRect().right <= card.getBoundingClientRect().right + 0.5 } : null; });
+    expect(out['pill_' + scheme] && out['pill_' + scheme].color !== out['pill_' + scheme].bg && out['pill_' + scheme].inside, scheme + ': the tag is readable and inside its card: ' + JSON.stringify(out['pill_' + scheme]));
+    expect(!(await side(Y.p)), 'the vendor\'s page: no sideways scroll at 390 px, ' + scheme);
+    // the print view keeps the tag (an outline, so a printer that leaves backgrounds out still shows it)
+    if (scheme === 'light') { await Y.p.emulateMedia({ media: 'print' }); out.printTag = await Y.p.evaluate(() => { const t = document.querySelector('#apvDoc .apv-tag.edge'); return t ? getComputedStyle(t).display !== 'none' && t.getBoundingClientRect().width > 0 : false; });
+      expect(out.printTag, 'the tag shows in print'); await Y.p.emulateMedia({ media: 'screen' }); }
+    await Y.ctx.close();
+  }
+  // the seven steps in a sealed copy
+  for (const s of Object.keys(TAGS)) {
+    await edit(p, `d.appraisal_snapshots[0].content.comps.find(c => c.id === '${S1}').compare_step = ${s};`); await p.reload(); await wait(p, 1500);
+    T = await tagsOf(p); expect(T['12 Sample Street, Saint Clair'] === TAGS[s], 'a sealed copy, step ' + s + ': ' + T['12 Sample Street, Saint Clair']);
+  }
+  // a copy sealed at look 11 draws no tag, even with a step in it
+  await edit(p, `d.appraisal_snapshots[0].content.look = 11;`); await p.reload(); await wait(p, 1500);
+  T = await tagsOf(p); expect(Object.values(T).every(x => x === ''), 'a look 11 copy draws no tag: ' + JSON.stringify(T));
+  await edit(p, `d.appraisal_snapshots[0].content.look = 12; d.appraisal_snapshots[0].content.comps.find(c => c.id === '${S1}').compare_step = -1;`);
+
+  // ── 4. a sent appraisal: the scale read-only, the chips as words ──
+  await openComps(p); a = await blk(p, S1); out.ro = a;
+  expect(a && a.radios.length === 7 && a.radios.every(r => r.endsWith('!')) && a.radios[2] === 'Slightly inferior*!' && a.says === 'Theirs is slightly inferior' && !a.clear && !a.chips.length && a.tick === null
+    && a.hints.join('|') === 'What lifted this home: Renovated kitchen, Views, Character bay window.|What held this home back: Drainage issues, Dated or original.', 'sent: what was set, disabled, the chips as words, nothing to change: ' + JSON.stringify(a));
+  try { await p.evaluate(id => document.querySelector(`#cmpStp-${id} .stp-b[data-stp-v="2"]`).click(), S1); } catch (_) { }
+  await wait(p, 400); expect((await cmpOf(p, S1)).compare_step === -1, 'a sent appraisal\'s step never changes');
+  expect(!(await side(p)), 'sent: no sideways scroll at 390 px');
+  await X.ctx.close();
+
+  // ── 5. Tim's screen in dark ──
+  const Z = await mk(390, 'dark'); await signIn(Z.p, TIM, SEED());
+  await edit(Z.p, `d.appraisal_comps.find(c => c.id === '${S1}').compare_step = -1; d.appraisal_comps.find(c => c.id === '${S1}').compare_lifted = ['Renovated kitchen']; d.appraisal_comps.find(c => c.id === '${L1}').compare_step = 1; d.appraisal_comps.find(c => c.id === '${L1}').compare_held = ['Steep driveway'];`);
+  await openComps(Z.p); await shot(Z.p, 'screen_390_dark');
+  await shotEl(Z.p, `li[data-cmp="${S1}"]`, 'sold_row_390_dark'); await shotEl(Z.p, `li[data-cmp="${L1}"]`, 'sale_row_390_dark');
+  out.dark = await Z.p.evaluate(id => { const on = document.querySelector(`#cmpStp-${id} .stp-b[aria-checked="true"] i`), chip = document.querySelector(`#cmpScale-${id} .cmp-chip[aria-pressed="true"]`), off = document.querySelector(`#cmpScale-${id} .cmp-chip[aria-pressed="false"]`);
+    return { dot: on && getComputedStyle(on).backgroundColor, chipBg: chip && getComputedStyle(chip).backgroundColor, chipFg: chip && getComputedStyle(chip).color, offBg: off && getComputedStyle(off).backgroundColor, dark: matchMedia('(prefers-color-scheme: dark)').matches }; }, S1);
+  expect(out.dark.dark && out.dark.chipBg !== out.dark.chipFg && out.dark.chipBg !== out.dark.offBg && out.dark.dot, 'dark: the chosen step and tapped chips stand out: ' + JSON.stringify(out.dark));
+  expect(!(await side(Z.p)), 'Tim\'s screen: no sideways scroll at 390 px, dark');
+  await Z.ctx.close();
+  await b.close();
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})().catch(e => { console.log(JSON.stringify({ errs: ['crash: ' + e.message] })); process.exit(1); });
