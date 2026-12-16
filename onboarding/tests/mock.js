@@ -1165,6 +1165,8 @@ function lw3cRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   // whether it is a home, the area it counts in, that area's past-year median of homes, and low: a home under half that median)
   if(name==='agent_market_sale_leave_out'){ const r=(DB.market_sales||[]).find(x=>x.id===a.p_id); if(typeof a.p_left_out!=='boolean') return bad('Say whether to leave it out'); if(!r) return bad('That sale isn\'t stored');
     Object.assign(r,{left_out:a.p_left_out,left_out_by:me.email,left_out_at:now()}); save(); return ok({id:r.id,left_out:r.left_out,left_out_by:r.left_out_by,left_out_at:r.left_out_at}); }
+  // 064: every area's months through the reader (market_report_months), by area then month
+  if(name==='agent_market_report_months') return ok([...new Set((DB.market_months||[]).map(m=>m.area))].sort((x,y)=>x<y?-1:x>y?1:0).flatMap(ar=>mktReportMonths(ar)));
   if(name==='agent_market_sales_review'){ const {from,to}=apPastYear(), cmp=(x,y)=>x<y?-1:x>y?1:0;
     const R=slRead('tim'), P=R.filter(r=>r.sold_on>=from&&r.sold_on<=to&&r.counts), key=x=>apSubName(x).toLowerCase();   // 054: through the one reader
     const L=P.map(r=>{ const subs=apJoined(r.suburb), want=new Set(subs.map(x=>x.toLowerCase()));
@@ -1335,7 +1337,34 @@ const apPastYear=()=>{ const t=new Date(Date.now()).toLocaleDateString('en-CA',{
 // 039 ap_suburb_name: spaces, tabs, line breaks and non-breaking spaces run together as one space, trimmed (those only, as the database)
 const apSubName=x=>String(x==null?'':x).replace(/[ \t\n\r\f\v ]+/g,' ').replace(/^ | $/g,'');
 // 040 ap_is_home: a blank type is a home; a type naming lifestyle, a section, land, rural, commercial and the like is not
-const apIsHome=t=>{ const v=apSubName(t).toLowerCase(); return !/(^|[^a-z0-9_])(lifestyle|sections?|land|farmland|farms?|farmlet|grazing|dairy|horticultur[a-z]*|forestry|orchards?|vineyards?|rural|commercial|industrial|retail|business|hospitality|carparks?|car ?parks?|vacant)($|[^a-z0-9_])/.test(v)&&!/^offices?( (building|block|space|suite|premises))?$/.test(v); };
+// (064: livestock too, "Livestock - Finishing" and "Livestock" being farms)
+const apIsHome=t=>{ const v=apSubName(t).toLowerCase(); return !/(^|[^a-z0-9_])(lifestyle|sections?|land|farmland|farms?|farmlet|livestock|grazing|dairy|horticultur[a-z]*|forestry|orchards?|vineyards?|rural|commercial|industrial|retail|business|hospitality|carparks?|car ?parks?|vacant)($|[^a-z0-9_])/.test(v)&&!/^offices?( (building|block|space|suite|premises))?$/.test(v); };
+// ── 064 the market band (mirrors migrations/064_market_spread.sql) ──
+// market_spread(area): each month's lower and upper quartile (percentile_cont, rounded half to even as PostgreSQL rounds a double) and
+// the 7 fixed price bands, from the library's home sales (Tim's corrected price, date and type; none left out; none filed from a
+// comparable unless he counts it). Dunedin (or Dunedin City) only. A month only when it has a stored row for the area, at least 30
+// homes, at least half its stored sales, a lower end below the upper end and the stored median inside them.
+const MKT_EDGES=[[null,400000],[400000,500000],[500000,600000],[600000,700000],[700000,800000],[800000,1000000],[1000000,null]];
+const pgRound=x=>{ const f=Math.floor(x), d=x-f; return d>0.5?f+1:d<0.5?f:(f%2===0?f:f+1); };
+const pctCont=(a,p)=>{ const pos=p*(a.length-1), lo=Math.floor(pos), hi=Math.min(a.length-1,lo+1); return a[lo]+(a[hi]-a[lo])*(pos-lo); };
+function mktSpread(area){
+  if(!['dunedin','dunedin city'].includes(String(area==null?'':area).trim().toLowerCase())) return [];
+  const by={}; slRead('prospects').filter(s=>!s.left_out&&s.home&&s.counts&&s.price!=null&&s.sold_on).forEach(s=>{ (by[String(s.sold_on).slice(0,7)+'-01']||=[]).push(+s.price); });
+  return Object.keys(by).sort().map(mon=>{ const st=(DB.market_months||[]).find(m=>m.area===area&&String(m.month).slice(0,10)===mon); if(!st) return null;
+    const a=by[mon].slice().sort((x,y)=>x-y), n=a.length, lq=pgRound(pctCont(a,0.25)), uq=pgRound(pctCont(a,0.75));
+    if(n<30||(st.sales!=null&&n*2<st.sales)||!(lq<uq)||(st.median!=null&&!(lq<=st.median&&st.median<=uq))) return null;
+    const bands=MKT_EDGES.map(([f,t])=>{ const b={}; if(f!=null) b.from=f; if(t!=null) b.to=t; b.count=a.filter(p=>(f==null||p>=f)&&(t==null||p<t)).length; return b; });
+    return {month:mon,lower_quartile:lq,upper_quartile:uq,bands,homes:n}; }).filter(Boolean); }
+// market_report_months(area): THE reader of an area's months: each stored month as the sealing built it (nulls left out), the library's
+// quartiles as a pair (spread_from) when the month has not both its own, the library's bands (bands_from) when it has none of its own
+function mktReportMonths(area){ const sp=mktSpread(area);
+  return (DB.market_months||[]).filter(m=>m.area===area).slice().sort((a,b)=>String(a.month)<String(b.month)?-1:String(a.month)>String(b.month)?1:0).map(m=>{
+    const e=sp.find(x=>x.month===String(m.month).slice(0,10)), own=m.lower_quartile!=null&&m.upper_quartile!=null, ownB=(m.bands||[]).length>0;
+    const o={area:m.area,month:m.month,median:m.median,lower_quartile:own?m.lower_quartile:e?e.lower_quartile:m.lower_quartile,upper_quartile:own?m.upper_quartile:e?e.upper_quartile:m.upper_quartile,
+      sales:m.sales,days_to_sell:m.days_to_sell,bands:!ownB&&e?e.bands:(m.bands||[]),source:m.source,gathered_at:m.gathered_at};
+    Object.keys(o).forEach(k=>{ if(o[k]==null) delete o[k]; });
+    if(!own&&e) o.spread_from='library'; if(!ownB&&e) o.bands_from='library';
+    return JSON.parse(JSON.stringify(o)); }); }
 const apJoined=sub=>{ const low=x=>apSubName(x).toLowerCase(), seen=new Set([low(sub)]), rest=[], cmp=(a,c)=>a<c?-1:a>c?1:0;
   (DB.suburb_groups||[]).filter(g=>g.mode==='one_suburb'&&(g.suburbs||[]).some(x=>low(x)===low(sub))).sort((a,c)=>cmp(String(a.name),String(c.name))||cmp(String(a.id),String(c.id)))
     .forEach(g=>(g.suburbs||[]).forEach(x=>{ const k=low(x); if(k&&!seen.has(k)){ seen.add(k); rest.push(apSubName(x)); } }));
@@ -1691,10 +1720,10 @@ function apBuild(r){
     const o={id:c.id,position:c.position,status:c.status,address:c.address,suburb:c.suburb||undefined,price:c.price,sold_on:c.sold_on,listed_on:c.listed_on,method:c.method||undefined,days_to_sell:c.days_to_sell,bedrooms:c.bedrooms,bathrooms:c.bathrooms,living_areas:c.living_areas,floor_m2:c.floor_m2,land_m2:c.land_m2,cv:c.cv,agency:c.agency||undefined,sold_by_tim:!!c.sold_by_tim,ad_text:ad,compare_text:cmp,compare_ticked:cmp!=null,ring:c.ring,distance_m:c.distance_m,shown:true};
     Object.keys(o).forEach(k=>{ if(o[k]==null) delete o[k]; }); comps.push(o);
     (DB.appraisal_media||[]).filter(m=>m.comp_id===c.id).sort((a,b)=>(+!!b.cover-+!!a.cover)||((a.position||0)-(b.position||0))).forEach(m=>{ (photos[c.id]||=[]).push({path:m.path,cover:!!m.cover}); paths.push({bucket:AMB,path:m.path}); }); });
-  // the market report: only the area and the twelve months it draws (market-core.js pickArea and lastYear)
+  // the market report: only the area and the twelve months it draws (market-core.js pickArea and lastYear), through the reader (064)
   let months=[]; if(r.setup&&r.setup.market===true){ const MM=DB.market_months||[], area=window.MKT?window.MKT.pickArea(MM,(r.setup||{}).marketArea||''):'';
     if(area){ const ix=d=>{ const x=/^(\d{4})-(\d{2})/.exec(String(d)); return x?+x[1]*12+(+x[2]-1):null; }, rows=MM.filter(m=>m.area===area), hi=Math.max(...rows.map(m=>ix(m.month)));
-      months=rows.filter(m=>ix(m.month)>=hi-11).sort((a,b)=>ix(a.month)-ix(b.month)).map(m=>{ const o=Object.assign({},m); delete o.id; delete o.source_url; delete o.updated_at; return o; }); } }
+      months=mktReportMonths(area).filter(m=>ix(m.month)>=hi-11); } }
   const assets={}, aids=secs.filter(s=>(s.type==='header'&&s.src==='asset')||s.type==='intro').map(s=>s.asset);
   (DB.appraisal_assets||[]).filter(x=>x.appraisal_id===r.id&&aids.includes(x.id)).forEach(x=>{ assets[x.id]={bucket:x.bucket,path:x.path,mime:x.mime_type,kind:x.kind,role:x.role}; if(x.size_bytes!=null) assets[x.id].bytes=x.size_bytes; if(x.still_path) assets[x.id].still_path=x.still_path; paths.push({bucket:x.bucket,path:x.path}); if(x.still_path) paths.push({bucket:AMB,path:x.still_path}); });
   // 041 ap_clip_copy: a library clip's byte-for-byte copy made at Send in the appraisal's own header folder; not there: left out, listed
@@ -1917,7 +1946,7 @@ function rpcInner(name,a){
   if(name.startsWith('agent_appraisal_template')) return tplRpc(name,a,me);   // 048: appraisal templates
   if(name==='agent_appraisal_create'||name==='agent_appraisal_save'||name==='agent_appraisal_suburb_sales') return appraisalRpc(name,a,me);   // 039: the past year's sales
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
-  if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);
+  if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_market_report_months','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);
   if(SL_RPCS.includes(name)) return slRpc(name,a,me);   // 054: the Sales library and the storage watch
   if(name==='agent_dwellhub_status') return dhStatusRpc();   // 056: the DwellHub connection
   if(AP_RPCS.includes(name)) return apRpc(name,a,me);
