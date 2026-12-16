@@ -372,7 +372,7 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   expect(c2g.compare_lifted.join('|') === 'Views|Renovated kitchen' && b2g.on.join('|') === 'Renovated kitchen|Views', 'chips tapped with a tick that is refused are saved and still shown: ' + JSON.stringify([c2g.compare_lifted, b2g.on]));
   out.guard = { shownBefore, ticked: c2g.compare_ticked, text: c2g.compare_text, tick: b2g.tick, note: b2g.note, kind: b2g.noteKind, line: b2g.line, flags: await flagsOn(v, S2), pill: b2g.pill };
   expect(/one more bedroom/.test(shownBefore) && c2g.compare_ticked === false && c2g.compare_text === 'This home is superior to yours.', 'wording changed elsewhere is not ticked by a tick on a page that showed other words: ' + JSON.stringify(out.guard));
-  expect(b2g.tick === false && !b2g.pill && /Not ticked: its wording changed since you opened this page\. Read it again here, then tick it\./.test(b2g.note) && b2g.noteKind === 'err' && /superior to yours/.test(b2g.line), 'he is told, the row shows the newer wording, and nothing is ticked: ' + JSON.stringify(out.guard));
+  expect(b2g.tick === false && !b2g.pill && /Not ticked: its wording or its scale changed since you opened this page\. Read it again here, then tick it\./.test(b2g.note) && b2g.noteKind === 'err' && /superior to yours/.test(b2g.line), 'he is told, the row shows the newer wording, and nothing is ticked: ' + JSON.stringify(out.guard));
   expect(out.guard.flags && out.guard.flags[0] === PROB, 'and the newer draft\'s own warning shows with it: ' + JSON.stringify(out.guard.flags));
   // a later draft that never reached the row (no signal, or ticked meanwhile) does not hide the warning about the words that are there
   await edit(v, `d.appraisal_drafts.push({ id: 'dr-lost', appraisal_id: '${AV}', part: 'compare', result: { text: 'This home and yours are much alike in every way.', private_note: '', problems: [] }, inputs: { comp: '${L1}', questions: [], facts: [], visit_notes: false }, model: 'x', made_by: '${TIM}', made_at: new Date(Date.now() + 5000).toISOString() });`);
@@ -390,7 +390,7 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   await edit(v, `d.appraisal_comps.find(c => c.id === '${S3}').compare_held = ['Drainage issues', 'Building site next door', 'Steep driveway']; d.appraisal_comps.find(c => c.id === '${L1}').compare_held = ['Drainage issues', 'Flood zone'];`);
   await openComps(v);
   out.heldHints = { sold: (await blk(v, S3)).hints, sale: (await blk(v, L1)).hints };
-  expect(out.heldHints.sold.some(h => /buyers allowed for some work/.test(h)) && out.heldHints.sold.some(h => /hazard, the neighbours or insurance is left out of the draft/.test(h)), 'a sold home: both hints: ' + JSON.stringify(out.heldHints.sold));
+  expect(out.heldHints.sold.some(h => /buyers allowed for some work/.test(h)) && out.heldHints.sold.some(h => /hazard, the surroundings or insurance is left out of the draft/.test(h)), 'a sold home: both hints: ' + JSON.stringify(out.heldHints.sold));
   expect(out.heldHints.sale.some(h => /still for sale steers the verdict only/.test(h)) && !out.heldHints.sale.some(h => /some work|left out of the draft/.test(h)), 'a home for sale: only the for-sale hint: ' + JSON.stringify(out.heldHints.sale));
   // the words on the screen, unchanged in the database, tick as before
   await edit(v, `d.appraisal_comps.find(c => c.id === '${S3}').compare_text = 'This home and yours are much alike.';`);
@@ -430,6 +430,55 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   expect(out.libRace.corrections >= 1, 'the figure was saved in the Sales library first: ' + JSON.stringify(out.libRace));
   expect(c1g.compare_step === -1 && c1g.compare_ticked === false, 'a move of the scale during the library save is not ticked over by the form: ' + JSON.stringify(out.libRace));
   await V.ctx.close();
+
+  // ── 9. after the fourth review: a tick is never written beside words or a step he was not looking at, and no tap is lost ──
+  const U = await mk(390); const u = U.p; await signIn(u, TIM, SEED());
+  await openComps(u);
+  // (a) the scale moved elsewhere (another tab, his phone) since this page was drawn: the tick is refused, and the row shows that step
+  await behind(u, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_step = 2; c.compare_ticked = false;`);
+  await u.click(`#cmpTick-${S2}`, { force: true }); await wait(u, 900);
+  let u2 = await cmpOf(u, S2), ub = await blk(u, S2);
+  out.stepGuard = { ticked: u2.compare_ticked, step: u2.compare_step, tick: ub.tick, says: ub.says, note: ub.note };
+  expect(u2.compare_ticked === false && u2.compare_step === 2 && ub.tick === false && ub.says === 'Theirs is superior' && /Not ticked: its wording or its scale changed since you opened this page/.test(ub.note), 'a tick beside a step this page did not show is refused, and the row shows the step the database holds: ' + JSON.stringify(out.stepGuard));
+  // (b) new wording written and ticked elsewhere: the tick here is refused, and he is told it is ticked (not "Not ticked")
+  await behind(u, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_text = 'This home and yours are much alike.'; c.compare_ticked = true;`);
+  await u.click(`#cmpTick-${S2}`, { force: true }); await wait(u, 900);
+  u2 = await cmpOf(u, S2); ub = await blk(u, S2);
+  out.tickedElsewhere = { ticked: u2.compare_ticked, tick: ub.tick, note: ub.note, line: ub.line };
+  expect(u2.compare_ticked === true && ub.tick === true && /^Its wording or its scale changed since you opened this page, and it is ticked\. Read it again here\.$/.test(ub.note) && /much alike/.test(ub.line), 'wording ticked elsewhere: he is told it is ticked, and sees it: ' + JSON.stringify(out.tickedElsewhere));
+  // (c) the tick alone is lost (no signal) after the chips sent with it were saved: the chips stay, and the message says which is which
+  await u.click(`#cmpTick-${S2}`, { force: true }); await wait(u, 700);
+  expect((await cmpOf(u, S2)).compare_ticked === false, 'unticked again for the next check');
+  await u.evaluate(() => { localStorage.setItem('mockTickOffline', '1'); localStorage.setItem('mockCompDelay', '400'); });
+  await chip(u, S2, 'h', 'Steep driveway', 0); await chip(u, S2, 'h', 'Parking', 0);
+  await u.click(`#cmpTick-${S2}`, { force: true }); await wait(u, 3000);
+  await u.evaluate(() => { localStorage.removeItem('mockTickOffline'); localStorage.removeItem('mockCompDelay'); });
+  u2 = await cmpOf(u, S2); ub = await blk(u, S2);
+  out.tickLost = { ticked: u2.compare_ticked, held: u2.compare_held, on: ub.on, tick: ub.tick, note: ub.note };
+  expect(u2.compare_ticked === false && u2.compare_held.join('|') === 'Steep driveway|Parking' && ub.on.includes('Steep driveway') && ub.on.includes('Parking') && ub.tick === false && ub.note === 'Not ticked. Check you have signal, then tick it again. Your other taps are saved.', 'a lost tick keeps the chips saved with it and says so: ' + JSON.stringify(out.tickLost));
+  await u.click(`#cmpTick-${S2}`, { force: true }); await wait(u, 700);
+  expect((await cmpOf(u, S2)).compare_ticked === true, 'signal back: the tick saves');
+  // (d) the row's own tick box tapped while the Edit form saves: his later tap stands
+  await openComps(u);
+  await u.click(`#cmpEdit-${S1}`); await wait(u, 500);
+  await u.evaluate(() => { localStorage.setItem('mockCompFormDelay', '1500'); document.querySelector('#cfSave').click(); });
+  await wait(u, 150);
+  await u.click(`#cmpTick-${S1}`, { force: true });
+  await wait(u, 4000); await u.evaluate(() => localStorage.removeItem('mockCompFormDelay'));
+  let u1 = await cmpOf(u, S1), ub1 = await blk(u, S1);
+  out.rowTickDuringForm = { ticked: u1.compare_ticked, tick: ub1.tick, pill: ub1.pill };
+  expect(u1.compare_ticked === false && ub1.tick === false && !ub1.pill, 'an untick tapped on the row while the Edit form saves is kept (the form saved it ticked first): ' + JSON.stringify(out.rowTickDuringForm));
+  // (e) the open Edit form's own tick box, ticked but not saved: a move of the scale unticks it and says so
+  await u.click(`#cmpEdit-${S1}`); await wait(u, 500);
+  await u.evaluate(() => { const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); });
+  await step(u, S1, 1);
+  out.formBox = { box: await u.evaluate(() => document.querySelector('#cfTick').checked), note: (await blk(u, S1)).note };
+  expect(out.formBox.box === false && /You moved the scale, so the wording is unticked/.test(out.formBox.note), 'a move of the scale unticks the open form\'s box too: ' + JSON.stringify(out.formBox));
+  await u.evaluate(() => document.querySelector('#cfSave').click()); await wait(u, 1200);
+  u1 = await cmpOf(u, S1);
+  expect(u1.compare_step === 1 && u1.compare_ticked === false, 'and the form then saves it unticked beside the new step: ' + JSON.stringify([u1.compare_step, u1.compare_ticked]));
+  expect(!(await side(u)), 'no sideways scroll after these');
+  await U.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify({ errs: ['crash: ' + e.message] })); process.exit(1); });

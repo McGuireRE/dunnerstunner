@@ -268,7 +268,11 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   expect(!f.problems.length, '066: its own price, rounded, has no flag: ' + JSON.stringify(f.problems));
   for (const t of ['This home is like yours, which could fetch 650 grand.', 'This home is like yours, which may sit in the 600s.', 'This home is like yours, worth six hundred and fifty thousand.']) {
     f = await flagsOf(1, t); expect(f.problems.filter(p => /dollar figure that is not this home's own/.test(p)).length === 1 && f.text === t, '066: a price for theirs in more shapes is flagged: ' + t + ' ' + JSON.stringify(f.problems)); }
-  for (const t of ['This home is one in a million for presentation, while yours has the bigger section.', 'This home has a thousand square metres of garden, and yours has the sun.', 'This home has a million-dollar view, and yours has the bigger section.']) {
+  // after the fourth review: a price in words is flagged however the sentence puts it
+  for (const t of ['This home is close to yours. Yours could achieve around six hundred and fifty thousand.', 'This home is like yours, which could go for seven hundred thousand.', 'This home is like yours. Yours is in the seven hundred thousand range.', 'This home is like yours. Yours could make a million.', 'This home is like yours, and yours might get nine hundred thousand.']) {
+    f = await flagsOf(1, t); expect(f.problems.filter(p => /dollar figure that is not this home's own/.test(p)).length === 1, '066: a price in words is flagged whatever the verb: ' + t + ' ' + JSON.stringify(f.problems)); }
+  for (const t of ['This home is one in a million for presentation, while yours has the bigger section.', 'This home has a thousand square metres of garden, and yours has the sun.', 'This home has a million-dollar view, and yours has the bigger section.',
+    'This home sold in a week, and a thousand people came through it, while yours has the bigger section.', 'This home sold with a thousand-square-metre section, a little more than yours.', 'This home, sold last spring, is one in a million, and yours has the sun.']) {
     f = await flagsOf(-1, t); expect(!f.problems.length, '066: an amount in words that is not a price raises nothing: ' + t + ' ' + JSON.stringify(f.problems)); }
   f = await flagsOf(-1, 'This home is flooded in light and floods of sun reach its deck, which gave it a slight edge over yours.');
   expect(!f.problems.length, '066: light and sun flooding in is not a flood: ' + JSON.stringify(f.problems));
