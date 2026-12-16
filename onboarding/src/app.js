@@ -12988,11 +12988,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function apvEvidence(rec) {
     const ev = { comps: [], photos: {}, months: [], market: !!(rec.setup && rec.setup.market), area: String((rec.setup || {}).marketArea || '') };
     if (!(rec.setup && rec.setup.v)) return ev;
+    // 064: the months through the one reader Send also seals from (agent_market_report_months). Started here and awaited at the end, so
+    // its read of the Sales library runs beside the other loads, not after them (the review of 6ca24e4). It never rejects.
+    const monthsP = ev.market ? mktReportMonths() : null;
     try { const { data, error } = await sb.from('appraisal_comps').select('*').eq('appraisal_id', rec.id).order('position'); if (!error) ev.comps = APPR.shownComps(APPR.compsInOrder(data)).filter(c => okId(c.id)).map(APPR.vendorComp); } catch (_) { ev.comps = []; }
     if (ev.comps.length) ev.photos = await cmpPhotoUrls(rec.id, ev.comps.map(c => c.id));
-    // 064: the months through the one reader Send also seals from (agent_market_report_months); the reader failing falls back to the
-    // stored months exactly as before, so the report never blanks
-    if (ev.market) { const rm = await mktReportMonths(); if (rm) ev.months = rm; else { try { const { data, error } = await sb.from('market_months').select('*').order('month'); if (!error) ev.months = data || []; } catch (_) { ev.months = []; } } }
     // LW3 phase B (036): only what the sections name: the header and video files, the mockup's photos, and Tim's ticked reviews.
     // Anything that fails to load is left out, and a section with nothing left to show isn't drawn.
     // 041: the header library's default, drawn when the appraisal has no header of its own (APPR.withDefaultHeader; nothing saved)
@@ -13009,6 +13009,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // valuation only when he has ticked it), and everything that sold in their suburb last month (full street addresses)
     if (ev.comps.length && okId(rec.property_id)) ev.subject = await apvSubject(rec);
     ev.suburbSales = await apvSuburbSales(rec);
+    // 064: the reader failing falls back to the stored months exactly as before, so the report never blanks
+    if (ev.market) { const rm = await monthsP; if (rm) ev.months = rm; else { try { const { data, error } = await sb.from('market_months').select('*').order('month'); if (!error) ev.months = data || []; } catch (_) { ev.months = []; } } }
     // 049: Key documents: the REA guides the site serves today (guides.json, as the agreement flow), and the PDFs on the property file
     // the list names that can still be shared (only those are drawn, as Send seals only those)
     ev.stdDocs = await apStdDocs();
@@ -14594,7 +14596,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       cb.disabled = false;
       if (err || !res) { cb.checked = !on; if (note) { note.textContent = netErr(err) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((err && err.message) || 'try again.'); note.dataset.kind = 'err'; } return; }
       dhNudge(); const row = cb.closest('.mkt-sale'); if (row) row.classList.toggle('out', !!res.left_out);
-      if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; } }));
+      if (note) { note.textContent = res.left_out ? 'Left out of appraisals from now on. Copies already sent stay as they were.' : 'Counted on appraisals again.'; note.dataset.kind = 'ok'; }
+      // 064: the preview's band and bands follow the switch (the reader again; the preview stays as it is if the reader fails)
+      if ($('#mktPreview')) { const rm = await mktReportMonths(), pv = $('#mktPreview'); if (rm && pv) pv.innerHTML = MKT.report(rm, [], {}); } }));
     $('#mktImport').addEventListener('click', async e => { const b = e.currentTarget; let pk = null;
       try { pk = JSON.parse($('#mktPack').value); } catch (_) { return atBtn(b, 'That isn\'t a pack: paste the whole of it, from the first { to the last }.', 'err'); }
       if (!pk || pk.format !== 'mre.market/1') return atBtn(b, 'That isn\'t a market pack (format mre.market/1).', 'err');

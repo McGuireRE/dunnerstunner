@@ -10,7 +10,8 @@
 --
 --   ap_is_home (040, replaced)  one word added to the not-a-home list: livestock. REINZ's types "Livestock - Finishing" and "Livestock"
 --                               were counted as homes (farm sales in the library), against Tim's rule "res homes only" (30 November
---                               2026), and would push the band's top end up. Its own section below, so it can be lifted out on its own.
+--                               2026), and would push the band's top end up. Tim, 16 December 2026, asked "Stop counting livestock farm
+--                               sales as homes across the portal?": "Yes, farms are not homes".
 --                               Every reader of home and kind follows (sales_kind gives such a sale 'other').
 --   market_spread(area)         (internal) each month's lower and upper quartile and price bands, worked out from the library's home
 --                               sales: Tim's corrected price, date and type; none he left out; none filed from a comparable unless he
@@ -27,12 +28,12 @@
 --                               reader. Everything else character for character as live (053's text; body md5 87428d2dd711bc1ffc063742aaf1eec4,
 --                               pg_get_functiondef md5 f3aa6685eca7f31edeb7208c87b6b867, confirmed on 15 December 2026).
 
--- ═══════════════ ap_is_home (040), as live, with "livestock" added (Tim to confirm; lift this section out if he says no) ═══════════════
+-- ═══════════════ ap_is_home (040), as live, with "livestock" added (Tim, 16 December 2026: "Yes, farms are not homes") ═══════════════
 create or replace function public.ap_is_home(t text) returns boolean
 language sql immutable set search_path = public as $function$
   -- an office counts as not a home only when the type is an office ("office", "offices", "office building"), never "dwelling with home
   -- office"; "commercial office" is out as commercial. Mixed use and retirement village units count as homes for now.
-  -- 064: livestock ("Livestock - Finishing", "Livestock") is a farm, not a home (Tim, 30 November 2026: "res homes only").
+  -- 064: livestock ("Livestock - Finishing", "Livestock") is a farm, not a home (Tim, 16 December 2026: "Yes, farms are not homes").
   select lower(public.ap_suburb_name(t)) !~ '\m(lifestyle|sections?|land|farmland|farms?|farmlet|livestock|grazing|dairy|horticultur[a-z]*|forestry|orchards?|vineyards?|rural|commercial|industrial|retail|business|hospitality|carparks?|car ?parks?|vacant)\M'
      and lower(public.ap_suburb_name(t)) !~ '^offices?( (building|block|space|suite|premises))?$'
 $function$;

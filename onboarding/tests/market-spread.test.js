@@ -65,7 +65,9 @@ const SEED = (o) => { const sales = (o && o.noSales) ? [] : SALES();
     market_months: MM(), market_sales: sales,
     sale_corrections: sales.length ? [{ id: 'SC1', sale_id: 'MS101', prop_key: 'sale:MS101', field: 'price', value: 460000, sold_on: on(1, 12), set_by: TIM.email, set_at: now, updated_at: now, cleared_at: null, note: 'RB: the right price', was: 9999000, was_source: 'reinz', was_at: now }] : [],
     property_notes: [] }; };
-const SENTENCE_BOTH = " The middle half of sales and the price bands are worked out from the home sales in McGuire Real Estate's sales library, so their counts can differ a little from the monthly totals above.";
+// the library holds more home sales than the published monthly totals, and the sentence says so plainly (the review of 6ca24e4)
+const MORE = ', which usually holds more sales than the monthly totals above, so the two will not add up to the same number.';
+const SENTENCE_BOTH = " The middle half of sales and the price bands are worked out from McGuire Real Estate's own record of Dunedin home sales" + MORE;
 
 (async () => {
   // ── first, without a browser: a month with no mark draws exactly as market-core.js did before 064 (0f6f33b) ──
@@ -83,12 +85,12 @@ const SENTENCE_BOTH = " The middle half of sales and the price bands are worked 
     out.onlySentence = a === bOld.replace(/\.<\/p><\/div>$/, '.' + SENTENCE_BOTH + '</p></div>');
     expect(out.onlySentence, 'marked months: the only change is the sentence after the source line');
     const spreadOnly = unmarked.map(m => m.month === mon(1) ? Object.assign({}, m, { lower_quartile: 557500, upper_quartile: 752500, spread_from: 'library' }) : m);
-    expect(N.report(spreadOnly, [], {}).includes(". The middle half of sales is worked out from the home sales in McGuire Real Estate's sales library.</p></div>"), 'spread only: its own sentence');
+    expect(N.report(spreadOnly, [], {}).includes(". The middle half of sales is worked out from McGuire Real Estate's own record of Dunedin home sales.</p></div>"), 'spread only: its own sentence');
     const bandsOnly = unmarked.map(m => m.month === mon(1) ? Object.assign({}, m, { bands: [{ to: 400000, count: 3 }], bands_from: 'library' }) : m);
-    expect(N.report(bandsOnly, [], {}).includes(". The price bands are worked out from the home sales in McGuire Real Estate's sales library, so their counts can differ a little from the monthly totals above.</p></div>"), 'bands only: its own sentence');
+    expect(N.report(bandsOnly, [], {}).includes(". The price bands are worked out from McGuire Real Estate's own record of Dunedin home sales" + MORE + "</p></div>"), 'bands only: its own sentence');
     // a library-marked band month that is not the one drawn (a newer month has its own bands) says nothing about bands
     const olderBands = unmarked.map(m => m.month === mon(2) ? Object.assign({}, m, { bands: [{ to: 400000, count: 3 }], bands_from: 'library' }) : m.month === mon(1) ? Object.assign({}, m, { bands: [{ to: 400000, count: 1 }] }) : m);
-    expect(!/sales library/.test(N.report(olderBands, [], {})), 'the bands drawn are the source\'s own: no sentence about them');
+    expect(!/own record/.test(N.report(olderBands, [], {})), 'the bands drawn are the source\'s own: no sentence about them');
   }
 
   const b = await chromium.launch();
@@ -161,6 +163,11 @@ const SENTENCE_BOTH = " The middle half of sales and the price bands are worked 
   expect(out.mkt.lib === "The middle half of sales and the price bands are worked out from your Sales library's home sales, each time the report is drawn." && out.mkt.spread >= 1 && /4 months/.test(out.mkt.have),
     'Market figures: What is loaded still from the table, the note, and the preview with the band: ' + JSON.stringify(out.mkt));
   expect(!(await side(p)), 'Market figures with the band: no sideways scroll at 390 px');
+  // "Leave out of appraisals" on a home of the newest month: the preview's bands follow at once (39 homes), and back again (40)
+  const prevHomes = () => p.evaluate(() => Array.from(document.querySelectorAll('#mktPreview .mk-band-n')).reduce((s, x) => s + (parseInt(x.textContent, 10) || 0), 0));
+  const flip = async () => { await p.evaluate(() => document.querySelector('[data-mkt-out="MS110"]').click()); await wait(p, 1200); };
+  out.mktHomes = [await prevHomes()]; await flip(); out.mktHomes.push(await prevHomes()); await flip(); out.mktHomes.push(await prevHomes());
+  expect(JSON.stringify(out.mktHomes) === '[40,39,40]', 'Market figures: leaving a home out, and counting it again, redraws the preview: ' + JSON.stringify(out.mktHomes));
   await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_market_report_months'));
   await p.goto(PB + 'appraisals/market'); await wait(p, 1200);
   out.mktFail = await p.evaluate(() => ({ lib: !!document.querySelector('#mktLib'), preview: !!document.querySelector('#mktPreview .mk-report'), spread: document.querySelectorAll('#mktPreview .mk-spread').length }));
@@ -219,6 +226,26 @@ const SENTENCE_BOTH = " The middle half of sales and the price bands are worked 
   await as(p, TIM, SEED());
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1500);
   expect(((await report(p)) || {}).spread >= 1 && !(await side(p)), 'wide, dark: the band, no sideways scroll'); await shot(p, 'draft_1280_dark');
+  await X.ctx.close();
+
+  // ── 7. the guards (the review of 6ca24e4): a part-gathered month, a median outside the middle half, one stored quartile, a tie ──
+  X = await mk(390, 'light'); p = X.p;
+  { const s7 = SEED({ noSales: true }); sid = 500;
+    const m7 = (k, o) => Object.assign({ id: 'mm7' + k, area: 'Dunedin', month: mon(k), median: 650000, lower_quartile: null, upper_quartile: null, sales: 45, days_to_sell: 30, bands: [], source: 'reinz', source_url: null, gathered_at: GOT, updated_at: GOT }, o);
+    // m4: 100 sales stored against 40 library homes (part-gathered); m3: the stored median above the library's middle half; m2: one
+    // stored quartile only; m1: 42 homes placed so both quartiles land exactly on a half dollar (500000.5 and 700002.5)
+    s7.market_months = [m7(4, { sales: 100 }), m7(3, { median: 900000 }), m7(2, { lower_quartile: 400000 }), m7(1, { median: 600000, sales: 42 })];
+    const sales7 = []; for (const k of [4, 3, 2]) for (let i = 1; i <= 40; i++) sales7.push(sale(k, 10, 450000 + i * 10000, 'House'));
+    const tie = []; for (let i = 0; i < 42; i++) tie.push(400000 + i * 10000); tie[11] = 500002; tie[30] = 700001; tie[31] = 700003;
+    tie.forEach(pr => sales7.push(sale(1, 10, pr, 'House')));
+    s7.market_sales = sales7; await as(p, TIM, s7); }
+  await p.goto(PB + 'appraisals/' + AV); await wait(p, 1500);
+  out.guards = await p.evaluate(async () => { const c = window.supabase.createClient(); const r = await c.rpc('agent_market_report_months'); return (r.data || []).map(m => [m.lower_quartile == null ? null : m.lower_quartile, m.upper_quartile == null ? null : m.upper_quartile, m.spread_from || '', m.bands_from || '', (m.bands || []).length]); });
+  const [g4, g3, g2, g1] = out.guards.concat([[], [], [], []]);
+  expect(JSON.stringify(g4) === '[null,null,"","",0]', 'a month whose library homes are under half its stored sales (part-gathered): nothing worked out: ' + JSON.stringify(g4));
+  expect(JSON.stringify(g3) === '[null,null,"","",0]', 'a month whose stored median sits outside the library\'s middle half: nothing worked out: ' + JSON.stringify(g3));
+  expect(JSON.stringify(g2) === '[557500,752500,"library","library",7]', 'a month with one stored quartile only: the library\'s pair, marked, never one of each: ' + JSON.stringify(g2));
+  expect(JSON.stringify(g1) === '[500000,700002,"library","library",7]', 'a quartile landing exactly on a half dollar rounds to the even dollar, as the database does: ' + JSON.stringify(g1));
   await X.ctx.close();
 
   await b.close();

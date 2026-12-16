@@ -203,12 +203,15 @@
   // 064: the middle half of sales and the price bands may be worked out from the Sales library (the reader market_report_months marks
   // such a month spread_from / bands_from 'library'); the source line then says so, after its own sentence. Only what is drawn counts:
   // the bands are drawn from one month (withBands). A month with no mark (every copy sent before 064) adds nothing, so it draws as before.
-  const LIB = "McGuire Real Estate's sales library";
-  function libNote(ms, withBands) {
+  // The library holds more home sales than the published monthly totals (about a fifth more over a year on live, 16 December 2026), so
+  // the bands add up to more homes than the "Homes sold" figure beside them: the sentence says so plainly (the review of 6ca24e4).
+  function libNote(ms, withBands, area) {
     const fromLib = ms.some(m => m && m.spread_from === 'library'), bandsLib = !!(withBands && withBands.bands_from === 'library');
-    if (fromLib && bandsLib) return ' The middle half of sales and the price bands are worked out from the home sales in ' + esc(LIB) + ', so their counts can differ a little from the monthly totals above.';
-    if (fromLib) return ' The middle half of sales is worked out from the home sales in ' + esc(LIB) + '.';
-    if (bandsLib) return ' The price bands are worked out from the home sales in ' + esc(LIB) + ', so their counts can differ a little from the monthly totals above.';
+    const rec = "McGuire Real Estate's own record of " + esc(area) + ' home sales';
+    const more = ', which usually holds more sales than the monthly totals above, so the two will not add up to the same number.';
+    if (fromLib && bandsLib) return ' The middle half of sales and the price bands are worked out from ' + rec + more;
+    if (fromLib) return ' The middle half of sales is worked out from ' + rec + '.';
+    if (bandsLib) return ' The price bands are worked out from ' + rec + more;
     return '';
   }
   function report(months, ranges, o) {
@@ -234,7 +237,7 @@
     const tiles = tl.length ? '<div class="mk-tiles">' + tl.map(([k, v, s]) => '<div class="mk-tile"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div><div class="s">' + esc(s) + '</div></div>').join('') + '</div>' : '';
     return '<div class="mk-report" data-area="' + esc(area) + '">' + (lede ? '<p class="mk-lede">' + esc(lede) + '</p>' : '') + tiles
       + '<div class="mk-grid">' + charts + '</div>'
-      + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands) + '</p></div>';
+      + '<p class="apv-note mk-src">Source: ' + esc(srcs.join(' and ')) + ', figures to ' + esc(monthName(latest.month)) + (got ? ', gathered ' + esc(longDate(got)) : '') + '.' + libNote(ms, withBands, area) + '</p></div>';
   }
   window.MKT = { dots, scatter, SHAPE, report, pickArea, lastYear, ticks, short, monthName, longDate, STATUS, SOURCES };
 })();

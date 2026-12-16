@@ -1195,8 +1195,8 @@ Tests: tests/person-files-rollback.js/.sql; the page: tests/lead-photos-2.test.j
 Nothing new is stored: no table, column, trigger or row. The middle half of sales and the price bands are worked out each time they are
 read, and one reader hands the merged months to Tim's draft page and to the sealing of a sent appraisal, so the two never differ.
 - `ap_is_home(type)` (040, replaced from live with one word added): a type naming livestock ("Livestock - Finishing", "Livestock") is
-  not a home (Tim, 30 November 2026: "res homes only"). Every reader of `home` and `sales_kind` follows (such a sale is kind 'other'),
-  including the appraisal's "Every home sold in ..." and the buyer area report's medians. Its own section of the file, to lift out alone.
+  not a home (Tim, 16 December 2026: "Yes, farms are not homes"). Every reader of `home` and `sales_kind` follows (such a sale is kind 'other'),
+  including the appraisal's "Every home sold in ..." and the buyer area report's medians.
 - `market_spread(area)` (internal, security definer): for Dunedin or Dunedin City only (else `[]`, the library being Dunedin City sales),
   each month's `lower_quartile` and `upper_quartile` (percentile_cont 0.25 and 0.75, rounded) and `bands` (7 fixed bands: under $400,000,
   $100,000 steps to $800,000, $800,000 to $1,000,000, $1,000,000 and over; in the stored shape, no `from` on the first, no `to` on the
