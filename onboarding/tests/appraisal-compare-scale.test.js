@@ -291,6 +291,33 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   await wait(q, 5000); await q.evaluate(() => localStorage.removeItem('mockCompDelay'));
   d = await db(q); const lastL = d.appraisal_drafts.filter(x => x.part === 'compare' && x.inputs.comp === L1).pop();
   expect(/Saving your taps first/.test(allNote) && lastL && lastL.inputs.lifted === 1 && d.appraisal_comps.find(c => c.id === L1).compare_lifted.join() === 'Views', 'Draft all waits for a tap still saving, then reads it: ' + JSON.stringify([allNote, lastL && lastL.inputs]));
+  // ── 7. after the first review: the tag and the words can never disagree, whatever this page last knew of the tick ──
+  // (a) wording ticked in another tab after this page was drawn: a move of the scale here unticks it all the same
+  await openComps(q);
+  await edit(q, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_ticked = true; c.compare_text = 'This home and yours are much alike.'; c.compare_step = 1;`);
+  let pre = await blk(q, S2);
+  await step(q, S2, -2);
+  let c2 = await cmpOf(q, S2);
+  out.staleTab = { pageKnewTicked: pre.tick, step: c2.compare_step, ticked: c2.compare_ticked };
+  expect(pre.tick !== true && c2.compare_step === -2 && c2.compare_ticked === false, 'wording ticked elsewhere is unticked by a move of the scale on a page that did not know: ' + JSON.stringify(out.staleTab));
+  // (b) the Edit form saved with its box ticked while a chip is still saving: the next move of the scale still unticks
+  await openComps(q);
+  await q.click(`#cmpEdit-${S3}`); await wait(q, 500);
+  await q.evaluate(() => localStorage.setItem('mockCompDelay', '1500'));
+  await chip(q, S3, 'l', 'Outdoor living', 0);
+  await q.evaluate(() => { document.querySelector('#cfCmp').value = 'This home and yours are much alike.'; const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); });
+  await wait(q, 4000); await q.evaluate(() => localStorage.removeItem('mockCompDelay'));
+  let c3e = await cmpOf(q, S3), b3 = await blk(q, S3);
+  expect(c3e.compare_ticked === true && c3e.compare_lifted.includes('Outdoor living') && b3.tick === true && b3.on.includes('Outdoor living'), 'the Edit form waits for the chip, saves ticked, and the row shows what the database holds: ' + JSON.stringify([c3e.compare_ticked, c3e.compare_lifted, b3.tick, b3.on]));
+  await step(q, S3, 2);
+  c3e = await cmpOf(q, S3); b3 = await blk(q, S3);
+  expect(c3e.compare_step === 2 && c3e.compare_ticked === false && /wording is unticked/.test(b3.note), 'then a move of the scale unticks it and says so: ' + JSON.stringify([c3e.compare_step, c3e.compare_ticked, b3.note]));
+  // (c) a lifted reason of his own that names a never-named matter: he is told it is left out of the draft
+  await edit(q, `d.appraisal_comps.find(c => c.id === '${S3}').compare_lifted = ['Views', 'New drains'];`);
+  await openComps(q);
+  b3 = await blk(q, S3);
+  expect(b3.hints.some(h => /left out of the draft/.test(h)) && b3.on.includes('New drains'), 'a lifted reason naming a drainage matter shows the left-out hint: ' + JSON.stringify(b3.hints));
+  expect(!(await side(q)), 'no sideways scroll with the hint');
   await W.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

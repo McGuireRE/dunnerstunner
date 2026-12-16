@@ -829,7 +829,9 @@ function compareInputs(raw: DraftRaw, compId: unknown) {
   const held = sold ? heldWords(c.compare_held) : { words: [], work: false };
   if (held.words.length) { data.what_held_this_home_back = held.words; inputs.held = held.words.length; }
   if (held.work) { data.buyers_allowed_for_some_work = true; inputs.held_work = true; }
-  return { data, inputs, empty: !Object.keys(yours).length && !words, ctx: { step, listed } };
+  // the dollar figures a draft may quote: this home's own price and rating valuation as sent, and their rating valuation where Tim shows it
+  const figures = [theirs.price, theirs.cv, (yours as Record<string, unknown>).cv].filter((n) => typeof n === "number" && isFinite(n as number)) as number[];
+  return { data, inputs, empty: !Object.keys(yours).length && !words, ctx: { step, listed, figures } };
 }
 // ───────── 066: the comparison scale and the reason chips ─────────
 // where Tim set the sellers' home against this one (appraisal_comps.compare_step, -3 to 3), as the model reads it
@@ -849,19 +851,24 @@ export const HELD_WORDS: Record<string, string> = {
   "Too little living for the bedrooms": "less living space than its bedrooms suggest", "Parking": "limited parking" };
 // never named in writing, whatever the chip's words (Tim: building, consent and drainage issues): only "buyers allowed for some work".
 // The same pattern as APPR.NEVER_NAMED in onboarding/src/appraisal-core.js (a test keeps them in step). Whole words, no lookbehind.
-export const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|non-?complian(ce|t)|complian(ce|t)|drain(s|ed|age|ing)?|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?)(?![a-z])/i;
+export const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|council|sign-?offs?|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?|(re-?)?pil(es?|ing|ed)|retaining|earthquakes?|seismic|asbestos|meth|methamphetamine|contaminat(ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?|crack(s|ed|ing)?|illegal(ly)?)(?![a-z])/i;
 const chipList = (v: unknown): string[] => (Array.isArray(v) ? v : []).filter((x) => typeof x === "string").map((x) => clean(x, 80)).filter(Boolean);
+// a standard chip is known by its label whatever its case or spacing, so a label saved a little differently still gets its soft words
+const chipKey = (x: string) => x.toLowerCase().replace(/\s+/g, " ").trim();
+const softOf = (map: Record<string, string>) => { const m: Record<string, string> = {}; Object.keys(map).forEach((k) => { m[chipKey(k)] = map[k]; }); return (x: string) => m[chipKey(x)] || ""; };
 // what lifted it: at most 12, each once. One of his own whose words touch a never-named issue is not sent (it would put those words
 // in front of the model; the page's check flags them if they appear anyway).
 export function liftedWords(v: unknown): string[] {
   const out: string[] = [];
-  chipList(v).forEach((x) => { const w = LIFTED_WORDS[x] || (NEVER_NAMED.test(x) ? "" : x); if (w && !out.includes(w)) out.push(w); });
+  const soft = softOf(LIFTED_WORDS);
+  chipList(v).forEach((x) => { const w = soft(x) || (NEVER_NAMED.test(x) ? "" : x); if (w && !out.includes(w)) out.push(w); });
   return out.slice(0, 12);
 }
 // what held it back (a home that has sold only): the soft words, his own words, and never a never-named issue (only the flag)
 export function heldWords(v: unknown): { words: string[]; work: boolean } {
   const out: string[] = []; let work = false;
-  chipList(v).forEach((x) => { if (NEVER_NAMED.test(x)) { work = true; return; } const w = HELD_WORDS[x] || x; if (!out.includes(w)) out.push(w); });
+  const soft = softOf(HELD_WORDS);
+  chipList(v).forEach((x) => { if (NEVER_NAMED.test(x)) { work = true; return; } const w = soft(x) || x; if (!out.includes(w)) out.push(w); });
   return { words: out.slice(0, 12), work };
 }
 // a home for sale's price goes only where its card shows it: the page's rule (onboarding/src/appraisal-core.js LIST_METHODS, NO_PRICE and
@@ -933,19 +940,34 @@ const noLinks = (s: string) => /\b(?:https?:\/\/|www\.)\S+/i.test(s) || /(?:\+\s
 // which home is ahead; a step below zero means this home has the edge, above zero that theirs has it.
 const YOURS_AHEAD = /\byours? (has|have|holds?|enjoys?) (a |an |the )?(slight |small |clear |real |definite )?(edge|advantage)\b|\byours? (is|are|comes? out|sits?) (a |well |clearly |slightly |just )?(clear |small |slight )?(step )?ahead\b|\bahead of (this|that) (home|house|property|one)\b/i;
 const THIS_AHEAD = /\b(this|that) (home|house|property|one) (has|had|holds|held|enjoys|enjoyed) (a |an |the )?(slight |small |clear |real |definite )?(edge|advantage)\b|\b(this|that) (home|house|property|one) (is|was|comes out|sits) (a |well |clearly |slightly |just )?(clear |small |slight )?(step )?ahead\b|\bahead of yours\b/i;
-export function compareFlags(text: string, ctx?: { step?: number | null; listed?: boolean }): string[] {
+// every money figure in the text, in whole dollars: "$560,000", "$1.2 million", "$650k", "650k", "1.2 million" (never square metres)
+export function moneyIn(text: string): number[] {
+  const out: number[] = [], re = /\$\s?(\d[\d,]*(?:\.\d+)?)\s?(k|m|million|thousand)?(?![a-z0-9])|(?:^|[^a-z0-9$.,])(\d[\d,]*(?:\.\d+)?)\s?(k|million|thousand)(?![a-z0-9])/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(String(text || "")))) { const n = parseFloat(String(m[1] || m[3]).replace(/,/g, "")), u = String(m[2] || m[4] || "").toLowerCase(); if (isFinite(n)) out.push(Math.round(n * (u === "k" || u === "thousand" ? 1e3 : u === "m" || u === "million" ? 1e6 : 1))); }
+  return out;
+}
+// a price hinted at in words: "the mid six hundreds", "the high 600s"
+const VAGUE_PRICE = /\b(low|lower|mid|middle|high|upper)[ -](to[ -](low|mid|high)[ -])?((one|two|three|four|five|six|seven|eight|nine)[ -])?(hundreds|millions?)\b|\b(low|lower|mid|middle|high|upper)[ -]\$?\d00s\b|\$\d00s\b/i;
+const ALIKE = /\b(much|very|so|closely|broadly) (alike|similar)\b|\bon (a )?par\b|\bevenly matched\b|\blittle to choose\b/i;
+export function compareFlags(text: string, ctx?: { step?: number | null; listed?: boolean; figures?: number[] }): string[] {
   const t = String(text || ""), out: string[] = [], step = ctx && Number.isInteger(ctx.step) ? Number(ctx.step) : null;
   if (!t) return out;
   if (/\b(inferior|superior)\b/i.test(t)) out.push('It says "inferior" or "superior". Say it kindly instead: "this home has the edge" or "yours has the edge".');
   if (NEVER_NAMED.test(t)) out.push("It names a building, consent, drainage or similar issue. Say only that buyers allowed for some work, or leave it out.");
   if (step !== null && step < 0 && YOURS_AHEAD.test(t)) out.push("It says theirs has the edge, but you set this home ahead of theirs. Read it again, or move the scale.");
   if (step !== null && step > 0 && THIS_AHEAD.test(t)) out.push("It says this home has the edge, but you set theirs ahead. Read it again, or move the scale.");
-  // a price for their home: a dollar figure in the same sentence as "yours" (sentences split without lookbehind)
-  if ((t.match(/[^.!?]+[.!?]*/g) || []).some((s) => /\byours?\b/i.test(s) && /\$\s?\d|\b\d[\d,.]*\s?(million|thousand|dollars)\b/i.test(s))) out.push("It puts a dollar figure beside theirs. The wording never gives a price for their home: take the figure out of that sentence.");
+  if (step !== null && Math.abs(step) >= 2 && ALIKE.test(t) && !(step < 0 ? THIS_AHEAD : YOURS_AHEAD).test(t)) out.push("It says the two are much alike, but you set one clearly ahead. Read it again, or move the scale.");
+  if (step === 0 && !ALIKE.test(t) && (YOURS_AHEAD.test(t) || THIS_AHEAD.test(t))) out.push("It gives one home the edge, but you set the two as comparable. Read it again, or move the scale.");
+  // a price for their home: any dollar figure that is not one the draft was given (this home's own price or rating valuation, or their
+  // rating valuation where Tim shows it), or a price hinted at in words. This home's own price beside "yours" is the normal comparison.
+  if (ctx && Array.isArray(ctx.figures)) { const ok = ctx.figures.map((n) => Math.round(Number(n)));
+    if (moneyIn(t).some((n) => !ok.includes(n)) || VAGUE_PRICE.test(t)) out.push("It gives a dollar figure that is not this home's own. The wording never gives a price for their home: check the figure, or take it out."); }
   return out;
 }
-// ctx (066, compare only): { step: where Tim set their home (-3 to 3, or null), listed: a home still for sale }, for the flags below
-export function readDraftResult(part: string, out: any, sentKeys: string[], ctx?: { step?: number | null; listed?: boolean }) {
+// ctx (066, compare only): { step: where Tim set their home (-3 to 3, or null), listed: a home still for sale, figures: the dollar
+// figures the draft was given }, for the flags below
+export function readDraftResult(part: string, out: any, sentKeys: string[], ctx?: { step?: number | null; listed?: boolean; figures?: number[] }) {
   const use = toolUseOf(out); const r = use?.input || {};
   const flag = (t: string) => wordingProblem(t) || (noLinks(t) ? "Take out the link, phone number or email: they don't belong in this wording." : "");
   const note = clean(r.private_note, 600);

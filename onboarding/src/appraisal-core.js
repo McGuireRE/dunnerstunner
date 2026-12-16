@@ -1223,10 +1223,11 @@
   const EDGE_TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
   const edgeStep = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isInteger(+v) && +v >= -3 && +v <= 3 ? +v : null;
   const edgeTag = v => { const s = edgeStep(v); return s == null ? '' : EDGE_TAGS[String(s)]; };
-  // 066: the issues never named in writing (Tim: building, consent and drainage), whatever words a reason chip uses: the draft says only
+  // 066: the issues never named in writing (Tim: building, consent and drainage), whatever words a reason chip uses (his own chips too:
+  // permits, council sign-off, sewer and stormwater, piles, retaining walls, asbestos, rot and the like): the draft says only
   // that buyers allowed for some work. The same pattern as fn/prefill_shared.ts NEVER_NAMED (a test keeps them in step). Whole words,
   // no lookbehind (older phones refuse it).
-  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|non-?complian(ce|t)|complian(ce|t)|drain(s|ed|age|ing)?|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?)(?![a-z])/i;
+  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|council|sign-?offs?|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?|(re-?)?pil(es?|ing|ed)|retaining|earthquakes?|seismic|asbestos|meth|methamphetamine|contaminat(ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?|crack(s|ed|ing)?|illegal(ly)?)(?![a-z])/i;
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
   // suburb's sales; the shown ones are numbered 1 to n. One rule, used by the live page, Tim's screens and the drawing of a sealed copy,

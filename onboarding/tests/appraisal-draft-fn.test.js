@@ -211,7 +211,29 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   f = await flagsOf(null, 'This home has the edge over yours. Yours has a lovely garden.');
   expect(!f.problems.length, '066: with no step, no verdict flag');
   f = await flagsOf(1, 'This home sold for $560,000. Yours could reach $600,000 with its extra room.');
-  expect(f.problems.filter(p => /dollar figure beside theirs/.test(p)).length === 1, '066: a dollar figure in a sentence about theirs is flagged, once; the comparable\'s own price is fine: ' + JSON.stringify(f.problems));
+  expect(f.problems.filter(p => /dollar figure that is not this home's own/.test(p)).length === 1, '066: a dollar figure that is not the comparable\'s own is flagged, once: ' + JSON.stringify(f.problems));
+  // after the first review: the comparable's own price beside "yours" is the normal comparison and is not flagged; a price in other shapes is
+  f = await flagsOf(1, 'This home sold for $560,000 in 21 days, while yours has an extra bedroom.');
+  expect(!f.problems.length, '066: this home\'s own price in a sentence with yours has no flag: ' + JSON.stringify(f.problems));
+  f = await flagsOf(1, 'Like yours, this home has three bedrooms; it sold for $560k.');
+  expect(!f.problems.length, '066: its own price written short has no flag: ' + JSON.stringify(f.problems));
+  for (const t of ['This home is close to yours. Yours could sit around 650k.', 'This home is close to yours, which may sit in the mid six hundreds.', 'This home is like yours, which could fetch $1.2 million.', 'This home is like yours, likely in the high 600s.']) {
+    f = await flagsOf(1, t); expect(f.problems.filter(p => /dollar figure that is not this home's own/.test(p)).length === 1 && f.text === t, '066: a price for theirs in any shape is flagged, never removed: ' + t + ' ' + JSON.stringify(f.problems)); }
+  expect(JSON.stringify(S.moneyIn('Sold for $560,000, then $1.2 million, 650k and 118 m2 on 640 m of land, 3 bedrooms, in 2019.')) === '[560000,1200000,650000]', '066: money figures are read, never areas, counts or years: ' + JSON.stringify(S.moneyIn('Sold for $560,000, then $1.2 million, 650k and 118 m2 on 640 m of land, 3 bedrooms, in 2019.')));
+  // a verdict that drifts to the middle, or away from it
+  f = await flagsOf(-2, 'This home and yours are much alike, with similar floor areas.');
+  expect(f.problems.some(p => /says the two are much alike, but you set one clearly ahead/.test(p)), '066: much alike when Tim set one clearly ahead is flagged: ' + JSON.stringify(f.problems));
+  f = await flagsOf(-2, 'This home and yours are very similar in size, though this home has the edge with its views.');
+  expect(!f.problems.length, '066: alike in size but with the right verdict has no flag: ' + JSON.stringify(f.problems));
+  f = await flagsOf(0, 'This home has the edge over yours with its views.');
+  expect(f.problems.some(p => /gives one home the edge, but you set the two as comparable/.test(p)), '066: an edge when Tim set them comparable is flagged: ' + JSON.stringify(f.problems));
+  f = await flagsOf(0, 'This home and yours are much alike, which makes this sale a good guide for yours.');
+  expect(!f.problems.length, '066: comparable, said as much alike, has no flag: ' + JSON.stringify(f.problems));
+  // his own words for building, consent and drainage matters never reach the model; a label saved in another case still gets its soft words
+  { const own = ['Unpermitted sleepout', 'No CCC', 'Sewer line issues', 'Stormwater', 'Council sign-off missing', 'Rotten piles', 'Re-piling needed', 'Retaining wall failing', 'Earthquake-prone', 'Asbestos', 'Meth contamination', 'Mouldy bathroom', 'Septic tank', 'Borer', 'Cracked walls'];
+    const h = S.heldWords(own.concat(['dated OR  original', 'Busy road']));
+    expect(h.work === true && JSON.stringify(h.words) === JSON.stringify(['an original interior ready for updating', 'Busy road']), '066: his own never-named words collapse to the work flag; other chips pass, a standard one in its soft words whatever its case: ' + JSON.stringify(h));
+    expect(JSON.stringify(S.liftedWords(['superior presentation', 'New drains', 'Quiet street'])) === JSON.stringify(['polished presentation', 'Quiet street']), '066: a lifted label in another case gets its soft words (never the word superior); one that names a never-named matter is left out: ' + JSON.stringify(S.liftedWords(['superior presentation', 'New drains', 'Quiet street']))); }
   f = await flagsOf(1, 'This home has 118 m² of floor, and yours has a little more room.');
   expect(!f.problems.length, '066: square metres are not a dollar figure: ' + JSON.stringify(f.problems));
   f = await flagsOf(-3, 'This home is a clear step ahead of yours, with its renovated kitchen.');

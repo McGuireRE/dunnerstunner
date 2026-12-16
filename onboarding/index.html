@@ -10229,10 +10229,11 @@ window.JOURNEY_MEDIA_HINTS = {
   const EDGE_TAGS = { '-3': 'This home has a clear edge', '-2': 'This home has the edge', '-1': 'This home has a slight edge', '0': 'Much alike', '1': 'Yours has a slight edge', '2': 'Yours has the edge', '3': 'Yours has a clear edge' };
   const edgeStep = v => v != null && v !== '' && typeof v !== 'boolean' && Number.isInteger(+v) && +v >= -3 && +v <= 3 ? +v : null;
   const edgeTag = v => { const s = edgeStep(v); return s == null ? '' : EDGE_TAGS[String(s)]; };
-  // 066: the issues never named in writing (Tim: building, consent and drainage), whatever words a reason chip uses: the draft says only
+  // 066: the issues never named in writing (Tim: building, consent and drainage), whatever words a reason chip uses (his own chips too:
+  // permits, council sign-off, sewer and stormwater, piles, retaining walls, asbestos, rot and the like): the draft says only
   // that buyers allowed for some work. The same pattern as fn/prefill_shared.ts NEVER_NAMED (a test keeps them in step). Whole words,
   // no lookbehind (older phones refuse it).
-  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|non-?complian(ce|t)|complian(ce|t)|drain(s|ed|age|ing)?|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?)(?![a-z])/i;
+  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|council|sign-?offs?|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?|(re-?)?pil(es?|ing|ed)|retaining|earthquakes?|seismic|asbestos|meth|methamphetamine|contaminat(ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?|crack(s|ed|ing)?|illegal(ly)?)(?![a-z])/i;
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
   // suburb's sales; the shown ones are numbered 1 to n. One rule, used by the live page, Tim's screens and the drawing of a sealed copy,
@@ -24811,7 +24812,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const section = k => { const isL = k === 'l', list = isL ? L : H, on = isL ? s.compare_lifted : s.compare_held, name = isL ? 'comp_lifted' : 'comp_held';
         return `<h4 id="cmpChH-${k}-${cid}">${esc(isL ? liftHead : heldHead)}</h4><div class="cmp-chips" role="group" aria-labelledby="cmpChH-${k}-${cid}" data-cmp-chips="${k}">${list.map(x => `<button type="button" class="cmp-chip" data-cmp-chip="${k}" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`
           + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary>Add your own</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>`
-          + (isL ? '' : heldHints()); };
+          + (isL ? (s.compare_lifted.some(x => APPR.NEVER_NAMED.test(x)) ? `<p class="small cmp-hint" id="cmpHintLift-${cid}">A reason that names a building, consent or drainage matter is left out of the draft.</p>` : '') : heldHints()); };
       const first = step == null || step <= 0 ? 'l' : 'h', second = first === 'l' ? 'h' : 'l';
       const showSecond = CMP_MORE[c.id] || (second === 'l' ? s.compare_lifted : s.compare_held).length > 0;
       // read-only (a sent appraisal): what was set, and the chips tapped, as words; nothing to change
@@ -24940,7 +24941,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const w = cmpScCopy(S.want), sv = S.saved, upd = {};
         if (w.compare_step !== sv.compare_step) upd.compare_step = w.compare_step;
         ['compare_lifted', 'compare_held'].forEach(k => { if (w[k].join('\n') !== sv[k].join('\n')) upd[k] = w[k]; });
-        if (w.compare_ticked !== sv.compare_ticked) upd.compare_ticked = w.compare_ticked;
+        // the tick goes with every write of the step, whatever this page last knew of it: wording ticked in another tab, or by the Edit
+        // form meanwhile, is unticked by a move of the scale all the same, so the tag and the words a vendor reads never disagree
+        if (w.compare_ticked !== sv.compare_ticked || 'compare_step' in upd) upd.compare_ticked = w.compare_ticked;
         if (!Object.keys(upd).length) return;
         let error = null, data = null; try { ({ data, error } = await sb.from('appraisal_comps').update(upd).eq('id', cid).select()); } catch (e) { error = e; }
         if (!error && !(data && data.length)) error = { message: 'this comparable is no longer here. Open the page again.' };
@@ -24971,6 +24974,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const tk = $('[data-cmp-tick]', el); if (tk) tk.addEventListener('change', () => { const c2 = scComp(cid);
         if (tk.checked) { const w = APPR.wordingProblem(c2.compare_text) || APPR.wordingProblem(c2.method) || APPR.reachOffProblem([c2.compare_text, c2.ad_text, c2.method]);
           if (w) { tk.checked = false; scSay(cid, w, 'err'); return scDraw(cid); } }
+        if (CMP_EDIT === cid && $('#cfTick')) $('#cfTick').checked = tk.checked;
         scChange(cid, { compare_ticked: tk.checked }, 'tick'); });
     };
     CMP_SC_UI = { comps, html: scaleHTML, pills: pillsHTML, wire: scWire };
@@ -24995,7 +24999,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-cmp-draft]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpDraft);
       // 066: the draft reads the scale and chips from the database, so any save of them still to answer is waited for first
       if (CMP_SC[c.id] && CMP_SC[c.id].busy) { b.disabled = true; atBtn(b, 'Saving your taps first...', 'busy'); await cmpScSettled([c.id]); b.disabled = false; }
-      if (c.compare_ticked && hasText(c)) return atBtn(b, 'Its wording is ticked, so it is kept. To draft again, untick it in Edit first.', 'err');
+      if (c.compare_ticked && hasText(c)) return atBtn(b, 'Its wording is ticked, so it is kept. To draft again, untick it first.', 'err');
       if (hasText(c) && !window.confirm('This comparable already has wording you haven\'t ticked. Replace it with a new draft?')) return atBtn(b, 'Kept your wording.', 'ok');
       b.disabled = true; atBtn(b, 'Drafting...', 'busy');
       const r = await draftCmp(c); b.disabled = false;
@@ -25145,6 +25149,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
+      // 066: a tap on the scale or a chip still saving is waited for, so the screen drawn after this save shows what the database holds
+      if (!isNew && CMP_SC[CMP_EDIT] && CMP_SC[CMP_EDIT].busy) await cmpScSettled([CMP_EDIT]);
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);

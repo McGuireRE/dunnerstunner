@@ -79,8 +79,9 @@ expect(!/PLISTS\.LISTS|\.LISTS\)/.test(app + fvc) && (app.match(/PLISTS\.COMP_(L
 const NN = NEW.NEVER_NAMED;
 out.never = HELD.concat(LIFT).filter(x => NN.test(x));
 expect(out.never.join('|') === 'Building issues|Consenting issues|Drainage issues', 'of the standard chips, only the three are never named: ' + out.never.join('|'));
-const own = ['Leaky roof', 'Unconsented sleepout', 'Flood zone', 'Weathertightness', 'Structural work needed', 'Foundations', 'Subsidence', 'Non-compliant deck', 'Drains block', 'Code compliance missing', 'Building work', 'Leaking gutters', 'Drained badly'];
-const ok = ['Sloping section', 'Rebuilt kitchen', 'Consensus', 'Flooring tired', 'Leakproof? no such word', 'Floodlights', 'Rebuildings'];
+const own = ['Leaky roof', 'Unconsented sleepout', 'Flood zone', 'Weathertightness', 'Structural work needed', 'Foundations', 'Subsidence', 'Non-compliant deck', 'Drains block', 'Code compliance missing', 'Building work', 'Leaking gutters', 'Drained badly',
+  'Unpermitted sleepout', 'No CCC', 'Sewer line issues', 'Stormwater', 'Council sign-off missing', 'Rotten piles', 'Re-piling needed', 'Repiled', 'Retaining wall failing', 'Earthquake-prone', 'Seismic rating', 'Asbestos', 'Meth contamination', 'Mouldy bathroom', 'Mold', 'Rot in the sills', 'Septic tank', 'Borer', 'Damp', 'Defective cladding', 'Cracked walls', 'Illegal flat', 'No permit'];
+const ok = ['Sloping section', 'Rebuilt kitchen', 'Consensus', 'Flooring tired', 'Leakproof? no such word', 'Floodlights', 'Rebuildings', 'Method of sale', 'Rotary clothesline', 'Pilot light', 'Permitting sun', 'Crackers', 'Dampier outlook', 'Busy road', 'Small section', 'Shared driveway', 'Road noise'];
 out.ownNever = own.filter(x => !NN.test(x)); out.okNever = ok.filter(x => NN.test(x));
 expect(!out.ownNever.length, 'his own words for the same issues are never named too: ' + out.ownNever);
 expect(!out.okNever.length, 'whole words only (a near word is left alone): ' + out.okNever.join('|'));
