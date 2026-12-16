@@ -86,6 +86,7 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
   expect((await order(p, CA)).join() === A7.join() && (await order(p, CB)).join() === 'MB01,MB02,MB03', 'the photos are in order on the tiles: ' + (await order(p, CA)).join());
   expect((await p.$$eval(grid(CA) + ' .ord-n', l => l.map(x => x.textContent))).join() === '1,2,3,4,5,6,7', 'each tile has its number');
   expect((await firstBadge(p, CA)).join() === 'true,false,false,false,false,false,false' && (await firstBadge(p, CB)).join() === 'true,false,false', 'only the first photo says In print: ' + (await firstBadge(p, CA)).join());
+  expect(await p.$eval(grid(CA), e => e.classList.contains('ord-lead') && e.classList.contains('cmp-ord')) && await p.$eval(grid(CA) + ' .ord-tile:first-child', e => getComputedStyle(e).borderTopColor !== getComputedStyle(e.nextElementSibling).borderTopColor), 'the first photo, the one in print, is the outlined one');
   expect(!/Use in print/.test(await p.evaluate(() => document.body.innerText)) && !(await p.$('[data-med-cover]')), 'no "Use in print" anywhere on the screen');
   out.hint = await p.$eval('#cmpOrdHint-' + CA, e => e.textContent);
   expect(out.hint === 'The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.' && !!(await p.$('#cmpOrdHint-' + CB)), 'the one-line hint is above each grid of two or more photos');

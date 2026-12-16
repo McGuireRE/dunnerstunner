@@ -4,7 +4,9 @@
 // several pictures draws and wires the same tiles:
 //
 //   DRAGORD.tilesHTML(items, o)   the markup of one grid of tiles. items: [{ id, src, alt, caption, who, badge }].
-//        o: { id, label, ro, rm, first, firstBadge }. ro: nothing movable (numbers and badges only). rm: the text of the x button
+//        o: { id, label, cls, ro, rm, first, firstBadge }. cls: the page's own extra class on the grid. ro: nothing movable (numbers and
+//        badges only). A grid whose first place means something (first or firstBadge) is marked ord-lead, and only there is the first
+//        tile outlined. rm: the text of the x button
 //        ("Remove this photo"), none when absent. first: { tag, more, title, btn, make } adds the "Main" label on the first tile and a
 //        make-first button on the others. firstBadge: a pill shown only on whichever tile is first, so it follows the first place.
 //   DRAGORD.wireTiles(box, o)     wires that grid: dragging, the two arrows, make-first and the x. o: { ro, busy, onOrder(ids, how),
@@ -104,7 +106,7 @@
   const esc = v => v == null ? '' : String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   function tilesHTML(items, o) {
     o = o || {}; items = items || []; const ro = !!o.ro, f = o.first;
-    return '<ol class="ord-grid' + (ro ? ' ord-ro' : '') + '" id="' + esc(o.id) + '" aria-label="' + esc(o.label) + '">' + items.map((x, i, L) => {
+    return '<ol class="' + (o.cls ? esc(o.cls) + ' ' : '') + 'ord-grid' + (ro ? ' ord-ro' : '') + (f || o.firstBadge ? ' ord-lead' : '') + '" id="' + esc(o.id) + '" aria-label="' + esc(o.label) + '">' + items.map((x, i, L) => {
       const who = esc(x.who != null && x.who !== '' ? x.who : 'photo ' + (i + 1)), cap = esc(x.caption);
       return '<li class="ord-tile" data-ord="' + esc(x.id) + '"><div class="ord-pic"><span class="ord-n">' + (i + 1) + '</span>'
         + (o.rm && !ro ? '<button class="ord-x" type="button" data-ord-rm="' + esc(x.id) + '" aria-label="' + esc(o.rm) + ': ' + who + '" title="Remove"></button>' : '')

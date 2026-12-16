@@ -13317,8 +13317,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     { let saving = false; const box = $('#hlOrder');
       if (box) DRAGORD.wireTiles(box, { busy: () => saving, onOrder: async (ids, how) => { if (saving) return; saving = true;
         try { await Promise.all(ids.map((id, k) => { const c = live.find(x => x.id === id); return c && (+c.sort_order || 0) === k + 1 ? null : must(sb.from('header_clips').update({ sort_order: k + 1 }).eq('id', id).select()); }).filter(Boolean)); }
-        catch (e) { await again('hlOrderHint', 'Not saved. Check you have signal, then try again.', 'err'); return; }
-        await again('hlOrderHint', 'Saved. Your header picker now offers them in this order.', 'ok'); DRAGORD.refocus($('#hlOrder'), how); } }); }
+        catch (e) { await again('hlOrderHint', 'Not saved. Check you have signal, then try again.', 'err'); saving = false; return; }
+        await again('hlOrderHint', 'Saved. Your header picker now offers them in this order.', 'ok'); saving = false; DRAGORD.refocus($('#hlOrder'), how); } }); }
     $$('[data-hl-title]').forEach(b => b.addEventListener('click', async () => { const id = b.dataset.hlTitle, t = $('#hlTitle-' + id).value.replace(/\s+/g, ' ').trim();
       if (!t) return atBtn(b, 'Give it a title.', 'err');
       try { await must(sb.from('header_clips').update({ title: t.slice(0, 120) }).eq('id', id).select()); } catch (e) { return fail(b, e); }
@@ -13867,7 +13867,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${String(c.private_note || '').trim() ? `<p class="small cmp-priv"><strong>Your note:</strong> ${esc(c.private_note)}</p>` : ''}
         ${buyers && buyers.comps && buyers.comps[c.id] ? `<p class="small cmp-priv cmp-buyer" data-verdict="${esc(buyers.comps[c.id].verdict)}"><strong>Who it likely appealed to (AI, only you see this):</strong> ${esc(BUYER_WORDS[buyers.comps[c.id].verdict] || BUYER_WORDS.unclear)}${buyers.comps[c.id].reason ? '. ' + esc(buyers.comps[c.id].reason) : ''}</p>` : ''}
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
-        ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + c.id, label: 'This comparable\'s photos, in order. The first is in print.', ro, rm: 'Remove this photo', firstBadge: 'In print' }).replace('class="ord-grid', 'class="cmp-ord ord-grid')}` : ''}
+        ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + c.id, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' })}` : ''}
         ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 ? ' disabled' : ''} aria-label="Move down">Down</button>
@@ -14186,8 +14186,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the photos of a comparable: the first is the one in print (it is also the first the sealed copy lists). A drag or an arrow saves at once:
     // the print mark is cleared and each photo's place is written 1 to n, so the order alone decides. Never leave the screen showing an order that was not saved.
     let ordSaving = false;
-    const removePhoto = async (cid, mid, b) => { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
-      try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { return fail(b, e, 'Not removed'); }
+    const removePhoto = async (cid, mid, b) => { if (ordSaving) return; ordSaving = true; const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
+      try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { ordSaving = false; return fail(b, e, 'Not removed'); }
       try { if (m) await sb.storage.from(AMB).remove([m.path]); } catch (_) { }
       again('cmpPh-' + cid, 'Photo removed.', 'ok'); };
     $$('.cmp-ord').forEach(box => { if (ro) return; const cid = box.id.replace(/^cmpOrd-/, '');
@@ -14195,9 +14195,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         onOrder: async (ids, how) => { if (ordSaving) return; ordSaving = true; const have = photos[cid] || [];
           try {
             await Promise.all(have.filter(m => m.cover).map(m => must(sb.from('appraisal_media').update({ cover: false }).eq('id', m.id))));
-            await Promise.all(ids.map((mid, k) => { const m = have.find(x => x.id === mid); return m && (m.position || 0) === k + 1 ? null : must(sb.from('appraisal_media').update({ position: k + 1 }).eq('id', mid)); }).filter(Boolean));
-          } catch (e) { await again('cmpPh-' + cid, 'Not saved. Check you have signal, then try again.', 'err'); return; }
-          await again('cmpPh-' + cid, 'Saved. The first photo is the one in print.', 'ok'); DRAGORD.refocus(document.getElementById('cmpOrd-' + cid), how); },
+            // every photo's place is written, not only the ones this screen thinks have moved, so what is saved never leans on a stale screen
+            await Promise.all(ids.map((mid, k) => must(sb.from('appraisal_media').update({ position: k + 1 }).eq('id', mid))));
+          } catch (e) { await again('cmpPh-' + cid, 'Not saved. Check you have signal, then try again.', 'err'); ordSaving = false; return; }
+          await again('cmpPh-' + cid, 'Saved. The first photo is the one in print.', 'ok'); ordSaving = false; DRAGORD.refocus(document.getElementById('cmpOrd-' + cid), how); },
         onRemove: mid => removePhoto(cid, mid, box.querySelector('[data-ord-rm="' + CSS.escape(mid) + '"]')) }); });
     // photos from the download folder, matched by file name
     let dropped = [];
