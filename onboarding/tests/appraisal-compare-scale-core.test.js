@@ -92,7 +92,7 @@ expect(!out.ownNever.length, 'his own words for the same issues are never named 
 expect(!out.okNever.length, 'whole words only (a near word is left alone): ' + out.okNever.join('|'));
 expect(!/\(\?<[=!]/.test(NN.source) && !/\(\?<[=!]/.test(NEW.NEVER_HELD.source), 'no lookbehind');
 // what LIFTED a home, and a draft's own words, are read by the core list only: good news stays, and a plain phrase is not mistaken
-const liftKept = ['New roof', 'Rewired', 'Recently re-piled', 'Flooded with light', 'Floods with sun', 'Flooded in light', 'Floods of light', 'Flooded by sun', 'Flooded with natural light', 'Flooded with lovely light', 'Floods in the evening light', 'Cracking views', 'Retaining its character', 'Council pool nearby', 'Piles of storage', 'New cladding', 'Replumbed'];
+const liftKept = ['New roof', 'Rewired', 'Recently re-piled', 'Flooded with light', 'Floods with sun', 'Flooded in light', 'Floods of light', 'Flooded by sun', 'Flooded with natural light', 'Flooded with lovely light', 'Floods in the evening light', 'Floods with sunlight', 'Cracking views', 'Retaining its character', 'Council pool nearby', 'Piles of storage', 'New cladding', 'Replumbed'];
 const liftOut = ['New drains', 'Fully consented', 'No leaks', 'Building platform', 'Rot-free', 'Flooding fixed', 'Flood-free', 'Flooded in 2015', 'Floods in winter'];
 out.liftKept = liftKept.filter(x => NN.test(x)); out.liftOut = liftOut.filter(x => !NN.test(x));
 expect(!out.liftKept.length, 'the core list leaves good news and plain phrases alone: ' + out.liftKept.join('|'));
@@ -102,8 +102,10 @@ expect(liftKept.filter(x => NH(x)).length >= 5, 'the wider list is wider (so it 
 const HK = NEW.heldKind;
 const kOut = ['Building site next door', 'Next to a building site', 'New building next door', 'Apartment building', 'Flood zone', 'Flood plain', 'Pile of junk', 'Piled rubbish', 'Earthquake-prone', 'Slip-prone section', 'Hazard zone', 'Liquefaction', 'Insurance issues', "Can't insure", 'Uninsurable',
   // after the fourth review: floods, slips and the like are hazards, never "some work"
-  'Flooding', 'Floods in heavy rain', 'Flooded in 2015', 'Landslip', 'Land slip', 'Unstable ground', 'Coastal erosion', 'Tsunami zone', 'Contaminated land', 'Contaminated site', 'Near the drain'];
-const kWork = ['Building issues', 'Consenting issues', 'Drainage issues', 'Leaky roof', 'Unconsented sleepout', 'Drainage issues on the section', 'Roof needs replacing', 'Old wiring', 'Rotten piles', 'Retaining wall failing', "Builder's report", 'Not to code', 'Asbestos on site', 'Unconsented work on site', 'Weathertightness risk', 'Leak-prone roof', 'Damp-prone', 'Retaining wall at risk', 'Subsidence'];
+  'Flooding', 'Floods in heavy rain', 'Flooded in 2015', 'Landslip', 'Land slip', 'Unstable ground', 'Coastal erosion', 'Tsunami zone', 'Contaminated land', 'Contaminated site', 'Near the drain',
+  // after the fifth review
+  'Seismic risk', 'Low-lying', 'High water table', 'Storm surge', 'Rockfall risk', 'Floods in light rain', 'Flooded in the light rain'];
+const kWork = ['Building issues', 'Consenting issues', 'Drainage issues', 'Leaky roof', 'Unconsented sleepout', 'Drainage issues on the section', 'Roof needs replacing', 'Old wiring', 'Rotten piles', 'Retaining wall failing', "Builder's report", 'Not to code', 'Asbestos on site', 'Unconsented work on site', 'Weathertightness risk', 'Leak-prone roof', 'Damp-prone', 'Retaining wall at risk', 'Subsidence', 'Leaky roof near the chimney', 'Rotten piles near the deck', 'Unstable retaining wall'];
 const kSent = ['Access', 'Steep driveway', 'Dated or original', 'Parking', 'Busy road nearby', 'Neighbours close', 'Small section', 'Road noise'];
 out.kinds = { out: kOut.filter(x => HK(x) !== 'out'), work: kWork.filter(x => HK(x) !== 'work'), sent: kSent.filter(x => HK(x) !== '') };
 expect(!out.kinds.out.length, 'a reason about a hazard, the neighbours or insurance is left out, never called work: ' + out.kinds.out.join('|'));

@@ -14329,7 +14329,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const isNew = CMP_EDIT === 'new';
       // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
       // (and where the row's own tick box stood then)
-      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false;
+      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false, stepElsewhere = false;
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
@@ -14344,7 +14344,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         else { const eid = CMP_EDIT, Sq = CMP_SC[eid];
           // a move of the scale saved since the form was read (while a Sales library figure was being corrected, say) has unticked the
           // wording: the form's own tick, read before that move, must not put it back
-          const put = () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false; return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select()); };
+          // A tick is only written beside the step he was looking at: when the scale was moved on another screen meanwhile (his phone,
+          // say), the form's words are saved unticked and he is told.
+          const put = async () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
+            if (!row_.compare_ticked) return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+            let qy = sb.from('appraisal_comps').update(row_).eq('id', eid); qy = step0 == null ? qy.is('compare_step', null) : qy.eq('compare_step', step0);
+            const got = await must(qy.select()); if (got && got.length) return got;
+            row_.compare_ticked = false; stepElsewhere = true; return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select()); };
           if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
@@ -14353,10 +14359,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             if (Sq.want.compare_ticked === tick0) Sq.want.compare_ticked = Sq.want.compare_step !== Sq.saved.compare_step ? false : !!row_.compare_ticked;
             else if (Sq.want.compare_ticked !== Sq.saved.compare_ticked) scSave(eid);
             await Sq.q;
-            movedUntick = formTick && !!row_.compare_text && Sq.saved.compare_step !== step0 && !Sq.saved.compare_ticked; }
+            movedUntick = !stepElsewhere && formTick && !!row_.compare_text && Sq.saved.compare_step !== step0 && !Sq.saved.compare_ticked; }
           else await put(); }
       } catch (e) { cs.disabled = false; return fail(cs, e); }
       const at = isNew ? 'cmpAdd' : 'cmpEdit-' + CMP_EDIT; CMP_EDIT = null;
+      if (stepElsewhere) return again(at, 'Saved, but not ticked: the scale was moved on another screen since you opened this. Check where it sits, then tick it.', 'err');
       again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.' + (movedUntick ? ' You moved the scale while it saved, so the wording is unticked. Read it again, then tick it.' : ''), 'ok');
     });
     $$('[data-cmp-hide]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpHide); atBtn(b, 'Saving...', 'busy');

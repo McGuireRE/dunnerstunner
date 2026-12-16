@@ -10235,14 +10235,14 @@ window.JOURNEY_MEDIA_HINTS = {
   // permits, council sign-off, sewer and stormwater, piles, retaining walls, asbestos, rot and the like): the draft says only
   // that buyers allowed for some work. The same patterns as fn/prefill_shared.ts NEVER_NAMED and NEVER_HELD (a test keeps them in step). Whole words,
   // no lookbehind (older phones refuse it).
-  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|sign-?offs?|notice to fix|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|water (ingress|damage)|moisture|structural(ly)?|foundations?|subsid(ed|ing|ence)|flood(s|ed|ing)?(?! (with|in|of|by) ([a-z-]+ ){0,2}(light|sun|sunshine|sunlight))|asbestos|meth|methamphetamine|contaminat(ed|ion)|remediat(e|ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?)(?![a-z])/i;
+  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|sign-?offs?|notice to fix|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|water (ingress|damage)|moisture|structural(ly)?|foundations?|subsid(ed|ing|ence)|flood(s|ed|ing)?(?! (with|in|of|by) ([a-z-]+ ){0,2}(light|sun|sunshine|sunlight)(?![a-z]| rain| showers))|asbestos|meth|methamphetamine|contaminat(ed|ion)|remediat(e|ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?)(?![a-z])/i;
   // a wider list for what HELD a home back only: there a catch costs nothing (the reason becomes "buyers allowed for some work"),
   // while on the lifted side and in a draft's own words these stay ("New roof", "Rewired", "Recently re-piled" are good news)
-  const NEVER_HELD = /(^|[^a-z])(council (issues?|notices?|problems?|requisitions?)|requisitions?|to code|lim|soak ?holes?|gully ?traps?|plumbing|pipes?|wet basement|water (issues?|problems?)|sinking|unstable|uneven floors?|bowing|out of plumb|(land)?slips?|slip-prone|(re-?)?pil(es?|ing|ed)|(re-?)?stump(s|ed|ing)?|retaining|earthquakes?|quakes?|eqc|seismic|p-? ?lab|crack(s|ed|ing)?|illegal(ly)?|cladding|monolithic|re-?wir(e|ing|ed)|wiring|(re-?)?roof(s|ed|ing)?|builder'?s?|unauthori[sz]ed|owner-?built|diy|unlevel|out of level|(sloping|sagging|sunken) floors?|sunken|movement in|underpinn(ing|ed)|spouting|downpipes?|ponding|pooling|condensation|scrim|harditex|chimneys?|water under|wet underfloor|(un)?insur(e|ed|ance|able)|liquefaction|hazards?|erosion|inundation|tsunami)(?![a-z])/i;
+  const NEVER_HELD = /(^|[^a-z])(council (issues?|notices?|problems?|requisitions?)|requisitions?|to code|lim|soak ?holes?|gully ?traps?|plumbing|pipes?|wet basement|water (issues?|problems?)|sinking|unstable|uneven floors?|bowing|out of plumb|(land)?slips?|slip-prone|(re-?)?pil(es?|ing|ed)|(re-?)?stump(s|ed|ing)?|retaining|earthquakes?|quakes?|eqc|seismic|p-? ?lab|crack(s|ed|ing)?|illegal(ly)?|cladding|monolithic|re-?wir(e|ing|ed)|wiring|(re-?)?roof(s|ed|ing)?|builder'?s?|unauthori[sz]ed|owner-?built|diy|unlevel|out of level|(sloping|sagging|sunken) floors?|sunken|movement in|underpinn(ing|ed)|spouting|downpipes?|ponding|pooling|condensation|scrim|harditex|chimneys?|water under|wet underfloor|(un)?insur(e|ed|ance|able)|liquefaction|hazards?|erosion|inundation|tsunami|low-?lying|water table|storm surge|sea level|rock ?fall)(?![a-z])/i;
   const neverHeld = x => NEVER_NAMED.test(x) || NEVER_HELD.test(x);
   // a held-back reason that is about a hazard (flooding, slips, earthquakes), the surroundings or insurance, not work on the home itself: left out of the draft, and
   // never turned into "buyers allowed for some work" (which would not be true of it). The same in fn/prefill_shared.ts.
-  const HELD_OUT = /(^|[^a-z])(next door|next to|nearby|near|neighbou?r(s|ing|hood)?|across the (road|street)|over the (road|fence)|(building|construction) sites?|zones?|plains?|(earthquake|quake)[- ]?(prone|risk)|hazards?|junk|rubbish|(un)?insur(e|ed|ance|able)|liquefaction|erosion|inundation|tsunami|flood(s|ed|ing)?|(land)?slips?|slip-prone|unstable|contaminated (land|soil|ground|sites?)|(apartment|commercial|office|industrial|school|church|tall|high-rise) buildings?)(?![a-z])/i;
+  const HELD_OUT = /(^|[^a-z])(next door|next to|nearby|near (the |a )?(drain|stream|creek|river|sea|coast|beach|cliffs?|gully|swamp|wetland|motorway|quarry|industrial)|neighbou?r(s|ing|hood)?|across the (road|street)|over the (road|fence)|(building|construction) sites?|zones?|plains?|(earthquake|quake|seismic)[- ]?(prone|risk|zone)|hazards?|junk|rubbish|(un)?insur(e|ed|ance|able)|liquefaction|erosion|inundation|tsunami|low-?lying|water table|storm surge|sea level|rock ?fall|flood(s|ed|ing)?|(land)?slips?|slip-prone|unstable (ground|land|hillside|hill|slope|bank|section|soil)|contaminated (land|soil|ground|sites?)|(apartment|commercial|office|industrial|school|church|tall|high-rise) buildings?)(?![a-z])/i;
   // what a held-back reason becomes: 'work' (only "buyers allowed for some work"), 'out' (left out), or '' (sent in soft words)
   const heldKind = x => (neverHeld(x) ? (HELD_OUT.test(x) ? 'out' : 'work') : '');
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
@@ -25208,7 +25208,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const isNew = CMP_EDIT === 'new';
       // 066: where the scale stood when the form (and its tick) was read, and whether the form asked for the tick
       // (and where the row's own tick box stood then)
-      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false;
+      const step0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_step : null, tick0 = !isNew && CMP_SC[CMP_EDIT] ? CMP_SC[CMP_EDIT].want.compare_ticked : null, formTick = !!row_.compare_ticked; let movedUntick = false, stepElsewhere = false;
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
@@ -25223,7 +25223,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         else { const eid = CMP_EDIT, Sq = CMP_SC[eid];
           // a move of the scale saved since the form was read (while a Sales library figure was being corrected, say) has unticked the
           // wording: the form's own tick, read before that move, must not put it back
-          const put = () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false; return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select()); };
+          // A tick is only written beside the step he was looking at: when the scale was moved on another screen meanwhile (his phone,
+          // say), the form's words are saved unticked and he is told.
+          const put = async () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
+            if (!row_.compare_ticked) return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+            let qy = sb.from('appraisal_comps').update(row_).eq('id', eid); qy = step0 == null ? qy.is('compare_step', null) : qy.eq('compare_step', step0);
+            const got = await must(qy.select()); if (got && got.length) return got;
+            row_.compare_ticked = false; stepElsewhere = true; return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select()); };
           if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
@@ -25232,10 +25238,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             if (Sq.want.compare_ticked === tick0) Sq.want.compare_ticked = Sq.want.compare_step !== Sq.saved.compare_step ? false : !!row_.compare_ticked;
             else if (Sq.want.compare_ticked !== Sq.saved.compare_ticked) scSave(eid);
             await Sq.q;
-            movedUntick = formTick && !!row_.compare_text && Sq.saved.compare_step !== step0 && !Sq.saved.compare_ticked; }
+            movedUntick = !stepElsewhere && formTick && !!row_.compare_text && Sq.saved.compare_step !== step0 && !Sq.saved.compare_ticked; }
           else await put(); }
       } catch (e) { cs.disabled = false; return fail(cs, e); }
       const at = isNew ? 'cmpAdd' : 'cmpEdit-' + CMP_EDIT; CMP_EDIT = null;
+      if (stepElsewhere) return again(at, 'Saved, but not ticked: the scale was moved on another screen since you opened this. Check where it sits, then tick it.', 'err');
       again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.' + (movedUntick ? ' You moved the scale while it saved, so the wording is unticked. Read it again, then tick it.' : ''), 'ok');
     });
     $$('[data-cmp-hide]').forEach(b => b.addEventListener('click', async () => { const c = comps.find(x => x.id === b.dataset.cmpHide); atBtn(b, 'Saving...', 'busy');

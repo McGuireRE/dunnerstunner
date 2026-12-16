@@ -477,6 +477,41 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   await u.evaluate(() => document.querySelector('#cfSave').click()); await wait(u, 1200);
   u1 = await cmpOf(u, S1);
   expect(u1.compare_step === 1 && u1.compare_ticked === false, 'and the form then saves it unticked beside the new step: ' + JSON.stringify([u1.compare_step, u1.compare_ticked]));
+  // (f) a tick still waiting to save when the page is drawn again with wording changed elsewhere: it is of the words he saw as he
+  // tapped, so it is refused (it never ticks the newer words the redraw brought in)
+  await edit(u, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_ticked = false; c.compare_text = 'This home has one more bedroom, while yours has the bigger section.';`);
+  await openComps(u);
+  expect((await blk(u, S2)).tick === false, 'set up: the row starts unticked');
+  await u.evaluate(() => localStorage.setItem('mockCompDelay', '4000'));
+  await chip(u, S2, 'h', 'Access', 0);
+  await u.click(`#cmpTick-${S2}`, { force: true });
+  await behind(u, `d.appraisal_comps.find(c => c.id === '${S2}').compare_text = 'This home and yours are much alike in every way.';`);
+  await u.click(`#cmpEdit-${S1}`);   // opening the editor draws the page again from the database, while the tick waits its turn
+  await u.waitForSelector('#cmpEditor'); await wait(u, 600);
+  const midway = await blk(u, S2);
+  expect(/much alike in every way/.test(midway.line) && (await cmpOf(u, S2)).compare_held.length === 2, 'the redraw brought in the newer words while the chip and the tick were still waiting to save: ' + JSON.stringify(midway.line));
+  await wait(u, 9000); await u.evaluate(() => localStorage.removeItem('mockCompDelay'));   // the chip's save, then the tick's, each 4 seconds
+  u2 = await cmpOf(u, S2); ub = await blk(u, S2);
+  out.tickTextGuard = { ticked: u2.compare_ticked, text: u2.compare_text, held: u2.compare_held, note: ub.note };
+  expect(u2.compare_ticked === false && /much alike in every way/.test(u2.compare_text) && u2.compare_held.includes('Access') && /Not ticked: its wording or its scale changed since you opened this page/.test(ub.note), 'a tick is of the words he saw as he tapped, even after a redraw: ' + JSON.stringify(out.tickTextGuard));
+  // (g) the Edit form saved ticked after the scale was moved on another screen: saved unticked, and he is told
+  await u.click('#cfCancel').catch(() => { }); await wait(u, 300);
+  await edit(u, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_ticked = false; c.compare_step = 1;`);
+  await openComps(u);
+  await u.click(`#cmpEdit-${S1}`); await wait(u, 500);
+  await behind(u, `d.appraisal_comps.find(c => c.id === '${S1}').compare_step = -2;`);
+  await u.evaluate(() => { document.querySelector('#cfCmp').value = 'This home and yours are much alike.'; const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); });
+  await wait(u, 1500);
+  u1 = await cmpOf(u, S1); ub1 = await blk(u, S1);
+  out.formStepGuard = { step: u1.compare_step, ticked: u1.compare_ticked, text: u1.compare_text, says: ub1.says, msg: await u.evaluate(id => (document.getElementById('bn-cmpEdit-' + id) || {}).textContent || '', S1) };
+  expect(u1.compare_step === -2 && u1.compare_ticked === false && u1.compare_text === 'This home and yours are much alike.' && ub1.says === 'Theirs is inferior', 'the form never ticks beside a step moved on another screen; its words are saved unticked: ' + JSON.stringify(out.formStepGuard));
+  expect(/Saved, but not ticked: the scale was moved on another screen since you opened this\./.test(out.formStepGuard.msg), 'and he is told: ' + out.formStepGuard.msg);
+  // the form ticked with the scale where he saw it still ticks as before
+  await u.click(`#cmpEdit-${S1}`); await wait(u, 500);
+  await u.evaluate(() => { const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); });
+  await wait(u, 1500);
+  u1 = await cmpOf(u, S1);
+  expect(u1.compare_step === -2 && u1.compare_ticked === true, 'with the scale unmoved, the form ticks as before: ' + JSON.stringify([u1.compare_step, u1.compare_ticked]));
   expect(!(await side(u)), 'no sideways scroll after these');
   await U.ctx.close();
   await b.close();
