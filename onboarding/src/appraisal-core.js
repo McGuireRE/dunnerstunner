@@ -348,7 +348,10 @@
   // price evidence as numbered dots along one price line, with no range)
   // 4 (045: the scatter, and the words before 1 December 2026, OLD_WORDS) or 5 (046: no "Before you sell", and two ranges as two
   // piles of the same size) or 6 (047: no Key documents) or 7 (049: the closing line, not the closing panel) or 8 (050: no library documents)
-  const LOOK = 10;
+  // or 9 (051/052) or 10 (053: the earlier closing blurb; homes on the market in one mixed list with All / Sold / On the market)
+  // 11 (065, for-sale homes, December 2026): "Recent sales" then "For sale now", numbered straight through; a for-sale card shows its
+  // marketing method and days on the market, fixed at sealing
+  const LOOK = 11;
   let OLD_LOOK = LOOK;
   const SELL_HEADING = 'Recommended marketing method', BUYERS_HEADING = 'Which buyers would be attracted to your property', PRICE_HEADING = 'The price opinion';
   const RENAMED = { 'how i would sell it': SELL_HEADING };
@@ -1208,7 +1211,9 @@
 
   /* ───────── LW3 phase C (034): comparables, the price dots and the Dunedin market report ───────── */
   // the fields of a comparable a vendor may see. Tim's private note, the source link and anything not listed here never reach the page.
-  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
+  // 065: days_on_market (Tim's typed figure on a live row; the fixed figure in a sealed copy) and days_at (the date it was counted to,
+  // sealed with it)
+  const VENDOR_COMP = ['id', 'position', 'status', 'address', 'suburb', 'price', 'sold_on', 'listed_on', 'method', 'days_to_sell', 'days_on_market', 'days_at', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv', 'agency', 'sold_by_tim', 'ad_text', 'compare_text', 'compare_ticked', 'ring', 'distance_m'];
   const vendorComp = c => { const o = {}; VENDOR_COMP.forEach(k => { if (c && c[k] !== undefined) o[k] = c[k]; }); return o; };
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
@@ -1220,6 +1225,41 @@
   const shownComps = list => (list || []).filter(isShown);
   const compsInOrder = list => (list || []).filter(Boolean).slice().sort(byOrder);
   const STATUS_WORDS = { sold: 'Sold', listed: 'On the market', context: 'For context only, not comparable' };
+  /* ───────── 065, look 11: homes for sale now (Tim, December 2026) ───────── */
+  // the two groups, in place of the one mixed list: "Recent sales" (sold and for-context homes) then "For sale now" (listed homes), each
+  // in Tim's order. Numbering runs straight through, sold first, and everything numbered from the comparables uses the same numbers.
+  // A copy sealed at look 10 or below keeps its one list exactly as sealed.
+  const FOR_SALE = 'For sale now', SALES_HEADING = 'Recent sales';
+  const SALES_LEDE = 'Homes like yours that have sold, and what buyers paid.';
+  const FOR_SALE_LEDE = 'Homes a buyer could choose in place of yours today. They show how each is being marketed, not what it will sell for.';
+  // sold and for-context first, then listed, each keeping the order it came in (a stable split: the list is already in Tim's order)
+  const grouped = list => { const l = (list || []).filter(Boolean); return l.filter(c => c.status !== 'listed').concat(l.filter(c => c.status === 'listed')); };
+  // the marketing methods Tim picks from for a home for sale; true: the method carries the advertised price
+  const LIST_METHODS = [['Enquiries over', true], ['Asking price', true], ['Offers over', true], ['By negotiation', false], ['Deadline sale', false], ['Auction', false], ['Tender', false]];
+  // a method that never shows a price, even when one is stored (his own words too: "Auction 12 December", "Price by negotiation")
+  const NO_PRICE = /^(by negotiation|negotiation|price by negotiation|deadline|auction|tender|price on request|poa|expressions? of interest)\b/i;
+  const noPrice = m => NO_PRICE.test(String(m || '').trim());
+  // the large line of a for-sale card: the method, with the advertised price where the method carries one
+  function forSaleLine(c) {
+    const m = String((c && c.method) || '').replace(/\s+/g, ' ').trim(), p = c && c.price > 0 ? +c.price : 0;
+    if (m && noPrice(m)) return m;
+    if (!m) return p ? 'Asking price ' + dollars(p) : 'Price on request';
+    return p && m.indexOf('$') < 0 ? m + ' ' + dollars(p) : m;
+  }
+  // days on the market: Tim's typed figure, else from the listing date to the appraisal's date, never negative; null when neither is known
+  const dayNum = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(d || '')); return m ? Date.UTC(+m[1], +m[2] - 1, +m[3]) / 864e5 : null; };
+  const typedDays = v => v != null && v !== '' && typeof v !== 'boolean' && isFinite(+v) && +v >= 0 ? Math.round(+v) : null;
+  function daysOnMarket(c, at) {
+    const t = typedDays(c && c.days_on_market); if (t != null) return t;
+    const a = dayNum(c && c.listed_on), b = dayNum(at);
+    return a == null || b == null ? null : Math.max(0, Math.round(b - a));
+  }
+  // the line under it: "Listed 20 November 2026, 26 days on the market at 16 December 2026". sealed: the figure and its date as sealed
+  // (065 appraisal_snapshot_build fixes them), never worked out again, so a copy never changes as days pass.
+  function forSaleWhen(c, at, sealed) {
+    const d = sealed ? typedDays(c.days_on_market) : daysOnMarket(c, at), on = sealed ? (isoDay(c.days_at) || at) : at;
+    return [c.listed_on ? 'Listed ' + longDate(c.listed_on) : '', d != null && on ? d + (d === 1 ? ' day' : ' days') + ' on the market at ' + longDate(on) : ''].filter(Boolean).join(', ');
+  }
   const RINGS = [['suburb', 'Same suburb'], ['750m', 'Within 750 m'], ['1500m', 'Within 1.5 km'], ['further', 'Further afield']];
   const ringWords = k => (RINGS.find(r => r[0] === k) || [])[1] || '';
   const km = m => m >= 1000 ? (Math.round(m / 100) / 10).toString() + ' km' : Math.round(m) + ' m';
@@ -1238,11 +1278,12 @@
   // home's alone. CMP_ROWS: [label, key]; the same key on both sides.
   const CMP_ROWS = [['Bedrooms', 'bedrooms'], ['Bathrooms', 'bathrooms'], ['Living areas', 'living_areas'], ['Floor area', 'floor_m2'], ['Land', 'land_m2'], ['Rating valuation', 'cv']];
   const NOT_KNOWN = '-';
-  function compCard(c, i, photos, subject) {
-    const st = STATUS_WORDS[c.status] ? c.status : 'sold';
-    const price = c.price > 0 ? (st === 'listed' ? 'Asking ' : '') + dollars(c.price) : (st === 'listed' ? (c.method || 'Price on request') : '');
-    const when = st === 'listed' ? (c.listed_on ? 'On the market since ' + longDate(c.listed_on) : '') : (c.sold_on ? 'Sold ' + longDate(c.sold_on) : '');
-    const how = [when, st === 'listed' && !(c.price > 0) ? '' : c.method, c.days_to_sell != null && st !== 'listed' ? 'sold in ' + c.days_to_sell + ' days' : '', c.agency].filter(x => String(x || '').trim());
+  // o (look 11 on): { at: the appraisal's date, sealed: a sealed copy }; a for-sale home then shows its method and days on the market
+  function compCard(c, i, photos, subject, o) {
+    const st = STATUS_WORDS[c.status] ? c.status : 'sold', fs = OLD_LOOK >= 11 && st === 'listed';
+    const price = fs ? forSaleLine(c) : c.price > 0 ? (st === 'listed' ? 'Asking ' : '') + dollars(c.price) : (st === 'listed' ? (c.method || 'Price on request') : '');
+    const when = fs ? forSaleWhen(c, (o && o.at) || '', !!(o && o.sealed)) : st === 'listed' ? (c.listed_on ? 'On the market since ' + longDate(c.listed_on) : '') : (c.sold_on ? 'Sold ' + longDate(c.sold_on) : '');
+    const how = (fs ? [when, c.agency] : [when, st === 'listed' && !(c.price > 0) ? '' : c.method, c.days_to_sell != null && st !== 'listed' ? 'sold in ' + c.days_to_sell + ' days' : '', c.agency]).filter(x => String(x || '').trim());
     const Y = subject && Object.keys(subject).length ? subject : null;
     const fmt = { bedrooms: v => String(+v), bathrooms: v => num1(v), living_areas: v => String(+v), floor_m2: v => num1(v) + ' m²', land_m2: v => num1(v) + ' m²', cv: v => dollars(v) };
     // a figure is known when it is a number: a count may be 0 (a studio has no bedroom), a size or a value must be above 0
@@ -1253,7 +1294,7 @@
     const near = [ringWords(c.ring), c.distance_m != null ? km(c.distance_m) + ' away' : ''].filter(Boolean).join(', ');
     const car = carousel((photos || []).filter(p => p && p.url).map((p, k, a) => ({ url: p.url, alt: 'Photo ' + (k + 1) + ' of ' + a.length + ', ' + c.address })), 'Photos of ' + c.address);
     const body = '<div class="apv-comp-body"><header class="apv-comp-h">'
-      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '') + '</p>'
+      + '<p class="apv-comp-tags"><span class="apv-comp-n" aria-hidden="true">' + (i + 1) + '</span><span class="apv-tag st-' + st + '">' + esc(fs ? FOR_SALE : STATUS_WORDS[st]) + '</span>' + (c.sold_by_tim ? '<span class="apv-tag tim">Sold by Tim</span>' : '') + (near ? '<span class="apv-tag near">' + esc(near) + '</span>' : '') + '</p>'
       + '<h3>' + esc(c.address) + '</h3></header>'
       + (price ? '<p class="apv-comp-price">' + esc(price) + '</p>' : '') + (how.length ? '<p class="apv-comp-how">' + esc(how.join(', ')) + '</p>' : '')
       + (rows.length ? '<table class="apv-cmp-tbl' + (Y ? ' yours' : '') + '"><thead><tr><th scope="col"><span class="apv-sr">Figure</span></th><th scope="col">This home</th>' + (Y ? '<th scope="col">Yours</th>' : '') + '</tr></thead><tbody>'
@@ -1369,30 +1410,45 @@
   const isoDay = d => { const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(d || '')); return m ? m[1] : ''; };
   function evidence(ev, f, rec) {
     const chartRanges = [];
-    const comps = shownComps(ev.comps).map(vendorComp);
+    // 065 (look 11): sold and for-context homes first, then the homes for sale now, so every number below (cards, dots and squares, the
+    // figures table, "Comparable N" in the suburb's sales) runs straight through in that order
+    const two = OLD_LOOK >= 11;
+    const comps = (two ? grouped : x => x)(shownComps(ev.comps).map(vendorComp));
     const scat = OLD_LOOK >= 4;
     const today = isoDay(rec && rec.prepared_on) || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
     const dateOf = c => c.status === 'listed' ? isoDay(c.listed_on) || today : isoDay(c.sold_on);
-    const whenOf = c => c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : 'on the market now') : (c.sold_on ? longDate(c.sold_on) : '');
-    const pts = comps.map((c, i) => ({ n: i + 1, price: c.price, status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
-    const dots = !window.MKT || !comps.length ? '' : scat ? window.MKT.scatter(pts, ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
+    const whenOf = c => c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : two ? 'for sale now' : 'on the market now') : (c.sold_on ? longDate(c.sold_on) : '');
+    // look 11: a home for sale by a method that carries no price (deadline sale, auction, tender, by negotiation) has no square
+    const priceOf = c => two && c.status === 'listed' && noPrice(c.method) ? null : c.price;
+    const pts = comps.map((c, i) => ({ n: i + 1, price: priceOf(c), status: c.status, label: c.address, when: scat ? whenOf(c) : c.status === 'listed' ? (c.listed_on ? 'listed ' + longDate(c.listed_on) : '') : (c.sold_on ? longDate(c.sold_on) : ''), date: dateOf(c) }));
+    const sr = ((f && f.ranges) || []).filter(r => r && +r.low > 0 && +r.high > +r.low);
+    const dots = !window.MKT || !comps.length ? '' : scat ? (two ? window.MKT.scatter(pts, sr, { listed: FOR_SALE }) : window.MKT.scatter(pts, sr)) : window.MKT.dots(pts, chartRanges, { oldWords: OLD_LOOK < 2 });
     const sold = comps.filter(c => c.status !== 'listed'), listed = comps.filter(c => c.status === 'listed');
-    const nPrice = comps.filter(c => !(c.price > 0) || (scat && !dateOf(c))).length;
+    const nPrice = comps.filter(c => !(priceOf(c) > 0) || (scat && !dateOf(c))).length;
     const num = c => comps.indexOf(c);
     const market = ev.market && window.MKT ? window.MKT.report(ev.months || [], chartRanges, { area: ev.area }) : '';
     let h = '';
     if (comps.length) {
       // the price dots only when at least one comparable has a price to plot (Tim, 28 November 2026: nothing to show, no section)
-      if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed) + '<div class="apv-card">' + dots
+      if (dots) h += '<h2>The price evidence at a glance</h2>' + evLede(sold, listed, two) + '<div class="apv-card">' + dots
         + (nPrice ? '<p class="apv-note">' + (nPrice === 1 ? 'One comparable has' : nPrice + ' comparables have') + (scat ? ' no price or date to show, so ' : ' no price to show, so ') + (nPrice === 1 ? 'it isn\'t' : 'they aren\'t') + ' on the chart.</p>' : '')
         + '<p class="apv-note no-print">Tap a dot to see the home.</p></div>';
-      // the sample's one list of sales and listings, in Tim's order, with All, Sold and On the market to narrow it when there are both
-      const both = sold.length && listed.length;
       // the sample's line: on a phone you swipe, on a bigger screen you use the arrows; with no photos at all, nothing about photos
       const anyPh = comps.some(c => ((ev.photos || {})[c.id] || []).some(x => x && x.url));
+      if (two) {
+        // look 11: "Recent sales" then "For sale now", each only when it has a home, the same card in both; the photo line once, under the first
+        const o = { at: today, sealed: !!(rec && rec.look) };
+        const swipe = anyPh ? '<p class="apv-note no-print"><span class="apv-narrow">Swipe through each home\'s photos</span><span class="apv-wide">Use the arrows to see each home\'s photos</span> and see how it measures up, line by line.</p>' : '';
+        const grp = (key, head, lede, list, first) => list.length ? '<h2>' + esc(head) + '</h2><p class="apv-lede">' + esc(lede) + '</p>' + (first ? swipe : '')
+          + '<div class="apv-comps" data-group="' + key + '">' + list.map(c => compCard(c, num(c), (ev.photos || {})[c.id], ev.subject, o)).join('') + '</div>' : '';
+        h += grp('sold', SALES_HEADING, SALES_LEDE, sold, true) + grp('listed', FOR_SALE, FOR_SALE_LEDE, listed, !sold.length);
+      } else {
+      // the sample's one list of sales and listings, in Tim's order, with All, Sold and On the market to narrow it when there are both
+      const both = sold.length && listed.length;
       h += '<h2>Sales and current listings</h2>' + (anyPh ? '<p class="apv-lede no-print"><span class="apv-narrow">Swipe through each home\'s photos</span><span class="apv-wide">Use the arrows to see each home\'s photos</span> and see how it measures up, line by line.</p>' : '<p class="apv-lede">See how each home measures up, line by line.</p>')
         + (both ? '<div class="apv-filters no-print" role="group" aria-label="Show"><button type="button" class="apv-chip on" data-apv-nav data-apv-f="all" aria-pressed="true">All</button><button type="button" class="apv-chip" data-apv-nav data-apv-f="sold" aria-pressed="false">Sold</button><button type="button" class="apv-chip" data-apv-nav data-apv-f="listed" aria-pressed="false">On the market</button></div>' : '')
         + '<div class="apv-comps">' + comps.map(c => compCard(c, num(c), (ev.photos || {})[c.id], ev.subject)).join('') + '</div>';
+      }
     }
     // the order Tim asked for (28 November 2026): the comparables, the market, then everything that sold in the suburb last month, then
     // the opinion of price
@@ -1404,11 +1460,12 @@
   }
   // the line under "The price evidence at a glance": how many sold, between which prices, since when, and how many are on the market.
   // Only figures the comparables hold; a sale with no price or date is simply not counted in that part.
-  function evLede(sold, listed) {
+  // look 11 (two): "and 2 homes are for sale now", to read with the new group names
+  function evLede(sold, listed, two) {
     const s = sold.filter(c => c.status === 'sold'), pr = s.map(c => +c.price).filter(x => x > 0), dates = s.map(c => c.sold_on).filter(Boolean).sort();
     const parts = [];
     if (pr.length) parts.push((pr.length === 1 ? 'One comparable home sold for ' + dollars(pr[0]) : pr.length + ' comparable homes sold between ' + dollars(Math.min(...pr)) + ' and ' + dollars(Math.max(...pr))) + (dates.length ? ' since ' + monthYear(dates[0]) : ''));
-    if (listed.length) parts.push((listed.length === 1 ? 'one is' : listed.length + ' are') + ' on the market now');
+    if (listed.length) parts.push(two ? (listed.length === 1 ? 'one home is' : listed.length + ' homes are') + ' for sale now' : (listed.length === 1 ? 'one is' : listed.length + ' are') + ' on the market now');
     if (!parts.length) return '';
     const t = parts.join(', and '); return '<p class="apv-lede">' + esc(t.charAt(0).toUpperCase() + t.slice(1)) + '.</p>';
   }
@@ -1418,6 +1475,8 @@
   // are true comparables. Sales in a never-mix group are never counted for a home outside it (or the other way round).
   // comps: every comparable (hidden ones are left out here); o: { today: 'YYYY-MM-DD', suburb, groups: [{ name, suburbs }] }
   // Returns { ok, items: [{ kind: ok|warn|err|info, text }] }, in plain words for Tim.
+  // the line above the checker on Tim's screen
+  const COMPS_RULE_LINE = 'At least five nearby sales of sold homes, ideally from the last three months, going back as far as it takes to find three true comparables that have sold. Homes for sale now are never counted: they show the vendor the competition.';
   function compsRule(comps, o) {
     o = o || {}; const today = o.today || new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
     const low = s => String(s || '').trim().toLowerCase();
@@ -1438,14 +1497,15 @@
     const recentNear = near.filter(c => c.sold_on >= cut);
     const truth = ok.filter(c => c.status === 'sold' && c.sold_on).sort((a, b) => (a.sold_on < b.sold_on ? 1 : -1));
     const recentTrue = truth.filter(c => c.sold_on >= cut);
-    if (near.length >= 5) add('ok', near.length + ' nearby sales: at least five are needed.');
-    else add('err', (near.length ? 'Only ' + near.length + ' nearby sale' + (near.length === 1 ? '' : 's') : 'No nearby sales yet') + ': at least five are needed. Add ' + (5 - near.length) + ' more, from the same suburb first, then within 750 m, then 1.5 km.');
+    // 065: the counts are of sold homes only (a home for sale now is never counted), and the words say so
+    if (near.length >= 5) add('ok', near.length + ' nearby sales of sold homes: at least five are needed.');
+    else add('err', (near.length ? 'Only ' + near.length + ' nearby sale' + (near.length === 1 ? '' : 's') + ' of sold homes' : 'No nearby sales of sold homes yet') + ': at least five are needed. Add ' + (5 - near.length) + ' more sold ' + (5 - near.length === 1 ? 'home' : 'homes') + ', from the same suburb first, then within 750 m, then 1.5 km.');
     if (near.length) { if (recentNear.length >= 5) add('ok', recentNear.length + ' of them sold in the last three months.');
       else add('info', recentNear.length + ' of them sold in the last three months, so older sales make up the rest. That is fine: go back as far as it takes.'); }
-    if (recentTrue.length >= 3) add('ok', recentTrue.length + ' true comparables from the last three months: at least three are needed.');
-    else if (truth.length >= 3) add('ok', '3 true comparables, going back to ' + monthYear(truth[2].sold_on) + '.');
-    else add('err', (truth.length ? 'Only ' + truth.length + ' true comparable' + (truth.length === 1 ? '' : 's') : 'No true comparables yet') + ': three are needed. Go further back in time until you find ' + (3 - truth.length === 1 ? 'one more' : (3 - truth.length) + ' more') + '.');
-    if (!shown.some(c => c.status === 'listed')) add('info', 'Nothing on the market is shown. Add any homes that compete with this one: buyers will compare them.');
+    if (recentTrue.length >= 3) add('ok', recentTrue.length + ' true comparables sold in the last three months: at least three sold homes are needed.');
+    else if (truth.length >= 3) add('ok', '3 true comparables sold, going back to ' + monthYear(truth[2].sold_on) + '.');
+    else add('err', (truth.length ? 'Only ' + truth.length + ' true comparable' + (truth.length === 1 ? '' : 's') + ' sold' : 'No true comparables sold yet') + ': three sold homes are needed. Go further back in time until you find ' + (3 - truth.length === 1 ? 'one more' : (3 - truth.length) + ' more') + '.');
+    if (!shown.some(c => c.status === 'listed')) add('info', 'No home for sale now is shown. Add any homes for sale that compete with this one: buyers will compare them. They are never counted as sales.');
     shown.filter(c => c.status !== 'listed' && !c.sold_on).forEach(c => add('warn', 'Add the sale date for ' + c.address + '.'));
     shown.filter(c => !c.ring).forEach(c => add('warn', 'Set how near ' + c.address + ' is: same suburb, within 750 m, within 1.5 km, or further.'));
     shown.filter(c => !cmpShown(c)).forEach(c => add('warn', 'How ' + c.address + ' compares ' + (String(c.compare_text || '').trim() ? 'isn\'t ticked yet' : 'isn\'t written yet') + ', so the vendor won\'t see a comparison.'));
@@ -1561,7 +1621,7 @@
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, STATUS_WORDS, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,

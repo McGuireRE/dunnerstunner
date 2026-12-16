@@ -13771,7 +13771,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the comparables screen: Tim adds, edits, hides, reorders and removes comparables; imports a gathered pack; adds photos (his own
   // uploads, or a drop from his bulk-download folder matched by file name); checks the comparables rule; switches the market report on;
   // and keeps his suburb groups. Agent only. A sent appraisal is shown read only.
-  const CMP_ST = [['sold', 'Sold'], ['listed', 'On the market'], ['context', 'For context only']];
+  const CMP_ST = [['sold', 'Sold'], ['listed', 'For sale now'], ['context', 'For context only']];
   const CMP_SRC = [['tim', 'Typed by you'], ['reinz', 'REINZ'], ['relab', 'Relab'], ['listing', 'A live listing'], ['other', 'Somewhere else']];
   const CMP_PHOTO_MAX = 15 * 1024 * 1024, CMP_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
   let CMP_EDIT = null;   // the comparable open for editing ('new' for a new one), kept while the page redraws
@@ -13822,7 +13822,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       top(); return;
     }
     let comps = [], groups = [], photos = {}, failed = false;
-    try { comps = APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || []).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
+    // 065: listed as the vendor sees them: sold and for-context homes first, then the homes for sale now, each in Tim's order
+    try { comps = APPR.grouped(APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || [])).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
     if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id));
     // a comparable from the Sales library with no photos of its own: has its sale photos to bring? (never on a sent appraisal)
     const slInfo = {};
@@ -13844,16 +13845,41 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CMP_FETCH && !comps.some(c => c.id === CMP_FETCH.cid)) CMP_FETCH = null;
     const ruleHTML = `<ul class="cmp-rule" id="cmpRuleList">${rule.items.map(x => `<li data-kind="${x.kind}">${esc(x.text)}</li>`).join('')}</ul>`;
     const stName = k => (CMP_ST.find(s => s[0] === k) || CMP_ST[0])[1];
-    const line = c => [c.price ? APPR.dollars(c.price) : '', c.status === 'listed' ? (c.listed_on ? 'listed ' + fmtDate(c.listed_on) : '') : (c.sold_on ? 'sold ' + fmtDate(c.sold_on) : ''), APPR.ringWords(c.ring)].filter(Boolean).join(', ');
+    // 065: the appraisal's date, for days on the market (its own date, or today for a draft with none)
+    const domAt = String(rec.prepared_on || '').slice(0, 10) || todayNZ();
+    const line = c => c.status === 'listed' ? [c.method || c.price ? APPR.forSaleLine(c) : '', c.listed_on ? 'listed ' + fmtDate(c.listed_on) : '', APPR.daysOnMarket(c, domAt) != null ? APPR.daysOnMarket(c, domAt) + ' days on the market' : '', APPR.ringWords(c.ring)].filter(Boolean).join(', ')
+      : [c.price ? APPR.dollars(c.price) : '', c.sold_on ? 'sold ' + fmtDate(c.sold_on) : '', APPR.ringWords(c.ring)].filter(Boolean).join(', ');
+    // 065: a home for sale's marketing method, picked from a short list or in Tim's own words (stored in method, as before)
+    const lsKey = m => { const t = String(m || '').trim(); if (!t) return ''; const k = APPR.LIST_METHODS.find(x => x[0].toLowerCase() === t.toLowerCase()); return k ? k[0] : 'other'; };
+    const lsPriced = k => !k || k === 'other' || !!(APPR.LIST_METHODS.find(x => x[0] === k) || [])[1];
+    const LS_OPTS = [['', 'Not set yet']].concat(APPR.LIST_METHODS.map(x => [x[0], x[0]]), [['other', 'Other (your own words)']]);
+    const domHint = typed => typed ? 'Your figure. Clear it to work it out from the date.' : 'Worked out from the date';
     const srcName = k => (CMP_SRC.find(s => s[0] === k) || CMP_SRC[0])[1];
+    // the for-sale fields, shared by the editor and "Add a home for sale": method, advertised price (only for a method that carries one),
+    // date listed, and days on the market (empty: worked out from the date, shown as the placeholder)
+    const saleFields = (px, v) => { const k = lsKey(v.method), dd = APPR.daysOnMarket(Object.assign({}, v, { days_on_market: null }), domAt), typed = v.days_on_market != null && v.days_on_market !== '';
+      return `<div class="row2 stack"><div><label class="f" for="${px}Method">Marketing method</label><select id="${px}Method" data-ls-method="${px}">${LS_OPTS.map(([a, t]) => `<option value="${esc(a)}"${a === k ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div>
+        <div id="${px}OwnWrap"${k === 'other' ? '' : ' hidden'}><label class="f" for="${px}Own">In your own words</label><input type="text" id="${px}Own" maxlength="100" value="${esc(k === 'other' ? v.method : '')}" placeholder="Price by negotiation"></div></div>
+        <div class="row2 stack"><div id="${px}PriceWrap"${lsPriced(k) ? '' : ' hidden'}><label class="f" for="${px}Price">Advertised price</label><input type="text" id="${px}Price" inputmode="decimal" value="${esc(v.price == null ? '' : v.price)}" placeholder="$"></div><div></div></div>
+        <div class="row2"><div><label class="f" for="${px}Listed">Date listed</label><input type="date" id="${px}Listed" data-ls-listed="${px}" value="${esc(v.listed_on || '')}"></div>
+          <div><label class="f" for="${px}Dom">Days on market</label><input type="text" id="${px}Dom" data-ls-dom="${px}" inputmode="numeric" pattern="[0-9]*" value="${esc(typed ? v.days_on_market : '')}" placeholder="${dd != null ? dd : ''}"><p class="small cmp-dom-hint" id="${px}DomHint" style="margin:4px 0 0">${esc(domHint(typed))}</p></div></div>`; };
+    const saleForm = () => `<div class="card tight cmp-editor" id="cmpSaleForm"><h3 style="margin-top:0">Add a home for sale</h3>
+        <p class="small" style="margin:0 0 6px">A home buyers could choose in place of theirs today. Type it in from the listing; it shows under "For sale now" on the appraisal.</p>
+        <label class="f" for="cfsAddr">Address</label><input type="text" id="cfsAddr" placeholder="8 Placeholder Place">
+        <div class="row2"><div><label class="f" for="cfsSuburb">Suburb</label><input type="text" id="cfsSuburb" value="${esc(suburb)}"></div><div><label class="f" for="cfsRing">How near</label><select id="cfsRing">${[['', 'Not set yet']].concat(APPR.RINGS).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</select></div></div>
+        ${saleFields('cfs', {})}
+        <div class="row2"><div><label class="f" for="cfsBeds">Bedrooms</label><input type="text" id="cfsBeds" inputmode="numeric"></div><div><label class="f" for="cfsBaths">Bathrooms</label><input type="text" id="cfsBaths" inputmode="decimal"></div></div>
+        <div class="row2"><div><label class="f" for="cfsFloor">Floor area (m²)</label><input type="text" id="cfsFloor" inputmode="decimal"></div><div><label class="f" for="cfsLand">Land (m²)</label><input type="text" id="cfsLand" inputmode="decimal"></div></div>
+        <div class="toolbar"><button class="btn primary" type="button" id="cfsSave">Add this home for sale</button><button class="btn ghost" type="button" id="cfsCancel">Cancel</button></div></div>`;
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
       return `<div class="card tight cmp-editor" id="cmpEditor"><h3 style="margin-top:0">${isNew ? 'A new comparable' : 'Edit this comparable'}</h3>
         ${v.sale_id ? `<p class="small sl-linked" id="cfLinked">Its figures come from the ${plink('appraisals/sales/' + v.sale_id, 'Sales library', 'btn link')}. A figure you change here is saved there as your correction, and shows wherever this sale appears.</p>` : ''}
         ${inp('cfAddr', 'Address', v.address)}<div class="row2">${inp('cfSuburb', 'Suburb', v.suburb)}<div><label class="f" for="cfStatus">Status</label>${sel('cfStatus', CMP_ST, v.status || 'sold')}</div></div>
-        <div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
+        <div id="cfSoldBox"${v.status === 'listed' ? ' hidden' : ''}><div class="row2">${inp('cfPrice', 'Price (sold, or asking)', v.price, { num: 1, ph: '$' })}${inp('cfMethod', 'Method', v.method, { ph: 'Deadline sale' })}</div>
         <div class="row2">${inp('cfSold', 'Date sold', v.sold_on, { type: 'date' })}${inp('cfListed', 'Date listed', v.listed_on, { type: 'date' })}</div>
-        <div class="row2">${inp('cfDays', 'Days to sell', v.days_to_sell, { num: 1 })}${inp('cfAgency', 'Agency', v.agency)}</div>
+        <div class="row2">${inp('cfDays', 'Days to sell', v.days_to_sell, { num: 1 })}${inp('cfAgency', 'Agency', v.agency)}</div></div>
+        <div id="cfSaleBox"${v.status === 'listed' ? '' : ' hidden'}>${saleFields('cfLs', v)}${inp('cfLsAgency', 'Agency', v.agency)}</div>
         <div class="row2">${inp('cfBeds', 'Bedrooms', v.bedrooms, { num: 1 })}${inp('cfBaths', 'Bathrooms', v.bathrooms, { num: 1 })}</div>
         <div class="row2">${inp('cfLiving', 'Living areas', v.living_areas, { whole: 1, ph: '0 to 9' })}<div></div></div>
         <div class="row2">${inp('cfFloor', 'Floor area (m²)', v.floor_m2, { num: 1 })}${inp('cfLand', 'Land (m²)', v.land_m2, { num: 1 })}</div>
@@ -13870,6 +13896,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn primary" type="button" id="cfSave">${isNew ? 'Add this comparable' : 'Save changes'}</button><button class="btn ghost" type="button" id="cfCancel">Cancel</button></div></div>`; };
     // a comparable's photos as the shared tiles (DRAGORD): the first is the one in print
     const ordGrid = (cid, ph) => DRAGORD.tilesHTML(ph.map((m, k) => ({ id: m.id, src: m.url, alt: 'Photo ' + (k + 1), caption: '', who: 'photo ' + (k + 1) })), { id: 'cmpOrd-' + cid, label: 'This comparable\'s photos, in order. The first is in print.', cls: 'cmp-ord', ro, rm: 'Remove this photo', firstBadge: 'In print' });
+    // 065: a home moves up and down within its own group (sold and for-context, or for sale now); its status decides the group
+    const grpOf = c => c && c.status === 'listed' ? 'listed' : 'sold';
+    const anyLs = comps.some(c => c.status === 'listed');
+    const grpHead = (c, i) => anyLs && (i === 0 || grpOf(comps[i - 1]) !== grpOf(c)) ? `<li class="cmp-grp-h" data-grp-h="${grpOf(c)}"><h3>${grpOf(c) === 'listed' ? 'For sale now' : 'Recent sales'}</h3></li>` : '';
     const row = (c, i) => { const ph = photos[c.id] || [];
       // numbered as the vendor sees them: the shown ones 1 to n, a hidden one no number (Tim, 30 November 2026: "Tables follow the comparables")
       const n = APPR.isShown(c) ? APPR.shownComps(comps).indexOf(c) + 1 : 0;
@@ -13884,7 +13914,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
         ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
-          <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 ? ' disabled' : ''} aria-label="Move down">Down</button>
+          <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 || grpOf(comps[i - 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 || grpOf(comps[i + 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move down">Down</button>
           <label class="btn ghost cmp-addph" id="cmpPh-${esc(c.id)}">Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-cmp-photos="${esc(c.id)}" hidden></label><button class="btn ghost" type="button" data-cmp-fetch="${esc(c.id)}" id="cmpFetch-${esc(c.id)}">Photos from a listing</button><button class="btn ghost" type="button" data-cmp-draft="${esc(c.id)}" id="cmpDraft-${esc(c.id)}">Draft the comparison</button><button class="btn link" type="button" data-cmp-rm="${esc(c.id)}" id="cmpRm-${esc(c.id)}">Remove</button></div>`}
         ${CMP_FETCH && CMP_FETCH.cid === c.id && !ro ? fetchBox(c) : ''}
         ${CMP_EDIT === c.id && !ro ? editor(c) : ''}</li>`; };
@@ -13912,14 +13942,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="toolbar no-print">${plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost')}${plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}${plink('appraisals/market', 'Market figures', 'btn ghost')}</div>
       ${sent ? '<div class="card warnc tight"><p class="small" style="margin:0">This appraisal has been sent, so its comparables can\'t be changed. A sent copy never changes.</p></div>' : ''}
       ${failed ? '<div class="card warnc tight"><p class="small" style="margin:0">The comparables didn\'t load. Check you have signal, then open this page again.</p></div>' : ''}
-      <h2>The comparables rule</h2>
-      <div class="card tight" id="cmpRule"><p class="small" style="margin:0 0 6px">At least five nearby sales, ideally from the last three months, going back as far as it takes to find three true comparables.</p>${ruleHTML}
+      <h2>The comparables rule: sold homes</h2>
+      <div class="card tight" id="cmpRule"><p class="small" style="margin:0 0 6px" id="cmpRuleLine">${esc(APPR.COMPS_RULE_LINE)}</p>${ruleHTML}
         <div class="toolbar"><button class="btn ghost" type="button" id="cmpCheck">Check against the comparables rule</button>${anyCbc && !ro ? '<button class="btn ghost" type="button" id="cmpBuyers">Check who they appeal to</button>' : ''}</div>
         ${anyCbc ? `<p class="small" style="margin:6px 0 0">${buyers ? 'Case-by-case sales last checked ' + esc(fmtDate(new Date(buyers.checked_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) + '. ' : ''}In suburbs you check case by case, the AI suggests who each sale appealed to, and only a mismatch with this home is flagged. Nothing is hidden for you.</p>` : ''}</div>
       <h2>Your comparables</h2>
       ${!ro && comps.some(c => c.shown === false) ? `<div class="cmp-hidden-sum" id="cmpHiddenSum"><span>Hidden from the appraisal:</span> ${comps.filter(c => c.shown === false).map(c => `<span class="cmp-hidden-one"><span translate="no">${esc(c.address)}</span> <button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpShowSum-${esc(c.id)}" aria-label="Show ${esc(c.address)} again">Show</button></span>`).join(' ')}</div>` : ''}
-      ${comps.length ? `<ol class="cmp-list" id="cmpList">${comps.map(row).join('')}</ol>` : '<div class="card note tight"><p class="small" style="margin:0">No comparables yet. Add one, or import a pack gathered from REINZ.</p></div>'}
-      ${ro ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="cmpAdd">Add a comparable</button><button class="btn ghost" type="button" id="cmpPickOpen">${CMP_PICK ? 'Close the Sales library' : 'Pick from the Sales library'}</button>${comps.length ? '<button class="btn ghost" type="button" id="cmpDraftAll">Draft all the comparisons</button>' : ''}</div>
+      ${comps.length ? `<ol class="cmp-list" id="cmpList">${comps.map((c, i) => grpHead(c, i) + row(c, i)).join('')}</ol>` : '<div class="card note tight"><p class="small" style="margin:0">No comparables yet. Add one, or import a pack gathered from REINZ.</p></div>'}
+      ${ro ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="cmpAdd">Add a comparable</button><button class="btn ghost" type="button" id="cmpPickOpen">${CMP_PICK ? 'Close the Sales library' : 'Pick from the Sales library'}</button><button class="btn ghost" type="button" id="cmpSaleOpen">Add a home for sale</button>${comps.length ? '<button class="btn ghost" type="button" id="cmpDraftAll">Draft all the comparisons</button>' : ''}</div>
+        <p class="small" id="cmpSaleNote" style="margin:0 0 8px">A Relab report with current listings can also be uploaded in the usual place, under "Upload a report (PDF)" below: its homes for sale come in as "For sale now".</p>${CMP_EDIT === 'sale' ? saleForm() : ''}
         ${comps.length ? '<p class="small" style="margin:0 0 8px">The AI drafts how each home compares with theirs, from both homes\' figures, the advertisement and your first-visit notes. Each draft arrives unticked: read it, change it, then tick it. Weak points of their home go to your private note, never the page.</p>' : ''}${CMP_EDIT === 'new' ? editor(null) : ''}${CMP_PICK ? slPickerHTML(CMP_PICK) : ''}`}
       ${ro ? '' : `<h2>Import a pack</h2>
       <div class="card tight"><p class="small" style="margin:0 0 6px">Paste the comparables pack gathered from REINZ or Relab (format mre.comps/1). Its source and date are kept; your ticked wording is never replaced; the listing's words are only ever quoted.</p>
@@ -14066,6 +14097,35 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const cid = CMP_FETCH.cid; CMP_FETCH = null; again('cmpPh-' + cid, 'Kept ' + j.kept + ' photo' + (j.kept === 1 ? '' : 's') + ' from the listing.' + (j.removed ? ' ' + j.removed + ' left out and deleted.' : ''), 'ok'); });
     // add, edit, hide, reorder and remove
     $('#cmpAdd').addEventListener('click', () => { CMP_EDIT = 'new'; again(); });
+    // 065: "Add a home for sale", typed by hand (never read from a listing site)
+    $('#cmpSaleOpen').addEventListener('click', () => { CMP_EDIT = CMP_EDIT === 'sale' ? null : 'sale'; again().then(() => { const i = $('#cfsAddr'); if (i) i.focus({ preventScroll: true }); }); });
+    const lsMethod = px => { const k = $('#' + px + 'Method').value; return k === 'other' ? $('#' + px + 'Own').value.replace(/\s+/g, ' ').trim() : k; };
+    $$('[data-ls-method]').forEach(s0 => s0.addEventListener('change', () => { const px = s0.dataset.lsMethod, k = s0.value;
+      $('#' + px + 'OwnWrap').hidden = k !== 'other'; $('#' + px + 'PriceWrap').hidden = !lsPriced(k); }));
+    const domShow = px => { const d = APPR.daysOnMarket({ listed_on: $('#' + px + 'Listed').value || null }, domAt), dm = $('#' + px + 'Dom'); dm.placeholder = d != null ? String(d) : ''; $('#' + px + 'DomHint').textContent = domHint(!!dm.value.trim()); };
+    $$('[data-ls-listed]').forEach(x => x.addEventListener('input', () => domShow(x.dataset.lsListed)));
+    $$('[data-ls-dom]').forEach(x => x.addEventListener('input', () => domShow(x.dataset.lsDom)));
+    const cst = $('#cfStatus'); if (cst) cst.addEventListener('change', () => { const ls = cst.value === 'listed'; $('#cfSoldBox').hidden = ls; $('#cfSaleBox').hidden = !ls; });
+    // the for-sale figures as stored: { method, price (only for a method that carries one), listed_on, days_on_market } or a problem in words
+    const lsRead = px => { const m = lsMethod(px), k = $('#' + px + 'Method').value, pt = $('#' + px + 'Price').value.replace(/[$,\s]/g, ''), dt = $('#' + px + 'Dom').value.trim();
+      if (k === 'other' && !m) return { err: 'Write the marketing method in your own words, or pick one from the list.' };
+      if (pt && !/^[0-9]+$/.test(pt)) return { err: 'Advertised price: whole dollars only, such as 695000.' };
+      if (dt && !(/^[0-9]+$/.test(dt) && +dt <= 3650)) return { err: 'Days on market: a whole number from 0 to 3650, or leave it empty to work it out from the date.' };
+      const o = { method: m, listed_on: $('#' + px + 'Listed').value || null, days_on_market: dt ? +dt : null };
+      if (lsPriced(k)) o.price = pt && +pt > 0 ? +pt : null;
+      return o; };
+    const cfsC = $('#cfsCancel'); if (cfsC) cfsC.addEventListener('click', () => { CMP_EDIT = null; again(); });
+    const cfsS = $('#cfsSave'); if (cfsS) cfsS.addEventListener('click', async () => {
+      const v = s0 => $('#' + s0).value.trim(), n = (s0, int) => { const t = v(s0).replace(/[$,\s]/g, ''); if (!t) return null; if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return NaN; return int ? Math.round(+t) : Math.round(+t * 10) / 10; };
+      const ls = lsRead('cfs'); if (ls.err) return atBtn(cfsS, ls.err, 'err');
+      const row_ = Object.assign({ address: v('cfsAddr').replace(/\s+/g, ' '), suburb: v('cfsSuburb'), status: 'listed', ring: v('cfsRing') || null, bedrooms: n('cfsBeds', 1), bathrooms: n('cfsBaths'), floor_m2: n('cfsFloor'), land_m2: n('cfsLand'), source: 'tim', compare_ticked: false }, ls);
+      if (row_.address.length < 3) return atBtn(cfsS, 'Add the address.', 'err');
+      const bad = ['bedrooms', 'bathrooms', 'floor_m2', 'land_m2'].find(k => Number.isNaN(row_[k]));
+      if (bad) return atBtn(cfsS, 'Use numbers only for the figures (' + { bedrooms: 'bedrooms', bathrooms: 'bathrooms', floor_m2: 'floor area', land_m2: 'land' }[bad] + ').', 'err');
+      const w = APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.method]); if (w) return atBtn(cfsS, w, 'err');
+      cfsS.disabled = true; atBtn(cfsS, 'Saving...', 'busy');
+      try { await must(sb.from('appraisal_comps').insert(Object.assign({ appraisal_id: rec.id, position: comps.length ? Math.max(...comps.map(c => c.position || 0)) + 1 : 1 }, row_)).select()); } catch (e) { cfsS.disabled = false; return fail(cfsS, e); }
+      CMP_EDIT = null; again('cmpSaleOpen', 'Added under "For sale now". Write how it compares when you are ready.', 'ok'); });
     // 054: pick a comparable from the Sales library (agent_comp_from_sale): its figures come from there
     $('#cmpPickOpen').addEventListener('click', () => { CMP_PICK = CMP_PICK ? null : { q: String(suburb || ''), res: null }; again().then(() => { const i = $('#cmpPickQ'); if (i) i.focus({ preventScroll: true }); }); });
     const pickFind = async () => { const b = $('#cmpPickGo'); CMP_PICK = { q: $('#cmpPickQ').value.trim(), res: null }; atBtn(b, 'Finding...', 'busy');
@@ -14088,6 +14148,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         days_to_sell: n('cfDays', 1), agency: v('cfAgency'), bedrooms: n('cfBeds', 1), bathrooms: n('cfBaths'), living_areas: v('cfLiving') === '' ? null : /^[0-9]$/.test(v('cfLiving')) ? +v('cfLiving') : NaN, floor_m2: n('cfFloor'), land_m2: n('cfLand'), cv: n('cfCv', 1), ring: v('cfRing') || null, distance_m: n('cfDist', 1),
         sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
         source: v('cfSrc') || 'tim', source_url: v('cfUrl') || null, gathered_at: v('cfGot') ? new Date(v('cfGot') + 'T12:00:00').toISOString() : null };
+      // 065: a home for sale: the method, advertised price, date listed, days on market and agency from its own box (the sale fields kept)
+      if (row_.status === 'listed') { const ls = lsRead('cfLs'); if (ls.err) return atBtn(cs, ls.err, 'err'); Object.assign(row_, ls, { agency: v('cfLsAgency') }); }
       if (row_.address.length < 3) return atBtn(cs, 'Add the address.', 'err');
       if (Number.isNaN(row_.living_areas)) return atBtn(cs, 'Living areas: a whole number from 0 to 9, or leave it empty if you don\'t know.', 'err');
       const bad = ['price', 'days_to_sell', 'bedrooms', 'bathrooms', 'floor_m2', 'land_m2', 'cv', 'distance_m'].find(k => Number.isNaN(row_[k]));
