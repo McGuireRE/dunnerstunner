@@ -155,7 +155,7 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
     'Never give a price or a price range for their home.'].forEach(t => expect(SYS.includes(t), '066: the compare instructions hold: ' + t));
   const oldTail = 'goes in private_note for Tim, never in the text. ', aboutThem = OLD.DRAFT_SYSTEM.compare.slice(OLD.DRAFT_SYSTEM.compare.indexOf(oldTail) + oldTail.length);
   expect(aboutThem.length > 50 && SYS.startsWith(OLD.DRAFT_SYSTEM.compare.split('Your task:')[0]) && SYS.endsWith('\n\n' + aboutThem), '066: the compare instructions keep Tim\'s voice first and the same about-them rules last');
-  expect(!/[–—]/.test(SYS), '066: no dash in the instructions');
+  expect(!/[\u2013\u2014]/.test(SYS), '066: no dash in the instructions');
   // each of the seven steps reaches the data as its phrase, and the inputs say a step was read
   const PH = { '-3': 'this home is a clear step ahead of yours', '-2': 'this home has the edge over yours', '-1': 'this home has a slight edge over yours', '0': 'the two homes are much alike', '1': 'yours has a slight edge over this home', '2': 'yours has the edge over this home', '3': 'yours is a clear step ahead of this home' };
   for (let s = -3; s <= 3; s++) {
@@ -166,13 +166,13 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   ['4', -4, 1.5, true, 'x', ''].forEach(v => expect(S.compareStep(v) === null, '066: a step out of range is no step: ' + JSON.stringify(v)));
   expect(S.compareStep('2') === 2 && S.compareStep(0) === 0, '066: a step from the database reads as its number');
   // chips mapped to soft words; his own chip in his words (cleaned, capped at 80); each once
-  const own = 'Big   double garage with a workshop — and loft ' + 'x'.repeat(90);
+  const own = 'Big   double garage with a workshop \u2014 and loft ' + 'x'.repeat(90);
   await draftWith({ compare_step: -2, compare_lifted: ['Superior presentation', 'Superior location', 'Views', 'Views', own], compare_held: ['Steep driveway', 'Dated or original', 'Too little living for the bedrooms', 'Needs a new fence'] });
   let dd = sentOf(); let sw = calls.find(c => c[0] === 'appraisal_draft_save');
   out.chipsSent = { lifted: dd.what_lifted_this_home, held: dd.what_held_this_home_back };
   expect(JSON.stringify(dd.what_lifted_this_home.slice(0, 3)) === JSON.stringify(['polished presentation', 'a sought-after location', 'its views']) && dd.what_lifted_this_home.length === 4, '066: lifted chips in soft words, each once: ' + JSON.stringify(dd.what_lifted_this_home));
   const ownSent = dd.what_lifted_this_home[3];
-  expect(ownSent.startsWith('Big double garage with a workshop') && ownSent.length <= 80 && !/[–—]/.test(ownSent), '066: his own chip in his words, cleaned (spaces, dashes) and capped at 80: ' + ownSent);
+  expect(ownSent.startsWith('Big double garage with a workshop') && ownSent.length <= 80 && !/[\u2013\u2014]/.test(ownSent), '066: his own chip in his words, cleaned (spaces, dashes) and capped at 80: ' + ownSent);
   expect(JSON.stringify(dd.what_held_this_home_back) === JSON.stringify(['a steep driveway', 'an original interior ready for updating', 'less living space than its bedrooms suggest', 'Needs a new fence']), '066: held chips in soft words, his own in his: ' + JSON.stringify(dd.what_held_this_home_back));
   expect(!/Superior presentation|Superior location|Steep driveway|Dated or original|Too little living/.test(JSON.stringify(dd)) && !('buyers_allowed_for_some_work' in dd), '066: the chip labels themselves never reach the model; no work flag without such a chip');
   expect(sw[1].p_inputs.scale === true && sw[1].p_inputs.lifted === 4 && sw[1].p_inputs.held === 4 && !sw[1].p_inputs.held_work && !JSON.stringify(sw[1].p_inputs).includes('driveway'), '066: saved with counts only, never the words: ' + JSON.stringify(sw[1].p_inputs));

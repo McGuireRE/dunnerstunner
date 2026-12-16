@@ -144,7 +144,7 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
       const heldOk = H.filter(x => !P.NEVER_NAMED.test(x));
       expect(heldOk.every(x => S.HELD_WORDS[x]) && Object.keys(S.HELD_WORDS).every(x => heldOk.includes(x)), '066: every held chip has its soft words, except the never-named ones, which have none: ' + heldOk.filter(x => !S.HELD_WORDS[x]).join());
       expect(H.filter(x => P.NEVER_NAMED.test(x)).length === 3 && S.heldWords(H).work === true && !S.heldWords(H).words.some(w => S.NEVER_NAMED.test(w)), '066: the three building, consent and drainage chips collapse to the work flag');
-      Object.values(S.LIFTED_WORDS).concat(Object.values(S.HELD_WORDS)).forEach(w => expect(!S.NEVER_NAMED.test(w) && !/[–—]/.test(w) && !/\b(inferior|superior)\b/i.test(w), '066: soft words never name an issue, a dash or a verdict word: ' + w));
+      Object.values(S.LIFTED_WORDS).concat(Object.values(S.HELD_WORDS)).forEach(w => expect(!S.NEVER_NAMED.test(w) && !/[\u2013\u2014]/.test(w) && !/\b(inferior|superior)\b/i.test(w), '066: soft words never name an issue, a dash or a verdict word: ' + w));
     }
   }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
