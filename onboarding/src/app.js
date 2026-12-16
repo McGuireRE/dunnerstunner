@@ -14350,7 +14350,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             if (!row_.compare_ticked) return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
             let qy = sb.from('appraisal_comps').update(row_).eq('id', eid); qy = step0 == null ? qy.is('compare_step', null) : qy.eq('compare_step', step0);
             const got = await must(qy.select()); if (got && got.length) return got;
-            row_.compare_ticked = false; stepElsewhere = true; return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select()); };
+            row_.compare_ticked = false; const g2 = await must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+            if (!g2 || !g2.length) throw { message: 'this comparable is no longer here. Open the page again.' };
+            stepElsewhere = true; return g2; };
           if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on

@@ -512,6 +512,13 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   await wait(u, 1500);
   u1 = await cmpOf(u, S1);
   expect(u1.compare_step === -2 && u1.compare_ticked === true, 'with the scale unmoved, the form ticks as before: ' + JSON.stringify([u1.compare_step, u1.compare_ticked]));
+  // (h) the comparable removed on another screen while its form is open: he is told it is no longer here (never "the scale was moved")
+  await u.click(`#cmpEdit-${L1}`); await wait(u, 500);
+  await behind(u, `d.appraisal_comps = d.appraisal_comps.filter(c => c.id !== '${L1}');`);
+  await u.evaluate(() => { const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); });
+  await wait(u, 1200);
+  out.goneForm = await u.evaluate(id => (document.getElementById('bn-cfSave') || document.getElementById('bn-cmpEdit-' + id) || {}).textContent || '', L1);
+  expect(/no longer here/.test(out.goneForm) && !/scale was moved/.test(out.goneForm), 'a comparable removed elsewhere: he is told it is no longer here: ' + out.goneForm);
   expect(!(await side(u)), 'no sideways scroll after these');
   await U.ctx.close();
   await b.close();

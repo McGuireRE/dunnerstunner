@@ -92,8 +92,8 @@ expect(!out.ownNever.length, 'his own words for the same issues are never named 
 expect(!out.okNever.length, 'whole words only (a near word is left alone): ' + out.okNever.join('|'));
 expect(!/\(\?<[=!]/.test(NN.source) && !/\(\?<[=!]/.test(NEW.NEVER_HELD.source), 'no lookbehind');
 // what LIFTED a home, and a draft's own words, are read by the core list only: good news stays, and a plain phrase is not mistaken
-const liftKept = ['New roof', 'Rewired', 'Recently re-piled', 'Flooded with light', 'Floods with sun', 'Flooded in light', 'Floods of light', 'Flooded by sun', 'Flooded with natural light', 'Flooded with lovely light', 'Floods in the evening light', 'Floods with sunlight', 'Cracking views', 'Retaining its character', 'Council pool nearby', 'Piles of storage', 'New cladding', 'Replumbed'];
-const liftOut = ['New drains', 'Fully consented', 'No leaks', 'Building platform', 'Rot-free', 'Flooding fixed', 'Flood-free', 'Flooded in 2015', 'Floods in winter'];
+const liftKept = ['New roof', 'Rewired', 'Recently re-piled', 'Flooded with light', 'Floods with sun', 'Flooded in light', 'Floods of light', 'Flooded by sun', 'Flooded with natural light', 'Flooded with lovely light', 'Floods in the evening light', 'Floods with sunlight', 'Flooded with sunny rooms', 'Floods with lights', 'Cracking views', 'Retaining its character', 'Council pool nearby', 'Piles of storage', 'New cladding', 'Replumbed'];
+const liftOut = ['Flooding in the sunroom', 'Floods on Sundays', 'New drains', 'Fully consented', 'No leaks', 'Building platform', 'Rot-free', 'Flooding fixed', 'Flood-free', 'Flooded in 2015', 'Floods in winter'];
 out.liftKept = liftKept.filter(x => NN.test(x)); out.liftOut = liftOut.filter(x => !NN.test(x));
 expect(!out.liftKept.length, 'the core list leaves good news and plain phrases alone: ' + out.liftKept.join('|'));
 expect(!out.liftOut.length, 'the core list still catches a building, consent or drainage word on the lifted side: ' + out.liftOut.join('|'));
@@ -104,8 +104,10 @@ const kOut = ['Building site next door', 'Next to a building site', 'New buildin
   // after the fourth review: floods, slips and the like are hazards, never "some work"
   'Flooding', 'Floods in heavy rain', 'Flooded in 2015', 'Landslip', 'Land slip', 'Unstable ground', 'Coastal erosion', 'Tsunami zone', 'Contaminated land', 'Contaminated site', 'Near the drain',
   // after the fifth review
-  'Seismic risk', 'Low-lying', 'High water table', 'Storm surge', 'Rockfall risk', 'Floods in light rain', 'Flooded in the light rain'];
-const kWork = ['Building issues', 'Consenting issues', 'Drainage issues', 'Leaky roof', 'Unconsented sleepout', 'Drainage issues on the section', 'Roof needs replacing', 'Old wiring', 'Rotten piles', 'Retaining wall failing', "Builder's report", 'Not to code', 'Asbestos on site', 'Unconsented work on site', 'Weathertightness risk', 'Leak-prone roof', 'Damp-prone', 'Retaining wall at risk', 'Subsidence', 'Leaky roof near the chimney', 'Rotten piles near the deck', 'Unstable retaining wall'];
+  'Seismic risk', 'Low-lying', 'High water table', 'Storm surge', 'Rockfall risk', 'Floods in light rain', 'Flooded in the light rain',
+  // after the sixth review
+  'Ground is unstable', 'Unstable', 'Unstable site', 'Low lying section', 'Storm-surge risk', 'Rock-fall risk', 'Sea-level rise', 'Sea level rise', 'Flooded with light showers', 'Floods in light drizzle'];
+const kWork = ['Building issues', 'Consenting issues', 'Drainage issues', 'Leaky roof', 'Unconsented sleepout', 'Drainage issues on the section', 'Roof needs replacing', 'Old wiring', 'Rotten piles', 'Retaining wall failing', "Builder's report", 'Not to code', 'Asbestos on site', 'Unconsented work on site', 'Weathertightness risk', 'Leak-prone roof', 'Damp-prone', 'Retaining wall at risk', 'Subsidence', 'Leaky roof near the chimney', 'Rotten piles near the deck', 'Unstable retaining wall', 'Unstable foundations', 'Unstable deck'];
 const kSent = ['Access', 'Steep driveway', 'Dated or original', 'Parking', 'Busy road nearby', 'Neighbours close', 'Small section', 'Road noise'];
 out.kinds = { out: kOut.filter(x => HK(x) !== 'out'), work: kWork.filter(x => HK(x) !== 'work'), sent: kSent.filter(x => HK(x) !== '') };
 expect(!out.kinds.out.length, 'a reason about a hazard, the neighbours or insurance is left out, never called work: ' + out.kinds.out.join('|'));
