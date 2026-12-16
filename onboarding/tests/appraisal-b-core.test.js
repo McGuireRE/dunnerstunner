@@ -97,7 +97,7 @@ expect(!/TIM-ONLY-NOTE/.test(NEW.render(recC, evC)), 'a comparable\'s private no
 // ── 8. the C fix: nothing to plot, nothing drawn ──
 const noPrice = { comps: [{ id: 'c3', status: 'sold', address: 'RB 9 Core Road', suburb: 'Rbvale', sold_on: '2026-10-01', ring: 'suburb' }], photos: {}, months: [], market: true };
 const hNo = NEW.render(recC, noPrice);
-expect(!/Price evidence at a glance/.test(hNo) && /Sales and current listings/.test(hNo), 'no priced comparable: no price dots heading, the sale itself still shown');
+expect(!/Price evidence at a glance/.test(hNo) && />Recent sales<\/h2>/.test(hNo), 'no priced comparable: no price dots heading, the sale itself still shown (under "Recent sales" since look 11)');
 expect(!/The Dunedin market/.test(hNo), 'the market report switched on with no figures: no heading, no empty report');
 const gapMonths = [{ area: 'Dunedin', month: '2026-10-01', bands: [], source: 'reinz' }];
 expect(!/The Dunedin market/.test(NEW.render(recC, { comps: [], photos: {}, months: gapMonths, market: true })), 'a market month with no figures at all: no report');

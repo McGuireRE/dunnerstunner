@@ -586,7 +586,7 @@ Builds on 033 (live). Additive, plus `agent_appraisal_create` replaced with the 
 one `for all` policy each, `to authenticated`, `is_agent()` both ways; nothing for anon (revoked) or vendors; truncate, trigger and
 references revoked from authenticated.
 - `appraisal_comps`: appraisal_id (cascade), position, shown, status sold|listed|context, address (3 to 300), suburb, price, sold_on,
-  listed_on, method, days_to_sell, bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
+  listed_on, method, days_to_sell, days_on_market (065, 0 to 3650, a home for sale only), bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
   words, up to 8,000), compare_text and compare_ticked (only ticked wording reaches a vendor), private_note (Tim only, never drawn),
   ring suburb|750m|1500m|further, distance_m, source reinz|relab|listing|tim|other, source_ref (unique per appraisal and source),
   source_url (https only), gathered_at, photo_hints (jsonb list of {file, url} from a pack), created_by, created_at, updated_at.
@@ -1215,3 +1215,22 @@ read, and one reader hands the merged months to Tim's draft page and to the seal
   draws exactly as before. Vendors read the sealed content whole (037), so the marks reach their view unchanged.
 Tests: tests/market-spread-rollback.js/.sql (local stand-in chain to 055 plus 062, with tests/market-spread-standin.sql; also meant for
 the practice run on live), tests/market-spread.test.js (the mock mirrors the reader and the livestock word).
+
+## 065_for_sale_homes.sql (Homes for sale now on an appraisal, look 11, 16 December 2026; written and tested on the local stand-in chain to 064 only, NOT applied)
+Additive: one new nullable column and two functions replaced with only what must change. No row, policy, grant or trigger changes.
+- `appraisal_comps.days_on_market` integer, check 0 to 3650 (`appraisal_comps_days_on_market_check`), null when not typed. Only used
+  for a home for sale (status listed): the days on the market as Tim typed them; null means worked out from `listed_on` to the
+  appraisal's date. Written by Tim on the Comparables screen through the existing agent policy. Not filed to the Sales library (054
+  files status 'sold' only) and not in a comparables pack (a report's listing comes in with `listed_on`; the days are worked out).
+- `appraisal_snapshot_build` (064's text, live body md5 6ce39f42426bf241941299616b7a9841) replaced: seals look 11; writes the shown
+  comparables sold and for-context first, then listed, each group in position, created_at, id order; a listed one carries
+  `days_on_market` (Tim's figure, else prepared_on, or today in New Zealand with no date, minus listed_on, never negative) and
+  `days_at` (the date counted to), both fixed at sealing, both left out when neither is known. Same grants.
+- `agent_appraisal_new_version` (042's text, live body md5 5c4468554d6018a4145674e81ac76ae8) replaced: copies `days_on_market` too.
+- Look 11 (appraisal-core.js): "Recent sales" (sold and for-context) then "For sale now" (listed), numbered straight through on the
+  cards, the scatter and its figures table, and "Comparable N" in the suburb's sales; no All / Sold / On the market buttons; a for-sale
+  card is tagged "For sale now", its large line is the marketing method with the advertised price where the method carries one
+  (none for deadline sale, auction, tender or by negotiation, and no square on the chart), then "Listed <date>, N days on the market at
+  <date>". A copy sealed at look 10 or below draws exactly as before (tests/files/appraisal-core-1aa5ae3.js and market-core-1aa5ae3.js).
+Tests: tests/for-sale-homes-rollback.js/.sql (local stand-in chain to 064; also meant for the practice run on live), tests/appraisal-for-sale-core.test.js,
+tests/appraisal-for-sale.test.js (the mock seals look 11 in the two groups with the days fixed, and checks the column's range).

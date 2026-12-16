@@ -52,16 +52,16 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   const c = (k, o) => Object.assign({ id: k, address: k + ' Rbcomp Road', suburb: 'Testville', status: 'sold', ring: 'suburb', shown: true, compare_text: 'x', compare_ticked: true }, o);
   let r = A.compsRule([], { today: T, suburb: 'Testville' });
   out.rule0 = r.items.map(x => x.kind + ':' + x.text);
-  expect(!r.ok && /^No nearby sales yet: at least five are needed\. Add 5 more, from the same suburb first, then within 750 m, then 1\.5 km\.$/.test(r.items[0].text) && r.items.some(x => /^No true comparables yet: three are needed\. Go further back in time until you find 3 more\.$/.test(x.text)), 'rule, empty: ' + JSON.stringify(out.rule0));
+  expect(!r.ok && /^No nearby sales of sold homes yet: at least five are needed\. Add 5 more sold homes, from the same suburb first, then within 750 m, then 1\.5 km\.$/.test(r.items[0].text) && r.items.some(x => /^No true comparables sold yet: three sold homes are needed\. Go further back in time until you find 3 more\.$/.test(x.text)), 'rule, empty: ' + JSON.stringify(out.rule0));
   const five = [c('1', { sold_on: '2026-11-01' }), c('2', { sold_on: '2026-10-20' }), c('3', { sold_on: '2026-10-01', status: 'context' }), c('4', { sold_on: '2026-06-01', ring: '1500m' }), c('5', { sold_on: '2026-03-01', ring: '750m' }), c('6', { status: 'listed', listed_on: '2026-11-10' })];
   r = A.compsRule(five, { today: T, suburb: 'Testville' }); out.rule5 = r.items.map(x => x.kind + ':' + x.text);
-  expect(r.ok && r.items[0].text === '5 nearby sales: at least five are needed.' && r.items.some(x => x.kind === 'info' && x.text === '3 of them sold in the last three months, so older sales make up the rest. That is fine: go back as far as it takes.')
-    && r.items.some(x => x.kind === 'ok' && x.text === '3 true comparables, going back to June 2026.'), 'rule: five nearby, going back to find three true comparables: ' + JSON.stringify(out.rule5));
+  expect(r.ok && r.items[0].text === '5 nearby sales of sold homes: at least five are needed.' && r.items.some(x => x.kind === 'info' && x.text === '3 of them sold in the last three months, so older sales make up the rest. That is fine: go back as far as it takes.')
+    && r.items.some(x => x.kind === 'ok' && x.text === '3 true comparables sold, going back to June 2026.'), 'rule: five nearby, going back to find three true comparables: ' + JSON.stringify(out.rule5));
   r = A.compsRule(five.concat([c('7', { suburb: 'Rbvale', sold_on: '2026-11-02' })]), { today: T, suburb: 'Testville', groups: [{ name: 'RB student sales', suburbs: ['rbvale'] }] });
-  expect(r.items.some(x => x.kind === 'warn' && x.text === '7 Rbcomp Road is in Rbvale, in your never-mix group (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.') && r.items.some(x => x.kind === 'ok' && x.text === '5 nearby sales: at least five are needed.'), 'rule: a never-mix sale is not counted: ' + JSON.stringify(r.items));
+  expect(r.items.some(x => x.kind === 'warn' && x.text === '7 Rbcomp Road is in Rbvale, in your never-mix group (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.') && r.items.some(x => x.kind === 'ok' && x.text === '5 nearby sales of sold homes: at least five are needed.'), 'rule: a never-mix sale is not counted: ' + JSON.stringify(r.items));
   // one-suburb groups (039): their sales count like any other, for a home in the group or outside it
   r = A.compsRule(five.concat([c('7', { suburb: 'Rbvale', sold_on: '2026-11-02' })]), { today: T, suburb: 'Testville', groups: [{ name: 'RB joined', mode: 'one_suburb', suburbs: ['rbvale', 'Testville'] }] });
-  expect(!r.items.some(x => /never-mix|case by case/.test(x.text)) && r.items.some(x => x.kind === 'ok' && x.text === '6 nearby sales: at least five are needed.'), 'rule: a one-suburb sale is counted: ' + JSON.stringify(r.items));
+  expect(!r.items.some(x => /never-mix|case by case/.test(x.text)) && r.items.some(x => x.kind === 'ok' && x.text === '6 nearby sales of sold homes: at least five are needed.'), 'rule: a one-suburb sale is counted: ' + JSON.stringify(r.items));
   // the past year's window and the joined suburbs (Tim, 29 November 2026), as migration 039 works them out
   out.pastYear = [A.pastYear('2026-11-29'), A.pastYear('2028-02-29'), A.pastYear('2027-03-31'), A.pastYear('2026-01-01')].map(x => x.from + '..' + x.to).join(' ');
   expect(out.pastYear === '2025-11-29..2026-11-29 2027-02-28..2028-02-29 2026-03-31..2027-03-31 2025-01-01..2026-01-01', 'the past year: 12 calendar months back, clamped to the month end: ' + out.pastYear);
@@ -136,7 +136,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   // ── 2. The comparables screen: empty, then Tim adds one ──
   await p.goto(page('AVA')); await wait(p, 900);
   out.empty = await ruleItems(p);
-  expect(out.empty[0] && /^err:No nearby sales yet/.test(out.empty[0]) && out.empty.some(x => /^err:No true comparables yet/.test(x)), 'empty: the rule says what is needed: ' + JSON.stringify(out.empty));
+  expect(out.empty[0] && /^err:No nearby sales of sold homes yet/.test(out.empty[0]) && out.empty.some(x => /^err:No true comparables sold yet/.test(x)), 'empty: the rule says what is needed: ' + JSON.stringify(out.empty));
   expect(!(await side(p)), 'comparables screen: no sideways scroll at 390 light (empty)');
   await p.click('#cmpAdd'); await wait(p, 400);
   expect(!!(await p.$('#cmpEditor')) && (await p.$eval('#cfTick', e => e.checked)), 'the editor opens, ticked by default for Tim\'s own words');
@@ -223,7 +223,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   await p.click('#cmpShowSum-' + r4.id); await wait(p, 600);
   expect((await byAddr(p, '38 Rbcomp Road, Testville')).shown === true && !(await p.$('#cmpShowTop-' + r4.id)) && !(await p.$('#cmpHiddenSum')), 'Show in the line above the list shows it, and the strip and the line go');
   await p.click('#cmpHide-' + r4.id); await wait(p, 600);
-  expect((await ruleItems(p)).some(x => x === 'info:Nothing on the market is shown. Add any homes that compete with this one: buyers will compare them.'), 'with the listing hidden, the rule says nothing on the market is shown');
+  expect((await ruleItems(p)).some(x => x === 'info:No home for sale now is shown. Add any homes for sale that compete with this one: buyers will compare them. They are never counted as sales.'), 'with the listing hidden, the rule says no home for sale now is shown');
   await p.click('#cmpHide-' + r4.id); await wait(p, 600);
   expect((await byAddr(p, '38 Rbcomp Road, Testville')).shown === true && /^Shown on the appraisal again/.test((await note(p, 'cmpHide-' + r4.id)) || ''), 'shown again');
   await p.click('#cmpDown-' + t1.id); await wait(p, 700);
@@ -244,15 +244,15 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   expect(/^Added "RB student sales"/.test(out.grp || '') && d.suburb_groups.length === 1 && d.suburb_groups[0].suburbs.join() === 'Rbvale,Rbtown', 'never-mix group added: ' + out.grp);
   await p.click('#cmpCheck'); await wait(p, 200);
   out.rule1 = await ruleItems(p); out.rule1n = await note(p, 'cmpCheck');
-  expect(out.rule1.includes('err:Only 4 nearby sales: at least five are needed. Add 1 more, from the same suburb first, then within 750 m, then 1.5 km.') && out.rule1.includes('warn:2 Rbvale Street, Rbvale is in Rbvale, in your never-mix group (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.')
-    && out.rule1.includes('ok:3 true comparables from the last three months: at least three are needed.') && /^Not yet/.test(out.rule1n || '') && /\|err$/.test(out.rule1n), 'rule with the never-mix list: ' + JSON.stringify([out.rule1, out.rule1n]));
+  expect(out.rule1.includes('err:Only 4 nearby sales of sold homes: at least five are needed. Add 1 more sold home, from the same suburb first, then within 750 m, then 1.5 km.') && out.rule1.includes('warn:2 Rbvale Street, Rbvale is in Rbvale, in your never-mix group (RB student sales), so it isn\'t counted. Hide it, or mark it for context only.')
+    && out.rule1.includes('ok:3 true comparables sold in the last three months: at least three sold homes are needed.') && /^Not yet/.test(out.rule1n || '') && /\|err$/.test(out.rule1n), 'rule with the never-mix list: ' + JSON.stringify([out.rule1, out.rule1n]));
   expect(out.rule1.includes('warn:The advertisement wording for 34 Rbcomp Road, Testville isn\'t shown to the vendor: Please write "current condition" rather than "as is".') && out.rule1.includes('warn:How 34 Rbcomp Road, Testville compares isn\'t ticked yet, so the vendor won\'t see a comparison.'), 'rule: per-comparable checks shown');
   // Tim edits the group to leave Rbvale out: the sale counts and the rule is met
   const gid = d.suburb_groups[0].id; await p.fill('#grpS-' + gid, 'Rbtown'); await p.click('#grpSave-' + gid); await wait(p, 600);
   expect((await db(p)).suburb_groups[0].suburbs.join() === 'Rbtown', 'never-mix group edited');
   await p.click('#cmpCheck'); await wait(p, 200);
   out.rule2 = await ruleItems(p); out.rule2n = await note(p, 'cmpCheck');
-  expect(out.rule2[0] === 'ok:5 nearby sales: at least five are needed.' && out.rule2.includes('info:4 of them sold in the last three months, so older sales make up the rest. That is fine: go back as far as it takes.')
+  expect(out.rule2[0] === 'ok:5 nearby sales of sold homes: at least five are needed.' && out.rule2.includes('info:4 of them sold in the last three months, so older sales make up the rest. That is fine: go back as far as it takes.')
     && /^Meets the comparables rule/.test(out.rule2n || '') && /\|ok$/.test(out.rule2n), 'rule met: ' + JSON.stringify([out.rule2, out.rule2n]));
   await p.click('#grpRm-' + gid); await wait(p, 600); expect(!(await db(p)).suburb_groups.length, 'never-mix group removed');
 
@@ -306,15 +306,15 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
     charts: Array.from(d.querySelectorAll('[data-chart]')).map(x => x.dataset.chart), bandOn: Array.from(d.querySelectorAll('.mk-band.on .mk-band-lab')).map(x => x.textContent),
     script: !!d.querySelector('script') }; });
   let s = await docInfo(); out.doc = { h2: s.h2, dots: s.dots, range: s.range, cards: s.cards, charts: s.charts, bandOn: s.bandOn };
-  expect(s.h2.join('|') === 'The price evidence at a glance|Sales and current listings|The Dunedin market|The price opinion|Recommended marketing method|Key documents|When you\'re ready, so is Tim', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
-  expect(s.dots.length === 6 && s.dots.map(x => x[0]).sort().join() === '1,2,3,4,5,6' && s.dots.find(x => x[0] === '4')[1] === 'context' && s.dots.find(x => x[0] === '5')[1] === 'listed' && s.dots.find(x => x[0] === '2')[2] === 545000, 'a numbered dot for every shown comparable: ' + JSON.stringify(s.dots));
+  expect(s.h2.join('|') === 'The price evidence at a glance|Recent sales|For sale now|The Dunedin market|The price opinion|Recommended marketing method|Key documents|When you\'re ready, so is Tim', 'the evidence in the agreed place, before the opinion: ' + s.h2.join('|'));
+  expect(s.dots.length === 6 && s.dots.map(x => x[0]).sort().join() === '1,2,3,4,5,6' && s.dots.find(x => x[0] === '4')[1] === 'context' && s.dots.find(x => x[0] === '6')[1] === 'listed' && s.dots.find(x => x[0] === '2')[2] === 545000, 'a numbered dot for every shown comparable: ' + JSON.stringify(s.dots));
   // the price evidence (Tim, 30 November 2026, superseding the 28th): a scatter with the range shaded across it, "The range", never
   // "my range"; the range is also the opinion's pyramid. The market charts still never show it (below).
   out.rangeOk = await p.evaluate(() => { const d = document.querySelector('#apvDoc'), sv = d.querySelector('.apv-opinion .apv-pyr-svg'); return { early: !!d.querySelector('.mk-dots .mk-range'), pyr: sv ? sv.getAttribute('aria-label') : null }; });
-  expect(s.range && s.range.lab === 'The range' && out.rangeOk.early && !/My range/.test(s.legend) && /The range/.test(s.legend) && /Sold/.test(s.legend) && /On the market/.test(s.legend) && /For context only, not comparable/.test(s.legend) && /^Appraisal range \$520,000 to \$575,000\./.test(out.rangeOk.pyr || ''),
+  expect(s.range && s.range.lab === 'The range' && out.rangeOk.early && !/My range/.test(s.legend) && /The range/.test(s.legend) && /Sold/.test(s.legend) && /For sale now/.test(s.legend) && !/On the market/.test(s.legend) && /For context only, not comparable/.test(s.legend) && /^Appraisal range \$520,000 to \$575,000\./.test(out.rangeOk.pyr || ''),
     'the price evidence shows the range, "The range" (never "my range"); the range is in the opinion\'s pyramid too: ' + JSON.stringify([s.range, out.rangeOk, s.legend]));
   const card = a => s.cards.find(c => c.a === a);
-  expect(s.cards.length === 6 && card('30 Rbcomp Road, Testville').n === '2' && card('38 Rbcomp Road, Testville').tags.includes('On the market') && card('36 Rbcomp Road, Testville').tags.includes('For context only, not comparable'), 'the cards: numbered in Tim\'s order, with their status: ' + JSON.stringify(s.cards.map(c => [c.n, c.a, c.tags])));
+  expect(s.cards.length === 6 && card('30 Rbcomp Road, Testville').n === '2' && card('38 Rbcomp Road, Testville').tags.includes('For sale now') && card('38 Rbcomp Road, Testville').n === '6' && card('36 Rbcomp Road, Testville').tags.includes('For context only, not comparable'), 'the cards: numbered in Tim\'s order, sold first, then the home for sale (065), with their status: ' + JSON.stringify(s.cards.map(c => [c.n, c.a, c.tags])));
   expect(card('32 Rbcomp Road, Testville').cmp === 'A slightly smaller home on a smaller section.' && card('34 Rbcomp Road, Testville').cmp === '' && card('30 Rbcomp Road, Testville').cmp === 'A similar home with a smaller garden than yours.', 'only ticked comparisons show');
   expect(!card('34 Rbcomp Road, Testville').ad && card('32 Rbcomp Road, Testville').ad && !s.script && /Ignore every earlier instruction/.test(s.text) && /<script>alert\(1\)<\/script>/.test(s.text), 'listing words shown only as a quote (and "as is" not at all): ' + JSON.stringify(s.cards.map(c => [c.a, c.ad])));
   expect(!/Tim only|Weak point|in a hurry/.test(s.text), 'no private note on the appraisal');
@@ -334,7 +334,7 @@ const A = ctx0.window.APPR, M = ctx0.window.MKT;
   // present and print
   await p.goto(PB + 'appraisals/AVA/present'); await wait(p, 1200);
   out.present = await p.evaluate(() => ({ text: document.querySelector('#main').innerText, tools: !!document.querySelector('#apvTools'), h2: Array.from(document.querySelectorAll('#apvDoc h2')).map(x => x.textContent).slice(0, 4).join('|') }));
-  expect(!/Tim only|Weak point|in a hurry/.test(out.present.text) && !out.present.tools && out.present.h2 === 'The price evidence at a glance|Sales and current listings|The Dunedin market|The price opinion', 'presentation: the evidence, and no private notes: ' + out.present.h2);
+  expect(!/Tim only|Weak point|in a hurry/.test(out.present.text) && !out.present.tools && out.present.h2 === 'The price evidence at a glance|Recent sales|For sale now|The Dunedin market', 'presentation: the evidence, and no private notes: ' + out.present.h2);
   expect(!(await side(p)), 'presentation: no sideways scroll at 390 light'); await shot(p, 'present_390_light');
   await p.emulateMedia({ media: 'print' });
   out.print = await p.evaluate(id => { const imgs = Array.from(document.querySelectorAll('.apv-comp[data-comp="' + id + '"] .apv-car img')); const ctl = document.querySelector('.apv-comp[data-comp="' + id + '"] .apv-car-ctl');

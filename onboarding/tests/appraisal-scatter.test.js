@@ -104,17 +104,17 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
   const scaleOf = ds => { const [a, b] = ds.slice().sort((p, q) => p.price - q.price); const k = (b.cy - a.cy) / (b.price - a.price); return v => a.cy + (v - a.price) * k; };
   const checkChart = (c, tag, ranges) => {
     expect(c && c.scatter && c.cls === 'mk-v n' && c.role === 'img', tag + ': the scatter, the phone drawing showing: ' + JSON.stringify(c && [c.scatter, c.cls, c.role]));
-    expect(c.dots.length === 4 && c.dots.map(d => d.n).sort().join() === '1,2,3,4', tag + ': one dot per shown comparable with a price and a date (not the hidden one, not the one with no date): ' + JSON.stringify(c.dots.map(d => d.n)));
+    expect(c.dots.length === 4 && c.dots.map(d => d.n).sort().join() === '1,2,3,5', tag + ': (look 11: sold and context first, so the home for sale is number 5) one dot per shown comparable with a price and a date (not the hidden one, not the one with no date): ' + JSON.stringify(c.dots.map(d => d.n)));
     expect(c.dots.every(d => c.cards[d.n] && d.title.startsWith(d.n + '. ' + c.cards[d.n] + ':')), tag + ': each dot carries the number of its card: ' + JSON.stringify(c.dots.map(d => [d.n, d.title, c.cards[d.n]])));
     const by = Object.fromEntries(c.dots.map(d => [d.n, d]));
-    expect(by[1].st === 'sold' && by[1].tag === 'circle' && by[4].tag === 'circle' && by[2].st === 'listed' && by[2].tag === 'rect' && by[2].shape === 'square' && by[3].st === 'context' && by[3].tag === 'path' && by[3].shape === 'diamond', tag + ': sold round, on the market square, context a diamond: ' + JSON.stringify(c.dots.map(d => [d.n, d.st, d.tag])));
-    expect(by[1].fill !== by[2].fill, tag + ': sold and on the market differ in colour as well as shape');
+    expect(by[1].st === 'sold' && by[1].tag === 'circle' && by[3].tag === 'circle' && by[5].st === 'listed' && by[5].tag === 'rect' && by[5].shape === 'square' && by[2].st === 'context' && by[2].tag === 'path' && by[2].shape === 'diamond', tag + ': sold round, on the market square, context a diamond: ' + JSON.stringify(c.dots.map(d => [d.n, d.st, d.tag])));
+    expect(by[1].fill !== by[5].fill, tag + ': sold and on the market differ in colour as well as shape');
     // price up the side (higher price, higher up) and date along the bottom (later, further right)
-    expect(by[4].cy < by[1].cy && by[2].cy < by[1].cy && by[1].cy < by[3].cy, tag + ': price up the side: ' + JSON.stringify(c.dots.map(d => [d.n, d.price, Math.round(d.cy)])));
-    expect(by[3].cx < by[1].cx && by[1].cx < by[4].cx && by[4].cx < by[2].cx, tag + ': date along the bottom: ' + JSON.stringify(c.dots.map(d => [d.n, d.date, Math.round(d.cx)])));
-    expect(c.figures.length === 4 && c.head.join() === 'No.,Comparable,Price,Date,Status' && c.figures.map(r => r[0] + ':' + r[1]).join('|') === [1, 2, 3, 4].map(n => n + ':' + c.cards[n]).join('|') && !c.figures.some(r => /RB-HIDDEN/.test(r.join())), tag + ': "See the figures" stays underneath, numbered as the cards: ' + JSON.stringify(c.figures));
+    expect(by[3].cy < by[1].cy && by[5].cy < by[1].cy && by[1].cy < by[2].cy, tag + ': price up the side: ' + JSON.stringify(c.dots.map(d => [d.n, d.price, Math.round(d.cy)])));
+    expect(by[2].cx < by[1].cx && by[1].cx < by[3].cx && by[3].cx < by[5].cx, tag + ': date along the bottom: ' + JSON.stringify(c.dots.map(d => [d.n, d.date, Math.round(d.cx)])));
+    expect(c.figures.length === 4 && c.head.join() === 'No.,Comparable,Price,Date,Status' && c.figures.map(r => r[0] + ':' + r[1]).join('|') === [1, 2, 3, 5].map(n => n + ':' + c.cards[n]).join('|') && !c.figures.some(r => /RB-HIDDEN/.test(r.join())), tag + ': "See the figures" stays underneath, numbered as the cards: ' + JSON.stringify(c.figures));
     expect(/no price or date to show/.test(c.note), tag + ': the one with no date is said to be off the chart: ' + c.note);
-    expect(/Sold homes are round dots, homes on the market are squares, homes for context only are diamonds/.test(c.aria), tag + ': a screen-reader description: ' + c.aria);
+    expect(/Sold homes are round dots, homes for context only are diamonds, homes for sale now are squares|Sold homes are round dots, homes for sale now are squares, homes for context only are diamonds/.test(c.aria), tag + ': a screen-reader description: ' + c.aria);
     const y = scaleOf(c.dots);
     if (!ranges.length) { expect(!c.bands.length && !c.key.some(k => /range/i.test(k)) && !/range/i.test(c.aria), tag + ': no range: no shading and no label: ' + JSON.stringify([c.bands, c.key])); return; }
     expect(c.bands.length === ranges.length && c.bands.every((b, i) => b.low === ranges[i].low && b.high === ranges[i].high && Math.abs(b.y - y(b.high)) < 1.5 && Math.abs(b.y + b.h - y(b.low)) < 1.5),
@@ -209,7 +209,8 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Scatter Road, Rbvale
     const oldExpected = M.dots([{ n: 1, price: 500000, status: 'sold', label: 'RB core 1', when: '1 June 2026' }, { n: 2, price: 520000, status: 'listed', label: 'RB core 2', when: '' }], [], { oldWords: false });
     // from look 5 (046) the wording changed too, so live is compared with a look 5 copy; look 4 still draws the scatter
     // 049 (look 7): live also draws Key documents, so live is compared with a look 7 copy sealed with the standard list
-    const r7 = rec(10); r7.sections = r7.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer' }]);
+    // 065 (look 11): live groups sales then homes for sale now, so live is compared with a look 11 copy
+    const r7 = rec(11); r7.sections = r7.sections.concat([{ type: 'docs', items: A.docsDefault().map(d => Object.assign({}, d, d.std === 'packages' ? { url: A.DOC_STD.packages.url } : { file: A.DOC_STD[d.std].file }, A.DOC_STD[d.std].version ? { version: A.DOC_STD[d.std].version } : {})) }, { type: 'closer' }]);
     return { live4: hLive === A.render(r7, { comps, photos: {} }) && /mk-scatter/.test(hLive), scatter4: /mk-scatter/.test(h4), hidden: /900,000|RB core 3/.test(h4), listedAt, old3: h3.includes(oldExpected) && !/mk-scatter/.test(h3),
       empty: M.scatter([], [{ low: 1, high: 2 }]), noDate: M.scatter([{ n: 1, price: 5, status: 'sold' }], []), bad: M.scatter([{ n: 1, price: 500000, date: '2026-01-01' }], [{ low: 600000, high: 590000 }]).includes('mk-range'), sealed: A.sealedLook({ look: 4 }) };
   });
