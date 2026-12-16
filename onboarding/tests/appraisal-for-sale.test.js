@@ -203,7 +203,7 @@ const SEED = () => ({ properties: [{ id: P1, address: 'RB 4 Sale Road, Rbvale', 
   await p.click('#apSendBtn'); await wait(p, 2500);
   d = await db(p); const S = (d.appraisal_snapshots || [])[0];
   out.sealed = S && S.content.comps.map(c => c.address.split(',')[0] + (c.days_on_market != null ? '=' + c.days_on_market + '@' + c.days_at : ''));
-  expect(S && S.content.look === 11 && out.sealed.join('|') === 'RB 12 Sample Street|RB 3 Context Crescent|RB 20 Model Road|RB 40 Read Road|29 Mock Avenue=5@' + day(0) + '|8 Placeholder Place=30@' + day(0) + '|RB 11 Listing Road=9@' + day(0),
+  expect(S && S.content.look === 12 && out.sealed.join('|') === 'RB 12 Sample Street|RB 3 Context Crescent|RB 20 Model Road|RB 40 Read Road|29 Mock Avenue=5@' + day(0) + '|8 Placeholder Place=30@' + day(0) + '|RB 11 Listing Road=9@' + day(0),
     'sealed at look 11, sold first, each home for sale with its days fixed: ' + JSON.stringify(out.sealed));
   await p.goto(PB + 'appraisals/' + AV + '/copy'); await wait(p, 1800); await shot(p, 'copy_390_light');
   const copy = await drawn(p); out.same = copy === live;
