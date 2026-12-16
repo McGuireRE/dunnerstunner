@@ -160,7 +160,7 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   const PH = { '-3': 'this home is a clear step ahead of yours', '-2': 'this home has the edge over yours', '-1': 'this home has a slight edge over yours', '0': 'the two homes are much alike', '1': 'yours has a slight edge over this home', '2': 'yours has the edge over this home', '3': 'yours is a clear step ahead of this home' };
   for (let s = -3; s <= 3; s++) {
     await draftWith({ compare_step: s }); const dd = sentOf(), sv = calls.find(c => c[0] === 'appraisal_draft_save');
-    expect(dd.tims_view && dd.tims_view.where_yours_sits === PH[String(s)] && sv[1].p_inputs.scale === true && !('lifted' in sv[1].p_inputs), '066: step ' + s + ' sent as "' + PH[String(s)] + '": ' + JSON.stringify(dd.tims_view));
+    expect(dd.tims_view && dd.tims_view.where_yours_sits === PH[String(s)] && sv[1].p_inputs.scale === true && sv[1].p_inputs.step === s && !('lifted' in sv[1].p_inputs), '066: step ' + s + ' sent as "' + PH[String(s)] + '": ' + JSON.stringify(dd.tims_view));
     expect(!JSON.stringify(dd).includes('compare_step') && !/\b(inferior|superior)\b/i.test(JSON.stringify(dd)), '066: step ' + s + ': the column and the words inferior and superior are never in the data');
   }
   ['4', -4, 1.5, true, 'x', ''].forEach(v => expect(S.compareStep(v) === null, '066: a step out of range is no step: ' + JSON.stringify(v)));
@@ -240,7 +240,30 @@ const path = require('path'), fs = require('fs'), vm = require('vm');
   expect(!f.problems.length, '066: Tim\'s own phrase, used as given, has no flag: ' + JSON.stringify(f.problems));
   // the portal's never-named words and the function's are the same
   expect(S.NEVER_NAMED.source === win.APPR.NEVER_NAMED.source && S.NEVER_NAMED.flags === win.APPR.NEVER_NAMED.flags, '066: the never-named words are the same in the function and the portal');
-  expect(!/\(\?<[=!]/.test(S.NEVER_NAMED.source) && !/\(\?<[=!]/.test(S.NO_PRICE.source), '066: no lookbehind');
+  expect(S.NEVER_HELD.source === win.APPR.NEVER_HELD.source && S.NEVER_HELD.flags === win.APPR.NEVER_HELD.flags, '066: the wider held-back words are the same in the function and the portal');
+  { const probe = ['Roof needs replacing', 'New roof', 'Flooded with light', 'Wet basement', 'Busy road', 'Council requisition', 'Drainage issues', 'Uneven section'];
+    expect(probe.map(x => S.neverHeld(x)).join() === probe.map(x => win.APPR.neverHeld(x)).join(), '066: neverHeld answers the same in the function and the portal'); }
+  expect(!/\(\?<[=!]/.test(S.NEVER_NAMED.source) && !/\(\?<[=!]/.test(S.NEVER_HELD.source) && !/\(\?<[=!]/.test(S.NO_PRICE.source), '066: no lookbehind');
+  // after the second review: more of his own words for what held a home back collapse to the work flag; good news on the lifted side stays
+  { const more = ['Water ingress', 'Wet basement', 'Moisture issues', 'Land slip', 'Unstable ground', 'Uneven floors', 'Needs re-stumping', 'Monolithic cladding', 'Roof needs replacing', 'Not to code', 'LIM issues', 'Notice to fix', 'Old wiring', 'Soak hole', 'Blocked pipes', 'Plumbing problems', 'EQC claim', 'Quake damage', 'Uninsurable', 'Requires remediation', 'P lab', 'Bowing walls', 'Out of plumb'];
+    const h2 = S.heldWords(more.concat(['Busy road']));
+    expect(h2.work === true && JSON.stringify(h2.words) === JSON.stringify(['Busy road']), '066: the wider held-back words collapse to the work flag: ' + JSON.stringify(h2));
+    const l2 = S.liftedWords(['New roof', 'Rewired', 'Flooded with light', 'New drains', 'No leaks']);
+    expect(JSON.stringify(l2) === JSON.stringify(['New roof', 'Rewired', 'Flooded with light']), '066: good news on the lifted side stays; a drainage or leak word is left out: ' + JSON.stringify(l2)); }
+  f = await flagsOf(-1, 'This home is flooded with light and has a new roof, which gave it a slight edge over yours.');
+  expect(!f.problems.length, '066: a plain phrase and good news in a draft raise no flag: ' + JSON.stringify(f.problems));
+  f = await flagsOf(1, 'Buyers allowed for some work on this home, and yours has a slight edge with its extra room.');
+  expect(!f.problems.length, '066: the stock phrase "buyers allowed for some work" raises no flag: ' + JSON.stringify(f.problems));
+  // the price flag: this home's own price rounded as people say it is fine; a price in other shapes is flagged
+  f = await flagsOf(1, 'This home sold for about $562,000, and yours has an extra bedroom.');
+  expect(!f.problems.length, '066: its own price, rounded, has no flag: ' + JSON.stringify(f.problems));
+  for (const t of ['This home is like yours, which could fetch 650 grand.', 'This home is like yours, which may sit in the 600s.', 'This home is like yours, worth six hundred and fifty thousand.']) {
+    f = await flagsOf(1, t); expect(f.problems.filter(p => /dollar figure that is not this home's own/.test(p)).length === 1 && f.text === t, '066: a price for theirs in more shapes is flagged: ' + t + ' ' + JSON.stringify(f.problems)); }
+  f = await flagsOf(-1, 'This home, a villa from the 1900s, has 118 m² and three bedrooms, like yours.');
+  expect(!f.problems.length, '066: a decade is not a price: ' + JSON.stringify(f.problems));
+  // comparable: a draft that gives each home an edge in something is balanced, and is not flagged
+  f = await flagsOf(0, 'This home has the edge in presentation, while yours has the edge in size and section.');
+  expect(!f.problems.length, '066: an edge each way, when set comparable, has no flag: ' + JSON.stringify(f.problems));
 
   console.log(JSON.stringify({ out, errs }, null, 1));
 })();

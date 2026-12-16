@@ -75,16 +75,26 @@ expect(!PL.FACTS.some(f => /^comp_/.test(f[0]) || f[3] === PL.COMP_LIFTED || f[3
 const app = fs.readFileSync(path.join(SRC, 'app.js'), 'utf8'), fvc = fs.readFileSync(path.join(SRC, 'fv-core.js'), 'utf8');
 expect(!/PLISTS\.LISTS|\.LISTS\)/.test(app + fvc) && (app.match(/PLISTS\.COMP_(LIFTED|HELD)/g) || []).length >= 2, 'no page iterates all the tap lists; the chip lists are used by the Comparables screen');
 
-// ── 5. the never-named pattern ──
-const NN = NEW.NEVER_NAMED;
+// ── 5. the never-named patterns: a core list (both sides, and a draft's own words) and a wider one for what held a home back ──
+const NN = NEW.NEVER_NAMED, NH = NEW.neverHeld;
 out.never = HELD.concat(LIFT).filter(x => NN.test(x));
+expect(HELD.concat(LIFT).filter(x => NH(x)).join('|') === out.never.join('|'), 'the wider held-back list catches no other standard chip');
 expect(out.never.join('|') === 'Building issues|Consenting issues|Drainage issues', 'of the standard chips, only the three are never named: ' + out.never.join('|'));
 const own = ['Leaky roof', 'Unconsented sleepout', 'Flood zone', 'Weathertightness', 'Structural work needed', 'Foundations', 'Subsidence', 'Non-compliant deck', 'Drains block', 'Code compliance missing', 'Building work', 'Leaking gutters', 'Drained badly',
-  'Unpermitted sleepout', 'No CCC', 'Sewer line issues', 'Stormwater', 'Council sign-off missing', 'Rotten piles', 'Re-piling needed', 'Repiled', 'Retaining wall failing', 'Earthquake-prone', 'Seismic rating', 'Asbestos', 'Meth contamination', 'Mouldy bathroom', 'Mold', 'Rot in the sills', 'Septic tank', 'Borer', 'Damp', 'Defective cladding', 'Cracked walls', 'Illegal flat', 'No permit'];
-const ok = ['Sloping section', 'Rebuilt kitchen', 'Consensus', 'Flooring tired', 'Leakproof? no such word', 'Floodlights', 'Rebuildings', 'Method of sale', 'Rotary clothesline', 'Pilot light', 'Permitting sun', 'Crackers', 'Dampier outlook', 'Busy road', 'Small section', 'Shared driveway', 'Road noise'];
-out.ownNever = own.filter(x => !NN.test(x)); out.okNever = ok.filter(x => NN.test(x));
+  'Unpermitted sleepout', 'No CCC', 'Sewer line issues', 'Stormwater', 'Council sign-off missing', 'Rotten piles', 'Re-piling needed', 'Repiled', 'Retaining wall failing', 'Earthquake-prone', 'Seismic rating', 'Asbestos', 'Meth contamination', 'Mouldy bathroom', 'Mold', 'Rot in the sills', 'Septic tank', 'Borer', 'Damp', 'Defective cladding', 'Cracked walls', 'Illegal flat', 'No permit',
+  // after the second review
+  'Water ingress', 'Wet basement', 'Moisture issues', 'Water damage', 'Land slip', 'Landslip', 'Slip-prone section', 'Unstable ground', 'Sinking', 'Subsided', 'Uneven floors', 'Needs re-stumping', 'Stumps', 'Monolithic cladding', 'Plaster cladding', 'Roof needs replacing', 'Not to code', 'LIM issues', 'Notice to fix', 'Old wiring', 'Soak hole', 'Gully trap', 'Blocked pipes', 'Plumbing problems', 'EQC claim', 'Quake damage', 'Uninsurable', 'Requires remediation', 'P lab', 'P-lab', 'Bowing walls', 'Out of plumb', 'Council requisition', 'Council issues'];
+const ok = ['Sloping section', 'Rebuilt kitchen', 'Consensus', 'Flooring tired', 'Leakproof? no such word', 'Floodlights', 'Rebuildings', 'Method of sale', 'Rotary clothesline', 'Pilot light', 'Permitting sun', 'Crackers', 'Dampier outlook', 'Busy road', 'Small section', 'Shared driveway', 'Road noise', 'Limited outlook', 'Slippery path', 'Uneven section', 'Council flats nearby', 'Roofline', 'Pipeline of work', 'Stumpy hedge? no', 'Sinkings', 'Wireless', 'Proofed'];
+out.ownNever = own.filter(x => !NH(x)); out.okNever = ok.filter(x => NH(x));
 expect(!out.ownNever.length, 'his own words for the same issues are never named too: ' + out.ownNever);
 expect(!out.okNever.length, 'whole words only (a near word is left alone): ' + out.okNever.join('|'));
-expect(!/\(\?<[=!]/.test(NN.source), 'no lookbehind');
+expect(!/\(\?<[=!]/.test(NN.source) && !/\(\?<[=!]/.test(NEW.NEVER_HELD.source), 'no lookbehind');
+// what LIFTED a home, and a draft's own words, are read by the core list only: good news stays, and a plain phrase is not mistaken
+const liftKept = ['New roof', 'Rewired', 'Recently re-piled', 'Flooded with light', 'Floods with sun', 'Cracking views', 'Retaining its character', 'Council pool nearby', 'Piles of storage', 'New cladding', 'Replumbed'];
+const liftOut = ['New drains', 'Fully consented', 'No leaks', 'Building platform', 'Rot-free', 'Flooding fixed', 'Flood-free'];
+out.liftKept = liftKept.filter(x => NN.test(x)); out.liftOut = liftOut.filter(x => !NN.test(x));
+expect(!out.liftKept.length, 'the core list leaves good news and plain phrases alone: ' + out.liftKept.join('|'));
+expect(!out.liftOut.length, 'the core list still catches a building, consent or drainage word on the lifted side: ' + out.liftOut.join('|'));
+expect(liftKept.filter(x => NH(x)).length >= 5, 'the wider list is wider (so it is used only for what held a home back)');
 
 console.log(JSON.stringify(Object.assign({ tagsSample: out.tags['-1@0'], vc: out.vc, never: out.never }, { errs }), null, 1));

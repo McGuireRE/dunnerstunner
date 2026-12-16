@@ -1385,6 +1385,8 @@ body.apv-present main { max-width: 760px; padding-bottom: 48px; }
 .cmp-scale .cmp-cmpline { margin: 10px 0 0; }
 .cmp-tick { margin: 6px 0 0; }
 .cmp-sees { margin: 2px 0 0; color: var(--muted); }
+.cmp-scale .cmp-flags { margin: 8px 0 0; }
+.cmp-scale .cmp-flags ul { margin: 0; padding-left: 18px; }
 .cmp-scale-note:empty { display: none; }
 .cmp-tools { flex-wrap: wrap; }
 .cmp-tools .btn { padding-left: 12px; padding-right: 12px; }
@@ -10231,9 +10233,13 @@ window.JOURNEY_MEDIA_HINTS = {
   const edgeTag = v => { const s = edgeStep(v); return s == null ? '' : EDGE_TAGS[String(s)]; };
   // 066: the issues never named in writing (Tim: building, consent and drainage), whatever words a reason chip uses (his own chips too:
   // permits, council sign-off, sewer and stormwater, piles, retaining walls, asbestos, rot and the like): the draft says only
-  // that buyers allowed for some work. The same pattern as fn/prefill_shared.ts NEVER_NAMED (a test keeps them in step). Whole words,
+  // that buyers allowed for some work. The same patterns as fn/prefill_shared.ts NEVER_NAMED and NEVER_HELD (a test keeps them in step). Whole words,
   // no lookbehind (older phones refuse it).
-  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|council|sign-?offs?|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|structural(ly)?|foundations?|subsidence|flood(s|ed|ing)?|(re-?)?pil(es?|ing|ed)|retaining|earthquakes?|seismic|asbestos|meth|methamphetamine|contaminat(ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?|crack(s|ed|ing)?|illegal(ly)?)(?![a-z])/i;
+  const NEVER_NAMED = /(^|[^a-z])(buildings?|(un)?consent(s|ed|ing)?|(un)?permit(s|ted)?|non-?complian(ce|t)|complian(ce|t)|ccc|sign-?offs?|notice to fix|drain(s|ed|age|ing)?|sewers?|sewage|sewerage|septic|stormwater|leak(s|y|ing|ed)?|weather-?tight(ness)?|water (ingress|damage)|moisture|structural(ly)?|foundations?|subsid(ed|ing|ence)|flood(s|ed|ing)?(?! with)|asbestos|meth|methamphetamine|contaminat(ed|ion)|remediat(e|ed|ion)|mould(y)?|mold(y)?|rot(s|ten|ting)?|borer|damp(ness)?|defect(s|ive)?)(?![a-z])/i;
+  // a wider list for what HELD a home back only: there a catch costs nothing (the reason becomes "buyers allowed for some work"),
+  // while on the lifted side and in a draft's own words these stay ("New roof", "Rewired", "Recently re-piled" are good news)
+  const NEVER_HELD = /(^|[^a-z])(council (issues?|notices?|problems?|requisitions?)|requisitions?|to code|lim|soak ?holes?|gully ?traps?|plumbing|pipes?|wet basement|water (issues?|problems?)|sinking|unstable|uneven floors?|bowing|out of plumb|(land)?slips?|slip-prone|(re-?)?pil(es?|ing|ed)|(re-?)?stump(s|ed|ing)?|retaining|earthquakes?|quakes?|eqc|seismic|p-? ?lab|uninsurable|crack(s|ed|ing)?|illegal(ly)?|cladding|monolithic|(re-?)?wir(ing|ed)|(re-?)?roof(s|ed|ing)?)(?![a-z])/i;
+  const neverHeld = x => NEVER_NAMED.test(x) || NEVER_HELD.test(x);
   // "Tables follow the comparables" (Tim, 30 November 2026): a hidden comparable (shown false) drops out of everything drawn from the
   // comparables: its card, its "Yours" table and chips, the price dots and their "See the figures" table, and any "Comparable N" in the
   // suburb's sales; the shown ones are numbered 1 to n. One rule, used by the live page, Tim's screens and the drawing of a sealed copy,
@@ -10651,7 +10657,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // a sealed copy's look: 4 from 045 (the price scatter), 3 from 044, 2 from 043 (the headings about the seller), else 1 (drawn as it was sealed)
   const sealedLook = c => { const n = Math.floor(+((c || {}).look)); return n >= 1 && n <= LOOK ? n : 1; };
   window.APPR = { sealedLook, LOOK, OLD_HEADINGS, clipPlay, cherries, CHERRY, rangeAlt, withDefaultHeader, defaultHeader, CLIP_ID, render, brand, pyramid, PRICE_WORDING, reachText, pvOf, videoUrl, contactFor, reachVerb, subjectOf, diffTags, CMP_ROWS, suburbSales, pastYear, joinedSuburbs, suburbName, areaName, SUB_SCREEN, videoEmbed, embedSrc, aboutTabs, YOURS_KEYS, heroPreview: (sec, ev) => hero(sec, ev, '', true), MOCK_LINE, navLabel, fmtRange, dollars, inline, methodNames, checkFields, wordingProblem,
-    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
+    vendorComp, VENDOR_COMP, EDGE_TAGS, edgeTag, edgeStep, NEVER_NAMED, NEVER_HELD, neverHeld, STATUS_WORDS, FOR_SALE, SALES_HEADING, SALES_LEDE, FOR_SALE_LEDE, grouped, LIST_METHODS, noPrice, needsPrice, forSaleLine, daysOnMarket, forSaleWhen, COMPS_RULE_LINE, RINGS, ringWords, compsRule, reportPacks, reportLine, matchPhoto, addrParts, addrSame, addrMatch, carousel, adShown, cmpShown, evidence,
     METHODS, CAMPAIGNS, MAX_WEEKS, campaignOf, waveFor, stepsFor, methodSentence, remethod, reword, REWORDED, PRICE_HEADING, PREP_HEADING, PREP_LEDE, PREP_TIE, PREP_TAGS, PREP_MAX, PAIR_NAMES, prepItems, isHill, suburbOf, plansFor, checkSetup, reachOffProblem, REACH_OFF, writeStandard, sectionsProblem,
     CLOSER, CLOSER_BLURB_OLD, CLOSER_LEN, closerOf, FEE_WHERE, feeWords, closerProblem, closerSection, FEE_KEYS, FIGURE_PROBLEM, figureProblem, wordingOf,
     DOCS_HEADING, DOCS_LEDE, DOC_STD, DOC_STD_ORDER, DOCS_MAX, DOC_TITLE_MAX, DOCS_LOCKED_NOTE, docsDefault, docsItems, docsOf, docsProblem, docLinkId, openedAt,
@@ -24721,6 +24727,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let subj = null;
     if (!failed && comps.length && rec.status !== 'sent') { try { subj = await apvSubject(rec); } catch (_) { subj = null; } }
     if (!failed && comps.length) { try { await fvExtras(); } catch (_) { } }
+    // 066: what the draft's own check said about each comparison (kept with the draft, appraisal_drafts): shown on the row for as long as
+    // the row still holds that very wording, so a warning is never lost in a passing message or by "Draft all"
+    const cmpFlags = {};
+    if (!failed && comps.length && rec.status !== 'sent') { try { ((await must(sb.from('appraisal_drafts').select('result,inputs,made_at').eq('appraisal_id', id).eq('part', 'compare').order('made_at'))) || []).forEach(x => { const k = x && x.inputs && x.inputs.comp; if (k) cmpFlags[k] = x.result || {}; }); } catch (_) { } }
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#cmpPage')) return;
     if (gen !== CMP_GEN) return;   // a newer redraw has been asked for since this one read the database: that one draws
@@ -24808,7 +24818,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const says = step == null ? (ro ? 'Not set.' : 'Not set yet. Tap where their home sits.') : 'Theirs is ' + CMP_STEPS.find(x => x[0] === step)[1].toLowerCase();
       const scale = STEPSCALE.html({ id: 'cmpStp-' + c.id, steps: CMP_STEPS, value: step, ends: ['Inferior', 'Comparable', 'Superior'], labelledby: 'cmpScH-' + c.id, disabled: ro });
       const heldHints = () => (listed && s.compare_held.length ? `<p class="small cmp-hint" id="cmpHintSale-${cid}">A drawback of a home still for sale steers the verdict only. It is never written.</p>` : '')
-        + (s.compare_held.some(x => APPR.NEVER_NAMED.test(x)) ? `<p class="small cmp-hint" id="cmpHintNever-${cid}">Building, consent and drainage issues are never named in writing: the wording says only that buyers allowed for some work.</p>` : '');
+        + (s.compare_held.some(x => APPR.neverHeld(x)) ? `<p class="small cmp-hint" id="cmpHintNever-${cid}">Building, consent and drainage issues are never named in writing: the wording says only that buyers allowed for some work.</p>` : '');
       const section = k => { const isL = k === 'l', list = isL ? L : H, on = isL ? s.compare_lifted : s.compare_held, name = isL ? 'comp_lifted' : 'comp_held';
         return `<h4 id="cmpChH-${k}-${cid}">${esc(isL ? liftHead : heldHead)}</h4><div class="cmp-chips" role="group" aria-labelledby="cmpChH-${k}-${cid}" data-cmp-chips="${k}">${list.map(x => `<button type="button" class="cmp-chip" data-cmp-chip="${k}" data-v="${esc(x)}" aria-pressed="${on.includes(x)}">${esc(x)}</button>`).join('')}</div>`
           + `<details class="cmp-own" data-cmp-own="${k}"${CMP_OWN_OPEN[c.id] === k ? ' open' : ''}><summary>Add your own</summary><div class="fv-own"><input type="text" maxlength="80" placeholder="Your own reason" data-fvown-in="${name}" aria-label="Your own reason for this list"><div class="toolbar"><button class="btn ghost" type="button" data-fvown="${name}" id="cmpOwn-${k}-${cid}">Add</button></div></div></details>`
@@ -24818,10 +24828,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // read-only (a sent appraisal): what was set, and the chips tapped, as words; nothing to change
       const roChips = [['What lifted this home', s.compare_lifted], ['What held this home back', s.compare_held]].filter(x => x[1].length).map(x => `<p class="small cmp-hint">${esc(x[0])}: ${esc(x[1].join(', '))}.</p>`).join('');
       const tag = step != null ? APPR.edgeTag(step) : '';
+      // what the draft's own check said, only while the row still holds the drafted wording word for word
+      const fl = cmpFlags[c.id], flags = !ro && hasT && fl && String(fl.text || '').trim() === String(c.compare_text || '').trim() ? (Array.isArray(fl.problems) ? fl.problems : []).filter(x => typeof x === 'string' && x.trim()) : [];
       return `<div class="cmp-scale" id="cmpScale-${cid}" data-cmp-scale="${cid}"><h4 id="cmpScH-${cid}">Their home, against this one</h4>${scale}
         <p class="cmp-says" id="cmpSays-${cid}"><strong>${esc(says)}</strong>${step != null && !ro ? `<button class="btn link" type="button" data-cmp-clear id="cmpClear-${cid}">Clear</button>` : ''}</p>
         ${ro ? roChips : section(first) + (showSecond ? section(second) : `<button class="btn link cmp-more" type="button" data-cmp-more="${second}" id="cmpMore-${cid}">${esc(second === 'l' ? 'What lifted this home?' : heldHead)}</button>`)}
         ${hasT ? `<p class="small cmp-cmpline"><strong>How it compares${s.compare_ticked ? '' : ' (not ticked yet)'}:</strong> ${esc(c.compare_text)}</p>` : ''}
+        ${flags.length ? `<div class="card warnc tight cmp-flags" id="cmpFlags-${cid}"><p class="small" style="margin:0 0 4px"><strong>Check this draft before you tick it:</strong></p><ul class="small">${flags.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
         ${hasT && !ro ? `<label class="choice cb cmp-tick"><input type="checkbox" data-cmp-tick id="cmpTick-${cid}"${s.compare_ticked ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Show this to the vendor</span></span></label>` : ''}
         ${hasT && tag ? `<p class="small cmp-sees" id="cmpSees-${cid}">The vendor will see: "${esc(tag)}"${s.compare_ticked ? '' : ', once ticked'}</p>` : ''}
         <p class="small btn-note cmp-scale-note" id="cmpScNote-${cid}" role="status" aria-live="polite"${S.note ? ` data-kind="${S.note[1]}"` : ''}>${S.note ? esc(S.note[0]) : ''}</p></div>`;
@@ -24945,7 +24958,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         // form meanwhile, is unticked by a move of the scale all the same, so the tag and the words a vendor reads never disagree
         if (w.compare_ticked !== sv.compare_ticked || 'compare_step' in upd) upd.compare_ticked = w.compare_ticked;
         if (!Object.keys(upd).length) return;
-        let error = null, data = null; try { ({ data, error } = await sb.from('appraisal_comps').update(upd).eq('id', cid).select()); } catch (e) { error = e; }
+        // a tick is only ever of the wording this page shows: the update finds no row when the wording was drafted or changed elsewhere
+        // meanwhile, and then the row is read again and he is told, with nothing ticked
+        const shown = String((scComp(cid) || {}).compare_text || '');
+        let error = null, data = null; try { let qy = sb.from('appraisal_comps').update(upd).eq('id', cid); if (upd.compare_ticked === true) qy = qy.eq('compare_text', shown); ({ data, error } = await qy.select()); } catch (e) { error = e; }
+        if (!error && !(data && data.length) && upd.compare_ticked === true) { let fresh = null; try { fresh = ((await must(sb.from('appraisal_comps').select('*').eq('id', cid))) || [])[0]; } catch (_) { fresh = null; }
+          // and what the draft's own check said of that newer wording, where it was a draft, so its note shows with it
+          if (fresh) { try { ((await must(sb.from('appraisal_drafts').select('result,inputs,made_at').eq('appraisal_id', id).eq('part', 'compare').order('made_at'))) || []).forEach(x => { const k = x && x.inputs && x.inputs.comp; if (k) cmpFlags[k] = x.result || {}; }); } catch (_) { } }
+          if (fresh) { const c0 = scComp(cid); if (c0) Object.assign(c0, fresh); S.saved = cmpScOf(fresh); S.want = cmpScOf(fresh); scSay(cid, 'Not ticked: its wording changed since this page was drawn. Read it again here, then tick it.', 'err'); scDraw(cid); return; } }
         if (!error && !(data && data.length)) error = { message: 'this comparable is no longer here. Open the page again.' };
         if (error) { S.want = cmpScCopy(S.saved); scSay(cid, netErr(error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((error && error.message) || 'try again.'), 'err'); scDraw(cid); return; }
         S.saved = Object.assign(cmpScCopy(S.saved), upd);
@@ -25004,7 +25024,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       b.disabled = true; atBtn(b, 'Drafting...', 'busy');
       const r = await draftCmp(c); b.disabled = false;
       if (!r.ok) return atBtn(b, r.msg, 'err');
-      again('cmpDraft-' + c.id, 'Drafted. It is unticked: read it, change it if you like, then tick it in Edit.' + (r.problems.length ? ' Check: ' + r.problems.join(' ') : ''), r.problems.length ? 'err' : 'ok'); }));
+      again('cmpDraft-' + c.id, 'Drafted. It is unticked: read it, change it if you like, then tick it.' + (r.problems.length ? ' There is something to check: see the note on this row.' : ''), r.problems.length ? 'err' : 'ok'); }));
     // "Draft all" skips ticked wording and hidden comparables, asks once before replacing unticked wording, and says what it did and why
     const dall = $('#cmpDraftAll');
     if (dall) dall.addEventListener('click', async () => {
@@ -25013,13 +25033,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const rest = comps.filter(c => !ticked.includes(c) && !hidden.includes(c)), mine = rest.filter(hasText);
       const replace = mine.length ? window.confirm(mine.length + (mine.length === 1 ? ' comparable already has wording' : ' comparables already have wording') + ' you haven\'t ticked. Replace ' + (mine.length === 1 ? 'it' : 'them') + ' with new drafts? Cancel keeps ' + (mine.length === 1 ? 'it' : 'them') + ' and drafts only the empty ones.') : false;
       const todo = rest.filter(c => replace || !hasText(c)), kept = replace ? 0 : mine.length;
-      dall.disabled = true; let done = 0, bad = 0, late = 0, firstErr = '';
-      for (const c of todo) { atBtn(dall, 'Drafting ' + (done + bad + late + 1) + ' of ' + todo.length + '...', 'busy'); const r = await draftCmp(c); if (r.ok) done++; else if (r.ticked) late++; else { bad++; firstErr = firstErr || r.msg; } }
+      dall.disabled = true; let done = 0, bad = 0, late = 0, flagged = 0, firstErr = '';
+      for (const c of todo) { atBtn(dall, 'Drafting ' + (done + bad + late + 1) + ' of ' + todo.length + '...', 'busy'); const r = await draftCmp(c); if (r.ok) { done++; if ((r.problems || []).length) flagged++; } else if (r.ticked) late++; else { bad++; firstErr = firstErr || r.msg; } }
       dall.disabled = false;
       const why = [ticked.length ? ticked.length + ' ticked, so kept' : '', late ? late + ' ticked or changed in another tab meanwhile, so kept' : '', hidden.length ? hidden.length + ' hidden from the page' : '', kept ? kept + ' with your own wording kept' : ''].filter(Boolean);
       const skipped = ticked.length + late + hidden.length + kept;
-      const msg = (todo.length ? 'Drafted ' + done + ' of ' + todo.length + '.' + (done ? ' Each is unticked until you read and tick it.' : '') : 'Nothing to draft.') + (skipped ? ' Skipped ' + skipped + ': ' + why.join(', ') + '.' : '') + (bad ? ' ' + bad + ' not drafted: ' + firstErr : '');
-      again('cmpDraftAll', msg, bad ? 'err' : 'ok'); });
+      const msg = (todo.length ? 'Drafted ' + done + ' of ' + todo.length + '.' + (done ? ' Each is unticked until you read and tick it.' : '') : 'Nothing to draft.') + (skipped ? ' Skipped ' + skipped + ': ' + why.join(', ') + '.' : '') + (flagged ? ' ' + flagged + (flagged === 1 ? ' draft has' : ' drafts have') + ' something to check: see the note on ' + (flagged === 1 ? 'that row' : 'those rows') + '.' : '') + (bad ? ' ' + bad + ' not drafted: ' + firstErr : '');
+      again('cmpDraftAll', msg, bad || flagged ? 'err' : 'ok'); });
     const cmpTa = $('#cfCmp'), cmpHint = $('#cfCmpHint');
     if (cmpTa && cmpHint) { const chk = () => { const t = cmpTa.value.trim(), both = /\byours?\b/i.test(t) && /\b(this|that) (home|house|property|one)\b/i.test(t);
       cmpHint.dataset.kind = !t || both ? '' : 'err'; cmpHint.textContent = !t || both ? 'Compare and contrast: say something about this home and something about theirs ("this home" and "yours"), where they are alike and where they differ.' : 'It should mention both homes: this one and theirs ("yours").'; };
@@ -25149,8 +25169,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const w = APPR.wordingProblem(row_.compare_text) || APPR.wordingProblem(row_.method) || APPR.reachOffProblem([row_.compare_text, row_.ad_text, row_.method]); if (w) return atBtn(cs, w, 'err');
       cs.disabled = true; atBtn(cs, 'Saving...', 'busy');
       const isNew = CMP_EDIT === 'new';
-      // 066: a tap on the scale or a chip still saving is waited for, so the screen drawn after this save shows what the database holds
-      if (!isNew && CMP_SC[CMP_EDIT] && CMP_SC[CMP_EDIT].busy) await cmpScSettled([CMP_EDIT]);
       // 054: a comparable from the Sales library takes its figures from there, so a figure changed here is saved in the library as
       // Tim's correction (kept on the property, shown wherever the sale appears); everything else is the comparable's own
       const lc = !isNew && comps.find(c => c.id === CMP_EDIT && c.sale_id);
@@ -25158,9 +25176,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         for (const k of fix) { const { error } = await sb.rpc('agent_sale_correct', { p_id: lc.sale_id, p_field: k, p_value: row_[k] == null ? '' : row_[k], p_note: '' });
           if (error) { cs.disabled = false; return fail(cs, error, 'Not saved (' + (SL_LABEL[k] || k).toLowerCase() + ')'); } }
         if (fix.length) dhNudge(); SL_COMP_FIGS.forEach(k => { delete row_[k]; }); }
+      // 066: the Edit form's save takes its turn in this comparable's queue of saves, after any tap on the scale or a chip still saving and
+      // before any tap made while it saves, so the two never race and the screen drawn afterwards shows what the database holds
       try {
         if (isNew) await must(sb.from('appraisal_comps').insert(Object.assign({ appraisal_id: rec.id, position: comps.length ? Math.max(...comps.map(c => c.position || 0)) + 1 : 1 }, row_)).select());
-        else await must(sb.from('appraisal_comps').update(row_).eq('id', CMP_EDIT).select());
+        else { const eid = CMP_EDIT, Sq = CMP_SC[eid], put = () => must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
+          if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
+            // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
+            // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
+            Sq.saved.compare_ticked = !!row_.compare_ticked; Sq.want.compare_ticked = Sq.want.compare_step !== Sq.saved.compare_step ? false : !!row_.compare_ticked; await Sq.q; }
+          else await put(); }
       } catch (e) { cs.disabled = false; return fail(cs, e); }
       const at = isNew ? 'cmpAdd' : 'cmpEdit-' + CMP_EDIT; CMP_EDIT = null;
       again(at, isNew ? 'Added. It shows on the appraisal' + (row_.compare_ticked && row_.compare_text ? ', with how it compares.' : '.') : 'Saved.', 'ok');

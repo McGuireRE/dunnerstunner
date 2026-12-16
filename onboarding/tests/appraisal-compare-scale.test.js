@@ -70,6 +70,8 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   const shotEl = async (p, sel, n) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(__dirname, 'out', `appraisal_compare_scale_${n}.png`) }); };
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
   const edit = (p, fn) => p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); (new Function('d', s))(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, fn);
+  // a change made behind an open page, as another tab or request would leave it: in the mock's own data (the page's copy of the database)
+  const behind = (p, fn) => p.evaluate(s => { (new Function('d', s))(window.__mockDB); }, fn);
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const signIn = async (p, email, seed) => { await p.goto(PB); await p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-1', email: em } })); }, [seed || null, email, TIM]); };
   const cmpOf = async (p, id) => (await db(p)).appraisal_comps.find(c => c.id === id);
@@ -294,10 +296,11 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   // ── 7. after the first review: the tag and the words can never disagree, whatever this page last knew of the tick ──
   // (a) wording ticked in another tab after this page was drawn: a move of the scale here unticks it all the same
   await openComps(q);
-  await edit(q, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_ticked = true; c.compare_text = 'This home and yours are much alike.'; c.compare_step = 1;`);
+  await behind(q, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_ticked = true; c.compare_text = 'This home and yours are much alike.'; c.compare_step = 1;`);
   let pre = await blk(q, S2);
   await step(q, S2, -2);
   let c2 = await cmpOf(q, S2);
+  expect(c2.compare_text === 'This home and yours are much alike.', 'the change made behind the page was really there: ' + c2.compare_text);
   out.staleTab = { pageKnewTicked: pre.tick, step: c2.compare_step, ticked: c2.compare_ticked };
   expect(pre.tick !== true && c2.compare_step === -2 && c2.compare_ticked === false, 'wording ticked elsewhere is unticked by a move of the scale on a page that did not know: ' + JSON.stringify(out.staleTab));
   // (b) the Edit form saved with its box ticked while a chip is still saving: the next move of the scale still unticks
@@ -319,6 +322,78 @@ const CHIPS = ['Renovated kitchen', 'Views', 'Superior presentation', 'Drainage 
   expect(b3.hints.some(h => /left out of the draft/.test(h)) && b3.on.includes('New drains'), 'a lifted reason naming a drainage matter shows the left-out hint: ' + JSON.stringify(b3.hints));
   expect(!(await side(q)), 'no sideways scroll with the hint');
   await W.ctx.close();
+
+  // ── 8. after the second review: a draft's own warnings stay on its row, and a tick is only ever of the words on the screen ──
+  const V = await mk(390); const v = V.p; await signIn(v, TIM, SEED());
+  const PROB = 'It says "inferior" or "superior". Say it kindly instead: "this home has the edge" or "yours has the edge".';
+  const flagsOn = (pg, id) => pg.evaluate(cid => { const el = document.getElementById('cmpFlags-' + cid); return el ? [...el.querySelectorAll('li')].map(x => x.textContent) : null; }, id);
+  await edit(v, `const c3 = d.appraisal_comps.find(c => c.id === '${S3}'); c3.compare_ticked = false; c3.compare_text = ''; d.appraisal_comps.find(c => c.id === '${L1}').compare_ticked = false;`);
+  await v.evaluate(pr => localStorage.setItem('draftResult_compare', JSON.stringify({ text: 'This home is inferior to yours in size.', private_note: '', problems: [pr] })), PROB);
+  await openComps(v);
+  expect((await flagsOn(v, S2)) === null && (await flagsOn(v, S1)) === null, 'no draft yet: no note on any row');
+  // (a) Draft all: the count says how many have something to check, and each drafted row carries the warning itself
+  await v.click('#cmpDraftAll'); await wait(v, 2000);
+  out.flagAll = { note: await v.evaluate(() => (document.getElementById('bn-cmpDraftAll') || {}).textContent || ''), s1: await flagsOn(v, S1), s2: await flagsOn(v, S2), s3: await flagsOn(v, S3), l1: await flagsOn(v, L1) };
+  expect(/Drafted 3 of 3\./.test(out.flagAll.note) && /3 drafts have something to check: see the note on those rows\./.test(out.flagAll.note), 'Draft all says how many drafts have something to check: ' + out.flagAll.note);
+  expect([out.flagAll.s2, out.flagAll.s3, out.flagAll.l1].every(x => x && x.length === 1 && x[0] === PROB) && out.flagAll.s1 === null, 'each drafted row shows the warning; the ticked row, not drafted, shows none: ' + JSON.stringify(out.flagAll));
+  expect(/Check this draft before you tick it/.test(await v.evaluate(id => document.getElementById('cmpFlags-' + id).textContent, S2)), 'the note\'s heading');
+  expect(!(await side(v)), 'no sideways scroll with the notes on the rows');
+  await shotEl(v, `li[data-cmp="${S2}"]`, 'draft_note_row_390');
+  // it is still there when the page is opened again (kept with the draft, not in a passing message)
+  await openComps(v);
+  expect(((await flagsOn(v, S2)) || [])[0] === PROB && ((await flagsOn(v, L1)) || [])[0] === PROB, 'the warning is still on the row when the page is opened again');
+  // the row's own tick still refuses wording that breaks the rules; the note stays
+  // once the wording is changed, the note (about the old words) goes
+  await edit(v, `d.appraisal_comps.find(c => c.id === '${S2}').compare_text = 'This home has an extra bedroom, while yours has the bigger section.';`);
+  await openComps(v);
+  expect((await flagsOn(v, S2)) === null && ((await flagsOn(v, S3)) || []).length === 1, 'a row whose wording has changed since the draft shows no note; the others keep theirs');
+  // (b) one draft: the message points to the note on the row
+  await v.evaluate(() => { window.confirm = () => true; });
+  await v.click(`[data-cmp-draft="${S2}"]`); await wait(v, 1500);
+  out.flagOne = { note: await v.evaluate(id => (document.getElementById('bn-cmpDraft-' + id) || {}).textContent || '', S2), row: await flagsOn(v, S2) };
+  expect(/There is something to check: see the note on this row\./.test(out.flagOne.note) && out.flagOne.row && out.flagOne.row[0] === PROB, 'a single draft points to the note on its row: ' + JSON.stringify(out.flagOne));
+  // a clean draft: no note, and the plain message
+  await v.evaluate(() => localStorage.setItem('draftResult_compare', JSON.stringify({ text: 'This home has one more bedroom, while yours has the bigger section.', private_note: '', problems: [] })));
+  await v.click(`[data-cmp-draft="${S2}"]`); await wait(v, 1500);
+  out.cleanOne = { note: await v.evaluate(id => (document.getElementById('bn-cmpDraft-' + id) || {}).textContent || '', S2), row: await flagsOn(v, S2) };
+  expect(/^Drafted\. It is unticked: read it, change it if you like, then tick it\.$/.test(out.cleanOne.note.trim()) && out.cleanOne.row === null, 'a clean draft has no note and the plain message: ' + JSON.stringify(out.cleanOne));
+  // (c) a tick is only of the words on the screen: wording drafted or changed elsewhere since the page was drawn is not ticked
+  await openComps(v);
+  const shownBefore = (await blk(v, S2)).line;
+  await v.evaluate(pr => localStorage.setItem('draftResult_compare', JSON.stringify({ text: 'This home is superior to yours.', private_note: '', problems: [pr] })), PROB);
+  // another tab drafts this row again (the draft row and the new wording land in the database behind this page)
+  await behind(v, `const c = d.appraisal_comps.find(c => c.id === '${S2}'); c.compare_text = 'This home is superior to yours.'; c.compare_ticked = false;
+    d.appraisal_drafts.push({ id: 'dr-elsewhere', appraisal_id: '${AV}', part: 'compare', result: { text: 'This home is superior to yours.', private_note: '', problems: [${JSON.stringify(PROB)}] }, inputs: { comp: '${S2}', questions: [], facts: [], visit_notes: false }, model: 'x', made_by: '${TIM}', made_at: new Date(Date.now() + 1000).toISOString() });`);
+  await v.click(`#cmpTick-${S2}`, { force: true }); await wait(v, 900);
+  let c2g = await cmpOf(v, S2), b2g = await blk(v, S2);
+  out.guard = { shownBefore, ticked: c2g.compare_ticked, text: c2g.compare_text, tick: b2g.tick, note: b2g.note, kind: b2g.noteKind, line: b2g.line, flags: await flagsOn(v, S2), pill: b2g.pill };
+  expect(/one more bedroom/.test(shownBefore) && c2g.compare_ticked === false && c2g.compare_text === 'This home is superior to yours.', 'wording changed elsewhere is not ticked by a tick on a page that showed other words: ' + JSON.stringify(out.guard));
+  expect(b2g.tick === false && !b2g.pill && /Not ticked: its wording changed since this page was drawn\. Read it again here, then tick it\./.test(b2g.note) && b2g.noteKind === 'err' && /superior to yours/.test(b2g.line), 'he is told, the row shows the newer wording, and nothing is ticked: ' + JSON.stringify(out.guard));
+  expect(out.guard.flags && out.guard.flags[0] === PROB, 'and the newer draft\'s own warning shows with it: ' + JSON.stringify(out.guard.flags));
+  // the words on the screen, unchanged in the database, tick as before
+  await edit(v, `d.appraisal_comps.find(c => c.id === '${S3}').compare_text = 'This home and yours are much alike.';`);
+  await openComps(v);
+  await v.click(`#cmpTick-${S3}`, { force: true }); await wait(v, 700);
+  let c3g = await cmpOf(v, S3), b3g = await blk(v, S3);
+  expect(c3g.compare_ticked === true && b3g.tick === true && b3g.pill, 'wording that is the same in the database ticks as before: ' + JSON.stringify([c3g.compare_ticked, b3g.tick, b3g.note]));
+  // unticking never needs the words to match
+  await behind(v, `d.appraisal_comps.find(c => c.id === '${S3}').compare_text = 'This home and yours are much alike, each in its own way.';`);
+  await v.click(`#cmpTick-${S3}`, { force: true }); await wait(v, 700);
+  c3g = await cmpOf(v, S3);
+  expect(c3g.compare_ticked === false, 'an untick always goes through: ' + c3g.compare_ticked);
+  // (d) the Edit form saved while a move of the scale is still saving: the move still unticks (one queue per comparable)
+  await edit(v, `const c = d.appraisal_comps.find(c => c.id === '${S1}'); c.compare_ticked = false; c.compare_step = null;`);
+  await openComps(v);
+  await v.click(`#cmpEdit-${S1}`); await wait(v, 500);
+  await v.evaluate(() => localStorage.setItem('mockCompDelay', '1200'));
+  await v.evaluate(() => { const t = document.querySelector('#cfTick'); if (!t.checked) t.click(); document.querySelector('#cfSave').click(); });
+  await wait(v, 150);
+  await v.evaluate(id => { const bt = document.querySelector(`#cmpStp-${id} .stp-b[data-stp-v="2"]`); if (bt) bt.click(); }, S1);
+  await wait(v, 5000); await v.evaluate(() => localStorage.removeItem('mockCompDelay'));
+  let c1g = await cmpOf(v, S1);
+  out.race = { step: c1g.compare_step, ticked: c1g.compare_ticked };
+  expect(!(c1g.compare_step === 2 && c1g.compare_ticked === true), 'a move of the scale during an Edit save never leaves the new step beside ticked wording: ' + JSON.stringify(out.race));
+  await V.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify({ errs: ['crash: ' + e.message] })); process.exit(1); });
