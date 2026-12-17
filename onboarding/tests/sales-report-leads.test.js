@@ -1,0 +1,83 @@
+// 068, Tim's side of the Dunedin Sales Report, against the mock database with invented data only ("Robin Rbtest", "12 Rbsample
+// Street"): a lead the report made shows in Leads with where it came from; "Ask Tim to call me" (its step due now) puts it on Home's
+// Needs you; the lead's page has "From the sales report" with what they gave and did there (where they came in, the tick with its
+// date and words, the suburbs looked at, the address and timing, the call and its email); a lead from anywhere else shows none of it;
+// no sideways scroll at 390 px in light and dark. Screenshots: tests/out/sales_report_lead_*.
+const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
+const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
+const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/';
+const out = {}; const errs = [];
+const now = new Date().toISOString(), ago = h => new Date(Date.now() - h * 3600e3).toISOString();
+const AGENT = 'agent-test@example.com';
+const WORDS = "Send me Tim's monthly Dunedin market update by email. Unsubscribe any time.";
+const seed = () => ({
+  properties: [], property_people: [], agreements: [], agreement_people: [], agreement_events: [], signatures: [], lawyer_links: [], aml_files: [], aml_events: [], email_log: [],
+  cancellation_requests: [], prior_agency_notices: [], prelistings: [], agreement_variations: [], property_forms: [], property_offers: [], appraisal_views: [], record_shelf: [],
+  crm_contacts: [{ id: 'C1', kind: 'person', display_name: 'Robin Rbtest', status: 'active', relationship: 'lead', marketing_consent: 'opted_in', aml_status: 'none', created_at: ago(5), updated_at: ago(5) },
+    { id: 'C2', kind: 'person', display_name: 'Sam Rbother', status: 'active', relationship: 'lead', marketing_consent: 'unknown', aml_status: 'none', created_at: ago(9), updated_at: ago(9) }],
+  crm_contact_methods: [{ id: 'M1', contact_id: 'C1', kind: 'email', value: 'rb-robin@example.com', value_norm: 'rb-robin@example.com', is_primary: true, got: 'given', source: 'lead' },
+    { id: 'M2', contact_id: 'C1', kind: 'mobile', value: '029 9999 9901', value_norm: '02999999901', is_primary: true, got: 'given', source: 'lead' }],
+  leads: [{ id: 'L1', kind: 'buyer', status: 'open', place: '', property_id: null, contact_id: 'C1', came_from: 'Dunedin sales report, printed QR code', link: '', told_by: '', said: 'Asked for the Dunedin sales report on 17 Dec 2026. Mainly selling. 17 Dec: Asked Tim to call them.', notes: '', created_at: ago(5), updated_at: ago(1), created_by: 'sales report' },
+    { id: 'L2', kind: 'buyer', status: 'open', place: '', property_id: null, contact_id: 'C2', came_from: 'Facebook group', link: '', told_by: '', said: '', notes: '', created_at: ago(9), updated_at: ago(9), created_by: AGENT }],
+  lead_people: [{ id: 'LP1', lead_id: 'L1', contact_id: 'C1', part: 'buyer', connect_first: true, created_at: ago(5) }, { id: 'LP2', lead_id: 'L2', contact_id: 'C2', part: 'buyer', connect_first: true, created_at: ago(9) }],
+  person_links: [{ id: 'PL1', contact_id: 'C1', source: 'lead', source_id: 'L1', property_id: null, role: null, matched_by: 'new' }, { id: 'PL2', contact_id: 'C2', source: 'lead', source_id: 'L2', property_id: null, role: null, matched_by: 'new' }],
+  crm_tasks: [{ id: 'T1', title: 'Call them: they asked from the sales report', due_at: ago(1), done_at: null, contact_id: 'C1', property_id: null, lead_id: 'L1', source: 'sales_report', created_at: ago(1), updated_at: ago(1) }],
+  report_signups: [{ id: 'S1', first_name: 'Robin', last_name: 'Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', mainly: 'selling', consent: true, consent_at: ago(5), consent_words: WORDS,
+    via: 'print', tag: 'flyer', created_at: ago(5), opened_at: ago(4), last_opened_at: ago(2), open_count: 3, contact_id: 'C1', lead_id: 'L1', suburbs_viewed: ['saint-clair', 'pine-hill-suburbs'],
+    address: '12 Rbsample Street, Rbvale', timing: 'soon', call_asked_at: ago(1), call_mailed_at: ago(1), call_mail_error: null }],
+});
+(async () => {
+  const b = await chromium.launch();
+  const expect = (c, m) => { if (!c) errs.push(m); };
+  const mk = async (w, scheme) => {
+    const ctx = await b.newContext({ viewport: { width: w, height: 844 }, colorScheme: scheme, hasTouch: w < 500, isMobile: w < 500 }); ctx.setDefaultTimeout(8000);
+    await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
+    await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+    await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+    await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
+    await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
+    await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+    const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
+    p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|Failed to fetch|not found/.test(m.text())) errs.push('console: ' + m.text().slice(0, 300)); });
+    return { ctx, p };
+  };
+  const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  const txt = (p, s) => p.evaluate(s => (document.querySelector(s) || {}).innerText || '', s);
+  try {
+    for (const scheme of ['light', 'dark']) {
+      const { ctx, p } = await mk(390, scheme);
+      await p.goto(PB);
+      await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT]);
+      await p.goto(PB); await p.waitForTimeout(1200);
+      const needs = await txt(p, '#pNeeds');
+      expect(/Call them: they asked from the sales report/.test(needs), scheme + ': Home\'s Needs you shows the call request: ' + needs);
+      await p.goto(PB + 'leads'); await p.waitForTimeout(1000);
+      const l1 = await txt(p, 'li[data-lead="L1"]'), l2 = await txt(p, 'li[data-lead="L2"]');
+      expect(/Dunedin sales report, printed QR code/.test(l1), scheme + ': Leads shows where the report\'s lead came from: ' + l1);
+      expect(l2 && !/sales report/i.test(l2), scheme + ': another lead shows no such line');
+      expect(!(await side(p)), scheme + ': Leads, no sideways scroll at 390');
+      await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1200);
+      const f = await txt(p, '#ldReport');
+      out[scheme] = f;
+      expect(/From the sales report/.test(f) && /Printed QR code \(flyer\)/.test(f) && /rb-robin@example\.com/.test(f) && /029 9999 9901/.test(f) && /Mainly selling/.test(f), scheme + ': the fold: who, how they came in');
+      expect(/3 times/.test(f) && /Saint Clair, Pine Hill Suburbs/.test(f) && /12 Rbsample Street, Rbvale/.test(f) && /In the next 6 months/.test(f) && /you were emailed/.test(f), scheme + ': the fold: opens, suburbs looked at, address, timing, the call and its email');
+      expect(f.includes('Yes, ticked') && f.includes(WORDS), scheme + ': the fold: the tick with its date and the exact words');
+      expect(await p.evaluate(() => !!document.querySelector('#ldConnect, [data-pconnect]')), scheme + ': still a lead until "I\'ve connected"');
+      expect(!(await side(p)), scheme + ': the lead\'s page, no sideways scroll at 390');
+      await p.screenshot({ path: 'sales_report_lead_' + scheme + '.png', fullPage: true });
+      await p.goto(PB + 'leads/L2'); await p.waitForTimeout(1000);
+      expect(!(await p.$('#ldReport')), scheme + ': a lead from elsewhere has no sales report fold');
+      // nobody but Tim reads the sign-ups
+      await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
+      const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });
+      expect(r && r.error, scheme + ': a vendor is refused the sign-ups');
+      await ctx.close();
+    }
+  } catch (e) { errs.push('crashed: ' + e.stack); }
+  await b.close();
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})();

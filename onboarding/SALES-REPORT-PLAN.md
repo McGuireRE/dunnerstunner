@@ -54,3 +54,21 @@ Tim gets one email for each "Ask Tim to call me"; the lead shows on Needs you.
 Takes strangers' details on a public page, writes People and Leads, sends email: high effort, full independent review (again after
 any fix), a practice run on live that leaves nothing behind with Tim's "ready", the whole suite on the final commit, pictures at phone
 width, and Tim's own "put it live". The function is deployed pinned to the commit.
+
+## As built (17 Dec 2026, branch claude/project-thread-lo9nla; nothing applied or deployed)
+- The page: `sales-report/index.html`, built by build.py from `onboarding/src/sales-report.html` and `sales-report.js`. One file with
+  its own styles and script (the shared theme, Charts and Photo viewer code inlined), the site's own fonts, no portal bundle and no
+  offline helper. About 30 KB to download.
+- The permalink: https://portal.dunnerstunner.co.nz/sales-report/ (the page's canonical address). It works today at
+  https://packages.dunnerstunner.co.nz/sales-report/. The portal shell (404.html) sends any `/sales-report/` or `/portal/sales-report/`
+  address to the page, keeping `?from=` and the link, so the portal address works once the new 404.html is in the portal repository;
+  copying `sales-report/index.html` there too makes it load directly. A plain folder path keeps working if the site and portal later
+  share one domain. Tags: `?from=print` (or `print-...`) counts as the printed QR code, anything else as online with its tag.
+- The door: `fn/sales_report_handler.ts` and `fn/sales_report.ts`, deployed as `sales-report` with JWT checking off (like offer-public),
+  pinned to the pushed commit. Emails: the person's link (kind sales_report_link) and Tim's "Ask Tim to call me" (sales_report_call),
+  both through sendMail and logged.
+- The database: migration 068 (see 000_schema_reference.md). report_signups needs its row in the central plan's Records map before
+  it goes live.
+- To go live, in order: independent review; practice run of 068 on live inside a rollback block (tests/sales-report-rollback.sql
+  takes the same text); apply 068; deploy `sales-report` pinned to the commit; copy the page and 404.html to the portal repository.
+- Not done: no og:image for Facebook previews yet (needs a picture Tim chooses); the page may be indexed by search engines.

@@ -2230,7 +2230,7 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-g { display: block; min-width: 0; overflow-wrap: anywhere; }
 .ld-g strong, .needs .what.ld-gl strong { display: inline; }
 .needs .ld-goals .ld-step { display: block; max-width: none; text-align: left; margin: 1px 0 0; }
-.ld-with, .ld-doubtmark { display: block; margin: 2px 0 0; }
+.ld-with, .ld-doubtmark, .ld-src { display: block; margin: 2px 0 0; }
 .ld-doubtmark { color: var(--warn); }
 .ld-tag { display: inline-block; font-size: 12.5px; font-weight: 600; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-right: 6px; color: var(--muted); vertical-align: 1px; }
 .needs li.ld-pp { display: block; }
@@ -21837,7 +21837,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => LEADS_TAB === 'all' || g.kind === LEADS_TAB).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
-    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
+    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${/^Dunedin sales report/.test(l.came_from || '') ? `<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     main().innerHTML = `<div class="view-pad" id="ldList">${head}
@@ -22326,12 +22326,38 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
       if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
   }
+  // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
+  const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
+  const RS_TIMING = { soon: 'In the next 6 months', year: 'In 6 to 12 months', watching: 'Just keeping an eye on things' };
+  const rsDay = t => t ? new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Pacific/Auckland' }) : '';
+  const rsSuburb = s => String(s || '').split('-').filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  function reportSignupHTML(s) {
+    const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
+    return `<div class="pf-facts ld-rs">`
+      + f('Asked for it', esc(rsDay(s.created_at)))
+      + f('Came in', esc((s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : '')))
+      + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
+      + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : '', true)
+      + f('Mobile', s.mobile ? `<a href="tel:${esc(String(s.mobile).replace(/[^0-9+]/g, ''))}">${esc(s.mobile)}</a>` : '')
+      + f('Says', esc(RS_MAINLY[s.mainly] || ''))
+      + f('Opened the report', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
+      + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
+      + f('Their address', esc(s.address || ''), true)
+      + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
+      + f('Asked you to call', s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '')
+      + f('Market update', s.consent ? esc('Yes, ticked ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '"') : 'Not ticked', true)
+      + '</div>';
+  }
   // a lead's page: the status and what to do next at the top, the sighting, the property half and the person half
   async function viewLead(id, msg) {
     header('Lead', '', 0); actions(false);
     if (!msg) main().innerHTML = '<div class="loading">Loading...</div>';
     let d = null; try { const { data, error } = await sb.rpc('agent_lead_get', { p_id: id }); if (!error && data) d = data; } catch (_) { }
     if (!d) return viewPortalMissing();
+    // 068: a lead from the Dunedin Sales Report: what they gave and did there (the tick and its words, where they came in, the suburbs
+    // they looked at, their optional answers and the call request), read with agent_report_signups
+    let rsu = [];
+    if (/^Dunedin sales report/.test(d.came_from || '')) { try { const { data } = await sb.rpc('agent_report_signups', { p_lead: id }); if (Array.isArray(data)) rsu = data; } catch (_) { } }
     const p = d.property, c = d.person;
     // a place that is a property file (it became one, or was captured at a file's address): the file keeps its photos, documents,
     // notes and profile; this page keeps the sighting, its people and touches, and one link to the file (second review)
@@ -22402,6 +22428,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${d.said ? `<div class="pf-fact w"><span class="k">What they said</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(d.said)}</span></div>` : ''}
           <div class="pf-fact w"><span class="k">Your notes</span><span class="v" style="font-weight:400;white-space:pre-wrap" id="ldNotesV">${esc(d.notes || 'None yet')}</span></div>
         </div>
+        ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(reportSignupHTML).join('')}</details>` : ''}
         <details class="pf-edit" id="ldSeenFold"><summary>Edit the sighting</summary>
           <label class="f" for="ldEPlace">Place</label><input type="text" id="ldEPlace" maxlength="300" value="${esc(d.place || '')}">
           <div class="row2 stack"><div><label class="f" for="ldEFrom">Where it came from</label><input type="text" id="ldEFrom" maxlength="200" value="${esc(d.came_from || '')}"></div><div><label class="f" for="ldETold">Who told you</label><input type="text" id="ldETold" maxlength="200" value="${esc(d.told_by || '')}"></div></div>

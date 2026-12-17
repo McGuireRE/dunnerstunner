@@ -187,6 +187,17 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     expect(await p.evaluate(() => getComputedStyle(document.querySelector('#chart svg.mk-v.w')).display) === 'block', 'wide: the wide chart');
     await p.screenshot({ path: 'sales_report_suburb_1280.png' });
     await ctx.close();
+    // the shell (404.html, and the portal's not-found page before the page is copied there) sends any address under sales-report/ to the page
+    const shell = fs.readFileSync(path.join(ROOT, '404.html'), 'utf8');
+    for (const [start, host] of [[PK + '/portal/sales-report/?from=print#r=' + TOK, PK], ['https://portal.dunnerstunner.co.nz/sales-report/?from=print#r=' + TOK, PK]]) {
+      calls = [];
+      ({ ctx, p, perr } = await open({ url: 'about:blank' }));
+      await ctx.route(PK + '/portal/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+      await ctx.route('https://portal.dunnerstunner.co.nz/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+      await p.goto(start); await p.waitForSelector('#subList');
+      expect(p.url() === host + '/sales-report/?from=print' && calls.some(c => c.action === 'report' && c.token === TOK), 'the shell sends ' + start.split('#')[0] + ' to the page, with its tag and link: ' + p.url());
+      await ctx.close();
+    }
     // a link that isn't live
     live = false; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK }));

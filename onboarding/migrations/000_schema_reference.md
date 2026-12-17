@@ -1358,3 +1358,37 @@ tests/for-sale-library.test.js, tests/for-sale-library-fixes.test.js, tests/for-
 tests/for-sale-library-fixes3.test.js, tests/for-sale-library-load.test.js, tests/for-sale-library-fixes5.test.js (the fifth review's
 fixes on the panel) and tests/for-sale-library-run-note.test.js (the run note's own scripts against Relab-shaped pages) (the mock mirrors the table, triggers and functions, and reads the market side's candidates as the
 SQL does).
+
+## 068_sales_report.sql (The Dunedin Sales Report, walled, with its permalink, 17 December 2026; written and tested on the local stand-in chain to 063 only, NOT applied)
+Additive: one new table, two widened checks, new functions, and `agent_leads` replaced from its live body with one line added. No
+signed-record guard, trigger or existing policy changes (the rollback test checks the guard's fingerprint before and after).
+- `report_signups` (RLS on; agents read through `report_signups_agent_read`; anon nothing; authenticated read only): one row per email
+  (unique, lower case) that asked for the report. `first_name`, `last_name`, `email`, `mobile` as typed and `mobile_norm`, optional
+  `mainly` (buying | selling | curious), `consent` (starts false) with `consent_at` and `consent_words` (the exact words shown; all three
+  set together or not at all), `via` print | online and `tag` (from `?from=` on the link), `net_hash` (a fingerprint only),
+  `token_hash` (SHA-256 of the link's token; the token itself is never stored: it is base64url(hmac(id, offer_settings.net_salt)), so
+  the same link can be sent again), `sent_count`, `last_sent_at`, `send_error`, `opened_at`, `last_opened_at`, `open_count`,
+  `contact_id`, `lead_id`, `suburbs_viewed`, the optional `address` and `timing` (soon | year | watching) with `more_at`, and
+  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once).
+- `offer_hits` (018) kind check gains report_info, report_signup, report_send, report_spam, report_bad, report_view, report_photos,
+  report_more. `person_links` (028) matched_by gains 'mobile'.
+- Helpers (internal, no grants): `report_consent_words`, `report_suburb`, `report_token`, `report_token_hash`, `report_stamp`,
+  `report_stamp_age`, `report_window`, `report_rows` (the last twelve months of `sales_library_read('prospects')`, homes only, not left
+  out, farms excluded by `ap_is_home`), `report_groups`, `report_look` (header clip, Tim's picture and contact from `site_profile_public`),
+  `report_hit`, `report_by_token`, `report_signup_join` (the person and lead, at the first open of the emailed link).
+- Door functions, service role only (the `sales-report` edge function is the only way in for people with no account):
+  `report_public_open(net)` (teaser figures, the consent words and a signed form stamp), `report_public_signup(p, net, spam)` (bot and
+  rate guards, then the row; answers the token for the door's email), `report_public_mailed(id, kind, error)`,
+  `report_public_report(token, net)` (first open joins the person and lead; answers every home in the window), `report_public_photos`,
+  `report_public_more(token, net, p)` (address, timing, "Ask Tim to call me": the lead's step due now and `call_new` once).
+- `agent_report_signups(lead)` (is_agent, authenticated): the sign-up facts for the lead screen's "From the sales report" fold.
+- `agent_leads` (063's text, live body md5 6046775ead8a5e16e2a75bec6a96b3c7) replaced: each lead also carries `came_from`. Same grants.
+- Records per sign-up: ONE person (email match by person_find; else mobile with a name that fits; else a new relationship lead with a
+  "Same person?" flag when the name or mobile is shared), ONE lead (buyer, no place, came_from "Dunedin sales report, printed QR code |
+  online (tag)", created_by 'sales report'; an open sales report lead of the same person is reused), stays a lead until Tim's "I've
+  connected"; nothing to LockedOn or ActivePipe. An address makes it a seller lead at a profile-only place (never joined to a property
+  file or Removed). Consent yes sets crm_contacts.marketing_consent opted_in with consent_source 'Dunedin sales report' and its date.
+Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, whose live-definition
+functions match live by md5; also meant for the practice run on live), tests/sales-report-fn.test.js (the edge function's door),
+tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and
+came_from), tests/portal-app.test.js (the offline helper leaves sales-report/ alone).
