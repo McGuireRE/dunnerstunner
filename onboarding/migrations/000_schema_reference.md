@@ -1360,50 +1360,52 @@ fixes on the panel) and tests/for-sale-library-run-note.test.js (the run note's 
 SQL does).
 
 ## 068_sales_report.sql (The Dunedin Sales Report, walled, with its permalink, 17 December 2026; written and tested on the local stand-in chain to 063 only, NOT applied)
-Additive: two new tables, two widened checks, new functions, and `agent_leads` replaced from its live body with one line added. Edited
-in place after the independent review of 17 December 2026 (still not applied). No
+Additive: two new tables, one widened check, new functions, and `agent_leads` replaced from its live body with one line added. Edited
+in place after the two independent reviews of 17 December 2026 (still not applied). No
 signed-record guard, trigger or existing policy changes (the rollback test checks the guard's fingerprint before and after).
 - `report_signups` (RLS on; agents read through `report_signups_agent_read`; anon nothing; authenticated read only): one row per email
-  (unique, lower case) that asked for the report. `first_name`, `last_name`, `email`, `mobile` as typed and `mobile_norm`, optional
-  `mainly` (buying | selling | curious), `consent` (starts false) with `consent_at` and `consent_words` (the exact words shown; all three
-  set together or not at all), `via` print | online and `tag` (from `?from=` on the link), `net_hash` (a fingerprint only),
-  `token_hash` (SHA-256 of the link's token; the token itself is never stored: it is base64url(hmac(id, offer_settings.net_salt)), so
-  the same link can be sent again), `sent_count`, `last_sent_at`, `send_error`, `opened_at`, `last_opened_at`, `open_count`,
+  (unique, lower case) that asked for the report. `first_name`, `last_name`, `email`, `mobile` as typed and `mobile_norm` (a NZ mobile
+  02..., or + and a country code from overseas: shape only), optional `mainly` (buying | selling | curious), `wants_update` (the form's
+  tick: they would like the market update; never consent, it only puts the question first on their report), `consent` (starts false;
+  set only by their own tap on the button on their report) with `consent_at` and `consent_words` (the exact words shown with the
+  button; all three set together or not at all), `via` print | online and `tag` (from `?from=` on the link), `net_hash` (a fingerprint
+  only), `token_hash` (SHA-256 of the link's token; the token itself is never stored: it is base64url(hmac(id, offer_settings.net_salt)),
+  so the same link can be sent again), `sent_count`, `last_sent_at`, `send_error`, `opened_at`, `last_opened_at`, `open_count`,
   `contact_id`, `lead_id`, `suburbs_viewed`, the optional `address` and `timing` (soon | year | watching) with `more_at`, and
-  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once), `joined_by` (email | mobile | new: how the first open found
-  the person), `consent_done_at` (the tick dealt with at an open: copied, or left for Tim) and `dismissed_at` (its lead is gone; never
-  made again). Names are stored plain (curly apostrophes and other hyphens made ' and -). A row never opened is deleted 30 days after
-  its last email (in report_public_signup's cleanup).
+  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once) and `dismissed_at` (its lead is gone; never made again).
+  Names are stored plain (curly apostrophes and other hyphens made ' and -). A row never opened is deleted 30 days after its last email
+  (in report_public_signup's cleanup).
 - `report_cache` (RLS on, no policies; anon and authenticated nothing): one row (id 1) with `to_on`, `built_at`, `teaser` (city figures
-  and suburb counts) and `rows` (the report's rows), rebuilt by `report_cached()` at most every five minutes and each new NZ day.
+  and suburb counts) and `rows` (the report's rows), made fresh by `report_cache_fresh()` at most every five minutes and each new NZ day.
+  The teaser reads only `teaser`, the report only `rows`.
 - `offer_hits` (018) kind check gains report_info, report_signup, report_send, report_spam, report_bad, report_view, report_photos,
-  report_more, report_cap (the site's daily cap reached: Tim told once). `person_links` (028) matched_by gains 'mobile'.
-- Helpers (internal, no grants): `report_consent_words`, `report_suburb`, `report_token`, `report_token_hash`, `report_stamp`,
-  `report_stamp_age`, `report_window`, `report_rows` (the last twelve months of `sales_library_read('prospects')`, homes only, not left
-  out, farms excluded by `ap_is_home`), `report_groups`, `report_look` (header clip, Tim's picture and contact from `site_profile_public`),
-  `report_hit`, `report_by_token`, `report_signup_join` (the person and lead, at the first open of the emailed link), `report_name_clean`,
-  `report_named` (a record with a real name), `report_cached`, `report_consent_copy` (the tick to the person at an open).
+  report_more, report_cap (the site's daily cap reached: Tim told once). `person_links` is not changed.
+- Helpers (internal, no grants): `report_consent_ask` (the button's words and the line under it), `report_consent_words` (the two
+  joined: what a yes keeps), `report_suburb`, `report_token`, `report_token_hash`, `report_stamp`, `report_stamp_age`, `report_window`,
+  `report_rows` (the last twelve months of `sales_library_read('prospects')`, homes only, not left out, farms excluded by `ap_is_home`),
+  `report_groups`, `report_look` (header clip, Tim's picture and contact from `site_profile_public`), `report_hit`, `report_by_token`,
+  `report_signup_join` (the person and lead, at the first open of the emailed link), `report_name_clean`, `report_cache_fresh`.
 - Door functions, service role only (the `sales-report` edge function is the only way in for people with no account):
-  `report_public_open(net)` (teaser figures from the cache, the consent words and a signed form stamp), `report_public_signup(p, net,
-  spam)` (bot and rate guards: 5 a network in 10 minutes, 20 a day, 3 emails an address a day, 100 a day across the site with
-  `tell_tim` and Tim's email the first time in a day; then the row; a repeat only resends and never writes over the first typed name,
-  mobile or tick; a yes after opening is kept pending; answers the token for the door's email), `report_public_mailed(id, kind, error)`,
-  `report_public_report(token, net)` (first open joins the person and lead, later opens never; each open copies a pending tick;
-  answers every home in the window from the cache; `more.off` when the lead is gone), `report_public_photos`,
-  `report_public_more(token, net, p)` (address, timing, "Ask Tim to call me": the lead's step due now and `call_new` once).
+  `report_public_open(net)` (prunes report marks over two days old; teaser figures from the cache and a signed form stamp; no consent
+  words), `report_public_signup(p, net, spam)` (bot and rate guards: 5 a network in 10 minutes, 10 a day, 3 emails an address a day, 100
+  a day across the site with `tell_tim` and Tim's email the first time in a day; then the row with the form's tick as `wants_update`; a
+  repeat only resends and never writes anything over; answers the token for the door's email), `report_public_mailed(id, kind, error)`,
+  `report_public_report(token, net)` (first open joins the person and lead, later opens never; never changes consent; answers every home
+  in the window from the cache, `consent_ask`, and `more` with address, timing, call, consent, wants and `off` when the lead is gone),
+  `report_public_photos`, `report_public_more(token, net, p)` (address, timing, the market update yes (`consent`), "Ask Tim to call me":
+  on an open lead that is not a file its step due now; `call_new` once, Tim's email whatever the lead's state).
 - `agent_report_signups(lead)` (is_agent, authenticated): the sign-up facts for the lead screen's "From the sales report" fold.
-- `agent_report_unjoin(link)` (is_agent, authenticated): "Not them" on a sign-up joined by mobile alone: a new person (relationship
-  lead) from what they typed takes this lead, its people row, step, touches, want and owner link; the new email leaves the other record.
 - `agent_leads` (063's text, live body md5 6046775ead8a5e16e2a75bec6a96b3c7) replaced: each lead also carries `came_from`. Same grants.
-- Records per sign-up: ONE person (email match by person_find; else the record with that mobile only when it has a real name that fits,
-  always with a person_links doubt "Joined by mobile only" whose doubt_contact_id is that same record, the email added not primary;
-  else a new relationship lead with a "Same person?" flag when the name or mobile is shared, a nameless record included), ONE lead
-  (buyer, no place, came_from "Dunedin sales report, printed QR code | online (tag)", created_by 'sales report'; an open sales report
-  lead of the same person is reused, except after a join by mobile alone), stays a lead until Tim's "I've connected"; nothing to
-  LockedOn or ActivePipe. An address makes it a seller lead at a NEW profile-only place; an address already on record (a lead's
-  place, a property file, Removed) is kept in the lead's words with no owner link. The consent yes is copied at an open to
-  crm_contacts.marketing_consent opted_in with consent_source 'Dunedin sales report' and its date: never from a join by mobile alone
-  until Tim's "Yes, it's them", never over opted_out, never onto status do_not_contact (a line in leads.notes instead).
+- Records per sign-up: ONE person, joined to someone on record ONLY by the proven email (person_find: the same email with a name that
+  fits; the same email with another name is a separate person with a "Same person?" doubt); anyone else is a new relationship lead with
+  the ordinary "Same person?" flag (lead_possible_same) when the name or mobile is shared, and nothing is written to that other record
+  until Tim's own "Same person" joins them. ONE lead (buyer, no place, came_from "Dunedin sales report, printed QR code | online (tag)",
+  created_by 'sales report'; an open sales report lead of the same person is reused), stays a lead until Tim's "I've connected";
+  nothing to LockedOn or ActivePipe. An address makes it a seller lead at a NEW profile-only place; an address already on record (a
+  lead's place, a property file, Removed) is kept in the lead's words with no owner link. The market update yes (the button on their
+  report, through "more" with their token) sets crm_contacts.marketing_consent opted_in with consent_source 'Dunedin sales report' and
+  its time on the lead's person: never over opted_out, never onto status do_not_contact (a line in leads.notes instead); the form's tick
+  and opening the report never change consent.
 Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, whose live-definition
 functions match live by md5; also meant for the practice run on live), tests/sales-report-fn.test.js (the edge function's door),
 tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and

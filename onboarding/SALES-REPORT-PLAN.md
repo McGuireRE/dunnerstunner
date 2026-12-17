@@ -70,10 +70,13 @@ width, and Tim's own "put it live". The function is deployed pinned to the commi
 - The database: migration 068 (see 000_schema_reference.md). report_signups needs its row in the central plan's Records map before
   it goes live.
 - To go live, in order: independent review; practice run of 068 on live inside a rollback block (tests/sales-report-rollback.sql
-  takes the same text); apply 068; deploy `sales-report` pinned to the commit; copy the page and 404.html to the portal repository.
+  takes the same text); apply 068; deploy `sales-report` pinned to the commit; the cf-connecting-ip spoof check (below) BEFORE the
+  page is announced anywhere; copy the page and 404.html to the portal repository; then the QR code, newsletter and website link.
 - Not done: no og:image for Facebook previews yet (needs a picture Tim chooses); the page may be indexed by search engines.
 
 ## After the independent review (17 Dec 2026, same branch; still nothing applied or deployed)
+(The first two points below, the join by mobile and the tick given at an open, were replaced after the second review: see the next
+section.)
 - A sign-up is joined to someone on record by mobile only when that record has a real name and the name fits, and then always with a
   question for Tim on the lead ("Joined to ... by their mobile only. Is this them?": "Yes, it's them" or "Not them", which makes them a
   new person with that lead). A record with no name is never joined: a new person and a "Same person?" question, as elsewhere.
@@ -95,3 +98,36 @@ width, and Tim's own "put it live". The function is deployed pinned to the commi
   link on this device" on the report.
 - Left for Tim (library data, finding 12): suburb spellings such as Mt Cargill, a "Dunedin" suburb, and an investment block counted as
   a home.
+
+## After the second independent review (17 Dec 2026, same branch; still nothing applied or deployed)
+- No join by mobile (decided in the thread, being confirmed with Tim). A sign-up is joined to someone already on record ONLY by its
+  email, which opening the emailed link proves (person_find's email rule, as everywhere else). When the mobile or the name matches
+  someone else, the sign-up becomes a NEW person and the lead carries the ordinary "Same person?" question (lead_possible_same); Tim's
+  existing "Same person" joins them in one tap. Nothing is written to the other record (no email, owner link, want, consent or
+  connected mark) until he does. So there is no "Joined by mobile only" question, no "Is this them?", no "Not them" and no
+  agent_report_unjoin, and person_links is not changed. Item 5 of Tim's answers ("matched on email or mobile") reads "matched on the
+  proven email; a shared mobile is flagged for Tim" once he confirms.
+- The market update consent: the form's tick only records that they would like it (wants_update), because anyone can type someone
+  else's email into the form. The consent itself is a button on the report, which only the person's own emailed link reaches: "Yes,
+  send me Tim's monthly Dunedin market update", with "By email, once a month. Unsubscribe any time." under it. Their tap goes through
+  the door's "more" with their token, and is kept with the time and those exact words; the person is marked opted in. Ticking the form
+  only puts the question first on the report. Opening the report, or signing up again, never changes consent. An opt-out is never
+  changed and do not contact is never touched: a line in the lead's notes for Tim instead.
+- Limits: at most 10 sign-ups a network a day (was 20), still 5 in 10 minutes and 100 a day across the site. The site cap is a
+  shut-down risk if someone uses many networks; the checks below come first.
+- GO-LIVE STEP, before the page is announced (QR code, newsletter, website): after deploy, send requests with a made-up
+  X-Forwarded-For and a made-up cf-connecting-ip, and make sure the rate-limit marks record the real network (as OFFERS-PLAN.md does for
+  offer-public). If cf-connecting-ip can be set by the caller, the per-network limits must not trust it before going live. If abuse
+  appears once it is live, the switch-on fallback is Cloudflare Turnstile on the form (not built).
+- The form always waits until 3.5 seconds after its stamp arrived before it sends, so a phone's autofill never trips the door's
+  3 second robot check.
+- The teaser reads only the cache's figures, never its rows. Old rate-limit marks are pruned when the page opens as well as at
+  sign-up. "Ask Tim to call me" on a lead Tim has closed (or made a file) makes no step; his email still goes. A mobile from overseas
+  is taken when it starts with + and a country code (its shape only).
+- For Tim (left as it is): an address given on the report is matched to his records by lead_property_for, the shared engine, which
+  matches the address exactly as typed (after tidying). "12 Smith St" and "12 Smith Street, Mornington" may not be seen as the same
+  place, so a sign-up's address can become a new profile-only place beside one he already has. Changing that is a change to the shared
+  engine for every lead, not this report.
+- For Tim (shared engine, not changed): when he joins two records with "Same person", the market update yes stays on the record that
+  is archived (the join moves the lead, its people, steps and wants, but not marketing consent). The sign-up keeps the yes with its
+  time and words on the lead's "From the sales report", so he can see it.
