@@ -13848,7 +13848,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 059: a lead's next step, due today or earlier (open leads that are not files yet), from the same list as Leads
     if (PORTAL) { const LS = await leadsLoad();
       // 061: a person saved as someone new who may be someone already on record: waits for Tim's tap on the lead
-      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: q.other_id && q.other_id === q.contact_id ? `Joined by mobile only: is it ${q.name || 'them'}?` : `Same person as ${q.other_name || 'someone'}?`, where: q.other_id && q.other_id === q.contact_id ? 'A sales report sign-up joined to the record with that mobile' : `${q.name || 'Name not known'}, the person you just saved on a lead`, sub: 'Lead, ' + leadPlace(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
+      LS.forEach(l => (l.doubts || []).forEach(q => needs.push({ what: `Same person as ${q.other_name || 'someone'}?`, where: `${q.name || 'Name not known'}, the person you just saved on a lead`, sub: 'Lead, ' + leadPlace(l), hot: true, doubt: q.link_id, go: () => portalNav('leads/' + l.id) })));
       LS.filter(l => l.status === 'open' && !l.became_file_at && leadDue(l)).forEach(l => needs.push({
       what: l.step.title, where: leadPlace(l), sub: 'Lead, ' + (nzDayOf(l.step.due_at) < nzDayOf(Date.now()) ? 'was due ' : 'due ') + shortDay(l.step.due_at), leadStep: l.id,
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
@@ -22320,18 +22320,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 061: "Same person?" (Tim: a possible match always waits for his tap; nothing joins two people by itself). One compact row: the
   // person saved as someone new, the person already on record, "Same person" (the goal, its step and its touches move to the one on
   // record) and "Someone else" (both stay). Used on the lead, on quick capture's saved view and from Home.
-  // 068: a sign-up joined to a record by its mobile alone (the doubt names the same record): "Yes, it's them" keeps them together (the
-  // shared Same person, which moves nothing); "Not them" makes a new person for them with this goal (agent_report_unjoin)
-  const doubtMobile = x => !!x.other_id && x.other_id === x.contact_id;
-  const doubtRowHTML = x => doubtMobile(x) ? `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Joined to <span translate="no">${esc(x.other_name || 'a record you had')}</span> by their mobile only. Is this them?</strong> ${qm((x.doubt || '') + ' "Yes, it\'s them" keeps this goal on that record. "Not them" makes a new person from the name, email and mobile they typed, with this goal, and takes the new email off that record.')}</p>
-    <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}" data-dkind="mobile">Yes, it's them</button><button class="btn link" type="button" data-dunjoin="${esc(x.link_id)}">Not them</button></div></div>`
-    : `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone')}</span>, the record you already had?</strong> ${qm((x.doubt || 'They may be someone you already had.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches from the record you just saved to the record you already had; "Someone else" keeps them as two people.')}</p>
+  const doubtRowHTML = x => `<div class="ld-doubt" data-doubt="${esc(x.link_id)}"><p class="small"><strong>Same person as <span translate="no">${esc(x.other_name || 'someone')}</span>, the record you already had?</strong> ${qm((x.doubt || 'They may be someone you already had.') + ' Nothing is joined until you say. "Same person" moves this goal, its step and its touches from the record you just saved to the record you already had; "Someone else" keeps them as two people.')}</p>
     <div class="toolbar"><button class="btn ghost" type="button" data-dsame="${esc(x.link_id)}">Same person</button><button class="btn link" type="button" data-dother="${esc(x.link_id)}">Someone else</button></div></div>`;
   function doubtWire(box, after) {
     $$('[data-dsame],[data-dother]', box).forEach(b => b.addEventListener('click', async () => { const same = !!b.dataset.dsame;
-      if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(b.dataset.dkind === 'mobile' ? 'Kept together: it is them.' : same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
-    $$('[data-dunjoin]', box).forEach(b => b.addEventListener('click', async () => {
-      if (await leadCall(b, 'agent_report_unjoin', { p_link: b.dataset.dunjoin })) after('A new person now, with this goal. The record with that mobile keeps its own details.'); }));
+      if (await leadCall(b, 'agent_person_link_resolve', { p_link: b.dataset.dsame || b.dataset.dother, p_same: same })) after(same ? 'Joined: one person now, with their goals together.' : 'Kept as two people.'); }));
   }
   // 068: one sign-up from the Dunedin Sales Report, as facts (the lead's page, "From the sales report")
   const RS_MAINLY = { buying: 'Mainly buying', selling: 'Mainly selling', curious: 'Just curious' };
@@ -22352,8 +22345,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Their address', esc(s.address || ''), true)
       + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
       + f('Asked you to call', s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '')
-      + f('Market update', s.consent ? esc('Yes, ticked ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '"'
-          + (s.consent_done_at ? '' : s.joined_by === 'mobile' ? ' Not on their record: joined by mobile only, so it waits until you say it is them.' : ' Not on their record yet: it goes on when they next open their link.')) : 'Not ticked', true)
+      // the form's tick is only "wanted"; the yes is their own tap on their report (any opt-out or do not contact stays: see the notes)
+      + f('Market update', esc(s.consent ? 'Said yes on their report, ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '"'
+          : s.wants_update ? 'Ticked "would like it" on the form, but has not said yes on their report yet, so nothing is sent' : 'Not asked for'), true)
       + (s.dismissed_at ? f('This goal', esc('Gone since ' + rsDay(s.dismissed_at) + '. Their link still opens the report; nothing is made again.'), true) : '')
       + '</div>';
   }
