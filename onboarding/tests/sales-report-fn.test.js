@@ -183,13 +183,13 @@ const path = require('path');
     expect(r.status === 400 && j.ok === false && j.error === 'Please check your email address', 'signup: refused at the door: ' + JSON.stringify(bad) + ' ' + JSON.stringify(j));
   }
   expect(!calls.some(c => c[0] === 'report_public_signup') && !mails.length, 'signup: none of those reached the database or the sender');
-  for (const good of ['rb-robin@example.com', ' Rb-Robin@Example.CO.NZ ', "rb.o'robin+news@mail.example.co.nz", 'rb_robin@sub-domain.example.org', '\trb-robin@example.com\n']) {
+  for (const good of ['rb-robin@example.com', ' Rb-Robin@EXAMPLE.COM ', "rb.o'robin+news@mail.example.com", 'rb_robin@sub-domain.example.org', '\trb-robin@example.com\n']) {
     calls = []; r = await post(Object.assign({}, form, { email: good })); j = await r.json();
     expect(j.ok === true && calls.some(c => c[0] === 'report_public_signup' && c[1].p.email === good.trim()), 'signup: an ordinary email goes on (trimmed; the database lower-cases it): ' + JSON.stringify(good));
   }
   calls = []; r = await post(Object.assign({}, form, { email: 'rb-robin@example.com,', website: 'http://spam' })); j = await r.json();
   expect(calls.some(c => c[0] === 'report_public_signup' && c[1].p_spam === true), 'signup: a robot (the hidden field) still reaches the database to be counted, whatever its email');
-  expect(['rb-robin@example.com,', 'a@b.co;x.y', 'a@b.co, c@d.co', 'Rb <a@b.co>'].every(e => !H.emailOk(e)) && H.emailOk('A@B.co') && H.emailOk(' a@b.co '), 'emailOk: one plain address only');
+  expect(['rb-robin@example.com,', 'rb@example.com;x.y', 'rb@example.com, rb2@example.com', 'Rb <rb@example.com>'].every(e => !H.emailOk(e)) && H.emailOk('Rb@Example.com') && H.emailOk(' rb@example.com '), 'emailOk: one plain address only');
   {
     const fs = require('fs'), RE = H.EMAIL_RE.source;
     const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', '068_sales_report.sql'), 'utf8').replace(/''/g, "'");

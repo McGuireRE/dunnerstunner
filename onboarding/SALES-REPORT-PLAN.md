@@ -131,3 +131,20 @@ section.)
 - For Tim (shared engine, not changed): when he joins two records with "Same person", the market update yes stays on the record that
   is archived (the join moves the lead, its people, steps and wants, but not marketing consent). The sign-up keeps the yes with its
   time and words on the lead's "From the sales report", so he can see it.
+
+## After the third independent review (17 December 2026, same branch; still nothing applied or deployed)
+- The market update yes and the owner link from a given address go to the sign-up's own person (the one its proven email made or
+  found), never to the lead's "connect with first" person, whom Tim can change. When that person is archived, or Tim has taken them off
+  the lead, no one is changed and a line goes in the lead's notes for Tim.
+- One strict email shape on the page, the door, the database function and the table's own check (no comma, semicolon, space, angle
+  bracket, quote, bracket, colon or backslash, and a real ending such as .co.nz). The door refuses those characters before the database
+  is asked, so one inbox can no longer get many sign-ups by adding a comma.
+- A sign-up joined to someone on record by the proven email never adds the typed mobile to their record (anyone can type someone else's
+  email): "Gave the mobile ... on the form." goes in the lead's own words for Tim, once, and not at all when their record already has
+  that number. A new person still gets the mobile.
+- Limits: beside the /64, an IPv6 caller's /48 is a second daily key for sign-ups: 20 a /48 a day (robots' tries counted). IPv4 has no
+  second key. Only this report's door; offer-public is unchanged.
+- The link email says "Hi there" when the first name has a dot followed by a letter (it could read as a web address) or is over 20
+  characters.
+- An address given on the report reshapes the lead (seller lead at a new place, them its owner) only while Tim has not connected with
+  them; after that it stays in their words. The lead's place words are filled only when empty.

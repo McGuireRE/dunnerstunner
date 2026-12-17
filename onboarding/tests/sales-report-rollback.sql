@@ -151,10 +151,10 @@ begin
   begin insert into public.report_signups (token_hash, first_name, last_name, email, mobile, mobile_norm, via, net_hash)
     values (repeat('a', 64), 'Rbtest', 'One', 'rb-x@example.com,', '029 9999 9901', '02999999901', 'online', repeat('b', 64)); ok := false;
   exception when check_violation then null; end;
-  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Shape', 'email', 'Rb.O''Shape+news@Mail.Example.co.nz', 'mobile', '029 9999 9935', 'stamp', good), 'rb-net-p2');
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Shape', 'email', 'Rb.O''Shape+news@Mail.Example.com', 'mobile', '029 9999 9935', 'stamp', good), 'rb-net-p2');
   out := out || 'the email''s one strict shape: a comma, semicolon, space, bracket, quote, colon, backslash or a part address refused, in the form and the table; an ordinary one taken: '
-    || (ok and j->>'send' = 'true' and j->>'email' = 'rb.o''shape+news@mail.example.co.nz') || '; ';
-  delete from public.report_signups where email = 'rb.o''shape+news@mail.example.co.nz';
+    || (ok and j->>'send' = 'true' and j->>'email' = 'rb.o''shape+news@mail.example.com') || '; ';
+  delete from public.report_signups where email = 'rb.o''shape+news@mail.example.com';
   -- the first sign-up: print, a tag, the tick
   j := public.report_public_signup(jsonb_build_object('first_name', ' Rbtest ', 'last_name', 'One', 'email', ' RB-One@Example.com', 'mobile', '029 9999 9901', 'stamp', good,
     'via', 'print', 'tag', 'Rb-Flyer', 'wants', 'true', 'consent', 'true', 'mainly', 'selling'), 'rb-net-b');

@@ -1,7 +1,7 @@
 -- 068: the Dunedin Sales Report, walled, with its permalink (onboarding/SALES-REPORT-PLAN.md: Tim's answers of 17 December 2026 and
 -- his build go-ahead). Written and tested on the local stand-in chain only; NOT applied. Additive: two new tables (the sign-ups and
 -- a one-row cache of the report's figures), one widened check, new functions, and one function replaced from its live body with one
--- line added (agent_leads, marked 068). Changed after the two independent reviews of 17 December 2026.
+-- line added (agent_leads, marked 068). Changed after the three independent reviews of 17 December 2026.
 --
 -- People with no account never reach a table or a database function: the sales-report edge function (fn/sales_report.ts) is the only
 -- door, and the report_public_* functions below can be run by the service role only.
@@ -16,7 +16,8 @@
 --                           signed-in users), so the same link can be sent again, and only its SHA-256 is kept for looking it up.
 --   report_cache            one row: the report's rows and the teaser's city figures, rebuilt from the Sales library at most every five
 --                           minutes (and each new day), so an anonymous view never runs a whole library read of its own.
---   offer_hits              (018) the public doors' rate-limit marks: its kind check gains the report_* kinds. Nothing else changes.
+--   offer_hits              (018) the public doors' rate-limit marks: its kind check gains the report_* kinds (report_wide: a sign-up from
+--                           an IPv6 /48). Nothing else changes.
 --
 -- Records per sign-up, made at the FIRST open of the emailed link (that open proves the email):
 --   * ONE person (crm_contacts), joined ONLY by the proven email: the person already on record with that email when the name fits
@@ -24,7 +25,9 @@
 --     else is a new person, relationship lead, with the "Same person?" flag when someone on record shares the name or the mobile
 --     (lead_possible_same, 061): a mobile or a name is typed, never proven, so it never joins anyone by itself, and nothing is written
 --     to that other record (no email, owner link, want, consent or connected mark) until Tim's own "Same person" joins them. The email
---     and mobile are added to the person as given (lead_method, 059).
+--     is added to the person as given (lead_method, 059); the mobile too on a NEW person only. A person found by the proven email never
+--     gets the typed mobile on their record: "Gave the mobile ... on the form." goes in the lead's own words instead (unless their record
+--     already has that number).
 --   * ONE lead (leads), kind buyer with no place (a buyer-style lead: leads_check), came_from "Dunedin sales report, printed QR code" or
 --     "..., online", with the person to connect with first (lead_people, person_links). A person with an open sales report lead keeps
 --     that one. They stay a lead until Tim's own "I've connected" (lead_stamp_connected: a person already a contact, found by the proven
@@ -32,19 +35,25 @@
 --     open, the sign-up is marked dismissed.
 --   * The market update: the form's tick is only "wanted" (it puts the question first on their report). The consent itself is their
 --     own tap on "Yes, send me Tim's monthly Dunedin market update" on the report, sent with their link's token ("more"): kept with the
---     time and the exact words shown, and the person marked opted in. Never over an opt-out, and never onto anyone marked do not
---     contact (a line in the lead's notes for Tim instead). Opening the report never changes consent.
---   * Their address (optional): the lead becomes a seller lead at a place marked profile only (lead_property_for, 059), with them as
---     its owner from the lead, ONLY when that place is new; an address already on Tim's records (a lead's place, a property file or
---     Removed) is never joined: it is kept in their words for Tim.
+--     time and the exact words shown, and the sign-up's own person (the one its proven email made or found, report_signups.contact_id)
+--     marked opted in: never the lead's person to connect with first, whom Tim can change. Never over an opt-out, never onto anyone
+--     marked do not contact, and no one at all when that person is archived or no longer one of the lead's people (a line in the lead's
+--     notes for Tim instead). Opening the report never changes consent.
+--   * Their address (optional): the lead becomes a seller lead at a place marked profile only (lead_property_for, 059), with the
+--     sign-up's own person as its owner from the lead, ONLY when that place is new and the lead is still as the report made it (open,
+--     buyer-style with no property, not yet connected, that person still on it); the lead's place words are filled only when empty. An
+--     address already on Tim's records (a lead's place, a property file or Removed), or given once the lead is connected, is never
+--     joined: it is kept in their words for Tim (and a line in the notes when that person is off the lead or archived).
 --   * "Ask Tim to call me": the door emails Tim once; on an open lead, its next step is due now (Needs you).
 --
 -- Rate limits and the bot guard (report_public_signup): a hidden field, a form stamp from "open" (signed with the salt) that must be at
 -- least 3 seconds and at most a day old, 5 sign-ups a network in 10 minutes and 10 a day (the door gives an IPv6 caller's /64 as its
--- network), 3 emails to one address a day, 100 a day across the site (the first refusal of a day hands the door Tim's email, so he
--- hears once); every field bounded. Opening the report: 120 a network an hour; photos 300 a network an hour; the optional steps 20 a
--- link an hour. A token that isn't live is counted per network (at most 30 an hour recorded) and never blocks a live one. Marks older
--- than two days are pruned at each open and sign-up. A sign-up never opened is deleted 30 days after its last email.
+-- network), 20 a day from one IPv6 /48 whichever /64 in it (the door gives the /48 as p_wide; marks of kind report_wide), 3 emails to
+-- one address a day, 100 a day across the site (the first refusal of a day hands the door Tim's email, so he hears once); every field
+-- bounded, and the email one strict shape (the same on the page, the door and the table's check). Opening the report: 120 a network
+-- an hour; photos 300 a network an hour; the optional steps 20 a link an hour. A token that isn't live is counted per network (at most
+-- 30 an hour recorded) and never blocks a live one. Marks older than two days are pruned at each open and sign-up. A sign-up never
+-- opened is deleted 30 days after its last email.
 
 -- ═══════════════ the sign-ups ═══════════════
 create table public.report_signups (
@@ -409,9 +418,10 @@ end $$;
 
 -- more: the optional steps, onto the same person and lead, with the person's own link. {address, timing, call, consent}. The market
 -- update yes ({consent: true}, from the button on their report) is kept on the sign-up with the time and the exact words shown, and the
--- lead's person is marked opted in: never over an opt-out, never onto anyone marked do not contact (a line in the lead's notes for Tim
--- instead). A call request puts an open lead's next step due now (Needs you); the first one hands the edge function what Tim's email
--- needs (call_new), and a repeat never emails him again.
+-- sign-up's own person (never the lead's person to connect with first, whom Tim can change) is marked opted in: never over an opt-out,
+-- never onto anyone marked do not contact, and no one when that person is archived or no longer one of the lead's people (a line in the
+-- lead's notes for Tim instead). A call request puts an open lead's next step due now (Needs you); the first one hands the edge
+-- function what Tim's email needs (call_new), and a repeat never emails him again.
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
   t public.crm_tasks; lines text := ''; prof uuid; c public.crm_contacts; why text; onlead boolean; note text;

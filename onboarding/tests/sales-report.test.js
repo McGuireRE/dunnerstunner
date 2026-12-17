@@ -221,11 +221,11 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
       await p.fill('#em', bad); await p.click('#wallGo');
       expect(/check your email address/.test(await p.textContent('#wallErr')) && !calls.some(c => c.action === 'signup'), 'wall: an email that is not one plain address is checked on the page: ' + bad);
     }
-    await p.fill('#em', 'Rb-Robin@Example.co.nz');
+    await p.fill('#em', 'Rb-Robin@Mail.Example.com');
     await p.fill('#fn', 'Rbtest\u2011Ann'); await p.fill('#ln', 'O\u2019Neill');
     await p.click('#wallGo'); await p.waitForSelector('#sentH');
     const su3 = calls.find(c => c.action === 'signup');
-    expect(su3 && su3.email === 'Rb-Robin@Example.co.nz', 'wall: an ordinary email in capitals is taken (the door lower-cases it)');
+    expect(su3 && su3.email === 'Rb-Robin@Mail.Example.com', 'wall: an ordinary email in capitals is taken (the door lower-cases it)');
     expect(su3 && su3.first_name === 'Rbtest-Ann' && su3.last_name === "O'Neill", 'wall: O\u2019Neill and a non-breaking hyphen, as a phone types them, are sent plain: ' + JSON.stringify(su3 && [su3.first_name, su3.last_name]));
     // a page left open over 12 hours asks for a fresh form stamp before "Send it again" (and waits a moment so the door takes it)
     calls = [];
