@@ -1257,7 +1257,7 @@ Additive: three new columns and two functions replaced with only what must chang
 Tests: tests/compare-scale-rollback.js/.sql (local stand-in chain to 065; also meant for the practice run on live),
 tests/appraisal-compare-scale.test.js (the mock seals look 12 with the same step rule, never the chips).
 
-## 067_for_sale_library.sql (The For-sale list, 17 December 2026, revised the same day after three independent reviews, for Tim's 5:00pm ask to type in addresses and have their details loaded, and after a fifth review; written and tested on the local stand-in chain to 066 only, NOT applied)
+## 067_for_sale_library.sql (The For-sale list, 17 December 2026, revised the same day after three independent reviews, for Tim's 5:00pm ask to type in addresses and have their details loaded, and after a fifth and a sixth review; written and tested on the local stand-in chain to 066 only, NOT applied)
 Additive: one new table, two new columns, internal helpers and triggers, twelve functions for Tim, and one function replaced with only
 the two new columns. No existing row, policy, grant or trigger changes; sealing (`appraisal_snapshot_build`), `guard_appraisal_comp`,
 signing and fingerprints untouched.
@@ -1324,23 +1324,28 @@ signing and fingerprints untouched.
   "Paste a pack instead" fold), `agent_for_sale_request(appraisal, addresses text[])` ("Type in the addresses": up to 20, 3 to 300
   characters, the suburb after the last comma (a city, postcode or country after it left off), else refused "Add the suburb, e.g. 14
   Sample Street, Saint Clair"; each filed as offered for the appraisal and waiting; one already for sale not added again (already, with
-  on_this); one only offered with its figures offered here too and reported in already (offered true: the panel ticks it ready),
-  never put back to waiting; one only offered and still waiting or not found asked again and offered here too; refused unless the
+  on_this); one only offered with its figures (at least one number or date) offered here too and reported in already (offered true:
+  the panel ticks it ready), never put back to waiting; one only offered and still waiting, not found, or with no figure at all asked
+  again and offered here too; refused unless the
   appraisal is a draft or ready: "This appraisal isn't being prepared any more. Make an updated version to add homes"; returns {asked,
   already, refused}, each reason plainly), `agent_for_sale_waiting()` (for Claude's run, FOR-SALE-LOAD-RUN.md: every typed address still waiting on a draft or
   ready appraisal, oldest first: id, address, suburb, appraisal_id), `agent_for_sale_fill(id, fields, source)` (for Claude's run: one
   waiting address's method, price, listed_on, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, agency, ad_text, listing_id,
   source_url from relab (reinz accepted for when REINZ has been checked as a source; the run reads Relab only), each marked with that
   source, fill_asked_at cleared, the source recorded in field_sources.fill; a field Tim corrected is kept; a listing number another row
-  has is left off; refused when nothing was read (no figure and no listing number: "Nothing was read for it: mark it not found
-  instead") or the listing date is in the future ("The date listed can't be in the future"); or {not_found, why} (no why: "Not found
-  on Relab"), and the panel says "Not found: why" and offers "Type it in" and "Remove"; the same checks and plain words as
+  has is left off; refused when nothing was read (no number or date: price, listed_on, bedrooms, bathrooms, living_areas, floor_m2,
+  land_m2 or cv; words, a link or a listing number alone are not a reading: "Nothing was read for it: mark it not found instead"),
+  when the listing date is in the future ("The date listed can't be in the future") or over 12 months ago ("The date listed is over
+  12 months ago, so it isn't a current listing: mark it not found instead"); or {not_found, why} (no why: "Not found on Relab"), and
+  the panel says "Not found: why" for a not-found reason, "Couldn't load: why" for any other (e.g. "Couldn't read Relab's page"),
+  and offers "Type it in" and "Remove"; the same checks and plain words as
   agent_for_sale_offer; the row stays offered until Tim ticks it; each row as drawn carries fill waiting | not_found, fill_why, and
   fill_source relab | reinz once loaded or looked for, so the panel names only the source used, e.g. "Loaded from Relab"),
   `agent_for_sale_remove(appraisal, id)` ("Remove" on a typed address still waiting or not found: offered for another appraisal too,
   it only leaves this appraisal's panel; else withdrawn as Tim's removal, field_sources.withdrawn {source tim, at, why removed}, any
-  listing number let go, never on the list page; refused plainly on one with its figures, one already ticked, one removed already, or
-  one not offered for this appraisal),
+  listing number let go, never on the list page; refused unless the appraisal is a draft or ready, in the same words as typing (the
+  panel shows no Remove then), and plainly on one with its figures, one already ticked, one removed already, or one not offered for
+  this appraisal),
   `agent_for_sale_needs()` (appraisals with status draft or ready only: each listed comparable whose row has sold, until swapped or left;
   one `sales_library_read` call), `agent_comp_for_sale_swap(comp)` and `agent_comp_sold_seen(comp)` (draft or ready only, refused
   plainly otherwise).

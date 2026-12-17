@@ -23,6 +23,8 @@ declare out text := ''; x text; j jsonb; e jsonb; n int; ok boolean; td date := 
   e1 uuid; e2 uuid; e3 uuid; u14 uuid; u16 uuid; u17 uuid; u18 uuid; u19 uuid; u20 uuid; sm uuid; w jsonb;
   -- the fifth review's fixes
   e4 uuid; e5 uuid; v1 uuid; v2 uuid; v3 uuid; v4 uuid; v5 uuid;
+  -- the sixth review's fixes
+  y1 uuid; y2 uuid; y3 uuid; y4 uuid;
 begin
   -- ── before 067: an appraisal sent with 066's sealing (look 12), holding a home for sale and a sale ──
   insert into public.agents (email, name) values ('rb-agent@example.com', 'RB Agent');
@@ -873,5 +875,56 @@ begin
   out := out || '(V7) Remove: not Tim refused; signed in yes, anon and public no, security definer: ' || (ok and has_function_privilege('authenticated', 'public.agent_for_sale_remove(uuid,uuid)', 'execute')
     and not has_function_privilege('anon', 'public.agent_for_sale_remove(uuid,uuid)', 'execute') and not has_function_privilege('public', 'public.agent_for_sale_remove(uuid,uuid)', 'execute')
     and (select prosecdef from pg_proc where oid = 'public.agent_for_sale_remove(uuid,uuid)'::regprocedure)) || '; ';
+  -- ── (W) the sixth review's fixes ──
+  perform set_config('request.jwt.claims', agent, true);
+  -- (W4) a listing date more than 12 months ago is refused in plain words (an old listing never filed as current), nothing changed;
+  -- 12 months ago to the day is fine
+  j := public.agent_for_sale_request(e4, array['40 Rbold Road, Rbvale']); y1 := (j->'asked'->0->>'id')::uuid;
+  select md5(to_jsonb(h)::text) into x from public.for_sale_homes h where id = y1;
+  ok := y1 is not null;
+  begin perform public.agent_for_sale_fill(y1, jsonb_build_object('price', 500000, 'listed_on', ((td - interval '12 months')::date - 1)::text), 'relab'); ok := false;
+    exception when others then ok := ok and sqlerrm = 'The date listed is over 12 months ago, so it isn''t a current listing: mark it not found instead'; end;
+  begin perform public.agent_for_sale_fill(y1, jsonb_build_object('bedrooms', 3, 'listed_on', (td - 800)::text), 'relab'); ok := false;
+    exception when others then ok := ok and sqlerrm = 'The date listed is over 12 months ago, so it isn''t a current listing: mark it not found instead'; end;
+  out := out || '(W4) a listing date over 12 months ago refused plainly, nothing changed: ' || (ok and (select md5(to_jsonb(h)::text) from public.for_sale_homes h where id = y1) = x) || '; ';
+  begin j := public.agent_for_sale_fill(y1, jsonb_build_object('price', 500000, 'listed_on', ((td - interval '12 months')::date)::text), 'relab'); exception when others then j := null; end;
+  out := out || '(W4) 12 months ago to the day is fine: ' || exists (select 1 from public.for_sale_homes where id = y1 and listed_on = (td - interval '12 months')::date
+    and fill_asked_at is null and price = 500000) || '; ';
+  -- (W6) a fill with only words (agency, method, ad text), a link or a listing number, and no number or date, is not "read": refused
+  j := public.agent_for_sale_request(e4, array['41 Rbbare Road, Rbvale']); y2 := (j->'asked'->0->>'id')::uuid;
+  select md5(to_jsonb(h)::text) into x from public.for_sale_homes h where id = y2;
+  ok := y2 is not null;
+  begin perform public.agent_for_sale_fill(y2, '{"agency": "RB Realty Ltd"}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'Nothing was read for it: mark it not found instead'; end;
+  begin perform public.agent_for_sale_fill(y2, '{"method": "Enquiries over"}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'Nothing was read for it: mark it not found instead'; end;
+  begin perform public.agent_for_sale_fill(y2, '{"listing_id": "RBL-W6"}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'Nothing was read for it: mark it not found instead'; end;
+  begin perform public.agent_for_sale_fill(y2, '{"method": "Auction", "agency": "RB Realty Ltd", "ad_text": "RB words.", "listing_id": "RBL-W6", "source_url": "https://relab.co.nz/rb"}', 'relab'); ok := false;
+    exception when others then ok := ok and sqlerrm = 'Nothing was read for it: mark it not found instead'; end;
+  out := out || '(W6) only agency, only method, only a listing number, or words and a link with no number or date: refused, nothing changed: '
+    || (ok and (select md5(to_jsonb(h)::text) from public.for_sale_homes h where id = y2) = x) || '; ';
+  begin j := public.agent_for_sale_fill(y2, '{"method": "Auction", "agency": "RB Realty Ltd", "living_areas": 2}', 'relab'); exception when others then j := null; end;
+  out := out || '(W6) one number with them is enough: ' || exists (select 1 from public.for_sale_homes where id = y2 and living_areas = 2 and method = 'Auction' and fill_asked_at is null) || '; ';
+  -- (W5) typed again: an offered row with no figures at all (only words, as loaded before this fix) is asked for again, never "already
+  -- here with its details"
+  j := public.agent_for_sale_request(e4, array['42 Rbempty Road, Rbvale']); y3 := (j->'asked'->0->>'id')::uuid;
+  update public.for_sale_homes set fill_asked_at = null, method = 'Auction', agency = 'RB Realty Ltd', listing_id = 'RBL-W5',
+      field_sources = field_sources || '{"fill": {"source": "relab", "not_found": false}}' where id = y3;
+  j := public.agent_for_sale_request(e1, array['42 Rbempty Road, Rbvale']);
+  out := out || '(W5) typed again with no figures: asked again (known), not already there, offered here too: ' || coalesce(jsonb_array_length(j->'already') = 0
+    and j->'asked'->0->>'id' = y3::text and (j->'asked'->0->>'known')::boolean
+    and exists (select 1 from public.for_sale_homes where id = y3 and status = 'offered' and fill_asked_at is not null and not (field_sources ? 'fill') and offered_for = e4 and offered_for_more = array[e1]), false) || '; ';
+  j := public.agent_for_sale_request(e1, array['31 Rbready Road, Rbvale']);
+  out := out || '(W5) one with a figure still already there: ' || coalesce((j->'already'->0->>'offered')::boolean and jsonb_array_length(j->'asked') = 0, false) || '; ';
+  -- (W7) Remove: only while the appraisal is being prepared (draft or ready), in the same words as typing; nothing changed
+  j := public.agent_for_sale_request(e4, array['43 Rbleft Road, Rbvale']); y4 := (j->'asked'->0->>'id')::uuid;
+  select md5(to_jsonb(h)::text) into x from public.for_sale_homes h where id = y4;
+  ok := y4 is not null;
+  update public.appraisal_views set status = 'presented' where id = e4;
+  begin perform public.agent_for_sale_remove(e4, y4); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal isn''t being prepared any more. Make an updated version to add homes'; end;
+  update public.appraisal_views set status = 'archived' where id = e4;
+  begin perform public.agent_for_sale_remove(e4, y4); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal isn''t being prepared any more. Make an updated version to add homes'; end;
+  out := out || '(W7) Remove refused on a presented or archived appraisal, nothing changed: ' || (ok and (select md5(to_jsonb(h)::text) from public.for_sale_homes h where id = y4) = x) || '; ';
+  update public.appraisal_views set status = 'ready' where id = e4;
+  begin j := public.agent_for_sale_remove(e4, y4); exception when others then j := '{}'; end;
+  out := out || '(W7) ready again: removed: ' || coalesce(j->>'removed' = 'list' and exists (select 1 from public.for_sale_homes where id = y4 and status = 'withdrawn'), false) || '; ';
   raise exception 'ROLLBACK %', out;
 end $t$;
