@@ -1,7 +1,8 @@
 -- 067: the For-sale list (job b2, Tim, 17 December 2026: all six "yes", and "i won't be approaching relab"). One list of every home
 -- for sale Tim has put on an appraisal, offered first next time he appraises nearby; marked sold when the Saturday REINZ update files
--- its sale; "Still for sale?" after 12 weeks rather than dropped. Homes come in from Relab only as Tim picks them for an appraisal, never
--- a sweep of every listing. homes.co.nz is only ever a button Tim opens himself: nothing here reads it or any listing site.
+-- its sale; "Still for sale?" after 12 weeks rather than dropped. Homes come in only as Tim picks them for an appraisal (the addresses
+-- he types, their details loaded by Claude from REINZ or Relab; or a pack), never a sweep of every listing. homes.co.nz is only ever a
+-- button Tim opens himself: nothing here reads it or any listing site.
 --
 -- Additive only. One new table, two new nullable columns on appraisal_comps, six new triggers (and the table's touch trigger), new functions, and
 -- agent_appraisal_new_version replaced with only the two new columns added to the comparables it copies. No existing row is written or
@@ -16,6 +17,11 @@
 -- Revised a third time the same day after a third review: a home that lets go of a sale through its own change (Back on the market, or
 -- Tim correcting its address, listing number or listing date) frees it for the other homes at once (for_sale_homes_released); the
 -- list's own "withdrawn" records why (the sale removed, or no longer fitting); a race in the market-side recheck skips that home.
+-- Changed the same day for Tim's ask at 5:00pm ("i would like to be able to type in addresses and have all the details loaded into the
+-- report. the point is reduce time spent producing a CMA"): addresses typed on the panel (agent_for_sale_request) wait for Claude
+-- (fill_asked_at), whose run (onboarding/FOR-SALE-LOAD-RUN.md) reads them (agent_for_sale_waiting) and fills them from REINZ or Relab
+-- (agent_for_sale_fill), or marks one not found; the pack stays, under a fold. And the fourth review's note: the comments on the
+-- market-side recheck's skip now say how long a skipped home stays as it was.
 --
 --   for_sale_homes          one row per home on the market: address and suburb (addr_key worked out by 054's sales_addr_key, as a sale's),
 --                           listing_id (REINZ's listing number, unique when given), status offered | for_sale | sold | withdrawn, offered_for
@@ -28,7 +34,9 @@
 --                           unmarked } when Tim said a sale wasn't this home's; withdrawn: { source tim | auto, at, why }, auto when the list
 --                           itself kept an older listing as withdrawn, why sale_removed | no_longer_fits), note (Tim's private note), sale_id (market_sales, set when
 --                           marked sold, on delete set null), sold_marked_at, not_sale_ids (sales Tim said aren't this home's: never used to
---                           mark it sold again), checked_on (the day Tim last said "Still for sale"), created_at, updated_at. At most one
+--                           mark it sold again), checked_on (the day Tim last said "Still for sale"), fill_asked_at (an address Tim typed,
+--                           waiting for Claude to load its details: only while offered; cleared when they arrive, when Claude marks it not
+--                           found, field_sources.fill { source, at, not_found, why }, or when Tim ticks or types it), created_at, updated_at. At most one
 --                           open row (offered or for_sale) per addr_key. RLS on: Tim (is_agent) reads; nobody writes directly; anon nothing.
 --                           It is NOT market_sales: it never reaches medians, market charts, the past year's sales, the Sales library list
 --                           or the DwellHub send, which all read market_sales only.
@@ -50,8 +58,8 @@
 --                           or the sale no longer fits) goes back to for_sale and is matched afresh, or to withdrawn (field_sources.withdrawn
 --                           source auto, why sale_removed when the sale is gone from market_sales, else no_longer_fits) when the home is on the
 --                           list again under a newer listing (one open row per address), so removing a sale is never refused because of this
---                           list. offered_for and
---                           offered_for_more are kept only while offered, sale_id and sold_marked_at only while sold.
+--                           list. offered_for,
+--                           offered_for_more and fill_asked_at are kept only while offered, sale_id and sold_marked_at only while sold.
 --   appraisal_comps_b_forsale (before insert or update on appraisal_comps; by name after 054's appraisal_comps_a_library and before 034's
 --                           appraisal_comps_guard): a comparable with status listed and no for_sale_id is filed: linked to the open row with
 --                           the same addr_key (an offered row becomes for_sale; the row's blanks are filled from the comparable), else a new
@@ -67,8 +75,11 @@
 --   for_sale_sales_recheck(ids) (internal) the market side of THE RULE for the sales named, each as corrected: first a row a sale marked
 --                           sold that it no longer fits loses it (for_sale_homes_rules then puts it back on the market), then each row
 --                           for_sale with its listing number or address takes its newest fitting sale. Sold rows first, so a sale moving
---                           from one home to another reaches the second whatever the ids. A home whose write meets a unique_violation (a
---                           race) is skipped and left as it was, never the database's message to Tim.
+--                           from one home to another reaches the second whatever the ids. A home whose write meets a unique_violation (only
+--                           possible when two saves land at the same moment) is skipped and left as it was, never the database's message to
+--                           Tim: a sold home skipped this way keeps its sale until its address, suburb, listing number, listing date or
+--                           not-this-home's sales change, or the sale is filed again; a home for sale skipped this way is matched at its next
+--                           write, or when the sale is filed again.
 --   for_sale_homes_released (after update on for_sale_homes, when old.sale_id is set and sale_id changes; a plain after update, since the
 --                           rules trigger clears sale_id without it in the SET list): the recheck for the sale the row let go of, so Back on
 --                           the market, or Tim correcting the home's address, listing number or listing date, gives that sale to another home
@@ -88,9 +99,10 @@
 --                                      sales read in one sales_library_read call.
 --     agent_for_sale_near(appraisal)   the Add panel: offered for this appraisal (offered_for, or in offered_for_more), then this suburb and
 --                                      the suburbs joined with it (suburb_groups mode one_suburb), then the rest of the list's homes for sale;
---                                      never one already on it, and never one a pack offered only for other appraisals.
+--                                      never one already on it, and never one a pack offered only for other appraisals. Each row's fill
+--                                      (from for_sale_json) says waiting or not_found (with fill_why) for an address Tim typed in.
 --     agent_comp_from_for_sale(appraisal, ids)  adds listed comparables from list rows (copying their figures, linked), refused on a sent
---                                      appraisal; returns the new comparables and the photos to copy ({ comp, from }), only one for a listing
+--                                      appraisal; a typed address still waiting for its details is skipped ("Its details are still loading"); returns the new comparables and the photos to copy ({ comp, from }), only one for a listing
 --                                      over 12 months old (REINZ licence: all images but one gone 12 months after the listing date): the
 --                                      cover when one is, else the first.
 --     agent_for_sale_save(id, fields)  Tim's corrections (address and suburb too: refused plainly when another open row has that address)
@@ -101,6 +113,18 @@
 --                                      by Tim updated and reported as known (an offered row stays offered for its appraisal and is offered
 --                                      for this one too, in offered_for_more). Nothing reaches the appraisal without Tim's tick. A home it
 --                                      can't read is reported in plain words (the field's own name), never the database's message.
+--     agent_for_sale_request(appraisal, addresses)  "Type in the addresses": up to 20, each with its suburb after the last comma (else
+--                                      refused: "Add the suburb, e.g. 14 Sample Street, Saint Clair"; 3 to 300 characters), filed as offered
+--                                      for the appraisal and waiting (fill_asked_at); one already for sale is not added again (already, with
+--                                      on_this when it is on this appraisal); one only offered is asked again and offered here too. Refused
+--                                      on a sent appraisal. Returns { asked, already, refused }, each reason in plain words.
+--     agent_for_sale_waiting()         for Claude's run: every typed address still waiting, on a draft or ready appraisal, oldest first
+--                                      ({ id, address, suburb, appraisal_id }).
+--     agent_for_sale_fill(id, fields, source)  for Claude's run: one waiting address's figures (method, price, listed_on, bedrooms, bathrooms,
+--                                      living_areas, floor_m2, land_m2, cv, agency, ad_text, listing_id, source_url) from reinz or relab,
+--                                      each marked with that source, fill_asked_at cleared; never a field Tim corrected (kept); a listing
+--                                      number another row has is left off; or { not_found, why }: "Not found on REINZ or Relab". The same
+--                                      checks and plain words as agent_for_sale_offer. The row stays offered until Tim ticks it.
 --     agent_for_sale_needs()           Needs you: on appraisals with status draft or ready (never presented, archived or sent), each listed
 --                                      comparable whose list row has sold, until "Leave it" or the swap, with the sale's date and price, all
 --                                      sales read in one sales_library_read call.
@@ -158,6 +182,7 @@ create table public.for_sale_homes (
   sold_marked_at timestamptz,
   not_sale_ids uuid[] not null default '{}' check (cardinality(not_sale_ids) <= 50),
   checked_on date,
+  fill_asked_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint for_sale_homes_offered_check check ((offered_for is null and cardinality(offered_for_more) = 0) or status = 'offered')
@@ -296,6 +321,11 @@ begin
     'withdrawn_why', case when h.status = 'withdrawn' and h.field_sources->'withdrawn'->>'source' = 'auto' then coalesce(h.field_sources->'withdrawn'->>'why', 'sale_removed') end,
     'newer_open', h.status = 'withdrawn' and exists (select 1 from public.for_sale_homes x where x.id <> h.id and x.status in ('offered', 'for_sale') and x.addr_key = h.addr_key),
     'ask', h.status = 'for_sale' and td - greatest(h.listed_on, h.checked_on, (h.created_at at time zone 'Pacific/Auckland')::date) >= 84,
+    -- an address Tim typed in (agent_for_sale_request), while offered: waiting for Claude to load its details, or not found on REINZ or
+    -- Relab (with Claude's plain reason), else null
+    'fill', case when h.status <> 'offered' then null when h.fill_asked_at is not null then 'waiting'
+      when h.field_sources->'fill'->>'not_found' = 'true' then 'not_found' end,
+    'fill_why', case when h.status = 'offered' and h.fill_asked_at is null and h.field_sources->'fill'->>'not_found' = 'true' then h.field_sources->'fill'->>'why' end,
     'appraisals', (select count(distinct c.appraisal_id) from public.appraisal_comps c where c.for_sale_id = h.id),
     'photos_n', jsonb_array_length(public.for_sale_photos(h.id)), 'sale', sale);
 end $$;
@@ -342,8 +372,9 @@ begin
     if new.status = 'withdrawn' then new.field_sources := new.field_sources || jsonb_build_object('withdrawn', jsonb_build_object('source', 'auto', 'at', now(),
       'why', case when exists (select 1 from public.market_sales s where s.id = old.sale_id) then 'no_longer_fits' else 'sale_removed' end)); end if;
   end if;
-  -- offered_for and offered_for_more only while offered (not yet Tim's); a sale only while sold
-  if new.status <> 'offered' then new.offered_for := null; new.offered_for_more := '{}'; end if;
+  -- offered_for, offered_for_more and fill_asked_at (waiting for Claude to load its details) only while offered (not yet Tim's); a
+  -- sale only while sold
+  if new.status <> 'offered' then new.offered_for := null; new.offered_for_more := '{}'; new.fill_asked_at := null; end if;
   if new.status <> 'sold' then new.sale_id := null; new.sold_marked_at := null; end if;
   -- a home for sale whose sale is already in market_sales is sold, whichever way it got here (a new row, an offered home Tim ticked, a
   -- corrected address, date or listing number, back on the market). A home only offered (Tim hasn't ticked it) is never marked sold.
@@ -468,8 +499,11 @@ create trigger appraisal_media_for_sale after insert on public.appraisal_media f
 -- for_sale_homes_rules puts it back on the market and matches it afresh; then each home for sale with the sale's listing number or
 -- address (never one only offered: Tim hasn't ticked it) takes its newest fitting sale. Releases come first (sold rows before rows for
 -- sale), so a sale moving from one home to another always reaches the second, whatever the rows' ids. Each home's write is its own
--- step: one that meets another row's address or listing number at the same moment (a unique_violation from a race) is skipped and left
--- as it was (its next write matches it again), so a race never ends Tim's save with the database's own message.
+-- step: one that meets another row's address or listing number (a unique_violation, only possible when two saves land at the same
+-- moment) is skipped and left as it was, so a race never ends Tim's save with the database's own message. A sold home skipped this
+-- way keeps its sale until its address, suburb, listing number, listing date or not-this-home's sales change (for_sale_homes_rules
+-- checks it again only then), or the sale is filed again; a home for sale skipped this way is matched at its next write, or when the
+-- sale is filed again.
 create function public.for_sale_sales_recheck(p_ids uuid[]) returns void
 language plpgsql security definer set search_path = public as $$
 declare x record; h public.for_sale_homes; hid uuid; sid uuid;
@@ -488,7 +522,7 @@ begin
           sid := public.for_sale_sold_match(h, x.id);
           if sid is not null then update public.for_sale_homes set status = 'sold', sale_id = sid, sold_marked_at = now() where id = h.id; end if;
         end if;
-      exception when unique_violation then null;   -- a race: this home is left as it was
+      exception when unique_violation then null;   -- two saves at the same moment: this home is left as it was (see above for how long)
       end;
     end loop;
   end loop;
@@ -634,6 +668,8 @@ begin
     if h.status not in ('offered', 'for_sale') then skipped := skipped || jsonb_build_object('id', i, 'address', h.address, 'why', case when h.status = 'sold' then 'It has sold'
       when h.field_sources->'withdrawn'->>'source' = 'auto' then 'It is on your list again under a newer listing' else 'You marked it withdrawn' end); continue; end if;
     if exists (select 1 from public.appraisal_comps c where c.appraisal_id = a.id and c.for_sale_id = h.id) then skipped := skipped || jsonb_build_object('id', i, 'address', h.address, 'why', 'It is already on this appraisal'); continue; end if;
+    -- an address Tim typed in whose details Claude hasn't loaded yet: nothing to copy
+    if h.status = 'offered' and h.fill_asked_at is not null then skipped := skipped || jsonb_build_object('id', i, 'address', h.address, 'why', 'Its details are still loading'); continue; end if;
     -- a method the wording guard would refuse is left out (the guard would otherwise refuse the whole comparable)
     m := case when public.appraisal_wording_problem(to_jsonb(h.method)) = '' then h.method else '' end;
     pos := pos + 1;
@@ -827,6 +863,150 @@ begin
   return jsonb_build_object('added', added, 'known', known, 'not_listed', not_listed, 'skipped', skipped, 'ids', ids);
 end $$;
 
+-- "Type in the addresses" (Tim, 17 December 2026: "i would like to be able to type in addresses and have all the details loaded into the
+-- report"): each address Tim typed for this appraisal (one per line, up to 20) is filed as offered for it and marked waiting for Claude
+-- to load its details from REINZ or Relab (fill_asked_at), when he pastes "Load my homes for sale". The suburb is the part after the
+-- last comma (a city, postcode or country after it is left off); an address that doesn't make a property key without it is refused
+-- with an example. An address already open on the list: one for sale is not added again (reported as already on the list, and whether
+-- it is already on this appraisal); one only offered is asked for again, and offered for this appraisal too (offered_for_more). Each
+-- address is its own step, so one refused never stops the others; every reason in plain words.
+create function public.agent_for_sale_request(p_appraisal uuid, p_addresses text[]) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare a public.appraisal_views; typed text; addr text; sub text; segs text[]; n int; k text; h public.for_sale_homes; seen text[] := '{}'; nid uuid;
+  asked jsonb := '[]'::jsonb; already jsonb := '[]'::jsonb; refused jsonb := '[]'::jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into a from public.appraisal_views where id = p_appraisal;
+  if not found then raise exception 'Appraisal not found'; end if;
+  if a.status = 'sent' then raise exception 'This appraisal has been sent, and a sent copy never changes'; end if;
+  if p_addresses is null or not exists (select 1 from unnest(p_addresses) x where btrim(coalesce(x, '')) <> '') then raise exception 'Type at least one address'; end if;
+  if (select count(*) from unnest(p_addresses) x where btrim(coalesce(x, '')) <> '') > 20 then raise exception 'At most 20 addresses at once'; end if;
+  foreach typed in array p_addresses loop
+    typed := btrim(regexp_replace(coalesce(typed, ''), '\s+', ' ', 'g'));
+    continue when typed = '';
+    begin
+      if length(typed) < 3 or length(typed) > 300 then raise exception 'Type the address (3 to 300 characters)'; end if;
+      segs := regexp_split_to_array(typed, '\s*,\s*');
+      n := cardinality(segs);
+      while n > 1 and lower(segs[n]) ~ '^((dunedin( city)?|new zealand|nz|otago|aotearoa)\s*)?([0-9]{4})?$' loop n := n - 1; end loop;
+      if n < 2 then raise exception 'Add the suburb, e.g. 14 Sample Street, Saint Clair'; end if;
+      sub := btrim(regexp_replace(segs[n], '\s+[0-9]{4}$', ''));
+      addr := array_to_string(segs[1:n - 1], ', ');
+      k := public.sales_addr_key(addr, sub);
+      if k is null or length(addr) < 3 then raise exception 'Add the suburb, e.g. 14 Sample Street, Saint Clair'; end if;
+      if length(sub) > 100 then raise exception 'The suburb is too long'; end if;
+      continue when k = any (seen);   -- typed twice: once is enough
+      seen := seen || k;
+      select * into h from public.for_sale_homes where addr_key = k and status in ('offered', 'for_sale') for update;
+      if found and h.status = 'for_sale' then
+        already := already || jsonb_build_object('typed', typed, 'id', h.id, 'address', h.address, 'suburb', h.suburb,
+          'on_this', exists (select 1 from public.appraisal_comps c where c.appraisal_id = a.id and c.for_sale_id = h.id));
+      elsif found then
+        -- only offered (a pack's, or typed before): asked for again, and offered for this appraisal too
+        update public.for_sale_homes set fill_asked_at = now(), field_sources = field_sources - 'fill', offered_for = coalesce(offered_for, a.id),
+            offered_for_more = case when coalesce(offered_for, a.id) <> a.id and not (a.id = any (offered_for_more)) then offered_for_more || a.id else offered_for_more end
+          where id = h.id;
+        asked := asked || jsonb_build_object('typed', typed, 'id', h.id, 'address', h.address, 'suburb', h.suburb, 'known', true);
+      else
+        insert into public.for_sale_homes (address, suburb, status, offered_for, source, fill_asked_at)
+          values (addr, sub, 'offered', a.id, 'tim', now()) returning id into nid;
+        asked := asked || jsonb_build_object('typed', typed, 'id', nid, 'address', addr, 'suburb', sub, 'known', false);
+      end if;
+    exception
+      when unique_violation then refused := refused || jsonb_build_object('typed', typed, 'why', 'It was being added to your list at the same moment. Load their details again');
+      when raise_exception then refused := refused || jsonb_build_object('typed', typed, 'why', sqlerrm);
+      when others then refused := refused || jsonb_build_object('typed', typed, 'why', 'It couldn''t be read');
+    end;
+  end loop;
+  return jsonb_build_object('appraisal_id', a.id, 'asked', asked, 'already', already, 'refused', refused);
+end $$;
+
+-- For Claude's run (onboarding/FOR-SALE-LOAD-RUN.md, when Tim pastes "Load my homes for sale"): every address Tim typed that is still
+-- waiting for its details (offered, fill_asked_at set), on an appraisal still being prepared (draft or ready: offered_for, else the
+-- first of offered_for_more), oldest first: id, address, suburb and that appraisal. Never a sweep: only what Tim typed.
+create function public.agent_for_sale_waiting() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare res jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'address', w.address, 'suburb', w.suburb, 'appraisal_id', w.ap) order by w.fill_asked_at, w.id), '[]'::jsonb) into res
+    from (select h.id, h.address, h.suburb, h.fill_asked_at,
+        (select u.x from unnest(array[h.offered_for] || h.offered_for_more) with ordinality as u(x, o) join public.appraisal_views v on v.id = u.x
+          where v.status in ('draft', 'ready') order by u.o limit 1) ap
+      from public.for_sale_homes h where h.status = 'offered' and h.fill_asked_at is not null) w
+   where w.ap is not null;
+  return res;
+end $$;
+
+-- Claude's run fills one waiting address with what REINZ or Relab shows (p_source reinz | relab): the listing's figures, each marked
+-- with that source (field_sources), the source and when it was gathered; fill_asked_at cleared, so it shows on the panel as New, to
+-- tick. A field Tim corrected is never overwritten (reported as kept). A listing number another row already has is left off (reported).
+-- Or { "not_found": true, "why": "..." }: marked "Not found on REINZ or Relab" (field_sources.fill), so the panel offers "Type it in".
+-- The same checks and plain words as agent_for_sale_offer; a figure the list's checks refuse is said plainly, never the database's
+-- message. Nothing reaches an appraisal here: the row stays offered until Tim ticks it.
+create function public.agent_for_sale_fill(p_id uuid, p_fields jsonb, p_source text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare h public.for_sale_homes; f jsonb := case when jsonb_typeof(p_fields) = 'object' then p_fields end; src text := lower(btrim(coalesce(p_source, ''))); x record; mth text;
+  inc jsonb; fs jsonb; fld text; filled text[] := '{}'; kept text[] := '{}'; lid text; lid_off boolean := false; at_ timestamptz := now(); why text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  if src not in ('reinz', 'relab') then raise exception 'Say where the details came from: reinz or relab'; end if;
+  if f is null then raise exception 'The details must be written as fields'; end if;
+  select * into h from public.for_sale_homes where id = p_id for update;
+  if not found then raise exception 'That home isn''t on the list'; end if;
+  if h.status <> 'offered' or h.fill_asked_at is null then raise exception 'That home isn''t waiting for its details'; end if;
+  if not exists (select 1 from public.appraisal_views v where v.id = any (array[h.offered_for] || h.offered_for_more) and v.status in ('draft', 'ready')) then
+    raise exception 'Its appraisal isn''t being prepared any more, so its details aren''t needed';
+  end if;
+  if exists (select 1 from jsonb_object_keys(f) q where q not in ('method', 'price', 'listed_on', 'bedrooms', 'bathrooms', 'living_areas', 'floor_m2', 'land_m2', 'cv',
+      'agency', 'ad_text', 'listing_id', 'source_url', 'not_found', 'why')) then raise exception 'That can''t be filled here'; end if;
+  if f->'not_found' = 'true'::jsonb then
+    why := coalesce(public.appraisal_pack_text(f->'why', 300), 'Not found');
+    update public.for_sale_homes set fill_asked_at = null,
+        field_sources = field_sources || jsonb_build_object('fill', jsonb_build_object('source', src, 'at', at_, 'not_found', true, 'why', why))
+      where id = h.id;
+    return jsonb_build_object('id', h.id, 'not_found', true, 'why', why);
+  end if;
+  select public.appraisal_pack_num(f->'price', 1, 999999999, 'The price')::integer as price, public.appraisal_pack_date(f->'listed_on', 'The date listed') as listed_on,
+    public.appraisal_pack_text(f->'method', 100) as method, public.appraisal_pack_num(f->'bedrooms', 0, 50, 'Bedrooms')::integer as bedrooms,
+    round(public.appraisal_pack_num(f->'bathrooms', 0, 50, 'Bathrooms'), 1) as bathrooms, public.appraisal_pack_num(f->'living_areas', 0, 9, 'Living areas')::smallint as living_areas,
+    round(public.appraisal_pack_num(f->'floor_m2', 0.1, 99999, 'The floor area'), 1) as floor_m2, round(public.appraisal_pack_num(f->'land_m2', 0.1, 99999999, 'The land area'), 1) as land_m2,
+    public.appraisal_pack_num(f->'cv', 1, 999999999, 'The capital value')::integer as cv, public.appraisal_pack_text(f->'agency', 150) as agency,
+    public.appraisal_pack_text(f->'ad_text', 8000) as ad_text, public.appraisal_pack_url(f->'source_url') as url, public.appraisal_pack_text(f->'listing_id', 200) as listing_id
+    into x;
+  mth := x.method;
+  if mth is not null and public.appraisal_wording_problem(to_jsonb(mth)) <> '' then mth := null; end if;
+  inc := jsonb_strip_nulls(jsonb_build_object('method', mth, 'price', x.price, 'listed_on', x.listed_on, 'bedrooms', x.bedrooms, 'bathrooms', x.bathrooms,
+    'living_areas', x.living_areas, 'floor_m2', x.floor_m2, 'land_m2', x.land_m2, 'cv', x.cv, 'agency', x.agency, 'ad_text', x.ad_text, 'source_url', x.url));
+  fs := h.field_sources - 'fill';
+  for fld in select q.key from jsonb_each(inc) q order by q.key loop
+    if coalesce(fs->fld->>'corrected', '') = 'true' then kept := kept || fld; continue; end if;   -- Tim's correction always stays
+    filled := filled || fld;
+    fs := fs || jsonb_build_object(fld, jsonb_build_object('source', src, 'at', at_));
+  end loop;
+  h := jsonb_populate_record(h, (select coalesce(jsonb_object_agg(q.key, q.value), '{}'::jsonb) from jsonb_each(inc) q where q.key = any (filled)));
+  -- the listing number: kept when Tim corrected it, left off when another row on the list already has it
+  lid := x.listing_id;
+  if lid is not null then
+    if coalesce(fs->'listing_id'->>'corrected', '') = 'true' then kept := kept || 'listing_id'::text; lid := h.listing_id;
+    elsif exists (select 1 from public.for_sale_homes y where y.listing_id = lid and y.id <> h.id) then lid_off := true; lid := h.listing_id;
+    else filled := filled || 'listing_id'::text; fs := fs || jsonb_build_object('listing_id', jsonb_build_object('source', src, 'at', at_));
+    end if;
+  else lid := h.listing_id;
+  end if;
+  begin
+    update public.for_sale_homes set method = h.method, price = h.price, listed_on = h.listed_on, bedrooms = h.bedrooms, bathrooms = h.bathrooms, living_areas = h.living_areas,
+        floor_m2 = h.floor_m2, land_m2 = h.land_m2, cv = h.cv, agency = coalesce(h.agency, ''), ad_text = coalesce(h.ad_text, ''), source_url = h.source_url, listing_id = lid,
+        source = src, gathered_at = at_, field_sources = fs, fill_asked_at = null
+      where id = h.id;
+  exception
+    when unique_violation then raise exception 'Another home on the list has that listing number';
+    when check_violation or not_null_violation or numeric_value_out_of_range or string_data_right_truncation or invalid_text_representation
+      or invalid_datetime_format or datetime_field_overflow then raise exception 'One of its figures is outside what the list can keep';
+  end;
+  return jsonb_build_object('id', h.id, 'not_found', false, 'filled', to_jsonb(filled), 'kept', to_jsonb(kept), 'listing_id_left_off', lid_off);
+end $$;
+
 -- Needs you: a home for sale on an appraisal still being prepared (draft or ready: never one presented, archived or sent) that has sold,
 -- until "Leave it" or the swap, with the sale from the library: every sale read in ONE sales_library_read call, none when nothing has sold
 create function public.agent_for_sale_needs() returns jsonb
@@ -886,9 +1066,11 @@ begin
 end $$;
 
 revoke all on function public.agent_for_sale_list(jsonb), public.agent_for_sale_near(uuid), public.agent_comp_from_for_sale(uuid, uuid[]), public.agent_for_sale_save(uuid, jsonb),
-  public.agent_for_sale_offer(uuid, jsonb), public.agent_for_sale_needs(), public.agent_comp_for_sale_swap(uuid), public.agent_comp_sold_seen(uuid) from public, anon;
+  public.agent_for_sale_offer(uuid, jsonb), public.agent_for_sale_request(uuid, text[]), public.agent_for_sale_waiting(), public.agent_for_sale_fill(uuid, jsonb, text),
+  public.agent_for_sale_needs(), public.agent_comp_for_sale_swap(uuid), public.agent_comp_sold_seen(uuid) from public, anon;
 grant execute on function public.agent_for_sale_list(jsonb), public.agent_for_sale_near(uuid), public.agent_comp_from_for_sale(uuid, uuid[]), public.agent_for_sale_save(uuid, jsonb),
-  public.agent_for_sale_offer(uuid, jsonb), public.agent_for_sale_needs(), public.agent_comp_for_sale_swap(uuid), public.agent_comp_sold_seen(uuid) to authenticated;
+  public.agent_for_sale_offer(uuid, jsonb), public.agent_for_sale_request(uuid, text[]), public.agent_for_sale_waiting(), public.agent_for_sale_fill(uuid, jsonb, text),
+  public.agent_for_sale_needs(), public.agent_comp_for_sale_swap(uuid), public.agent_comp_sold_seen(uuid) to authenticated;
 
 -- ═══════════════ "Make an updated version" (066's text, as live, with only for_sale_id and sold_seen_at added to the comparables copied) ═══════════════
 create or replace function public.agent_appraisal_new_version(p_id uuid) returns jsonb

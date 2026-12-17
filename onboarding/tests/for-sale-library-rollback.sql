@@ -19,6 +19,8 @@ declare out text := ''; x text; j jsonb; e jsonb; n int; ok boolean; td date := 
   sa uuid; sb uuid; sc uuid; sd uuid; se uuid; sf uuid; tracked boolean;
   -- the third review's fixes
   t1 uuid; t2 uuid; t3 uuid; t4 uuid; t5 uuid; t6 uuid; t7 uuid; t8 uuid; t9 uuid; sg uuid; sh uuid; si uuid; sj uuid; sk uuid; sl uuid;
+  -- typed addresses loaded by Claude (agent_for_sale_request, agent_for_sale_waiting, agent_for_sale_fill)
+  e1 uuid; e2 uuid; e3 uuid; u14 uuid; u16 uuid; u17 uuid; u18 uuid; u19 uuid; u20 uuid; sm uuid; w jsonb;
 begin
   -- ── before 067: an appraisal sent with 066's sealing (look 12), holding a home for sale and a sale ──
   insert into public.agents (email, name) values ('rb-agent@example.com', 'RB Agent');
@@ -68,7 +70,8 @@ begin
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname not in ('agent_appraisal_new_version', 'for_sale_src', 'for_sale_photos', 'for_sale_sales', 'for_sale_sale_fits', 'for_sale_sold_match', 'for_sale_json', 'for_sale_rows_json',
        'for_sale_homes_rules', 'appraisal_comp_for_sale', 'appraisal_media_for_sale', 'for_sale_sales_recheck', 'market_sales_for_sale', 'sale_corrections_for_sale', 'for_sale_homes_released',
-       'agent_for_sale_list', 'agent_for_sale_near', 'agent_comp_from_for_sale', 'agent_for_sale_save', 'agent_for_sale_offer', 'agent_for_sale_needs', 'agent_comp_for_sale_swap', 'agent_comp_sold_seen');
+       'agent_for_sale_list', 'agent_for_sale_near', 'agent_comp_from_for_sale', 'agent_for_sale_save', 'agent_for_sale_offer', 'agent_for_sale_needs', 'agent_comp_for_sale_swap', 'agent_comp_sold_seen',
+       'agent_for_sale_request', 'agent_for_sale_waiting', 'agent_for_sale_fill');
   out := out || case when x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
   select md5(prosrc) into x from pg_proc where oid = 'public.appraisal_snapshot_build(uuid,jsonb)'::regprocedure;
   out := out || 'sealing (appraisal_snapshot_build) byte for byte as before: ' || (x = build_before) || '; ';
@@ -99,7 +102,8 @@ begin
   out := out || 'one policy, read for Tim: ' || (x = 'for_sale_homes_agent_read:SELECT:is_agent()') || '; ';
   out := out || 'Tim''s functions: signed in yes, anon and public no: ' || (select bool_and(has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute')
       and not has_function_privilege('public', f, 'execute')) from unnest(array['public.agent_for_sale_list(jsonb)', 'public.agent_for_sale_near(uuid)', 'public.agent_comp_from_for_sale(uuid,uuid[])',
-      'public.agent_for_sale_save(uuid,jsonb)', 'public.agent_for_sale_offer(uuid,jsonb)', 'public.agent_for_sale_needs()', 'public.agent_comp_for_sale_swap(uuid)', 'public.agent_comp_sold_seen(uuid)']) f) || '; ';
+      'public.agent_for_sale_save(uuid,jsonb)', 'public.agent_for_sale_offer(uuid,jsonb)', 'public.agent_for_sale_needs()', 'public.agent_comp_for_sale_swap(uuid)', 'public.agent_comp_sold_seen(uuid)',
+      'public.agent_for_sale_request(uuid,text[])', 'public.agent_for_sale_waiting()', 'public.agent_for_sale_fill(uuid,jsonb,text)']) f) || '; ';
   out := out || 'internals callable by nobody: ' || (select bool_and(not has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute'))
     from unnest(array['public.for_sale_src(text)', 'public.for_sale_photos(uuid)', 'public.for_sale_sales(uuid[])', 'public.for_sale_sale_fits(public.for_sale_homes,uuid,text,text,date)',
       'public.for_sale_sold_match(public.for_sale_homes,uuid)', 'public.for_sale_json(public.for_sale_homes,jsonb)', 'public.for_sale_rows_json(uuid[])', 'public.for_sale_homes_rules()',
@@ -658,6 +662,127 @@ begin
   out := out || '(T2) once the newer listing is closed, it no longer says so: ' || coalesce(not (j->>'newer_open')::boolean, false) || '; ';
   -- (T3) the market-side recheck skips a home that meets a race (unique_violation) rather than ending Tim's save with the raw message
   out := out || '(T3) the recheck catches a race for each home: ' || ((select prosrc from pg_proc where proname = 'for_sale_sales_recheck') ~ 'exception when unique_violation then null') || '; ';
+  -- ── (L) Tim's ask (5:00pm, 17 December 2026): typed addresses, loaded by Claude from REINZ or Relab ──
+  perform set_config('request.jwt.claims', '', true);
+  ok := true;
+  begin perform public.agent_for_sale_request(d1, array['14 Rbtype Street, Rbvale']); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  begin perform public.agent_for_sale_waiting(); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  begin perform public.agent_for_sale_fill(gen_random_uuid(), '{}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  out := out || '(L) not Tim: the three new functions refused: ' || ok || '; ';
+  out := out || '(L) the three new functions: signed in yes, anon and public no: ' || (select bool_and(has_function_privilege('authenticated', f, 'execute') and not has_function_privilege('anon', f, 'execute')
+      and not has_function_privilege('public', f, 'execute')) from unnest(array['public.agent_for_sale_request(uuid,text[])', 'public.agent_for_sale_waiting()', 'public.agent_for_sale_fill(uuid,jsonb,text)']) f)
+    || ' and security definer: ' || (select bool_and(prosecdef) from pg_proc where proname in ('agent_for_sale_request', 'agent_for_sale_waiting', 'agent_for_sale_fill')) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+  insert into public.appraisal_views (property_id, title, address, prepared_for, status, prepared_on, setup, fields, sections) values
+    (pid, 'RB e1', '9 Rbhome Street, Rbvale', 'Robin', 'draft', td, setup, '{}', '[]') returning id into e1;
+  insert into public.appraisal_views (property_id, title, address, prepared_for, status, prepared_on, setup, fields, sections) values
+    (pid, 'RB e2', '9 Rbhome Street, Rbvale', 'Robin', 'draft', td, setup, '{}', '[]') returning id into e2;
+  insert into public.appraisal_views (property_id, title, address, prepared_for, status, prepared_on, setup, fields, sections) values
+    (pid, 'RB e3', '9 Rbhome Street, Rbvale', 'Robin', 'draft', td, setup, '{}', '[]') returning id into e3;
+  insert into public.for_sale_homes (address, suburb, status, listed_on) values ('16 Rbopen Road', 'Rbvale', 'for_sale', td - 9) returning id into u16;
+  -- refused plainly: a sent appraisal, none typed, more than 20
+  ok := true;
+  begin perform public.agent_for_sale_request(aid0, array['14 Rbtype Street, Rbvale']); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal has been sent, and a sent copy never changes'; end;
+  begin perform public.agent_for_sale_request(e1, array['', '  ']); ok := false; exception when others then ok := ok and sqlerrm = 'Type at least one address'; end;
+  begin perform public.agent_for_sale_request(e1, null); ok := false; exception when others then ok := ok and sqlerrm = 'Type at least one address'; end;
+  begin perform public.agent_for_sale_request(e1, (select array_agg(g || ' Rbmany Road, Rbvale') from generate_series(1, 21) g)); ok := false; exception when others then ok := ok and sqlerrm = 'At most 20 addresses at once'; end;
+  out := out || '(L) request refused plainly on a sent appraisal, with none typed, with 21: ' || (ok and not exists (select 1 from public.for_sale_homes where address ilike '%rbtype%' or address ilike '%rbmany%')) || '; ';
+  -- e2 first asks for 17 Rbshared Road; then e1 types five lines (one blank, one twice, one without a suburb, one too short, one for sale)
+  j := public.agent_for_sale_request(e2, array['17 Rbshared Road, Rbvale']);
+  select (j->'asked'->0->>'id')::uuid into u17;
+  j := public.agent_for_sale_request(e1, array['14  Rbtype Street, Rbvale', '', '15 Rbnosuburb Street', 'ab', '16 Rbopen Road, Rbvale', '17 Rbshared Road, Rbvale', '14 Rbtype Street, Rbvale, Dunedin 9012']);
+  select (q2->>'id')::uuid into u14 from jsonb_array_elements(j->'asked') q2 where q2->>'address' = '14 Rbtype Street';
+  out := out || '(L) request: two asked (one new, one known), one already on the list, two refused in plain words, the repeat once: ' || (jsonb_array_length(j->'asked') = 2
+    and jsonb_array_length(j->'already') = 1 and j->'already'->0->>'id' = u16::text and not (j->'already'->0->>'on_this')::boolean
+    and j->'refused' = '[{"typed": "15 Rbnosuburb Street", "why": "Add the suburb, e.g. 14 Sample Street, Saint Clair"}, {"typed": "ab", "why": "Type the address (3 to 300 characters)"}]'::jsonb
+    and (select count(*) from public.for_sale_homes where address ilike '%rbtype%') = 1) || '; ';
+  out := out || '(L) the new row: offered for e1, waiting, its suburb split off, Tim''s source: ' || exists (select 1 from public.for_sale_homes where id = u14 and status = 'offered' and offered_for = e1
+    and address = '14 Rbtype Street' and suburb = 'Rbvale' and fill_asked_at is not null and source = 'tim' and price is null) || '; ';
+  out := out || '(L) one already offered for e2: asked again and offered for e1 too: ' || exists (select 1 from public.for_sale_homes where id = u17 and status = 'offered' and offered_for = e2
+    and offered_for_more = array[e1] and fill_asked_at is not null) || '; ';
+  out := out || '(L) the one for sale: untouched, not added again: ' || exists (select 1 from public.for_sale_homes where id = u16 and status = 'for_sale' and fill_asked_at is null)
+    || ', its address a property key or nothing at all: ' || (not exists (select 1 from public.for_sale_homes where address ilike '%rbnosuburb%')) || '; ';
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, listed_on, method) values (e3, 1, 'listed', '16 Rbopen Road', 'Rbvale', 600000, td - 9, 'Asking price');
+  j := public.agent_for_sale_request(e3, array['16 Rbopen Road, Rbvale']);
+  out := out || '(L) already on this appraisal: said so: ' || ((j->'already'->0->>'on_this')::boolean and jsonb_array_length(j->'asked') = 0) || '; ';
+  -- the panel: waiting, no figures; a waiting home can't be used yet
+  j := public.agent_for_sale_near(e1);
+  select q2 into e from jsonb_array_elements(j->'rows') q2 where q2->>'id' = u14::text;
+  out := out || '(L) the panel: here, new, waiting: ' || (e->>'near' = 'here' and (e->>'new')::boolean and e->>'fill' = 'waiting' and e->'fill_why' = 'null'::jsonb) || '; ';
+  j := public.agent_comp_from_for_sale(e1, array[u14]);
+  out := out || '(L) a waiting home can''t be used yet: ' || (jsonb_array_length(j->'comps') = 0 and j->'skipped'->0->>'why' = 'Its details are still loading'
+    and exists (select 1 from public.for_sale_homes where id = u14 and status = 'offered')) || '; ';
+  -- Claude's list: waiting addresses on draft or ready appraisals, oldest first; never one for an appraisal no longer being prepared
+  j := public.agent_for_sale_request(e3, array['19 Rbarchived Road, Rbvale']); u19 := (j->'asked'->0->>'id')::uuid;
+  update public.for_sale_homes set fill_asked_at = now() - interval '3 minutes' where id = u17;
+  update public.for_sale_homes set fill_asked_at = now() - interval '2 minutes' where id = u14;
+  update public.appraisal_views set status = 'archived' where id = e3;
+  w := public.agent_for_sale_waiting();
+  out := out || '(L) waiting: oldest first, with each one''s appraisal, never a sent or archived one''s: ' || (w = jsonb_build_array(
+      jsonb_build_object('id', u17, 'address', '17 Rbshared Road', 'suburb', 'Rbvale', 'appraisal_id', e2),
+      jsonb_build_object('id', u14, 'address', '14 Rbtype Street', 'suburb', 'Rbvale', 'appraisal_id', e1))) || '; ';
+  update public.for_sale_homes set offered_for = e3, offered_for_more = array[e2, e1] where id = u17;
+  out := out || '(L) waiting: an address offered for an archived appraisal is read for the next one still being prepared: '
+    || (public.agent_for_sale_waiting()->0->>'appraisal_id' = e2::text) || '; ';
+  update public.for_sale_homes set offered_for = e2, offered_for_more = array[e1] where id = u17;
+  -- fill: refused plainly, nothing changed
+  select md5(to_jsonb(h)::text) into x from public.for_sale_homes h where id = u14;
+  ok := true;
+  begin perform public.agent_for_sale_fill(u14, '{"price": 1}', 'homes'); ok := false; exception when others then ok := ok and sqlerrm = 'Say where the details came from: reinz or relab'; end;
+  begin perform public.agent_for_sale_fill(u14, '[1]', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'The details must be written as fields'; end;
+  begin perform public.agent_for_sale_fill(gen_random_uuid(), '{}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'That home isn''t on the list'; end;
+  begin perform public.agent_for_sale_fill(u16, '{"price": 1}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'That home isn''t waiting for its details'; end;
+  begin perform public.agent_for_sale_fill(u19, '{"price": 1}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'Its appraisal isn''t being prepared any more, so its details aren''t needed'; end;
+  begin perform public.agent_for_sale_fill(u14, '{"owner": "x"}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'That can''t be filled here'; end;
+  begin perform public.agent_for_sale_fill(u14, '{"price": "lots"}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'The price must be a number'; end;
+  begin perform public.agent_for_sale_fill(u14, '{"bedrooms": 99}', 'reinz'); ok := false; exception when others then ok := ok and sqlerrm = 'Bedrooms is out of range'; end;
+  begin perform public.agent_for_sale_fill(u14, '{"listed_on": "17/12/2026"}', 'relab'); ok := false; exception when others then ok := ok and sqlerrm = 'The date listed must be a date written YYYY-MM-DD'; end;
+  out := out || '(L) fill refused in plain words (the source, the shape, the home, waiting, its appraisal, a field, each figure), nothing changed: ' || (ok
+    and (select md5(to_jsonb(h)::text) from public.for_sale_homes h where id = u14) = x) || '; ';
+  -- an already-filed sale with the listing number Claude will read (at another address): the offered home is never marked with it
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
+    jsonb_build_object('address', '99 Rbelse Road', 'suburb', 'Rbfar', 'sold_on', (td - 1)::text, 'price', 690000, 'listing_id', 'RBL-T1'))));
+  select id into sm from public.market_sales where listing_id = 'RBL-T1';
+  -- Tim's correction (made on the row) is kept; every other figure filled from Relab
+  j := public.agent_for_sale_save(u14, '{"price": 655000}');
+  j := public.agent_for_sale_fill(u14, jsonb_build_object('method', 'Enquiries over', 'price', '$699,000', 'listed_on', (td - 12)::text, 'bedrooms', 3, 'bathrooms', 1.5, 'living_areas', 2,
+    'floor_m2', 160, 'land_m2', '650', 'cv', 610000, 'agency', 'RB Realty', 'ad_text', 'RB words.', 'listing_id', 'RBL-T1', 'source_url', 'https://relab.co.nz/rb'), 'relab');
+  out := out || '(L) fill: Tim''s corrected price kept, the rest filled: ' || (j->'kept' = '["price"]'::jsonb and j->'filled' @> '["method", "listed_on", "bedrooms", "bathrooms", "living_areas", "floor_m2", "land_m2", "cv", "agency", "ad_text", "source_url", "listing_id"]'::jsonb
+    and not (j->'filled' @> '["price"]'::jsonb) and exists (select 1 from public.for_sale_homes where id = u14 and price = 655000 and method = 'Enquiries over' and listed_on = td - 12 and bedrooms = 3
+      and bathrooms = 1.5 and living_areas = 2 and floor_m2 = 160 and land_m2 = 650 and cv = 610000 and agency = 'RB Realty' and ad_text = 'RB words.' and listing_id = 'RBL-T1'
+      and source_url = 'https://relab.co.nz/rb' and source = 'relab' and gathered_at is not null)) || '; ';
+  out := out || '(L) fill: each field marked Relab, the price still his, no longer waiting, still offered (never matched while offered): ' || exists (select 1 from public.for_sale_homes where id = u14
+    and field_sources->'bedrooms'->>'source' = 'relab' and field_sources->'listing_id'->>'source' = 'relab' and field_sources->'price'->>'corrected' = 'true' and field_sources->'price'->>'source' = 'tim'
+    and fill_asked_at is null and status = 'offered' and sale_id is null and offered_for = e1) || '; ';
+  e := public.agent_for_sale_near(e1)->'rows'->0;
+  out := out || '(L) the panel: New with its figures, waiting no more: ' || (e->>'id' = u14::text and (e->>'new')::boolean and e->'fill' = 'null'::jsonb and (e->>'price')::int = 655000 and (e->>'bedrooms')::int = 3) || '; ';
+  out := out || '(L) no longer in Claude''s list: ' || (not (public.agent_for_sale_waiting() @> jsonb_build_array(jsonb_build_object('id', u14)))) || '; ';
+  -- a second waiting address whose listing number another row has: filled, the number left off; a figure the list can't keep said plainly
+  j := public.agent_for_sale_request(e1, array['20 Rbdup Road, Rbvale']); u20 := (j->'asked'->0->>'id')::uuid;
+  j := public.agent_for_sale_fill(u20, '{"listing_id": "RBL-T1", "price": 500000}', 'reinz');
+  out := out || '(L) a listing number another home has: left off, said so: ' || ((j->>'listing_id_left_off')::boolean and exists (select 1 from public.for_sale_homes where id = u20 and listing_id is null
+    and price = 500000 and source = 'reinz' and field_sources->'price'->>'source' = 'reinz')) || '; ';
+  out := out || '(L) a figure outside the list''s checks: said plainly: ' || ((select prosrc from pg_proc where proname = 'agent_for_sale_fill') ~ 'One of its figures is outside what the list can keep') || '; ';
+  -- not found: marked, and the panel says so (with Claude's reason); asked again when Tim types it again
+  j := public.agent_for_sale_fill(u17, '{"not_found": true, "why": "No current listing on Relab"}', 'relab');
+  e := (select q2 from jsonb_array_elements(public.agent_for_sale_near(e2)->'rows') q2 where q2->>'id' = u17::text);
+  out := out || '(L) not found: marked, said on the panel with why, no longer waiting: ' || ((j->>'not_found')::boolean and e->>'fill' = 'not_found' and e->>'fill_why' = 'No current listing on Relab'
+    and exists (select 1 from public.for_sale_homes where id = u17 and fill_asked_at is null and status = 'offered' and field_sources->'fill'->>'not_found' = 'true')
+    and not (public.agent_for_sale_waiting() @> jsonb_build_array(jsonb_build_object('id', u17)))) || '; ';
+  j := public.agent_for_sale_request(e2, array['17 Rbshared Road, Rbvale']);
+  out := out || '(L) typed again: asked again, not found cleared: ' || exists (select 1 from public.for_sale_homes where id = u17 and fill_asked_at is not null and not (field_sources ? 'fill')) || '; ';
+  -- Type it in: a home for sale typed by hand at a waiting address joins that row, which is Tim's and waits no more
+  j := public.agent_for_sale_request(e1, array['18 Rbhand Road, Rbvale']); u18 := (j->'asked'->0->>'id')::uuid;
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, listed_on, method, source) values (e1, 5, 'listed', '18 Rbhand Road', 'Rbvale', 610000, td - 4, 'Asking price', 'tim');
+  out := out || '(L) typed in by hand: the same row, for sale, waiting no more: ' || (exists (select 1 from public.for_sale_homes where id = u18 and status = 'for_sale' and fill_asked_at is null and offered_for is null and price = 610000)
+    and exists (select 1 from public.appraisal_comps where appraisal_id = e1 and for_sale_id = u18)) || '; ';
+  -- ticked: the filled home goes on e1 with its figures, and is matched sold by the sale already filed with its listing number
+  j := public.agent_comp_from_for_sale(e1, array[u14]);
+  out := out || '(L) Use these: on e1 with its figures (Tim''s price), then sold by the filed sale with its listing number: ' || (jsonb_array_length(j->'comps') = 1
+    and exists (select 1 from public.appraisal_comps where appraisal_id = e1 and for_sale_id = u14 and status = 'listed' and price = 655000 and bedrooms = 3 and source = 'relab')
+    and exists (select 1 from public.for_sale_homes where id = u14 and status = 'sold' and sale_id = sm and fill_asked_at is null)) || '; ';
+  out := out || '(L) and Needs you offers the swap on e1: ' || (public.agent_for_sale_needs() @> jsonb_build_array(jsonb_build_object('for_sale_id', u14, 'appraisal_id', e1, 'sale_id', sm))) || '; ';
+  out := out || '(L) nothing typed or loaded is a sale: ' || (not exists (select 1 from public.market_sales where address ilike any (array['%rbtype%', '%rbshared%', '%rbhand%', '%rbdup%']))) || '; ';
   perform set_config('request.jwt.claims', '', true);
   raise exception 'ROLLBACK %', out;
 end $t$;
