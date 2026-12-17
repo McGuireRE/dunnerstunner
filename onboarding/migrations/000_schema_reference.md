@@ -1257,7 +1257,7 @@ Additive: three new columns and two functions replaced with only what must chang
 Tests: tests/compare-scale-rollback.js/.sql (local stand-in chain to 065; also meant for the practice run on live),
 tests/appraisal-compare-scale.test.js (the mock seals look 12 with the same step rule, never the chips).
 
-## 067_for_sale_library.sql (The For-sale list, 17 December 2026, revised the same day after two independent reviews; written and tested on the local stand-in chain to 066 only, NOT applied)
+## 067_for_sale_library.sql (The For-sale list, 17 December 2026, revised the same day after three independent reviews; written and tested on the local stand-in chain to 066 only, NOT applied)
 Additive: one new table, two new columns, internal helpers and triggers, eight functions for Tim, and one function replaced with only
 the two new columns. No existing row, policy, grant or trigger changes; sealing (`appraisal_snapshot_build`), `guard_appraisal_comp`,
 signing and fingerprints untouched.
@@ -1267,7 +1267,7 @@ signing and fingerprints untouched.
   only while offered, the listing's figures (method, price, listed_on, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, agency,
   ad_text), source relab | reinz | report | tim | comp, `field_sources` ({field: {source, at, corrected}}: a figure Tim corrected, or
   typed on a comparable of his own, is never changed by a later pack; `sold`: {source tim, at, unmarked} when he said a sale wasn't this
-  home's; `withdrawn`: {source tim | auto, at}: auto when the list itself kept an older listing as withdrawn), `photos` (paths of photos already filed on his appraisals, at most 30; never copied here), `note` (his), `sale_id`
+  home's; `withdrawn`: {source tim | auto, at, why}: auto when the list itself kept an older listing as withdrawn, why sale_removed (Tim removed the sale) | no_longer_fits), `photos` (paths of photos already filed on his appraisals, at most 30; never copied here), `note` (his), `sale_id`
   (market_sales, while sold; on delete set null), `sold_marked_at`, `not_sale_ids` (uuid[]: sales he said aren't this home's, never used
   to mark it again), `checked_on` (his last "Still for sale"). One open (offered or for sale) row per addr_key. RLS on: Tim reads; nobody
   writes except the functions and triggers below. Never in market_sales, so never in the Sales library, medians, market figures or the
@@ -1283,9 +1283,13 @@ signing and fingerprints untouched.
 - Triggers: `for_sale_homes_rules` (before insert or update on for_sale_homes, before its touch trigger): a for_sale row whose sale is
   already filed becomes sold, whichever way it got there (joined, ticked, corrected, back on the market); a sold row whose sale_id is
   cleared (the sale removed, or no longer fitting) goes back to for_sale and is matched afresh, or to withdrawn if the home is on the
-  list again under a newer listing (field_sources.withdrawn source auto); a sold row whose address, suburb, listing_id, listed_on or
+  list again under a newer listing (field_sources.withdrawn source auto, why sale_removed when the sale is gone from market_sales, else
+  no_longer_fits); a sold row whose address, suburb, listing_id, listed_on or
   not_sale_ids changes (on the list page or through a comparable) is checked against its sale again and loses it when it no longer
-  fits; offered_for(_more) only while offered, sale_id only while sold. `appraisal_comps_b_forsale` (before
+  fits; offered_for(_more) only while offered, sale_id only while sold. `for_sale_homes_released` (after update on for_sale_homes,
+  when old.sale_id is set and sale_id changes; a plain after update, since the rules trigger clears sale_id without it in the SET list):
+  runs `for_sale_sales_recheck` for the sale the row let go of, so Back on the market, or Tim correcting the home's address, listing
+  number or listing date, gives it to another home for sale with its address or listing number at once. `appraisal_comps_b_forsale` (before
   insert or update on appraisal_comps; after 054's `appraisal_comps_a_library`, before the guard): a listed comparable on a draft joins
   the open row with its address (filling blanks) or makes one, figures from a comparable Tim typed marked as his; a linked one whose
   figures Tim changes passes them to the list as his corrections, and a changed address or suburb too unless another open row has it.
@@ -1296,7 +1300,8 @@ signing and fingerprints untouched.
   from that sale on) both run `for_sale_sales_recheck(ids)`: a row each sale marked that it no longer fits loses it first, then each
   for_sale row with its corrected listing number or address takes its newest fitting sale (releases before matches, so a sale moving
   between homes reaches the second whatever the ids). The market trigger skips a sale with no correction and no home at its address or
-  listing number. Neither writes market_sales or sale_corrections; `sales_correct_set` and `agent_sale_correct` are unchanged.
+  listing number. The recheck skips a home whose write meets a unique_violation (a race), leaving it as it was, so the database's own
+  message never reaches Tim. Neither writes market_sales or sale_corrections; `sales_correct_set` and `agent_sale_correct` are unchanged.
 - Tim's functions (security definer, `is_agent()`, granted to authenticated only; each says a double tap's unique_violation plainly):
   `agent_for_sale_list(filter)` (status for_sale | to_check | sold | withdrawn | all, q, page: 50 rows a page; counts from the table's
   columns; the page's sales read in one `sales_library_read` call; to_check = for sale and 84+ days since the latest of listed_on,
@@ -1306,7 +1311,8 @@ signing and fingerprints untouched.
   linked; returns the photos to copy, only one once the listing is over 12 months old: the cover, else the first; refused on a sent
   appraisal), `agent_for_sale_save(id, fields)` (his corrections, address and suburb included, refused plainly when another open row has
   that address; note; the answers still, withdrawn, back: from withdrawn, or from sold, which puts that sale in not_sale_ids; each
-  row as drawn carries withdrawn_by tim | auto), `agent_for_sale_offer(appraisal, pack)` (an mre.comps/1 pack's homes for sale offered
+  row as drawn carries withdrawn_by tim | auto, withdrawn_why sale_removed | no_longer_fits for auto, and newer_open: the page then
+  says "Its newer listing is on your list" and offers no Back on the market), `agent_for_sale_offer(appraisal, pack)` (an mre.comps/1 pack's homes for sale offered
   for that appraisal, or a known one's uncorrected figures updated; one already offered for another appraisal stays so and gains this
   one in offered_for_more; a home it can't read is reported in plain words, never the database's message),
   `agent_for_sale_needs()` (appraisals with status draft or ready only: each listed comparable whose row has sold, until swapped or left;
@@ -1317,5 +1323,6 @@ signing and fingerprints untouched.
 - Not done: existing listed comparables are not backfilled (they join when next saved, or in an updated version). A home withdrawn or
   sold and listed again at the same address becomes a new row.
 Tests: tests/for-sale-library-rollback.js/.sql (local stand-in chain to 066; also meant for the practice run on live),
-tests/for-sale-library.test.js, tests/for-sale-library-fixes.test.js and tests/for-sale-library-fixes2.test.js (the mock mirrors the
-table, triggers and functions).
+tests/for-sale-library.test.js, tests/for-sale-library-fixes.test.js, tests/for-sale-library-fixes2.test.js and
+tests/for-sale-library-fixes3.test.js (the mock mirrors the table, triggers and functions, and reads the market side's candidates as the
+SQL does).
