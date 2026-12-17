@@ -1636,6 +1636,9 @@ function fsJson(h){ const td=fsToday(); let sale=null;
     appraisals:new Set((DB.appraisal_comps||[]).filter(c=>c.for_sale_id===h.id).map(c=>c.appraisal_id)).size,photos_n:fsPhotos(h).length,sale}; }
 const FS_RPCS=['agent_for_sale_list','agent_for_sale_near','agent_comp_from_for_sale','agent_for_sale_save','agent_for_sale_offer','agent_for_sale_needs','agent_comp_for_sale_swap','agent_comp_sold_seen',
   'agent_for_sale_request','agent_for_sale_waiting','agent_for_sale_fill','agent_for_sale_remove'];
+// the numbers and the date a fill needs at least one of (agent_for_sale_fill), and an offered row must have to be "already here with its
+// details" when typed again (agent_for_sale_request)
+const FS_NUMS=['price','listed_on','bedrooms','bathrooms','living_areas','floor_m2','land_m2','cv'];
 // an address Tim removed from a panel (agent_for_sale_remove) before ticking it: never his, so never on the list page
 const fsRemoved=h=>h.status==='withdrawn'&&((h.field_sources||{}).withdrawn||{}).why==='removed';
 // "Type in the addresses" (agent_for_sale_request): the suburb is the part after the last comma, a city, postcode or country after it
@@ -1748,7 +1751,8 @@ function fsRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
         if(seen.has(sp.k)) return; seen.add(sp.k);
         const h=FSH().find(x=>fsOpen(x)&&x.addr_key===sp.k);
         if(h&&h.status==='for_sale') already.push({typed,id:h.id,address:h.address,suburb:h.suburb,on_this:SLCP().some(c=>c.appraisal_id===v.id&&c.for_sale_id===h.id)});
-        else if(h&&!h.fill_asked_at&&((h.field_sources||{}).fill||{}).not_found!==true){ const of=h.offered_for||v.id;
+        // "already here with its details" only with at least one number or date (as a fill needs); words alone: asked again
+        else if(h&&!h.fill_asked_at&&((h.field_sources||{}).fill||{}).not_found!==true&&FS_NUMS.some(k=>h[k]!=null)){ const of=h.offered_for||v.id;
           fsWrite(h,{offered_for:of,offered_for_more:of!==v.id&&!(h.offered_for_more||[]).includes(v.id)?(h.offered_for_more||[]).concat([v.id]):(h.offered_for_more||[])});
           already.push({typed,id:h.id,address:h.address,suburb:h.suburb,on_this:false,offered:true}); }
         else if(h){ const fs=Object.assign({},h.field_sources||{}); delete fs.fill; const of=h.offered_for||v.id;
@@ -1775,9 +1779,12 @@ function fsRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
       agency:pkText(f.agency,150),ad_text:pkText(f.ad_text,8000),source_url:pkUrl(f.source_url),listing_id:pkText(f.listing_id,200)}; }catch(e){ return bad(e.message); }
     // as Tim's own save: a listing date is today or earlier
     if(x.listed_on&&x.listed_on>td) return bad("The date listed can't be in the future");
+    // an old listing is never filed as current: listed more than 12 months ago
+    if(x.listed_on){ const [y,m,dd]=td.split('-').map(Number), yr=`${y-1}-${String(m).padStart(2,'0')}-${String(Math.min(dd,new Date(Date.UTC(y-1,m,0)).getUTCDate())).padStart(2,'0')}`;   // as td - interval '12 months'
+      if(x.listed_on<yr) return bad("The date listed is over 12 months ago, so it isn't a current listing: mark it not found instead"); }
     if(x.method&&apprWording(x.method)) x.method=null;
-    // nothing read (no figure, no listing number: a link alone is not a figure)
-    if(!FS_FIGS.some(k=>x[k]!=null)&&x.listing_id==null) return bad('Nothing was read for it: mark it not found instead');
+    // nothing read: at least one number or date; words (method, agency, ad text), a link or a listing number alone are not a reading
+    if(!FS_NUMS.some(k=>x[k]!=null)) return bad('Nothing was read for it: mark it not found instead');
     // where it was loaded from (the panel says "Loaded from Relab")
     const fs=Object.assign({},h.field_sources||{},{fill:{source:src,at:at_,not_found:false}}); const p={}, filled=[], kept=[]; let lidOff=false;
     [...FS_FIGS,'source_url'].filter(k=>x[k]!=null).sort().forEach(k=>{ if((fs[k]||{}).corrected===true){ kept.push(k); return; } filled.push(k); p[k]=x[k]; fs[k]={source:src,at:at_}; });
@@ -1788,6 +1795,8 @@ function fsRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
   // "Remove" on a typed address still waiting or not found: offered for another appraisal too, it only leaves this panel; else
   // withdrawn as Tim's removal (field_sources.withdrawn {source tim, why removed}), its listing number let go, never on the list page
   if(name==='agent_for_sale_remove'){ const v=av(a.p_appraisal); if(!v) return bad('Appraisal not found');
+    // only while the appraisal is being prepared (draft or ready), in the same words as typing an address
+    if(!['draft','ready'].includes(v.status)) return bad("This appraisal isn't being prepared any more. Make an updated version to add homes");
     const h=FSH().find(x=>x.id===a.p_id); if(!h) return bad("That home isn't on the list");
     if(fsRemoved(h)) return bad('That address has been removed already');
     if(h.status!=='offered') return bad('It is on your For-sale list now. Mark it withdrawn there instead');

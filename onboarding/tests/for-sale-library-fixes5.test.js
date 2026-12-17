@@ -4,8 +4,8 @@
 //       Make an updated version to add homes." with no address box (the database refuses it in the same words); a ready one's has the box.
 //   (12) one waiting: "loads its details"; two waiting: "loads their details".
 //   (6) the panel names only the source used: its line says Claude looks each one up on Relab (and REINZ once that's checked); a home
-//       loaded from Relab says "Loaded from Relab", never REINZ; one not found says "Not found: " and the reason, or "Not found on
-//       Relab." with none.
+//       loaded from Relab says "Loaded from Relab", never REINZ; one not loaded says "Not found on Relab." with no reason, and (since the
+//       sixth review) "Couldn't load: " and a reason that isn't a not-found one.
 //   (4, 5) a fill with nothing in it, or with a listing date in the future, refused in plain words, nothing changed.
 //   (7) "Remove" on a waiting row and on a not-found row (never on a loaded or ticked one): a row offered only here is withdrawn as Tim's
 //       removal (field_sources.withdrawn source tim, why removed), off the panel, off Claude's list and never on the For-sale list page;
@@ -116,7 +116,7 @@ const SEED = () => ({
   await openPanel(p, A1);
   out.r41 = await rowOf(p, h41.id); out.r42 = await rowOf(p, h42.id); out.r43 = await rowOf(p, h43.id); out.r44 = await rowOf(p, h44.id);
   expect(out.r41 && out.r41.tick && /Loaded from Relab/.test(out.r41.text) && !/REINZ/.test(out.r41.text) && !out.r41.rm, '(6) loaded: from Relab, a tick box, no Remove: ' + JSON.stringify(out.r41));
-  expect(out.r42 && out.r42.fill === 'not_found' && /Not found: Couldn't read Relab's page\./.test(out.r42.text) && !/REINZ/.test(out.r42.text) && out.r42.rm, '(6) not found with why: ' + JSON.stringify(out.r42));
+  expect(out.r42 && out.r42.fill === 'not_found' && /Couldn't load: Couldn't read Relab's page\./.test(out.r42.text) && !/REINZ/.test(out.r42.text) && out.r42.rm, '(6) not found with why: ' + JSON.stringify(out.r42));
   expect(out.r44 && out.r44.fill === 'not_found' && /Not found on Relab\./.test(out.r44.text) && !/Not found: Not found/.test(out.r44.text) && out.r44.rm, '(6) not found, no reason given: ' + JSON.stringify(out.r44));
   expect(out.r43 && out.r43.fill === 'waiting' && out.r43.rm && !out.r43.tick, '(7) a waiting row offers Remove: ' + JSON.stringify(out.r43));
   expect(await side(p) === false, 'the panel with Remove buttons at 390 px: no sideways scroll (light)');

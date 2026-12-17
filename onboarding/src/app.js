@@ -13945,7 +13945,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         h.status === 'offered' && fsSrcName(h.fill_source) ? 'Loaded from ' + fsSrcName(h.fill_source) : ''].filter(Boolean).join(' · ');
       // typed addresses go in only while the appraisal is being prepared (draft or ready), as Claude loads only for those
       const canAsk = rec.status === 'draft' || rec.status === 'ready';
-      const rmBtn = h => `<button class="btn ghost" type="button" data-fs-remove="${esc(h.id)}" id="cmpFsRm-${esc(h.id)}">Remove</button>`;
+      // "Remove" only while it is being prepared too (the database refuses it otherwise, in the same words as typing)
+      const rmBtn = h => canAsk ? `<button class="btn ghost" type="button" data-fs-remove="${esc(h.id)}" id="cmpFsRm-${esc(h.id)}">Remove</button>` : '';
       const where = h => `<span class="ct" translate="no">${esc(h.address)}</span>`;
       let last = '';
       const items = rows.map(h => { const hd = h.near !== last ? `<li class="cmp-fs-head" data-near="${esc(h.near)}"><h4>${esc(heads[h.near] || heads.other)}</h4></li>` : ''; last = h.near;
@@ -13953,7 +13954,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (h.fill === 'waiting') return hd + `<li class="cmp-fs-item" data-fs-row="${esc(h.id)}" data-fill="waiting"><div class="cmp-fs-what">${where(h)}<span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}Waiting for Claude to load the details</span></div>
           <div class="cmp-fs-side"><span class="pill fs-tag" data-tag="waiting">Waiting</span>${rmBtn(h)}</div></li>`;
         if (h.fill === 'not_found') return hd + `<li class="cmp-fs-item" data-fs-row="${esc(h.id)}" data-fill="not_found"><div class="cmp-fs-what">${where(h)}<span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}<span class="fs-nf">${esc(fsNotFound(h))}</span></span></div>
-          <div class="cmp-fs-side"><span class="pill warnp fs-tag" data-tag="not_found">Not found</span><button class="btn ghost" type="button" data-fs-typein="${esc(h.id)}" id="cmpFsTypeIn-${esc(h.id)}">Type it in</button>${rmBtn(h)}</div></li>`;
+          <div class="cmp-fs-side"><span class="pill warnp fs-tag" data-tag="not_found">${fsNotFoundWhy(h) ? 'Not found' : 'Couldn\'t load'}</span><button class="btn ghost" type="button" data-fs-typein="${esc(h.id)}" id="cmpFsTypeIn-${esc(h.id)}">Type it in</button>${rmBtn(h)}</div></li>`;
         return hd + `<li class="cmp-fs-item" data-fs-row="${esc(h.id)}"><label class="choice cb"><input type="checkbox" data-fs-tick="${esc(h.id)}" id="cmpFsT-${esc(h.id)}"${st.ticks.includes(h.id) ? ' checked' : ''}><span class="mark"></span>
           <span>${where(h)}<span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}${esc(fline(h))}</span></span></label>
           <div class="cmp-fs-side">${fsTagHTML(h)}${fsHomesBtn(h)}</div></li>`; }).join('');
@@ -14869,10 +14870,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const FS_ASK_OFF = 'This appraisal isn\'t being prepared any more. Make an updated version to add homes.';
   // the source Claude's run actually used for a typed address (field_sources.fill), by its own name: never one it didn't use
   const fsSrcName = k => ({ relab: 'Relab', reinz: 'REINZ' })[k] || '';
-  // a typed address Claude couldn't load: "Not found: " and its reason (a reason that already says "Not found" as it is), else the
-  // source it looked on
+  // a typed address Claude couldn't load: "Not found: " and its reason when the reason is a not-found one ("No current listing on
+  // Relab"; one that already says "Not found" as it is), "Couldn't load: " and its reason for any other ("Couldn't read Relab's page"),
+  // else the source it looked on
+  const fsNotFoundWhy = h => { const w = String(h.fill_why || '').trim(); return !w || /\bnot found\b|\bno (current )?listing\b/i.test(w); };
   const fsNotFound = h => { const w = String(h.fill_why || '').trim().replace(/\.$/, '');
-    return w ? (/^not found\b/i.test(w) ? w : 'Not found: ' + w) + '.' : 'Not found' + (fsSrcName(h.fill_source) ? ' on ' + fsSrcName(h.fill_source) : '') + '.'; };
+    if (!w) return 'Not found' + (fsSrcName(h.fill_source) ? ' on ' + fsSrcName(h.fill_source) : '') + '.';
+    return (!fsNotFoundWhy(h) ? 'Couldn\'t load: ' + w : /^not found\b/i.test(w) ? w : 'Not found: ' + w) + '.'; };
   // what "Load their details" did, in a line: "2 waiting for Claude: copy the line below and paste it to Claude. RB 16 Open Road: already
   // on your list, ticked ready to use. 15 Nowhere Street: Add the suburb, e.g. 14 Sample Street, Saint Clair."
   const fsAskWords = d => [(d.asked || []).length ? `${d.asked.length} waiting for Claude: copy the line below and paste it to Claude.` : '',
