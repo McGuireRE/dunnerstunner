@@ -1594,6 +1594,13 @@ body:has(#apvPage .apv-doc) { overflow-x: clip; }
 .mk-dots .mk-v.w { display: none; }
 @media (min-width: 700px) { .mk-dots .mk-v.n { display: none; } .mk-dots .mk-v.w { display: block; } }
 @media print { .mk-dots .mk-v.n { display: none !important; } .mk-dots .mk-v.w { display: block !important; } }
+/* a year of sales (MKT.yearSales, 068): every sale a quiet dot, the chosen ones in the accent, the chosen months or band shaded */
+.mk-year .mk-sale { fill: var(--muted); fill-opacity: .55; stroke: var(--surface); stroke-width: 1; cursor: pointer; }
+.mk-year .mk-sale.on { fill: var(--accent-fill); fill-opacity: 1; }
+.mk-year .mk-sale:focus, .mk-year .mk-sale.at { stroke: var(--ink); stroke-width: 2.5; outline: none; }
+.mk-year .mk-shade { fill: var(--accent-soft); }
+.mk-key.on { background: var(--accent-fill); }
+.mk-key.dot { background: var(--muted); opacity: .55; }
 .apv-doc .mk-range rect { fill: var(--accent-soft); stroke: none; }
 .apv-doc .mk-range-lab { font-size: 10.5px; }
 .apv-doc .mk-dot.sold circle { fill: var(--ink); stroke: var(--surface); }

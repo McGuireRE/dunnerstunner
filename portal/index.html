@@ -27,6 +27,12 @@
 <script>
 (function () {
   var host = location.hostname, path = location.pathname;
+  // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
+  // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
+  if (/^\/(portal\/)?sales-report(\/|$)/.test(path)) {
+    location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/sales-report/' + location.search + location.hash);
+    return;
+  }
   var portal = host.indexOf('portal.') === 0 || /^\/portal(\/|$)/.test(path);
   if (!portal) {
     document.body.insertAdjacentHTML('beforeend', '<div class="shell-msg"><h1>Page not found</h1><p>There is no page at this address.</p><p><a href="/">Go to the home page</a></p></div>');

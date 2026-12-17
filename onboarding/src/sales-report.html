@@ -1,0 +1,174 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Dunedin Sales Report · McGuire Real Estate</title>
+<meta name="description" content="Every home sold in every Dunedin suburb over the last 12 months, with prices, photos and a chart for your suburb. Free, from Tim McGuire, McGuire Real Estate.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="What sold in Dunedin: the Dunedin Sales Report">
+<meta property="og:description" content="Every home sold in every Dunedin suburb over the last 12 months, with prices, photos and a chart for your suburb. Free, from Tim McGuire.">
+<meta property="og:url" content="__PERMALINK__">
+<link rel="canonical" href="__PERMALINK__">
+<link rel="preconnect" href="__SB_URL__" crossorigin>
+__THEME_JS__
+<style>
+/* The Dunedin Sales Report (068): one small page of its own, never the portal. Built by onboarding/src/build.py from
+   onboarding/src/sales-report.html and sales-report.js, with the portal's own colours, fonts, photo viewer and chart styles taken
+   from styles.html, so they stay one. Do not edit sales-report/index.html by hand. */
+__SHARED_CSS__
+* { box-sizing: border-box; min-width: 0; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(--body); overflow-x: clip; -webkit-font-smoothing: antialiased; }
+img { max-width: 100%; }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+h1, h2, h3 { font-family: var(--display); font-weight: 500; text-wrap: balance; }
+h1 { font-size: clamp(34px, 7vw, 50px); line-height: 1.06; margin: 0; }
+h2 { font-size: clamp(26px, 4.5vw, 32px); line-height: 1.12; margin: 0 0 8px; }
+h3 { font-size: 22px; line-height: 1.15; margin: 0 0 6px; }
+p { margin: 0 0 12px; }
+.small { font-size: 14.5px; color: var(--muted); }
+.band { padding: clamp(22px, 4vw, 44px) max(16px, 5vw, env(safe-area-inset-right, 0px)) clamp(22px, 4vw, 44px) max(16px, 5vw, env(safe-area-inset-left, 0px)); }
+.alt { background: var(--surface); }
+.wrap { max-width: 1040px; margin: 0 auto; }
+.two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; align-items: start; }
+@media (max-width: 700px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+.btn { font: 600 16px var(--body); min-height: 46px; padding: 10px 18px; border-radius: 10px; border: 0; background: var(--accent-fill); color: var(--on-accent); cursor: pointer; }
+.btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
+.btn:disabled { opacity: .6; cursor: default; }
+.btn:focus-visible, .chips button:focus-visible, .subs a:focus-visible, input:focus-visible, select:focus-visible, .tile .ph:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* the top bar */
+header.top { border-bottom: 1px solid var(--line); background: var(--bg); }
+header.top .wrap { display: flex; justify-content: space-between; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.logo { height: 30px; width: auto; display: block; }
+.logo.dk { display: none; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .logo.lt { display: none; } :root:not([data-theme="light"]) .logo.dk { display: block; } }
+:root[data-theme="dark"] .logo.lt { display: none; } :root[data-theme="dark"] .logo.dk { display: block; }
+.who { display: flex; align-items: center; gap: 8px; font-size: 14.5px; color: var(--muted); }
+.who select { font: 500 15px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; max-width: 13em; min-height: 40px; }
+/* the header */
+.hero { position: relative; overflow: hidden; background: #1d2a33; color: #fff; min-height: clamp(240px, 40vw, 420px); display: flex; align-items: flex-end; }
+.hero video, .hero img.poster { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; max-width: none; }
+.hero::after { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,.05) 35%, rgba(0,0,0,.62)); }
+.hero .in { position: relative; z-index: 1; width: 100%; max-width: 1040px; margin: 0 auto; padding: 28px max(16px, 5vw) 26px; }
+.hero h1 { color: #fff; }
+.hero .kick { font-size: 12.5px; letter-spacing: .09em; text-transform: uppercase; font-weight: 600; color: rgba(255,255,255,.88); margin: 0 0 6px; }
+.hero .credit { position: absolute; z-index: 1; right: 10px; top: 8px; font-size: 11.5px; color: rgba(255,255,255,.85); }
+.hero .vbtn { position: absolute; z-index: 1; right: 10px; bottom: 10px; font: inherit; font-size: 12.5px; background: rgba(0,0,0,.45); color: #fff; border: 1px solid rgba(255,255,255,.4); border-radius: 999px; padding: 6px 12px; cursor: pointer; min-height: 36px; }
+/* the review */
+.tq { margin: 0; max-width: 46em; border-left: 3px solid var(--accent); padding-left: clamp(14px, 2vw, 22px); }
+.tq .stars { color: var(--accent); font-size: 17px; letter-spacing: 3px; }
+.tq blockquote { margin: 4px 0 10px; font-family: var(--display); font-weight: 500; font-size: clamp(21px, 3vw, 27px); line-height: 1.3; text-wrap: pretty; }
+.tq figcaption { font-size: 14.5px; color: var(--muted); }
+/* figures */
+.lede { font-size: 18px; color: var(--muted); max-width: 38em; }
+.figs { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5em, 1fr)); gap: 14px; margin: 18px 0 0; }
+.fg { border-top: 2px solid var(--ink); padding-top: 8px; }
+.fg .v { font-family: var(--display); font-size: clamp(30px, 5vw, 38px); line-height: 1.05; white-space: nowrap; }
+.fg .k { font-size: 14.5px; color: var(--muted); }
+/* the suburbs */
+.find { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 22px 0 12px; }
+.find input { font: 17px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; width: min(100%, 22em); min-height: 44px; }
+.subs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.subs a { display: block; text-decoration: none; color: var(--ink); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 44px; background: var(--bg); }
+.subs a:hover { border-color: var(--accent); }
+.subs a b { font-weight: 600; display: block; }
+.subs a span { font-size: 13.5px; color: var(--muted); }
+/* the wall */
+.wall { max-width: 34em; border: 1px solid var(--line); border-radius: 14px; padding: clamp(16px, 3vw, 24px); background: var(--surface); }
+.wall .lockline { border: 1px dashed var(--accent); background: var(--accent-soft); border-radius: 10px; padding: 12px; margin: 0 0 14px; }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
+@media (max-width: 380px) { .split { grid-template-columns: minmax(0, 1fr); } }
+label.f { display: block; font-size: 14.5px; margin: 10px 0 4px; }
+input.t, select.t { font: 17px var(--body); width: 100%; min-height: 46px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); }
+fieldset { border: 0; padding: 0; margin: 12px 0 0; }
+legend { font-size: 14.5px; padding: 0; margin: 0 0 6px; }
+.seg { display: flex; flex-wrap: wrap; gap: 6px; }
+.seg label { display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 999px; padding: 6px 14px; min-height: 40px; cursor: pointer; font-size: 15px; background: var(--bg); }
+.seg input { margin: 0; accent-color: var(--accent); }
+.seg label:has(input:checked) { border-color: var(--accent); color: var(--accent); }
+.chk { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; margin: 14px 0; }
+.chk input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+.err { color: var(--accent); font-weight: 600; }
+.ok { color: var(--ok-text); font-weight: 600; }
+.sent { max-width: 34em; }
+/* the report */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.chips button { font: 500 14.5px var(--body); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 999px; padding: 7px 13px; cursor: pointer; min-height: 40px; }
+.chips button small { color: var(--muted); font-size: 12.5px; margin-left: 4px; }
+.chips button[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chips button[aria-pressed="true"] small { color: inherit; opacity: .75; }
+.saleat { min-height: 1.5em; font-size: 15px; margin: 4px 0 0; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 14px; margin-top: 14px; }
+.tile { background: var(--bg); border: 1px solid var(--line); border-top: 3px solid var(--accent); border-radius: 10px; overflow: hidden; }
+.tile .ph { display: block; width: 100%; aspect-ratio: 3 / 2; background: var(--line); border: 0; padding: 0; margin: 0; cursor: pointer; overflow: hidden; }
+.tile .ph img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.tile .ph.none { cursor: default; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 13.5px; }
+.tile .in { padding: 14px 16px 16px; }
+.tile h3 { font-family: var(--body); font-size: 17px; font-weight: 600; margin: 0; }
+.tile .p { font-family: var(--display); font-size: 31px; line-height: 1.1; margin: 8px 0 2px; }
+.tile dl { display: grid; grid-template-columns: auto auto; gap: 2px 10px; margin: 12px 0 0; font-size: 14.5px; }
+.tile dt { color: var(--muted); }
+.tile dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tile .nph { font-size: 12.5px; color: var(--muted); }
+.scroll { overflow-x: auto; }
+table.t { width: 100%; border-collapse: collapse; font-size: 15.5px; }
+table.t th, table.t td { text-align: left; padding: 8px 10px 8px 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+table.t th { font-size: 13.5px; color: var(--muted); font-weight: 500; }
+table.t td.n, table.t th.n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+table.t tr.hl td:first-child { box-shadow: inset 3px 0 0 var(--accent); padding-left: 10px; }
+table.t tr.me td { font-weight: 600; }
+details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-height: 32px; }
+@media (max-width: 600px) { table.t { font-size: 13.5px; } table.t th, table.t td { padding: 6px 6px 6px 0; } .hide-s { display: none; } }
+.more-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 14px; }
+.card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
+.card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
+.note { border-left: 3px solid var(--line); padding-left: 14px; }
+.me-pic { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
+footer { font-size: 14.5px; color: var(--muted); }
+.busy { padding: 40px 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
+  <a href="#" aria-label="All suburbs"><img class="logo lt" src="__LOGO_LIGHT__" alt="McGuire Real Estate" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="McGuire Real Estate" width="150" height="30"></a>
+  <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
+</div></header>
+
+<div class="hero" id="hero">
+  <div class="in">
+    <p class="kick" id="kick">Dunedin Sales Report</p>
+    <h1 id="h1">What sold in Dunedin this year</h1>
+  </div>
+</div>
+
+<section class="band" id="reviewBand" hidden style="padding-bottom:0"><div class="wrap" id="review"></div></section>
+
+<main id="main"><div class="band"><div class="wrap busy" id="loading">Loading the sales…</div></div></main>
+
+<section class="band" id="aboutBand" hidden><div class="wrap two">
+  <div class="note">
+    <h2>About this report</h2>
+    <p>This is a snapshot of what has sold, not an appraisal or a valuation of any home. Sale records can't show condition, outlook, sun, or how well a layout works, and those move the price.</p>
+    <p>It counts homes only: bare sections, lifestyle blocks, farms and commercial sales are left out. Each suburb is spelt one way ("Saint Clair", whichever way the sale was recorded).</p>
+  </div>
+  <div class="note" id="aboutMe"></div>
+</div></section>
+
+<footer class="band" style="padding-top:0"><div class="wrap" id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></footer>
+
+<script>
+__LBX__
+</script>
+<script>
+__MKT__
+</script>
+<script>
+window.SR_CONF = { fn: '__SB_URL__/functions/v1/sales-report', key: '__SB_KEY__', pub: '__SB_URL__/storage/v1/object/public/site-public/' };
+__PAGE_JS__
+</script>
+</body>
+</html>

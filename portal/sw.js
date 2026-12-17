@@ -19,7 +19,9 @@ function kindOf(req) {
   if (req.method !== "GET") return null;
   const u = new URL(req.url);
   if (NEVER.test(u.hostname)) return null;
-  if (req.mode === "navigate") return u.href.startsWith(scopeUrl()) ? "page" : null;
+  // 068: the public Dunedin Sales Report (sales-report/, its own small page) is never the portal: its address is left to the browser,
+  // so a stranger's link on Tim's own phone opens the report and not the portal's kept shell
+  if (req.mode === "navigate") return u.href.startsWith(scopeUrl()) && !u.href.startsWith(new URL("sales-report/", scopeUrl()).href) ? "page" : null;
   const bare = u.origin + u.pathname;
   if (CODE.includes(bare)) return "code";
   if (u.origin === PK && /^\/onboarding\/assets\/fonts\/[a-z0-9-]+\.woff2$/.test(u.pathname)) return "font";
