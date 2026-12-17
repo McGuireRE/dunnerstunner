@@ -1,0 +1,329 @@
+-- Rollback test for migration 068 (the Dunedin Sales Report, walled, with its permalink). Run with onboarding/tests/sales-report-rollback.js,
+-- which puts the whole migration inside the block, so one statement applies it, runs the checks and then raises, which undoes it all.
+-- Nothing is kept: no table, column, check, function or row. Lower case reads as expected; CAPITALS mean something was wrong; the first
+-- line counts them.
+-- Written to run as the practice run on LIVE (whoever runs it there once Tim says so, not the builder) as well as on the local stand-in
+-- (tests/sales-report-standin.sql says how it is built; local PostgreSQL only). It only reads what is already there (to show nothing
+-- stored changes) and writes invented rows of its own inside the block (every name Rbtest-something, emails at example.com, suburbs
+-- Rbvale, Rbhill, Rbdale and St or Saint Rbclair, mobiles 029 9999 99xx), all undone by the final raise. Nothing is emailed: the emails
+-- are the edge function's, which this block never calls. It prints counts and true/false only: never a name, address, email or figure
+-- from a real row.
+do $t$
+declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; v_m int; td date := (now() at time zone 'Pacific/Auckland')::date;
+  agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
+  others_before text; guard_before text; trg_before text; pol_before text; grants_before text; leads_before text; sales_before text; hits_before int;
+  al_before text; contacts_before int;
+  v_s1 uuid; v_s2 uuid; v_s3 uuid; v_s4 uuid; v_s5 uuid; v_s6 uuid; v_s7 uuid; v_s8 uuid; v_s9 uuid;
+  v_c1 uuid; v_c2 uuid; v_c3 uuid; v_c4 uuid; v_cid uuid; v_lid uuid; v_pid uuid; v_fid uuid; v_tid uuid;
+  tk1 text; tk2 text; tk3 text; tk4 text; tk5 text; tk6 text; tk7 text;
+  v_r record;   -- a sign-up row (its type is made by the migration inside this block)
+  good text;   -- a form stamp ten seconds old
+begin
+  -- ── before 068 ──
+  select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+     and p.proname <> 'agent_leads';
+  guard_before := md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
+  select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into trg_before from pg_trigger where not tgisinternal;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into pol_before from pg_policies q;
+  select md5(coalesce(string_agg(q.grantee || ':' || q.table_schema || '.' || q.table_name || ':' || q.privilege_type, ',' order by q.grantee, q.table_schema, q.table_name, q.privilege_type), '')) into grants_before
+    from information_schema.role_table_grants q where q.table_schema in ('public', 'storage');
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into leads_before from public.leads q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into sales_before from public.market_sales q;
+  select count(*) into contacts_before from public.crm_contacts;
+  select md5(regexp_replace(prosrc, '\n[ \t]*--[^\n]*', '', 'g')) into al_before from pg_proc where oid = 'public.agent_leads()'::regprocedure;
+
+  $mig$__MIGRATION__$mig$;
+
+  -- ── applying 068 changes nothing stored, and no other function, trigger, policy or grant ──
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into v_x from public.leads q;
+  out := out || case when v_x = leads_before then 'no lead changed; ' else 'A LEAD CHANGED; ' end;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into v_x from public.market_sales q;
+  out := out || case when v_x = sales_before then 'no sale changed; ' else 'A SALE CHANGED; ' end;
+  out := out || 'the sign-ups start empty: ' || (not exists (select 1 from public.report_signups)) || '; ';
+  select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+     and p.proname <> 'agent_leads' and p.proname !~ '^report_' and p.proname <> 'agent_report_signups';
+  out := out || case when v_x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
+  select md5(regexp_replace(regexp_replace(prosrc, '\n[^\n]*-- 068:[^\n]*', ''), '\n[ \t]*--[^\n]*', '', 'g')) into v_x from pg_proc where oid = 'public.agent_leads()'::regprocedure;
+  out := out || case when v_x = al_before then 'agent_leads as before but its one 068 line; ' else 'AGENT_LEADS CHANGED BEYOND ITS 068 LINE; ' end;
+  out := out || case when md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before then 'signing guard unchanged; ' else 'THE SIGNING GUARD CHANGED; ' end;
+  select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into v_x from pg_trigger
+   where not tgisinternal and tgname <> 'touch_report_signups';
+  out := out || case when v_x = trg_before then 'every existing trigger unchanged; ' else 'A TRIGGER CHANGED; ' end;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into v_x from pg_policies q where q.tablename <> 'report_signups';
+  out := out || case when v_x = pol_before then 'policies on existing tables unchanged; ' else 'A POLICY CHANGED; ' end;
+  select md5(coalesce(string_agg(q.grantee || ':' || q.table_schema || '.' || q.table_name || ':' || q.privilege_type, ',' order by q.grantee, q.table_schema, q.table_name, q.privilege_type), '')) into v_x
+    from information_schema.role_table_grants q where q.table_schema in ('public', 'storage') and q.table_name <> 'report_signups';
+  out := out || case when v_x = grants_before then 'grants on existing tables unchanged; ' else 'A TABLE GRANT CHANGED; ' end;
+  -- the widened checks keep every old value
+  begin insert into public.offer_hits (kind, net) values ('info', 'rb'), ('bad', 'rb'), ('submit', 'rb'), ('ai', 'rb'), ('sign_code', 'rb'), ('sign_try', 'rb'), ('sign_change', 'rb'), ('report_info', 'rb'); ok := true;
+  exception when others then ok := false; end;
+  begin insert into public.offer_hits (kind, net) values ('rb_other', 'rb'); ok := false; exception when check_violation then null; end;
+  out := out || 'offer_hits takes the old kinds and report_*, nothing else: ' || ok || '; ';
+  delete from public.offer_hits where net = 'rb';
+  -- who may do what: anon and signed-in people reach no report function and no sign-up row; only the service role runs the door
+  select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and has_function_privilege('service_role', p.oid, 'execute'))
+    into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'report\_public\_%';
+  out := out || 'the door''s six functions: service role only: ' || (ok and (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname like 'report\_public\_%') = 6) || '; ';
+  select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute'))
+    into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'report\_%' and p.proname not like 'report\_public\_%';
+  out := out || 'the helpers: nobody signed in or anonymous: ' || ok || '; ';
+  out := out || 'agent_report_signups: signed in yes, anon no: ' || (has_function_privilege('authenticated', 'public.agent_report_signups(uuid)', 'execute') and not has_function_privilege('anon', 'public.agent_report_signups(uuid)', 'execute')) || '; ';
+  out := out || 'sign-ups: anon none, signed in read only (agents by policy), row level security on: '
+    || (not has_table_privilege('anon', 'public.report_signups', 'select') and not has_table_privilege('anon', 'public.report_signups', 'insert')
+        and has_table_privilege('authenticated', 'public.report_signups', 'select') and not has_table_privilege('authenticated', 'public.report_signups', 'insert')
+        and not has_table_privilege('authenticated', 'public.report_signups', 'update') and not has_table_privilege('authenticated', 'public.report_signups', 'delete')
+        and (select relrowsecurity from pg_class where oid = 'public.report_signups'::regclass)) || E';\n';
+
+  -- ── invented sales: homes in the window, and what is never in the report ──
+  insert into public.market_sales (suburb, sold_on, price, address, property_type, bedrooms, floor_m2, land_m2, days_to_sell, source, source_ref, photos) values
+    ('Rbvale', td - 5, 600000, '1 Rbtest Street', 'House', 3, 120, 500, 20, 'other', 'rb-sr-1', '[{"path":"sales/rb/1b.jpg","position":2},{"path":"sales/rb/1a.jpg","position":1},{"path":"../rb/x.jpg","position":3}]'),
+    ('St Rbclair', td - 15, 700000, '2 Rbtest Street', 'House', 4, 150, 600, 30, 'other', 'rb-sr-2', '[]'),
+    ('Saint Rbclair', td - 25, 800000, '3 Rbtest Street', 'Townhouse', 4, 160, 300, 40, 'other', 'rb-sr-3', '[]'),
+    ('St. Rbclair', td - 26, 820000, '4 Rbtest Street', 'House', 3, 140, 650, 18, 'other', 'rb-sr-4', '[]'),
+    ('Rbhill', td - 30, 500000, '5 Rbtest Street', 'House', 2, 90, 400, 22, 'other', 'rb-sr-5', '[]'),
+    ('Rbdale', td - 31, 510000, '6 Rbtest Street', 'House', 2, 95, 420, 24, 'other', 'rb-sr-6', '[]'),
+    ('Rbvale', td - 35, 3200000, '7 Rbtest Road', 'Livestock - Finishing', null, null, 500000, 90, 'other', 'rb-sr-7', '[]'),
+    ('Rbvale', td - 36, 250000, '8 Rbtest Road', 'Section', null, null, 700, 60, 'other', 'rb-sr-8', '[]'),
+    ('Rbvale', td - 37, 640000, '9 Rbtest Road', 'House', 3, 110, 500, 33, 'other', 'rb-sr-9', '[]'),
+    ('Rbvale', td - 400, 450000, '10 Rbtest Road', 'House', 3, 110, 500, 33, 'other', 'rb-sr-10', '[]');
+  select id into v_s1 from public.market_sales where source_ref = 'rb-sr-1';
+  select id into v_s2 from public.market_sales where source_ref = 'rb-sr-2';
+  select id into v_s7 from public.market_sales where source_ref = 'rb-sr-7';
+  select id into v_s8 from public.market_sales where source_ref = 'rb-sr-8';
+  select id into v_s9 from public.market_sales where source_ref = 'rb-sr-9';
+  select id into v_s3 from public.market_sales where source_ref = 'rb-sr-10';
+  update public.market_sales set left_out = true, left_out_by = 'rb', left_out_at = now() where id = v_s9;
+  -- a correction applies (the library's own reading): sale 2's price corrected
+  insert into public.sale_corrections (prop_key, sale_id, sold_on, field, value, set_by) select coalesce(addr_key, 'sale:' || id), id, sold_on, 'price', '710000', 'rb' from public.market_sales where id = v_s2;
+  insert into public.suburb_groups (name, suburbs, mode) values ('Rbhill suburbs', array['Rbhill', 'Rbdale', 'St Rbclair'], 'one_suburb'), ('Rb never', array['Rbvale', 'Rbhill'], 'never_mix');
+  if not exists (select 1 from public.header_clips where archived_at is null) then
+    insert into public.header_clips (title, path, still_path, credit, mime_type, is_default) values ('Rb default', 'clips/rb-default.mp4', 'stills/rb-default.jpg', 'Rb', 'video/mp4', true),
+      ('Botanical gardens aerial', 'clips/rb-botanic.mp4', 'stills/rb-botanic.jpg', 'Rb', 'video/mp4', false);
+  end if;
+  if not exists (select 1 from public.tim_reviews where ticked and removed_at is null and rating = 5) then
+    insert into public.tim_reviews (profile, ref, reviewer, rating, reviewed_on, body, ticked, gathered_at) values ('Tim McGuire', 'rb-review-1', 'Rb T.', 5, td - 20, 'Rb review words.', true, now());
+  end if;
+
+  -- ── open: the teaser for anyone, no address, price or photo of any sale ──
+  j := public.report_public_open('rb-net-open');
+  out := out || 'open ok: ' || (j->>'ok') || '; window ' || (j->>'to' = td::text and j->>'from' = (td - interval '12 months')::date::text) || '; ';
+  out := out || 'Rbvale counts 1 home (farm, section, left out and old sale not counted): ' || ((j->'suburbs'->>'Rbvale') = '1') || '; ';
+  out := out || 'St, St. and Saint Rbclair are one suburb "Saint Rbclair" with 3: ' || ((j->'suburbs'->>'Saint Rbclair') = '3' and not (j->'suburbs' ? 'St Rbclair')) || '; ';
+  out := out || 'no address, price or sale id in the teaser: ' || (j::text !~ 'Rbtest' and j::text !~ '600000' and position(v_s1::text in j::text) = 0) || '; ';
+  out := out || 'the one-suburb group comes as one area with one spelling (never-mix groups don''t): '
+    || coalesce((select g->'suburbs' = '["Rbdale", "Rbhill", "Saint Rbclair"]'::jsonb from jsonb_array_elements(j->'groups') g where g->>'name' = 'Rbhill suburbs'), false)
+    || ' / ' || (not exists (select 1 from jsonb_array_elements(j->'groups') g where g->>'name' = 'Rb never')) || '; ';
+  out := out || 'header, review and contact: ' || (j->'look'->'header'->>'path' ~ '^clips/' and (j->'look'->'review'->>'rating') = '5' and jsonb_typeof(j->'look'->'contact') = 'object') || '; ';
+  out := out || 'the words beside the tick: ' || (j->>'consent_words' = 'Send me Tim''s monthly Dunedin market update by email. Unsubscribe any time.') || '; ';
+  out := out || 'a stamp: ' || (j->>'stamp' ~ '^[0-9]{13}\.[0-9a-f]{32}$' and public.report_stamp_age(j->>'stamp') < interval '5 seconds') || E';\n';
+  good := public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint);
+
+  -- ── signup: the bot guard, the checks, one row per email, the same link again within the limits ──
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', good), 'rb-net-a', true);
+  out := out || 'the hidden field: told it went, nothing kept: ' || (j->>'ok' = 'true' and j->>'send' = 'false' and j->>'reason' = 'spam' and not exists (select 1 from public.report_signups)) || '; ';
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', public.report_stamp((extract(epoch from clock_timestamp()) * 1000)::bigint)), 'rb-net-a');
+  j2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', left(good, 14) || '0000000000000000000000000000000f'), 'rb-net-a');
+  out := out || 'a form sent at once, or with a forged stamp, or none: spam, nothing kept: ' || (j->>'reason' = 'spam' and j2->>'reason' = 'spam'
+    and public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901'), 'rb-net-a')->>'reason' = 'spam'
+    and public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', public.report_stamp(((extract(epoch from clock_timestamp()) - 90000) * 1000)::bigint)), 'rb-net-a')->>'reason' = 'spam'
+    and not exists (select 1 from public.report_signups)) || '; ';
+  ok := true;
+  begin perform public.report_public_signup(jsonb_build_object('first_name', '', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', good), 'rb-net-b'); ok := false; exception when others then ok := ok and sqlerrm = 'Please add your first and last name'; end;
+  begin perform public.report_public_signup(jsonb_build_object('first_name', 'Rb<b>', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', good), 'rb-net-b'); ok := false; exception when others then ok := ok and sqlerrm = 'Please check your name: letters only'; end;
+  begin perform public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one.example.com', 'mobile', '029 9999 9901', 'stamp', good), 'rb-net-b'); ok := false; exception when others then ok := ok and sqlerrm = 'Please check your email address'; end;
+  begin perform public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '03 477 0000', 'stamp', good), 'rb-net-b'); ok := false; exception when others then ok := ok and sqlerrm like 'Please check your mobile number%'; end;
+  begin perform public.report_public_signup('[]', 'rb-net-b'); ok := false; exception when others then ok := ok and sqlerrm = 'Please fill in the form'; end;
+  out := out || 'name, email, mobile and the form checked, in plain words: ' || ok || '; ';
+  -- the first sign-up: print, a tag, the tick
+  j := public.report_public_signup(jsonb_build_object('first_name', ' Rbtest ', 'last_name', 'One', 'email', ' RB-One@Example.com', 'mobile', '029 9999 9901', 'stamp', good,
+    'via', 'print', 'tag', 'Rb-Flyer', 'consent', 'true', 'mainly', 'selling'), 'rb-net-b');
+  tk1 := j->>'token'; select * into v_r from public.report_signups where id = (j->>'id')::uuid;
+  out := out || 'signed up: send the link: ' || (j->>'send' = 'true' and j->>'email' = 'rb-one@example.com' and j->>'first_name' = 'Rbtest') || '; ';
+  out := out || 'the token is 43 characters, never stored, only its SHA-256: ' || (tk1 ~ '^[A-Za-z0-9_-]{43}$' and v_r.token_hash = encode(extensions.digest(tk1, 'sha256'), 'hex')
+    and (select count(*) from public.report_signups s where to_jsonb(s)::text like '%' || tk1 || '%') = 0) || '; ';
+  out := out || 'kept as typed (trimmed, email lower), print, tag, mainly: ' || (v_r.first_name = 'Rbtest' and v_r.email = 'rb-one@example.com' and v_r.mobile_norm = '02999999901'
+    and v_r.via = 'print' and v_r.tag = 'rb-flyer' and v_r.mainly = 'selling') || '; ';
+  out := out || 'the yes kept with its date and exact words: ' || (v_r.consent and v_r.consent_at is not null and v_r.consent_words = public.report_consent_words()) || '; ';
+  out := out || 'the network as a fingerprint only: ' || (v_r.net_hash = public.offer_net('rb-net-b')) || '; ';
+  out := out || 'nothing made yet (no person, no lead until the link is opened): ' || (v_r.contact_id is null and v_r.lead_id is null and (select count(*) from public.crm_contacts) = contacts_before) || '; ';
+  -- the same email again before the first open: the same row and link, details the latest typed, the yes never taken back
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Uno', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', good, 'consent', 'false'), 'rb-net-c');
+  select * into v_r from public.report_signups where email = 'rb-one@example.com';
+  out := out || 'again: the same row and link, latest name, online now, the yes kept: ' || (j->>'token' = tk1 and (select count(*) from public.report_signups) = 1 and v_r.last_name = 'Uno'
+    and v_r.via = 'online' and v_r.tag = '' and v_r.consent and v_r.mainly = 'selling') || '; ';
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', good), 'rb-net-c');
+  j2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'One', 'email', 'rb-one@example.com', 'mobile', '029 9999 9901', 'stamp', good), 'rb-net-c');
+  out := out || 'three emails to one address a day, then told it went without sending: ' || (j->>'send' = 'true' and j2->>'send' = 'false' and j2->>'reason' = 'already_sent' and j2->>'token' is null) || '; ';
+  -- the network limit: 5 in 10 minutes (spam counted too)
+  for v_n in 1 .. 4 loop
+    j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Net', 'email', 'rb-net' || v_n || '@example.com', 'mobile', '029 9999 9950', 'stamp', good), 'rb-net-d');
+  end loop;
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Net', 'email', 'rb-net5@example.com', 'mobile', '029 9999 9950', 'stamp', good), 'rb-net-d', true);
+  j2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Net', 'email', 'rb-net6@example.com', 'mobile', '029 9999 9950', 'stamp', good), 'rb-net-d');
+  out := out || 'five sign-ups a network in 10 minutes (spam counted), then busy: ' || (j->>'reason' = 'spam' and j2->>'ok' = 'false' and j2->>'reason' = 'busy_network'
+    and not exists (select 1 from public.report_signups where email = 'rb-net6@example.com')) || E';\n';
+  delete from public.report_signups where email like 'rb-net_@example.com';
+
+  -- ── mailed: the edge function's record of each send ──
+  perform public.report_public_mailed(v_r.id, 'link', null); perform public.report_public_mailed(v_r.id, 'link', 'Rb failure');
+  select * into v_r from public.report_signups where id = v_r.id;
+  out := out || 'sent counted, a failure kept: ' || (v_r.sent_count = 1 and v_r.last_sent_at is not null and v_r.send_error = 'Rb failure') || E';\n';
+
+  -- ── report: a link that isn't live; the first open makes ONE person and ONE lead; a second open makes nothing more ──
+  j := public.report_public_report('x' || repeat('a', 42), 'rb-net-e'); j2 := public.report_public_report('not a token', 'rb-net-e');
+  out := out || 'a token that isn''t live: closed, counted: ' || (j->>'reason' = 'closed' and j2->>'reason' = 'closed' and public.offer_hit_count('report_bad', public.offer_net('rb-net-e'), null, interval '1 hour') = 2) || '; ';
+  j := public.report_public_report(tk1, 'rb-net-e');
+  select * into v_r from public.report_signups where id = v_r.id;
+  out := out || 'opened: ok, first name: ' || (j->>'ok' = 'true' and j->>'first_name' = 'Rbtest') || '; ';
+  select count(*) into v_n from jsonb_array_elements(j->'rows') e where e->>1 like '%Rbtest%';
+  out := out || 'the report''s Rb rows: 6 homes (no farm, section, left out or old sale): ' || (v_n = 6) || '; ';
+  out := out || 'a row: [id, address, suburb, date, price, beds, floor, land, days, photos], corrections applied, one spelling: '
+    || coalesce((select e = jsonb_build_array(v_s2, '2 Rbtest Street', 'Saint Rbclair', td - 15, 710000, 4, 150.0, 600.0, 30, 0) from jsonb_array_elements(j->'rows') e where e->>0 = v_s2::text), false)
+    || ' / ' || coalesce((select (e->>9)::int = 3 from jsonb_array_elements(j->'rows') e where e->>0 = v_s1::text), false) || '; ';
+  out := out || 'newest first: ' || coalesce((select bool_and(a >= b) from (select (e->>3)::date a, lead((e->>3)::date) over (order by o) b from jsonb_array_elements(j->'rows') with ordinality q(e, o)) z where b is not null), true) || '; ';
+  out := out || 'one person, one lead, joined to the sign-up: ' || (v_r.contact_id is not null and v_r.lead_id is not null and v_r.opened_at is not null and v_r.open_count = 1
+    and (select count(*) from public.crm_contacts) = contacts_before + 1) || '; ';
+  v_cid := v_r.contact_id; v_lid := v_r.lead_id;
+  out := out || 'the person: a new lead with the name, email and mobile given, opted in from the report: ' || coalesce((select c.relationship = 'lead' and c.display_name = 'Rbtest One'
+      and c.marketing_consent = 'opted_in' and c.consent_source = 'Dunedin sales report' and c.consent_at = v_r.consent_at
+      and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm = 'rb-one@example.com' and m.got = 'given')
+      and exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'mobile' and m.value_norm = '02999999901' and m.got = 'given')
+    from public.crm_contacts c where c.id = v_cid), false) || '; ';
+  out := out || 'the lead: buyer-style, from the report online (the last link typed), not connected, nothing to LockedOn, the person first: '
+    || coalesce((select l.kind = 'buyer' and l.place = '' and l.property_id is null and l.came_from = 'Dunedin sales report, online' and l.created_by = 'sales report'
+      and l.connected_at is null and l.lockedon_added_at is null and l.status = 'open' and l.contact_id = v_cid and l.said like 'Asked for the Dunedin sales report on %. Mainly selling.'
+      and exists (select 1 from public.lead_people p where p.lead_id = l.id and p.contact_id = v_cid and p.connect_first)
+      and exists (select 1 from public.person_links p where p.source = 'lead' and p.source_id = l.id and p.contact_id = v_cid and p.matched_by = 'new')
+    from public.leads l where l.id = v_lid), false) || '; ';
+  j := public.report_public_report(tk1, 'rb-net-e');
+  select * into v_r from public.report_signups where id = v_r.id;
+  out := out || 'opened again: nothing more made: ' || (j->>'ok' = 'true' and v_r.open_count = 2 and v_r.contact_id = v_cid and v_r.lead_id = v_lid
+    and (select count(*) from public.crm_contacts) = contacts_before + 1 and (select count(*) from public.leads where contact_id = v_cid) = 1) || '; ';
+  -- the same email after the first open (the next day: its three emails a day are used up): nothing changes but a new yes
+  delete from public.offer_hits where kind = 'report_send' and net = public.offer_net('mail:rb-one@example.com');
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbother', 'last_name', 'Name', 'email', 'rb-one@example.com', 'mobile', '029 9999 9909', 'stamp', good), 'rb-net-f');
+  select * into v_r from public.report_signups where id = v_r.id;
+  out := out || 'signing up again after opening: the same link, nothing typed changes: ' || (j->>'token' = tk1 and v_r.first_name = 'Rbtest' and v_r.mobile_norm = '02999999901') || E';\n';
+
+  -- ── the matching: email (with a name that fits), mobile (with a name that fits), never a mismatched name ──
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Two', 'Rbtest Two', 'contact', 'unknown') returning id into v_c1;
+  perform public.lead_method(v_c1, 'email', 'rb-two@example.com', null, 'given', null, null);
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Three', 'Rbtest Three', 'contact', 'unknown') returning id into v_c2;
+  perform public.lead_method(v_c2, 'phone', '029 9999 9903', null, 'given', null, null);
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Four', 'Rbtest Four', 'contact', 'unknown') returning id into v_c3;
+  perform public.lead_method(v_c3, 'email', 'rb-four@example.com', null, 'given', null, null);
+  perform public.lead_method(v_c3, 'email', 'rb-four-b@example.com', null, 'given', null, null);
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Five', 'Rbtest Five', 'contact', 'unknown') returning id into v_c4;
+  perform public.lead_method(v_c4, 'phone', '029 9999 9905', null, 'given', null, null);
+  select count(*) into v_m from public.crm_contacts;
+  -- 2: the same email and name: that person (connected at once: already a contact), the mobile added
+  tk2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Two', 'email', 'rb-two@example.com', 'mobile', '029 9999 9902', 'stamp', good), 'rb-net-g')->>'token';
+  j := public.report_public_report(tk2, 'rb-net-g'); select * into v_r from public.report_signups where email = 'rb-two@example.com';
+  out := out || 'same email and name: joined, connected at once, mobile added, no tick no consent change: ' || (v_r.contact_id = v_c1
+    and (select connected_at is not null from public.leads where id = v_r.lead_id) and (select matched_by from public.person_links where source = 'lead' and source_id = v_r.lead_id) = 'email'
+    and exists (select 1 from public.crm_contact_methods where contact_id = v_c1 and value_norm = '02999999902')
+    and (select marketing_consent from public.crm_contacts where id = v_c1) = 'unknown') || '; ';
+  -- 3: the same email, another name: a separate person, flagged "Same person?"
+  tk3 := public.report_public_signup(jsonb_build_object('first_name', 'Rbother', 'last_name', 'Person', 'email', 'rb-two@example.com', 'mobile', '029 9999 9912', 'stamp', good), 'rb-net-g')->>'token';
+  out := out || 'the same email after opening: the same sign-up and link: ' || (tk3 = tk2) || '; ';
+  -- a second email of Rbtest Four's: the same open sales report lead
+  tk4 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Four', 'email', 'rb-four@example.com', 'mobile', '029 9999 9904', 'stamp', good), 'rb-net-g')->>'token';
+  j := public.report_public_report(tk4, 'rb-net-g');
+  tk5 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Four', 'email', 'rb-four-b@example.com', 'mobile', '029 9999 9904', 'stamp', good), 'rb-net-g')->>'token';
+  j := public.report_public_report(tk5, 'rb-net-g');
+  out := out || 'a person with an open sales report lead keeps that one: ' || ((select count(distinct lead_id) from public.report_signups where email like 'rb-four%') = 1
+    and (select count(*) from public.leads where contact_id = v_c3) = 1) || '; ';
+  -- no one has the email; the mobile is Rbtest Three's and the name fits: joined by mobile
+  tk6 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Three', 'email', 'rb-three@example.com', 'mobile', '+64 29 9999 9903', 'stamp', good), 'rb-net-h')->>'token';
+  j := public.report_public_report(tk6, 'rb-net-h'); select * into v_r from public.report_signups where email = 'rb-three@example.com';
+  out := out || 'a new email, a known mobile and a name that fits: joined by mobile, email added: ' || (v_r.contact_id = v_c2
+    and (select matched_by from public.person_links where source = 'lead' and source_id = v_r.lead_id) = 'mobile'
+    and exists (select 1 from public.crm_contact_methods where contact_id = v_c2 and value_norm = 'rb-three@example.com')) || '; ';
+  -- the mobile is Rbtest Five's but the name doesn't fit: a new person, flagged "Same person?", never joined
+  tk7 := public.report_public_signup(jsonb_build_object('first_name', 'Rbnotfive', 'last_name', 'Other', 'email', 'rb-notfive@example.com', 'mobile', '029 9999 9905', 'stamp', good), 'rb-net-h')->>'token';
+  j := public.report_public_report(tk7, 'rb-net-h'); select * into v_r from public.report_signups where email = 'rb-notfive@example.com';
+  out := out || 'a known mobile with another name: a new person, flagged for Tim: ' || (v_r.contact_id <> v_c4
+    and coalesce((select matched_by = 'new' and doubt_contact_id = v_c4 and doubt like 'Same number as%' from public.person_links where source = 'lead' and source_id = v_r.lead_id), false)
+    and (select relationship from public.crm_contacts where id = v_r.contact_id) = 'lead') || '; ';
+  -- the same email as Rbtest Two with another name (a fresh row, as if the first were removed): a separate person, flagged
+  update public.report_signups set email = 'rb-two-old@example.com' where email = 'rb-two@example.com';
+  tk3 := public.report_public_signup(jsonb_build_object('first_name', 'Rbother', 'last_name', 'Person', 'email', 'rb-two@example.com', 'mobile', '029 9999 9912', 'stamp', good), 'rb-net-i')->>'token';
+  j := public.report_public_report(tk3, 'rb-net-i'); select * into v_r from public.report_signups where email = 'rb-two@example.com';
+  out := out || 'a known email with another name: a separate person, flagged for Tim: ' || (v_r.contact_id <> v_c1
+    and coalesce((select matched_by = 'new' and doubt_contact_id = v_c1 and doubt like 'Same email as another person%' from public.person_links where source = 'lead' and source_id = v_r.lead_id), false)) || '; ';
+  out := out || 'people made in all: 2 new (the others joined): ' || ((select count(*) from public.crm_contacts) = v_m + 2) || E';\n';
+
+  -- ── photos: only after the first open, at most 24, paths only from the report's own homes; the suburb noted ──
+  j := public.report_public_photos(tk7, 'rb-net-j', array[v_s1, v_s7, v_s8, v_s9, v_s3], 'saint-rbclair');
+  out := out || 'photos: the home''s in order, a bad path dropped, farm/section/left out/old not served: ' || (j->>'ok' = 'true' and j->'photos'->v_s1::text = '["sales/rb/1a.jpg", "sales/rb/1b.jpg"]'::jsonb
+    and (select count(*) from jsonb_object_keys(j->'photos')) = 1) || '; ';
+  perform public.report_public_photos(tk7, 'rb-net-j', array[v_s1], 'saint-rbclair'); j2 := public.report_public_photos(tk7, 'rb-net-j', array[v_s1], 'Bad Suburb!');
+  out := out || 'suburbs looked at, each once, slugs only: ' || ((select suburbs_viewed from public.report_signups where email = 'rb-notfive@example.com') = array['saint-rbclair']) || '; ';
+  out := out || 'more than 24 refused: ' || (public.report_public_photos(tk7, 'rb-net-j', array(select gen_random_uuid() from generate_series(1, 25)), '')->>'reason' = 'too_many') || '; ';
+  tk2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Unopened', 'email', 'rb-unopened@example.com', 'mobile', '029 9999 9920', 'stamp', good), 'rb-net-k')->>'token';
+  out := out || 'not before the link is opened: ' || (public.report_public_photos(tk2, 'rb-net-j', array[v_s1], '')->>'reason' = 'closed' and public.report_public_more(tk2, 'rb-net-j', '{"call":"true"}')->>'reason' = 'closed') || E';\n';
+
+  -- ── more: the address, the timing, "Ask Tim to call me" ──
+  select lead_id into v_lid from public.report_signups where email = 'rb-one@example.com';
+  ok := true;
+  begin perform public.report_public_more(tk1, 'rb-net-l', '{"address":"Rbvale"}'); ok := false; exception when others then ok := ok and sqlerrm like 'Please add your street address%'; end;
+  begin perform public.report_public_more(tk1, 'rb-net-l', '{"timing":"never"}'); ok := false; exception when others then ok := ok and sqlerrm = 'Please choose one'; end;
+  out := out || 'a part address or an unknown timing refused: ' || ok || '; ';
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"year"}');
+  out := out || 'timing on a buyer-style lead: in its words, no want made: ' || (j->'more'->>'timing' = 'year' and (select said like '%Thinking of moving: in 6 to 12 months.' from public.leads where id = v_lid)
+    and not exists (select 1 from public.crm_profiles where lead_id = v_lid)) || '; ';
+  j := public.report_public_more(tk1, 'rb-net-l', '{"address":"12 Rbtest Lane, Rbvale"}');
+  select property_id into v_pid from public.leads where id = v_lid;
+  out := out || 'an address: a seller lead at a place on Tim''s leads (profile only), them as its owner, the timing on the goal: ' || coalesce((select l.kind = 'seller' and p.profile_only and l.place = '12 Rbtest Lane, Rbvale'
+      and (select part from public.lead_people where lead_id = l.id and contact_id = l.contact_id) = 'owner'
+      and exists (select 1 from public.crm_property_links x where x.contact_id = l.contact_id and x.property_id = p.id and x.role = 'owner' and x.source = 'lead' and x.is_current)
+      and (select property_id = p.id and role = 'owner' from public.person_links where source = 'lead' and source_id = l.id)
+      and (select timeframe = '6 to 12 months' and profile_type = 'seller' from public.crm_profiles where lead_id = l.id)
+    from public.leads l join public.properties p on p.id = l.property_id where l.id = v_lid), false) || '; ';
+  j := public.report_public_more(tk1, 'rb-net-l', '{"address":"14 Rbtest Lane, Rbvale"}');
+  out := out || 'a second address: in its words only: ' || ((select property_id from public.leads where id = v_lid) = v_pid and (select said like '%Also gave the address 14 Rbtest Lane, Rbvale.' from public.leads where id = v_lid)) || '; ';
+  -- an address that is a property file is never joined
+  insert into public.properties (address) values ('16 Rbtest Lane, Rbvale') returning id into v_fid;
+  select lead_id into v_lid from public.report_signups where email = 'rb-notfive@example.com';
+  j := public.report_public_more(tk7, 'rb-net-l', '{"address":"16 Rbtest Lane, Rbvale"}');
+  out := out || 'an address that is a property file: not joined, said for Tim: ' || coalesce((select l.kind = 'buyer' and l.property_id is null and l.said like '%(That address is already a property file or in Removed%'
+    from public.leads l where l.id = v_lid), false) || '; ';
+  -- Ask Tim to call me: the step due now (Needs you), Tim's email once
+  select lead_id into v_lid from public.report_signups where email = 'rb-one@example.com';
+  j := public.report_public_more(tk1, 'rb-net-l', '{"call":"true"}');
+  out := out || 'call: a step due now on the lead, Tim emailed (once): ' || (j->>'call_new' = 'true' and j->>'tim_email' is not null and j->'person'->>'email' = 'rb-one@example.com'
+    and exists (select 1 from public.crm_tasks where lead_id = v_lid and done_at is null and due_at <= now() and source = 'sales_report')
+    and (select call_asked_at is not null from public.report_signups where email = 'rb-one@example.com')) || '; ';
+  perform public.report_public_mailed((j->>'id')::uuid, 'call', null);
+  j := public.report_public_more(tk1, 'rb-net-l', '{"call":"true"}');
+  out := out || 'asked again: no second email, still one step: ' || (j->>'call_new' is null and (select count(*) from public.crm_tasks where lead_id = v_lid) = 1
+    and (select call_mailed_at is not null from public.report_signups where email = 'rb-one@example.com')) || '; ';
+  -- Tim's own step, due next week, comes forward and keeps its words
+  select lead_id into v_lid from public.report_signups where email = 'rb-four@example.com';
+  insert into public.crm_tasks (title, due_at, contact_id, lead_id, source) values ('Rb Tim''s own step', now() + interval '7 days', v_c3, v_lid, 'lead') returning id into v_tid;
+  j := public.report_public_more(tk4, 'rb-net-l', '{"call":"true"}');
+  out := out || 'Tim''s own step comes forward, his words kept: ' || (coalesce((select due_at <= now() and title = 'Rb Tim''s own step' from public.crm_tasks where id = v_tid), false)
+    and (select count(*) from public.crm_tasks where lead_id = v_lid) = 1) || '; ';
+  -- Needs you lists it: agent_leads shows the step due and where the lead came from
+  perform set_config('request.jwt.claims', agent, true);
+  j := public.agent_leads();
+  out := out || 'agent_leads: came_from and the step due: ' || coalesce((select e->>'came_from' = 'Dunedin sales report, online' and (e->'step'->>'due_at')::timestamptz <= now()
+    from jsonb_array_elements(j) e where e->>'id' = v_lid::text), false) || '; ';
+  j := public.agent_report_signups(v_lid);
+  out := out || 'agent_report_signups: the lead''s two sign-ups with what Tim needs: ' || (jsonb_array_length(j) = 2 and (j->0) ?& array['via', 'tag', 'consent', 'consent_words', 'suburbs_viewed', 'call_asked_at', 'opened_at']) || '; ';
+  perform set_config('request.jwt.claims', '', true);
+  ok := false; begin perform public.agent_report_signups(v_lid); exception when others then ok := sqlerrm = 'Agent only'; end;
+  out := out || 'and nobody else: ' || ok || '; ';
+  -- the optional steps' limit: 20 a link an hour
+  for v_n in 1 .. 21 loop j := public.report_public_more(tk6, 'rb-net-m', '{}'); end loop;
+  out := out || 'the optional steps: 20 a link an hour, then busy: ' || (j->>'ok' = 'false' and j->>'reason' = 'busy_network') || '; ';
+  -- an opened link with consent added later: the person opted in too
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Three', 'email', 'rb-three@example.com', 'mobile', '029 9999 9903', 'stamp', good, 'consent', 'true'), 'rb-net-n');
+  out := out || 'a yes after opening: kept on the sign-up and the person: ' || coalesce((select s.consent and s.consent_words = public.report_consent_words() and c.marketing_consent = 'opted_in'
+    from public.report_signups s join public.crm_contacts c on c.id = s.contact_id where s.email = 'rb-three@example.com'), false) || '; ';
+  out := out || 'nothing sent to LockedOn: ' || (not exists (select 1 from public.leads where created_by = 'sales report' and lockedon_added_at is not null)) || '; ';
+  out := out || 'the signing guard still unchanged: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before) || ';';
+
+  out := case when out ~ '[A-Z]{4,}' or out ~ 'false' then 'PROBLEMS: ' || (select count(*) from regexp_matches(out, '(false|[A-Z]{4,})', 'g')) else 'all checks passed' end || E'\n' || out;
+  raise exception 'ROLLBACK %', out;
+end $t$;
