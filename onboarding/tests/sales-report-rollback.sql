@@ -484,7 +484,7 @@ begin
     from public.leads l where l.id = v_lid), false) || '; ';
   -- (fourth review) and their timing: the goal's want (and so the timing answer qa_from_profile makes from it) is the sign-up's own
   -- person's, never the second person's
-  out := out || 'and their timing: the want and the timing answer are the sign-up''s own person''s; the second person gets no want and no timing answer: '
+  out := out || 'and their timing: the want and the timing answer are the sign-up''s own person''s, and the second person gets no want and no timing answer: '
     || (coalesce((select contact_id = v_cid and timeframe = 'Next 6 months' from public.crm_profiles where lead_id = v_lid), false)
       and exists (select 1 from public.qa_answers where question_key = 'timing' and contact_id = v_cid and source = 'seller_profile')
       and not exists (select 1 from public.crm_profiles where contact_id = v_c9) and not exists (select 1 from public.qa_answers where contact_id = v_c9)

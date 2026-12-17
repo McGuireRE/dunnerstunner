@@ -243,5 +243,8 @@ const path = require('path');
   const fs = require('fs'), src = fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report.ts'), 'utf8');
   expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(src) && !/\b0[0-9]{1,2}[ -]?[0-9]{3}[ -]?[0-9]{3,4}\b/.test(src), 'no email address or phone number is written into the function: they come from the profile');
   expect(/from "\.\/offer_public_handler\.ts"/.test(src) && /APP_ORIGINS/.test(src) && /sendMail/.test(src), 'the shared pieces reused: netOf, our sites, the one email sender');
+  // (fourth review) the live practice run reads exactly the final 068 text: the kept block is what the builder makes now
+  expect(require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'sales-report-rollback.js')], { encoding: 'utf8' }) === fs.readFileSync(path.join(__dirname, 'sales-report-practice.sql'), 'utf8'),
+    'tests/sales-report-practice.sql is the block built from the final 068 and the rollback test (rebuild: node onboarding/tests/sales-report-rollback.js > onboarding/tests/sales-report-practice.sql)');
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));

@@ -1361,7 +1361,7 @@ SQL does).
 
 ## 068_sales_report.sql (The Dunedin Sales Report, walled, with its permalink, 17 December 2026; written and tested on the local stand-in chain to 063 only, NOT applied)
 Additive: two new tables, one widened check, new functions, and `agent_leads` replaced from its live body with one line added. Edited
-in place after the three independent reviews of 17 December 2026 (still not applied). No
+in place after the four independent reviews of 17 December 2026 (still not applied). No
 signed-record guard, trigger or existing policy changes (the rollback test checks the guard's fingerprint before and after).
 - `report_signups` (RLS on; agents read through `report_signups_agent_read`; anon nothing; authenticated read only): one row per email
   (unique, lower case, and one strict shape checked by the table:
@@ -1395,11 +1395,20 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   `report_public_report(token, net)` (first open joins the person and lead, later opens never; never changes consent; answers every home
   in the window from the cache, `consent_ask`, and `more` with address, timing, call, consent, wants and `off` when the lead is gone),
   `report_public_photos`, `report_public_more(token, net, p)` (address, timing, the market update yes (`consent`), "Ask Tim to call me":
-  on an open lead that is not a file its step due now; `call_new` once, Tim's email whatever the lead's state). The yes and the owner
-  link go only to the sign-up's own person (`report_signups.contact_id`, made or found by the proven email), never to the lead's
-  person to connect with first; when that person is archived or no longer in the lead's `lead_people`, no one is changed and a line
-  goes in `leads.notes`. The address reshapes the lead only while it is open, buyer-style with no property and `connected_at` is null;
-  `place` is filled only when empty.
+  on an open lead that is not a file its step due now, named for the lead's `contact_id` (Tim's task on the lead, not data about the
+  sign-up's person); `call_new` once, Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
+  `person.connected` (the lead's `connected_at` is set) so the email says which). The yes, the owner link and the goal's want go only
+  to the sign-up's own person, never to the lead's person to connect with first: `report_signups.contact_id` while that record is not
+  archived; when it is archived (Tim's "Same person" join archives the record it joins away), the non-archived person in the lead's
+  `lead_people` whose `crm_contact_methods` hold the proven email (kind email, `value_norm` = the sign-up's email), and
+  `report_signups.contact_id` is repointed to them. When there is none, or the person is no longer in the lead's `lead_people`, no one
+  is changed and a line goes in `leads.notes` ("their record was joined or removed" / "they are no longer one of the people on this
+  lead"). The yes also changes no one (a line in `leads.notes`) when the person's `status` is not 'active', or the sign-up's email
+  method on their record has `opted_out_at` or `bounced_at`, or `marketing_consent` is opted_out. The address reshapes the lead only
+  while it is open, buyer-style with no property and `connected_at` is null; `place` is filled only when empty. The timing is always in
+  the lead's `said`; the goal's `crm_profiles` want (seller, `timeframe`, which `qa_from_profile` turns into a timing answer for its
+  `contact_id`) is made only for the sign-up's own person while they are in `lead_people` and the lead is a seller lead, open,
+  `became_file_at` null and `connected_at` null, and an existing want on the goal is changed only when its `contact_id` is theirs.
 - `agent_report_signups(lead)` (is_agent, authenticated): the sign-up facts for the lead screen's "From the sales report" fold.
 - `agent_leads` (063's text, live body md5 6046775ead8a5e16e2a75bec6a96b3c7) replaced: each lead also carries `came_from`. Same grants.
 - Records per sign-up: ONE person, joined to someone on record ONLY by the proven email (person_find: the same email with a name that
@@ -1411,8 +1420,9 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   nothing to LockedOn or ActivePipe. An address makes it a seller lead at a NEW profile-only place; an address already on record (a
   lead's place, a property file, Removed) is kept in the lead's words with no owner link. The market update yes (the button on their
   report, through "more" with their token) sets crm_contacts.marketing_consent opted_in with consent_source 'Dunedin sales report' and
-  its time on the sign-up's own person (not the lead's connect-first person): never over opted_out, never onto status do_not_contact (a line in leads.notes instead); the form's tick
-  and opening the report never change consent.
+  its time on the sign-up's own person (not the lead's connect-first person): never over opted_out, never onto a status other than
+  active, never onto an email method unsubscribed or bounced (a line in leads.notes instead); the form's tick and opening the report
+  never change consent.
 Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, whose live-definition
 functions match live by md5; also meant for the practice run on live), tests/sales-report-fn.test.js (the edge function's door),
 tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and

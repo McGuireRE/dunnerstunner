@@ -2,6 +2,8 @@
 //   node onboarding/tests/sales-report-rollback.js > <file>.sql
 // and execute the output (tests/sales-report-rollback.sql says where: the local stand-in, tests/sales-report-standin.sql, or the practice
 // run on live once Tim says so). It raises at the end, so nothing is kept. (Named .js, not .test.js, so run-all.js doesn't run it.)
+// The live practice run reads tests/sales-report-practice.sql, this output kept in the repository: rebuild it after any change to 068
+// or the rollback test (node onboarding/tests/sales-report-rollback.js > onboarding/tests/sales-report-practice.sql).
 const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, '..', 'migrations', '068_sales_report.sql'), 'utf8');
 const mig = src.split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim().replace(/;\s*$/, '');

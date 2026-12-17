@@ -69,8 +69,8 @@ width, and Tim's own "put it live". The function is deployed pinned to the commi
   both through sendMail and logged.
 - The database: migration 068 (see 000_schema_reference.md). report_signups needs its row in the central plan's Records map before
   it goes live.
-- To go live, in order: independent review; practice run of 068 on live inside a rollback block (tests/sales-report-rollback.sql
-  takes the same text); apply 068; deploy `sales-report` pinned to the commit; the cf-connecting-ip spoof check (below) BEFORE the
+- To go live, in order: independent review; practice run of 068 on live inside a rollback block (tests/sales-report-practice.sql, built
+  by `node onboarding/tests/sales-report-rollback.js` from tests/sales-report-rollback.sql and the final 068 text); apply 068; deploy `sales-report` pinned to the commit; the cf-connecting-ip spoof check (below) BEFORE the
   page is announced anywhere; copy the page and 404.html to the portal repository; then the QR code, newsletter and website link.
 - Not done: no og:image for Facebook previews yet (needs a picture Tim chooses); the page may be indexed by search engines.
 
@@ -148,3 +148,28 @@ section.)
   characters.
 - An address given on the report reshapes the lead (seller lead at a new place, them its owner) only while Tim has not connected with
   them; after that it stays in their words. The lead's place words are filled only when empty.
+
+## After the fourth independent review (17 December 2026, same branch; still nothing applied or deployed)
+- The proof of the email is the first open of the emailed link. A mail scanner that opens links and runs the page's script could make
+  that open: the worst case is a person and a lead Tim didn't need (he can close it). It never gives consent: the market update yes
+  is only ever their own tap on the button on the report.
+- Their timing is always in the lead's words. On a seller lead it is also the goal's want, which the existing qa_from_profile trigger
+  turns into a timing answer for that want's person, so the want is written only for the sign-up's own person, while they are one of
+  the lead's people and the lead is open, not a file and not yet connected. A want already on the goal is changed only when it is
+  theirs. So a person Tim marks to connect with first (a partner, say) never gets a want or a timing answer from someone else's form.
+- The "Call them" step (from "Ask Tim to call me") stays on the lead and names its person to connect with first: it is Tim's own task
+  on the lead, not something recorded about a person, so it follows whoever he has chosen to call.
+- After Tim's own "Same person" join (which archives the sign-up's person and copies their email to the record he keeps), a later yes or
+  address goes to the kept record on the lead that holds the proven email, and the sign-up points at that record from then on. Only when
+  no such record is on the lead does no one change, with a line in the lead's notes: "their record was joined or removed, so no one was
+  changed". A yes given BEFORE the join still stays on the archived record (the shared join engine, unchanged; see the second review's
+  note), kept on the sign-up with its time and words.
+- The yes is also not put on the person (a line in the lead's notes for Tim instead) when their email on their record was unsubscribed
+  or has bounced before, or their record is not active (inactive, deceased, archived, as well as do not contact). The sign-up keeps
+  their yes with its time and words, so Tim can see it.
+- Tim's "Ask Tim to call me" email says what happened: "They are on Needs you, with the call as their next step" only when a step was
+  made (otherwise "No step was made, because you have closed this lead or made it a file"), and "They are a lead until you tap I've
+  connected" only when he hasn't (otherwise "You have already connected with them").
+- The page reads a broken link after the # (such as #%) as no suburb instead of stopping with an error.
+- The live practice run reads tests/sales-report-practice.sql, the block built from the final 068 text (regenerate it after any change
+  to 068 or the rollback test).
