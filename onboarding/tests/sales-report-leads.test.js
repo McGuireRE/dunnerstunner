@@ -18,17 +18,27 @@ const seed = () => ({
   properties: [], property_people: [], agreements: [], agreement_people: [], agreement_events: [], signatures: [], lawyer_links: [], aml_files: [], aml_events: [], email_log: [],
   cancellation_requests: [], prior_agency_notices: [], prelistings: [], agreement_variations: [], property_forms: [], property_offers: [], appraisal_views: [], record_shelf: [],
   crm_contacts: [{ id: 'C1', kind: 'person', display_name: 'Robin Rbtest', status: 'active', relationship: 'lead', marketing_consent: 'opted_in', aml_status: 'none', created_at: ago(5), updated_at: ago(5) },
+    { id: 'C3', kind: 'person', display_name: 'Pat Rbmobile', legal_name: 'Pat Rbmobile', status: 'active', relationship: 'contact', marketing_consent: 'unknown', aml_status: 'none', created_at: ago(300), updated_at: ago(300) },
     { id: 'C2', kind: 'person', display_name: 'Sam Rbother', status: 'active', relationship: 'lead', marketing_consent: 'unknown', aml_status: 'none', created_at: ago(9), updated_at: ago(9) }],
   crm_contact_methods: [{ id: 'M1', contact_id: 'C1', kind: 'email', value: 'rb-robin@example.com', value_norm: 'rb-robin@example.com', is_primary: true, got: 'given', source: 'lead' },
-    { id: 'M2', contact_id: 'C1', kind: 'mobile', value: '029 9999 9901', value_norm: '02999999901', is_primary: true, got: 'given', source: 'lead' }],
+    { id: 'M2', contact_id: 'C1', kind: 'mobile', value: '029 9999 9901', value_norm: '02999999901', is_primary: true, got: 'given', source: 'lead' },
+    { id: 'M3', contact_id: 'C3', kind: 'email', value: 'rb-pat-own@example.com', value_norm: 'rb-pat-own@example.com', is_primary: true, got: 'given', source: 'lead' },
+    { id: 'M4', contact_id: 'C3', kind: 'mobile', value: '029 9999 9903', value_norm: '02999999903', is_primary: true, got: 'given', source: 'lead' },
+    { id: 'M5', contact_id: 'C3', kind: 'email', value: 'rb-pat-new@example.com', value_norm: 'rb-pat-new@example.com', is_primary: false, got: 'given', source: 'lead' }],
   leads: [{ id: 'L1', kind: 'buyer', status: 'open', place: '', property_id: null, contact_id: 'C1', came_from: 'Dunedin sales report, printed QR code', link: '', told_by: '', said: 'Asked for the Dunedin sales report on 17 Dec 2026. Mainly selling. 17 Dec: Asked Tim to call them.', notes: '', created_at: ago(5), updated_at: ago(1), created_by: 'sales report' },
+    { id: 'L3', kind: 'buyer', status: 'open', place: '', property_id: null, contact_id: 'C3', came_from: 'Dunedin sales report, online', link: '', told_by: '', said: 'Asked for the Dunedin sales report on 17 Dec 2026.', notes: '', connected_at: ago(3), created_at: ago(3), updated_at: ago(3), created_by: 'sales report' },
     { id: 'L2', kind: 'buyer', status: 'open', place: '', property_id: null, contact_id: 'C2', came_from: 'Facebook group', link: '', told_by: '', said: '', notes: '', created_at: ago(9), updated_at: ago(9), created_by: AGENT }],
-  lead_people: [{ id: 'LP1', lead_id: 'L1', contact_id: 'C1', part: 'buyer', connect_first: true, created_at: ago(5) }, { id: 'LP2', lead_id: 'L2', contact_id: 'C2', part: 'buyer', connect_first: true, created_at: ago(9) }],
-  person_links: [{ id: 'PL1', contact_id: 'C1', source: 'lead', source_id: 'L1', property_id: null, role: null, matched_by: 'new' }, { id: 'PL2', contact_id: 'C2', source: 'lead', source_id: 'L2', property_id: null, role: null, matched_by: 'new' }],
+  lead_people: [{ id: 'LP3', lead_id: 'L3', contact_id: 'C3', part: 'buyer', connect_first: true, created_at: ago(3) }, { id: 'LP1', lead_id: 'L1', contact_id: 'C1', part: 'buyer', connect_first: true, created_at: ago(5) }, { id: 'LP2', lead_id: 'L2', contact_id: 'C2', part: 'buyer', connect_first: true, created_at: ago(9) }],
+  person_links: [{ id: 'PL3', contact_id: 'C3', source: 'lead', source_id: 'L3', property_id: null, role: null, matched_by: 'mobile', doubt_contact_id: 'C3', created_at: ago(3),
+      doubt: 'Joined by mobile only: the name fits and the mobile is already on this record, but the email is new. A mobile number alone does not prove who someone is. Check it is them.' },
+    { id: 'PL3b', contact_id: 'C3', source: 'lead_person', source_id: 'LP3', property_id: null, role: null, matched_by: 'record' }, { id: 'PL1', contact_id: 'C1', source: 'lead', source_id: 'L1', property_id: null, role: null, matched_by: 'new' }, { id: 'PL2', contact_id: 'C2', source: 'lead', source_id: 'L2', property_id: null, role: null, matched_by: 'new' }],
   crm_tasks: [{ id: 'T1', title: 'Call them: they asked from the sales report', due_at: ago(1), done_at: null, contact_id: 'C1', property_id: null, lead_id: 'L1', source: 'sales_report', created_at: ago(1), updated_at: ago(1) }],
   report_signups: [{ id: 'S1', first_name: 'Robin', last_name: 'Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', mainly: 'selling', consent: true, consent_at: ago(5), consent_words: WORDS,
     via: 'print', tag: 'flyer', created_at: ago(5), opened_at: ago(4), last_opened_at: ago(2), open_count: 3, contact_id: 'C1', lead_id: 'L1', suburbs_viewed: ['saint-clair', 'pine-hill-suburbs'],
-    address: '12 Rbsample Street, Rbvale', timing: 'soon', call_asked_at: ago(1), call_mailed_at: ago(1), call_mail_error: null }],
+    address: '12 Rbsample Street, Rbvale', timing: 'soon', call_asked_at: ago(1), call_mailed_at: ago(1), call_mail_error: null, joined_by: 'new', consent_done_at: ago(4) },
+    { id: 'S2', first_name: 'Pat', last_name: 'Rbmobile', email: 'rb-pat-new@example.com', mobile: '029 9999 9903', mainly: null, consent: true, consent_at: ago(3), consent_words: WORDS,
+      via: 'online', tag: '', created_at: ago(3), opened_at: ago(3), last_opened_at: ago(3), open_count: 1, contact_id: 'C3', lead_id: 'L3', suburbs_viewed: [], address: '', timing: null,
+      call_asked_at: null, call_mailed_at: null, call_mail_error: null, joined_by: 'mobile', consent_done_at: null }],
 });
 (async () => {
   const b = await chromium.launch();
@@ -71,6 +81,28 @@ const seed = () => ({
       await p.screenshot({ path: 'sales_report_lead_' + scheme + '.png', fullPage: true });
       await p.goto(PB + 'leads/L2'); await p.waitForTimeout(1000);
       expect(!(await p.$('#ldReport')), scheme + ': a lead from elsewhere has no sales report fold');
+      // review fix 1: a sign-up joined to a record by its mobile alone: a plain question for Tim, its own buttons; the tick waits
+      await p.goto(PB); await p.waitForTimeout(1000);
+      expect(/Joined by mobile only: is it Pat Rbmobile\?/.test(await txt(p, '#pNeeds')), scheme + ': Needs you asks about the join by mobile: ' + (await txt(p, '#pNeeds')).slice(0, 300));
+      await p.goto(PB + 'leads/L3'); await p.waitForTimeout(1200);
+      const dq = await txt(p, '.ld-doubt');
+      expect(/Joined to Pat Rbmobile by their mobile only\. Is this them\?/.test(dq) && /Yes, it's them/.test(dq) && /Not them/.test(dq) && !/Same person as/.test(dq), scheme + ': the lead asks "Is this them?": ' + dq);
+      expect(/waits until you say it is them/.test(await txt(p, '#ldReport')), scheme + ': the fold says the tick waits for Tim');
+      expect(!(await side(p)), scheme + ': the question, no sideways scroll at 390');
+      await p.screenshot({ path: 'sales_report_lead_mobile_' + scheme + '.png', fullPage: true });
+      if (scheme === 'light') {
+        await p.click('[data-dunjoin]'); await p.waitForFunction(() => /A new person now/.test(document.body.innerText));
+        const db = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+        const l3 = db.leads.find(x => x.id === 'L3'), s2 = db.report_signups.find(x => x.id === 'S2'), np = db.crm_contacts.find(x => x.id === l3.contact_id);
+        expect(l3.contact_id !== 'C3' && np && np.display_name === 'Pat Rbmobile' && np.relationship === 'lead' && s2.contact_id === np.id && s2.joined_by === 'new'
+          && !db.crm_contact_methods.some(m => m.contact_id === 'C3' && m.value_norm === 'rb-pat-new@example.com') && db.crm_contact_methods.some(m => m.contact_id === 'C3' && m.value_norm === 'rb-pat-own@example.com')
+          && !db.person_links.find(x => x.id === 'PL3').doubt, 'Not them: a new person with this goal, the email off the other record, the question answered');
+      } else {
+        await p.click('[data-dsame][data-dkind="mobile"]'); await p.waitForFunction(() => /Kept together: it is them/.test(document.body.innerText));
+        const db = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+        expect(db.leads.find(x => x.id === 'L3').contact_id === 'C3' && !db.person_links.find(x => x.id === 'PL3').doubt && !db.crm_contacts.find(x => x.id === 'C3').archived_at,
+          'Yes, it\'s them: kept together, nothing archived, the question answered');
+      }
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });

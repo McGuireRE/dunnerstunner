@@ -613,7 +613,7 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 063
   'agent_lead_card',
   // 068
-  'agent_report_signups'];
+  'agent_report_signups','agent_report_unjoin'];
 const ctRel=c=>(c&&c.relationship)||'contact', ctTemp=c=>(c&&c.temperature)||'dormant';
 // lead_becomes_file(): each new first visit, check, appraisal, agreement or Questions before we meet on a profile-only property makes it the file
 function leadFileSync(){ const first=!DB._lfs; const seen=(DB._lfs||={});
@@ -875,7 +875,21 @@ function leadRpc(name,a,me){
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
   if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
     consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
-    suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null})));
+    suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
+    joined_by:s.joined_by||null,consent_done_at:s.consent_done_at||null,dismissed_at:s.dismissed_at||null})));
+  // 068 agent_report_unjoin: "Not them" on a sign-up joined by mobile alone: a new person from what they typed, with this lead; the new
+  // email off the record that has the mobile; the doubt answered (like the migration)
+  if(name==='agent_report_unjoin'){ const k=PLK().find(x=>x.id===a.p_link); if(!k||k.source!=='lead'||k.matched_by!=='mobile'||!k.doubt) return bad('Nothing to check here');
+    const s=(DB.report_signups||[]).find(x=>x.lead_id===k.source_id&&x.contact_id===k.contact_id&&x.joined_by==='mobile'); if(!s) return bad('Nothing to check here');
+    const old=k.contact_id, nid=uid(), l=(DB.leads||[]).find(x=>x.id===k.source_id);
+    CT().push({id:nid,kind:'person',display_name:(s.first_name+' '+s.last_name).trim(),first_name:s.first_name,last_name:s.last_name,status:'active',relationship:'lead',marketing_consent:'unknown',aml_status:'none',created_at:now(),updated_at:now()});
+    DB.crm_contact_methods=CM().filter(m=>!(m.contact_id===old&&m.kind==='email'&&m.value_norm===s.email&&m.source==='lead'&&!m.is_primary));
+    CM().push({id:uid(),contact_id:nid,kind:'email',value:s.email,value_norm:s.email,is_primary:true,got:'given',source:'lead'},{id:uid(),contact_id:nid,kind:'mobile',value:s.mobile,value_norm:String(s.mobile).replace(/\D/g,''),is_primary:true,got:'given',source:'lead'});
+    LPP().filter(x=>x.lead_id===k.source_id&&x.contact_id===old).forEach(x=>{ PLK().filter(y=>y.source==='lead_person'&&y.source_id===x.id&&y.contact_id===old).forEach(y=>{ y.contact_id=nid; }); x.contact_id=nid; });
+    Object.assign(k,{contact_id:nid,matched_by:'tim',doubt:null,doubt_contact_id:null,resolved_at:now(),resolved_by:me.email,updated_at:now()});
+    if(l&&l.contact_id===old){ l.contact_id=nid; l.connected_at=null; }
+    (DB.crm_tasks||[]).filter(t=>t.lead_id===k.source_id&&t.contact_id===old).forEach(t=>{ t.contact_id=nid; });
+    Object.assign(s,{contact_id:nid,joined_by:'new'}); save(); return ok({contact_id:nid,lead_id:k.source_id}); }
   // 063 agent_lead_card: the picture Tim picked for a goal's card (empty clears it): a photo or post screenshot with a preview, not
   // removed, on a seller goal's place, or with one of the people on a buyer goal
   if(name==='agent_lead_card'){ const l=L(a.p_id);
