@@ -7,7 +7,7 @@
 //   (2) Claude's run (mock calls): agent_for_sale_waiting lists the waiting address with its appraisal; agent_for_sale_fill from Relab;
 //       the row then shows as New with its figures and a tick box; ticked and Use these puts it on the appraisal with those figures.
 //   (3) a field Tim corrected is never overwritten by a fill (kept, and shown).
-//   (4) not found: "Not found on REINZ or Relab" with Claude's reason, and "Type it in" opens the hand form with the address and suburb in
+//   (4) not found: "Not found: " and Claude's reason (the fifth review: only the source used is named), and "Type it in" opens the hand form with the address and suburb in
 //       it; saved, the home is on the appraisal and the list row is his, waiting no more.
 //   (5) a sent appraisal: refused plainly (and its screen offers no panel).
 //   (6) the fourth review's note: a withdrawn home Tim marked himself, while a newer listing of it is open, offers no Back on the market
@@ -118,7 +118,7 @@ const SEED = () => ({
   out.open16 = await rowOf(p, H_OPEN);
   expect(out.open16 && out.open16.tick && out.open16.ticked, 'the one already on the list: shown ticked ready: ' + JSON.stringify(out.open16));
   out.waitSay = await p.textContent('#cmpFsWaitSay');
-  expect(out.waitSay === '1 home is waiting: copy this line and paste it to Claude, which loads their details here for you to tick.', 'the one line telling Tim what to do: ' + out.waitSay);
+  expect(out.waitSay === '1 home is waiting: copy this line and paste it to Claude, which loads its details here for you to tick.', 'the one line telling Tim what to do: ' + out.waitSay);
   out.line = await p.textContent('#cmpFsLine');
   expect(out.line === LINE, 'the line, exactly: ' + JSON.stringify(out.line));
   expect(await p.textContent('#cmpFsCopy') === 'Copy the line', 'the button: Copy the line');
@@ -179,7 +179,7 @@ const SEED = () => ({
   expect(!(await p.$('#cmpFsWait')), 'nothing waiting: no line to copy');
   // (4) not found, with Type it in
   out.nf17 = await rowOf(p, h17.id);
-  expect(out.nf17 && out.nf17.fill === 'not_found' && !out.nf17.tick && /Not found on REINZ or Relab: No current listing on Relab/.test(out.nf17.text) && out.nf17.tag === 'not_found', '(4) the not-found row: ' + JSON.stringify(out.nf17));
+  expect(out.nf17 && out.nf17.fill === 'not_found' && !out.nf17.tick && /Not found: No current listing on Relab\./.test(out.nf17.text) && !/REINZ/.test(out.nf17.text) && out.nf17.tag === 'not_found', '(4) the not-found row: ' + JSON.stringify(out.nf17));
   expect(await p.textContent('#cmpFsTypeIn-' + h17.id) === 'Type it in', '(4) Type it in offered');
   expect(await side(p) === false, 'the panel at 390 px, arrived and not found: no sideways scroll (light)');
   await shot(p, 'arrived_390_light');
@@ -206,7 +206,7 @@ const SEED = () => ({
 
   // ── (5) a sent appraisal: refused plainly; its screen offers no panel ──
   const sent = await rpc(p, 'agent_for_sale_request', { p_appraisal: AS, p_addresses: ['RB 30 Never Road, Rbvale'] });
-  expect(sent.error && sent.error.message === 'This appraisal has been sent, and a sent copy never changes', 'a sent appraisal refused: ' + JSON.stringify(sent.error));
+  expect(sent.error && sent.error.message === 'This appraisal isn\'t being prepared any more. Make an updated version to add homes', 'a sent appraisal refused: ' + JSON.stringify(sent.error));
   d = await db(p);
   expect(!(d.for_sale_homes || []).some(h => /Never Road/.test(h.address)), 'nothing filed for a sent appraisal');
   await p.goto(PB + 'appraisals/' + AS + '/comps'); await wait(p, 1500);
