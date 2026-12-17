@@ -14868,7 +14868,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" data-nodirty value="${esc(val == null ? '' : val)}"${o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
     const editor = h => `<div class="card tight fs-ed" id="fsEd" data-fs-ed="${esc(h.id)}">
         ${h.status === 'sold' ? `<p class="small" style="margin:0 0 6px" id="fsSoldLine">${h.sale ? `Sold for ${esc(APPR.dollars(h.sale.price))} on ${esc(fsLong(h.sale.sold_on))}, from the Sales library.` : 'Marked sold.'}</p>` : ''}
-        ${h.status === 'withdrawn' ? '<p class="small" style="margin:0 0 6px">You marked this home withdrawn. It is no longer offered on your appraisals.</p>' : ''}
+        ${h.status === 'withdrawn' ? `<p class="small" style="margin:0 0 6px" id="fsWdLine">${h.withdrawn_by === 'auto' ? 'Its sale was taken off, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.' : 'You marked this home withdrawn. It is no longer offered on your appraisals.'}</p>` : ''}
         ${h.status === 'sold' ? '<p class="small" style="margin:0 0 6px" id="fsNotSold">Not this home\'s sale? Tap Back on the market: that sale will never mark it sold again.</p>' : ''}
         ${h.ask ? `<p class="small" style="margin:0 0 6px" id="fsAskLine">Still for sale? It has been on the market ${esc(String(h.days != null && h.days >= 84 ? h.days : 84))}+ days without a sale coming in.</p>` : ''}
         <div class="row2">${inp('fsAddr', 'Address', h.address)}${inp('fsSub', 'Suburb', h.suburb)}</div>
@@ -14904,8 +14904,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const h = rows.find(x => x.id === FS_OPEN); if (!h) return;
     const send = async (b, fields, said) => { b.disabled = true; atBtn(b, 'Saving...', 'busy'); let r; try { r = await sb.rpc('agent_for_sale_save', { p_id: h.id, p_fields: fields }); } catch (e) { r = { error: e }; }
       b.disabled = false; if (r.error || !r.data) return atBtn(b, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err');
-      // a save can find the home's sale already filed (a listing number, date or address that fits it): said so
-      const msg = typeof said === 'function' ? said(r.data) : r.data.status === 'sold' && h.status !== 'sold' ? 'Saved. Its sale is already in your Sales library, so it is now marked sold.' : said;
+      // a save can find the home's sale already filed (a listing number, date or address that fits it): said so. A sold home whose
+      // corrected details no longer fit its sale loses it (067): said so too
+      const was = h.sale && h.sale.id, now_ = r.data.sale && r.data.sale.id;
+      const msg = typeof said === 'function' ? said(r.data) : r.data.status === 'sold' && h.status !== 'sold' ? 'Saved. Its sale is already in your Sales library, so it is now marked sold.'
+        : h.status === 'sold' && r.data.status === 'sold' && was && now_ && was !== now_ ? 'Saved. That sale no longer fits this home, but another sale in your Sales library does, so it is marked sold with that one.'
+        : h.status === 'sold' && r.data.status === 'for_sale' ? 'Saved. That sale no longer fits this home, so it is back on the market and offered on your appraisals again.'
+        : h.status === 'sold' && r.data.status === 'withdrawn' ? 'Saved. That sale no longer fits this home, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.'
+        : said;
       const y = window.scrollY; await viewForSaleList(true, msg); window.scrollTo(0, y); };
     // only the figures he changed go, so only they become his corrections
     const num = s => { const t = s.replace(/[$,\s]/g, ''); return t === '' ? null : /^[0-9]+(\.[0-9]+)?$/.test(t) ? +t : NaN; };
