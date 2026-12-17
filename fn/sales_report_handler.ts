@@ -2,14 +2,17 @@
 // people with no account never reach a table or a database function themselves (the report_public_* functions of migration 068 can
 // be run by the service role only). Five actions, all POST with a small JSON body:
 //   open:    the teaser for anyone: city figures, the suburbs and their sale counts, the areas that open as one, the header (a short-lived
-//            signed link to Tim's chosen clip and its still), the review, Tim's public contact, the words beside the tick and a form
-//            stamp. No address, price or photo of any sale.
+//            signed link to Tim's chosen clip and its still), the review, Tim's public contact and a form stamp. No address, price or
+//            photo of any sale.
 //   signup:  the form. The database checks the bot guard (the hidden field, the form stamp), the limits and every field, and keeps the
 //            sign-up; this function then emails the person their own link (sendMail: logged in email_log) and records the send. A robot,
-//            or an address already sent three links today, is told it went and nothing is sent.
-//   report:  the whole report, with the person's own link (the token). The first open makes or joins the person and the lead.
+//            or an address already sent three links today, is told it went and nothing is sent. The form's market update tick is passed
+//            as "wants" only: a tick typed into this anonymous form is never consent.
+//   report:  the whole report, with the person's own link (the token). The first open makes the person and the lead, or joins them
+//            to someone on record by the proven email only.
 //   photos:  short-lived signed links to the stored photos of up to 24 of the report's sales, and the suburb being looked at.
-//   more:    the optional steps (address, timing, "Ask Tim to call me"). The first call request emails Tim once.
+//   more:    the optional steps (address, timing, "Ask Tim to call me") and the market update yes (consent: their own tap on the
+//            button on their report, with their token). The first call request emails Tim once.
 // The caller's network is read as offer-public reads it (netOf), then an IPv6 address is cut to its /64 (reportNet), so one home or
 // phone network can't dodge the per-network limits by changing the end of its address. When the site's daily cap of sign-ups is
 // reached, the database hands over Tim's email the first time that day, and he is told once (sales_report_cap, through sendMail).
@@ -106,7 +109,7 @@ export function callEmail(p: any): { subject: string; html: string } {
     ["Says", esc(MAINLY[p.mainly] || "")],
     ["Address", esc(p.address || "")],
     ["Moving", esc(TIMING[p.timing] || "")],
-    ["Market update", p.consent ? "Yes, ticked" : "Not ticked"],
+    ["Market update", p.consent ? "Said yes on their report" : p.wants ? "Ticked on the form, not said yes on their report yet" : "Not asked for"],
   ].filter(([, v]) => v) as [string, string][];
   return {
     subject: `Sales report: ${String(p.name || "Someone")} asked you to call`,
@@ -174,7 +177,7 @@ export function makeHandler(d: Deps) {
       const spam = typeof body.website === "string" && body.website.trim() !== "";
       const p = {
         first_name: str(body.first_name, 100), last_name: str(body.last_name, 100), email: str(body.email, 300), mobile: str(body.mobile, 40),
-        mainly: str(body.mainly, 20), consent: body.consent === true ? "true" : "false", via: body.via === "print" ? "print" : "online",
+        mainly: str(body.mainly, 20), wants: body.wants === true ? "true" : "false", via: body.via === "print" ? "print" : "online",
         tag: str(body.tag, 40), stamp: str(body.stamp, 60),
       };
       const { data, error } = await rpc("report_public_signup", { p, p_net: net, p_spam: spam });
@@ -228,6 +231,7 @@ export function makeHandler(d: Deps) {
       if (typeof body.address === "string" && body.address.trim()) p.address = body.address.slice(0, 400);
       if (typeof body.timing === "string" && body.timing) p.timing = body.timing.slice(0, 20);
       if (body.call === true) p.call = "true";
+      if (body.consent === true) p.consent = "true";   // the market update yes, from the button on their report
       const { data, error } = await rpc("report_public_more", { p_token: token, p_net: net, p });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
       if (!data) return json({ ok: false, reason: "error" });

@@ -312,7 +312,7 @@ begin
   if ml is not null and ml not in ('buying', 'selling', 'curious') then ml := null; end if;
   vi := case when p->>'via' = 'print' then 'print' else 'online' end;
   tg := lower(coalesce(p->>'tag', '')); if tg !~ '^[a-z0-9-]{0,30}$' then tg := ''; end if;
-  wants := coalesce(p->>'consent', '') = 'true';   -- the form's tick: wanted, never consent (that is given on the report)
+  wants := coalesce(p->>'wants', '') = 'true';   -- the form's tick: wanted, never consent (that is given on the report)
   -- one email at a time
   perform pg_advisory_xact_lock(hashtext('report-signup:' || em));
   mailn := public.offer_net('mail:' || em);

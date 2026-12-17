@@ -4,8 +4,8 @@
 // hidden field, a database refusal shown plainly and anything else hidden, the link emailed once to the address given with a link on
 // our own site only, the send recorded, a failed send said plainly, never the token in the answer, spam and already-sent told it
 // went with nothing sent); report and photos (tokens that aren't tokens never reach the database, photo paths signed and only ours,
-// at most 24); more (only the three answers passed, Tim emailed once at the email the database gives, the send recorded, no email
-// address on the profile recorded as an error); the email wording (plain, warm, no em dashes, the sign-off from Tim's profile).
+// at most 24); more (only the four answers passed: address, timing, call and the market update yes; Tim emailed once at the email the database gives, the send recorded, no email
+// address on the profile recorded as an error); the form's tick passed as "wants" only, never as consent; the email wording (plain, warm, no em dashes, the sign-off from Tim's profile).
 const path = require('path');
 (async () => {
   const errs = [], out = {};
@@ -19,7 +19,7 @@ const path = require('path');
   const db = async (fn, args) => {
     calls.push([fn, args]);
     if (answer[fn]) return answer[fn];
-    if (fn === 'report_public_open') return { data: { ok: true, homes: 2412, median: 640000, suburbs: { Rbvale: 3 }, groups: [], look, consent_words: 'Send me words.', stamp: '1797539305950.e8baebe4a3031e63d863a6229527794b' }, error: null };
+    if (fn === 'report_public_open') return { data: { ok: true, homes: 2412, median: 640000, suburbs: { Rbvale: 3 }, groups: [], look, stamp: '1797539305950.e8baebe4a3031e63d863a6229527794b' }, error: null };
     if (fn === 'report_public_signup') return { data: { ok: true, send: true, id: SID, token: TOK, first_name: 'Robin', email: 'rb-robin@example.com', contact }, error: null };
     if (fn === 'report_public_mailed') return { data: null, error: null };
     if (fn === 'report_public_report') return args.p_token === TOK ? { data: { ok: true, first_name: 'Robin', rows: [[ID1, '1 Rb Street', 'Rbvale', '2026-12-01', 600000, 3, 120, 500, 20, 2]], groups: [], look, more: {} }, error: null } : { data: { ok: false, reason: 'closed' }, error: null };
@@ -45,7 +45,7 @@ const path = require('path');
 
   // open
   r = await post({ action: 'open' }); let j = await r.json();
-  expect(j.ok === true && j.homes === 2412 && j.stamp && j.consent_words === 'Send me words.', 'open: the teaser');
+  expect(j.ok === true && j.homes === 2412 && j.stamp && !('consent_words' in j), 'open: the teaser (no consent words: the question is on the report only)');
   expect(calls[0][0] === 'report_public_open' && calls[0][1].p_net === '203.0.113.7', 'open: the real network (the last X-Forwarded-For entry)');
   expect(j.look.header && /^https:\/\/rb\.supabase\.co\/storage\/v1\/object\/sign\/header-library\/clips\/rb\.mp4/.test(j.look.header.video) && /stills\/rb\.jpg/.test(j.look.header.still) && j.look.header.credit === 'DunedinNZ', 'open: the header as signed links, with its credit');
   expect(!JSON.stringify(j).includes('"clips/rb.mp4"') && signs[0][0] === 'header-library' && signs[0][2] <= 3600, 'open: never the stored path; links last an hour at most');
@@ -59,11 +59,11 @@ const path = require('path');
 
   // signup
   calls = []; mails = [];
-  const form = { action: 'signup', first_name: 'Robin', last_name: 'Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', mainly: 'selling', consent: true, via: 'print', tag: 'flyer', stamp: 'st', website: '', extra: 'SHOULD NOT PASS', token: TOK };
+  const form = { action: 'signup', first_name: 'Robin', last_name: 'Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', mainly: 'selling', wants: true, consent: true, via: 'print', tag: 'flyer', stamp: 'st', website: '', extra: 'SHOULD NOT PASS', token: TOK };
   r = await post(form); j = await r.json();
   expect(j.ok === true && Object.keys(j).length === 1, 'signup: just ok (never the token)');
   const sc = calls.find(c => c[0] === 'report_public_signup');
-  expect(sc && sc[1].p_spam === false && sc[1].p_net === '203.0.113.7' && JSON.stringify(Object.keys(sc[1].p).sort()) === JSON.stringify(['consent', 'email', 'first_name', 'last_name', 'mainly', 'mobile', 'stamp', 'tag', 'via']) && sc[1].p.consent === 'true' && sc[1].p.via === 'print', 'signup: only the form\'s fields go to the database');
+  expect(sc && sc[1].p_spam === false && sc[1].p_net === '203.0.113.7' && JSON.stringify(Object.keys(sc[1].p).sort()) === JSON.stringify(['email', 'first_name', 'last_name', 'mainly', 'mobile', 'stamp', 'tag', 'via', 'wants']) && sc[1].p.wants === 'true' && sc[1].p.via === 'print', 'signup: only the form\'s fields go to the database, the tick as "wants" and never as consent');
   expect(mails.length === 1 && mails[0][0] === 'sales_report_link' && mails[0][1].to === 'rb-robin@example.com' && mails[0][1].subject === 'Your Dunedin Sales Report', 'signup: one email to the address given');
   const html = mails[0][1].html;
   expect(html.includes('href="https://portal.dunnerstunner.co.nz/sales-report/#r=' + TOK + '"'), 'signup: the link is on the site they signed up from, the token after #');
@@ -117,13 +117,16 @@ const path = require('path');
 
   // more
   calls = []; mails = [];
+  r = await post({ action: 'more', token: TOK, consent: 'true' }); await r.json();
+  expect(!('consent' in (calls.find(c => c[0] === 'report_public_more') || [0, { p: {} }])[1].p), 'more: a yes that is not exactly true is not passed');
+  calls = []; mails = [];
   r = await post({ action: 'more', token: TOK, call: true, address: '12 Rb Street', timing: 'soon', extra: 'x', consent: true }); j = await r.json();
   const mo = calls.find(c => c[0] === 'report_public_more');
-  expect(mo && JSON.stringify(mo[1].p) === JSON.stringify({ address: '12 Rb Street', timing: 'soon', call: 'true' }), 'more: only the three answers passed');
+  expect(mo && JSON.stringify(mo[1].p) === JSON.stringify({ address: '12 Rb Street', timing: 'soon', call: 'true', consent: 'true' }), 'more: only the four answers passed (the market update yes with their token)');
   expect(j.ok === true && j.more.call === true && !('tim_email' in j) && !('person' in j), 'more: the answer has nothing of Tim\'s or theirs');
   expect(mails.length === 1 && mails[0][0] === 'sales_report_call' && mails[0][1].to === 'rb-agent@example.com' && mails[0][1].subject === 'Sales report: Robin Rbtest asked you to call', 'more: Tim emailed once, at his profile email');
   const ch = mails[0][1].html;
-  expect(ch.includes('tel:02999999901') && ch.includes('the printed QR code (flyer)') && ch.includes('Mainly selling') && ch.includes('In the next 6 months') && ch.includes('Yes, ticked') && ch.includes('Needs you') && !/\u2014|\u2013/.test(ch), 'more: Tim\'s email says who, how to reach them and where they came in');
+  expect(ch.includes('tel:02999999901') && ch.includes('the printed QR code (flyer)') && ch.includes('Mainly selling') && ch.includes('In the next 6 months') && ch.includes('Said yes on their report') && ch.includes('Needs you') && !/\u2014|\u2013/.test(ch), 'more: Tim\'s email says who, how to reach them and where they came in');
   expect(calls.some(c => c[0] === 'report_public_mailed' && c[1].p_kind === 'call' && c[1].p_error === null), 'more: the call email recorded');
   calls = []; mails = [];
   answer.report_public_more = { data: { ok: true, more: { call: true } }, error: null };
@@ -174,6 +177,8 @@ const path = require('path');
   // the wording on its own
   const le = H.linkEmail('<b>Rob</b>', 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, null);
   expect(le.html.includes('&lt;b&gt;Rob&lt;/b&gt;') && !le.html.includes('<b>Rob'), 'the name is escaped');
+  expect(/Ticked on the form, not said yes on their report yet/.test(H.callEmail({ name: 'Rb', wants: true }).html) && /Not asked for/.test(H.callEmail({ name: 'Rb' }).html)
+    && /Said yes on their report/.test(H.callEmail({ name: 'Rb', wants: true, consent: true }).html), 'Tim\'s call email: the form\'s tick shown as wanted only, never as a yes');
   expect(H.linkFor(new Request('https://x', { headers: { Origin: 'https://packages.dunnerstunner.co.nz' } }), TOK) === 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, 'the link on the onboarding site');
   const fs = require('fs'), src = fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report.ts'), 'utf8');
   expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(src) && !/\b0[0-9]{1,2}[ -]?[0-9]{3}[ -]?[0-9]{3,4}\b/.test(src), 'no email address or phone number is written into the function: they come from the profile');

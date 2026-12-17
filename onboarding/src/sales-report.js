@@ -45,13 +45,17 @@
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
-  // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old,
-  // and at least 3 seconds old, so a fresh one is given a moment before the form goes)
+  // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
+  // The door also turns away a form sent under 3 seconds after its stamp was given out (a robot's speed), and a phone's autofill can
+  // be that quick, so the form always waits until at least 3.5 seconds have passed since its stamp arrived.
   let stampAt = 0;
   async function freshStamp() {
-    if (D && D.stamp && Date.now() - stampAt < 12 * 3600e3) return D.stamp;
-    const j = await call({ action: 'open' });
-    if (j && j.ok === true && j.stamp) { D.stamp = j.stamp; stampAt = Date.now(); await new Promise(r => setTimeout(r, 3500)); }
+    if (!(D && D.stamp && Date.now() - stampAt < 12 * 3600e3)) {
+      const j = await call({ action: 'open' });
+      if (j && j.ok === true && j.stamp) { D.stamp = j.stamp; stampAt = Date.now(); }
+    }
+    const wait = stampAt + 3500 - Date.now();
+    if (wait > 0) await new Promise(r => setTimeout(r, wait));
     return (D && D.stamp) || '';
   }
   let D = null, mode = '', E = [], bySlug = new Map(), cur = null, sel = null, bands = [], showAll = false, DMED = 0, cutISO = '';
@@ -140,18 +144,18 @@
         <label class="f" for="em">Email</label><input class="t" id="em" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
         <label class="f" for="mo">Mobile</label><input class="t" id="mo" name="mobile" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="021 123 4567">
         <fieldset><legend>I'm mainly (optional)</legend><div class="seg">${[['buying', 'Buying'], ['selling', 'Selling'], ['curious', 'Just curious']].map(([v, t]) => `<label><input type="radio" name="mainly" value="${v}">${t}</label>`).join('')}</div></fieldset>
-        <div class="chk"><input type="checkbox" id="ok" name="consent"><label for="ok" id="okWords">${esc(D.consent_words || '')}</label></div>
+        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${esc(privacyName.split(' ')[0])}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
         <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
         <p class="err" id="wallErr" role="alert" hidden></p>
         <button class="btn" type="submit" id="wallGo" style="width:100%">Email me the report</button>
-        <p class="small" style="margin-top:10px">${esc(privacyName)} at McGuire Real Estate keeps your details to send you this report and to follow up about it. The market update is only sent if you tick the box.</p>
+        <p class="small" style="margin-top:10px">${esc(privacyName)} at McGuire Real Estate keeps your details to send you this report and to follow up about it. The market update is only sent if you say yes to it on your report.</p>
       </form>`;
     if (lastForm) { const f = $('wallForm'); ['first_name', 'last_name', 'email', 'mobile'].forEach(k => { f.elements[k].value = lastForm[k] || ''; }); }
     $('wallForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const f = ev.target, err = $('wallErr'), go = $('wallGo');
       const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(), mobile: f.elements.mobile.value.trim(),
-        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', consent: f.elements.consent.checked, via, tag, stamp: '', website: f.elements.website.value };
+        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: f.elements.wants.checked, via, tag, stamp: '', website: f.elements.website.value };
       const miss = !v.first_name || !v.last_name ? 'Please add your first and last name' : !NAME_OK.test(v.first_name) || !NAME_OK.test(v.last_name) ? 'Please check your name: letters only'
         : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'Please check your email address' : !/[0-9]{7}/.test(v.mobile.replace(/\D/g, '')) ? 'Please add your mobile number' : '';
       if (miss) { err.textContent = miss; err.hidden = false; return; }
@@ -287,14 +291,20 @@
     // on a shared device: forget the link here and go back to the open page
     const forget = `<p class="small forget">Not ${esc(D.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>`;
     if (m.off) { $('moreSteps').innerHTML = forget; wireForget(); return; }
-    $('moreSteps').innerHTML = `<div class="card soft"><h3>Want it about your own street?</h3>
+    // the market update: asked here only (this page is reached through their own emailed link), with the door's exact words; first
+    // when they ticked "I'd also like" on the form. Their tap is the yes ("more" with consent), never the form's tick.
+    const ask = D.consent_ask || {}, tim = esc(privacyName.split(' ')[0]);
+    const upd = m.consent ? `<div class="card" id="updCard"><h3>${tim}'s monthly market update</h3><p class="ok" role="status">Thanks. ${tim} has your yes to the monthly Dunedin market update.</p></div>`
+      : ask.button ? `<div class="card${m.wants ? ' soft upd-first' : ''}" id="updCard"><h3>Would you like ${tim}'s monthly Dunedin market update?</h3>
+        <button class="btn" type="button" id="updYes">${esc(ask.button)}</button><p class="small" id="updNote" style="margin-top:8px">${esc(ask.note || '')}</p><p class="err" id="updErr" role="alert" hidden></p></div>` : '';
+    $('moreSteps').innerHTML = (m.wants && !m.consent ? upd : '') + `<div class="card soft"><h3>Want it about your own street?</h3>
       ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${esc(privacyName.split(' ')[0])} can pick out the sales most like your home for you.</p>`}
       <form id="moreForm" novalidate>${m.address ? '' : '<label class="f" for="ad">Your address</label><input class="t" id="ad" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Mornington">'}
       <label class="f" for="wh">Thinking of moving?</label><select class="t" id="wh"><option value="">Choose one</option>${[['soon', 'In the next 6 months'], ['year', 'In 6 to 12 months'], ['watching', 'Just keeping an eye on things']].map(([v, t]) => `<option value="${v}"${m.timing === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
       <p class="err" id="moreErr" role="alert" hidden></p><p class="ok" id="moreOk" role="status" hidden></p>
       <button class="btn" type="submit" id="moreGo" style="margin-top:12px">Save</button></form></div>
       <div class="card"><h3>Prefer a proper written appraisal?</h3><p>${esc(privacyName.split(' ')[0])} will come and see the home. No cost.</p>
-      ${m.call ? `<p class="ok" role="status">Thanks. ${esc(privacyName.split(' ')[0])} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${esc(privacyName.split(' ')[0])} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${forget}`;
+      ${m.call ? `<p class="ok" role="status">Thanks. ${esc(privacyName.split(' ')[0])} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${esc(privacyName.split(' ')[0])} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${m.wants && !m.consent ? '' : upd}${forget}`;
     wireForget();
     $('moreForm').addEventListener('submit', async ev => {
       ev.preventDefault();
@@ -305,6 +315,11 @@
       $('moreGo').disabled = false;
       if (!j.ok) { err.textContent = sorry(j); err.hidden = false; return; }
       D.more = j.more || D.more; moreSteps(); const ok = $('moreOk'); ok.textContent = 'Saved. Thank you.'; ok.hidden = false;
+    });
+    if ($('updYes')) $('updYes').addEventListener('click', async () => {
+      $('updYes').disabled = true; const j = await more({ consent: true });
+      if (!j.ok) { $('updYes').disabled = false; $('updErr').textContent = sorry(j); $('updErr').hidden = false; return; }
+      D.more = j.more || D.more; moreSteps();
     });
     if ($('callMe')) $('callMe').addEventListener('click', async () => {
       $('callMe').disabled = true; const j = await more({ call: true });

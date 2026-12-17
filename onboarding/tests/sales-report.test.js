@@ -1,11 +1,12 @@
 // The Dunedin Sales Report's page (068): sales-report/index.html, built by build.py, against a fake sales-report edge function with
 // invented sales only (every address Rb, suburbs Rbvale, St/Saint Rbclair, Rbhill and Rbdale). Checks: a page of its own (no portal
 // script, no offline helper, no Google fonts, nothing from the portal shell); the teaser (city figures and suburb counts, never an
-// address, price or photo; a link per suburb; the wall with the tick empty and the words from the door; the hidden field; the tag on
+// address, price or photo; a link per suburb; the wall with the "I'd also like" tick empty (wanted only, never consent); the hidden field; the tag on
 // the link: print or online); the sign-up (checked on the page, only the form's fields sent, check your email, send again); the
 // emailed link (#r=: kept on this device, taken out of the address bar); the report (figures, a year of sales on the shared chart with a
 // tap for the sale, chips, tiles with photos through the shared photo viewer, by bedrooms, the area that opens as one with its
-// suburbs, every sale); the optional steps; a link that isn't live; phone width 390 px with no sideways scroll, light and dark.
+// suburbs, every sale); the optional steps; the market update yes on the report (the door's exact words, first when they ticked the
+// form); the form waits 3.5 seconds after its stamp; a link that isn't live; phone width 390 px with no sideways scroll, light and dark.
 // Screenshots: tests/out/sales_report_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
@@ -28,16 +29,16 @@ const groups = [{ name: 'Rbhill suburbs', suburbs: ['Rbdale', 'Rbhill'] }];
 const look = { header: { video: SB + '/storage/v1/object/sign/header-library/clips/rb.mp4?token=t', still: SB + '/storage/v1/object/sign/header-library/stills/rb.jpg?token=t', credit: 'DunedinNZ' },
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
-const CONSENT = "Send me Tim's monthly Dunedin market update by email. Unsubscribe any time.";
+const ASK = { button: "Yes, send me Tim's monthly Dunedin market update", note: 'By email, once a month. Unsubscribe any time.' };
 let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false;
 function fake(b) {
-  calls.push(b);
-  if (b.action === 'open') return { ok: true, from: yearAgo, to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, consent_words: CONSENT, stamp: String(1797539305950 + stampN++) + '.e8baebe4a3031e63d863a6229527794b' };
+  b.__t = Date.now(); calls.push(b);
+  if (b.action === 'open') return { ok: true, from: yearAgo, to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, stamp: String(1797539305950 + stampN++) + '.e8baebe4a3031e63d863a6229527794b' };
   if (b.action === 'signup') return { ok: true };
   if (b.action === 'report' && reportErr) return { ok: false, reason: 'error' };
-  if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more } : { ok: false, reason: 'closed' };
+  if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more, consent_ask: ASK } : { ok: false, reason: 'closed' };
   if (b.action === 'photos') { const p = {}; (b.ids || []).forEach(id => { p[id] = [SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/a.jpg?token=t', SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/b.jpg?token=t']; }); return { ok: true, photos: p }; }
-  if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; return { ok: true, more }; }
+  if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; if (b.consent === true) more.consent = true; return { ok: true, more }; }
   return { error: 'Bad request' };
 }
 
@@ -98,7 +99,8 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     expect(t.includes('Saint Rbclair') && t.includes('14 home sales') && t.includes('Rbhill suburbs') && t.includes('10 home sales'), 'teaser: suburbs with their sale counts, the area as one');
     expect(!/Rbvale Street|Rbclair Street|\$650,000|sales-library/.test(await p.content()), 'teaser: no address, price or photo of any sale');
     expect(/14 home sales in Saint Rbclair/.test(await p.textContent('#wall')), 'teaser: the suburb link (#saint-rbclair) names the suburb at the wall');
-    expect(await p.isChecked('#ok') === false && (await p.textContent('#okWords')) === CONSENT, 'wall: the tick starts empty, with the words from the door');
+    expect(await p.isChecked('#ok') === false && /^I'd also like Rb's monthly Dunedin market update\. You can say yes to it on your report\.$/.test(await p.textContent('#okWords'))
+      && /only sent if you say yes to it on your report/.test(await p.textContent('#wallForm')), 'wall: the tick starts empty, and says it is only a wish (the yes is on the report)');
     expect(await p.evaluate(() => { const r = document.querySelector('#website').getBoundingClientRect(); return r.right < 0 || r.width <= 1; }), 'wall: the hidden field is out of sight');
     expect(await p.evaluate(() => !!document.querySelector('#hero video') && document.querySelector('.credit').textContent === 'Video: DunedinNZ'), 'the header clip with its credit');
     expect(await p.evaluate(() => document.querySelector('#review').innerText.includes('Rb T.') && document.querySelector('#aboutMe').innerText.includes('About Rb')), 'the review and the about from the profile');
@@ -118,7 +120,7 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.click('.seg label:has(input[value="selling"])');
     await p.click('#wallGo'); await p.waitForSelector('#sentH');
     const su = calls.find(c => c.action === 'signup');
-    expect(su && su.first_name === 'Robin' && su.email === 'rb-robin@example.com' && su.mobile === '029 9999 9901' && su.mainly === 'selling' && su.consent === false && su.via === 'print' && su.tag === '' && su.website === '' && /^\d{13}\./.test(su.stamp), 'sign-up: the form\'s fields, the tick unticked, print from the tag, the stamp: ' + JSON.stringify(su));
+    expect(su && su.first_name === 'Robin' && su.email === 'rb-robin@example.com' && su.mobile === '029 9999 9901' && su.mainly === 'selling' && su.wants === false && !('consent' in su) && su.via === 'print' && su.tag === '' && su.website === '' && /^\d{13}\./.test(su.stamp), 'sign-up: the form\'s fields, the tick unticked, print from the tag, the stamp: ' + JSON.stringify(su));
     expect(/Check your email, Robin/.test(await p.textContent('#wall')) && /rb-robin@example\.com/.test(await p.textContent('#wall')), 'sign-up: check your email, with the address');
     calls = []; await p.click('#again'); await p.waitForTimeout(150);
     expect(calls.filter(c => c.action === 'signup').length === 1 && /Sent again/.test(await p.textContent('#againMsg')), 'sign-up: send it again');
@@ -132,7 +134,7 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901'); await p.check('#ok');
     await p.click('#wallGo'); await p.waitForSelector('#sentH');
     const su2 = calls.find(c => c.action === 'signup');
-    expect(su2 && su2.via === 'online' && su2.tag === 'newsletter' && su2.consent === true, 'sign-up: online with its tag, and a tick when ticked');
+    expect(su2 && su2.via === 'online' && su2.tag === 'newsletter' && su2.wants === true && !('consent' in su2), 'sign-up: online with its tag, and the tick sent as "wants", never as consent');
     await ctx.close();
 
     // ── the emailed link: the report ──
@@ -171,6 +173,12 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.fill('#ad', '12 Rbsample Street, Rbvale'); await p.selectOption('#wh', 'soon'); await p.click('#moreGo');
     await p.waitForFunction(() => /has your address/.test(document.querySelector('#moreSteps').innerText));
     expect(calls.some(c => c.action === 'more' && c.address === '12 Rbsample Street, Rbvale' && c.timing === 'soon'), 'optional: the address and timing');
+    // the market update: asked on the report only, with the door's exact words; not ticked on the form, so after the other steps
+    expect(await p.evaluate(() => { const k = [...document.querySelectorAll('#moreSteps > .card')]; return k.length === 3 && k[2].id === 'updCard'; })
+      && (await p.textContent('#updYes')) === ASK.button && (await p.textContent('#updNote')) === ASK.note, 'market update: on the report, after the other steps, the button in the door\'s exact words');
+    calls = []; await p.click('#updYes'); await p.waitForFunction(() => /has your yes/.test(document.querySelector('#updCard').innerText));
+    expect(calls.length === 1 && calls[0].action === 'more' && calls[0].consent === true && calls[0].token === TOK && !('call' in calls[0]) && !('address' in calls[0]), 'market update: the tap sends the yes with their token, nothing else');
+    expect(!(await side(p)), 'market update: no sideways scroll at 390');
     expect(!reqs.some(u => /portal\.js|sw\.js|fonts\.googleapis/.test(u)), 'report: nothing of the portal is loaded');
     expect(!perr.length, 'report: no page errors: ' + perr.join(' | '));
     await ctx.close();
@@ -230,6 +238,16 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     const opens = calls.filter(c => c.action === 'open'), su4 = calls.find(c => c.action === 'signup');
     expect(opens.length === 2 && su4 && su4.stamp !== '' && calls.indexOf(su4) > calls.indexOf(opens[1]), 'the form after 12 hours: a fresh stamp first: ' + calls.map(c => c.action).join(','));
     await ctx.close();
+    // autofill: a form filled and sent at once still waits until 3.5 seconds after its stamp, so the door's 3 second check never trips
+    calls = [];
+    ({ ctx, p, perr } = await open({}));
+    await p.waitForSelector('#wallForm');
+    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '+44 7700 900123');
+    await p.click('#wallGo'); await p.waitForSelector('#sentH', { timeout: 15000 });
+    { const op = calls.find(c => c.action === 'open'), su5 = calls.find(c => c.action === 'signup');
+      expect(op && su5 && su5.__t - op.__t >= 3500 && /^\d{13}\./.test(su5.stamp) && calls.filter(c => c.action === 'open').length === 1, 'autofill: the form waits 3.5 seconds after its stamp before it goes: ' + (su5 && op ? su5.__t - op.__t : 'none') + ' ms');
+      expect(su5 && su5.mobile === '+44 7700 900123', 'a mobile from overseas (+ and the country code) is taken on the page'); }
+    await ctx.close();
     // a database error while opening the report: said plainly, and the link is kept on this device
     reportErr = true; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK }));
@@ -247,10 +265,19 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     expect(!perr.length, 'forget: no page errors: ' + perr.join(' | '));
     await ctx.close();
     // a lead Tim no longer has: the report still opens, the optional steps are off, forgetting still offered
-    const keep = more; more = { address: false, timing: null, call: false, off: true };
+    const keep = more; more = { address: false, timing: null, call: false, off: true, wants: true };
     ({ ctx, p, perr } = await open({ token: TOK }));
     await p.waitForSelector('#forget');
-    expect(!(await p.$('#moreForm')) && !(await p.$('#callMe')) && !!(await p.$('#subList')), 'a lead that is gone: the report, no optional steps');
+    expect(!(await p.$('#moreForm')) && !(await p.$('#callMe')) && !(await p.$('#updCard')) && !!(await p.$('#subList')), 'a lead that is gone: the report, no optional steps');
+    await ctx.close();
+    // ticked "I'd also like" on the form: the question comes first on the report (the form's tick never says yes for them)
+    more = { address: false, timing: null, call: false, consent: false, wants: true };
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#updYes');
+    expect(await p.evaluate(() => document.querySelector('#moreSteps').firstElementChild.id === 'updCard') && /Would you like Rb's monthly Dunedin market update\?/.test(await p.textContent('#updCard')),
+      'ticked on the form: the market update question first on the report');
+    expect(!(await side(p)), 'ticked on the form: no sideways scroll at 390');
+    await p.screenshot({ path: 'sales_report_update_first_390.png', fullPage: true });
     await ctx.close(); more = keep;
 
     // a link that isn't live

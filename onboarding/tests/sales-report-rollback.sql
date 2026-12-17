@@ -141,25 +141,25 @@ begin
   out := out || 'name, email, mobile and the form checked, in plain words: ' || ok || '; ';
   -- the first sign-up: print, a tag, the tick
   j := public.report_public_signup(jsonb_build_object('first_name', ' Rbtest ', 'last_name', 'One', 'email', ' RB-One@Example.com', 'mobile', '029 9999 9901', 'stamp', good,
-    'via', 'print', 'tag', 'Rb-Flyer', 'consent', 'true', 'mainly', 'selling'), 'rb-net-b');
+    'via', 'print', 'tag', 'Rb-Flyer', 'wants', 'true', 'consent', 'true', 'mainly', 'selling'), 'rb-net-b');
   tk1 := j->>'token'; select * into v_r from public.report_signups where id = (j->>'id')::uuid;
   out := out || 'signed up: send the link: ' || (j->>'send' = 'true' and j->>'email' = 'rb-one@example.com' and j->>'first_name' = 'Rbtest') || '; ';
   out := out || 'the token is 43 characters, never stored, only its SHA-256: ' || (tk1 ~ '^[A-Za-z0-9_-]{43}$' and v_r.token_hash = encode(extensions.digest(tk1, 'sha256'), 'hex')
     and (select count(*) from public.report_signups s where to_jsonb(s)::text like '%' || tk1 || '%') = 0) || '; ';
   out := out || 'kept as typed (trimmed, email lower), print, tag, mainly: ' || (v_r.first_name = 'Rbtest' and v_r.email = 'rb-one@example.com' and v_r.mobile_norm = '02999999901'
     and v_r.via = 'print' and v_r.tag = 'rb-flyer' and v_r.mainly = 'selling') || '; ';
-  out := out || 'the form''s tick kept as wanted only, never consent: ' || (v_r.wants_update and not v_r.consent and v_r.consent_at is null and v_r.consent_words is null) || '; ';
+  out := out || 'the form''s tick kept as wanted only, never consent (a "consent" sent to the form is ignored): ' || (v_r.wants_update and not v_r.consent and v_r.consent_at is null and v_r.consent_words is null) || '; ';
   out := out || 'the network as a fingerprint only: ' || (v_r.net_hash = public.offer_net('rb-net-b')) || '; ';
   out := out || 'nothing made yet (no person, no lead until the link is opened): ' || (v_r.contact_id is null and v_r.lead_id is null and (select count(*) from public.crm_contacts) = contacts_before) || '; ';
   -- the same email again before the first open: the same row and link sent again; nothing first typed is written over
-  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbother', 'last_name', 'Uno', 'email', 'rb-one@example.com', 'mobile', '029 9999 9919', 'stamp', good, 'consent', 'false', 'mainly', 'buying'), 'rb-net-c');
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbother', 'last_name', 'Uno', 'email', 'rb-one@example.com', 'mobile', '029 9999 9919', 'stamp', good, 'wants', 'false', 'mainly', 'buying'), 'rb-net-c');
   select * into v_r from public.report_signups where email = 'rb-one@example.com';
   out := out || 'again before opening: the same row and link, the first name, mobile, tick, mainly and tag kept: ' || (j->>'send' = 'true' and j->>'token' = tk1 and j->>'first_name' = 'Rbtest'
     and (select count(*) from public.report_signups) = 1 and v_r.first_name = 'Rbtest' and v_r.last_name = 'One' and v_r.mobile_norm = '02999999901'
     and v_r.via = 'print' and v_r.tag = 'rb-flyer' and v_r.wants_update and not v_r.consent and v_r.mainly = 'selling') || '; ';
   -- and a tick on a repeat is not taken either (only the person's own first answer counts)
   perform public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Pend', 'email', 'rb-pend@example.com', 'mobile', '029 9999 9930', 'stamp', good), 'rb-net-p');
-  perform public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Pend', 'email', 'rb-pend@example.com', 'mobile', '029 9999 9930', 'stamp', good, 'consent', 'true'), 'rb-net-p');
+  perform public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Pend', 'email', 'rb-pend@example.com', 'mobile', '029 9999 9930', 'stamp', good, 'wants', 'true'), 'rb-net-p');
   out := out || 'a tick on a repeat before opening: not taken: ' || (select not wants_update and not consent and consent_at is null from public.report_signups where email = 'rb-pend@example.com') || '; ';
   -- a mobile from overseas: + and the country code, its shape only; a NZ landline, or + with no country code, refused
   j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Abroad', 'email', 'rb-abroad@example.com', 'mobile', '+44 7700 900123', 'stamp', good), 'rb-net-p');
@@ -270,7 +270,7 @@ begin
   -- no one has the email; the mobile is Rbtest Three's and the name fits: still a new person (a mobile is typed, never proven), with
   -- "Same person?" for Tim, and nothing at all written to Rbtest Three's record
   select count(*) into v_n from public.crm_contact_methods where contact_id = v_c2;
-  tk6 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Three', 'email', 'rb-three@example.com', 'mobile', '+64 29 9999 9903', 'stamp', good, 'consent', 'true'), 'rb-net-h')->>'token';
+  tk6 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Three', 'email', 'rb-three@example.com', 'mobile', '+64 29 9999 9903', 'stamp', good, 'wants', 'true'), 'rb-net-h')->>'token';
   j := public.report_public_report(tk6, 'rb-net-h'); select * into v_r from public.report_signups where email = 'rb-three@example.com';
   out := out || 'a new email, a known mobile and a name that fits: a new person, never joined, "Same person?" for Tim: ' || (v_r.contact_id <> v_c2
     and coalesce((select matched_by = 'new' and doubt like 'Same name and the same number as Rbtest Three%' and doubt_contact_id = v_c2 from public.person_links where source = 'lead' and source_id = v_r.lead_id), false)
@@ -279,7 +279,7 @@ begin
     and not exists (select 1 from public.crm_contact_methods where contact_id = v_c2 and kind = 'email') and (select marketing_consent from public.crm_contacts where id = v_c2) = 'unknown') || '; ';
   out := out || 'Tim''s side lists the "Same person?": ' || exists (select 1 from jsonb_array_elements(public.lead_doubts_json(v_r.lead_id)) e where e->>'other_id' = v_c2::text and e->>'contact_id' = v_r.contact_id::text) || '; ';
   -- the mobile is on a record with no name: never joined; a new person, flagged "Same person?" in plain words; that record untouched
-  tk2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbstranger', 'last_name', 'Person', 'email', 'rb-stranger@example.com', 'mobile', '029 9999 9906', 'stamp', good, 'consent', 'true'), 'rb-net-h')->>'token';
+  tk2 := public.report_public_signup(jsonb_build_object('first_name', 'Rbstranger', 'last_name', 'Person', 'email', 'rb-stranger@example.com', 'mobile', '029 9999 9906', 'stamp', good, 'wants', 'true'), 'rb-net-h')->>'token';
   j := public.report_public_report(tk2, 'rb-net-h'); select * into v_r from public.report_signups where email = 'rb-stranger@example.com';
   out := out || 'a known mobile on a record with no name: a new person, flagged for Tim, that record untouched: ' || (v_r.contact_id <> v_c5
     and coalesce((select matched_by = 'new' and doubt_contact_id = v_c5 and doubt like 'Same number as 029 9999 9906%' from public.person_links where source = 'lead' and source_id = v_r.lead_id), false)
@@ -376,7 +376,7 @@ begin
   delete from public.offer_hits where kind = 'report_send';
   select * into v_r from public.report_signups where email = 'rb-two-old@example.com';
   tk2 := public.report_token(v_r.id);
-  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Two', 'email', 'rb-two-old@example.com', 'mobile', '029 9999 9902', 'stamp', good, 'consent', 'true'), 'rb-net-n');
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Two', 'email', 'rb-two-old@example.com', 'mobile', '029 9999 9902', 'stamp', good, 'wants', 'true'), 'rb-net-n');
   select * into v_r from public.report_signups where email = 'rb-two-old@example.com';
   out := out || 'a tick on a repeat sign-up after opening: the link sent again, nothing on the sign-up or the person changes: ' || (j->>'send' = 'true' and not v_r.wants_update and not v_r.consent
     and v_r.consent_at is null and (select marketing_consent from public.crm_contacts where id = v_c1) = 'unknown') || '; ';
@@ -398,8 +398,8 @@ begin
   perform public.lead_method(v_c6, 'email', 'rb-six@example.com', null, 'given', null, null);
   insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent, status) values ('person', 'Rbtest Seven', 'Rbtest Seven', 'contact', 'unknown', 'do_not_contact') returning id into v_c7;
   perform public.lead_method(v_c7, 'email', 'rb-seven@example.com', null, 'given', null, null);
-  tk8 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Six', 'email', 'rb-six@example.com', 'mobile', '029 9999 9932', 'stamp', good, 'consent', 'true'), 'rb-net-n')->>'token';
-  tk9 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Seven', 'email', 'rb-seven@example.com', 'mobile', '029 9999 9933', 'stamp', good, 'consent', 'true'), 'rb-net-n')->>'token';
+  tk8 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Six', 'email', 'rb-six@example.com', 'mobile', '029 9999 9932', 'stamp', good, 'wants', 'true'), 'rb-net-n')->>'token';
+  tk9 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Seven', 'email', 'rb-seven@example.com', 'mobile', '029 9999 9933', 'stamp', good, 'wants', 'true'), 'rb-net-n')->>'token';
   perform public.report_public_report(tk8, 'rb-net-n'); perform public.report_public_report(tk9, 'rb-net-n');
   perform public.report_public_more(tk8, 'rb-net-n', '{"consent":"true"}'); perform public.report_public_more(tk9, 'rb-net-n', '{"consent":"true"}');
   out := out || 'an opt-out is never changed, a line for Tim, their yes kept on the sign-up: ' || coalesce((select c.marketing_consent = 'opted_out' and s.consent
@@ -416,7 +416,7 @@ begin
   perform public.lead_method(v_c8, 'email', 'rb-eight-own@example.com', null, 'given', null, null);
   perform public.lead_method(v_c8, 'phone', '029 9999 9908', null, 'given', null, null);
   select count(*) into v_n from public.crm_contact_methods where contact_id = v_c8;
-  tk8 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Eight', 'email', 'rb-eight-new@example.com', 'mobile', '029 9999 9908', 'stamp', good, 'consent', 'true'), 'rb-net-o')->>'token';
+  tk8 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Eight', 'email', 'rb-eight-new@example.com', 'mobile', '029 9999 9908', 'stamp', good, 'wants', 'true'), 'rb-net-o')->>'token';
   perform public.report_public_report(tk8, 'rb-net-o'); select * into v_r from public.report_signups where email = 'rb-eight-new@example.com';
   v_lid := v_r.lead_id; v_cid := v_r.contact_id;
   j := public.report_public_more(tk8, 'rb-net-o', '{"address":"20 Rbtest Lane, Rbvale","timing":"soon","consent":"true","call":"true"}');
