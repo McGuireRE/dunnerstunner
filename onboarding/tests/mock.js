@@ -462,7 +462,7 @@ function q(table){ logCall('from:'+table);
     if(op==='insert'){ const arr=(Array.isArray(payload)?payload:[payload]).map(p=>{const r=Object.assign({id:uid(),created_at:now(),updated_at:now()},p); if(table==='agreements'){r.ref=r.ref||'MRE-2026-'+(1001+T.length); r.status=r.status||'draft'; r.config=r.config||{}; r.answers=r.answers||{}; r.legal=r.legal||{}; r.agreement_version='v3.15-26102026';} if(table.endsWith('events')) r.at=now(); if(table==='signatures') r.signed_at=now(); if(table==='agreement_variations'){r.status='draft';} if(table==='prelistings'){r.status=r.status||'appraisal';r.answers=r.answers||{};r.plan=r.plan||{}; if(!r.property_id){ const p=newProp(r.address); r.property_id=p.id; } mergePerson(r.property_id,r.contact_name,'',r.contact_email,'',null,'appraisal'); }
       if(table==='agreements'&&!r.property_id){ const p=newProp(r.address); p.title_ref=(r.config||{}).title||null; p.owners_on_title=(r.config||{}).owners||null; r.property_id=p.id; }
       if(table==='agreements') apprLinkGuard(null,r);
-      if(table==='property_forms'&&(r.status==='signed'||r.signed_at||r.countersigned_at||r.document_id||r.filing_at)) throw new Error('A document is only signed or filed by signing it'); if(table==='property_forms'&&r.kind==='vendor_declaration') r.data=inspPrefill(r.property_id,r.data||{}); if(table==='property_people'){ r.role=r.role||'owner'; r.name_from=r.name_from||r.source; } if(table==='properties'){ r.ownership=r.ownership||{}; r.description=r.description||{}; r.disclosures=r.disclosures||{}; r.stage=r.stage||'appraisal'; r.stage_at=now(); } if(table==='appraisal_comps') slCompHook(r,null); T.push(r); if(table==='agreements') syncAgreement(r); if(table==='prelistings') syncPrelisting(r); if(table==='agreement_people') personSync(r); return r;}); save(); return {data: single?arr[0]:arr, error:null}; }
+      if(table==='property_forms'&&(r.status==='signed'||r.signed_at||r.countersigned_at||r.document_id||r.filing_at)) throw new Error('A document is only signed or filed by signing it'); if(table==='property_forms'&&r.kind==='vendor_declaration') r.data=inspPrefill(r.property_id,r.data||{}); if(table==='property_people'){ r.role=r.role||'owner'; r.name_from=r.name_from||r.source; } if(table==='properties'){ r.ownership=r.ownership||{}; r.description=r.description||{}; r.disclosures=r.disclosures||{}; r.stage=r.stage||'appraisal'; r.stage_at=now(); } if(table==='appraisal_comps') slCompHook(r,null); T.push(r); if(table==='appraisal_media') fsMediaHook(r); if(table==='market_sales') fsSoldHook(r); if(table==='agreements') syncAgreement(r); if(table==='prelistings') syncPrelisting(r); if(table==='agreement_people') personSync(r); return r;}); save(); return {data: single?arr[0]:arr, error:null}; }
     let out=T.filter(r=>filters.every(f=>f(r)));
     if(table==='properties'&&isAgentMe()) out=out.filter(r=>!propRemoved(r.id));   // 058 prop_agent_not_removed: a file in Removed is out of Tim's own reads (so he can't change it directly either)
     if(op==='select'&&S&&S.user&&!AGENTS.includes(S.user.email)){ if(table==='properties') out=out.filter(r=>propParty(r.id)); if(table==='property_people') out=out.filter(r=>(r.role||'owner')!=='former'&&propParty(r.property_id));
@@ -470,7 +470,7 @@ function q(table){ logCall('from:'+table);
     if(table==='prelistings') out=out.filter(r=>r.status!=='closed'&&(r.user_id===S.user.id||(r.contact_email||'').toLowerCase()===(S.user.email||'').toLowerCase()));
     if(table==='translations') out=out.filter(trVisible); if(table==='translation_log') out=[]; if(table==='user_language') out=out.filter(r=>r.user_id===S.user.id); }   // row level security for vendors (migrations 001, 002 and 008)
     if(op==='select'&&!(S&&S.user)){ if(table==='translations') out=out.filter(trVisible); else if(['user_language','translation_log'].includes(table)) out=[]; }
-    if(op==='update'){ out.forEach(r=>{ if(table==='aml_files'&&r.locked_at&&payload.data) throw new Error('locked'); guard(table,r,payload); const old=JSON.parse(JSON.stringify(r)); Object.assign(r,payload,{updated_at:now()}); if(table==='appraisal_comps') slCompHook(r,old); if(table==='agreements') syncAgreement(r,old); if(table==='prelistings') syncPrelisting(r,old); if(table==='agreement_people') personSync(r,old); if(table==='aml_files'&&payload.locked_at){ const p=DB.agreement_people.find(x=>x.id===r.person_id); if(p)p.id_verified_at=payload.locked_at; } }); save(); return {data:out,error:null}; }
+    if(op==='update'){ out.forEach(r=>{ if(table==='aml_files'&&r.locked_at&&payload.data) throw new Error('locked'); guard(table,r,payload); const old=JSON.parse(JSON.stringify(r)); Object.assign(r,payload,{updated_at:now()}); if(table==='appraisal_comps') slCompHook(r,old); if(table==='market_sales'&&['listing_id','address','suburb','sold_on'].some(k=>k in payload)) fsSoldHook(r); if(table==='agreements') syncAgreement(r,old); if(table==='prelistings') syncPrelisting(r,old); if(table==='agreement_people') personSync(r,old); if(table==='aml_files'&&payload.locked_at){ const p=DB.agreement_people.find(x=>x.id===r.person_id); if(p)p.id_verified_at=payload.locked_at; } }); save(); return {data:out,error:null}; }
     if(op==='delete'){ if(['form_signatures','guide_receipts','signatures'].includes(table)&&out.length) return {data:null,error:{message:'Records in '+table+' cannot be changed or deleted'}}; if(table==='property_forms'&&out.some(r=>(DB.form_signatures||[]).some(x=>x.form_id===r.id))) return {data:null,error:{message:"This document has been signed, so it can't be removed"}}; if(table==='agreement_people') out.forEach(personGone); DB[table]=(DB[table]||[]).filter(r=>!out.includes(r)); save(); return {data:null,error:null}; }
     out=out.map(r=>{ const c=Object.assign({},r); if(sel.includes('agreement_people(')) c.agreement_people=DB.agreement_people.filter(p=>p.agreement_id===r.id); if(table==='properties'){ if(sel.includes('property_people(')) c.property_people=PP().filter(x=>x.property_id===r.id); if(sel.includes('agreements(')) c.agreements=(DB.agreements||[]).filter(x=>x.property_id===r.id); if(sel.includes('prelistings(')) c.prelistings=(DB.prelistings||[]).filter(x=>x.property_id===r.id); } return c;});
     if(orders&&orders.length>1) out.sort((a,b)=>{ for(const [k,d] of orders){ if(a[k]===b[k]||(a[k]==null&&b[k]==null)) continue; return (a[k]>b[k]?1:-1)*d; } return 0; });   // .order('a').order('b') sorts by a, then b, as the database does
@@ -1035,7 +1035,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
 const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
-  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals'];   // 054: Tim reads; only the functions write   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
+  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes'];   // 067: Tim reads; only the functions write   // 054: Tim reads; only the functions write   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
@@ -1064,7 +1064,7 @@ function lw3cTable(table,op,payload,rows,single){
   // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
   // market_sales gives back at most that many rows, with no error, as PostgREST does
   if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
-  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
+  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
   if(table==='appraisal_assets'){
@@ -1120,10 +1120,11 @@ function lw3cTable(table,op,payload,rows,single){
   // 054 market_sales_keep and the comparables' link: Tim's removal sticks; a sale on a sent appraisal is kept; a draft's comparable keeps its own figures
   if(table==='market_sales'&&op==='delete'){ if(rows.some(r=>(DB.appraisal_comps||[]).some(c=>c.sale_id===r.id&&avSent(c.appraisal_id)))) throw new Error('That sale is a comparable on an appraisal you have sent, so it is kept');
     (DB.appraisal_comps||[]).forEach(c=>{ if(rows.some(r=>r.id===c.sale_id)) c.sale_id=null; });
+    (DB.for_sale_homes||[]).forEach(h=>{ if(rows.some(r=>r.id===h.sale_id)) h.sale_id=null; });   // 067: on delete set null
     rows.forEach(r=>(DB.sale_removals||=[]).push({id:uid(),sale_id:r.id,listing_id:r.listing_id||null,addr_key:slAddrKey(r.address,r.suburb),suburb:r.suburb,sold_on:r.sold_on,price:r.price,address:r.address||'',removed_by:meEmail(),removed_at:now(),restored_at:null,restored_by:null})); }
   if(op==='delete'){ DB[table]=(DB[table]||[]).filter(r=>!rows.includes(r)); save(); return {data:null,error:null}; }
   return null; }
-function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,living_areas:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,compare_step:null,compare_lifted:[],compare_held:[],private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
+function compDefaults(){ return {position:0,shown:true,status:'sold',suburb:'',price:null,sold_on:null,listed_on:null,method:'',days_to_sell:null,bedrooms:null,bathrooms:null,living_areas:null,floor_m2:null,land_m2:null,cv:null,agency:'',sold_by_tim:false,ad_text:'',compare_text:'',compare_ticked:false,compare_step:null,compare_lifted:[],compare_held:[],for_sale_id:null,sold_seen_at:null,private_note:'',ring:null,distance_m:null,source:'tim',source_ref:null,source_url:null,gathered_at:null,photo_hints:[],created_by:meEmail()}; }
 // the checks on appraisal_comps (the table's own checks and guard_appraisal_comp's wording guard)
 function compCheck(n){ const ck=c=>{ throw new Error('new row for relation "appraisal_comps" violates check constraint "appraisal_comps_'+c+'_check"'); };
   if(String(n.address||'').trim().length<3||String(n.address).length>300) ck('address'); if(n.status!=null&&!['sold','listed','context'].includes(n.status)) ck('status');
@@ -1483,12 +1484,15 @@ function slFile(p,src0,at0,id,mode){ mode=mode||'import'; if(!p||typeof p!=='obj
     if(ch||!same(fs,r.field_sources||{})){ r.field_sources=fs; if(mode==='import'&&at>(r.gathered_at||'')) r.gathered_at=at; r.updated_at=now(); }
     if(rekey){ const nk=slPk(r); PNT().forEach(n=>{ if(n.prop_key===rekey) n.prop_key=nk; }); SCR().forEach(c=>{ if(c.prop_key===rekey) c.prop_key=nk; }); } }
   if(mode==='tim'){ const cur=slRead('tim',[r.id])[0]; Object.keys(inc).filter(k=>k!=='sold_on'&&(added||!Array.isArray(p.correct)||p.correct.includes(k))).forEach(k=>{ if(added||!same(cur[k]??null,inc[k])){ slCorrSet(r.id,k,inc[k],'Typed on a comparable',meEmail()); fixed=true; } }); }
+  if(added||ch) fsSoldHook(r);   // 067 market_sales_for_sale: a filed sale marks its home on the For-sale list sold
   return {id:r.id,added,changed:ch,corrected:fixed,notes}; }
 // appraisal_comps_a_library: a sold comparable that isn't linked is filed into the library (never linked; it never changes itself); a
 // linked one (picked from the library) takes the library's figures; never on a sent appraisal; a removed sale leaves its own figures
 let SL_SYNC=false;
 const SL_FIGS=['suburb','sold_on','price','method','bedrooms','bathrooms','living_areas','floor_m2','land_m2','days_to_sell','address','status'];
-function slCompHook(n,old){ if(avSent(n.appraisal_id)) return;
+// the comparables' before triggers in name order: 054's library (appraisal_comps_a_library), then 067's For-sale list (appraisal_comps_b_forsale)
+function slCompHook(n,old){ slCompHook0(n,old); fsCompHook(n,old); }
+function slCompHook0(n,old){ if(avSent(n.appraisal_id)) return;
   if(old&&old.sale_id&&!n.sale_id) return;
   const md=n.source==='tim'?'tim':'comp', figs=!old||SL_FIGS.some(k=>!same(n[k]??null,old[k]??null));
   if(!n.sale_id){ if(figs&&n.status==='sold'&&String(n.suburb||'').trim()&&n.sold_on&&n.price!=null){ try{ const pf={address:n.address,suburb:n.suburb,sold_on:n.sold_on,price:n.price,method:n.method||null,bedrooms:n.bedrooms,bathrooms:n.bathrooms,living_areas:n.living_areas,floor_m2:n.floor_m2,land_m2:n.land_m2,days_to_sell:n.days_to_sell,ref:n.source_ref};
@@ -1501,6 +1505,136 @@ function slCompHook(n,old){ if(avSent(n.appraisal_id)) return;
   Object.assign(n,{suburb:String(x.suburb).slice(0,100),price:x.price,sold_on:x.sold_on,days_to_sell:x.days_to_sell,bedrooms:x.bedrooms,bathrooms:x.bathrooms,living_areas:x.living_areas,floor_m2:x.floor_m2,land_m2:x.land_m2});
   if(!apprWording(x.method||'')) n.method=x.method||''; }
 function slSync(ids,except){ const was=SL_SYNC; SL_SYNC=true; let k=0; try{ (DB.appraisal_comps||[]).filter(c=>c.sale_id&&ids.includes(c.sale_id)&&c.id!==except&&!avSent(c.appraisal_id)).forEach(c=>{ slCompHook(c,JSON.parse(JSON.stringify(c))); c.updated_at=now(); k++; }); }finally{ SL_SYNC=was; } return k; }
+// ── 067: the For-sale list (for_sale_homes), mirroring the database: a listed comparable filed into it (appraisal_comps_b_forsale, after
+// the library's hook), a photo recorded on its row by path (appraisal_media_for_sale), a filed sale marking it sold (market_sales_for_sale),
+// and Tim's functions. Never in market_sales, so never in the Sales library, medians, market figures or the DwellHub send.
+const FSH=()=>(DB.for_sale_homes||=[]);
+const FS_FIGS=['method','price','listed_on','bedrooms','bathrooms','living_areas','floor_m2','land_m2','cv','agency','ad_text'], FS_TXT=['method','agency','ad_text'];
+const fsToday=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
+const fsDay=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
+const fsSrc=s=>['relab','reinz','tim'].includes(s)?s:'comp';
+const fsOpen=h=>h.status==='offered'||h.status==='for_sale';
+const fsBase=p=>String(p).replace(/^.*\//,'');
+const fsNorm=(f,v)=>FS_TXT.includes(f)?(v||''):(v??null);
+function fsNew(o){ const k=slAddrKey(o.address,o.suburb);
+  if(k&&FSH().some(h=>fsOpen(h)&&h.addr_key===k)) throw new Error('duplicate key value violates unique constraint "for_sale_homes_open_key"');
+  if(o.listing_id&&FSH().some(h=>h.listing_id===o.listing_id)) throw new Error('duplicate key value violates unique constraint "for_sale_homes_listing_key"');
+  const h=Object.assign({id:uid(),address:'',suburb:'',listing_id:null,status:'for_sale',offered_for:null,method:'',price:null,listed_on:null,bedrooms:null,bathrooms:null,living_areas:null,floor_m2:null,land_m2:null,cv:null,agency:'',ad_text:'',
+    source:'comp',source_ref:null,source_url:null,gathered_at:null,photos:[],field_sources:{},note:'',sale_id:null,sold_marked_at:null,checked_on:null,created_at:now(),updated_at:now()},o);
+  h.addr_key=k; FSH().push(h); return h; }
+const fsPhotoAdd=(h,p)=>{ if((h.photos||[]).length<30&&!(h.photos||[]).some(y=>fsBase(y)===fsBase(p))){ h.photos=(h.photos||[]).concat([p]); h.updated_at=now(); } };
+function fsCompHook(n,old){ if(avSent(n.appraisal_id)||n.status!=='listed') return;
+  if(!n.for_sale_id){ const k=slAddrKey(n.address,n.suburb); let h=k?FSH().find(x=>fsOpen(x)&&x.addr_key===k):null;
+    if(h){ h.status='for_sale'; h.offered_for=null; FS_FIGS.forEach(f=>{ if(fsNorm(f,h[f])===fsNorm(f,null)&&fsNorm(f,n[f])!==fsNorm(f,null)) h[f]=n[f]; }); if(!h.source_url&&n.source_url) h.source_url=n.source_url; h.updated_at=now(); }
+    else { const fs={}, o={address:n.address,suburb:n.suburb||'',status:'for_sale',source:fsSrc(n.source),source_ref:n.source_ref||null,source_url:n.source_url||null,gathered_at:n.gathered_at||null};
+      FS_FIGS.forEach(f=>{ o[f]=fsNorm(f,n[f]); if(o[f]!==fsNorm(f,null)) fs[f]={source:o.source,at:n.gathered_at||now()}; }); o.field_sources=fs; h=fsNew(o); }
+    n.for_sale_id=h.id;
+    if(old) (DB.appraisal_media||[]).filter(m=>m.comp_id===n.id).sort((a,b)=>(!!b.cover-!!a.cover)||((a.position||0)-(b.position||0))).forEach(m=>fsPhotoAdd(h,m.path));
+    return; }
+  // a linked home for sale whose figures Tim changed: the list keeps his correction for next time
+  if(old&&old.for_sale_id===n.for_sale_id&&old.status==='listed'){ const h=FSH().find(x=>x.id===n.for_sale_id); if(!h) return; let ch=false;
+    FS_FIGS.forEach(f=>{ if(!same(fsNorm(f,n[f]),fsNorm(f,old[f]))){ h[f]=fsNorm(f,n[f]); h.field_sources=Object.assign({},h.field_sources,{[f]:{source:'tim',at:now(),corrected:true}}); ch=true; } }); if(ch) h.updated_at=now(); } }
+function fsMediaHook(m){ if(!m.comp_id) return; const c=(DB.appraisal_comps||[]).find(x=>x.id===m.comp_id&&x.status==='listed'); if(!c||!c.for_sale_id) return; const h=FSH().find(x=>x.id===c.for_sale_id); if(h) fsPhotoAdd(h,m.path); }
+function fsSoldHook(s){ const k=slAddrKey(s.address,s.suburb);
+  FSH().filter(fsOpen).forEach(h=>{ if((s.listing_id&&h.listing_id===s.listing_id)||(k&&h.addr_key===k&&s.sold_on>=(h.listed_on||fsDay(h.created_at)))){ Object.assign(h,{status:'sold',offered_for:null,sale_id:s.id,sold_marked_at:now(),updated_at:now()}); } }); }
+// the photos a row can be copied from: recorded paths still filed (else one of the same file name on a comparable linked to it), the first
+// only once the listing is over 12 months old
+function fsPhotos(h){ const M=DB.appraisal_media||[], linked=new Set((DB.appraisal_comps||[]).filter(c=>c.for_sale_id===h.id).map(c=>c.id));
+  const ps=(h.photos||[]).map(p=>M.some(m=>m.path===p)?p:((M.filter(m=>linked.has(m.comp_id)&&fsBase(m.path)===fsBase(p)).sort((a,b)=>a.created_at<b.created_at?-1:1)[0]||{}).path||null)).filter(Boolean);
+  const from=h.listed_on||fsDay(h.created_at), yr=new Date(Date.now()-0); yr.setFullYear(yr.getFullYear()-1);
+  return from>=yr.toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'})?ps:ps.slice(0,1); }
+function fsJson(h){ const td=fsToday(); let sale=null;
+  if(h.sale_id){ const x=slRead('tim',[h.sale_id])[0]; if(x) sale={id:x.id,sold_on:x.sold_on,price:x.price,address:x.address,suburb:x.suburb,source:x.source,from_comps:x.from_comps}; }
+  const days=!h.listed_on?null:h.status==='sold'?(sale?Math.max(0,slDays(sale.sold_on,h.listed_on)):null):fsOpen(h)?Math.max(0,slDays(td,h.listed_on)):null;
+  const since=[h.listed_on,h.checked_on,fsDay(h.created_at)].filter(Boolean).sort().pop();
+  return {id:h.id,address:h.address,suburb:h.suburb,status:h.status,listing_id:h.listing_id,offered_for:h.offered_for,method:h.method,price:h.price,listed_on:h.listed_on,bedrooms:h.bedrooms,bathrooms:h.bathrooms,living_areas:h.living_areas,
+    floor_m2:h.floor_m2,land_m2:h.land_m2,cv:h.cv,agency:h.agency,ad_text:h.ad_text,source:h.source,source_url:h.source_url,gathered_at:h.gathered_at,note:h.note,checked_on:h.checked_on,created_at:h.created_at,sold_marked_at:h.sold_marked_at,
+    corrected:Object.keys(h.field_sources||{}).filter(k=>(h.field_sources[k]||{}).corrected===true).sort(),days,new:h.status==='offered',ask:h.status==='for_sale'&&slDays(td,since)>=84,
+    appraisals:new Set((DB.appraisal_comps||[]).filter(c=>c.for_sale_id===h.id).map(c=>c.appraisal_id)).size,photos_n:fsPhotos(h).length,sale}; }
+const FS_RPCS=['agent_for_sale_list','agent_for_sale_near','agent_comp_from_for_sale','agent_for_sale_save','agent_for_sale_offer','agent_for_sale_needs','agent_comp_for_sale_swap','agent_comp_sold_seen'];
+function fsRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only');
+  try{ const l=JSON.parse(localStorage.getItem('mockFsCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockFsCalls',JSON.stringify(l)); }catch(_){}
+  const cmp=(x,y)=>x<y?-1:x>y?1:0, td=fsToday(), av=id=>(DB.appraisal_views||[]).find(v=>v.id===id);
+  if(name==='agent_for_sale_list'){ const f=a.p_filter&&typeof a.p_filter==='object'?a.p_filter:{}, st=String(f.status||'').trim().toLowerCase()||'for_sale', q=String(f.q||'').trim().toLowerCase();
+    if(!['for_sale','to_check','sold','withdrawn','all'].includes(st)) return bad('Choose For sale, To check, Sold, Withdrawn or All');
+    const J=FSH().filter(h=>h.status!=='offered').map(fsJson), counts={for_sale:J.filter(x=>x.status==='for_sale').length,sold:J.filter(x=>x.status==='sold').length,to_check:J.filter(x=>x.ask).length,withdrawn:J.filter(x=>x.status==='withdrawn').length};
+    const R=J.filter(x=>(st==='all'||(st==='to_check'&&x.ask)||x.status===st)&&(!q||(x.address+' '+x.suburb).toLowerCase().includes(q)))
+      .sort((x,y)=>(y.ask-x.ask)||((y.status==='for_sale')-(x.status==='for_sale'))||(x.listed_on==null)-(y.listed_on==null)||-cmp(x.listed_on||'',y.listed_on||'')||cmp(x.address,y.address)||cmp(x.id,y.id));
+    return ok({status:st,counts,total:R.length,rows:R.slice(0,300)}); }
+  if(name==='agent_for_sale_near'){ const v=av(a.p_appraisal); if(!v) return bad('Appraisal not found');
+    const sub=apSubName((v.setup||{}).suburb||window.APPR.addrParts(v.address||'').suburb||''), subs=sub?apJoined(sub):[], low=subs.map(x=>x.toLowerCase());
+    const on=new Set((DB.appraisal_comps||[]).filter(c=>c.appraisal_id===v.id&&c.for_sale_id).map(c=>c.for_sale_id));
+    const g=h=>h.offered_for===v.id?0:low.includes(apSubName(h.suburb).toLowerCase())?1:2;
+    const rows=FSH().filter(h=>(h.status==='for_sale'||(h.status==='offered'&&h.offered_for===v.id))&&!on.has(h.id)).sort((x,y)=>(g(x)-g(y))||(x.listed_on==null)-(y.listed_on==null)||-cmp(x.listed_on||'',y.listed_on||'')||cmp(x.address,y.address)||cmp(x.id,y.id)).slice(0,80)
+      .map(h=>Object.assign(fsJson(h),{near:['here','suburb','other'][g(h)],appraisals:new Set((DB.appraisal_comps||[]).filter(c=>c.for_sale_id===h.id&&c.appraisal_id!==v.id).map(c=>c.appraisal_id)).size}));
+    return ok({appraisal_id:v.id,suburb:sub,suburbs:subs,rows}); }
+  if(name==='agent_comp_from_for_sale'){ const v=av(a.p_appraisal); if(!v) return bad('Appraisal not found'); if(v.status==='sent') return bad(SENT_MSG);
+    const ids=Array.isArray(a.p_ids)?a.p_ids:[]; if(!ids.length) return bad('Tick a home first'); if(ids.length>40) return bad('At most 40 homes at once');
+    let pos=Math.max(0,...SLCP().filter(c=>c.appraisal_id===v.id).map(c=>c.position||0)); const comps=[], media=[], skipped=[];
+    ids.forEach(i=>{ const h=FSH().find(x=>x.id===i); if(!h){ skipped.push({id:i,why:"That home isn't on the list"}); return; }
+      if(!fsOpen(h)){ skipped.push({id:i,address:h.address,why:h.status==='sold'?'It has sold':'You marked it withdrawn'}); return; }
+      if(SLCP().some(c=>c.appraisal_id===v.id&&c.for_sale_id===h.id)){ skipped.push({id:i,address:h.address,why:'It is already on this appraisal'}); return; }
+      pos++; const n=Object.assign(compDefaults(),{id:uid(),appraisal_id:v.id,position:pos,status:'listed',address:h.address,suburb:h.suburb,price:h.price,listed_on:h.listed_on,method:apprWording(h.method||'')?'':(h.method||''),
+        bedrooms:h.bedrooms,bathrooms:h.bathrooms,living_areas:h.living_areas,floor_m2:h.floor_m2,land_m2:h.land_m2,cv:h.cv,agency:h.agency||'',ad_text:h.ad_text||'',source:{relab:'relab',reinz:'reinz',tim:'tim'}[h.source]||'other',
+        source_url:h.source_url||null,gathered_at:h.gathered_at||null,for_sale_id:h.id,photo_hints:[],created_at:now(),updated_at:now()});
+      compCheck(n); slCompHook(n,null); SLCP().push(n);
+      if(h.status==='offered'){ h.status='for_sale'; h.offered_for=null; h.updated_at=now(); }
+      const ph=fsPhotos(h); ph.forEach(p=>media.push({comp:n.id,from:p})); comps.push({id:n.id,for_sale_id:h.id,address:h.address,photos:ph.length}); });
+    save(); return ok({appraisal_id:v.id,comps,media,skipped}); }
+  if(name==='agent_for_sale_save'){ const h=FSH().find(x=>x.id===a.p_id); if(!h) return bad("That home isn't on the list"); const f=a.p_fields&&typeof a.p_fields==='object'?a.p_fields:{};
+    if(Object.keys(f).some(k=>![...FS_FIGS,'listing_id','source_url','note','answer'].includes(k))) return bad("That can't be changed here");
+    const n=Object.assign({},h), fs=Object.assign({},h.field_sources||{});
+    try{ Object.keys(f).filter(k=>k!=='note'&&k!=='answer').forEach(k=>{ const v=f[k];
+        n[k]={method:()=>{ const m=pkText(v,100)||''; const w=apprWording(m); if(w) throw new Error(w); return m; },price:()=>pkInt(v,1,999999999,'The price'),listed_on:()=>{ const d=pkDate(v,'The date listed'); if(d&&d>td) throw new Error("The date listed can't be in the future"); return d; },
+          bedrooms:()=>pkInt(v,0,50,'Bedrooms'),bathrooms:()=>pkDec(v,0,50,'Bathrooms'),living_areas:()=>pkInt(v,0,9,'Living areas'),floor_m2:()=>pkDec(v,0.1,99999,'The floor area'),land_m2:()=>pkDec(v,0.1,99999999,'The land area'),
+          cv:()=>pkInt(v,1,999999999,'The capital value'),agency:()=>pkText(v,150)||'',ad_text:()=>pkText(v,8000)||'',listing_id:()=>{ const l=pkText(v,200); if(l&&FSH().some(x=>x.listing_id===l&&x.id!==h.id)) throw new Error('Another home on the list has that listing number'); return l; },
+          source_url:()=>pkUrl(v)}[k]();
+        fs[k]={source:'tim',at:now(),corrected:true}; });
+      if('note' in f) n.note=(pkText(f.note,4000)||'');
+      const ans=String(f.answer||'').toLowerCase();
+      if(ans==='still'){ if(h.status!=='for_sale') throw new Error('Only a home for sale can be checked'); n.checked_on=td; }
+      else if(ans==='withdrawn'){ if(!fsOpen(h)) throw new Error('Only a home for sale can be marked withdrawn'); n.status='withdrawn'; n.offered_for=null; }
+      else if(ans==='back'){ if(h.status!=='withdrawn') throw new Error('Only a withdrawn home can come back on the market'); if(h.addr_key&&FSH().some(x=>x.id!==h.id&&fsOpen(x)&&x.addr_key===h.addr_key)) throw new Error('This home is already on the list again'); n.status='for_sale'; n.checked_on=td; }
+      else if(ans) throw new Error('Answer still, withdrawn or back');
+    }catch(e){ return bad(e.message); }
+    Object.assign(h,n,{field_sources:fs,updated_at:now()}); save(); return ok(fsJson(h)); }
+  if(name==='agent_for_sale_offer'){ const v=av(a.p_appraisal); if(!v) return bad('Appraisal not found'); if(v.status==='sent') return bad(SENT_MSG); const P=a.p_pack;
+    if(!P||typeof P!=='object'||Array.isArray(P)||P.format!=='mre.comps/1') return bad("That isn't a comparables pack (format mre.comps/1)"); if(!Array.isArray(P.comps)) return bad('The pack has no list of homes'); if(P.comps.length>60) return bad('At most 60 homes in one pack');
+    const dSrc=(pkText(P.source,20)||'relab').toLowerCase(); let dAt; try{ dAt=pkTs(P.gathered_at)||now(); }catch(e){ return bad(e.message); }
+    let added=0, notListed=0; const known=[], skipped=[], ids=[];
+    P.comps.forEach((c,i0)=>{ const i=i0+1; let addr='';
+      try{ if(!c||typeof c!=='object'||Array.isArray(c)) throw new Error('not a home'); if((pkText(c.status,20)||'sold').toLowerCase()!=='listed'){ notListed++; return; }
+        addr=String(pkText(c.address,400)||'').replace(/\s+/g,' '); if(addr.length<3) throw new Error('no address'); if(addr.length>300) throw new Error('the address is too long');
+        let src=(pkText(c.source,20)||dSrc).toLowerCase(); src=['relab','reinz','tim'].includes(src)?src:'report';
+        const x={suburb:pkText(c.suburb,100)||'',price:pkInt(c.price,1,999999999,'price'),listed_on:pkDate(c.listed_on,'listed_on'),method:pkText(c.method,100),bedrooms:pkInt(c.bedrooms,0,50,'bedrooms'),bathrooms:pkDec(c.bathrooms,0,50,'bathrooms'),
+          living_areas:pkInt(c.living_areas,0,9,'living_areas'),floor_m2:pkDec(c.floor_m2,0.1,99999,'floor_m2'),land_m2:pkDec(c.land_m2,0.1,99999999,'land_m2'),cv:pkInt(c.cv,1,999999999,'cv'),agency:pkText(c.agency,150),ad_text:pkText(c.ad_text,8000),
+          url:pkUrl(c.url),ref:pkText(c.ref,200),listing_id:pkText(c.listing_id,200),gathered_at:pkTs(c.gathered_at)||dAt};
+        if(x.method&&apprWording(x.method)) x.method=null;
+        const inc={}; ['method','price','listed_on','bedrooms','bathrooms','living_areas','floor_m2','land_m2','cv','agency','ad_text'].forEach(k=>{ if(x[k]!=null) inc[k]=x[k]; }); if(x.url) inc.source_url=x.url;
+        const k=slAddrKey(addr,x.suburb); let h=x.listing_id?FSH().find(y=>y.listing_id===x.listing_id):null; if(!h&&k) h=FSH().find(y=>fsOpen(y)&&y.addr_key===k)||null;
+        if(h&&h.status==='sold') throw new Error('It is on your For-sale list as sold'); if(h&&h.status==='withdrawn') throw new Error('You marked it withdrawn. Put it back on the market from the For-sale list first');
+        if(h){ const fs=Object.assign({},h.field_sources||{}), ch=[];
+          Object.keys(inc).forEach(f=>{ if((fs[f]||{}).corrected===true) return; if(!same(h[f]??null,inc[f])){ ch.push(f); h[f]=inc[f]; } fs[f]={source:src,at:x.gathered_at}; });
+          h.field_sources=fs; if(!h.listing_id&&x.listing_id&&!FSH().some(y=>y.listing_id===x.listing_id)) h.listing_id=x.listing_id; h.offered_for=h.status==='offered'?v.id:null; if(!h.gathered_at||x.gathered_at>h.gathered_at) h.gathered_at=x.gathered_at; h.updated_at=now();
+          known.push({n:i,id:h.id,address:h.address,status:h.status,changed:ch}); ids.push(h.id); }
+        else { const fs={}; Object.keys(inc).forEach(f=>{ fs[f]={source:src,at:x.gathered_at}; });
+          const n=fsNew({address:addr,suburb:x.suburb,listing_id:x.listing_id,status:'offered',offered_for:v.id,method:x.method||'',price:x.price,listed_on:x.listed_on,bedrooms:x.bedrooms,bathrooms:x.bathrooms,living_areas:x.living_areas,floor_m2:x.floor_m2,land_m2:x.land_m2,cv:x.cv,
+            agency:x.agency||'',ad_text:x.ad_text||'',source:src,source_ref:x.ref,source_url:x.url,gathered_at:x.gathered_at,field_sources:fs});
+          added++; ids.push(n.id); }
+      }catch(e){ skipped.push({n:i,address:addr,why:e.message}); } });
+    save(); return ok({added,known,not_listed:notListed,skipped,ids}); }
+  if(name==='agent_for_sale_needs'){ const out=[];
+    (DB.appraisal_comps||[]).forEach(c=>{ const v=av(c.appraisal_id); if(!v||v.status==='sent'||c.status!=='listed'||c.sold_seen_at||!c.for_sale_id) return; const h=FSH().find(x=>x.id===c.for_sale_id); if(!h||h.status!=='sold'||!h.sale_id) return;
+      const s=slRead('tim',[h.sale_id])[0]; if(!s) return;
+      out.push({comp_id:c.id,appraisal_id:v.id,home:v.address,address:c.address,for_sale_id:h.id,sale_id:s.id,sold_on:s.sold_on,price:s.price,source:s.source,from_comps:s.from_comps,marked_at:h.sold_marked_at,_pos:c.position||0}); });
+    return ok(out.sort((x,y)=>-cmp(x.marked_at||'',y.marked_at||'')||cmp(x.home,y.home)||(x._pos-y._pos)||cmp(x.comp_id,y.comp_id)).map(x=>{ delete x._pos; return x; })); }
+  if(name==='agent_comp_for_sale_swap'||name==='agent_comp_sold_seen'){ const c=SLCP().find(x=>x.id===a.p_comp); if(!c) return bad("That comparable isn't there any more"); if(avSent(c.appraisal_id)) return bad(SENT_MSG);
+    if(name==='agent_comp_sold_seen'){ c.sold_seen_at=now(); c.updated_at=now(); save(); return ok({id:c.id,sold_seen_at:c.sold_seen_at}); }
+    if(c.status!=='listed') return bad('It is already shown as a sale'); const h=FSH().find(x=>x.id===c.for_sale_id); if(!h||h.status!=='sold'||!h.sale_id) return bad("That home hasn't been marked sold");
+    if(SLCP().some(x=>x.appraisal_id===c.appraisal_id&&x.sale_id===h.sale_id)) return bad('That sale is already a comparable on this appraisal');
+    const old=JSON.parse(JSON.stringify(c)); Object.assign(c,{status:'sold',sale_id:h.sale_id,days_on_market:null,sold_seen_at:null,updated_at:now()}); slCompHook(c,old); save();
+    return ok({id:c.id,status:c.status,sale_id:c.sale_id,price:c.price,sold_on:c.sold_on,position:c.position}); }
+  return bad('Unknown function'); }
 // the storage watch: Supabase Pro's included limits by default, an alert at 80%, one open per kind
 const SWS=()=>{ const L=(DB.storage_watch_settings||=[]); if(!L.length) L.push({id:true,plan:'Supabase Pro',db_limit_bytes:8589934592,storage_limit_bytes:107374182400,alert_pct:80,note:"Assumed: the Supabase Pro plan's included 8 GB database disk and 100 GB file storage (read 2 December 2026). Change them if the plan changes.",updated_at:now(),updated_by:null}); return L[0]; };
 function slUsage(){ const st=SWS(), u=JSON.parse(localStorage.getItem('mockStorageUse')||'null')||{db:52428800,files:Object.values(SO()).reduce((t,o)=>t+(+o.size||0),0)}, pc=(a,b)=>Math.round(1000*a/b)/10;
@@ -1805,7 +1939,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       const su=c(r.setup||{}); if(su.headerOpt&&typeof su.headerOpt==='object') delete su.headerOpt.asset; const introWas=su.intro; delete su.intro; delete su.copyPending;
       const n={id:uid(),property_id:r.property_id,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:null,status:'draft',sections:c(r.sections||[]).filter(s=>!(s&&(s.type==='intro'||(s.type==='header'&&s.src==='asset')))),fields:c(r.fields),setup:su,kind:r.kind,private_notes:r.private_notes,created_by:me.email,created_at:now(),updated_at:now()};
       DB.appraisal_views.push(n); APV().push({appraisal_id:n.id,previous_id:r.id,chain_id:chain,made_by:me.email,made_at:now()});
-      const map=[]; (DB.appraisal_comps||[]).filter(x=>x.appraisal_id===r.id).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(x=>{ const y=Object.assign(c(x),{id:uid(),appraisal_id:n.id,created_at:now(),updated_at:now(),created_by:me.email}); DB.appraisal_comps.push(y); map.push({from:x.id,to:y.id}); });
+      const map=[]; (DB.appraisal_comps||[]).filter(x=>x.appraisal_id===r.id).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(x=>{ const y=Object.assign(c(x),{id:uid(),appraisal_id:n.id,created_at:now(),updated_at:now(),created_by:me.email}); fsCompHook(y,null); DB.appraisal_comps.push(y); map.push({from:x.id,to:y.id}); });
       const media=(DB.appraisal_media||[]).filter(m=>m.appraisal_id===r.id&&m.comp_id).sort((a,b)=>(a.position||0)-(b.position||0)).map(m=>({from:m.path,comp:(map.find(z=>z.from===m.comp_id)||{}).to}));
       const hs=(r.setup||{}).headerOpt||{}, is=(r.setup||{}).intro||{};
       const assets=(DB.appraisal_assets||[]).filter(x=>x.appraisal_id===r.id&&((x.role==='header'&&hs.asset===x.id)||(x.role==='intro'&&is.asset===x.id))).map(x=>({id:x.id,role:x.role}));
@@ -1967,6 +2101,7 @@ function rpcInner(name,a){
   if(['site_profile_public','agent_site_profile_save','contact_send','agent_contact_done'].includes(name)) return siteRpc(name,a,me);
   if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_market_report_months','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);
   if(SL_RPCS.includes(name)) return slRpc(name,a,me);   // 054: the Sales library and the storage watch
+  if(FS_RPCS.includes(name)) return fsRpc(name,a,me);   // 067: the For-sale list
   if(name==='agent_dwellhub_status') return dhStatusRpc();   // 056: the DwellHub connection
   if(AP_RPCS.includes(name)) return apRpc(name,a,me);
   if(SIGN_RPCS.includes(name)) return signRpc(name,a,me);

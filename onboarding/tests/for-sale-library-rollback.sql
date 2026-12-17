@@ -172,6 +172,8 @@ begin
   out := out || 'the offered one is new, the other appraisals counted: ' || ((j->'rows'->0->>'new')::boolean and (j->'rows'->2->>'appraisals')::int = 2 and not (j->'rows'->2->>'new')::boolean) || '; ';
   out := out || 'still for sale? asked after 12 weeks: ' || ((j->'rows'->3->>'ask')::boolean and (j->'rows'->4->>'ask')::boolean and not (j->'rows'->2->>'ask')::boolean and not (j->'rows'->0->>'ask')::boolean) || '; ';
   out := out || 'the joined suburbs: ' || (j->'suburbs' = '["Rbvale", "Rbjoin"]'::jsonb) || '; ';
+  out := out || 'a home offered for d3 is not offered on d2: ' || (not (public.agent_for_sale_near(d2)->'rows' @> jsonb_build_array(jsonb_build_object('id', foff)))
+    and public.agent_for_sale_near(d2)->'rows' @> jsonb_build_array(jsonb_build_object('id', fo))) || '; ';
 
   -- ── Use these: three added to d3, linked, figures copied; the photos to copy (one only past 12 months) ──
   j := public.agent_comp_from_for_sale(d3, array[foff, f1, fold]);

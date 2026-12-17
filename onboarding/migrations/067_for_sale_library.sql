@@ -39,7 +39,8 @@
 --   Tim's functions (security definer, is_agent, revoked from public and anon, granted to authenticated):
 --     agent_for_sale_list(filter)      the For-sale list page: status for_sale | to_check | sold | withdrawn | all, a search, the counts.
 --     agent_for_sale_near(appraisal)   the Add panel: offered for this appraisal, then this suburb and the suburbs joined with it
---                                      (suburb_groups mode one_suburb), then the rest of the open rows; never one already on it.
+--                                      (suburb_groups mode one_suburb), then the rest of the list's homes for sale; never one already on
+--                                      it, and never one a pack offered for another appraisal (not on the list until Tim ticks it there).
 --     agent_comp_from_for_sale(appraisal, ids)  adds listed comparables from list rows (copying their figures, linked), refused on a sent
 --                                      appraisal; returns the new comparables and the photos to copy ({ comp, from }), the first only for a
 --                                      listing over 12 months old (REINZ licence: all images but one gone 12 months after the listing date).
@@ -298,7 +299,8 @@ begin
   subs := case when sub = '' then '{}'::text[] else public.appraisal_joined_suburbs(sub) end;
   with o as (select h.id, case when h.offered_for = a.id then 0 when lower(public.ap_suburb_name(h.suburb)) = any (select lower(z) from unnest(subs) z) then 1 else 2 end g
       from public.for_sale_homes h
-     where h.status in ('offered', 'for_sale') and not exists (select 1 from public.appraisal_comps c where c.appraisal_id = a.id and c.for_sale_id = h.id)),
+     where (h.status = 'for_sale' or (h.status = 'offered' and h.offered_for = a.id))
+       and not exists (select 1 from public.appraisal_comps c where c.appraisal_id = a.id and c.for_sale_id = h.id)),
   t as (select o.id, o.g from o join public.for_sale_homes h on h.id = o.id order by o.g, h.listed_on desc nulls last, h.address collate "C", h.id limit 80)
   select coalesce(jsonb_agg(public.for_sale_json(h) || jsonb_build_object('near', case t.g when 0 then 'here' when 1 then 'suburb' else 'other' end,
       'appraisals', (select count(distinct c.appraisal_id) from public.appraisal_comps c where c.for_sale_id = h.id and c.appraisal_id <> a.id))
