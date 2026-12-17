@@ -10,12 +10,43 @@
 //   report:  the whole report, with the person's own link (the token). The first open makes or joins the person and the lead.
 //   photos:  short-lived signed links to the stored photos of up to 24 of the report's sales, and the suburb being looked at.
 //   more:    the optional steps (address, timing, "Ask Tim to call me"). The first call request emails Tim once.
+// The caller's network is read as offer-public reads it (netOf), then an IPv6 address is cut to its /64 (reportNet), so one home or
+// phone network can't dodge the per-network limits by changing the end of its address. When the site's daily cap of sign-ups is
+// reached, the database hands over Tim's email the first time that day, and he is told once (sales_report_cap, through sendMail).
+// A database error is never told as a dead link: the answer is reason "error", and the page keeps the person's link.
 // Everything the caller sends is data. The link in the email is always on one of our own sites (the page's own when it is one of them).
 // Tested by onboarding/tests/sales-report-fn.test.js with fakes for the database, storage and email: no test sends email.
 
 import { APP_ORIGINS } from "./cors_app.ts";
 import { netOf } from "./offer_public_handler.ts";   // the caller's network, read as the offer form's door reads it (one rule)
 export { netOf };
+
+// An address as the limits count it: IPv4 as it is; IPv6 cut to its first 64 bits ("2001:db8:1:2::/64"), because one home or phone
+// network is given a whole /64 and can use any address in it. An IPv4 address written as IPv6 (::ffff:203.0.113.7) is the IPv4 one.
+// Anything that isn't an address is kept as it is. (Only this door: offer-public keeps netOf's whole address.)
+export function cutNet(ip: string): string {
+  const raw = String(ip ?? "");
+  let a = raw.trim().toLowerCase();
+  const br = /^\[([^\]]+)\]/.exec(a); if (br) a = br[1];
+  a = a.replace(/%.*$/, "");
+  if (!a.includes(":")) return raw;
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (v4) {
+    const p = v4.slice(2, 6).map(Number);
+    if (p.some((n) => n > 255)) return raw;
+    if (/^(::|(0{1,4}:){5})ffff:$/.test(v4[1])) return p.join(".");
+    a = v4[1] + ((p[0] << 8) + p[1]).toString(16) + ":" + ((p[2] << 8) + p[3]).toString(16);
+  }
+  const halves = a.split("::");
+  if (halves.length > 2) return raw;
+  const head = halves[0] ? halves[0].split(":") : [], tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = 8 - head.length - tail.length;
+  if ((halves.length === 1 && fill !== 0) || fill < 0) return raw;
+  const g = head.concat(Array(fill).fill("0"), tail);
+  if (!g.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return raw;
+  return g.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":") + "::/64";
+}
+export const reportNet = (req: Request) => cutNet(netOf(req));
 
 export const MAX_BODY = 4000;
 export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -86,6 +117,17 @@ export function callEmail(p: any): { subject: string; html: string } {
   };
 }
 
+// Tim's one email of a day when the site's cap of sign-ups is reached
+export function capEmail(): { subject: string; html: string } {
+  return {
+    subject: "Sales report: the day's sign-up limit was reached",
+    html: box(`<p>The Dunedin Sales Report has had 100 sign-ups in the last 24 hours, so new sign-ups are being turned away for now. People who try see "The report is very busy just now. Please try again later today."</p>
+<p>It opens again by itself as the day's sign-ups age. A busy day (a letterbox drop, a post that took off) can do this, and so can a robot.</p>
+<p>Nothing needs doing. If it keeps happening, ask for the limit to be looked at. This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
+
 const REASONS = ["busy_network", "busy_site", "closed", "too_many"];
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
@@ -107,6 +149,8 @@ export function makeHandler(d: Deps) {
     }
     return { header, review: l.review || null, contact: l.contact || null };
   };
+  // a database call that throws is an error like any other (never a dead link)
+  const rpc: Rpc = async (fn, args) => { try { return await d.rpc(fn, args); } catch (e: any) { return { data: null, error: { message: String(e?.message || e) } }; } };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });
     if (req.method !== "POST") return json({ error: "Not allowed" }, 405);
@@ -115,12 +159,13 @@ export function makeHandler(d: Deps) {
     if (text.length > MAX_BODY) return json({ ok: false, error: "That is more than the form can take." }, 413);
     let body: any = null; try { body = JSON.parse(text); } catch (_) { body = null; }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Bad request" }, 400);
-    const action = String(body.action || ""), net = netOf(req);
+    const action = String(body.action || ""), net = reportNet(req);
     if (!["open", "signup", "report", "photos", "more"].includes(action)) return json({ error: "Bad request" }, 400);
 
     if (action === "open") {
-      const { data, error } = await d.rpc("report_public_open", { p_net: net });
-      if (error || !data || data.ok !== true) return json({ ok: false, reason: data?.reason === "busy_network" ? "busy_network" : undefined });
+      const { data, error } = await rpc("report_public_open", { p_net: net });
+      if (error || !data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "error" });
       return json(Object.assign({}, data, { look: await lookOut(data.look) }));
     }
 
@@ -132,14 +177,21 @@ export function makeHandler(d: Deps) {
         mainly: str(body.mainly, 20), consent: body.consent === true ? "true" : "false", via: body.via === "print" ? "print" : "online",
         tag: str(body.tag, 40), stamp: str(body.stamp, 60),
       };
-      const { data, error } = await d.rpc("report_public_signup", { p, p_net: net, p_spam: spam });
+      const { data, error } = await rpc("report_public_signup", { p, p_net: net, p_spam: spam });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
-      if (!data || data.ok !== true) return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "busy_site" });
+      if (!data || data.ok !== true) {
+        // the site's cap reached: the first refusal of the day tells Tim (the database marks it, so the next ones don't)
+        if (data?.tell_tim === true && typeof data.tim_email === "string" && data.tim_email) {
+          const m = capEmail();
+          try { await d.mail("sales_report_cap", { to: data.tim_email, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender; the refusal stands */ }
+        }
+        return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "busy_site" });
+      }
       if (data.send !== true) return json({ ok: true });   // spam, or three links today already: nothing more is said
       const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
       let mailError: string | null = null;
       try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
-      try { await d.rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError }); } catch (_) { /* the sign-up is kept either way */ }
+      await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });   // the sign-up is kept either way
       if (mailError) return json({ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." });
       return json({ ok: true });   // never the token: only the email has it
     }
@@ -148,8 +200,10 @@ export function makeHandler(d: Deps) {
     if (!TOKEN_RE.test(token)) return json({ ok: false, reason: "closed" });
 
     if (action === "report") {
-      const { data, error } = await d.rpc("report_public_report", { p_token: token, p_net: net });
-      if (error || !data || data.ok !== true) return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "closed" });
+      const { data, error } = await rpc("report_public_report", { p_token: token, p_net: net });
+      // only the database's own "closed" means the link isn't live; an error keeps the person's link (they try again)
+      if (error || !data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
       return json(Object.assign({}, data, { look: await lookOut(data.look) }));
     }
 
@@ -157,8 +211,9 @@ export function makeHandler(d: Deps) {
       const ids = Array.isArray(body.ids) ? body.ids.filter((x: unknown) => typeof x === "string" && ID_RE.test(x)) : [];
       if (ids.length > 24) return json({ ok: false, reason: "too_many" });
       const suburb = str(body.suburb, 60);
-      const { data, error } = await d.rpc("report_public_photos", { p_token: token, p_net: net, p_ids: ids, p_suburb: suburb });
-      if (error || !data || data.ok !== true) return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "closed" });
+      const { data, error } = await rpc("report_public_photos", { p_token: token, p_net: net, p_ids: ids, p_suburb: suburb });
+      if (error || !data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
       const photos = data.photos && typeof data.photos === "object" ? data.photos : {};
       const paths = ([] as string[]).concat(...Object.values(photos).map((v: any) => Array.isArray(v) ? v.filter((p: unknown) => typeof p === "string" && /^sales\//.test(p as string)) : []));
       let urls: Record<string, string> = {};
@@ -173,9 +228,10 @@ export function makeHandler(d: Deps) {
       if (typeof body.address === "string" && body.address.trim()) p.address = body.address.slice(0, 400);
       if (typeof body.timing === "string" && body.timing) p.timing = body.timing.slice(0, 20);
       if (body.call === true) p.call = "true";
-      const { data, error } = await d.rpc("report_public_more", { p_token: token, p_net: net, p });
+      const { data, error } = await rpc("report_public_more", { p_token: token, p_net: net, p });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
-      if (!data || data.ok !== true) return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "closed" });
+      if (!data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
       if (data.call_new === true) {
         let mailError: string | null = null;
         const to = typeof data.tim_email === "string" ? data.tim_email : "";
@@ -184,7 +240,7 @@ export function makeHandler(d: Deps) {
           const m = callEmail(data.person);
           try { await d.mail("sales_report_call", { to, subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
         }
-        try { await d.rpc("report_public_mailed", { p_id: data.id, p_kind: "call", p_error: mailError }); } catch (_) { /* Needs you shows it either way */ }
+        await rpc("report_public_mailed", { p_id: data.id, p_kind: "call", p_error: mailError });   // Needs you shows it either way
       }
       return json({ ok: true, more: data.more || {} });
     }
@@ -192,7 +248,8 @@ export function makeHandler(d: Deps) {
     return json({ error: "Bad request" }, 400);
   };
   return async (req: Request): Promise<Response> => {
-    const res = await handle(req);
+    let res: Response;
+    try { res = await handle(req); } catch (_) { res = json({ ok: false, reason: "error" }, 500); }
     if (typeof d.cors === "function") { const h = d.cors(req); for (const k of Object.keys(h)) res.headers.set(k, h[k]); }
     return res;
   };

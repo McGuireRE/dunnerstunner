@@ -135,6 +135,42 @@ const path = require('path');
   r = await post({ action: 'more', token: TOK, address: 'x' }); j = await r.json(); expect(j.error && j.error.startsWith('Please add your street address'), 'more: a refusal shown plainly');
   delete answer.report_public_more;
 
+  // review fixes: an IPv6 caller is counted by its /64; IPv4 as it is; offer-public's own reading unchanged
+  const C = H.cutNet;
+  expect(C('2001:db8:aaaa:bbbb:1:2:3:4') === '2001:db8:aaaa:bbbb::/64' && C('2001:0db8:aaaa:bbbb:ffff:ffff:ffff:ffff') === '2001:db8:aaaa:bbbb::/64', 'IPv6: cut to its /64, leading zeros dropped');
+  expect(C('2001:db8::1') === '2001:db8:0:0::/64' && C('2001:db8:1:2::') === '2001:db8:1:2::/64' && C('::1') === '0:0:0:0::/64' && C('[2001:db8:1:2::9]') === '2001:db8:1:2::/64' && C('fe80::1%eth0') === 'fe80:0:0:0::/64', 'IPv6: short forms, brackets and a zone');
+  expect(C('::ffff:203.0.113.7') === '203.0.113.7' && C('0:0:0:0:0:ffff:203.0.113.7') === '203.0.113.7' && C('64:ff9b::203.0.113.7') === '64:ff9b:0:0::/64', 'IPv6: an IPv4 address written as IPv6 is the IPv4 one');
+  expect(C('203.0.113.7') === '203.0.113.7' && C('unknown') === 'unknown' && C('1:2:3') === '1:2:3' && C('1::2::3') === '1::2::3' && C('2001:db8:zz::1') === '2001:db8:zz::1', 'IPv4, unknown and nonsense: kept as they are');
+  calls = [];
+  await post({ action: 'open' }, { 'cf-connecting-ip': '2001:db8:aaaa:bbbb:1234:5678:9abc:def0' });
+  await post({ action: 'open' }, { 'cf-connecting-ip': '2001:db8:aaaa:bbbb:ffff::1' });
+  expect(calls.length === 2 && calls.every(c => c[1].p_net === '2001:db8:aaaa:bbbb::/64'), 'two addresses in one /64 are one network to the limits: ' + calls.map(c => c[1].p_net).join(' '));
+  const OP = await import(path.join(__dirname, '..', '..', 'fn', 'offer_public_handler.ts'));
+  expect(OP.netOf(new Request('https://x', { headers: { 'cf-connecting-ip': '2001:db8:aaaa:bbbb:1::1' } })) === '2001:db8:aaaa:bbbb:1::1', 'offer-public still reads the whole address');
+  // the site's cap: Tim emailed the first time in a day (the database says when), the person told it is busy
+  calls = []; mails = [];
+  answer.report_public_signup = { data: { ok: false, reason: 'busy_site', tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  r = await post(form); j = await r.json();
+  expect(j.ok === false && j.reason === 'busy_site' && !('tim_email' in j) && mails.length === 1 && mails[0][0] === 'sales_report_cap' && mails[0][1].to === 'rb-agent@example.com' && /limit was reached/.test(mails[0][1].subject), 'the cap: busy, Tim emailed once through the one sender');
+  expect(/100 sign-ups in the last 24 hours/.test(mails[0][1].html) && !/\u2014|\u2013/.test(mails[0][1].html), 'the cap email: plain words, no dashes');
+  mails = []; answer.report_public_signup = { data: { ok: false, reason: 'busy_site' }, error: null };
+  r = await post(form); j = await r.json(); expect(j.reason === 'busy_site' && !mails.length, 'the cap again that day: busy, no second email');
+  mails = []; mailFail = true; answer.report_public_signup = { data: { ok: false, reason: 'busy_site', tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  r = await post(form); j = await r.json(); mailFail = false; expect(j.reason === 'busy_site', 'the cap: a failed email to Tim still answers busy');
+  delete answer.report_public_signup;
+  // a database error is never a dead link: reason "error" (the page keeps the link); only the database's own "closed" is closed
+  answer.report_public_report = { data: null, error: { message: 'canceling statement due to statement timeout' } };
+  r = await post({ action: 'report', token: TOK }); j = await r.json(); expect(j.ok === false && j.reason === 'error' && !JSON.stringify(j).includes('timeout'), 'report: a database error is "error", never "closed"');
+  delete answer.report_public_report;
+  const h2 = H.makeHandler({ cors: {}, rpc: async () => { throw new Error('connection reset'); }, sign: async () => ({}), mail: async () => { } });
+  const post2 = b => h2(new Request('https://x/f', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(b) }));
+  for (const a of [{ action: 'report', token: TOK }, { action: 'photos', token: TOK, ids: [ID1] }, { action: 'open' }]) { r = await post2(a); j = await r.json(); expect(j.ok === false && j.reason === 'error' && !JSON.stringify(j).includes('reset'), 'a database that throws: ' + a.action + ' answers "error": ' + JSON.stringify(j)); }
+  r = await post2({ action: 'more', token: TOK, call: true }); j = await r.json(); expect(j.ok === false && j.error === 'Something went wrong. Please try again in a minute.', 'a database that throws: more says so plainly');
+  r = await post2(Object.assign({}, form)); j = await r.json(); expect(j.ok === false && /Something went wrong/.test(j.error), 'a database that throws: signup says so plainly');
+  const h3 = H.makeHandler({ cors: {}, rpc: db, sign: async () => { throw new Error('storage down'); }, mail: async () => { } });
+  r = await h3(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'report', token: TOK }) })); j = await r.json();
+  expect(j.ok === true && j.look.header === null, 'storage down: the report still opens, without the header');
+
   // the wording on its own
   const le = H.linkEmail('<b>Rob</b>', 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, null);
   expect(le.html.includes('&lt;b&gt;Rob&lt;/b&gt;') && !le.html.includes('<b>Rob'), 'the name is escaped');
