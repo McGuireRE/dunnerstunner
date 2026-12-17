@@ -129,7 +129,8 @@ export function linkEmail(firstName: string, link: string, contact: any): { subj
 const VIA: Record<string, string> = { print: "the printed QR code", online: "online" };
 const MAINLY: Record<string, string> = { buying: "Mainly buying", selling: "Mainly selling", curious: "Just curious" };
 const TIMING: Record<string, string> = { soon: "In the next 6 months", year: "In 6 to 12 months", watching: "Just keeping an eye on things" };
-// the one email to Tim when someone asks him to call
+// the one email to Tim when someone asks him to call. It says what happened (fourth review): step (a call step on Needs you, made or
+// brought forward; false on a lead he closed or made a file) and connected (he has already connected with them), from report_public_more
 export function callEmail(p: any): { subject: string; html: string } {
   p = p && typeof p === "object" ? p : {};
   const rows: [string, string][] = [
@@ -145,8 +146,8 @@ export function callEmail(p: any): { subject: string; html: string } {
     subject: `Sales report: ${String(p.name || "Someone")} asked you to call`,
     html: box(`<p>${esc(p.name || "Someone")} asked you to call them from the Dunedin Sales Report.</p>
 <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>
-<p>They are on Needs you, with the call as their next step. Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
-<p style="color:#6E6A65;font-size:13.5px">They are a lead until you tap "I've connected". Nothing has gone to LockedOn or ActivePipe.</p>`),
+<p>${p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
+<p style="color:#6E6A65;font-size:13.5px">${p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
   };
 }
 

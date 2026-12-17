@@ -24,7 +24,7 @@ const path = require('path');
     if (fn === 'report_public_mailed') return { data: null, error: null };
     if (fn === 'report_public_report') return args.p_token === TOK ? { data: { ok: true, first_name: 'Robin', rows: [[ID1, '1 Rb Street', 'Rbvale', '2026-12-01', 600000, 3, 120, 500, 20, 2]], groups: [], look, more: {} }, error: null } : { data: { ok: false, reason: 'closed' }, error: null };
     if (fn === 'report_public_photos') return { data: { ok: true, photos: { [ID1]: ['sales/rb/1a.jpg', 'sales/rb/1b.jpg'], [ID2]: [] } }, error: null };
-    if (fn === 'report_public_more') return { data: { ok: true, more: { address: false, timing: null, call: true }, call_new: true, id: SID, lead_id: ID2, tim_email: 'rb-agent@example.com', person: { name: 'Robin Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', via: 'print', tag: 'flyer', mainly: 'selling', address: '', timing: 'soon', consent: true } }, error: null };
+    if (fn === 'report_public_more') return { data: { ok: true, more: { address: false, timing: null, call: true }, call_new: true, id: SID, lead_id: ID2, tim_email: 'rb-agent@example.com', person: { name: 'Robin Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', via: 'print', tag: 'flyer', mainly: 'selling', address: '', timing: 'soon', consent: true, step: true, connected: false } }, error: null };
     return { data: null, error: { message: 'unknown' } };
   };
   const h = H.makeHandler({ cors: (req) => ({ 'Access-Control-Allow-Origin': H.SITES.includes(req.headers.get('Origin') || '') ? req.headers.get('Origin') : H.SITES[0] }), rpc: db,
@@ -224,6 +224,21 @@ const path = require('path');
   expect(le.html.includes('&lt;b&gt;Rob&lt;/b&gt;') && !le.html.includes('<b>Rob'), 'the name is escaped');
   expect(/Ticked on the form, not said yes on their report yet/.test(H.callEmail({ name: 'Rb', wants: true }).html) && /Not asked for/.test(H.callEmail({ name: 'Rb' }).html)
     && /Said yes on their report/.test(H.callEmail({ name: 'Rb', wants: true, consent: true }).html), 'Tim\'s call email: the form\'s tick shown as wanted only, never as a yes');
+  // (fourth review) Tim's call email says what happened: a step on Needs you, or none on a lead he closed or made a file; a lead until he
+  // connects, or already connected
+  {
+    const st = H.callEmail({ name: 'Rb', step: true, connected: false }).html, sc = H.callEmail({ name: 'Rb', step: true, connected: true }).html;
+    const ns = H.callEmail({ name: 'Rb', step: false, connected: false }).html, nc = H.callEmail({ name: 'Rb', step: false, connected: true }).html;
+    expect(/They are on Needs you, with the call as their next step\./.test(st) && /They are a lead until you tap "I've connected"\./.test(st) && !/No step was made|already connected/.test(st),
+      'Tim\'s call email: a step made, not connected yet: Needs you, and a lead until he connects');
+    expect(/They are on Needs you, with the call as their next step\./.test(sc) && /You have already connected with them\./.test(sc) && !/until you tap/.test(sc),
+      'Tim\'s call email: a step made on a lead he has connected with: says he has connected, never "a lead until"');
+    expect(/No step was made, because you have closed this lead or made it a file\./.test(ns) && !/Needs you/.test(ns) && /until you tap/.test(ns)
+      && /No step was made/.test(nc) && /You have already connected with them\./.test(nc) && !/Needs you|until you tap/.test(nc),
+      'Tim\'s call email: no step (a closed lead or a file): never says Needs you');
+    expect(/No step was made/.test(H.callEmail({ name: 'Rb' }).html) && /until you tap/.test(H.callEmail({ name: 'Rb' }).html), 'Tim\'s call email: nothing said either way reads as no step and not connected');
+    expect(![st, sc, ns, nc].some(x => /\u2014|\u2013/.test(x)), 'Tim\'s call email: no em or en dashes');
+  }
   expect(H.linkFor(new Request('https://x', { headers: { Origin: 'https://packages.dunnerstunner.co.nz' } }), TOK) === 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, 'the link on the onboarding site');
   const fs = require('fs'), src = fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report.ts'), 'utf8');
   expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(src) && !/\b0[0-9]{1,2}[ -]?[0-9]{3}[ -]?[0-9]{3,4}\b/.test(src), 'no email address or phone number is written into the function: they come from the profile');

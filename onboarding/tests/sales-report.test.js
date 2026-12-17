@@ -6,7 +6,7 @@
 // emailed link (#r=: kept on this device, taken out of the address bar); the report (figures, a year of sales on the shared chart with a
 // tap for the sale, chips, tiles with photos through the shared photo viewer, by bedrooms, the area that opens as one with its
 // suburbs, every sale); the optional steps; the market update yes on the report (the door's exact words, first when they ticked the
-// form); the form waits 3.5 seconds after its stamp; a link that isn't live; phone width 390 px with no sideways scroll, light and dark.
+// form); the form waits 3.5 seconds after its stamp; a broken link after the # (#%) read as no suburb; a link that isn't live; phone width 390 px with no sideways scroll, light and dark.
 // Screenshots: tests/out/sales_report_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
@@ -287,6 +287,19 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     expect(!(await side(p)), 'ticked on the form: no sideways scroll at 390');
     await p.screenshot({ path: 'sales_report_update_first_390.png', fullPage: true });
     await ctx.close(); more = keep;
+
+    // (fourth review) a broken link after the # (#%, a cut-off character): read as no suburb, never a page error
+    ({ ctx, p, perr } = await open({ url: URL0 + '#%' }));
+    await p.waitForSelector('#wallForm');
+    expect(!perr.length && !/home sales in /.test(await p.textContent('#wall')), 'a broken # on the open page: the wall as for no suburb, no page error: ' + perr.join(' | '));
+    await ctx.close();
+    ({ ctx, p, perr } = await open({ token: TOK, url: URL0 + '#%E0%A4%A' }));
+    await p.waitForSelector('#subList');
+    expect(!perr.length && !(await p.$('#tiles .tile')), 'a broken # on the report: the landing with the suburb list, no page error: ' + perr.join(' | '));
+    await p.evaluate(() => { location.hash = 'saint-rbclair'; }); await p.waitForSelector('#tiles .tile');
+    await p.evaluate(() => { location.hash = '%'; }); await p.waitForSelector('#subList');
+    expect(!perr.length && !(await p.$('#tiles .tile')), 'a broken # after a suburb: back to the landing, no page error: ' + perr.join(' | '));
+    await ctx.close();
 
     // a link that isn't live
     live = false; calls = [];

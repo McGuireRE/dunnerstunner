@@ -17,6 +17,7 @@ declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; v_m in
   v_c1 uuid; v_c2 uuid; v_c3 uuid; v_c4 uuid; v_c5 uuid; v_c6 uuid; v_c7 uuid; v_c8 uuid; v_cid uuid; tk8 text; tk9 text; v_lid uuid; v_pid uuid; v_fid uuid; v_tid uuid;
   tk1 text; tk2 text; tk3 text; tk4 text; tk5 text; tk6 text; tk7 text;
   v_c9 uuid; v_c10 uuid; tk10 text;   -- (third review)
+  v_k uuid; v_c11 uuid;   -- (fourth review)
   v_r record;   -- a sign-up row (its type is made by the migration inside this block)
   good text;   -- a form stamp ten seconds old
 begin
@@ -386,7 +387,8 @@ begin
   -- Ask Tim to call me: the step due now (Needs you), Tim's email once
   select lead_id into v_lid from public.report_signups where email = 'rb-one@example.com';
   j := public.report_public_more(tk1, 'rb-net-l', '{"call":"true"}');
-  out := out || 'call: a step due now on the lead, Tim emailed (once): ' || (j->>'call_new' = 'true' and j->>'tim_email' is not null and j->'person'->>'email' = 'rb-one@example.com'
+  out := out || 'call: a step due now on the lead, Tim emailed (once), told a step was made and he has not connected: ' || (j->>'call_new' = 'true' and j->>'tim_email' is not null and j->'person'->>'email' = 'rb-one@example.com'
+    and j->'person'->>'step' = 'true' and j->'person'->>'connected' = 'false'
     and exists (select 1 from public.crm_tasks where lead_id = v_lid and done_at is null and due_at <= now() and source = 'sales_report')
     and (select call_asked_at is not null from public.report_signups where email = 'rb-one@example.com')) || '; ';
   perform public.report_public_mailed((j->>'id')::uuid, 'call', null);
@@ -438,6 +440,9 @@ begin
   out := out || 'an address on a lead already connected: not reshaped, no place made, the address in their words: ' || (coalesce((select l.kind = 'buyer' and l.property_id is null and l.place = ''
       and l.connected_at is not null and l.said like '%Their address: 24 Rbtest Lane, Rbvale.%' from public.leads l where l.id = v_r.lead_id), false)
     and not exists (select 1 from public.properties where lower(address) like '24 rbtest lane%') and not exists (select 1 from public.crm_property_links where contact_id = v_c1)) || '; ';
+  -- (fourth review) a call on a lead Tim has connected with: Tim's email is told so
+  j := public.report_public_more(tk2, 'rb-net-n', '{"call":"true"}');
+  out := out || 'a call on a lead already connected: a step, and Tim told he has connected: ' || (j->>'call_new' = 'true' and j->'person'->>'step' = 'true' and j->'person'->>'connected' = 'true') || '; ';
   -- someone who opted out, and someone marked do not contact: never changed, a line in the lead's notes for Tim
   insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Six', 'Rbtest Six', 'contact', 'opted_out') returning id into v_c6;
   perform public.lead_method(v_c6, 'email', 'rb-six@example.com', null, 'given', null, null);
@@ -466,7 +471,7 @@ begin
   perform set_config('request.jwt.claims', '', true);
   update public.leads set place = 'Rb Tim''s own words' where id = v_lid;
   out := out || 'Tim makes a second person the one to connect with first: ' || ((select contact_id from public.leads where id = v_lid) = v_c9 and (select connected_at is null from public.leads where id = v_lid)) || '; ';
-  j := public.report_public_more(tk10, 'rb-net-w1', '{"consent":"true","address":"22 Rbtest Lane, Rbvale"}');
+  j := public.report_public_more(tk10, 'rb-net-w1', '{"consent":"true","address":"22 Rbtest Lane, Rbvale","timing":"soon"}');
   out := out || 'then their yes: the second person''s marketing consent unchanged, the sign-up''s own person opted in: ' || (j->>'ok' = 'true'
     and coalesce((select marketing_consent = 'unknown' and consent_at is null and consent_source is null from public.crm_contacts where id = v_c9), false)
     and coalesce((select marketing_consent = 'opted_in' and consent_source = 'Dunedin sales report' from public.crm_contacts where id = v_cid), false)) || '; ';
@@ -477,6 +482,38 @@ begin
       and not exists (select 1 from public.crm_property_links x where x.contact_id = v_c9)
       and (select role is distinct from 'owner' and contact_id = v_c9 from public.person_links where source = 'lead' and source_id = l.id)
     from public.leads l where l.id = v_lid), false) || '; ';
+  -- (fourth review) and their timing: the goal's want (and so the timing answer qa_from_profile makes from it) is the sign-up's own
+  -- person's, never the second person's
+  out := out || 'and their timing: the want and the timing answer are the sign-up''s own person''s; the second person gets no want and no timing answer: '
+    || (coalesce((select contact_id = v_cid and timeframe = 'Next 6 months' from public.crm_profiles where lead_id = v_lid), false)
+      and exists (select 1 from public.qa_answers where question_key = 'timing' and contact_id = v_cid and source = 'seller_profile')
+      and not exists (select 1 from public.crm_profiles where contact_id = v_c9) and not exists (select 1 from public.qa_answers where contact_id = v_c9)
+      and (select said like '%Thinking of moving: in the next 6 months.%' from public.leads where id = v_lid)) || '; ';
+  -- (fourth review) a want Tim already put on the goal for the second person: never changed by the sign-up's timing, which stays in the
+  -- lead's words
+  tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Thirteen', 'email', 'rb-thirteen@example.com', 'mobile', '029 9999 9966', 'stamp', good), 'rb-net-w4')->>'token';
+  perform public.report_public_report(tk10, 'rb-net-w4'); select * into v_r from public.report_signups where email = 'rb-thirteen@example.com';
+  v_lid := v_r.lead_id; v_cid := v_r.contact_id;
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Partnerthree', 'Rbtest Partnerthree', 'lead', 'unknown') returning id into v_c11;
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_people_add(v_lid, jsonb_build_object('contact_id', v_c11, 'part', 'co_buyer', 'connect_first', true));
+  perform set_config('request.jwt.claims', '', true);
+  insert into public.crm_profiles (contact_id, profile_type, source, lead_id) values (v_c11, 'seller', 'lead', v_lid);
+  j := public.report_public_more(tk10, 'rb-net-w4', '{"address":"30 Rbtest Lane, Rbvale","timing":"year"}');
+  out := out || 'a want on the goal that is the second person''s: not changed, no timing answer for them, the timing in the lead''s words: ' || (j->>'ok' = 'true'
+    and coalesce((select contact_id = v_c11 and timeframe is null from public.crm_profiles where lead_id = v_lid), false)
+    and not exists (select 1 from public.qa_answers where contact_id = v_c11 and question_key = 'timing')
+    and not exists (select 1 from public.qa_answers where contact_id = v_cid and question_key = 'timing')
+    and (select kind = 'seller' and said like '%Thinking of moving: in 6 to 12 months.%' from public.leads where id = v_lid)) || '; ';
+  -- (fourth review) a seller lead Tim has connected with (or made a file, or closed): the timing in the lead's words only, no want made
+  update public.leads set connected_at = now() where id = (select lead_id from public.report_signups where email = 'rb-nine@example.com');
+  delete from public.crm_profiles where lead_id = (select lead_id from public.report_signups where email = 'rb-nine@example.com');
+  delete from public.qa_answers where source = 'seller_profile' and contact_id = (select contact_id from public.report_signups where email = 'rb-nine@example.com');
+  j := public.report_public_more(public.report_token((select id from public.report_signups where email = 'rb-nine@example.com')), 'rb-net-w1', '{"timing":"watching"}');
+  out := out || 'a seller lead Tim has connected with: the timing in its words, no want and no timing answer made: ' || (j->>'ok' = 'true'
+    and not exists (select 1 from public.crm_profiles p join public.report_signups s on s.lead_id = p.lead_id where s.email = 'rb-nine@example.com')
+    and not exists (select 1 from public.qa_answers q join public.report_signups s on s.contact_id = q.contact_id where s.email = 'rb-nine@example.com' and q.question_key = 'timing')
+    and (select l.said like '%Thinking of moving: just keeping an eye on things.%' from public.leads l join public.report_signups s on s.lead_id = l.id where s.email = 'rb-nine@example.com')) || '; ';
   -- the sign-up's own person taken off the lead by Tim
   tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Ten', 'email', 'rb-ten@example.com', 'mobile', '029 9999 9962', 'stamp', good), 'rb-net-w2')->>'token';
   perform public.report_public_report(tk10, 'rb-net-w2'); select * into v_r from public.report_signups where email = 'rb-ten@example.com';
@@ -501,7 +538,50 @@ begin
   update public.crm_contacts set archived_at = now() where id = v_r.contact_id;
   j := public.report_public_more(tk10, 'rb-net-w3', '{"consent":"true"}');
   out := out || 'their own person archived: not changed, a line for Tim: ' || (j->>'ok' = 'true' and (select marketing_consent from public.crm_contacts where id = v_r.contact_id) = 'unknown'
-    and (select notes like '%their record is no longer on your list, so no one was changed. Check with them.%' from public.leads where id = v_r.lead_id)) || E';\n';
+    and (select notes like '%but their record was joined or removed, so no one was changed. Check with them.%' from public.leads where id = v_r.lead_id)
+    and (select contact_id from public.report_signups where id = v_r.id) = v_r.contact_id) || '; ';
+  -- (fourth review) before the person is marked opted in: their email unsubscribed or bounced before, or their record not active, means
+  -- no one is changed (the yes kept on the sign-up, a line for Tim)
+  foreach v_x in array array['optout', 'bounce', 'inactive'] loop
+    tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Fifteen' || v_x, 'email', 'rb-fifteen-' || v_x || '@example.com', 'mobile', '029 9999 9967', 'stamp', good), 'rb-net-x-' || v_x)->>'token';
+    perform public.report_public_report(tk10, 'rb-net-x-' || v_x); select * into v_r from public.report_signups where email = 'rb-fifteen-' || v_x || '@example.com';
+    if v_x = 'optout' then update public.crm_contact_methods set opted_out_at = now() where contact_id = v_r.contact_id and kind = 'email';
+    elsif v_x = 'bounce' then update public.crm_contact_methods set bounced_at = now() where contact_id = v_r.contact_id and kind = 'email';
+    else update public.crm_contacts set status = 'inactive' where id = v_r.contact_id; end if;
+    j := public.report_public_more(tk10, 'rb-net-x-' || v_x, '{"consent":"true"}');
+    ok := j->>'ok' = 'true' and (select marketing_consent = 'unknown' and consent_at is null from public.crm_contacts where id = v_r.contact_id)
+      and (select consent from public.report_signups where id = v_r.id)
+      and (select notes like '%' || case v_x when 'optout' then 'but their email was unsubscribed before, so nothing was changed.'
+             when 'bounce' then 'but emails to them have bounced before, so nothing was changed.' else 'but their record is marked inactive, so nothing was changed.' end || ' Check with them.%'
+           from public.leads where id = v_r.lead_id);
+    out := out || 'their ' || case v_x when 'optout' then 'email unsubscribed before' when 'bounce' then 'email bounced before' else 'record marked inactive' end
+      || ': not opted in, a line for Tim: ' || coalesce(ok, false) || '; ';
+  end loop;
+  -- (fourth review) Tim's own "Same person" first (it archives the sign-up's person and keeps the other record, which gets the email),
+  -- then their yes, address and timing: all on the kept record, and the sign-up points at it from then on
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Fourteen', 'Rbtest Fourteen', 'lead', 'unknown') returning id into v_k;
+  perform public.lead_method(v_k, 'email', 'rb-fourteen-own@example.com', null, 'given', null, null);
+  perform public.lead_method(v_k, 'phone', '029 9999 9968', null, 'given', null, null);
+  tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Fourteen', 'email', 'rb-fourteen-new@example.com', 'mobile', '029 9999 9968', 'stamp', good), 'rb-net-w5')->>'token';
+  perform public.report_public_report(tk10, 'rb-net-w5'); select * into v_r from public.report_signups where email = 'rb-fourteen-new@example.com';
+  v_lid := v_r.lead_id; v_cid := v_r.contact_id;
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = v_lid), true);
+  perform set_config('request.jwt.claims', '', true);
+  out := out || 'Tim joins the sign-up''s person to the record he had: that person archived, the lead on the kept record, not connected: ' || (v_cid <> v_k
+    and (select archived_at is not null from public.crm_contacts where id = v_cid) and (select contact_id = v_k and connected_at is null from public.leads where id = v_lid)) || '; ';
+  j := public.report_public_more(tk10, 'rb-net-w5', '{"consent":"true","address":"32 Rbtest Lane, Rbvale","timing":"soon"}');
+  out := out || 'then their yes, address and timing land on the kept record, the sign-up points at it, no untrue line for Tim: ' || (j->>'ok' = 'true'
+    and (select contact_id from public.report_signups where id = v_r.id) = v_k
+    and coalesce((select marketing_consent = 'opted_in' and consent_source = 'Dunedin sales report' from public.crm_contacts where id = v_k), false)
+    and (select marketing_consent from public.crm_contacts where id = v_cid) = 'unknown'
+    and coalesce((select l.kind = 'seller' and l.property_id is not null and coalesce(l.notes, '') = '' and (select part from public.lead_people where lead_id = l.id and contact_id = v_k) = 'owner'
+      and exists (select 1 from public.crm_property_links x where x.contact_id = v_k and x.property_id = l.property_id and x.role = 'owner' and x.is_current)
+      and (select role = 'owner' and contact_id = v_k from public.person_links where source = 'lead' and source_id = l.id)
+      from public.leads l where l.id = v_lid), false)
+    and not exists (select 1 from public.crm_property_links where contact_id = v_cid)
+    and coalesce((select contact_id = v_k and timeframe = 'Next 6 months' from public.crm_profiles where lead_id = v_lid), false)
+    and exists (select 1 from public.qa_answers where contact_id = v_k and question_key = 'timing') and not exists (select 1 from public.qa_answers where contact_id = v_cid)) || E';\n';
 
   -- ── a sign-up that shares a mobile and name with someone on record: everything goes on the NEW person; the other record gets nothing
   --    until Tim's own "Same person" (the existing one-tap flow) joins them ──
@@ -537,7 +617,7 @@ begin
   perform public.report_public_report(tk3, 'rb-net-o'); select lead_id into v_lid from public.report_signups where email = 'rb-closed@example.com';
   update public.leads set status = 'closed', closed_at = now(), closed_reason = 'other' where id = v_lid;
   j := public.report_public_more(tk3, 'rb-net-o', '{"call":"true"}');
-  out := out || 'a call asked on a closed lead: no step, Tim still emailed: ' || (j->>'call_new' = 'true' and j->>'tim_email' is not null
+  out := out || 'a call asked on a closed lead: no step, Tim still emailed and told no step was made: ' || (j->>'call_new' = 'true' and j->>'tim_email' is not null and j->'person'->>'step' = 'false'
     and not exists (select 1 from public.crm_tasks where lead_id = v_lid) and (select said like '%Asked Tim to call them.' from public.leads where id = v_lid)) || E';\n';
 
   -- ── a lead that is gone (as its delete would leave the sign-up): never made again, the sign-up marked dismissed, the steps off ──

@@ -335,8 +335,10 @@
   }
 
   /* ───────── moving about ───────── */
+  // a broken link (#%, #%E0) is read as no suburb, never a page error (fourth review)
+  function hashSlug() { try { return decodeURIComponent(location.hash.replace(/^#/, '')); } catch (_) { return ''; } }
   function route(first) {
-    const e = bySlug.get(decodeURIComponent(location.hash.replace(/^#/, '')));
+    const e = bySlug.get(hashSlug());
     if (mode === 'report') { if (e) suburb(e); else landing(); if (!first) window.scrollTo(0, 0); }
     else if (mode === 'teaser') { cur = e || null; wall(!!e); }
   }
