@@ -72,3 +72,26 @@ width, and Tim's own "put it live". The function is deployed pinned to the commi
 - To go live, in order: independent review; practice run of 068 on live inside a rollback block (tests/sales-report-rollback.sql
   takes the same text); apply 068; deploy `sales-report` pinned to the commit; copy the page and 404.html to the portal repository.
 - Not done: no og:image for Facebook previews yet (needs a picture Tim chooses); the page may be indexed by search engines.
+
+## After the independent review (17 Dec 2026, same branch; still nothing applied or deployed)
+- A sign-up is joined to someone on record by mobile only when that record has a real name and the name fits, and then always with a
+  question for Tim on the lead ("Joined to ... by their mobile only. Is this them?": "Yes, it's them" or "Not them", which makes them a
+  new person with that lead). A record with no name is never joined: a new person and a "Same person?" question, as elsewhere.
+- The market update tick is kept on the sign-up and given to the person only when they open their link: never from a join by mobile
+  alone until Tim says it is them, never over an opt-out, never onto anyone marked do not contact (a line in the lead's notes instead).
+  Signing up again with the same email only sends the link again: it never changes the name, mobile or tick first given.
+- Limits count an IPv6 caller by its /64 (offer-public is unchanged). At most 100 sign-ups a day across the site; the first refusal of
+  a day emails Tim once (kind sales_report_cap, through the one sender, so it is in the email log).
+- Check after deploy, as OFFERS-PLAN.md does for offer-public: send a request with a made-up X-Forwarded-For and a made-up
+  cf-connecting-ip, and make sure the rate-limit marks record the real network. If cf-connecting-ip can be set by the caller on
+  Supabase's edge, the per-network limits must not trust it.
+- An address already on Tim's records is never joined and nobody is made its owner: the lead says "Gave the address ..., already on
+  your leads".
+- The teaser and report figures come from a small cache, rebuilt at most every five minutes, so a correction in the Sales library shows
+  within five minutes.
+- A sign-up never opened is deleted 30 days after its last email. A lead made from a sign-up is never made again.
+- The page: names typed on an iPhone (O'Neill with a curly apostrophe, a non-breaking hyphen) work; a fault says "Something went wrong.
+  Please try again." and keeps the link; a page left open over 12 hours gets a fresh form stamp before it sends; "Not you? Forget this
+  link on this device" on the report.
+- Left for Tim (library data, finding 12): suburb spellings such as Mt Cargill, a "Dunedin" suburb, and an investment block counted as
+  a home.

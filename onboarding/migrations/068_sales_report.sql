@@ -115,8 +115,9 @@ alter table public.person_links add constraint person_links_matched_by_check che
 create function public.report_consent_words() returns text language sql immutable set search_path = public as $$
   select 'Send me Tim''s monthly Dunedin market update by email. Unsubscribe any time.'::text
 $$;
--- a name as a phone types it: curly apostrophes (’ ‘ ʼ) become ', other hyphens and the en dash (‐ ‑ –) become -, a non-breaking
--- space a space; spaces run together and trimmed. So O’Neill and Smith‑Jones (a non-breaking hyphen) are kept as O'Neill and Smith-Jones.
+-- a name as a phone types it: curly apostrophes (U+2019, U+2018, U+02BC) become ', other hyphens and the en dash (U+2010, U+2011,
+-- U+2013) become -, a non-breaking space a space; spaces run together and trimmed. So O'Neill typed with a curly apostrophe, and
+-- Smith-Jones typed with a non-breaking hyphen, are kept plain.
 create function public.report_name_clean(t text) returns text language sql immutable set search_path = public as $$
   select btrim(regexp_replace(translate(coalesce(t, ''), E'\u2019\u2018\u02BC\u2010\u2011\u2013\u00A0', repeat('''', 3) || '--- '), '\s+', ' ', 'g'))
 $$;
