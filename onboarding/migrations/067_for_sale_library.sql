@@ -3,13 +3,16 @@
 -- its sale; "Still for sale?" after 12 weeks rather than dropped. Homes come in from Relab only as Tim picks them for an appraisal, never
 -- a sweep of every listing. homes.co.nz is only ever a button Tim opens himself: nothing here reads it or any listing site.
 --
--- Additive only. One new table, two new nullable columns on appraisal_comps, four new triggers (and the table's touch trigger), new functions, and
+-- Additive only. One new table, two new nullable columns on appraisal_comps, five new triggers (and the table's touch trigger), new functions, and
 -- agent_appraisal_new_version replaced with only the two new columns added to the comparables it copies. No existing row is written or
 -- changed by applying it (no backfill: a home for sale already on an appraisal joins the list the next time its comparable is saved,
 -- or when an updated version is made), no existing policy or grant changes, and nothing about signed records (signatures, fingerprints,
 -- guard_signed_agreement) is touched. No sealed copy changes and appraisal_snapshot_build is not changed.
 -- Revised 17 December 2026 after an independent review (not yet applied anywhere): offered homes never marked sold; one rule for a
 -- home's sale, run from both sides; a wrong match undone; address corrections; Tim's typed figures kept; draft or ready only; paged.
+-- Revised again the same day after a second review: matching reads Tim's Sales library corrections (and a correction re-runs it); a
+-- sold home whose own details change is checked again; releases before matches; the list's own "withdrawn" marked as such; a pack's
+-- unreadable home said plainly.
 --
 --   for_sale_homes          one row per home on the market: address and suburb (addr_key worked out by 054's sales_addr_key, as a sale's),
 --                           listing_id (REINZ's listing number, unique when given), status offered | for_sale | sold | withdrawn, offered_for
@@ -19,7 +22,8 @@
 --                           relab | reinz | report | tim | comp, source_ref, source_url, gathered_at, photos (paths of photos already filed
 --                           in appraisal_media that it can be copied from: never a second copy of a file), field_sources ({ field: { source,
 --                           at, corrected } }: corrected marks Tim's corrections, which an import never overwrites; sold: { source tim, at,
---                           unmarked } when Tim said a sale wasn't this home's), note (Tim's private note), sale_id (market_sales, set when
+--                           unmarked } when Tim said a sale wasn't this home's; withdrawn: { source tim | auto, at }, auto when the list
+--                           itself kept an older listing as withdrawn), note (Tim's private note), sale_id (market_sales, set when
 --                           marked sold, on delete set null), sold_marked_at, not_sale_ids (sales Tim said aren't this home's: never used to
 --                           mark it sold again), checked_on (the day Tim last said "Still for sale"), created_at, updated_at. At most one
 --                           open row (offered or for_sale) per addr_key. RLS on: Tim (is_agent) reads; nobody writes directly; anon nothing.
@@ -27,17 +31,22 @@
 --                           or the DwellHub send, which all read market_sales only.
 --   appraisal_comps.for_sale_id   the list row a home for sale on an appraisal belongs to (on delete set null).
 --   appraisal_comps.sold_seen_at  Tim tapped "Leave it" on "has sold" for this comparable.
---   THE RULE for a home's sale (for_sale_sale_fits, one function used by both sides): the sale has the row's listing number or the same
---                           addr_key, it sold on or after the row's listed_on (else the New Zealand date it joined the list), Tim hasn't said
+--   for_sale_sales(ids)    (internal) the sales named as Tim's Sales library corrections leave them (054's sales_library_read rule): the
+--                           corrected address, suburb, their addr_key, sold_on and listing_id. Matching never reads REINZ's raw values.
+--   THE RULE for a home's sale (for_sale_sale_fits, one function used by both sides): the sale (as corrected) has the row's listing
+--                           number or the same addr_key, it sold on or after the row's listed_on (else the New Zealand date it joined the list), Tim hasn't said
 --                           it isn't this home's (not_sale_ids), and no other row is marked sold with it. for_sale_sold_match picks the
---                           newest such sale. Only a row with status for_sale is ever matched: an offered row (a pack's, not yet ticked by
---                           Tim) never is.
+--                           newest such sale: candidates under the row's address or listing number as filed, and (for a write to the row)
+--                           sales corrected to them, or (from the market side) the sale being checked. Only a row with status for_sale is
+--                           ever matched: an offered row (a pack's, not yet ticked by Tim) never is.
 --   for_sale_homes_rules (before insert or update on for_sale_homes; by name before for_sale_homes_touch): on every write, a row for_sale
 --                           whose sale is already in market_sales becomes sold (so a home joining the list, an offered home Tim ticks, a
 --                           corrected address, date or listing number, and "back on the market" all find a sale already filed); a sold row
---                           whose sale_id is cleared (Tim removed the sale: on delete set null; or the sale no longer fits) goes back to
---                           for_sale and is matched afresh, or to withdrawn when the home is on the list again under a newer listing (one
---                           open row per address), so removing a sale is never refused because of this list. offered_for and
+--                           whose own address, suburb, listing_id, listed_on or not_sale_ids changes is checked against its sale again and
+--                           loses it when it no longer fits; a sold row whose sale_id is cleared (Tim removed the sale: on delete set null;
+--                           or the sale no longer fits) goes back to for_sale and is matched afresh, or to withdrawn (field_sources.withdrawn
+--                           source auto) when the home is on the list again under a newer listing (one open row per address), so removing a
+--                           sale is never refused because of this list. offered_for and
 --                           offered_for_more are kept only while offered, sale_id and sold_marked_at only while sold.
 --   appraisal_comps_b_forsale (before insert or update on appraisal_comps; by name after 054's appraisal_comps_a_library and before 034's
 --                           appraisal_comps_guard): a comparable with status listed and no for_sale_id is filed: linked to the open row with
@@ -51,11 +60,18 @@
 --                           guard then refuses the write, so nothing is left half done).
 --   appraisal_media_for_sale (after insert on appraisal_media): a photo filed on a listed comparable that has a list row is recorded on that
 --                           row (its path; one per file name, so a copy made for another appraisal is not recorded twice).
---   market_sales_for_sale (after insert or update of listing_id, addr_key, sold_on, address, suburb on market_sales): by THE RULE, each row
---                           for_sale with the sale's listing number or address takes its newest fitting sale, and a row this sale marked
---                           sold that it no longer fits loses it (for_sale_homes_rules then puts it back on the market). This covers the
---                           Saturday REINZ run (agent_sales_import through sales_file) and every other filing. market_sales itself is never
---                           changed.
+--   for_sale_sales_recheck(ids) (internal) the market side of THE RULE for the sales named, each as corrected: first a row a sale marked
+--                           sold that it no longer fits loses it (for_sale_homes_rules then puts it back on the market), then each row
+--                           for_sale with its listing number or address takes its newest fitting sale. Sold rows first, so a sale moving
+--                           from one home to another reaches the second whatever the ids.
+--   market_sales_for_sale (after insert or update of listing_id, addr_key, sold_on, address, suburb on market_sales): the recheck for the
+--                           sale, skipped when no correction applies to it and no home has its address or listing number or is marked with
+--                           it. This covers the Saturday REINZ run (agent_sales_import through sales_file) and every other filing.
+--   sale_corrections_for_sale (constraint trigger after insert, update or delete on sale_corrections, deferred to the end of the transaction,
+--                           so a correction replaced in one save, cleared then added, is read once): the recheck for the sales the old and
+--                           new correction apply to (its sale; or, made on the property, every sale of it from that sale on), when the field
+--                           is address, suburb, sold_on or listing_id. market_sales and sale_corrections are never changed here;
+--                           sales_correct_set, agent_sale_correct and sales_library_read are unchanged.
 --   Tim's functions (security definer, is_agent, revoked from public and anon, granted to authenticated). Each catches a unique_violation
 --   from a double tap and says it plainly, never the raw duplicate-key message.
 --     agent_for_sale_list(filter)      the For-sale list page: status for_sale | to_check | sold | withdrawn | all, a search, page (50 rows a
@@ -74,15 +90,17 @@
 --     agent_for_sale_offer(appraisal, pack)  an mre.comps/1 pack's homes for sale (status listed only) filed as offered for that appraisal,
 --                                      or, when a row has the same listing number or an open row the same addr_key, its fields not corrected
 --                                      by Tim updated and reported as known (an offered row stays offered for its appraisal and is offered
---                                      for this one too, in offered_for_more). Nothing reaches the appraisal without Tim's tick.
+--                                      for this one too, in offered_for_more). Nothing reaches the appraisal without Tim's tick. A home it
+--                                      can't read is reported in plain words (the field's own name), never the database's message.
 --     agent_for_sale_needs()           Needs you: on appraisals with status draft or ready (never presented, archived or sent), each listed
 --                                      comparable whose list row has sold, until "Leave it" or the swap, with the sale's date and price, all
 --                                      sales read in one sales_library_read call.
 --     agent_comp_for_sale_swap(comp)   "Show it as a recent sale": status sold, linked to the sale (sale_id); position and Tim's wording kept;
 --                                      054's linked-comparable rule then takes the figures from the library. Draft or ready only.
 --     agent_comp_sold_seen(comp)       "Leave it". Draft or ready only.
---   Internal (nobody may call): for_sale_src, for_sale_photos, for_sale_sale_fits, for_sale_sold_match, for_sale_json, for_sale_rows_json,
---                           for_sale_homes_rules, appraisal_comp_for_sale, appraisal_media_for_sale, market_sales_for_sale.
+--   Internal (nobody may call): for_sale_src, for_sale_photos, for_sale_sales, for_sale_sale_fits, for_sale_sold_match, for_sale_json,
+--                           for_sale_rows_json, for_sale_homes_rules, appraisal_comp_for_sale, appraisal_media_for_sale, for_sale_sales_recheck,
+--                           market_sales_for_sale, sale_corrections_for_sale.
 --   agent_appraisal_new_version (066, replaced)  copies for_sale_id and sold_seen_at with the other columns. Everything else character
 --                           for character as live (066's text; body md5 9e0bd5320534e025ce64bf2ccf3d7324, read on live with a SELECT on
 --                           17 December 2026, equal to the local stand-in chain's).
@@ -94,6 +112,8 @@
 --                               (live body md5 43372a2ceff559e1019a6612ae256cd0, as the chain's; the rollback test checks it is unchanged).
 --   appraisal_comp_library (054)  files sold comparables only, and a linked one takes the library's figures: the swap relies on it as is.
 --   sales_file and agent_sales_import (062)  unchanged; the new trigger on market_sales reads what they write.
+--   sales_correct_set and agent_sale_correct (054), sales_library_read (054), sales_sync_comps, market_sales_keep  unchanged; the new
+--                               trigger on sale_corrections reads what they write.
 --   agent_comps_import (042), agent_comp_from_sale (054), agent_comps_order (034): they name their columns, so the new columns take their
 --                               defaults; a listed comparable they add is filed by the new trigger.
 
