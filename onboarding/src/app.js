@@ -13878,11 +13878,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       Object.keys(cmpFlags).forEach(k => { delete cmpFlags[k]; }); Object.assign(cmpFlags, got); };
     if (!failed && comps.length && rec.status !== 'sent') { try { await cmpFlagsRead(); } catch (_) { } }
     // 067: the For-sale list's homes near this one (while "Add a home for sale" is open), and this draft's homes for sale that have
-    // since sold (the Saturday REINZ update marks them), each offered as a recent sale. Never on a sent appraisal: a sent copy never changes.
+    // since sold (the Saturday REINZ update marks them), each offered as a recent sale: only while the appraisal is still being prepared
+    // (draft or ready), never once presented, archived or sent (a sent copy never changes).
     let fsNear = null, fsSold = [];
     if (!failed && rec.status !== 'sent') {
       if (CMP_EDIT === 'sale') { try { const r = await sb.rpc('agent_for_sale_near', { p_appraisal: id }); if (!r.error && r.data) fsNear = r.data; } catch (_) { fsNear = null; } }
-      if (comps.some(c => c.status === 'listed' && c.for_sale_id && !c.sold_seen_at)) {
+      if ((rec.status === 'draft' || rec.status === 'ready') && comps.some(c => c.status === 'listed' && c.for_sale_id && !c.sold_seen_at)) {
         try { const r = await sb.rpc('agent_for_sale_needs'); if (!r.error && Array.isArray(r.data)) fsSold = r.data.filter(x => String(x.appraisal_id) === String(id) && comps.some(c => c.id === x.comp_id && c.status === 'listed')); } catch (_) { fsSold = []; } }
     }
     if (!keep && !$('#main .loading')) return;
@@ -14833,8 +14834,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-fs-homes]').forEach(a => a.addEventListener('click', () => { const h = (rows || []).find(x => x.id === a.dataset.fsHomes); if (!h) return;
       fsCopyText(fsAddrFull(h)).then(ok => atBtn(a, ok ? 'Address copied: paste it into homes.co.nz\'s search.' : 'Copy didn\'t work here: type the address into homes.co.nz\'s search.', ok ? 'ok' : 'err')); }));
   }
-  const FS_FIELD = { method: 'the method', price: 'the price', listed_on: 'the date listed', bedrooms: 'the bedrooms', bathrooms: 'the bathrooms', living_areas: 'the living areas', floor_m2: 'the floor area',
-    land_m2: 'the land area', cv: 'the capital value', agency: 'the agency', ad_text: 'the advertisement', source_url: 'the link' };
+  const FS_FIELD = { address: 'the address', suburb: 'the suburb', method: 'the method', price: 'the price', listed_on: 'the date listed', bedrooms: 'the bedrooms', bathrooms: 'the bathrooms', living_areas: 'the living areas', floor_m2: 'the floor area',
+    land_m2: 'the land area', cv: 'the capital value', agency: 'the agency', ad_text: 'the advertisement', source_url: 'the link', listing_id: 'the listing number' };
   const fsAnd = a => a.length < 2 ? (a[0] || '') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
   // what a pack brought in, in a line: "1 new: tick it above to add. Known: 8 Sample Lane, updated the price. 2 sold homes left out."
   const fsOfferWords = d => [d.added ? `${d.added} new: tick ${d.added === 1 ? 'it' : 'them'} above to add.` : (d.known || []).length ? '' : 'Nothing new.',
@@ -14846,10 +14847,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return (F || []).filter(x => okId(x.comp_id)).map(x => ({ what: `${x.address} has sold.`, where: '', forSale: x.comp_id,
       sub: `${x.source === 'reinz' && !x.from_comps ? 'Found by the Saturday REINZ update' : 'Found in your Sales library'}: ${APPR.dollars(x.price)} on ${fsLong(x.sold_on)}. It is on your draft appraisal for ${x.home || 'a home'} as For sale now.`,
       go: () => PORTAL ? portalNav(`appraisals/${x.appraisal_id}/comps`) : null,
-      acts: [{ label: 'Show it as a recent sale', primary: true, said: 'Now a recent sale on that appraisal, with the Sales library\'s figures.', run: async () => { const { error } = await sb.rpc('agent_comp_for_sale_swap', { p_comp: x.comp_id }); if (error) throw error; } },
+      acts: [{ label: 'Show it as a recent sale', primary: true, said: 'Now a recent sale on that appraisal, with the Sales library\'s figures. Your wording is kept: check it still reads right.', run: async () => { const { error } = await sb.rpc('agent_comp_for_sale_swap', { p_comp: x.comp_id }); if (error) throw error; } },
         { label: 'Leave it', said: 'Left as For sale now.', run: async () => { const { error } = await sb.rpc('agent_comp_sold_seen', { p_comp: x.comp_id }); if (error) throw error; } }] }));
   }
-  let FS_FILTER = { status: 'for_sale', q: '' }, FS_OPEN = null;
+  let FS_FILTER = { status: 'for_sale', q: '', page: 0 }, FS_OPEN = null;
   const FS_FILTERS = [['for_sale', 'For sale'], ['to_check', 'To check'], ['sold', 'Sold'], ['withdrawn', 'Withdrawn'], ['all', 'All']];
   async function viewForSaleList(keep, flash) {
     header('For-sale list', '', 0); actions(false); document.body.classList.remove('apv-present');
@@ -14859,6 +14860,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!keep && !$('#main .loading')) return;
     if (keep && !$('#fsPage')) return;
     const rows = (res && res.rows) || [], c = (res && res.counts) || { for_sale: 0, sold: 0, to_check: 0, withdrawn: 0 };
+    // 50 homes a page (as the Sales library): the counts above are for the whole list
+    const total = res ? +res.total || 0 : 0, pg = res ? +res.page || 0 : 0, sz = res ? +res.size || 50 : 50;
     const line = h => [h.status === 'sold' && h.sale ? `Sold ${APPR.dollars(h.sale.price)} on ${fsLong(h.sale.sold_on)}` : h.method || h.price ? APPR.forSaleLine(h) : '',
       h.listed_on ? 'listed ' + fsLong(h.listed_on) : '', h.days != null ? fsDays(h.days) : '', h.bedrooms != null ? h.bedrooms + ' bed' : '',
       'on ' + (h.appraisals || 0) + ' appraisal' + (h.appraisals === 1 ? '' : 's')].filter(Boolean).join(' · ');
@@ -14866,7 +14869,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const editor = h => `<div class="card tight fs-ed" id="fsEd" data-fs-ed="${esc(h.id)}">
         ${h.status === 'sold' ? `<p class="small" style="margin:0 0 6px" id="fsSoldLine">${h.sale ? `Sold for ${esc(APPR.dollars(h.sale.price))} on ${esc(fsLong(h.sale.sold_on))}, from the Sales library.` : 'Marked sold.'}</p>` : ''}
         ${h.status === 'withdrawn' ? '<p class="small" style="margin:0 0 6px">You marked this home withdrawn. It is no longer offered on your appraisals.</p>' : ''}
-        ${h.ask ? `<p class="small" style="margin:0 0 6px" id="fsAskLine">Still for sale? It has been on your list ${esc(String(h.days != null && h.days >= 84 ? h.days : 84))}+ days without a sale coming in.</p>` : ''}
+        ${h.status === 'sold' ? '<p class="small" style="margin:0 0 6px" id="fsNotSold">Not this home\'s sale? Tap Back on the market: that sale will never mark it sold again.</p>' : ''}
+        ${h.ask ? `<p class="small" style="margin:0 0 6px" id="fsAskLine">Still for sale? It has been on the market ${esc(String(h.days != null && h.days >= 84 ? h.days : 84))}+ days without a sale coming in.</p>` : ''}
+        <div class="row2">${inp('fsAddr', 'Address', h.address)}${inp('fsSub', 'Suburb', h.suburb)}</div>
         <div class="row2">${inp('fsMethod', 'Marketing method', h.method, { ph: 'Asking price' })}${inp('fsPrice', 'Advertised price', h.price, { num: 1, ph: '$' })}</div>
         <div class="row2">${inp('fsListed', 'Date listed', h.listed_on, { type: 'date' })}${inp('fsLid', 'REINZ listing number', h.listing_id)}</div>
         <div class="row2">${inp('fsBeds', 'Bedrooms', h.bedrooms, { num: 1 })}${inp('fsBaths', 'Bathrooms', h.bathrooms, { num: 1 })}</div>
@@ -14874,7 +14879,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2">${inp('fsFloor', 'Floor area (m²)', h.floor_m2, { num: 1 })}${inp('fsLand', 'Land (m²)', h.land_m2, { num: 1 })}</div>
         <label class="f" for="fsNote">Your private note <span class="opt">(only you see this)</span></label><textarea id="fsNote" rows="2" data-nodirty>${esc(h.note || '')}</textarea>
         <p class="small" style="margin:6px 0 0">A figure you change here is kept as your correction: a pack brought in later never changes it.${(h.corrected || []).length ? ' Corrected so far: ' + esc(fsAnd(h.corrected.map(f => FS_FIELD[f] || f))) + '.' : ''}</p>
-        <div class="toolbar"><button class="btn primary" type="button" id="fsSave">Save</button>${h.status === 'for_sale' ? '<button class="btn ghost" type="button" id="fsStill">Still for sale</button><button class="btn ghost" type="button" id="fsWd">Withdrawn</button>' : ''}${h.status === 'withdrawn' ? '<button class="btn ghost" type="button" id="fsBack">Back on the market</button>' : ''}${fsHomesBtn(h)}</div></div>`;
+        <div class="toolbar"><button class="btn primary" type="button" id="fsSave">Save</button>${h.status === 'for_sale' ? '<button class="btn ghost" type="button" id="fsStill">Still for sale</button><button class="btn ghost" type="button" id="fsWd">Withdrawn</button>' : ''}${h.status === 'withdrawn' || h.status === 'sold' ? '<button class="btn ghost" type="button" id="fsBack">Back on the market</button>' : ''}${fsHomesBtn(h)}</div></div>`;
     const item = h => `<li class="fs-item" data-fs="${esc(h.id)}" data-status="${esc(h.status)}"><button type="button" class="fs-row" data-fs-open="${esc(h.id)}" id="fsOpen-${esc(h.id)}" aria-expanded="${FS_OPEN === h.id}">
         <span class="fs-what"><strong translate="no">${esc(h.address)}</strong><span class="small"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}${esc(line(h))}</span></span>${fsTagHTML(h)}</button>
         ${h.status === 'sold' && h.sale ? `<p class="small fs-sale" style="margin:0 0 8px">${plink('appraisals/sales/' + h.sale.id, 'See the sale in the Sales library', 'btn link')}</p>` : ''}${FS_OPEN === h.id ? editor(h) : ''}</li>`;
@@ -14887,29 +14892,36 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <form class="sl-find fs-find" id="fsFind" role="search"><label class="f" for="fsQ">Address or suburb</label><div class="sl-qrow"><input type="search" id="fsQ" data-nodirty value="${esc(FS_FILTER.q)}" placeholder="A street, or a suburb" autocomplete="off"><button class="btn ghost" type="submit" id="fsGo">Search</button></div></form>
       ${flash ? `<p class="small fs-flash" id="fsFlash" role="status">${esc(flash)}</p>` : ''}
       ${rows.length ? `<ul class="fs-list" id="fsList">${rows.map(item).join('')}</ul>` : res ? `<div class="card note tight" id="fsNone"><p class="small" style="margin:0">${FS_FILTER.status === 'for_sale' && !FS_FILTER.q ? 'No homes for sale on your list yet. A home for sale you add to an appraisal joins it.' : 'No homes here.'}</p></div>` : ''}
+      ${total > sz ? `<div class="toolbar sl-pager fs-pager" id="fsPager"><button class="btn ghost" type="button" id="fsPrev"${pg === 0 ? ' disabled' : ''}>Previous</button><span class="small" id="fsPageLine">${pg * sz + 1} to ${Math.min(total, pg * sz + sz)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="fsNext"${(pg + 1) * sz >= total ? ' disabled' : ''}>Next</button></div>` : ''}
     </div>`;
     if (!keep) top();
     fsHomesWire(rows);
-    $$('[data-fs-filter]').forEach(b => b.addEventListener('click', () => { FS_FILTER = Object.assign({}, FS_FILTER, { status: b.dataset.fsFilter }); FS_OPEN = null; viewForSaleList(true); }));
-    $('#fsFind').addEventListener('submit', e => { e.preventDefault(); FS_FILTER = Object.assign({}, FS_FILTER, { q: $('#fsQ').value.trim() }); FS_OPEN = null; viewForSaleList(true); });
+    $$('[data-fs-filter]').forEach(b => b.addEventListener('click', () => { FS_FILTER = Object.assign({}, FS_FILTER, { status: b.dataset.fsFilter, page: 0 }); FS_OPEN = null; viewForSaleList(true); }));
+    $('#fsFind').addEventListener('submit', e => { e.preventDefault(); FS_FILTER = Object.assign({}, FS_FILTER, { q: $('#fsQ').value.trim(), page: 0 }); FS_OPEN = null; viewForSaleList(true); });
+    const fsGoPage = n => { FS_FILTER = Object.assign({}, FS_FILTER, { page: Math.max(0, n) }); FS_OPEN = null; viewForSaleList(true).then(() => { const l = $('#fsList'); if (l) l.scrollIntoView({ block: 'start' }); }); };
+    const fsPv = $('#fsPrev'), fsNx = $('#fsNext'); if (fsPv) fsPv.addEventListener('click', () => fsGoPage(pg - 1)); if (fsNx) fsNx.addEventListener('click', () => fsGoPage(pg + 1));
     $$('[data-fs-open]').forEach(b => b.addEventListener('click', () => { FS_OPEN = FS_OPEN === b.dataset.fsOpen ? null : b.dataset.fsOpen; const y = window.scrollY; viewForSaleList(true).then(() => window.scrollTo(0, y)); }));
     const h = rows.find(x => x.id === FS_OPEN); if (!h) return;
     const send = async (b, fields, said) => { b.disabled = true; atBtn(b, 'Saving...', 'busy'); let r; try { r = await sb.rpc('agent_for_sale_save', { p_id: h.id, p_fields: fields }); } catch (e) { r = { error: e }; }
       b.disabled = false; if (r.error || !r.data) return atBtn(b, netErr(r.error) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((r.error && r.error.message) || 'try again.'), 'err');
-      const y = window.scrollY; await viewForSaleList(true, said); window.scrollTo(0, y); };
+      // a save can find the home's sale already filed (a listing number, date or address that fits it): said so
+      const msg = typeof said === 'function' ? said(r.data) : r.data.status === 'sold' && h.status !== 'sold' ? 'Saved. Its sale is already in your Sales library, so it is now marked sold.' : said;
+      const y = window.scrollY; await viewForSaleList(true, msg); window.scrollTo(0, y); };
     // only the figures he changed go, so only they become his corrections
     const num = s => { const t = s.replace(/[$,\s]/g, ''); return t === '' ? null : /^[0-9]+(\.[0-9]+)?$/.test(t) ? +t : NaN; };
     $('#fsSave').addEventListener('click', () => { const b = $('#fsSave'), f = {}, v = s => $('#' + s).value.trim();
-      const pairs = [['method', v('fsMethod')], ['price', num(v('fsPrice'))], ['listed_on', v('fsListed') || null], ['listing_id', v('fsLid') || null], ['bedrooms', num(v('fsBeds'))], ['bathrooms', num(v('fsBaths'))],
+      const pairs = [['address', v('fsAddr')], ['suburb', v('fsSub')], ['method', v('fsMethod')], ['price', num(v('fsPrice'))], ['listed_on', v('fsListed') || null], ['listing_id', v('fsLid') || null], ['bedrooms', num(v('fsBeds'))], ['bathrooms', num(v('fsBaths'))],
         ['living_areas', num(v('fsLiving'))], ['agency', v('fsAgency')], ['floor_m2', num(v('fsFloor'))], ['land_m2', num(v('fsLand'))]];
       const bad = pairs.find(([, x]) => Number.isNaN(x)); if (bad) return atBtn(b, 'Use numbers only for ' + (FS_FIELD[bad[0]] || bad[0]) + '.', 'err');
-      pairs.forEach(([k, x]) => { const was = h[k] == null ? (['method', 'agency'].includes(k) ? '' : null) : h[k]; if (String(x == null ? '' : x) !== String(was == null ? '' : was)) f[k] = x; });
+      pairs.forEach(([k, x]) => { const was = h[k] == null ? (['address', 'suburb', 'method', 'agency'].includes(k) ? '' : null) : h[k]; if (String(x == null ? '' : x) !== String(was == null ? '' : was)) f[k] = x; });
       if ($('#fsNote').value !== (h.note || '')) f.note = $('#fsNote').value;
       if (!Object.keys(f).length) return atBtn(b, 'Nothing changed.', 'ok');
       send(b, f, 'Saved. Your corrections stay on the list.'); });
     const st = $('#fsStill'); if (st) st.addEventListener('click', () => send(st, { answer: 'still' }, 'Thanks: still for sale. It won\'t ask again for 12 weeks.'));
     const wd = $('#fsWd'); if (wd) wd.addEventListener('click', () => send(wd, { answer: 'withdrawn' }, 'Marked withdrawn. It is no longer offered on your appraisals.'));
-    const bk = $('#fsBack'); if (bk) bk.addEventListener('click', () => send(bk, { answer: 'back' }, 'Back on the market, and offered on your appraisals again.'));
+    const bk = $('#fsBack'); if (bk) bk.addEventListener('click', () => send(bk, { answer: 'back' }, d => d.status === 'sold'
+      ? (h.status === 'sold' ? 'That sale won\'t mark it sold again, but another sale in your Sales library fits it, so it is marked sold with that one.' : 'Its sale is already in your Sales library, so it is now marked sold.')
+      : h.status === 'sold' ? 'Back on the market, and offered on your appraisals again. That sale won\'t mark it sold again.' : 'Back on the market, and offered on your appraisals again.'));
   }
   // one sale: its photos (the shared carousel and full-screen viewer), its figures with Tim's corrections, left out, and notes on the property
   async function viewSaleDetail(id, keep, flash) {

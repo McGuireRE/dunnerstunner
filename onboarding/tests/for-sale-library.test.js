@@ -7,8 +7,10 @@
 // "Still for sale?" from 84 days (not 83) with Still for sale, Withdrawn and Back on the market; (5) the Saturday sales update marks a
 // home sold by its listing number, and by its address after its listing date, never by an earlier sale; (6) Needs you says so for each
 // draft with "Show it as a recent sale" and "Leave it", and the Comparables screen's own sold line does the same; never on a sent
-// appraisal; (7) "Open on homes.co.nz" opens homes.co.nz's front page and copies the address: the address is never in any URL; (8) the
-// list page and the panel at 390 px with no sideways scroll, light and dark. Screenshots: tests/out/for_sale_*.
+// appraisal; (7) "Open on homes.co.nz" opens homes.co.nz's front page and copies the address: the address is never in any URL the pages
+// asked for, nor in any value the client would put in a URL (every REST filter value, and any rpc called with { get: true }, logged by
+// the mock with mockLogUrl); (8) the list page and the panel at 390 px with no sideways scroll, light and dark. Screenshots:
+// tests/out/for_sale_*. The review's fixes are in for-sale-library-fixes.test.js.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -81,7 +83,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   const note = (p, id) => p.evaluate(i => { const n = document.getElementById('bn-' + i); return n && !n.hidden ? n.textContent + '|' + n.dataset.kind : null; }, id);
   const rpc = (p, name, args) => p.evaluate(([n, a]) => window.supabase.createClient().rpc(n, a), [name, args]);
   const signIn = async (p, seed) => { await p.goto(PB); await p.evaluate(([s, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim]));
-    localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: tim } })); }, [seed || null, TIM]); };
+    localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: tim } })); localStorage.setItem('mockLogUrl', '1'); }, [seed || null, TIM]); };
   const rows = p => p.$$eval('#cmpFsList [data-fs-row]', e => e.map(x => x.dataset.fsRow));
   const heads = p => p.$$eval('#cmpFsList .cmp-fs-head h4', e => e.map(x => x.textContent));
   const H = (d, address) => (d.for_sale_homes || []).find(h => h.address === address);
@@ -171,7 +173,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   // Tim corrects a figure: kept as his correction
   await p.click('#fsOpen-' + H_OLD); await wait(p, 700);
   out.askLine = await p.textContent('#fsAskLine');
-  expect(/^Still for sale\? It has been on your list 100\+ days/.test(out.askLine), 'the question: ' + out.askLine);
+  expect(/^Still for sale\? It has been on the market 100\+ days/.test(out.askLine), 'the question: ' + out.askLine);
   await p.fill('#fsPrice', '595000'); await p.click('#fsSave'); await wait(p, 900);
   expect(await p.textContent('#fsFlash') === 'Saved. Your corrections stay on the list.', 'saved: ' + await p.textContent('#fsFlash'));
   d = await db(p);
@@ -328,6 +330,14 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   const dec = u => { try { return decodeURIComponent(u); } catch (_) { return u; } };
   const bad = urls.filter(u => /Old(%20|\+|\s)Road|Sample(%20|\+|\s)Street|Sent(%20|\+|\s)Street|Wait(%20|\+|\s)Road|Offer(%20|\+|\s)Road/i.test(dec(u)) && !/^blob:|^data:/.test(u));
   expect(!bad.length, 'an address in a URL: ' + JSON.stringify(bad.slice(0, 3)));
+  // and never in what the client would put in a URL: every REST filter value (a select's eq, in and the like go in the query string) and
+  // any rpc called with { get: true }, as the mock logged them (mockLogUrl); rpc arguments otherwise go in the request body
+  const urlArgs = await p.evaluate(() => JSON.parse(localStorage.getItem('mockUrlArgs') || '[]'));
+  const ADDR = /Old Road|Sample Street|Sent Street|Wait Road|Offer Road|Far Street|Gone Street|Sold Street|Sale Road|Join Street/i;
+  out.urlArgs = urlArgs.length;
+  expect(urlArgs.length > 20, 'the URL-carried arguments were logged: ' + urlArgs.length);
+  expect(!urlArgs.some(x => ADDR.test(JSON.stringify(x.v))), 'an address in a URL-carried argument: ' + JSON.stringify(urlArgs.filter(x => ADDR.test(JSON.stringify(x.v))).slice(0, 3)));
+  expect(!urlArgs.some(x => /^rpc:/.test(x.t)), 'an rpc called with its arguments in the URL: ' + JSON.stringify(urlArgs.filter(x => /^rpc:/.test(x.t)).slice(0, 3)));
   out.homesRequests = urls.filter(u => /homes\.co\.nz/.test(u) && !/\/favicon\.ico$/.test(u));
   expect(out.homesRequests.length >= 1 && out.homesRequests.every(u => u === 'https://homes.co.nz/'), 'homes.co.nz asked for its front page only: ' + JSON.stringify(out.homesRequests));
 
