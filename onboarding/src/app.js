@@ -13935,7 +13935,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 067: "For sale near this home": the For-sale list's homes, those typed in (or a pack brought) for this appraisal first, then this
     // suburb and the suburbs Tim joins with it, then the rest. Each is ticked to use; nothing comes onto the appraisal without his tick.
     // Tim types the addresses (Tim, 17 December 2026: "type in addresses and have all the details loaded"): each waits for Claude, which
-    // loads its details from REINZ or Relab when he pastes the one line; one not found offers "Type it in". A pack can still be pasted,
+    // loads its details from Relab (Relab only for now: REINZ waits for its own check) when he pastes the one line; one not found offers
+    // "Type it in". A pack can still be pasted,
     // under a fold; typing one in by hand stays (and opens by itself when the list has none).
     const fsPanel = () => { const st = CMP_FS || (CMP_FS = fsPanelState()), rows = (fsNear && fsNear.rows) || [];
       const subs = (fsNear && (fsNear.suburbs || []).length ? fsNear.suburbs : [suburb]).filter(Boolean);
@@ -14871,7 +14872,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the source Claude's run actually used for a typed address (field_sources.fill), by its own name: never one it didn't use
   const fsSrcName = k => ({ relab: 'Relab', reinz: 'REINZ' })[k] || '';
   // a typed address Claude couldn't load: "Not found: " and its reason when the reason is a not-found one ("No current listing on
-  // Relab"; one that already says "Not found" as it is), "Couldn't load: " and its reason for any other ("Couldn't read Relab's page"),
+  // Relab"; one that already says "Not found" as it is), "Couldn't load: " and its reason for any other ("Relab's page has changed"),
   // else the source it looked on
   const fsNotFoundWhy = h => { const w = String(h.fill_why || '').trim(); return !w || /\bnot found\b|\bno (current )?listing\b/i.test(w); };
   const fsNotFound = h => { const w = String(h.fill_why || '').trim().replace(/\.$/, '');

@@ -111,12 +111,12 @@ const SEED = () => ({
   expect(JSON.stringify(H(await db(p), 'RB 41 Loaded Road')) === before, '(4, 5) nothing changed');
   // filled from Relab; one not found with a reason, one with none
   await rpc(p, 'agent_for_sale_fill', { p_id: h41.id, p_fields: { method: 'Enquiries over', price: 699000, listed_on: day(5), bedrooms: 3 }, p_source: 'relab' });
-  await rpc(p, 'agent_for_sale_fill', { p_id: h42.id, p_fields: { not_found: true, why: 'Couldn\'t read Relab\'s page' }, p_source: 'relab' });
+  await rpc(p, 'agent_for_sale_fill', { p_id: h42.id, p_fields: { not_found: true, why: 'Relab\'s page has changed' }, p_source: 'relab' });
   await rpc(p, 'agent_for_sale_fill', { p_id: h44.id, p_fields: { not_found: true }, p_source: 'relab' });
   await openPanel(p, A1);
   out.r41 = await rowOf(p, h41.id); out.r42 = await rowOf(p, h42.id); out.r43 = await rowOf(p, h43.id); out.r44 = await rowOf(p, h44.id);
   expect(out.r41 && out.r41.tick && /Loaded from Relab/.test(out.r41.text) && !/REINZ/.test(out.r41.text) && !out.r41.rm, '(6) loaded: from Relab, a tick box, no Remove: ' + JSON.stringify(out.r41));
-  expect(out.r42 && out.r42.fill === 'not_found' && /Couldn't load: Couldn't read Relab's page\./.test(out.r42.text) && !/REINZ/.test(out.r42.text) && out.r42.rm, '(6) not found with why: ' + JSON.stringify(out.r42));
+  expect(out.r42 && out.r42.fill === 'not_found' && /Couldn't load: Relab's page has changed\./.test(out.r42.text) && !/REINZ/.test(out.r42.text) && out.r42.rm, '(6) not found with why: ' + JSON.stringify(out.r42));
   expect(out.r44 && out.r44.fill === 'not_found' && /Not found on Relab\./.test(out.r44.text) && !/Not found: Not found/.test(out.r44.text) && out.r44.rm, '(6) not found, no reason given: ' + JSON.stringify(out.r44));
   expect(out.r43 && out.r43.fill === 'waiting' && out.r43.rm && !out.r43.tick, '(7) a waiting row offers Remove: ' + JSON.stringify(out.r43));
   expect(await side(p) === false, 'the panel with Remove buttons at 390 px: no sideways scroll (light)');

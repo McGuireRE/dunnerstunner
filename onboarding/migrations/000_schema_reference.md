@@ -1337,14 +1337,14 @@ signing and fingerprints untouched.
   land_m2 or cv; words, a link or a listing number alone are not a reading: "Nothing was read for it: mark it not found instead"),
   when the listing date is in the future ("The date listed can't be in the future") or over 12 months ago ("The date listed is over
   12 months ago, so it isn't a current listing: mark it not found instead"); or {not_found, why} (no why: "Not found on Relab"), and
-  the panel says "Not found: why" for a not-found reason, "Couldn't load: why" for any other (e.g. "Couldn't read Relab's page"),
+  the panel says "Not found: why" for a not-found reason, "Couldn't load: why" for any other (e.g. "Relab's page has changed"),
   and offers "Type it in" and "Remove"; the same checks and plain words as
   agent_for_sale_offer; the row stays offered until Tim ticks it; each row as drawn carries fill waiting | not_found, fill_why, and
   fill_source relab | reinz once loaded or looked for, so the panel names only the source used, e.g. "Loaded from Relab"),
   `agent_for_sale_remove(appraisal, id)` ("Remove" on a typed address still waiting or not found: offered for another appraisal too,
   it only leaves this appraisal's panel; else withdrawn as Tim's removal, field_sources.withdrawn {source tim, at, why removed}, any
-  listing number let go, never on the list page; refused unless the appraisal is a draft or ready, in the same words as typing (the
-  panel shows no Remove then), and plainly on one with its figures, one already ticked, one removed already, or one not offered for
+  listing number let go, never on the list page; refused unless the appraisal is a draft or ready, as typing, in its own words
+  ("This appraisal isn't being prepared any more. Make an updated version to change its homes"; the panel shows no Remove then), and plainly on one with its figures, one already ticked, one removed already, or one not offered for
   this appraisal),
   `agent_for_sale_needs()` (appraisals with status draft or ready only: each listed comparable whose row has sold, until swapped or left;
   one `sales_library_read` call), `agent_comp_for_sale_swap(comp)` and `agent_comp_sold_seen(comp)` (draft or ready only, refused

@@ -30,6 +30,8 @@
 -- Revised again the same day after a sixth review: a fill needs at least one number or date (words, a link or a listing number alone
 -- are not a reading), and a listing date over 12 months ago is refused (an old listing never filed as current); an address typed again
 -- that is offered with no figure at all is asked for again; "Remove" only on a draft or ready appraisal, in the same words as typing.
+-- Revised again the same day after a seventh review: "Remove" refused on an appraisal no longer being prepared says "Make an updated
+-- version to change its homes" (typing keeps "to add homes").
 --
 --   for_sale_homes          one row per home on the market: address and suburb (addr_key worked out by 054's sales_addr_key, as a sale's),
 --                           listing_id (REINZ's listing number, unique when given), status offered | for_sale | sold | withdrawn, offered_for
@@ -1087,8 +1089,8 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into a from public.appraisal_views where id = p_appraisal;
   if not found then raise exception 'Appraisal not found'; end if;
-  -- only while it is being prepared (draft or ready), in the same words as typing an address (agent_for_sale_request)
-  if a.status not in ('draft', 'ready') then raise exception 'This appraisal isn''t being prepared any more. Make an updated version to add homes'; end if;
+  -- only while it is being prepared (draft or ready), as typing an address (agent_for_sale_request), in words for removing
+  if a.status not in ('draft', 'ready') then raise exception 'This appraisal isn''t being prepared any more. Make an updated version to change its homes'; end if;
   select * into h from public.for_sale_homes where id = p_id for update;
   if not found then raise exception 'That home isn''t on the list'; end if;
   if h.status = 'withdrawn' and coalesce(h.field_sources->'withdrawn'->>'why', '') = 'removed' then raise exception 'That address has been removed already'; end if;

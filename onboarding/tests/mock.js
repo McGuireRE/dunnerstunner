@@ -1795,8 +1795,8 @@ function fsRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
   // "Remove" on a typed address still waiting or not found: offered for another appraisal too, it only leaves this panel; else
   // withdrawn as Tim's removal (field_sources.withdrawn {source tim, why removed}), its listing number let go, never on the list page
   if(name==='agent_for_sale_remove'){ const v=av(a.p_appraisal); if(!v) return bad('Appraisal not found');
-    // only while the appraisal is being prepared (draft or ready), in the same words as typing an address
-    if(!['draft','ready'].includes(v.status)) return bad("This appraisal isn't being prepared any more. Make an updated version to add homes");
+    // only while the appraisal is being prepared (draft or ready), as typing an address, in words for removing (as 067)
+    if(!['draft','ready'].includes(v.status)) return bad("This appraisal isn't being prepared any more. Make an updated version to change its homes");
     const h=FSH().find(x=>x.id===a.p_id); if(!h) return bad("That home isn't on the list");
     if(fsRemoved(h)) return bad('That address has been removed already');
     if(h.status!=='offered') return bad('It is on your For-sale list now. Mark it withdrawn there instead');

@@ -914,14 +914,14 @@ begin
     and exists (select 1 from public.for_sale_homes where id = y3 and status = 'offered' and fill_asked_at is not null and not (field_sources ? 'fill') and offered_for = e4 and offered_for_more = array[e1]), false) || '; ';
   j := public.agent_for_sale_request(e1, array['31 Rbready Road, Rbvale']);
   out := out || '(W5) one with a figure still already there: ' || coalesce((j->'already'->0->>'offered')::boolean and jsonb_array_length(j->'asked') = 0, false) || '; ';
-  -- (W7) Remove: only while the appraisal is being prepared (draft or ready), in the same words as typing; nothing changed
+  -- (W7) Remove: only while the appraisal is being prepared (draft or ready), as typing, in its own words (to change its homes); nothing changed
   j := public.agent_for_sale_request(e4, array['43 Rbleft Road, Rbvale']); y4 := (j->'asked'->0->>'id')::uuid;
   select md5(to_jsonb(h)::text) into x from public.for_sale_homes h where id = y4;
   ok := y4 is not null;
   update public.appraisal_views set status = 'presented' where id = e4;
-  begin perform public.agent_for_sale_remove(e4, y4); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal isn''t being prepared any more. Make an updated version to add homes'; end;
+  begin perform public.agent_for_sale_remove(e4, y4); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal isn''t being prepared any more. Make an updated version to change its homes'; end;
   update public.appraisal_views set status = 'archived' where id = e4;
-  begin perform public.agent_for_sale_remove(e4, y4); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal isn''t being prepared any more. Make an updated version to add homes'; end;
+  begin perform public.agent_for_sale_remove(e4, y4); ok := false; exception when others then ok := ok and sqlerrm = 'This appraisal isn''t being prepared any more. Make an updated version to change its homes'; end;
   out := out || '(W7) Remove refused on a presented or archived appraisal, nothing changed: ' || (ok and (select md5(to_jsonb(h)::text) from public.for_sale_homes h where id = y4) = x) || '; ';
   update public.appraisal_views set status = 'ready' where id = e4;
   begin j := public.agent_for_sale_remove(e4, y4); exception when others then j := '{}'; end;

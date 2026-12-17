@@ -8,7 +8,7 @@
 //   (7) "Remove" only while the appraisal is being prepared: refused on a presented appraisal in the same words as typing, and the
 //       presented panel shows no Remove button; a draft's waiting row still has it.
 //   (8) the panel's words for a typed address Claude couldn't load: "Not found: why" for a not-found reason ("No current listing on
-//       Relab"), "Couldn't load: why" for any other ("Couldn't read Relab's page"), "Not found on Relab." with none; the tag the same.
+//       Relab"), "Couldn't load: why" for any other ("Relab's page has changed"), "Not found on Relab." with none; the tag the same.
 // Screenshots: tests/out/for_sale_fix6_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -111,13 +111,13 @@ const SEED = () => ({
   expect(!!H(await db(p), 'RB 53 Words Road').fill_asked_at, '(5) asked again in the data');
 
   // ── (8) the panel's words ──
-  await rpc(p, 'agent_for_sale_fill', { p_id: h54.id, p_fields: { not_found: true, why: 'Couldn\'t read Relab\'s page' }, p_source: 'relab' });
+  await rpc(p, 'agent_for_sale_fill', { p_id: h54.id, p_fields: { not_found: true, why: 'Relab\'s page has changed' }, p_source: 'relab' });
   await rpc(p, 'agent_for_sale_fill', { p_id: h55.id, p_fields: { not_found: true, why: 'No current listing on Relab' }, p_source: 'relab' });
   await rpc(p, 'agent_for_sale_fill', { p_id: h56.id, p_fields: { not_found: true }, p_source: 'relab' });
   await openPanel(p, A1);
   out.r54 = await rowOf(p, h54.id); out.r55 = await rowOf(p, h55.id); out.r56 = await rowOf(p, h56.id);
   out.t54 = await tagOf(p, h54.id); out.t55 = await tagOf(p, h55.id);
-  expect(out.r54 && /Couldn't load: Couldn't read Relab's page\./.test(out.r54.text) && !/Not found/.test(out.r54.text) && out.r54.rm, '(8) couldn\'t load: ' + JSON.stringify(out.r54));
+  expect(out.r54 && /Couldn't load: Relab's page has changed\./.test(out.r54.text) && !/Not found/.test(out.r54.text) && out.r54.rm, '(8) couldn\'t load: ' + JSON.stringify(out.r54));
   expect(out.t54 === 'Couldn\'t load|not_found', '(8) its tag: ' + out.t54);
   expect(out.r55 && /Not found: No current listing on Relab\./.test(out.r55.text) && !/Couldn't load/.test(out.r55.text) && out.t55 === 'Not found|not_found', '(8) not found with why: ' + JSON.stringify([out.r55, out.t55]));
   expect(out.r56 && /Not found on Relab\./.test(out.r56.text) && !/Not found: Not found/.test(out.r56.text), '(8) not found, no why: ' + JSON.stringify(out.r56));
@@ -132,7 +132,7 @@ const SEED = () => ({
   before = JSON.stringify(H(await db(p), 'RB 57 Shown Road'));
   const rmOff = await rpc(p, 'agent_for_sale_remove', { p_appraisal: AP, p_id: h57.id });
   out.rmOff = rmOff.error && rmOff.error.message;
-  expect(out.rmOff === 'This appraisal isn\'t being prepared any more. Make an updated version to add homes', '(7) refused in the same words: ' + JSON.stringify(rmOff));
+  expect(out.rmOff === 'This appraisal isn\'t being prepared any more. Make an updated version to change its homes', '(7) refused in its own words (to change its homes): ' + JSON.stringify(rmOff));
   expect(JSON.stringify(H(await db(p), 'RB 57 Shown Road')) === before, '(7) nothing changed');
   await openPanel(p, AP);
   out.ap57 = await rowOf(p, h57.id); out.ap54 = await rowOf(p, h54.id);
