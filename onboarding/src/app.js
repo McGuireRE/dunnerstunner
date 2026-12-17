@@ -9679,7 +9679,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const it = String(item || '').replace(/\s+/g, ' ').trim(); if (!it) { atBtn(btn, 'Type the item first.', 'err'); return false; }
     FVS.extras ||= {}; (FVS.extras[name] ||= []); if (!FVS.extras[name].some(x => x.toLowerCase() === it.toLowerCase())) FVS.extras[name].push(it);
     try { localStorage.setItem('fvExtras', JSON.stringify(FVS.extras)); } catch (_) { }
-    const { error } = await bgRpc('agent_tap_extra', { p_list: name, p_item: it, p_on: true }).catch(e => ({ error: e }));
+    // the client's rpc has .then only (no .catch): awaited inside try, or the save throws before it is sent (17 Dec 2026)
+    let error = null; try { ({ error } = await bgRpc('agent_tap_extra', { p_list: name, p_item: it, p_on: true })); } catch (e) { error = e; }
     const msg = error ? (netErr(error) ? `Added on this phone. "${it}" joins your list for good once you have signal and add it again.` : 'Added here, but not to your list: ' + (error.message || error)) : `Added "${it}" to your list.`, kind = error && !netErr(error) ? 'err' : 'ok';
     atBtn(btn, msg, kind);
     return { msg, kind };
