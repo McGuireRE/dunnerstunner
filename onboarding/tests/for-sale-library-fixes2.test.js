@@ -162,7 +162,8 @@ const SEED = () => ({
   await listFind('Again Road', 'withdrawn');
   await p.click('#fsOpen-' + H_OLD); await wait(700);
   out.wdLine = await p.evaluate(() => { const e = document.getElementById('fsWdLine'); return e ? e.textContent : null; });
-  expect(out.wdLine === 'Its sale was taken off, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.', '(R4) the editor\'s line: ' + out.wdLine);
+  // (its own listing date made the sale stop fitting: worded so since the third review, never "Its sale was taken off")
+  expect(out.wdLine === 'Its sale no longer fits this listing, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.', '(R4) the editor\'s line: ' + out.wdLine);
   expect(!/You marked this home withdrawn/.test(await p.textContent('#fsEd')), '(R4) never "You marked this home withdrawn" for the list\'s own doing');
   await shot('auto_withdrawn_390');
   await listFind('Mine Road', 'withdrawn');

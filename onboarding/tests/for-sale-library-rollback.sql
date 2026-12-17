@@ -18,7 +18,7 @@ declare out text := ''; x text; j jsonb; e jsonb; n int; ok boolean; td date := 
   d5 uuid; d6 uuid; r1 uuid; r2 uuid; r3 uuid; r4 uuid; r5 uuid; r6 uuid; r7 uuid; r8 uuid; r9 uuid; c5 uuid; c6 uuid; c7 uuid; c8 uuid; c9 uuid; ca uuid;
   sa uuid; sb uuid; sc uuid; sd uuid; se uuid; sf uuid; tracked boolean;
   -- the third review's fixes
-  t1 uuid; t2 uuid; t3 uuid; t4 uuid; t5 uuid; t6 uuid; t7 uuid; t8 uuid; sg uuid; sh uuid; si uuid; sj uuid;
+  t1 uuid; t2 uuid; t3 uuid; t4 uuid; t5 uuid; t6 uuid; t7 uuid; t8 uuid; t9 uuid; sg uuid; sh uuid; si uuid; sj uuid; sk uuid; sl uuid;
 begin
   -- ── before 067: an appraisal sent with 066's sealing (look 12), holding a home for sale and a sale ──
   insert into public.agents (email, name) values ('rb-agent@example.com', 'RB Agent');
@@ -627,6 +627,21 @@ begin
   delete from public.market_sales where id = si;
   out := out || '(T1) the sale removed: the home that had it back on the market, no home marked with it: ' || (exists (select 1 from public.for_sale_homes where id = t6 and status = 'for_sale' and sale_id is null)
     and not exists (select 1 from public.for_sale_homes where sale_id = si)) || '; ';
+  -- (T1) what the market side reads (the browser tests' mock reads the same): only the sales filed under the home's address or listing
+  -- number, and the sale being checked; a sale corrected to the home's address is read from the home's own write or the correction's
+  -- recheck. Here the correction's recheck is held (deferred) while another sale at the address is filed
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
+    jsonb_build_object('address', '13 Rbtypo Rd', 'suburb', 'Rbvale', 'sold_on', (td - 2)::text, 'price', 544000))));
+  select id into sk from public.market_sales where address = '13 Rbtypo Rd';
+  insert into public.for_sale_homes (address, suburb, status, listed_on) values ('13 Rbreal Road', 'Rbvale', 'for_sale', td - 20) returning id into t9;
+  j := public.agent_sale_correct(sk, 'address', '"13 Rbreal Road"', 'RB typo');
+  j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(
+    jsonb_build_object('address', '13 Rbreal Road', 'suburb', 'Rbvale', 'sold_on', (td - 25)::text, 'price', 400000))));
+  select id into sl from public.market_sales where address = '13 Rbreal Road';
+  out := out || '(T1) the market side for a sale filed at the address (before the listing): reads only the sales filed there, so the home stays for sale: '
+    || exists (select 1 from public.for_sale_homes where id = t9 and status = 'for_sale') || '; ';
+  set constraints public.sale_corrections_for_sale immediate; set constraints public.sale_corrections_for_sale deferred;
+  out := out || '(T1) the correction''s own recheck then marks it sold: ' || exists (select 1 from public.for_sale_homes where id = t9 and status = 'sold' and sale_id = sk) || '; ';
   -- (T2) the list keeps an older listing as withdrawn because Tim removed its sale: recorded and told as such, with its newer listing open
   insert into public.for_sale_homes (address, suburb, status, listed_on) values ('11 Rbgone Road', 'Rbvale', 'for_sale', td - 60) returning id into t7;
   j := public.agent_sales_import(jsonb_build_object('format', 'mre.sales/1', 'source', 'reinz', 'sales', jsonb_build_array(

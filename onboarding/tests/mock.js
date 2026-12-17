@@ -1531,7 +1531,13 @@ function fsSales(ids){ const raw=Object.fromEntries(MSL().map(s=>[s.id,s]));
 function fsFits(h,s){ const k=slAddrKey(h.address,h.suburb), sk=s.addr_key;
   return !!((s.listing_id&&s.listing_id===h.listing_id)||(sk&&sk===k))&&s.sold_on>=(h.listed_on||fsDay(h.created_at))&&!(h.not_sale_ids||[]).includes(s.id)
     &&!(DB.for_sale_homes||[]).some(o=>o.sale_id===s.id&&o.id!==h.id); }
-function fsMatch(h){ const c=fsSales(null).filter(s=>fsFits(h,s)).sort((x,y)=>(x.sold_on<y.sold_on?1:x.sold_on>y.sold_on?-1:0)||(x.created_at<y.created_at?1:x.created_at>y.created_at?-1:0)||(x.id<y.id?1:-1));
+// Candidates as for_sale_sold_match reads them: from a write to the home (no pSale), every sale as corrected (the SQL also reads the
+// sales Tim corrected to its address or listing number); from the market side (pSale: for_sale_sales_recheck), ONLY the sales filed
+// under the home's address or listing number as REINZ filed them, plus the sale being checked, so a test sees what the SQL would miss
+function fsMatch(h,pSale){ const k=slAddrKey(h.address,h.suburb);
+  const ids=pSale?MSL().filter(s=>s.id===pSale||(k&&slAddrKey(s.address,s.suburb)===k)||(h.listing_id&&s.listing_id===h.listing_id)).map(s=>s.id):null;
+  if(ids&&!ids.length) return null;
+  const c=fsSales(ids).filter(s=>fsFits(h,s)).sort((x,y)=>(x.sold_on<y.sold_on?1:x.sold_on>y.sold_on?-1:0)||(x.created_at<y.created_at?1:x.created_at>y.created_at?-1:0)||(x.id<y.id?1:-1));
   return c.length?c[0].id:null; }
 // for_sale_homes_rules (before insert or update): a sold row whose own address, suburb, listing number, listing date or not_sale_ids changed
 // is checked against its sale again (as corrected), and loses it when it no longer fits; a sale cleared from a sold row puts it back on the
@@ -1541,16 +1547,21 @@ function fsRules(h,old){
   if(old&&old.status==='sold'&&h.status==='sold'&&h.sale_id&&h.sale_id===old.sale_id&&['address','suburb','listing_id','listed_on','not_sale_ids'].some(k=>!same(h[k]??null,old[k]??null))){
     const s=fsSales([h.sale_id])[0]; if(!s||!fsFits(h,s)) h.sale_id=null; }
   if(old&&old.status==='sold'&&h.status==='sold'&&old.sale_id&&!h.sale_id){ h.status=FSH().some(x=>x.id!==h.id&&fsOpen(x)&&x.addr_key===slAddrKey(h.address,h.suburb))?'withdrawn':'for_sale';
-    if(h.status==='withdrawn') h.field_sources=Object.assign({},h.field_sources||{},{withdrawn:{source:'auto',at:now()}}); }
+    // why: sale_removed when the sale is gone from market_sales (Tim removed it), else no_longer_fits
+    if(h.status==='withdrawn') h.field_sources=Object.assign({},h.field_sources||{},{withdrawn:{source:'auto',at:now(),why:MSL().some(s=>s.id===old.sale_id)?'no_longer_fits':'sale_removed'}}); }
   if(h.status!=='offered'){ h.offered_for=null; h.offered_for_more=[]; }
   if(h.status!=='sold'){ h.sale_id=null; h.sold_marked_at=null; }
   if(h.status==='for_sale'){ const sid=fsMatch(h); if(sid) Object.assign(h,{status:'sold',sale_id:sid,sold_marked_at:now()}); }
   h.addr_key=slAddrKey(h.address,h.suburb); }
-// every update of a row, as an UPDATE statement: the open-address and listing-number keys checked (as the unique indexes), then the rules
+// every update of a row, as an UPDATE statement: the open-address and listing-number keys checked (as the unique indexes), then the rules;
+// then for_sale_homes_released (after update, when the row let go of a sale): that sale matched again from the market side, so another
+// home for sale with its address or listing number takes it at once
 function fsWrite(h,patch){ const old=JSON.parse(JSON.stringify(h)), n=Object.assign({},h,patch), k=slAddrKey(n.address,n.suburb);
   if(fsOpen(n)&&k&&FSH().some(x=>x.id!==h.id&&fsOpen(x)&&x.addr_key===k)) throw Object.assign(new Error('duplicate key value violates unique constraint "for_sale_homes_open_key"'),{code:'23505'});
   if(n.listing_id&&FSH().some(x=>x.id!==h.id&&x.listing_id===n.listing_id)) throw Object.assign(new Error('duplicate key value violates unique constraint "for_sale_homes_listing_key"'),{code:'23505'});
-  Object.assign(h,patch,{updated_at:now()}); fsRules(h,old); return h; }
+  Object.assign(h,patch,{updated_at:now()}); fsRules(h,old);
+  if(old.sale_id&&h.sale_id!==old.sale_id) fsRecheck([old.sale_id]);
+  return h; }
 const FS_FIGS=['method','price','listed_on','bedrooms','bathrooms','living_areas','floor_m2','land_m2','cv','agency','ad_text'], FS_TXT=['method','agency','ad_text'];
 const fsToday=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
 const fsDay=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
@@ -1588,13 +1599,15 @@ function fsMediaHook(m){ if(!m.comp_id) return; const c=(DB.appraisal_comps||[])
 // sale_corrections_for_sale (after a correction is made, replaced or cleared; deferred to the end of the save, so here once the save is
 // done): for each sale named, read as corrected, a home this sale marked sold that it no longer fits loses it (the rules put it back on the
 // market), then each home for sale (never one only offered) with its listing number or address takes its newest fitting sale. Releases
-// first (sold rows before rows for sale), then by id, so a sale moving between homes always reaches the second.
+// first (sold rows before rows for sale), then by id, so a sale moving between homes always reaches the second. A home whose write meets
+// a unique key (a race) is skipped and left as it was.
 function fsRecheck(ids){ if(!ids||!ids.length) return;
   fsSales(ids).forEach(x=>{
     FSH().filter(h=>(h.status==='for_sale'&&((x.listing_id&&h.listing_id===x.listing_id)||(x.addr_key&&h.addr_key===x.addr_key)))||(h.status==='sold'&&h.sale_id===x.id))
-      .sort((p,q)=>((q.status==='sold')-(p.status==='sold'))||(p.id<q.id?-1:1)).forEach(h=>{
+      .sort((p,q)=>((q.status==='sold')-(p.status==='sold'))||(p.id<q.id?-1:1)).forEach(h=>{ try{
         if(h.status==='sold'&&h.sale_id===x.id){ if(!fsFits(h,x)) fsWrite(h,{sale_id:null}); }
-        else if(h.status==='for_sale'){ const sid=fsMatch(h); if(sid) fsWrite(h,{status:'sold',sale_id:sid,sold_marked_at:now()}); } }); }); }
+        else if(h.status==='for_sale'){ const sid=fsMatch(h,x.id); if(sid) fsWrite(h,{status:'sold',sale_id:sid,sold_marked_at:now()}); } }
+        catch(e){ if(e.code!=='23505') throw e; } }); }); }
 function fsSoldHook(s){ fsRecheck([s.id]); }
 // the sales a correction applies to (sale_corrections_for_sale): its own sale; or, made on the property, every sale of the property from
 // that sale on. Only the fields matching reads.
@@ -1612,7 +1625,9 @@ function fsJson(h){ const td=fsToday(); let sale=null;
   const since=[h.listed_on,h.checked_on,fsDay(h.created_at)].filter(Boolean).sort().pop();
   return {id:h.id,address:h.address,suburb:h.suburb,status:h.status,listing_id:h.listing_id,offered_for:h.offered_for,method:h.method,price:h.price,listed_on:h.listed_on,bedrooms:h.bedrooms,bathrooms:h.bathrooms,living_areas:h.living_areas,
     floor_m2:h.floor_m2,land_m2:h.land_m2,cv:h.cv,agency:h.agency,ad_text:h.ad_text,source:h.source,source_url:h.source_url,gathered_at:h.gathered_at,note:h.note,checked_on:h.checked_on,created_at:h.created_at,sold_marked_at:h.sold_marked_at,
-    corrected:Object.keys(h.field_sources||{}).filter(k=>(h.field_sources[k]||{}).corrected===true).sort(),days,new:h.status==='offered',withdrawn_by:h.status==='withdrawn'?(((h.field_sources||{}).withdrawn||{}).source||'tim'):null,ask:h.status==='for_sale'&&slDays(td,since)>=84,
+    corrected:Object.keys(h.field_sources||{}).filter(k=>(h.field_sources[k]||{}).corrected===true).sort(),days,new:h.status==='offered',withdrawn_by:h.status==='withdrawn'?(((h.field_sources||{}).withdrawn||{}).source||'tim'):null,
+    withdrawn_why:h.status==='withdrawn'&&((h.field_sources||{}).withdrawn||{}).source==='auto'?(h.field_sources.withdrawn.why||'sale_removed'):null,
+    newer_open:h.status==='withdrawn'&&FSH().some(x=>x.id!==h.id&&fsOpen(x)&&x.addr_key&&x.addr_key===slAddrKey(h.address,h.suburb)),ask:h.status==='for_sale'&&slDays(td,since)>=84,
     appraisals:new Set((DB.appraisal_comps||[]).filter(c=>c.for_sale_id===h.id).map(c=>c.appraisal_id)).size,photos_n:fsPhotos(h).length,sale}; }
 const FS_RPCS=['agent_for_sale_list','agent_for_sale_near','agent_comp_from_for_sale','agent_for_sale_save','agent_for_sale_offer','agent_for_sale_needs','agent_comp_for_sale_swap','agent_comp_sold_seen'];
 function fsRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only');

@@ -14850,6 +14850,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       acts: [{ label: 'Show it as a recent sale', primary: true, said: 'Now a recent sale on that appraisal, with the Sales library\'s figures. Your wording is kept: check it still reads right.', run: async () => { const { error } = await sb.rpc('agent_comp_for_sale_swap', { p_comp: x.comp_id }); if (error) throw error; } },
         { label: 'Leave it', said: 'Left as For sale now.', run: async () => { const { error } = await sb.rpc('agent_comp_sold_seen', { p_comp: x.comp_id }); if (error) throw error; } }] }));
   }
+  // an older listing the list itself kept as withdrawn while its newer listing is still open: Back on the market can't be used on it
+  const fsAutoHeld = h => h.status === 'withdrawn' && h.withdrawn_by === 'auto' && h.newer_open === true;
   let FS_FILTER = { status: 'for_sale', q: '', page: 0 }, FS_OPEN = null;
   const FS_FILTERS = [['for_sale', 'For sale'], ['to_check', 'To check'], ['sold', 'Sold'], ['withdrawn', 'Withdrawn'], ['all', 'All']];
   async function viewForSaleList(keep, flash) {
@@ -14868,7 +14870,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" data-nodirty value="${esc(val == null ? '' : val)}"${o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
     const editor = h => `<div class="card tight fs-ed" id="fsEd" data-fs-ed="${esc(h.id)}">
         ${h.status === 'sold' ? `<p class="small" style="margin:0 0 6px" id="fsSoldLine">${h.sale ? `Sold for ${esc(APPR.dollars(h.sale.price))} on ${esc(fsLong(h.sale.sold_on))}, from the Sales library.` : 'Marked sold.'}</p>` : ''}
-        ${h.status === 'withdrawn' ? `<p class="small" style="margin:0 0 6px" id="fsWdLine">${h.withdrawn_by === 'auto' ? 'Its sale was taken off, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.' : 'You marked this home withdrawn. It is no longer offered on your appraisals.'}</p>` : ''}
+        ${h.status === 'withdrawn' ? `<p class="small" style="margin:0 0 6px" id="fsWdLine">${h.withdrawn_by === 'auto' ? `${h.withdrawn_why === 'no_longer_fits' ? 'Its sale no longer fits this listing' : 'Its sale was taken off'}, and the home is on your list again under a newer listing, so this older listing is kept as withdrawn.` : 'You marked this home withdrawn. It is no longer offered on your appraisals.'}</p>` : ''}
+        ${fsAutoHeld(h) ? '<p class="small" style="margin:0 0 6px" id="fsNewerLine">Its newer listing is on your list.</p>' : ''}
         ${h.status === 'sold' ? '<p class="small" style="margin:0 0 6px" id="fsNotSold">Not this home\'s sale? Tap Back on the market: that sale will never mark it sold again.</p>' : ''}
         ${h.ask ? `<p class="small" style="margin:0 0 6px" id="fsAskLine">Still for sale? It has been on the market ${esc(String(h.days != null && h.days >= 84 ? h.days : 84))}+ days without a sale coming in.</p>` : ''}
         <div class="row2">${inp('fsAddr', 'Address', h.address)}${inp('fsSub', 'Suburb', h.suburb)}</div>
@@ -14879,7 +14882,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="row2">${inp('fsFloor', 'Floor area (m²)', h.floor_m2, { num: 1 })}${inp('fsLand', 'Land (m²)', h.land_m2, { num: 1 })}</div>
         <label class="f" for="fsNote">Your private note <span class="opt">(only you see this)</span></label><textarea id="fsNote" rows="2" data-nodirty>${esc(h.note || '')}</textarea>
         <p class="small" style="margin:6px 0 0">A figure you change here is kept as your correction: a pack brought in later never changes it.${(h.corrected || []).length ? ' Corrected so far: ' + esc(fsAnd(h.corrected.map(f => FS_FIELD[f] || f))) + '.' : ''}</p>
-        <div class="toolbar"><button class="btn primary" type="button" id="fsSave">Save</button>${h.status === 'for_sale' ? '<button class="btn ghost" type="button" id="fsStill">Still for sale</button><button class="btn ghost" type="button" id="fsWd">Withdrawn</button>' : ''}${h.status === 'withdrawn' || h.status === 'sold' ? '<button class="btn ghost" type="button" id="fsBack">Back on the market</button>' : ''}${fsHomesBtn(h)}</div></div>`;
+        <div class="toolbar"><button class="btn primary" type="button" id="fsSave">Save</button>${h.status === 'for_sale' ? '<button class="btn ghost" type="button" id="fsStill">Still for sale</button><button class="btn ghost" type="button" id="fsWd">Withdrawn</button>' : ''}${(h.status === 'withdrawn' && !fsAutoHeld(h)) || h.status === 'sold' ? '<button class="btn ghost" type="button" id="fsBack">Back on the market</button>' : ''}${fsHomesBtn(h)}</div></div>`;
     const item = h => `<li class="fs-item" data-fs="${esc(h.id)}" data-status="${esc(h.status)}"><button type="button" class="fs-row" data-fs-open="${esc(h.id)}" id="fsOpen-${esc(h.id)}" aria-expanded="${FS_OPEN === h.id}">
         <span class="fs-what"><strong translate="no">${esc(h.address)}</strong><span class="small"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}${esc(line(h))}</span></span>${fsTagHTML(h)}</button>
         ${h.status === 'sold' && h.sale ? `<p class="small fs-sale" style="margin:0 0 8px">${plink('appraisals/sales/' + h.sale.id, 'See the sale in the Sales library', 'btn link')}</p>` : ''}${FS_OPEN === h.id ? editor(h) : ''}</li>`;
