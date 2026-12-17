@@ -39,9 +39,21 @@
       return j && typeof j === 'object' ? j : { ok: false, reason: 'network' };
     } catch (_) { return { ok: false, reason: 'network' }; }
   }
-  const sorry = j => j && j.error ? j.error : ({ busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
+  // a name as a phone types it: curly apostrophes, other hyphens and a non-breaking space made plain (the database does the same)
+  const cleanName = v => String(v || '').replace(/[\u2019\u2018\u02BC]/g, "'").replace(/[\u2010\u2011\u2013]/g, '-').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+  const NAME_OK = /^\p{L}[\p{L} .'-]{0,59}$/u;
+  const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
+  // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old,
+  // and at least 3 seconds old, so a fresh one is given a moment before the form goes)
+  let stampAt = 0;
+  async function freshStamp() {
+    if (D && D.stamp && Date.now() - stampAt < 12 * 3600e3) return D.stamp;
+    const j = await call({ action: 'open' });
+    if (j && j.ok === true && j.stamp) { D.stamp = j.stamp; stampAt = Date.now(); await new Promise(r => setTimeout(r, 3500)); }
+    return (D && D.stamp) || '';
+  }
   let D = null, mode = '', E = [], bySlug = new Map(), cur = null, sel = null, bands = [], showAll = false, DMED = 0, cutISO = '';
   const P = {}, askedPhotos = new Set(), seenSuburb = new Set();
   const main = $('main');
@@ -138,11 +150,13 @@
     $('wallForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const f = ev.target, err = $('wallErr'), go = $('wallGo');
-      const v = { action: 'signup', first_name: f.elements.first_name.value.trim(), last_name: f.elements.last_name.value.trim(), email: f.elements.email.value.trim(), mobile: f.elements.mobile.value.trim(),
-        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', consent: f.elements.consent.checked, via, tag, stamp: D.stamp || '', website: f.elements.website.value };
-      const miss = !v.first_name || !v.last_name ? 'Please add your first and last name' : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'Please check your email address' : !/[0-9]{7}/.test(v.mobile.replace(/\D/g, '')) ? 'Please add your mobile number' : '';
+      const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(), mobile: f.elements.mobile.value.trim(),
+        mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', consent: f.elements.consent.checked, via, tag, stamp: '', website: f.elements.website.value };
+      const miss = !v.first_name || !v.last_name ? 'Please add your first and last name' : !NAME_OK.test(v.first_name) || !NAME_OK.test(v.last_name) ? 'Please check your name: letters only'
+        : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'Please check your email address' : !/[0-9]{7}/.test(v.mobile.replace(/\D/g, '')) ? 'Please add your mobile number' : '';
       if (miss) { err.textContent = miss; err.hidden = false; return; }
       err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      v.stamp = await freshStamp();
       const j = await call(v);
       go.disabled = false; go.textContent = 'Email me the report';
       if (!j || j.ok !== true) { err.textContent = sorry(j); err.hidden = false; return; }
@@ -156,7 +170,7 @@
       <p class="small">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
       <p><button class="btn ghost" type="button" id="again">Send it again</button> <button class="btn ghost" type="button" id="other">Use a different email</button></p><p class="small" id="againMsg" role="status"></p></div>`;
     $('sentH').focus();
-    $('again').addEventListener('click', async () => { $('again').disabled = true; const j = await call(lastForm); $('againMsg').textContent = j && j.ok ? 'Sent again.' : sorry(j); });
+    $('again').addEventListener('click', async () => { $('again').disabled = true; lastForm.stamp = await freshStamp(); const j = await call(lastForm); $('againMsg').textContent = j && j.ok ? 'Sent again.' : sorry(j); });
     $('other').addEventListener('click', () => wall());
   }
 
@@ -270,6 +284,9 @@
     let band = $('moreBand');
     if (!band) { main.insertAdjacentHTML('afterend', '<section class="band" id="moreBand"><div class="wrap more-steps" id="moreSteps"></div></section>'); band = $('moreBand'); }
     const m = D.more || {};
+    // on a shared device: forget the link here and go back to the open page
+    const forget = `<p class="small forget">Not ${esc(D.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>`;
+    if (m.off) { $('moreSteps').innerHTML = forget; wireForget(); return; }
     $('moreSteps').innerHTML = `<div class="card soft"><h3>Want it about your own street?</h3>
       ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${esc(privacyName.split(' ')[0])} can pick out the sales most like your home for you.</p>`}
       <form id="moreForm" novalidate>${m.address ? '' : '<label class="f" for="ad">Your address</label><input class="t" id="ad" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Mornington">'}
@@ -277,7 +294,8 @@
       <p class="err" id="moreErr" role="alert" hidden></p><p class="ok" id="moreOk" role="status" hidden></p>
       <button class="btn" type="submit" id="moreGo" style="margin-top:12px">Save</button></form></div>
       <div class="card"><h3>Prefer a proper written appraisal?</h3><p>${esc(privacyName.split(' ')[0])} will come and see the home. No cost.</p>
-      ${m.call ? `<p class="ok" role="status">Thanks. ${esc(privacyName.split(' ')[0])} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${esc(privacyName.split(' ')[0])} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>`;
+      ${m.call ? `<p class="ok" role="status">Thanks. ${esc(privacyName.split(' ')[0])} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${esc(privacyName.split(' ')[0])} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${forget}`;
+    wireForget();
     $('moreForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const ad = $('ad') ? $('ad').value.trim() : '', wh = $('wh').value, err = $('moreErr');
@@ -295,6 +313,9 @@
     });
   }
   const more = p => call(Object.assign({ action: 'more', token }, p));
+  function wireForget() {
+    $('forget').addEventListener('click', () => { kept.set(''); token = ''; history.replaceState(null, '', location.pathname + location.search); location.reload(); });
+  }
 
   /* ───────── moving about ───────── */
   function route(first) {
@@ -338,7 +359,7 @@
   async function open(note) {
     const j = await call({ action: 'open' });
     if (!j || j.ok !== true) { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; return; }
-    D = j; look(j.look); teaser(note); route(true);
+    D = j; stampAt = Date.now(); look(j.look); teaser(note); route(true);
   }
   start();
 })();

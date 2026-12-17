@@ -29,11 +29,12 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 const CONSENT = "Send me Tim's monthly Dunedin market update by email. Unsubscribe any time.";
-let calls = [], live = true, more = { address: false, timing: null, call: false };
+let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false;
 function fake(b) {
   calls.push(b);
-  if (b.action === 'open') return { ok: true, from: yearAgo, to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, consent_words: CONSENT, stamp: '1797539305950.e8baebe4a3031e63d863a6229527794b' };
+  if (b.action === 'open') return { ok: true, from: yearAgo, to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, consent_words: CONSENT, stamp: String(1797539305950 + stampN++) + '.e8baebe4a3031e63d863a6229527794b' };
   if (b.action === 'signup') return { ok: true };
+  if (b.action === 'report' && reportErr) return { ok: false, reason: 'error' };
   if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more } : { ok: false, reason: 'closed' };
   if (b.action === 'photos') { const p = {}; (b.ids || []).forEach(id => { p[id] = [SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/a.jpg?token=t', SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/b.jpg?token=t']; }); return { ok: true, photos: p }; }
   if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; return { ok: true, more }; }
@@ -198,6 +199,60 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
       expect(p.url() === host + '/sales-report/?from=print' && calls.some(c => c.action === 'report' && c.token === TOK), 'the shell sends ' + start.split('#')[0] + ' to the page, with its tag and link: ' + p.url());
       await ctx.close();
     }
+    // ── review fixes ──
+    // a name typed on an iPhone: O’Neill (curly apostrophe) and a non-breaking hyphen are taken, sent plain; anything else checked on the page
+    calls = [];
+    ({ ctx, p, perr } = await open({}));
+    await p.waitForSelector('#wallForm');
+    await p.fill('#fn', 'Rb<b>'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901');
+    await p.click('#wallGo');
+    expect(/check your name/.test(await p.textContent('#wallErr')) && !calls.some(c => c.action === 'signup'), 'wall: a name that is not letters is checked on the page');
+    await p.fill('#fn', 'Rbtest\u2011Ann'); await p.fill('#ln', 'O\u2019Neill');
+    await p.click('#wallGo'); await p.waitForSelector('#sentH');
+    const su3 = calls.find(c => c.action === 'signup');
+    expect(su3 && su3.first_name === 'Rbtest-Ann' && su3.last_name === "O'Neill", 'wall: O\u2019Neill and a non-breaking hyphen, as a phone types them, are sent plain: ' + JSON.stringify(su3 && [su3.first_name, su3.last_name]));
+    // a page left open over 12 hours asks for a fresh form stamp before "Send it again" (and waits a moment so the door takes it)
+    calls = [];
+    await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 13 * 3600e3; });
+    await p.click('#again'); await p.waitForFunction(() => /Sent again/.test(document.querySelector('#againMsg').textContent), null, { timeout: 15000 });
+    const ai = calls.findIndex(c => c.action === 'open'), si = calls.findIndex(c => c.action === 'signup');
+    expect(ai >= 0 && si > ai && calls[si].stamp !== su3.stamp && /^\d{13}\./.test(calls[si].stamp), 'sent again after 12 hours: a fresh stamp asked for first: ' + calls.map(c => c.action).join(','));
+    expect(!perr.length, 'review fixes, wall: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // and so does the form itself
+    calls = [];
+    ({ ctx, p, perr } = await open({}));
+    await p.waitForSelector('#wallForm');
+    await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 13 * 3600e3; });
+    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901');
+    const first = calls.find(c => c.action === 'open');
+    await p.click('#wallGo'); await p.waitForSelector('#sentH', { timeout: 15000 });
+    const opens = calls.filter(c => c.action === 'open'), su4 = calls.find(c => c.action === 'signup');
+    expect(opens.length === 2 && su4 && su4.stamp !== '' && calls.indexOf(su4) > calls.indexOf(opens[1]), 'the form after 12 hours: a fresh stamp first: ' + calls.map(c => c.action).join(','));
+    await ctx.close();
+    // a database error while opening the report: said plainly, and the link is kept on this device
+    reportErr = true; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('main .err');
+    expect(/Something went wrong\. Please try again\./.test(await p.textContent('main .err')) && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK
+      && !!(await p.$('main button.btn')) && !calls.some(c => c.action === 'open'), 'report error: said plainly, the link kept, a Try again button');
+    await ctx.close(); reportErr = false;
+    // "Not you? Forget this link": the kept link goes and the open page comes back
+    calls = [];
+    ({ ctx, p, perr } = await open({ url: URL0 + '#r=' + TOK }));
+    await p.waitForSelector('#forget');
+    expect(/Not Robin\?/.test(await p.textContent('.forget')), 'report: "Not Robin? Forget this link on this device"');
+    await p.click('#forget'); await p.waitForSelector('#wallForm');
+    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null && calls.some(c => c.action === 'open'), 'forget: the link gone from this device, back to the open page');
+    expect(!perr.length, 'forget: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // a lead Tim no longer has: the report still opens, the optional steps are off, forgetting still offered
+    const keep = more; more = { address: false, timing: null, call: false, off: true };
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#forget');
+    expect(!(await p.$('#moreForm')) && !(await p.$('#callMe')) && !!(await p.$('#subList')), 'a lead that is gone: the report, no optional steps');
+    await ctx.close(); more = keep;
+
     // a link that isn't live
     live = false; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK }));
