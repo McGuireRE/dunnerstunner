@@ -135,15 +135,17 @@ create function public.report_groups() returns jsonb language sql stable securit
 $$;
 -- what every visitor sees around the report: the header Tim chose for the Claude page (the Botanical gardens aerial clip from his
 -- header library; his default clip if that one is gone), the review he chose (his default: the newest ticked five-star review if that
--- one is gone), and his public contact (site_profile_public: off means off)
+-- one is gone), and his public contact with his picture and About (site_profile_public: off means off; the pictures are in the public
+-- site-public bucket)
 create function public.report_look() returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'header', (select jsonb_build_object('path', h.path, 'still', h.still_path, 'credit', h.credit, 'mime', h.mime_type) from public.header_clips h
                 where h.archived_at is null order by (h.id = '7f3a5aac-d78e-4150-b36b-0b34b046f860'::uuid or h.title = 'Botanical gardens aerial') desc, h.is_default desc, h.sort_order, h.created_at limit 1),
     'review', (select jsonb_build_object('reviewer', r.reviewer, 'rating', r.rating, 'on', r.reviewed_on, 'body', r.body) from public.tim_reviews r
                 where r.ticked and r.removed_at is null and r.rating = 5 order by (r.id = '6c0d5a35-0d60-43aa-8af9-dc35e2324651'::uuid) desc, r.reviewed_on desc, r.id limit 1),
-    'contact', (select jsonb_build_object('name', p->>'name', 'licence', p->>'licence', 'phone', p->>'phone', 'email', p->>'email',
-                  'about', jsonb_build_object('heading', left(coalesce(p->'about'->'tim'->>'heading', ''), 120), 'body', left(coalesce(p->'about'->'tim'->>'body', ''), 4000))) from public.site_profile_public() p))
+    'contact', (select jsonb_build_object('name', p->>'name', 'licence', p->>'licence', 'phone', p->>'phone', 'email', p->>'email', 'photo_path', p->>'photo_path',
+                  'about', jsonb_build_object('heading', left(coalesce(p->'about'->'tim'->>'heading', ''), 120), 'body', left(coalesce(p->'about'->'tim'->>'body', ''), 4000),
+                    'image_path', p->'about'->'tim'->>'image_path')) from public.site_profile_public() p))
 $$;
 -- the network's limit, and a hit recorded
 create function public.report_hit(p_kind text, p_net text) returns void language sql security definer set search_path = public as $$
@@ -230,7 +232,7 @@ end $$;
 -- signup: checks and records the sign-up (pending until the link is opened) and hands the edge function the link to email. A repeat
 -- with the same email is the same row: before the first open its details are the latest typed (a yes to the update is never taken
 -- back by an empty box); after it, nothing changes. Either way the same link is sent again, within the limits.
--- Answers: {ok, send, id, token, first_name, email} | {ok true, send false, reason already_sent | spam} | {ok false, reason busy_*}
+-- Answers: {ok, send, id, token, first_name, email, contact (for the email's sign-off)} | {ok true, send false, reason already_sent | spam} | {ok false, reason busy_*}
 create function public.report_public_signup(p jsonb, p_net text, p_spam boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); fn text; ln text; em text; mo text; mn text; ml text; vi text; tg text; yes boolean; age interval;
   s public.report_signups; nid uuid; mailn text;
@@ -285,7 +287,8 @@ begin
   end if;
   perform public.report_hit('report_signup', n);
   perform public.report_hit('report_send', mailn);
-  return jsonb_build_object('ok', true, 'send', true, 'id', s.id, 'token', public.report_token(s.id), 'first_name', s.first_name, 'email', s.email);
+  return jsonb_build_object('ok', true, 'send', true, 'id', s.id, 'token', public.report_token(s.id), 'first_name', s.first_name, 'email', s.email,
+    'contact', public.report_look()->'contact');
 end $$;
 
 -- the edge function's record of each email it sent (or failed to send): the link to the person, or Tim's one call request email

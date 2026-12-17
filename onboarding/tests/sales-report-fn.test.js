@@ -1,0 +1,146 @@
+// Tests of the sales-report edge function's request handling (fn/sales_report_handler.ts), with fakes for the database functions,
+// storage and email (nothing is ever sent). Covers: preflight and methods, body size, bad JSON, unknown actions; open (the network
+// passed through, the header as short-lived signed links with its credit, never a path); signup (only the form's fields passed, the
+// hidden field, a database refusal shown plainly and anything else hidden, the link emailed once to the address given with a link on
+// our own site only, the send recorded, a failed send said plainly, never the token in the answer, spam and already-sent told it
+// went with nothing sent); report and photos (tokens that aren't tokens never reach the database, photo paths signed and only ours,
+// at most 24); more (only the three answers passed, Tim emailed once at the email the database gives, the send recorded, no email
+// address on the profile recorded as an error); the email wording (plain, warm, no em dashes, the sign-off from Tim's profile).
+const path = require('path');
+(async () => {
+  const errs = [], out = {};
+  const expect = (ok, msg) => { if (!ok) errs.push(msg); };
+  const H = await import(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'));
+  const TOK = 'Zq3_kX9-aB4cD7eF0gH2iJ5kL8mN1oP6qR9sT3uV7wX';
+  const ID1 = '11111111-1111-4111-8111-111111111111', ID2 = '22222222-2222-4222-8222-222222222222', SID = '33333333-3333-4333-8333-333333333333';
+  const contact = { name: 'Rb Agent', licence: 'Licensed REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com' };
+  const look = { header: { path: 'clips/rb.mp4', still: 'stills/rb.jpg', credit: 'DunedinNZ' }, review: { reviewer: 'Rb T.', rating: 5, body: 'Rb words.' }, contact };
+  let calls = [], mails = [], signs = [], answer = {}, mailFail = false;
+  const db = async (fn, args) => {
+    calls.push([fn, args]);
+    if (answer[fn]) return answer[fn];
+    if (fn === 'report_public_open') return { data: { ok: true, homes: 2412, median: 640000, suburbs: { Rbvale: 3 }, groups: [], look, consent_words: 'Send me words.', stamp: '1797539305950.e8baebe4a3031e63d863a6229527794b' }, error: null };
+    if (fn === 'report_public_signup') return { data: { ok: true, send: true, id: SID, token: TOK, first_name: 'Robin', email: 'rb-robin@example.com', contact }, error: null };
+    if (fn === 'report_public_mailed') return { data: null, error: null };
+    if (fn === 'report_public_report') return args.p_token === TOK ? { data: { ok: true, first_name: 'Robin', rows: [[ID1, '1 Rb Street', 'Rbvale', '2026-12-01', 600000, 3, 120, 500, 20, 2]], groups: [], look, more: {} }, error: null } : { data: { ok: false, reason: 'closed' }, error: null };
+    if (fn === 'report_public_photos') return { data: { ok: true, photos: { [ID1]: ['sales/rb/1a.jpg', 'sales/rb/1b.jpg'], [ID2]: [] } }, error: null };
+    if (fn === 'report_public_more') return { data: { ok: true, more: { address: false, timing: null, call: true }, call_new: true, id: SID, lead_id: ID2, tim_email: 'rb-agent@example.com', person: { name: 'Robin Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', via: 'print', tag: 'flyer', mainly: 'selling', address: '', timing: 'soon', consent: true } }, error: null };
+    return { data: null, error: { message: 'unknown' } };
+  };
+  const h = H.makeHandler({ cors: (req) => ({ 'Access-Control-Allow-Origin': H.SITES.includes(req.headers.get('Origin') || '') ? req.headers.get('Origin') : H.SITES[0] }), rpc: db,
+    sign: async (bucket, paths, secs) => { signs.push([bucket, paths, secs]); const o = {}; for (const p of paths) if (!p.includes('missing')) o[p] = 'https://rb.supabase.co/storage/v1/object/sign/' + bucket + '/' + p + '?token=t'; return o; },
+    mail: async (kind, msg) => { mails.push([kind, msg]); if (mailFail) throw new Error('SMTP down'); } });
+  const post = (body, headers) => h(new Request('https://x.supabase.co/functions/v1/sales-report', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'x-forwarded-for': '6.6.6.6, 203.0.113.7', Origin: 'https://portal.dunnerstunner.co.nz' }, headers || {}), body: typeof body === 'string' ? body : JSON.stringify(body) }));
+
+  let r = await h(new Request('https://x/f', { method: 'OPTIONS', headers: { Origin: 'https://packages.dunnerstunner.co.nz' } }));
+  expect(r.status === 200 && r.headers.get('Access-Control-Allow-Origin') === 'https://packages.dunnerstunner.co.nz', 'preflight answers our own site');
+  r = await h(new Request('https://x/f', { method: 'OPTIONS', headers: { Origin: 'https://evil.example.com' } }));
+  expect(r.headers.get('Access-Control-Allow-Origin') !== 'https://evil.example.com', 'another site is not let in');
+  r = await h(new Request('https://x/f', { method: 'GET' })); expect(r.status === 405, 'GET refused');
+  r = await post('not json'); expect(r.status === 400, 'bad JSON');
+  r = await post('[]'); expect(r.status === 400, 'an array');
+  r = await post({ action: 'drop' }); expect(r.status === 400, 'unknown action');
+  r = await post('x'.repeat(H.MAX_BODY + 1)); expect(r.status === 413, 'too big');
+  expect(!calls.length, 'none of that reached the database');
+
+  // open
+  r = await post({ action: 'open' }); let j = await r.json();
+  expect(j.ok === true && j.homes === 2412 && j.stamp && j.consent_words === 'Send me words.', 'open: the teaser');
+  expect(calls[0][0] === 'report_public_open' && calls[0][1].p_net === '203.0.113.7', 'open: the real network (the last X-Forwarded-For entry)');
+  expect(j.look.header && /^https:\/\/rb\.supabase\.co\/storage\/v1\/object\/sign\/header-library\/clips\/rb\.mp4/.test(j.look.header.video) && /stills\/rb\.jpg/.test(j.look.header.still) && j.look.header.credit === 'DunedinNZ', 'open: the header as signed links, with its credit');
+  expect(!JSON.stringify(j).includes('"clips/rb.mp4"') && signs[0][0] === 'header-library' && signs[0][2] <= 3600, 'open: never the stored path; links last an hour at most');
+  answer.report_public_open = { data: { ok: true, look: { header: { path: '../../etc', still: 'x' } } }, error: null };
+  r = await post({ action: 'open' }); j = await r.json(); expect(j.look.header === null, 'open: a path that is not a clip is never signed');
+  answer.report_public_open = { data: { ok: false, reason: 'busy_network' }, error: null };
+  r = await post({ action: 'open' }); j = await r.json(); expect(j.ok === false && j.reason === 'busy_network', 'open: busy');
+  answer.report_public_open = { data: null, error: { message: 'relation x does not exist' } };
+  r = await post({ action: 'open' }); j = await r.json(); expect(j.ok === false && !JSON.stringify(j).includes('relation'), 'open: an error stays hidden');
+  delete answer.report_public_open;
+
+  // signup
+  calls = []; mails = [];
+  const form = { action: 'signup', first_name: 'Robin', last_name: 'Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', mainly: 'selling', consent: true, via: 'print', tag: 'flyer', stamp: 'st', website: '', extra: 'SHOULD NOT PASS', token: TOK };
+  r = await post(form); j = await r.json();
+  expect(j.ok === true && Object.keys(j).length === 1, 'signup: just ok (never the token)');
+  const sc = calls.find(c => c[0] === 'report_public_signup');
+  expect(sc && sc[1].p_spam === false && sc[1].p_net === '203.0.113.7' && JSON.stringify(Object.keys(sc[1].p).sort()) === JSON.stringify(['consent', 'email', 'first_name', 'last_name', 'mainly', 'mobile', 'stamp', 'tag', 'via']) && sc[1].p.consent === 'true' && sc[1].p.via === 'print', 'signup: only the form\'s fields go to the database');
+  expect(mails.length === 1 && mails[0][0] === 'sales_report_link' && mails[0][1].to === 'rb-robin@example.com' && mails[0][1].subject === 'Your Dunedin Sales Report', 'signup: one email to the address given');
+  const html = mails[0][1].html;
+  expect(html.includes('href="https://portal.dunnerstunner.co.nz/sales-report/#r=' + TOK + '"'), 'signup: the link is on the site they signed up from, the token after #');
+  expect(html.includes('Hi Robin,') && html.includes("If you didn't ask for this") && html.includes('Rb Agent') && html.includes('021 000 0000') && !/\u2014|\u2013/.test(html), 'signup: warm plain wording, the sign-off from the profile, no dashes');
+  const mc = calls.find(c => c[0] === 'report_public_mailed');
+  expect(mc && mc[1].p_id === SID && mc[1].p_kind === 'link' && mc[1].p_error === null, 'signup: the send recorded');
+  mails = []; calls = [];
+  r = await post(form, { Origin: 'https://evil.example.com' }); await r.json();
+  expect(mails[0] && mails[0][1].html.includes('href="https://packages.dunnerstunner.co.nz/sales-report/#r='), 'signup from another site: the link is still on ours');
+  mails = []; calls = []; mailFail = true;
+  r = await post(form); j = await r.json(); mailFail = false;
+  expect(j.ok === false && /couldn't send the email/.test(j.error) && calls.some(c => c[0] === 'report_public_mailed' && c[1].p_error === 'SMTP down'), 'signup: a failed send said plainly and recorded');
+  mails = []; calls = [];
+  r = await post(Object.assign({}, form, { website: 'http://spam' })); j = await r.json();
+  expect(calls[0][1].p_spam === true, 'signup: the hidden field marks it');
+  mails = [];
+  answer.report_public_signup = { data: { ok: true, send: false, reason: 'spam' }, error: null };
+  r = await post(form); j = await r.json(); expect(j.ok === true && Object.keys(j).length === 1 && !mails.length, 'signup: spam told it went, nothing sent');
+  answer.report_public_signup = { data: { ok: true, send: false, reason: 'already_sent' }, error: null };
+  r = await post(form); j = await r.json(); expect(j.ok === true && !mails.length, 'signup: three links today already: told it went, nothing sent');
+  answer.report_public_signup = { data: null, error: { message: 'Please check your mobile number (for example 021 123 4567)' } };
+  r = await post(form); j = await r.json(); expect(r.status === 400 && j.error === 'Please check your mobile number (for example 021 123 4567)', 'signup: a refusal shown plainly');
+  answer.report_public_signup = { data: null, error: { message: 'duplicate key value violates unique constraint' } };
+  r = await post(form); j = await r.json(); expect(j.error === 'Something went wrong. Please try again in a minute.', 'signup: anything else hidden');
+  answer.report_public_signup = { data: { ok: false, reason: 'busy_network' }, error: null };
+  r = await post(form); j = await r.json(); expect(j.ok === false && j.reason === 'busy_network' && !mails.length, 'signup: busy');
+  delete answer.report_public_signup;
+
+  // report
+  calls = [];
+  for (const t of ['', 'short', TOK + '!', "x' or 1=1 --" + 'a'.repeat(31), 123, null]) { r = await post({ action: 'report', token: t }); j = await r.json(); expect(j.ok === false && j.reason === 'closed', 'not a token: closed ' + t); }
+  expect(!calls.length, 'tokens that aren\'t tokens never reach the database');
+  r = await post({ action: 'report', token: TOK }); j = await r.json();
+  expect(j.ok === true && j.rows.length === 1 && j.first_name === 'Robin' && j.look.header.video.includes('sign/header-library'), 'report: the rows and the signed header');
+  r = await post({ action: 'report', token: TOK.replace('Z', 'Y') }); j = await r.json(); expect(j.ok === false && j.reason === 'closed', 'report: a link that isn\'t live');
+
+  // photos
+  calls = []; signs = [];
+  r = await post({ action: 'photos', token: TOK, ids: [ID1, ID2, 'not-an-id', 5], suburb: 'saint-clair' }); j = await r.json();
+  const pc = calls.find(c => c[0] === 'report_public_photos');
+  expect(pc && JSON.stringify(pc[1].p_ids) === JSON.stringify([ID1, ID2]) && pc[1].p_suburb === 'saint-clair', 'photos: only ids passed');
+  expect(j.ok === true && j.photos[ID1].length === 2 && j.photos[ID1][0].includes('sign/sales-library/sales/rb/1a.jpg') && j.photos[ID2].length === 0, 'photos: signed links in order');
+  expect(signs[0][0] === 'sales-library' && signs[0][2] <= 3600, 'photos: the sales library, an hour at most');
+  answer.report_public_photos = { data: { ok: true, photos: { [ID1]: ['sales/rb/1a.jpg', 'other/x.jpg', 'sales/missing.jpg'] } }, error: null };
+  signs = []; r = await post({ action: 'photos', token: TOK, ids: [ID1] }); j = await r.json();
+  expect(j.photos[ID1].length === 1 && !signs[0][1].includes('other/x.jpg'), 'photos: only the sales folder is ever signed; one that will not sign is left out');
+  delete answer.report_public_photos;
+  calls = [];
+  r = await post({ action: 'photos', token: TOK, ids: Array.from({ length: 25 }, () => ID1) }); j = await r.json();
+  expect(j.ok === false && j.reason === 'too_many' && !calls.length, 'photos: more than 24 refused before the database');
+
+  // more
+  calls = []; mails = [];
+  r = await post({ action: 'more', token: TOK, call: true, address: '12 Rb Street', timing: 'soon', extra: 'x', consent: true }); j = await r.json();
+  const mo = calls.find(c => c[0] === 'report_public_more');
+  expect(mo && JSON.stringify(mo[1].p) === JSON.stringify({ address: '12 Rb Street', timing: 'soon', call: 'true' }), 'more: only the three answers passed');
+  expect(j.ok === true && j.more.call === true && !('tim_email' in j) && !('person' in j), 'more: the answer has nothing of Tim\'s or theirs');
+  expect(mails.length === 1 && mails[0][0] === 'sales_report_call' && mails[0][1].to === 'rb-agent@example.com' && mails[0][1].subject === 'Sales report: Robin Rbtest asked you to call', 'more: Tim emailed once, at his profile email');
+  const ch = mails[0][1].html;
+  expect(ch.includes('tel:02999999901') && ch.includes('the printed QR code (flyer)') && ch.includes('Mainly selling') && ch.includes('In the next 6 months') && ch.includes('Yes, ticked') && ch.includes('Needs you') && !/\u2014|\u2013/.test(ch), 'more: Tim\'s email says who, how to reach them and where they came in');
+  expect(calls.some(c => c[0] === 'report_public_mailed' && c[1].p_kind === 'call' && c[1].p_error === null), 'more: the call email recorded');
+  calls = []; mails = [];
+  answer.report_public_more = { data: { ok: true, more: { call: true } }, error: null };
+  r = await post({ action: 'more', token: TOK, call: true }); j = await r.json(); expect(j.ok === true && !mails.length, 'more: asked again: no second email');
+  answer.report_public_more = { data: { ok: true, more: { call: true }, call_new: true, id: SID, tim_email: null, person: {} }, error: null };
+  calls = []; r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
+  expect(j.ok === true && !mails.length && calls.some(c => c[0] === 'report_public_mailed' && /No email address/.test(c[1].p_error)), 'more: no email on the profile: recorded, nothing sent');
+  answer.report_public_more = { data: null, error: { message: 'Please add your street address, for example 12 Sample Street, Mornington' } };
+  r = await post({ action: 'more', token: TOK, address: 'x' }); j = await r.json(); expect(j.error && j.error.startsWith('Please add your street address'), 'more: a refusal shown plainly');
+  delete answer.report_public_more;
+
+  // the wording on its own
+  const le = H.linkEmail('<b>Rob</b>', 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, null);
+  expect(le.html.includes('&lt;b&gt;Rob&lt;/b&gt;') && !le.html.includes('<b>Rob'), 'the name is escaped');
+  expect(H.linkFor(new Request('https://x', { headers: { Origin: 'https://packages.dunnerstunner.co.nz' } }), TOK) === 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, 'the link on the onboarding site');
+  const fs = require('fs'), src = fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'), 'utf8') + fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report.ts'), 'utf8');
+  expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(src) && !/\b0[0-9]{1,2}[ -]?[0-9]{3}[ -]?[0-9]{3,4}\b/.test(src), 'no email address or phone number is written into the function: they come from the profile');
+  expect(/from "\.\/offer_public_handler\.ts"/.test(src) && /APP_ORIGINS/.test(src) && /sendMail/.test(src), 'the shared pieces reused: netOf, our sites, the one email sender');
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));
