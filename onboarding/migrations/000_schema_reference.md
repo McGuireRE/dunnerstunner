@@ -1256,3 +1256,105 @@ Additive: three new columns and two functions replaced with only what must chang
   exactly as before (tests/files/appraisal-core-b34e535.js).
 Tests: tests/compare-scale-rollback.js/.sql (local stand-in chain to 065; also meant for the practice run on live),
 tests/appraisal-compare-scale.test.js (the mock seals look 12 with the same step rule, never the chips).
+
+## 067_for_sale_library.sql (The For-sale list, 17 December 2026, revised the same day after three independent reviews, for Tim's 5:00pm ask to type in addresses and have their details loaded, and after a fifth and a sixth review; written and tested on the local stand-in chain to 066 only, NOT applied)
+Additive: one new table, two new columns, internal helpers and triggers, twelve functions for Tim, and one function replaced with only
+the two new columns. No existing row, policy, grant or trigger changes; sealing (`appraisal_snapshot_build`), `guard_appraisal_comp`,
+signing and fingerprints untouched.
+- `for_sale_homes`: one row per home for sale Tim has put on an appraisal (or typed in for one, or a pack offered for one). Address and suburb,
+  `addr_key` (generated, `sales_addr_key`), `listing_id` (unique when set), `status` offered | for_sale | sold | withdrawn,
+  `offered_for` (the appraisal a pack offered it for) and `offered_for_more` (uuid[]: other appraisals a later pack found it for), both
+  only while offered, the listing's figures (method, price, listed_on, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, agency,
+  ad_text), source relab | reinz | report | tim | comp, `field_sources` ({field: {source, at, corrected}}: a figure Tim corrected, or
+  typed on a comparable of his own, is never changed by a later pack; `sold`: {source tim, at, unmarked} when he said a sale wasn't this
+  home's; `withdrawn`: {source tim | auto, at, why}: auto when the list itself kept an older listing as withdrawn, why sale_removed (Tim removed the sale) | no_longer_fits; tim with why
+  removed when he removed a typed address from a panel), `photos` (paths of photos already filed on his appraisals, at most 30; never copied here), `note` (his), `sale_id`
+  (market_sales, while sold; on delete set null), `sold_marked_at`, `not_sale_ids` (uuid[]: sales he said aren't this home's, never used
+  to mark it again), `checked_on` (his last "Still for sale"), `fill_asked_at` (an address Tim typed, waiting for Claude to load its
+  details: only while offered; cleared when they arrive (`field_sources.fill` {source, at, not_found false}: where they were loaded
+  from), when Claude marks it not found (`field_sources.fill` {source, at, not_found true, why}), or when Tim ticks it or types it in). One open (offered or for sale) row per addr_key. RLS on: Tim reads; nobody
+  writes except the functions and triggers below. Never in market_sales, so never in the Sales library, medians, market figures or the
+  DwellHub send.
+- `appraisal_comps.for_sale_id` (the list row, on delete set null) and `appraisal_comps.sold_seen_at` (Tim's "Leave it"). Never sealed.
+- The rule for a home's sale (`for_sale_sale_fits`, one internal function both sides use; `for_sale_sold_match` picks the newest): the
+  sale, read as Tim's Sales library corrections leave it (`for_sale_sales(ids)`: the corrected address, suburb, their addr_key, sold_on
+  and listing_id, by the same rule as `sales_library_read`), has the row's listing number or its addr_key, sold on or after its
+  listed_on (else the NZ date it joined the list), isn't in not_sale_ids, and isn't marked on another row. Only a row with status
+  for_sale is matched, never one only offered. `for_sale_sold_match(h, sale)`: with no sale (a write to the home) its candidates are
+  the sales under its address or listing number as filed, sales corrected to its listing number, and the sales of properties whose
+  address or suburb Tim corrected; with a sale (the market side) that sale instead of the corrected ones.
+- Triggers: `for_sale_homes_rules` (before insert or update on for_sale_homes, before its touch trigger): a for_sale row whose sale is
+  already filed becomes sold, whichever way it got there (joined, ticked, corrected, back on the market); a sold row whose sale_id is
+  cleared (the sale removed, or no longer fitting) goes back to for_sale and is matched afresh, or to withdrawn if the home is on the
+  list again under a newer listing (field_sources.withdrawn source auto, why sale_removed when the sale is gone from market_sales, else
+  no_longer_fits); a sold row whose address, suburb, listing_id, listed_on or
+  not_sale_ids changes (on the list page or through a comparable) is checked against its sale again and loses it when it no longer
+  fits; offered_for(_more) and fill_asked_at only while offered, sale_id only while sold. `for_sale_homes_released` (after update on for_sale_homes,
+  when old.sale_id is set and sale_id changes; a plain after update, since the rules trigger clears sale_id without it in the SET list):
+  runs `for_sale_sales_recheck` for the sale the row let go of, so Back on the market, or Tim correcting the home's address, listing
+  number or listing date, gives it to another home for sale with its address or listing number at once. `appraisal_comps_b_forsale` (before
+  insert or update on appraisal_comps; after 054's `appraisal_comps_a_library`, before the guard): a listed comparable on a draft joins
+  the open row with its address (filling blanks) or makes one, figures from a comparable Tim typed marked as his; a linked one whose
+  figures Tim changes passes them to the list as his corrections, and a changed address or suburb too unless another open row has it.
+  `appraisal_media_for_sale` (after insert): a photo of a linked listed comparable is recorded on its row by path, one per file name.
+  `market_sales_for_sale` (after insert or update of listing_id, addr_key, sold_on, address, suburb) and `sale_corrections_for_sale`
+  (a constraint trigger after insert, update or delete on sale_corrections, deferred to the end of the transaction, so a correction
+  replaced in one save is read once; for the sales the old and new correction apply to: its own sale, or every sale of the property
+  from that sale on) both run `for_sale_sales_recheck(ids)`: a row each sale marked that it no longer fits loses it first, then each
+  for_sale row with its corrected listing number or address takes its newest fitting sale (releases before matches, so a sale moving
+  between homes reaches the second whatever the ids). The market trigger skips a sale with no correction and no home at its address or
+  listing number. The recheck skips a home whose write meets a unique_violation (only possible when two saves land at the same moment),
+  leaving it as it was, so the database's own message never reaches Tim: a sold home skipped this way keeps its sale until its address,
+  suburb, listing number, listing date or not-this-home's sales change, or the sale is filed again; a home for sale skipped this way is
+  matched at its next write, or when the sale is filed again. Neither writes market_sales or sale_corrections; `sales_correct_set` and `agent_sale_correct` are unchanged.
+- Tim's functions (security definer, `is_agent()`, granted to authenticated only; each says a double tap's unique_violation plainly):
+  `agent_for_sale_list(filter)` (status for_sale | to_check | sold | withdrawn | all, q, page: 50 rows a page; never an offered row nor
+  one Tim removed from a panel; counts from the table's
+  columns; the page's sales read in one `sales_library_read` call; to_check = for sale and 84+ days since the latest of listed_on,
+  checked_on and the day it joined the list), `agent_for_sale_near(appraisal)` (offered for this appraisal, in offered_for or
+  offered_for_more, then its suburb and the suburbs joined with it, then the rest of the homes for sale; never one on it, never one
+  offered only for other appraisals), `agent_comp_from_for_sale(appraisal, ids)` (adds them as listed comparables with their figures,
+  linked; returns the photos to copy, only one once the listing is over 12 months old: the cover, else the first; refused on a sent
+  appraisal; a typed address still waiting for its details is skipped: "Its details are still loading"), `agent_for_sale_save(id, fields)` (his corrections, address and suburb included, refused plainly when another open row has
+  that address; note; the answers still, withdrawn, back: from withdrawn, or from sold, which puts that sale in not_sale_ids; each
+  row as drawn carries withdrawn_by tim | auto, withdrawn_why sale_removed | no_longer_fits for auto, and newer_open: the page then
+  says "Its newer listing is on your list" and offers no Back on the market), `agent_for_sale_offer(appraisal, pack)` (an mre.comps/1 pack's homes for sale offered
+  for that appraisal, or a known one's uncorrected figures updated; one already offered for another appraisal stays so and gains this
+  one in offered_for_more; a home it can't read is reported in plain words, never the database's message; on the panel under the
+  "Paste a pack instead" fold), `agent_for_sale_request(appraisal, addresses text[])` ("Type in the addresses": up to 20, 3 to 300
+  characters, the suburb after the last comma (a city, postcode or country after it left off), else refused "Add the suburb, e.g. 14
+  Sample Street, Saint Clair"; each filed as offered for the appraisal and waiting; one already for sale not added again (already, with
+  on_this); one only offered with its figures (at least one number or date) offered here too and reported in already (offered true:
+  the panel ticks it ready), never put back to waiting; one only offered and still waiting, not found, or with no figure at all asked
+  again and offered here too; refused unless the
+  appraisal is a draft or ready: "This appraisal isn't being prepared any more. Make an updated version to add homes"; returns {asked,
+  already, refused}, each reason plainly), `agent_for_sale_waiting()` (for Claude's run, FOR-SALE-LOAD-RUN.md: every typed address still waiting on a draft or
+  ready appraisal, oldest first: id, address, suburb, appraisal_id), `agent_for_sale_fill(id, fields, source)` (for Claude's run: one
+  waiting address's method, price, listed_on, bedrooms, bathrooms, living_areas, floor_m2, land_m2, cv, agency, ad_text, listing_id,
+  source_url from relab (reinz accepted for when REINZ has been checked as a source; the run reads Relab only), each marked with that
+  source, fill_asked_at cleared, the source recorded in field_sources.fill; a field Tim corrected is kept; a listing number another row
+  has is left off; refused when nothing was read (no number or date: price, listed_on, bedrooms, bathrooms, living_areas, floor_m2,
+  land_m2 or cv; words, a link or a listing number alone are not a reading: "Nothing was read for it: mark it not found instead"),
+  when the listing date is in the future ("The date listed can't be in the future") or over 12 months ago ("The date listed is over
+  12 months ago, so it isn't a current listing: mark it not found instead"); or {not_found, why} (no why: "Not found on Relab"), and
+  the panel says "Not found: why" for a not-found reason, "Couldn't load: why" for any other (e.g. "Relab's page has changed"),
+  and offers "Type it in" and "Remove"; the same checks and plain words as
+  agent_for_sale_offer; the row stays offered until Tim ticks it; each row as drawn carries fill waiting | not_found, fill_why, and
+  fill_source relab | reinz once loaded or looked for, so the panel names only the source used, e.g. "Loaded from Relab"),
+  `agent_for_sale_remove(appraisal, id)` ("Remove" on a typed address still waiting or not found: offered for another appraisal too,
+  it only leaves this appraisal's panel; else withdrawn as Tim's removal, field_sources.withdrawn {source tim, at, why removed}, any
+  listing number let go, never on the list page; refused unless the appraisal is a draft or ready, as typing, in its own words
+  ("This appraisal isn't being prepared any more. Make an updated version to change its homes"; the panel shows no Remove then), and plainly on one with its figures, one already ticked, one removed already, or one not offered for
+  this appraisal),
+  `agent_for_sale_needs()` (appraisals with status draft or ready only: each listed comparable whose row has sold, until swapped or left;
+  one `sales_library_read` call), `agent_comp_for_sale_swap(comp)` and `agent_comp_sold_seen(comp)` (draft or ready only, refused
+  plainly otherwise).
+- `agent_appraisal_new_version` (066's text, live body md5 9e0bd5320534e025ce64bf2ccf3d7324) replaced: copies for_sale_id and
+  sold_seen_at too. Same grants.
+- Not done: existing listed comparables are not backfilled (they join when next saved, or in an updated version). A home withdrawn or
+  sold and listed again at the same address becomes a new row.
+Tests: tests/for-sale-library-rollback.js/.sql (local stand-in chain to 066; also meant for the practice run on live),
+tests/for-sale-library.test.js, tests/for-sale-library-fixes.test.js, tests/for-sale-library-fixes2.test.js and
+tests/for-sale-library-fixes3.test.js, tests/for-sale-library-load.test.js, tests/for-sale-library-fixes5.test.js (the fifth review's
+fixes on the panel) and tests/for-sale-library-run-note.test.js (the run note's own scripts against Relab-shaped pages) (the mock mirrors the table, triggers and functions, and reads the market side's candidates as the
+SQL does).

@@ -2034,6 +2034,44 @@ html.qa-on { overflow: hidden; }
 .sl-what .small { color: var(--muted); }
 .sl-pills { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 .sl-pager { align-items: center; justify-content: space-between; }
+/* 067: the For-sale list (Tim only): its page, and "For sale near this home" on the Comparables screen; phone first (nothing wider than
+   the screen at 390 px), light and dark from the theme's own colours */
+.fs-filter { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+.fs-filter .btn { margin: 0; min-height: 40px; padding: 6px 12px; }
+.fs-counts { margin: 0 0 8px; color: var(--muted); }
+.fs-flash { margin: 8px 0; color: var(--ok-text); }
+.fs-list, .cmp-fs-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; min-width: 0; }
+.fs-item { min-width: 0; }
+.fs-row { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; width: 100%; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-align: left; font: inherit; cursor: pointer; min-width: 0; }
+.fs-row:hover, .fs-row:focus-visible { border-color: var(--accent); }
+.fs-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.fs-what .small { color: var(--muted); }
+.fs-tag { flex: 0 0 auto; white-space: nowrap; }
+.fs-ed { margin: 8px 0 0; }
+.fs-ed input, .fs-ed textarea { max-width: 100%; }
+.fs .toolbar .btn, .cmp-fs .toolbar .btn { max-width: 100%; }
+.cmp-fs-head h4 { margin: 6px 0 0; }
+.cmp-fs-item { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-start; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); min-width: 0; }
+.cmp-fs-item > .choice { flex: 1 1 220px; min-width: 0; margin: 0; }
+.cmp-fs-item .ct, .cmp-fs-item .cd { overflow-wrap: anywhere; }
+.cmp-fs-side { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.cmp-fs-side .btn { margin: 0; min-height: 40px; padding: 6px 12px; }
+.cmp-fs-relab { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cmp-fs-relab h4 { margin: 0 0 4px; }
+.cmp-fs-line { margin: 0 0 6px; }
+.cmp-fs-line code { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); white-space: normal; overflow-wrap: anywhere; font-size: .92em; }
+/* 067: an address typed in and waiting for Claude, or not found: no tick box yet, laid out as a ticked row's text */
+.cmp-fs-what { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; }
+.cmp-fs-what .ct { font-weight: 500; }
+.cmp-fs-what .cd { color: var(--muted); font-size: .92em; }
+.cmp-fs-relab textarea { max-width: 100%; }
+.cmp-fs-wait { margin: 4px 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.cmp-fs-fold { margin-top: 10px; }
+.cmp-fs-fold summary { cursor: pointer; color: var(--accent); font-weight: 500; font-size: .92em; min-height: 40px; display: flex; align-items: center; }
+.cmp-fs-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.cmp-fs-sold { margin: 0 0 10px; }
+.cmp-fs-soldone + .cmp-fs-soldone { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+.needs .what .small { overflow-wrap: anywhere; }
 .sl-car-wrap { position: relative; margin: 12px 0; }
 .sl-car-wrap .apv-car { position: relative; margin: 0; border-radius: 12px; overflow: hidden; background: var(--bg); min-width: 0; }
 .sl-car-wrap .apv-car-strip { border-radius: 0; scrollbar-width: none; }
