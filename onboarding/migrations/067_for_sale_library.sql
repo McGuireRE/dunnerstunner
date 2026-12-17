@@ -3,7 +3,7 @@
 -- its sale; "Still for sale?" after 12 weeks rather than dropped. Homes come in from Relab only as Tim picks them for an appraisal, never
 -- a sweep of every listing. homes.co.nz is only ever a button Tim opens himself: nothing here reads it or any listing site.
 --
--- Additive only. One new table, two new nullable columns on appraisal_comps, four new triggers, new functions, and
+-- Additive only. One new table, two new nullable columns on appraisal_comps, four new triggers (and the table's touch trigger), new functions, and
 -- agent_appraisal_new_version replaced with only the two new columns added to the comparables it copies. No existing row is written or
 -- changed by applying it (no backfill: a home for sale already on an appraisal joins the list the next time its comparable is saved,
 -- or when an updated version is made), no existing policy or grant changes, and nothing about signed records (signatures, fingerprints,
