@@ -3,7 +3,7 @@
 -- its sale; "Still for sale?" after 12 weeks rather than dropped. Homes come in from Relab only as Tim picks them for an appraisal, never
 -- a sweep of every listing. homes.co.nz is only ever a button Tim opens himself: nothing here reads it or any listing site.
 --
--- Additive only. One new table, two new nullable columns on appraisal_comps, five new triggers (and the table's touch trigger), new functions, and
+-- Additive only. One new table, two new nullable columns on appraisal_comps, six new triggers (and the table's touch trigger), new functions, and
 -- agent_appraisal_new_version replaced with only the two new columns added to the comparables it copies. No existing row is written or
 -- changed by applying it (no backfill: a home for sale already on an appraisal joins the list the next time its comparable is saved,
 -- or when an updated version is made), no existing policy or grant changes, and nothing about signed records (signatures, fingerprints,
@@ -13,6 +13,9 @@
 -- Revised again the same day after a second review: matching reads Tim's Sales library corrections (and a correction re-runs it); a
 -- sold home whose own details change is checked again; releases before matches; the list's own "withdrawn" marked as such; a pack's
 -- unreadable home said plainly.
+-- Revised a third time the same day after a third review: a home that lets go of a sale through its own change (Back on the market, or
+-- Tim correcting its address, listing number or listing date) frees it for the other homes at once (for_sale_homes_released); the
+-- list's own "withdrawn" records why (the sale removed, or no longer fitting); a race in the market-side recheck skips that home.
 --
 --   for_sale_homes          one row per home on the market: address and suburb (addr_key worked out by 054's sales_addr_key, as a sale's),
 --                           listing_id (REINZ's listing number, unique when given), status offered | for_sale | sold | withdrawn, offered_for
@@ -22,8 +25,8 @@
 --                           relab | reinz | report | tim | comp, source_ref, source_url, gathered_at, photos (paths of photos already filed
 --                           in appraisal_media that it can be copied from: never a second copy of a file), field_sources ({ field: { source,
 --                           at, corrected } }: corrected marks Tim's corrections, which an import never overwrites; sold: { source tim, at,
---                           unmarked } when Tim said a sale wasn't this home's; withdrawn: { source tim | auto, at }, auto when the list
---                           itself kept an older listing as withdrawn), note (Tim's private note), sale_id (market_sales, set when
+--                           unmarked } when Tim said a sale wasn't this home's; withdrawn: { source tim | auto, at, why }, auto when the list
+--                           itself kept an older listing as withdrawn, why sale_removed | no_longer_fits), note (Tim's private note), sale_id (market_sales, set when
 --                           marked sold, on delete set null), sold_marked_at, not_sale_ids (sales Tim said aren't this home's: never used to
 --                           mark it sold again), checked_on (the day Tim last said "Still for sale"), created_at, updated_at. At most one
 --                           open row (offered or for_sale) per addr_key. RLS on: Tim (is_agent) reads; nobody writes directly; anon nothing.
@@ -45,8 +48,9 @@
 --                           whose own address, suburb, listing_id, listed_on or not_sale_ids changes is checked against its sale again and
 --                           loses it when it no longer fits; a sold row whose sale_id is cleared (Tim removed the sale: on delete set null;
 --                           or the sale no longer fits) goes back to for_sale and is matched afresh, or to withdrawn (field_sources.withdrawn
---                           source auto) when the home is on the list again under a newer listing (one open row per address), so removing a
---                           sale is never refused because of this list. offered_for and
+--                           source auto, why sale_removed when the sale is gone from market_sales, else no_longer_fits) when the home is on the
+--                           list again under a newer listing (one open row per address), so removing a sale is never refused because of this
+--                           list. offered_for and
 --                           offered_for_more are kept only while offered, sale_id and sold_marked_at only while sold.
 --   appraisal_comps_b_forsale (before insert or update on appraisal_comps; by name after 054's appraisal_comps_a_library and before 034's
 --                           appraisal_comps_guard): a comparable with status listed and no for_sale_id is filed: linked to the open row with
@@ -63,7 +67,12 @@
 --   for_sale_sales_recheck(ids) (internal) the market side of THE RULE for the sales named, each as corrected: first a row a sale marked
 --                           sold that it no longer fits loses it (for_sale_homes_rules then puts it back on the market), then each row
 --                           for_sale with its listing number or address takes its newest fitting sale. Sold rows first, so a sale moving
---                           from one home to another reaches the second whatever the ids.
+--                           from one home to another reaches the second whatever the ids. A home whose write meets a unique_violation (a
+--                           race) is skipped and left as it was, never the database's message to Tim.
+--   for_sale_homes_released (after update on for_sale_homes, when old.sale_id is set and sale_id changes; a plain after update, since the
+--                           rules trigger clears sale_id without it in the SET list): the recheck for the sale the row let go of, so Back on
+--                           the market, or Tim correcting the home's address, listing number or listing date, gives that sale to another home
+--                           for sale with its address or listing number at once (never only at that home's next write).
 --   market_sales_for_sale (after insert or update of listing_id, addr_key, sold_on, address, suburb on market_sales): the recheck for the
 --                           sale, skipped when no correction applies to it and no home has its address or listing number or is marked with
 --                           it. This covers the Saturday REINZ run (agent_sales_import through sales_file) and every other filing.
@@ -100,7 +109,7 @@
 --     agent_comp_sold_seen(comp)       "Leave it". Draft or ready only.
 --   Internal (nobody may call): for_sale_src, for_sale_photos, for_sale_sales, for_sale_sale_fits, for_sale_sold_match, for_sale_json,
 --                           for_sale_rows_json, for_sale_homes_rules, appraisal_comp_for_sale, appraisal_media_for_sale, for_sale_sales_recheck,
---                           market_sales_for_sale, sale_corrections_for_sale.
+--                           market_sales_for_sale, sale_corrections_for_sale, for_sale_homes_released.
 --   agent_appraisal_new_version (066, replaced)  copies for_sale_id and sold_seen_at with the other columns. Everything else character
 --                           for character as live (066's text; body md5 9e0bd5320534e025ce64bf2ccf3d7324, read on live with a SELECT on
 --                           17 December 2026, equal to the local stand-in chain's).
@@ -280,8 +289,12 @@ begin
     'gathered_at', h.gathered_at, 'note', h.note, 'checked_on', h.checked_on, 'created_at', h.created_at, 'sold_marked_at', h.sold_marked_at,
     'corrected', (select coalesce(jsonb_agg(k order by k), '[]'::jsonb) from jsonb_each(h.field_sources) f(k, v) where f.v->>'corrected' = 'true'),
     'days', days, 'new', h.status = 'offered',
-    -- withdrawn by Tim ('tim'), or by the list itself when its sale was taken off and the home is on the list again under a newer listing ('auto')
+    -- withdrawn by Tim ('tim'), or by the list itself when its sale was let go and the home is on the list again under a newer listing
+    -- ('auto'), with why (withdrawn_why: sale_removed, Tim removed the sale; no_longer_fits, the sale no longer fits this listing), and
+    -- whether that newer listing is still open (newer_open: Back on the market can't be used on the older one while it is)
     'withdrawn_by', case when h.status = 'withdrawn' then coalesce(h.field_sources->'withdrawn'->>'source', 'tim') end,
+    'withdrawn_why', case when h.status = 'withdrawn' and h.field_sources->'withdrawn'->>'source' = 'auto' then coalesce(h.field_sources->'withdrawn'->>'why', 'sale_removed') end,
+    'newer_open', h.status = 'withdrawn' and exists (select 1 from public.for_sale_homes x where x.id <> h.id and x.status in ('offered', 'for_sale') and x.addr_key = h.addr_key),
     'ask', h.status = 'for_sale' and td - greatest(h.listed_on, h.checked_on, (h.created_at at time zone 'Pacific/Auckland')::date) >= 84,
     'appraisals', (select count(distinct c.appraisal_id) from public.appraisal_comps c where c.for_sale_id = h.id),
     'photos_n', jsonb_array_length(public.for_sale_photos(h.id)), 'sale', sale);
@@ -320,11 +333,14 @@ begin
   -- the sale it was marked with is gone (Tim removed it from the Sales library: market_sales' on delete set null, or the sale no longer
   -- fits): on the market again and matched afresh; kept as withdrawn instead when the home is on the list again under a newer listing
   -- (one open row per address), so removing a sale is never refused because of this list. Withdrawn this way is recorded as the list's
-  -- own doing (field_sources.withdrawn source auto), so the page never says Tim marked it
+  -- own doing (field_sources.withdrawn source auto), so the page never says Tim marked it, with why: sale_removed when the sale is no
+  -- longer in market_sales (Tim removed it: on delete set null runs after the sale is gone), else no_longer_fits (the home's own details,
+  -- or the sale's, changed so it no longer fits)
   if tg_op = 'UPDATE' and old.status = 'sold' and new.status = 'sold' and old.sale_id is not null and new.sale_id is null then
     new.status := case when exists (select 1 from public.for_sale_homes x where x.id <> new.id and x.status in ('offered', 'for_sale')
       and x.addr_key = public.sales_addr_key(new.address, new.suburb)) then 'withdrawn' else 'for_sale' end;
-    if new.status = 'withdrawn' then new.field_sources := new.field_sources || jsonb_build_object('withdrawn', jsonb_build_object('source', 'auto', 'at', now())); end if;
+    if new.status = 'withdrawn' then new.field_sources := new.field_sources || jsonb_build_object('withdrawn', jsonb_build_object('source', 'auto', 'at', now(),
+      'why', case when exists (select 1 from public.market_sales s where s.id = old.sale_id) then 'no_longer_fits' else 'sale_removed' end)); end if;
   end if;
   -- offered_for and offered_for_more only while offered (not yet Tim's); a sale only while sold
   if new.status <> 'offered' then new.offered_for := null; new.offered_for_more := '{}'; end if;
@@ -451,7 +467,9 @@ create trigger appraisal_media_for_sale after insert on public.appraisal_media f
 -- sale marked sold that it no longer fits (its date, address or listing number changed or was corrected) loses it, and
 -- for_sale_homes_rules puts it back on the market and matches it afresh; then each home for sale with the sale's listing number or
 -- address (never one only offered: Tim hasn't ticked it) takes its newest fitting sale. Releases come first (sold rows before rows for
--- sale), so a sale moving from one home to another always reaches the second, whatever the rows' ids.
+-- sale), so a sale moving from one home to another always reaches the second, whatever the rows' ids. Each home's write is its own
+-- step: one that meets another row's address or listing number at the same moment (a unique_violation from a race) is skipped and left
+-- as it was (its next write matches it again), so a race never ends Tim's save with the database's own message.
 create function public.for_sale_sales_recheck(p_ids uuid[]) returns void
 language plpgsql security definer set search_path = public as $$
 declare x record; h public.for_sale_homes; hid uuid; sid uuid;
@@ -463,15 +481,33 @@ begin
            or (f.status = 'sold' and f.sale_id = x.id)
         order by (f.status = 'sold') desc, f.id for update loop
       select * into h from public.for_sale_homes where id = hid;   -- as it is now: an earlier step of this loop may have changed it
-      if h.status = 'sold' and h.sale_id = x.id then
-        if not public.for_sale_sale_fits(h, x.id, x.addr_key, x.listing_id, x.sold_on) then update public.for_sale_homes set sale_id = null where id = h.id; end if;
-      elsif h.status = 'for_sale' then
-        sid := public.for_sale_sold_match(h, x.id);
-        if sid is not null then update public.for_sale_homes set status = 'sold', sale_id = sid, sold_marked_at = now() where id = h.id; end if;
-      end if;
+      begin
+        if h.status = 'sold' and h.sale_id = x.id then
+          if not public.for_sale_sale_fits(h, x.id, x.addr_key, x.listing_id, x.sold_on) then update public.for_sale_homes set sale_id = null where id = h.id; end if;
+        elsif h.status = 'for_sale' then
+          sid := public.for_sale_sold_match(h, x.id);
+          if sid is not null then update public.for_sale_homes set status = 'sold', sale_id = sid, sold_marked_at = now() where id = h.id; end if;
+        end if;
+      exception when unique_violation then null;   -- a race: this home is left as it was
+      end;
     end loop;
   end loop;
 end $$;
+
+-- ═══════════════ a home that lets go of a sale through its own change frees it for the others (after update on for_sale_homes) ═══════════════
+-- Whenever a row's sale_id changes from a sale (Tim taps Back on the market; he corrects its address, listing number or listing date so
+-- the sale no longer fits; or the market side releases it), the sale it let go of is matched again from the market side
+-- (for_sale_sales_recheck): another home for sale with that sale's address or listing number takes it now, never only at its own next
+-- write. A plain after update (not "of sale_id": for_sale_homes_rules clears sale_id without it being in the SET list). A sale Tim removed
+-- (on delete set null) is no longer read, so nothing is matched to it.
+create function public.for_sale_homes_released() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  perform public.for_sale_sales_recheck(array[old.sale_id]);
+  return null;
+end $$;
+create trigger for_sale_homes_released after update on public.for_sale_homes for each row
+  when (old.sale_id is not null and new.sale_id is distinct from old.sale_id) execute function public.for_sale_homes_released();
 
 -- after insert or update on market_sales: the sale as filed (the Saturday REINZ run through agent_sales_import and sales_file, and every
 -- other filing). market_sales itself is never changed.
@@ -523,7 +559,8 @@ create constraint trigger sale_corrections_for_sale after insert or update or de
 
 revoke all on function public.for_sale_src(text), public.for_sale_photos(uuid), public.for_sale_sales(uuid[]), public.for_sale_sale_fits(public.for_sale_homes, uuid, text, text, date),
   public.for_sale_sold_match(public.for_sale_homes, uuid), public.for_sale_json(public.for_sale_homes, jsonb), public.for_sale_rows_json(uuid[]), public.for_sale_homes_rules(),
-  public.appraisal_comp_for_sale(), public.appraisal_media_for_sale(), public.for_sale_sales_recheck(uuid[]), public.market_sales_for_sale(), public.sale_corrections_for_sale()
+  public.appraisal_comp_for_sale(), public.appraisal_media_for_sale(), public.for_sale_sales_recheck(uuid[]), public.market_sales_for_sale(), public.sale_corrections_for_sale(),
+  public.for_sale_homes_released()
   from public, anon, authenticated;
 
 -- ═══════════════ Tim's functions ═══════════════
