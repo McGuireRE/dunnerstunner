@@ -52,7 +52,9 @@ create table public.report_signups (
   token_hash text not null unique check (token_hash ~ '^[0-9a-f]{64}$'),
   first_name text not null check (first_name ~ '^[[:alpha:]][[:alpha:] .''-]{0,59}$'),
   last_name text not null check (last_name ~ '^[[:alpha:]][[:alpha:] .''-]{0,59}$'),
-  email text not null check (length(email) <= 254 and email = lower(email) and email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  -- one strict shape (the page, the door and report_public_signup use the same): no comma, semicolon, space, angle bracket, quote or
+  -- bracket, so the one sender can never read it as more than one address
+  email text not null check (length(email) <= 254 and email = lower(email) and email ~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$'),
   mobile text not null check (length(mobile) between 9 and 20),
   mobile_norm text not null check (mobile_norm ~ '^(02[0-9]{7,9}|\+[1-9][0-9]{7,14})$'),   -- a NZ mobile, or + and a country code (shape only)
   mainly text check (mainly in ('buying', 'selling', 'curious')),
@@ -106,7 +108,7 @@ revoke all on public.report_cache from anon, authenticated;
 -- ═══════════════ a widened check (nothing removed) ═══════════════
 alter table public.offer_hits drop constraint offer_hits_kind_check;
 alter table public.offer_hits add constraint offer_hits_kind_check check (kind = any (array['info', 'bad', 'submit', 'ai', 'sign_code', 'sign_try', 'sign_change',
-  'report_info', 'report_signup', 'report_send', 'report_spam', 'report_bad', 'report_view', 'report_photos', 'report_more', 'report_cap']));
+  'report_info', 'report_signup', 'report_send', 'report_spam', 'report_bad', 'report_view', 'report_photos', 'report_more', 'report_cap', 'report_wide']));
 
 -- ═══════════════ helpers (nobody may call them directly) ═══════════════
 -- the market update question on their report (reached only through their own emailed link): the button's words and the line under it,
@@ -211,7 +213,7 @@ $$;
 -- by the proven email (person_find); a shared mobile or name makes a new person with the "Same person?" flag, and nothing is written to
 -- the other record until Tim joins them.
 create function public.report_signup_join(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.report_signups; nm text; cid uuid; mb text; dbt text; dc uuid; lid uuid; cf text; sd text;
+declare s public.report_signups; nm text; cid uuid; mb text; dbt text; dc uuid; lid uuid; cf text; sd text; ml text;
   dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
   select * into s from public.report_signups where id = p_id for update;
@@ -227,7 +229,14 @@ begin
     update public.crm_contacts set relationship = 'lead', first_name = s.first_name, last_name = s.last_name where id = cid;
   end if;
   perform public.lead_method(cid, 'email', s.email, null, 'given', null, null);
-  perform public.lead_method(cid, 'phone', s.mobile, null, 'given', null, null);   -- a NZ mobile is kept as a mobile (lead_method)
+  -- the mobile is typed, never proven: it goes on a NEW person only. A person found by the proven email never gets it on their record
+  -- (anyone can type someone else's email and their own mobile); it is kept in the lead's own words for Tim instead, unless their record
+  -- already has that number
+  if mb = 'new' then
+    perform public.lead_method(cid, 'phone', s.mobile, null, 'given', null, null);   -- a NZ mobile is kept as a mobile (lead_method)
+  elsif not exists (select 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind in ('mobile', 'phone') and m.value_norm = s.mobile_norm) then
+    ml := 'Gave the mobile ' || s.mobile || ' on the form.';
+  end if;
   -- a new person who may be someone already on record (the same name, or the same mobile): the doubt waits for Tim's "Same person?"
   if mb = 'new' and dbt is null then
     select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x;
@@ -237,13 +246,18 @@ begin
    order by l.created_at desc limit 1;
   if lid is null then
     cf := 'Dunedin sales report, ' || case when s.via = 'print' then 'printed QR code' else 'online' end || case when s.tag <> '' then ' (' || s.tag || ')' else '' end;
-    sd := 'Asked for the Dunedin sales report on ' || dt || '.' || case s.mainly when 'buying' then ' Mainly buying.' when 'selling' then ' Mainly selling.' when 'curious' then ' Just curious.' else '' end;
+    sd := 'Asked for the Dunedin sales report on ' || dt || '.' || case s.mainly when 'buying' then ' Mainly buying.' when 'selling' then ' Mainly selling.' when 'curious' then ' Just curious.' else '' end
+      || coalesce(' ' || ml, '');
     insert into public.leads (kind, place, came_from, said, created_by) values ('buyer', '', left(cf, 200), left(sd, 4000), 'sales report') returning id into lid;
     update public.leads set contact_id = cid where id = lid;
     insert into public.person_links (contact_id, source, source_id, property_id, role, matched_by, doubt, doubt_contact_id)
     values (cid, 'lead', lid, null, null, mb, dbt, dc) on conflict (source, source_id) do nothing;
     perform public.lead_people_put(lid, cid, 'buyer', true);
     perform public.lead_stamp_connected(lid);
+  elsif ml is not null then
+    -- their open sales report lead: the mobile in its words once
+    update public.leads set said = left(btrim(said || ' ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon') || ': ' || ml), 4000)
+     where id = lid and position(ml in coalesce(said, '')) = 0;
   end if;
   update public.report_signups set contact_id = cid, lead_id = lid where id = s.id;
   return jsonb_build_object('contact_id', cid, 'lead_id', lid, 'matched_by', mb, 'doubt', dbt is not null);
@@ -272,8 +286,9 @@ end $$;
 -- given only on the report itself, see report_public_more).
 -- Answers: {ok, send, id, token, first_name, email, contact (for the email's sign-off)} | {ok true, send false, reason already_sent | spam}
 --   | {ok false, reason busy_*} (busy_site with tell_tim and tim_email the first time in a day the site's cap is reached: the door emails Tim)
-create function public.report_public_signup(p jsonb, p_net text, p_spam boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
+create function public.report_public_signup(p jsonb, p_net text, p_spam boolean default false, p_wide text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); fn text; ln text; em text; mo text; mn text; ml text; vi text; tg text; wants boolean; age interval;
+  nw text := case when coalesce(btrim(p_wide), '') <> '' then public.offer_net('wide:' || p_wide) end;   -- an IPv6 caller's /48 (the door gives it), else none
   s public.report_signups; nid uuid; mailn text;
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Please fill in the form'; end if;
@@ -281,7 +296,8 @@ begin
   -- a sign-up never opened goes 30 days after its last email (its link stops working; nothing was made from it)
   delete from public.report_signups where opened_at is null and coalesce(last_sent_at, created_at) < now() - interval '30 days';
   if public.offer_hit_count('report_signup', n, null, interval '10 minutes') + public.offer_hit_count('report_spam', n, null, interval '10 minutes') >= 5
-     or public.offer_hit_count('report_signup', n, null, interval '1 day') + public.offer_hit_count('report_spam', n, null, interval '1 day') >= 10 then
+     or public.offer_hit_count('report_signup', n, null, interval '1 day') + public.offer_hit_count('report_spam', n, null, interval '1 day') >= 10
+     or (nw is not null and public.offer_hit_count('report_wide', nw, null, interval '1 day') >= 20) then   -- and 20 a day from one IPv6 /48, whichever /64 in it
     return jsonb_build_object('ok', false, 'reason', 'busy_network');
   end if;
   if public.offer_hit_count('report_signup', null, null, interval '1 day') >= 100 then
@@ -298,13 +314,15 @@ begin
   age := public.report_stamp_age(p->>'stamp');
   if coalesce(p_spam, false) or age is null or age < interval '3 seconds' or age > interval '1 day' then
     perform public.report_hit('report_spam', n);
+    if nw is not null then perform public.report_hit('report_wide', nw); end if;
     return jsonb_build_object('ok', true, 'send', false, 'reason', 'spam');
   end if;
   fn := public.report_name_clean(p->>'first_name'); ln := public.report_name_clean(p->>'last_name');   -- O’Neill typed on a phone is O'Neill
   em := lower(btrim(coalesce(p->>'email', ''))); mo := btrim(coalesce(p->>'mobile', ''));
   if fn = '' or ln = '' then raise exception 'Please add your first and last name'; end if;
   if length(fn) > 60 or length(ln) > 60 or fn !~ '^[[:alpha:]][[:alpha:] .''-]*$' or ln !~ '^[[:alpha:]][[:alpha:] .''-]*$' then raise exception 'Please check your name: letters only'; end if;
-  if length(em) > 254 or em !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Please check your email address'; end if;
+  -- one strict shape, as the table's check, the door and the page ("a@b.co," or "a@b.co;x.y" would be more than one address to the sender)
+  if length(em) > 254 or em !~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$' then raise exception 'Please check your email address'; end if;
   mn := public.crm_norm_value('mobile', mo);
   -- a NZ mobile (02...), or one from overseas: + and the country code (+61 ..., +44 ...): its shape only
   if length(mo) > 20 or mn !~ '^(02[0-9]{7,9}|\+[1-9][0-9]{7,14})$' then raise exception 'Please check your mobile number (for example 021 123 4567, or + and the country code from overseas)'; end if;
@@ -325,6 +343,7 @@ begin
     returning * into s;
   end if;
   perform public.report_hit('report_signup', n);
+  if nw is not null then perform public.report_hit('report_wide', nw); end if;
   perform public.report_hit('report_send', mailn);
   return jsonb_build_object('ok', true, 'send', true, 'id', s.id, 'token', public.report_token(s.id), 'first_name', s.first_name, 'email', s.email,
     'contact', public.report_look()->'contact');
@@ -395,7 +414,8 @@ end $$;
 -- needs (call_new), and a repeat never emails him again.
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
-  t public.crm_tasks; lines text := ''; prof uuid; c public.crm_contacts; why text;
+  t public.crm_tasks; lines text := ''; prof uuid; c public.crm_contacts; why text; onlead boolean; note text;
+  pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ';
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   s := public.report_by_token(p_token);
@@ -408,41 +428,53 @@ begin
   if length(a) > 300 then raise exception 'That address is too long'; end if;
   if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
   if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
+  -- the sign-up's own person (the one its proven email made or found), never the lead's person to connect with first, whom Tim can
+  -- change: the yes and the owner link go only to them, and only while they are on the list and still one of the lead's people
+  select * into c from public.crm_contacts where id = s.contact_id for update;
+  onlead := c.id is not null and c.archived_at is null and exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = c.id);
   -- the market update: their own yes, with the button on their report (this door is reached only with their emailed link)
   if coalesce(p->>'consent', '') = 'true' and not s.consent then
     update public.report_signups set consent = true, consent_at = now(), consent_words = public.report_consent_words() where id = s.id returning * into s;
-    select * into c from public.crm_contacts where id = l.contact_id for update;
     if c.id is null or c.archived_at is not null then
-      why := 'their record is no longer on your list, so it was not added anywhere';
+      why := 'their record is no longer on your list, so no one was changed';
+    elsif not onlead then
+      why := 'they are no longer one of the people on this lead, so no one was changed';
     elsif c.status = 'do_not_contact' then why := 'they are marked do not contact, so nothing was changed';
     elsif c.marketing_consent = 'opted_out' then why := 'they had opted out before, so they are still opted out';
     elsif c.marketing_consent is distinct from 'opted_in' then
       update public.crm_contacts set marketing_consent = 'opted_in', consent_source = 'Dunedin sales report', consent_at = s.consent_at where id = c.id;
     end if;
     if why is not null then
-      update public.leads set notes = left(concat_ws(E'\n', nullif(notes, ''), 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')
-        || ': said "' || s.consent_words || '", but ' || why || '. Check with them.'), 20000) where id = l.id;
+      note := concat_ws(E'\n', note, pre || 'said "' || s.consent_words || '", but ' || why || '. Check with them.');
     end if;
     lines := lines || ' Said yes to your monthly market update.';
   end if;
   -- the address: given once. The lead becomes a seller lead at a NEW place on Tim's leads (profile only), with them as its owner from
   -- the lead. An address already on Tim's records (another lead's place, a property file, or Removed) is never joined and nobody is
   -- made its owner: it stays in their words for Tim.
+  -- Only while the lead is still as the report made it: open, buyer-style with no property, and not yet connected (once Tim has
+  -- connected, the lead is his to shape: the address stays in their words), with the sign-up's own person still one of its people.
   if a <> '' and s.address = '' then
     update public.report_signups set address = a where id = s.id;
-    if l.id is null or l.kind <> 'buyer' or l.property_id is not null or l.status <> 'open' then
+    if l.id is null or l.kind <> 'buyer' or l.property_id is not null or l.status <> 'open' or l.connected_at is not null or not onlead then
       lines := lines || ' Their address: ' || a || '.';
+      if l.id is not null and not onlead then
+        note := concat_ws(E'\n', note, pre || 'gave the address ' || a || ', but ' || case when c.id is null or c.archived_at is not null then 'their record is no longer on your list'
+          else 'they are no longer one of the people on this lead' end || ', so no one was made its owner.');
+      end if;
     else
       select x.property_id, x.made into pid, made from public.lead_property_for(a) x;
       select not profile_only into isfile from public.properties where id = pid;
       if made and not coalesce(isfile, true) and not public.property_is_removed(pid) then
         lines := lines || ' Their address: ' || a || '.';
-        update public.leads set kind = 'seller', property_id = pid, place = left(a, 300) where id = l.id;
-        update public.person_links set property_id = pid, role = 'owner', updated_at = now() where source = 'lead' and source_id = l.id;
+        -- the place's words only when the lead has none (Tim's own words are never written over)
+        update public.leads set kind = 'seller', property_id = pid, place = case when coalesce(btrim(place), '') = '' then left(a, 300) else place end where id = l.id;
+        -- the owner is the sign-up's own person; the lead's link says owner only when that is who it is for
+        update public.person_links set property_id = pid, role = case when contact_id = c.id then 'owner' else role end, updated_at = now() where source = 'lead' and source_id = l.id;
         update public.person_links set property_id = pid, updated_at = now() where source = 'lead_person' and source_id in (select id from public.lead_people where lead_id = l.id);
-        update public.lead_people set part = 'owner' where lead_id = l.id and contact_id = l.contact_id;
+        update public.lead_people set part = 'owner' where lead_id = l.id and contact_id = c.id;
         insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, source)
-        values (l.contact_id, pid, 'owner', true, current_date, 'lead')
+        values (c.id, pid, 'owner', true, current_date, 'lead')
         on conflict (contact_id, property_id, role) do update set is_current = case when x.source = 'lead' then true else x.is_current end,
           ended_on = case when x.source = 'lead' then null else x.ended_on end;
         update public.crm_tasks set property_id = pid where lead_id = l.id and done_at is null;
@@ -489,6 +521,9 @@ begin
         update public.crm_tasks set due_at = now() where id = t.id;
       end if;
     end if;
+  end if;
+  if note is not null then
+    update public.leads set notes = left(concat_ws(E'\n', nullif(notes, ''), note), 20000) where id = l.id;   -- a line for Tim in the lead's notes
   end if;
   if lines <> '' then
     update public.leads set said = left(btrim(said || ' ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon') || ':' || lines), 4000) where id = l.id;
@@ -537,9 +572,9 @@ revoke all on function public.report_consent_words(), public.report_suburb(text)
   public.report_stamp_age(text), public.report_window(), public.report_rows(), public.report_groups(), public.report_look(), public.report_hit(text, text),
   public.report_by_token(text), public.report_signup_join(uuid), public.report_name_clean(text), public.report_cache_fresh(),
   public.report_consent_ask() from public, anon, authenticated;
-revoke all on function public.report_public_open(text), public.report_public_signup(jsonb, text, boolean), public.report_public_mailed(uuid, text, text),
+revoke all on function public.report_public_open(text), public.report_public_signup(jsonb, text, boolean, text), public.report_public_mailed(uuid, text, text),
   public.report_public_report(text, text), public.report_public_photos(text, text, uuid[], text), public.report_public_more(text, text, jsonb) from public, anon, authenticated;
-grant execute on function public.report_public_open(text), public.report_public_signup(jsonb, text, boolean), public.report_public_mailed(uuid, text, text),
+grant execute on function public.report_public_open(text), public.report_public_signup(jsonb, text, boolean, text), public.report_public_mailed(uuid, text, text),
   public.report_public_report(text, text), public.report_public_photos(text, text, uuid[], text), public.report_public_more(text, text, jsonb) to service_role;
 revoke all on function public.agent_report_signups(uuid) from public, anon;
 grant execute on function public.agent_report_signups(uuid) to authenticated;

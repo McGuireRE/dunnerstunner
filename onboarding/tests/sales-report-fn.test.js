@@ -174,6 +174,51 @@ const path = require('path');
   r = await h3(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'report', token: TOK }) })); j = await r.json();
   expect(j.ok === true && j.look.header === null, 'storage down: the report still opens, without the header');
 
+  // (third review) the email's one strict shape: refused at the door before the database, in plain words; the same shape everywhere
+  calls = []; mails = [];
+  for (const bad of ['rb-robin@example.com,', 'rb-robin@example.com;rb-x.example', 'rb-robin@example.com, rb-x@example.com', 'rb-robin@example.com,rb-x@example.com', 'Rb <rb-robin@example.com>',
+    '<rb-robin@example.com>', '"rb robin"@example.com', 'rb robin@example.com', 'rb(robin)@example.com', 'rb:robin@example.com', 'rb\\robin@example.com', 'rb-robin@example',
+    'rb-robin@example.c', 'rb-robin@-example.com', 'rb-robin@example..com', 'rb-robin@example.com\nBcc: rb-x@example.com', 'rb-robin@example.com\t,', 'x'.repeat(250) + '@example.com', '', 5]) {
+    r = await post(Object.assign({}, form, { email: bad })); j = await r.json();
+    expect(r.status === 400 && j.ok === false && j.error === 'Please check your email address', 'signup: refused at the door: ' + JSON.stringify(bad) + ' ' + JSON.stringify(j));
+  }
+  expect(!calls.some(c => c[0] === 'report_public_signup') && !mails.length, 'signup: none of those reached the database or the sender');
+  for (const good of ['rb-robin@example.com', ' Rb-Robin@Example.CO.NZ ', "rb.o'robin+news@mail.example.co.nz", 'rb_robin@sub-domain.example.org', '\trb-robin@example.com\n']) {
+    calls = []; r = await post(Object.assign({}, form, { email: good })); j = await r.json();
+    expect(j.ok === true && calls.some(c => c[0] === 'report_public_signup' && c[1].p.email === good.trim()), 'signup: an ordinary email goes on (trimmed; the database lower-cases it): ' + JSON.stringify(good));
+  }
+  calls = []; r = await post(Object.assign({}, form, { email: 'rb-robin@example.com,', website: 'http://spam' })); j = await r.json();
+  expect(calls.some(c => c[0] === 'report_public_signup' && c[1].p_spam === true), 'signup: a robot (the hidden field) still reaches the database to be counted, whatever its email');
+  expect(['rb-robin@example.com,', 'a@b.co;x.y', 'a@b.co, c@d.co', 'Rb <a@b.co>'].every(e => !H.emailOk(e)) && H.emailOk('A@B.co') && H.emailOk(' a@b.co '), 'emailOk: one plain address only');
+  {
+    const fs = require('fs'), RE = H.EMAIL_RE.source;
+    const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', '068_sales_report.sql'), 'utf8').replace(/''/g, "'");
+    const pg = fs.readFileSync(path.join(__dirname, '..', 'src', 'sales-report.js'), 'utf8');
+    const built = fs.readFileSync(path.join(__dirname, '..', '..', 'sales-report', 'index.html'), 'utf8');
+    expect(mig.split("email ~ '" + RE + "'").length === 2 && mig.split("em !~ '" + RE + "'").length === 2, 'the same shape in the table\'s check and in report_public_signup');
+    expect(pg.includes('const EMAIL_OK = /' + RE + '/;') && built.includes('/' + RE + '/'), 'the same shape on the page (source and built)');
+    expect(!/\^\[\^@\\s\]\+@/.test(mig) && !/\^\[\^@\\s\]\+@/.test(pg) && !/\^\[\^@\\s\]\+@/.test(fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'), 'utf8')), 'the loose shape is gone from the report\'s page, door and migration');
+  }
+
+  // (third review) an IPv6 caller's /48: a second daily key for sign-ups, beside the /64; none for IPv4
+  const W = H.wideNet;
+  expect(W('2001:db8:aaaa:bbbb:1:2:3:4') === '2001:db8:aaaa::/48' && W('2001:0db8:00aa::1') === '2001:db8:aa::/48' && W('[2001:db8:1:2::9]') === '2001:db8:1::/48' && W('fe80::1%eth0') === 'fe80:0:0::/48', 'wideNet: IPv6 cut to its /48');
+  expect(W('203.0.113.7') === '' && W('::ffff:203.0.113.7') === '' && W('unknown') === '' && W('1::2::3') === '' && W('') === '', 'wideNet: IPv4, IPv4 written as IPv6 and nonsense have no second key');
+  calls = [];
+  await post(form, { 'cf-connecting-ip': '2001:db8:aaaa:1:1234:5678:9abc:def0' });
+  await post(form, { 'cf-connecting-ip': '2001:db8:aaaa:2::1' });
+  await post(form);
+  const su = calls.filter(c => c[0] === 'report_public_signup');
+  expect(su.length === 3 && su[0][1].p_net === '2001:db8:aaaa:1::/64' && su[1][1].p_net === '2001:db8:aaaa:2::/64' && su[0][1].p_wide === '2001:db8:aaaa::/48' && su[1][1].p_wide === '2001:db8:aaaa::/48'
+    && su[2][1].p_net === '203.0.113.7' && su[2][1].p_wide === null, 'signup: two /64s in one /48 carry the same /48 key; IPv4 none: ' + JSON.stringify(su.map(c => [c[1].p_net, c[1].p_wide])));
+  calls = []; await post({ action: 'open' }, { 'cf-connecting-ip': '2001:db8:aaaa:1::1' });
+  expect(calls.length === 1 && !('p_wide' in calls[0][1]), 'the /48 key is for sign-ups only');
+
+  // (third review) the greeting: "Hi there" when the first name could read as a web address or is long
+  const G = n => (/<p>Hi ([^<]*),<\/p>/.exec(H.linkEmail(n, 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, null).html) || [])[1];
+  expect(G('Robin') === 'Robin' && G('J. Robin') === 'J. Robin' && G('Robin.') === 'Robin.' && G('Mary-Jane') === 'Mary-Jane' && G('A'.repeat(20)) === 'A'.repeat(20), 'greeting: an ordinary first name (a dot not followed by a letter, 20 characters)');
+  expect(G('Visit.example') === 'there' && G('J.Robin') === 'there' && G('rb.example.com') === 'there' && G('Ab.Ćd') === 'there' && G('A'.repeat(21)) === 'there' && G('Rbtest Rbtest Rbtestson') === 'there' && G('') === 'there', 'greeting: "Hi there" for a dot followed by a letter, or over 20 characters');
+
   // the wording on its own
   const le = H.linkEmail('<b>Rob</b>', 'https://packages.dunnerstunner.co.nz/sales-report/#r=' + TOK, null);
   expect(le.html.includes('&lt;b&gt;Rob&lt;/b&gt;') && !le.html.includes('<b>Rob'), 'the name is escaped');

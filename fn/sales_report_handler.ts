@@ -14,7 +14,9 @@
 //   more:    the optional steps (address, timing, "Ask Tim to call me") and the market update yes (consent: their own tap on the
 //            button on their report, with their token). The first call request emails Tim once.
 // The caller's network is read as offer-public reads it (netOf), then an IPv6 address is cut to its /64 (reportNet), so one home or
-// phone network can't dodge the per-network limits by changing the end of its address. When the site's daily cap of sign-ups is
+// phone network can't dodge the per-network limits by changing the end of its address; a sign-up from IPv6 also carries its /48
+// (reportWide), a second daily key (20 a /48 a day) so a caller given a whole /48 can't step from /64 to /64. The email is checked
+// against one strict shape (EMAIL_RE, the same as the page and the database) before the database is asked. When the site's daily cap of sign-ups is
 // reached, the database hands over Tim's email the first time that day, and he is told once (sales_report_cap, through sendMail).
 // A database error is never told as a dead link: the answer is reason "error", and the page keeps the person's link.
 // Everything the caller sends is data. The link in the email is always on one of our own sites (the page's own when it is one of them).
@@ -24,32 +26,54 @@ import { APP_ORIGINS } from "./cors_app.ts";
 import { netOf } from "./offer_public_handler.ts";   // the caller's network, read as the offer form's door reads it (one rule)
 export { netOf };
 
+// An IPv6 address read into its eight groups; an IPv4 address written as IPv6 (::ffff:203.0.113.7) as that IPv4 address; anything
+// else null.
+function readV6(raw: string): string[] | { v4: string } | null {
+  let a = raw.trim().toLowerCase();
+  const br = /^\[([^\]]+)\]/.exec(a); if (br) a = br[1];
+  a = a.replace(/%.*$/, "");
+  if (!a.includes(":")) return null;
+  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+  if (v4) {
+    const p = v4.slice(2, 6).map(Number);
+    if (p.some((n) => n > 255)) return null;
+    if (/^(::|(0{1,4}:){5})ffff:$/.test(v4[1])) return { v4: p.join(".") };
+    a = v4[1] + ((p[0] << 8) + p[1]).toString(16) + ":" + ((p[2] << 8) + p[3]).toString(16);
+  }
+  const halves = a.split("::");
+  if (halves.length > 2) return null;
+  const head = halves[0] ? halves[0].split(":") : [], tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const fill = 8 - head.length - tail.length;
+  if ((halves.length === 1 && fill !== 0) || fill < 0) return null;
+  const g = head.concat(Array(fill).fill("0"), tail);
+  if (!g.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return null;
+  return g.map((x) => parseInt(x, 16).toString(16));
+}
 // An address as the limits count it: IPv4 as it is; IPv6 cut to its first 64 bits ("2001:db8:1:2::/64"), because one home or phone
 // network is given a whole /64 and can use any address in it. An IPv4 address written as IPv6 (::ffff:203.0.113.7) is the IPv4 one.
 // Anything that isn't an address is kept as it is. (Only this door: offer-public keeps netOf's whole address.)
 export function cutNet(ip: string): string {
-  const raw = String(ip ?? "");
-  let a = raw.trim().toLowerCase();
-  const br = /^\[([^\]]+)\]/.exec(a); if (br) a = br[1];
-  a = a.replace(/%.*$/, "");
-  if (!a.includes(":")) return raw;
-  const v4 = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
-  if (v4) {
-    const p = v4.slice(2, 6).map(Number);
-    if (p.some((n) => n > 255)) return raw;
-    if (/^(::|(0{1,4}:){5})ffff:$/.test(v4[1])) return p.join(".");
-    a = v4[1] + ((p[0] << 8) + p[1]).toString(16) + ":" + ((p[2] << 8) + p[3]).toString(16);
-  }
-  const halves = a.split("::");
-  if (halves.length > 2) return raw;
-  const head = halves[0] ? halves[0].split(":") : [], tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
-  const fill = 8 - head.length - tail.length;
-  if ((halves.length === 1 && fill !== 0) || fill < 0) return raw;
-  const g = head.concat(Array(fill).fill("0"), tail);
-  if (!g.every((x) => /^[0-9a-f]{1,4}$/.test(x))) return raw;
-  return g.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":") + "::/64";
+  const raw = String(ip ?? ""), g = readV6(raw);
+  if (!g) return raw;
+  if (!Array.isArray(g)) return g.v4;
+  return g.slice(0, 4).join(":") + "::/64";
+}
+// The second, wider key for sign-ups (third review): an IPv6 caller's first 48 bits ("2001:db8:1::/48"), because one customer can be
+// given a whole /48, that is 65,536 /64s. The database allows 20 sign-ups a /48 a day beside the /64's own limits. IPv4 (and anything
+// that isn't an IPv6 address) has no second key: "".
+export function wideNet(ip: string): string {
+  const g = readV6(String(ip ?? ""));
+  return Array.isArray(g) ? g.slice(0, 3).join(":") + "::/48" : "";
 }
 export const reportNet = (req: Request) => cutNet(netOf(req));
+export const reportWide = (req: Request) => wideNet(netOf(req));
+
+// One strict email shape, the same on the page (onboarding/src/sales-report.js), here, in report_public_signup and in report_signups'
+// own check (migration 068), on the lower-cased email: nothing the one sender could read as two addresses (a comma or a semicolon and
+// more after the address) or as a name and an address. The door also refuses those characters outright before the database is asked.
+export const EMAIL_RE = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
+export const EMAIL_BAD = /[,;<>"():\\\s]/;
+export const emailOk = (e: string) => { const t = String(e ?? "").trim(); return t.length <= 254 && !EMAIL_BAD.test(t) && EMAIL_RE.test(t.toLowerCase()); };
 
 export const MAX_BODY = 4000;
 export const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
@@ -84,11 +108,17 @@ function signOff(c: any): string {
 }
 const box = (inner: string) => `<div style="font-family:Helvetica,Arial,sans-serif;font-size:15px;line-height:1.55;color:#2B2A28;max-width:600px">\n${inner}\n</div>`;
 
+// the greeting: their first name, or "there" when the name could read as a web address (a dot followed by a letter, "Visit.example")
+// or is longer than 20 characters (third review: the name is typed by whoever fills in the form)
+export function greetName(firstName: string): string {
+  const n = String(firstName ?? "").trim();
+  return !n || /\.\p{L}/u.test(n) || [...n].length > 20 ? "there" : n;
+}
 // the email with the person's link (EMAIL-VOICE.md: plain, warm, short)
 export function linkEmail(firstName: string, link: string, contact: any): { subject: string; html: string } {
   return {
     subject: "Your Dunedin Sales Report",
-    html: box(`<p>Hi ${esc(firstName)},</p>
+    html: box(`<p>Hi ${esc(greetName(firstName))},</p>
 <p>Here is your Dunedin Sales Report: every home sold in Dunedin over the last 12 months, suburb by suburb, with prices and photos.</p>
 <p><a href="${esc(link)}" style="display:inline-block;background:#2B2A28;color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:8px">Open my report</a></p>
 <p>The link is yours to keep. It shows the latest sales whenever you open it, so keep this email and come back any time.</p>
@@ -175,12 +205,15 @@ export function makeHandler(d: Deps) {
     if (action === "signup") {
       // the hidden field filled (often a form-filling robot): told it went; the database records the attempt and keeps nothing
       const spam = typeof body.website === "string" && body.website.trim() !== "";
+      // the email's one strict shape, before the database is asked (a comma, semicolon, space, bracket, quote, colon or backslash never passes)
+      if (!spam && !emailOk(str(body.email, 300))) return json({ ok: false, error: "Please check your email address" }, 400);
       const p = {
-        first_name: str(body.first_name, 100), last_name: str(body.last_name, 100), email: str(body.email, 300), mobile: str(body.mobile, 40),
+        first_name: str(body.first_name, 100), last_name: str(body.last_name, 100), email: str(body.email, 300).trim(), mobile: str(body.mobile, 40),
         mainly: str(body.mainly, 20), wants: body.wants === true ? "true" : "false", via: body.via === "print" ? "print" : "online",
         tag: str(body.tag, 40), stamp: str(body.stamp, 60),
       };
-      const { data, error } = await rpc("report_public_signup", { p, p_net: net, p_spam: spam });
+      const wide = reportWide(req);   // an IPv6 caller's /48: a second daily key beside the /64 (none for IPv4)
+      const { data, error } = await rpc("report_public_signup", { p, p_net: net, p_spam: spam, p_wide: wide || null });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
       if (!data || data.ok !== true) {
         // the site's cap reached: the first refusal of the day tells Tim (the database marks it, so the next ones don't)

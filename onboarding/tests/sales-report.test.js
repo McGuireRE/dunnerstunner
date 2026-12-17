@@ -215,9 +215,17 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.fill('#fn', 'Rb<b>'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901');
     await p.click('#wallGo');
     expect(/check your name/.test(await p.textContent('#wallErr')) && !calls.some(c => c.action === 'signup'), 'wall: a name that is not letters is checked on the page');
+    // (third review) the email's one strict shape, checked on the page as the door and the database check it
+    await p.fill('#fn', 'Robin');
+    for (const bad of ['rb-robin@example.com,', 'rb-robin@example.com;rb-x.example', 'rb-robin@example.com, rb-x@example.com', 'Rb <rb-robin@example.com>', 'rb(robin)@example.com', 'rb-robin@example', 'rb-robin@example.c']) {
+      await p.fill('#em', bad); await p.click('#wallGo');
+      expect(/check your email address/.test(await p.textContent('#wallErr')) && !calls.some(c => c.action === 'signup'), 'wall: an email that is not one plain address is checked on the page: ' + bad);
+    }
+    await p.fill('#em', 'Rb-Robin@Example.co.nz');
     await p.fill('#fn', 'Rbtest\u2011Ann'); await p.fill('#ln', 'O\u2019Neill');
     await p.click('#wallGo'); await p.waitForSelector('#sentH');
     const su3 = calls.find(c => c.action === 'signup');
+    expect(su3 && su3.email === 'Rb-Robin@Example.co.nz', 'wall: an ordinary email in capitals is taken (the door lower-cases it)');
     expect(su3 && su3.first_name === 'Rbtest-Ann' && su3.last_name === "O'Neill", 'wall: O\u2019Neill and a non-breaking hyphen, as a phone types them, are sent plain: ' + JSON.stringify(su3 && [su3.first_name, su3.last_name]));
     // a page left open over 12 hours asks for a fresh form stamp before "Send it again" (and waits a moment so the door takes it)
     calls = [];

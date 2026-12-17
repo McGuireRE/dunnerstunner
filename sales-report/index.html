@@ -715,6 +715,8 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   // a name as a phone types it: curly apostrophes, other hyphens and a non-breaking space made plain (the database does the same)
   const cleanName = v => String(v || '').replace(/[\u2019\u2018\u02BC]/g, "'").replace(/[\u2010\u2011\u2013]/g, '-').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
   const NAME_OK = /^\p{L}[\p{L} .'-]{0,59}$/u;
+  // one strict email shape, the same as the door's (fn/sales_report_handler.ts EMAIL_RE) and the database's (068), on the lower-cased email
+  const EMAIL_OK = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
@@ -830,7 +832,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(), mobile: f.elements.mobile.value.trim(),
         mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: f.elements.wants.checked, via, tag, stamp: '', website: f.elements.website.value };
       const miss = !v.first_name || !v.last_name ? 'Please add your first and last name' : !NAME_OK.test(v.first_name) || !NAME_OK.test(v.last_name) ? 'Please check your name: letters only'
-        : !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.email) ? 'Please check your email address' : !/[0-9]{7}/.test(v.mobile.replace(/\D/g, '')) ? 'Please add your mobile number' : '';
+        : (v.email.length > 254 || !EMAIL_OK.test(v.email.toLowerCase())) ? 'Please check your email address' : !/[0-9]{7}/.test(v.mobile.replace(/\D/g, '')) ? 'Please add your mobile number' : '';
       if (miss) { err.textContent = miss; err.hidden = false; return; }
       err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
       v.stamp = await freshStamp();
