@@ -1508,7 +1508,8 @@ function slSync(ids,except){ const was=SL_SYNC; SL_SYNC=true; let k=0; try{ (DB.
 // ── 067: the For-sale list (for_sale_homes), mirroring the database: a listed comparable filed into it (appraisal_comps_b_forsale, after
 // the library's hook), a photo recorded on its row by path (appraisal_media_for_sale), a filed sale marking it sold (market_sales_for_sale),
 // and Tim's functions. Never in market_sales, so never in the Sales library, medians, market figures or the DwellHub send.
-const FSH=()=>(DB.for_sale_homes||=[]);
+// addr_key is a generated column (sales_addr_key(address, suburb)): worked out on every read, so a seeded or edited row has it too
+const FSH=()=>{ const L=(DB.for_sale_homes||=[]); L.forEach(h=>{ h.addr_key=slAddrKey(h.address,h.suburb); }); return L; };
 const FS_FIGS=['method','price','listed_on','bedrooms','bathrooms','living_areas','floor_m2','land_m2','cv','agency','ad_text'], FS_TXT=['method','agency','ad_text'];
 const fsToday=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
 const fsDay=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});

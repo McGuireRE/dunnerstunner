@@ -14817,7 +14817,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const FS_HOMES = 'https://homes.co.nz/';
   const fsTagHTML = h => h.status === 'sold' ? '<span class="pill fs-tag" data-tag="sold">Sold</span>' : h.status === 'withdrawn' ? '<span class="pill fs-tag" data-tag="withdrawn">Withdrawn</span>'
     : h.new ? '<span class="pill okp fs-tag" data-tag="new">New</span>' : h.ask ? '<span class="pill warnp fs-tag" data-tag="ask">Still for sale?</span>' : '<span class="pill fs-tag" data-tag="for_sale">For sale</span>';
-  const fsHomesBtn = h => `<a class="btn ghost fs-homes" href="${FS_HOMES}" target="_blank" rel="noopener noreferrer" data-fs-homes="${esc(h.id)}">Open on homes.co.nz</a>`;
+  const fsHomesBtn = h => `<a class="btn ghost fs-homes" href="${FS_HOMES}" target="_blank" rel="noopener noreferrer" data-fs-homes="${esc(h.id)}" id="fsHomes-${esc(h.id)}">Open on homes.co.nz</a>`;
   const fsDays = n => n + (n === 1 ? ' day' : ' days') + ' on the market';
   // the address for homes.co.nz's own search: the suburb added when the address doesn't already say it
   const fsAddrFull = h => { const a = String(h.address || '').trim(), s = String(h.suburb || '').trim(); return s && a.toLowerCase().indexOf(s.toLowerCase()) < 0 ? a + ', ' + s : a; };
