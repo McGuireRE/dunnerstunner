@@ -2,7 +2,7 @@
 // Covers, in the browser: (1) a home for sale typed onto a draft's Comparables is filed on the list, and its photo recorded; (2) "For
 // sale near this home" on another draft nearby offers it first (this suburb and the suburbs Tim joins with it, then the rest), never a
 // withdrawn one; "Use these" adds the ticked ones with their figures and copies their photos into that appraisal's own folder; (3) the
-// Relab request line and "Copy the request"; a pack brought in offers its new homes unticked (another appraisal is not offered them) and
+// addresses box (for-sale-library-load.test.js covers it) and the pack under its fold; a pack brought in offers its new homes unticked (another appraisal is not offered them) and
 // updates a known one, keeping Tim's correction; ticked, the new one is used; (4) the For-sale list page: counts, filters, Tim's correction,
 // "Still for sale?" from 84 days (not 83) with Still for sale, Withdrawn and Back on the market; (5) the Saturday sales update marks a
 // home sold by its listing number, and by its address after its listing date, never by an earlier sale; (6) Needs you says so for each
@@ -105,13 +105,10 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   expect(JSON.stringify(out.a1Tags) === JSON.stringify(['for_sale', 'ask', 'for_sale', 'for_sale', 'ask']), 'Still for sale? from 84 days on the list, not 83: ' + JSON.stringify(out.a1Tags));
   out.a1SentLine = await p.textContent(`[data-fs-row="${H_SENT}"] .cd`);
   expect(/on 1 other appraisal/.test(out.a1SentLine), 'the other appraisals counted: ' + out.a1SentLine);
-  // the Relab request line, word for word, and Copy the request
-  out.line = await p.textContent('#cmpFsLine');
-  expect(out.line === 'Bring in homes for sale from Relab for ' + HOME1, 'the Relab request line: ' + out.line);
-  await p.click('#cmpFsCopy'); await wait(p, 300);
-  out.copiedLine = await copied(p);
-  expect(out.copiedLine[out.copiedLine.length - 1] === out.line, 'Copy the request copies the line: ' + JSON.stringify(out.copiedLine));
-  expect(/^Copied\. Paste it to Claude\.\|ok$/.test(await note(p, 'cmpFsCopy') || ''), 'Copy the request says so: ' + await note(p, 'cmpFsCopy'));
+  // the addresses box (no line to copy until an address waits), and the pack folded away
+  out.ask = await p.textContent('#cmpFsAsk h4');
+  expect(out.ask === 'Type in the addresses' && !!(await p.$('#cmpFsAddrs')) && !!(await p.$('#cmpFsLoad')) && !(await p.$('#cmpFsLine')), 'the addresses box, no line yet: ' + out.ask);
+  expect(await p.$eval('#cmpFsPackFold', x => !x.open) && !(await p.isVisible('#cmpFsPack')), 'the pack box folded under Paste a pack instead');
   // with homes on the list, the hand form waits for Type one in
   expect(!(await p.$('#cmpSaleForm')), 'the hand form waits for Type one in');
   expect(await side(p) === false, 'the panel at 390 px: no sideways scroll');
@@ -218,8 +215,9 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   // ── (3) a Relab pack for A2: the new home offered unticked; the known one updated, his correction kept; then ticked and used ──
   await p.goto(PB + 'appraisals/' + A2 + '/comps'); await wait(p, 1500);
   await p.click('#cmpSaleOpen'); await wait(p, 900);
-  out.line2 = await p.textContent('#cmpFsLine');
-  expect(out.line2 === 'Bring in homes for sale from Relab for ' + HOME2, 'the request names this appraisal: ' + out.line2);
+  out.fold = await p.textContent('#cmpFsPackFold summary');
+  expect(out.fold === 'Paste a pack instead', 'the fold: ' + out.fold);
+  await p.click('#cmpFsPackFold summary'); await wait(p, 300);
   const pack = { format: 'mre.comps/1', source: 'relab', comps: [
     { address: 'RB 30 Offer Road', suburb: 'Rbjoin', status: 'listed', price: 650000, listing_id: 'RBL-1', listed_on: day(5), method: 'Asking price', bedrooms: 4 },
     { address: 'RB 3 Old Road', suburb: 'Rbvale', status: 'listed', price: 620000, bedrooms: 3 },
@@ -236,7 +234,7 @@ const PNG = Buffer.from('89504e470d0a1a0a0000000d4948445200000001000000010806000
   expect(!(d.market_sales || []).some(s => /Sold Street|Offer Road/.test(s.address)), 'nothing from the pack is filed as a sale');
   expect(!d.appraisal_comps.some(c => c.for_sale_id === hOff.id), 'nothing reaches the appraisal without his tick');
   out.offRows = await rows(p); out.offHeads = await heads(p);
-  expect(out.offRows[0] === hOff.id && out.offHeads[0] === 'New from Relab for this appraisal', 'the new home first, under its own heading: ' + JSON.stringify([out.offRows, out.offHeads]));
+  expect(out.offRows[0] === hOff.id && out.offHeads[0] === 'New for this appraisal', 'the new home first, under its own heading: ' + JSON.stringify([out.offRows, out.offHeads]));
   expect(await p.$eval('#cmpFsT-' + hOff.id, x => x.checked) === false, 'offered unticked');
   expect(await p.textContent(`[data-fs-row="${hOff.id}"] .fs-tag`) === 'New', 'tagged New');
   const nearA1 = (await rpc(p, 'agent_for_sale_near', { p_appraisal: A1 })).data;

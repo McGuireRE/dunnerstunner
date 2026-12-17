@@ -2060,6 +2060,15 @@ html.qa-on { overflow: hidden; }
 .cmp-fs-relab h4 { margin: 0 0 4px; }
 .cmp-fs-line { margin: 0 0 6px; }
 .cmp-fs-line code { display: block; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--ink); white-space: normal; overflow-wrap: anywhere; font-size: .92em; }
+/* 067: an address typed in and waiting for Claude, or not found: no tick box yet, laid out as a ticked row's text */
+.cmp-fs-what { flex: 1 1 220px; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border: 1px dashed var(--line); border-radius: 8px; }
+.cmp-fs-what .ct { font-weight: 500; }
+.cmp-fs-what .cd { color: var(--muted); font-size: .92em; }
+.cmp-fs-relab textarea { max-width: 100%; }
+.cmp-fs-wait { margin: 4px 0 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.cmp-fs-fold { margin-top: 10px; }
+.cmp-fs-fold summary { cursor: pointer; color: var(--accent); font-weight: 500; font-size: .92em; min-height: 40px; display: flex; align-items: center; }
+.cmp-fs-fold summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
 .cmp-fs-sold { margin: 0 0 10px; }
 .cmp-fs-soldone + .cmp-fs-soldone { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .needs .what .small { overflow-wrap: anywhere; }

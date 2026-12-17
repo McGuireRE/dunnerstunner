@@ -220,6 +220,7 @@ const SEED = () => ({
   // ── (10) a pack for A2 finds a home offered for A1: left offered for A1, offered on A2 too; (5) Tim's typed figures kept ──
   await p.goto(PB + 'appraisals/' + A2 + '/comps'); await wait(1500);
   await p.click('#cmpSaleOpen'); await wait(900);
+  await p.click('#cmpFsPackFold summary'); await p.waitForTimeout(300);   // the pack box sits under its fold (Paste a pack instead)
   await p.fill('#cmpFsPack', JSON.stringify({ format: 'mre.comps/1', source: 'relab', comps: [
     { address: 'RB 81 Share Road', suburb: 'Rbvale', status: 'listed', price: 595000 },
     { address: 'RB 70 Pre Road', suburb: 'Rbvale', status: 'listed', price: 660000, bedrooms: 4 }] }));
@@ -232,7 +233,7 @@ const SEED = () => ({
   expect(h81 && h81.status === 'offered' && h81.offered_for === A1 && JSON.stringify(h81.offered_for_more) === JSON.stringify([A2]), '(10) still offered for A1, and for A2 too: ' + JSON.stringify(out.share));
   expect(H(d, h70.id).price === 650000 && H(d, h70.id).bedrooms === 4, '(5) his typed price kept by a later pack: ' + JSON.stringify([H(d, h70.id).price, H(d, h70.id).bedrooms]));
   out.shareHead = await p.evaluate(i => { const li = document.querySelector(`[data-fs-row="${i}"]`); let x = li && li.previousElementSibling; while (x && !x.classList.contains('cmp-fs-head')) x = x.previousElementSibling; return x ? x.textContent : null; }, h81.id);
-  expect(out.shareHead === 'New from Relab for this appraisal', '(10) on A2\'s panel as new from Relab: ' + out.shareHead);
+  expect(out.shareHead === 'New for this appraisal', '(10) on A2\'s panel as new for this appraisal: ' + out.shareHead);
   const nearA1 = (await rpc('agent_for_sale_near', { p_appraisal: A1 })).data;
   expect(nearA1.rows.some(r => r.id === h81.id && r.near === 'here'), '(10) and still on A1\'s');
 

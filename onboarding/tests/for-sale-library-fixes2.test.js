@@ -132,6 +132,7 @@ const SEED = () => ({
     '(R5) the reasons in plain words: ' + JSON.stringify(out.reasons));
   await p.goto(PB + 'appraisals/' + A1 + '/comps'); await wait(1500);
   await p.click('#cmpSaleOpen'); await wait(900);
+  await p.click('#cmpFsPackFold summary'); await p.waitForTimeout(300);   // the pack box sits under its fold (Paste a pack instead)
   await p.fill('#cmpFsPack', JSON.stringify({ format: 'mre.comps/1', source: 'relab', comps: [{ address: 'RB 4 Bad Road', suburb: 'Rbvale', status: 'listed', bedrooms: 'many' }] }));
   await p.click('#cmpFsBring'); await wait(1500);
   out.bring = await p.evaluate(() => { const n = document.getElementById('bn-cmpFsBring'); return n && !n.hidden ? n.textContent : null; });

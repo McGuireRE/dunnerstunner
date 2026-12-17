@@ -13922,38 +13922,53 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small" id="${px}NoPrice" style="margin:0 0 8px"${lsPriced(k, v.method) ? ' hidden' : ''}>${esc(LS_NO_PRICE)}</p>
         <div class="row2"><div><label class="f" for="${px}Listed">Date listed</label><input type="date" id="${px}Listed" data-ls-listed="${px}" value="${esc(v.listed_on || '')}"></div>
           <div><label class="f" for="${px}Dom">Days on market</label><input type="text" id="${px}Dom" data-ls-dom="${px}" inputmode="numeric" pattern="[0-9]*" value="${esc(typed ? v.days_on_market : '')}" placeholder="${dd != null ? dd : ''}"><p class="small cmp-dom-hint" id="${px}DomHint" style="margin:4px 0 0">${esc(domHint(typed))}</p></div></div>`; };
-    const saleForm = () => `<div class="card tight cmp-editor" id="cmpSaleForm"><h3 style="margin-top:0">Add a home for sale</h3>
+    // 067: "Type it in" on an address Claude couldn't find opens this form with that address and suburb already in it
+    const saleForm = () => { const pf = (CMP_FS && CMP_FS.prefill) || {};
+      return `<div class="card tight cmp-editor" id="cmpSaleForm"><h3 style="margin-top:0">Add a home for sale</h3>
         <p class="small" style="margin:0 0 6px">A home buyers could choose in place of theirs today. Type it in from the listing; it shows under "For sale now" on the appraisal.</p>
-        <label class="f" for="cfsAddr">Address</label><input type="text" id="cfsAddr" placeholder="8 Placeholder Place">
-        <div class="row2"><div><label class="f" for="cfsSuburb">Suburb</label><input type="text" id="cfsSuburb" value="${esc(suburb)}"></div><div><label class="f" for="cfsRing">How near</label><select id="cfsRing">${[['', 'Not set yet']].concat(APPR.RINGS).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</select></div></div>
+        <label class="f" for="cfsAddr">Address</label><input type="text" id="cfsAddr" placeholder="8 Placeholder Place" value="${esc(pf.address || '')}">
+        <div class="row2"><div><label class="f" for="cfsSuburb">Suburb</label><input type="text" id="cfsSuburb" value="${esc(pf.address ? pf.suburb || '' : suburb)}"></div><div><label class="f" for="cfsRing">How near</label><select id="cfsRing">${[['', 'Not set yet']].concat(APPR.RINGS).map(([k, t]) => `<option value="${esc(k)}">${esc(t)}</option>`).join('')}</select></div></div>
         ${saleFields('cfs', {})}
         <div class="row2"><div><label class="f" for="cfsBeds">Bedrooms</label><input type="text" id="cfsBeds" inputmode="numeric"></div><div><label class="f" for="cfsBaths">Bathrooms</label><input type="text" id="cfsBaths" inputmode="decimal"></div></div>
         <div class="row2"><div><label class="f" for="cfsFloor">Floor area (m²)</label><input type="text" id="cfsFloor" inputmode="decimal"></div><div><label class="f" for="cfsLand">Land (m²)</label><input type="text" id="cfsLand" inputmode="decimal"></div></div>
-        <div class="toolbar"><button class="btn primary" type="button" id="cfsSave">Add this home for sale</button><button class="btn ghost" type="button" id="cfsCancel">Cancel</button></div></div>`;
-    // 067: "For sale near this home": the For-sale list's homes, those a Relab pack brought for this appraisal first, then this suburb and
-    // the suburbs Tim joins with it, then the rest. Each is ticked to use; nothing comes onto the appraisal without his tick. Relab is
-    // asked through Claude with one line; typing one in by hand stays (and opens by itself when the list has none).
-    const fsPanel = () => { const st = CMP_FS || (CMP_FS = { ticks: [], type: false, pack: '' }), rows = (fsNear && fsNear.rows) || [];
+        <div class="toolbar"><button class="btn primary" type="button" id="cfsSave">Add this home for sale</button><button class="btn ghost" type="button" id="cfsCancel">Cancel</button></div></div>`; };
+    // 067: "For sale near this home": the For-sale list's homes, those typed in (or a pack brought) for this appraisal first, then this
+    // suburb and the suburbs Tim joins with it, then the rest. Each is ticked to use; nothing comes onto the appraisal without his tick.
+    // Tim types the addresses (Tim, 17 December 2026: "type in addresses and have all the details loaded"): each waits for Claude, which
+    // loads its details from REINZ or Relab when he pastes the one line; one not found offers "Type it in". A pack can still be pasted,
+    // under a fold; typing one in by hand stays (and opens by itself when the list has none).
+    const fsPanel = () => { const st = CMP_FS || (CMP_FS = fsPanelState()), rows = (fsNear && fsNear.rows) || [];
       const subs = (fsNear && (fsNear.suburbs || []).length ? fsNear.suburbs : [suburb]).filter(Boolean);
-      const heads = { here: 'New from Relab for this appraisal', suburb: subs.length ? 'In ' + fsAnd(subs) : 'Near this home', other: 'Elsewhere on your list' };
+      const heads = { here: 'New for this appraisal', suburb: subs.length ? 'In ' + fsAnd(subs) : 'Near this home', other: 'Elsewhere on your list' };
       const fline = h => [h.method || h.price ? APPR.forSaleLine(h) : '', h.listed_on ? 'listed ' + fmtDate(h.listed_on) : '', h.days != null ? fsDays(h.days) : '', h.bedrooms != null ? h.bedrooms + ' bed' : '',
         h.photos_n ? cmpPlural(h.photos_n) : '', h.appraisals ? 'on ' + h.appraisals + ' other appraisal' + (h.appraisals === 1 ? '' : 's') : ''].filter(Boolean).join(' · ');
+      const where = h => `<span class="ct" translate="no">${esc(h.address)}</span>`;
       let last = '';
       const items = rows.map(h => { const hd = h.near !== last ? `<li class="cmp-fs-head" data-near="${esc(h.near)}"><h4>${esc(heads[h.near] || heads.other)}</h4></li>` : ''; last = h.near;
+        // typed in and still waiting for Claude, or not found: no tick box until its details are there
+        if (h.fill === 'waiting') return hd + `<li class="cmp-fs-item" data-fs-row="${esc(h.id)}" data-fill="waiting"><div class="cmp-fs-what">${where(h)}<span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}Waiting for Claude to load the details</span></div>
+          <div class="cmp-fs-side"><span class="pill fs-tag" data-tag="waiting">Waiting</span></div></li>`;
+        if (h.fill === 'not_found') return hd + `<li class="cmp-fs-item" data-fs-row="${esc(h.id)}" data-fill="not_found"><div class="cmp-fs-what">${where(h)}<span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}Not found on REINZ or Relab${h.fill_why ? ': ' + esc(h.fill_why) : '.'}</span></div>
+          <div class="cmp-fs-side"><span class="pill warnp fs-tag" data-tag="not_found">Not found</span><button class="btn ghost" type="button" data-fs-typein="${esc(h.id)}" id="cmpFsTypeIn-${esc(h.id)}">Type it in</button></div></li>`;
         return hd + `<li class="cmp-fs-item" data-fs-row="${esc(h.id)}"><label class="choice cb"><input type="checkbox" data-fs-tick="${esc(h.id)}" id="cmpFsT-${esc(h.id)}"${st.ticks.includes(h.id) ? ' checked' : ''}><span class="mark"></span>
-          <span><span class="ct" translate="no">${esc(h.address)}</span><span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}${esc(fline(h))}</span></span></label>
+          <span>${where(h)}<span class="cd"><span translate="no">${esc(h.suburb || '')}</span>${h.suburb ? ' · ' : ''}${esc(fline(h))}</span></span></label>
           <div class="cmp-fs-side">${fsTagHTML(h)}${fsHomesBtn(h)}</div></li>`; }).join('');
+      const waiting = rows.filter(h => h.fill === 'waiting').length;
       return `<div class="card tight cmp-fs" id="cmpFsPanel"><h3 style="margin-top:0">For sale near this home</h3>
         ${rows.length ? `<p class="small" style="margin:0 0 6px">From your For-sale list. Tick the ones buyers could choose in place of theirs; their figures and photos come with them.</p>
           <ul class="cmp-fs-list" id="cmpFsList">${items}</ul>
           <div class="toolbar"><button class="btn primary" type="button" id="cmpFsUse">Use these</button>${plink('appraisals/for-sale', 'Open the For-sale list', 'btn link')}</div>`
-          : `<p class="small" id="cmpFsNone" style="margin:0 0 6px">${fsNear ? 'No homes for sale on your list near here yet. Bring them in from Relab, or type one in.' : 'Your For-sale list didn\'t load. You can still type one in.'}</p>`}
-        <div class="cmp-fs-relab" id="cmpFsRelab"><h4>Bring in from Relab</h4>
-          <p class="small" style="margin:0 0 6px">Copy the request and paste it to Claude. It reads Relab's homes for sale near this one and gives you a pack: paste it below. New homes come in here, unticked.</p>
-          <p class="cmp-fs-line"><code id="cmpFsLine" translate="no">${esc(fsLineFor(rec))}</code></p>
-          <div class="toolbar"><button class="btn ghost" type="button" id="cmpFsCopy">Copy the request</button></div>
-          <label class="f" for="cmpFsPack" style="margin-top:0">The pack from Claude</label><textarea id="cmpFsPack" rows="3" data-nodirty spellcheck="false" placeholder='{"format":"mre.comps/1","comps":[...]}'>${esc(st.pack || '')}</textarea>
-          <div class="toolbar"><button class="btn ghost" type="button" id="cmpFsBring">Bring them in</button>${st.type || !rows.length ? '' : '<button class="btn ghost" type="button" id="cmpFsType">Type one in</button>'}</div></div></div>
+          : `<p class="small" id="cmpFsNone" style="margin:0 0 6px">${fsNear ? 'No homes for sale on your list near here yet. Type in their addresses below, or type one in by hand.' : 'Your For-sale list didn\'t load. You can still type one in.'}</p>`}
+        <div class="cmp-fs-relab" id="cmpFsAsk"><h4>Type in the addresses</h4>
+          <p class="small" style="margin:0 0 6px">One address per line, with its suburb (up to 20). Claude loads each one's details from REINZ or Relab; nothing comes onto the appraisal until you tick it.</p>
+          <label class="f" for="cmpFsAddrs" style="margin-top:0">Addresses</label><textarea id="cmpFsAddrs" rows="3" data-nodirty spellcheck="false" autocomplete="off" placeholder="14 Sample Street, Saint Clair">${esc(st.addrs || '')}</textarea>
+          <div class="toolbar"><button class="btn primary" type="button" id="cmpFsLoad">Load their details</button>${st.type || !rows.length ? '' : '<button class="btn ghost" type="button" id="cmpFsType">Type one in</button>'}</div>
+          ${waiting ? `<div class="cmp-fs-wait" id="cmpFsWait"><p class="small" id="cmpFsWaitSay" style="margin:0 0 6px">${waiting === 1 ? '1 home is' : waiting + ' homes are'} waiting: copy this line and paste it to Claude, which loads their details here for you to tick.</p>
+            <p class="cmp-fs-line"><code id="cmpFsLine" translate="no">${esc(FS_LOAD_LINE)}</code></p>
+            <div class="toolbar"><button class="btn ghost" type="button" id="cmpFsCopy">Copy the line</button></div></div>` : ''}
+          <details class="cmp-fs-fold" id="cmpFsPackFold"${st.packOpen ? ' open' : ''}><summary>Paste a pack instead</summary>
+            <label class="f" for="cmpFsPack">The pack from Claude</label><textarea id="cmpFsPack" rows="3" data-nodirty spellcheck="false" placeholder='{"format":"mre.comps/1","comps":[...]}'>${esc(st.pack || '')}</textarea>
+            <div class="toolbar"><button class="btn ghost" type="button" id="cmpFsBring">Bring them in</button></div></details></div></div>
         ${st.type || !rows.length ? saleForm() : ''}`; };
     const editor = c => { const v = c || {}, isNew = !c, sel = (idn, opts, cur) => `<select id="${idn}">${opts.map(([k, t]) => `<option value="${esc(k)}"${k === cur ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
       const inp = (idn, label, val, o) => `<div><label class="f" for="${idn}">${label}</label><input type="${(o && o.type) || 'text'}" id="${idn}" value="${esc(val == null ? '' : val)}"${o && o.whole ? ' inputmode="numeric" pattern="[0-9]*"' : o && o.num ? ' inputmode="decimal"' : ''}${o && o.ph ? ` placeholder="${esc(o.ph)}"` : ''}></div>`;
@@ -14315,14 +14330,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // add, edit, hide, reorder and remove
     $('#cmpAdd').addEventListener('click', () => { CMP_EDIT = 'new'; again(); });
     // 065: "Add a home for sale", typed by hand (never read from a listing site)
-    $('#cmpSaleOpen').addEventListener('click', () => { CMP_EDIT = CMP_EDIT === 'sale' ? null : 'sale'; CMP_FS = CMP_EDIT === 'sale' ? { ticks: [], type: false, pack: '' } : null;
+    $('#cmpSaleOpen').addEventListener('click', () => { CMP_EDIT = CMP_EDIT === 'sale' ? null : 'sale'; CMP_FS = CMP_EDIT === 'sale' ? fsPanelState() : null;
       again().then(() => { const i = $('#cfsAddr') || $('#cmpFsPanel h3'); if (i && i.id === 'cfsAddr') i.focus({ preventScroll: true }); }); });
-    // 067: the For-sale list on this screen: tick, Use these (figures and photos copied), the Relab request, a pack, Type one in
+    // 067: the For-sale list on this screen: tick, Use these (figures and photos copied), the typed addresses and the line for Claude,
+    // Type it in (an address Claude couldn't find), a pack under its fold, Type one in
     fsHomesWire((fsNear && fsNear.rows) || []);
     $$('[data-fs-tick]').forEach(x => x.addEventListener('change', () => { if (!CMP_FS) return; const s = new Set(CMP_FS.ticks); if (x.checked) s.add(x.dataset.fsTick); else s.delete(x.dataset.fsTick); CMP_FS.ticks = [...s]; }));
     const fsPack = $('#cmpFsPack'); if (fsPack) fsPack.addEventListener('input', () => { if (CMP_FS) CMP_FS.pack = fsPack.value; });
-    const fsCopyB = $('#cmpFsCopy'); if (fsCopyB) fsCopyB.addEventListener('click', () => fsCopyText(fsLineFor(rec)).then(ok => atBtn(fsCopyB, ok ? 'Copied. Paste it to Claude.' : 'Copy didn\'t work here: select the line above and copy it.', ok ? 'ok' : 'err')));
-    const fsTypeB = $('#cmpFsType'); if (fsTypeB) fsTypeB.addEventListener('click', () => { if (CMP_FS) CMP_FS.type = true; again().then(() => { const i = $('#cfsAddr'); if (i) i.focus({ preventScroll: true }); }); });
+    const fsFold = $('#cmpFsPackFold'); if (fsFold) fsFold.addEventListener('toggle', () => { if (CMP_FS) CMP_FS.packOpen = fsFold.open; });
+    const fsAddrs = $('#cmpFsAddrs'); if (fsAddrs) fsAddrs.addEventListener('input', () => { if (CMP_FS) CMP_FS.addrs = fsAddrs.value; });
+    const fsCopyB = $('#cmpFsCopy'); if (fsCopyB) fsCopyB.addEventListener('click', () => fsCopyText(FS_LOAD_LINE).then(ok => atBtn(fsCopyB, ok ? 'Copied. Paste it to Claude.' : 'Copy didn\'t work here: select the line above and copy it.', ok ? 'ok' : 'err')));
+    const fsTypeB = $('#cmpFsType'); if (fsTypeB) fsTypeB.addEventListener('click', () => { if (CMP_FS) { CMP_FS.type = true; CMP_FS.prefill = null; } again().then(() => { const i = $('#cfsAddr'); if (i) i.focus({ preventScroll: true }); }); });
+    $$('[data-fs-typein]').forEach(b => b.addEventListener('click', () => { const h = ((fsNear && fsNear.rows) || []).find(x => x.id === b.dataset.fsTypein); if (!h || !CMP_FS) return;
+      CMP_FS.type = true; CMP_FS.prefill = { address: h.address, suburb: h.suburb || '' };
+      again().then(() => { const i = $('#cmpSaleForm'); if (i) i.scrollIntoView({ block: 'start' }); const m = $('#cfsMethod'); if (m) m.focus({ preventScroll: true }); }); }));
+    // "Load their details": the addresses typed, one per line (up to 20), each waiting for Claude; one already on the list ticked ready;
+    // a refused one stays in the box with why, so it can be put right
+    const fsLoad = $('#cmpFsLoad'); if (fsLoad) fsLoad.addEventListener('click', async () => {
+      const lines = $('#cmpFsAddrs').value.split('\n').map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+      if (!lines.length) return atBtn(fsLoad, 'Type at least one address, with its suburb.', 'err');
+      if (lines.length > 20) return atBtn(fsLoad, 'At most 20 addresses at once: load these 20 first, then the rest.', 'err');
+      fsLoad.disabled = true; atBtn(fsLoad, 'Filing them...', 'busy');
+      let r; try { r = await sb.rpc('agent_for_sale_request', { p_appraisal: rec.id, p_addresses: lines }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) { fsLoad.disabled = false; return fail(fsLoad, r.error, 'Not filed'); }
+      const d = r.data;
+      if (CMP_FS) { CMP_FS.ticks = [...new Set(CMP_FS.ticks.concat((d.already || []).filter(x => !x.on_this).map(x => x.id)))]; CMP_FS.addrs = (d.refused || []).map(x => x.typed).join('\n'); }
+      again('cmpFsLoad', fsAskWords(d), (d.refused || []).length ? 'err' : 'ok'); });
     const fsUse = $('#cmpFsUse'); if (fsUse) fsUse.addEventListener('click', async () => {
       const ids = (CMP_FS && CMP_FS.ticks) || []; if (!ids.length) return atBtn(fsUse, 'Tick a home first.', 'err');
       fsUse.disabled = true; atBtn(fsUse, 'Adding...', 'busy');
@@ -14370,7 +14403,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const o = { method: m, listed_on: $('#' + px + 'Listed').value || null, days_on_market: dt ? +dt : null };
       if (lsPriced(k, m)) o.price = pt && +pt > 0 ? +pt : null;
       return o; };
-    const cfsC = $('#cfsCancel'); if (cfsC) cfsC.addEventListener('click', () => { if (CMP_FS && CMP_FS.type && fsNear && (fsNear.rows || []).length) CMP_FS.type = false; else { CMP_EDIT = null; CMP_FS = null; } again(); });
+    const cfsC = $('#cfsCancel'); if (cfsC) cfsC.addEventListener('click', () => { if (CMP_FS && CMP_FS.type && fsNear && (fsNear.rows || []).length) { CMP_FS.type = false; CMP_FS.prefill = null; } else { CMP_EDIT = null; CMP_FS = null; } again(); });
     const cfsS = $('#cfsSave'); if (cfsS) cfsS.addEventListener('click', async () => {
       const v = s0 => $('#' + s0).value.trim(), n = (s0, int) => { const t = v(s0).replace(/[$,\s]/g, ''); if (!t) return null; if (!/^[0-9]+(\.[0-9]+)?$/.test(t)) return NaN; return int ? Math.round(+t) : Math.round(+t * 10) / 10; };
       const ls = lsRead('cfs'); if (ls.err) return atBtn(cfsS, ls.err, 'err');
@@ -14810,11 +14843,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   /* 067: the For-sale list (Tim, 17 December 2026, all six "yes"). Every home for sale he puts on an appraisal is kept in one list and
      offered first next time he appraises nearby; the Saturday REINZ update marks one sold when its sale comes in, and Needs you then
      offers the swap on any draft still showing it (a sent appraisal never changes); after 12 weeks it asks "Still for sale?" rather than
-     dropping it. Relab is read only for the homes Tim picks for an appraisal, through Claude. homes.co.nz is only ever a button Tim opens
-     himself: the portal never reads it or any listing site, and the address goes to his clipboard, never into a link. Tim's alone:
-     nothing here is shown to a vendor. */
+     dropping it. REINZ and Relab are read only for the addresses Tim types for an appraisal, through Claude (FOR-SALE-LOAD-RUN.md).
+     homes.co.nz is only ever a button Tim opens himself: the portal never reads it or any listing site, and the address goes to his
+     clipboard, never into a link. Tim's alone: nothing here is shown to a vendor. */
   const fsLong = d => new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Pacific/Auckland' });
-  const fsLineFor = rec => 'Bring in homes for sale from Relab for ' + String((rec && (rec.address || rec.title)) || '').replace(/\s+/g, ' ').trim();
+  // the one line Tim pastes to Claude to load the addresses he typed: the same every time, never an address in it
+  const FS_LOAD_LINE = 'Load my homes for sale';
+  // the panel's own state while open: ticks, the hand form (and what "Type it in" put in it), the addresses box, the pack fold
+  const fsPanelState = () => ({ ticks: [], type: false, prefill: null, addrs: '', pack: '', packOpen: false });
+  // what "Load their details" did, in a line: "2 waiting for Claude: copy the line below and paste it to Claude. RB 16 Open Road: already
+  // on your list, ticked ready to use. 15 Nowhere Street: Add the suburb, e.g. 14 Sample Street, Saint Clair."
+  const fsAskWords = d => [(d.asked || []).length ? `${d.asked.length} waiting for Claude: copy the line below and paste it to Claude.` : '',
+    ...(d.already || []).map(x => `${x.address}: ${x.on_this ? 'already on this appraisal' : 'already on your list, ticked ready to use'}.`),
+    ...(d.refused || []).map(x => `${x.typed}: ${x.why}.`)].filter(Boolean).join(' ') || 'Nothing to load.';
   const FS_HOMES = 'https://homes.co.nz/';
   const fsTagHTML = h => h.status === 'sold' ? '<span class="pill fs-tag" data-tag="sold">Sold</span>' : h.status === 'withdrawn' ? '<span class="pill fs-tag" data-tag="withdrawn">Withdrawn</span>'
     : h.new ? '<span class="pill okp fs-tag" data-tag="new">New</span>' : h.ask ? '<span class="pill warnp fs-tag" data-tag="ask">Still for sale?</span>' : '<span class="pill fs-tag" data-tag="for_sale">For sale</span>';
@@ -14850,8 +14891,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       acts: [{ label: 'Show it as a recent sale', primary: true, said: 'Now a recent sale on that appraisal, with the Sales library\'s figures. Your wording is kept: check it still reads right.', run: async () => { const { error } = await sb.rpc('agent_comp_for_sale_swap', { p_comp: x.comp_id }); if (error) throw error; } },
         { label: 'Leave it', said: 'Left as For sale now.', run: async () => { const { error } = await sb.rpc('agent_comp_sold_seen', { p_comp: x.comp_id }); if (error) throw error; } }] }));
   }
-  // an older listing the list itself kept as withdrawn while its newer listing is still open: Back on the market can't be used on it
-  const fsAutoHeld = h => h.status === 'withdrawn' && h.withdrawn_by === 'auto' && h.newer_open === true;
+  // a withdrawn listing (Tim's own, or one the list kept as withdrawn) while a newer listing of the same home is open on the list: Back
+  // on the market can't be used on it (the database refuses two open listings of one home), so it isn't offered
+  const fsAutoHeld = h => h.status === 'withdrawn' && h.newer_open === true;
   let FS_FILTER = { status: 'for_sale', q: '', page: 0 }, FS_OPEN = null;
   const FS_FILTERS = [['for_sale', 'For sale'], ['to_check', 'To check'], ['sold', 'Sold'], ['withdrawn', 'Withdrawn'], ['all', 'All']];
   async function viewForSaleList(keep, flash) {
