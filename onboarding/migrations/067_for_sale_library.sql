@@ -173,28 +173,76 @@ language sql stable security definer set search_path = public as $$
    where ok.n = 1 or coalesce(h.listed_on, (h.created_at at time zone 'Pacific/Auckland')::date) >= ((now() at time zone 'Pacific/Auckland')::date - interval '12 months')::date
 $$;
 
--- (internal) THE rule for a home's sale, used everywhere (for_sale_sold_match, for_sale_homes_rules, market_sales_for_sale): the sale has
--- the row's listing number or the same address (addr_key, worked out from the row's own address and suburb, so it holds in a before
--- trigger too), it sold on or after the row's listing date (else the day it joined the list, in New Zealand), Tim hasn't said it isn't
--- this home's sale (not_sale_ids), and no other row on the list is marked sold with it
-create function public.for_sale_sale_fits(h public.for_sale_homes, s public.market_sales) returns boolean
-language sql stable security definer set search_path = public as $$
-  select coalesce((s.listing_id is not null and s.listing_id = h.listing_id) or (s.addr_key is not null and s.addr_key = public.sales_addr_key(h.address, h.suburb)), false)
-     and s.sold_on >= coalesce(h.listed_on, (h.created_at at time zone 'Pacific/Auckland')::date)
-     and not (s.id = any (h.not_sale_ids))
-     and not exists (select 1 from public.for_sale_homes o where o.sale_id = s.id and o.id <> h.id)
-$$;   -- always true or false, never null (a null would read as "still fits" in market_sales_for_sale)
-
--- (internal) the newest sale in market_sales that fits the row (for_sale_sale_fits), or null: candidates read by the two indexes
--- (market_sales_key_idx, market_sales_listing_idx), newest sold_on first
-create function public.for_sale_sold_match(h public.for_sale_homes) returns uuid
+-- (internal) the sales named, as Tim's Sales library corrections leave them (the same rule as sales_library_read, 054: a fact about the
+-- sale is its own correction; a fact about the home, the newest correction made on this sale or an earlier one of the property): the
+-- address, suburb, address key (sales_addr_key of the corrected address and suburb), date sold and listing number. Only the sales
+-- named are read, and only the four fields matching needs, so the Saturday run reads one sale at a time cheaply.
+create function public.for_sale_sales(p_ids uuid[])
+returns table (id uuid, address text, suburb text, addr_key text, sold_on date, listing_id text)
 language plpgsql stable security definer set search_path = public as $$
-declare k text := public.sales_addr_key(h.address, h.suburb); sid uuid;
 begin
-  select s.id into sid from public.market_sales s
-   where ((k is not null and s.addr_key = k) or (h.listing_id is not null and s.listing_id = h.listing_id))
-     and public.for_sale_sale_fits(h, s)
-   order by s.sold_on desc, s.created_at desc, s.id desc limit 1;
+  -- plpgsql (not sql) so its plan is kept between calls: the Saturday run calls it once for each sale filed. Tim's corrections read once
+  -- per sale (one lateral); the address key worked out again only when he corrected the address or suburb (else the stored one, the
+  -- same by definition)
+  return query
+  select w.id, w.a_address, w.a_suburb, case when w.moved then public.sales_addr_key(w.a_address, w.a_suburb) else w.addr_key end, w.a_sold_on, w.a_listing
+    from (select ms.id, ms.addr_key, c.ov ? 'address' or c.ov ? 'suburb' moved,
+        case when c.ov ? 'address' then coalesce(c.ov->>'address', '') else ms.address end a_address,
+        case when c.ov ? 'suburb' then coalesce(c.ov->>'suburb', ms.suburb) else ms.suburb end a_suburb,
+        case when c.ov ? 'sold_on' then coalesce((c.ov->>'sold_on')::date, ms.sold_on) else ms.sold_on end a_sold_on,
+        case when c.ov ? 'listing_id' then c.ov->>'listing_id' else ms.listing_id end a_listing
+      from public.market_sales ms
+      cross join lateral (select coalesce(jsonb_object_agg(x.field, x.value), '{}'::jsonb) ov from (select distinct on (sc.field) sc.field, sc.value from public.sale_corrections sc
+          where sc.cleared_at is null and sc.field in ('address', 'suburb', 'sold_on', 'listing_id')
+            and (sc.sale_id = ms.id or (sc.sale_id is null and sc.prop_key = coalesce(ms.addr_key, 'sale:' || ms.id::text) and sc.sold_on <= ms.sold_on))
+          order by sc.field, (sc.sale_id is null), sc.sold_on desc, sc.set_at desc, sc.id) x) c
+     where ms.id = any (p_ids)) w;
+end $$;
+
+-- (internal) THE rule for a home's sale, used everywhere (for_sale_sold_match, for_sale_homes_rules, for_sale_sales_recheck): the sale
+-- (as Tim's corrections leave it: for_sale_sales) has the row's listing number or the same address (addr_key, worked out from the
+-- row's own address and suburb, so it holds in a before trigger too), it sold on or after the row's listing date (else the day it
+-- joined the list, in New Zealand), Tim hasn't said it isn't this home's sale (not_sale_ids), and no other row on the list is marked
+-- sold with it
+create function public.for_sale_sale_fits(h public.for_sale_homes, p_sale uuid, p_key text, p_listing text, p_sold date) returns boolean
+language plpgsql stable security definer set search_path = public as $$
+begin
+  -- plpgsql (not sql) so its plan is kept between calls
+  return coalesce((p_listing is not null and p_listing = h.listing_id) or (p_key is not null and p_key = public.sales_addr_key(h.address, h.suburb)), false)
+     and coalesce(p_sold >= coalesce(h.listed_on, (h.created_at at time zone 'Pacific/Auckland')::date), false)
+     and not coalesce(p_sale = any (h.not_sale_ids), false)
+     and not exists (select 1 from public.for_sale_homes o where o.sale_id = p_sale and o.id <> h.id);
+end $$;   -- always true or false, never null (a null would read as "still fits")
+
+-- (internal) the newest sale in market_sales that fits the row (for_sale_sale_fits, on the sales as Tim's corrections leave them), or
+-- null. Candidates: the sales with its address or listing number as REINZ filed them (by the two indexes, market_sales_key_idx and
+-- market_sales_listing_idx); then, called with no p_sale (a write to the home itself: for_sale_homes_rules), also a sale Tim corrected
+-- to its listing number and the sales of each property whose address or suburb he corrected (his own corrections, so few); called with
+-- p_sale (the market side, for_sale_sales_recheck: that sale was filed or corrected), that sale instead, since every other corrected
+-- sale was matched when its correction was made or when the home last changed. Each candidate is read as corrected and kept only when
+-- its corrected address or listing number is the home's, before the full rule is checked, so a sale corrected away is never taken.
+create function public.for_sale_sold_match(h public.for_sale_homes, p_sale uuid default null) returns uuid
+language plpgsql stable security definer set search_path = public as $$
+declare k text := public.sales_addr_key(h.address, h.suburb); ids uuid[]; sid uuid;
+begin
+  if k is null and h.listing_id is null then return null; end if;
+  select array_agg(distinct q.id) into ids from (
+      select s.id from public.market_sales s where k is not null and s.addr_key = k
+      union all select s.id from public.market_sales s where h.listing_id is not null and s.listing_id = h.listing_id
+      union all select p_sale where p_sale is not null
+      union all select c.sale_id from public.sale_corrections c
+        where p_sale is null and h.listing_id is not null and c.cleared_at is null and c.field = 'listing_id' and c.sale_id is not null and c.value #>> '{}' = h.listing_id
+      union all select s.id from public.sale_corrections c join public.market_sales s on s.addr_key = c.prop_key and s.sold_on >= c.sold_on
+        where p_sale is null and k is not null and c.cleared_at is null and c.sale_id is null and c.field in ('address', 'suburb')
+      union all select s.id from public.sale_corrections c join public.market_sales s on s.id = case when c.prop_key ~ '^sale:[0-9a-f-]{36}$' then substr(c.prop_key, 6)::uuid end
+        where p_sale is null and k is not null and c.cleared_at is null and c.sale_id is null and c.field in ('address', 'suburb')) q
+   where q.id is not null;
+  if ids is null then return null; end if;
+  select x.id into sid
+    from (select y.* from public.for_sale_sales(ids) y where (k is not null and y.addr_key = k) or (h.listing_id is not null and y.listing_id = h.listing_id) offset 0) x
+    join public.market_sales s on s.id = x.id
+   where public.for_sale_sale_fits(h, x.id, x.addr_key, x.listing_id, x.sold_on)
+   order by x.sold_on desc, s.created_at desc, x.id desc limit 1;
   return sid;
 end $$;
 
@@ -212,6 +260,8 @@ begin
     'gathered_at', h.gathered_at, 'note', h.note, 'checked_on', h.checked_on, 'created_at', h.created_at, 'sold_marked_at', h.sold_marked_at,
     'corrected', (select coalesce(jsonb_agg(k order by k), '[]'::jsonb) from jsonb_each(h.field_sources) f(k, v) where f.v->>'corrected' = 'true'),
     'days', days, 'new', h.status = 'offered',
+    -- withdrawn by Tim ('tim'), or by the list itself when its sale was taken off and the home is on the list again under a newer listing ('auto')
+    'withdrawn_by', case when h.status = 'withdrawn' then coalesce(h.field_sources->'withdrawn'->>'source', 'tim') end,
     'ask', h.status = 'for_sale' and td - greatest(h.listed_on, h.checked_on, (h.created_at at time zone 'Pacific/Auckland')::date) >= 84,
     'appraisals', (select count(distinct c.appraisal_id) from public.appraisal_comps c where c.for_sale_id = h.id),
     'photos_n', jsonb_array_length(public.for_sale_photos(h.id)), 'sale', sale);
@@ -239,12 +289,22 @@ create function public.for_sale_homes_rules() returns trigger
 language plpgsql security definer set search_path = public as $$
 declare sid uuid;
 begin
+  -- a sold home whose own details changed (its address, suburb, listing number, listing date, or the sales Tim said aren't its own: on
+  -- the list page, or through a comparable) is checked against its sale again (as Tim's corrections leave the sale): one that no longer
+  -- fits is cleared, and the home goes back on the market below
+  if tg_op = 'UPDATE' and old.status = 'sold' and new.status = 'sold' and new.sale_id is not null and new.sale_id is not distinct from old.sale_id
+     and (new.address, new.suburb, new.listing_id, new.listed_on, new.not_sale_ids) is distinct from (old.address, old.suburb, old.listing_id, old.listed_on, old.not_sale_ids)
+     and not exists (select 1 from public.for_sale_sales(array[new.sale_id]) x where public.for_sale_sale_fits(new, x.id, x.addr_key, x.listing_id, x.sold_on)) then
+    new.sale_id := null;
+  end if;
   -- the sale it was marked with is gone (Tim removed it from the Sales library: market_sales' on delete set null, or the sale no longer
   -- fits): on the market again and matched afresh; kept as withdrawn instead when the home is on the list again under a newer listing
-  -- (one open row per address), so removing a sale is never refused because of this list
+  -- (one open row per address), so removing a sale is never refused because of this list. Withdrawn this way is recorded as the list's
+  -- own doing (field_sources.withdrawn source auto), so the page never says Tim marked it
   if tg_op = 'UPDATE' and old.status = 'sold' and new.status = 'sold' and old.sale_id is not null and new.sale_id is null then
     new.status := case when exists (select 1 from public.for_sale_homes x where x.id <> new.id and x.status in ('offered', 'for_sale')
       and x.addr_key = public.sales_addr_key(new.address, new.suburb)) then 'withdrawn' else 'for_sale' end;
+    if new.status = 'withdrawn' then new.field_sources := new.field_sources || jsonb_build_object('withdrawn', jsonb_build_object('source', 'auto', 'at', now())); end if;
   end if;
   -- offered_for and offered_for_more only while offered (not yet Tim's); a sale only while sold
   if new.status <> 'offered' then new.offered_for := null; new.offered_for_more := '{}'; end if;
@@ -366,33 +426,85 @@ begin
 end $$;
 create trigger appraisal_media_for_sale after insert on public.appraisal_media for each row execute function public.appraisal_media_for_sale();
 
--- ═══════════════ a sale filed into the library marks the home sold (after insert or update on market_sales) ═══════════════
+-- ═══════════════ a sale filed into the library, or corrected there, marks the home sold ═══════════════
+-- (internal) the market side of THE rule, for the sales named, each read as Tim's corrections leave it (for_sale_sales): a home this
+-- sale marked sold that it no longer fits (its date, address or listing number changed or was corrected) loses it, and
+-- for_sale_homes_rules puts it back on the market and matches it afresh; then each home for sale with the sale's listing number or
+-- address (never one only offered: Tim hasn't ticked it) takes its newest fitting sale. Releases come first (sold rows before rows for
+-- sale), so a sale moving from one home to another always reaches the second, whatever the rows' ids.
+create function public.for_sale_sales_recheck(p_ids uuid[]) returns void
+language plpgsql security definer set search_path = public as $$
+declare x record; h public.for_sale_homes; hid uuid; sid uuid;
+begin
+  if p_ids is null or cardinality(p_ids) = 0 then return; end if;
+  for x in select * from public.for_sale_sales(p_ids) loop
+    for hid in select f.id from public.for_sale_homes f
+        where (f.status = 'for_sale' and ((x.listing_id is not null and f.listing_id = x.listing_id) or (x.addr_key is not null and f.addr_key = x.addr_key)))
+           or (f.status = 'sold' and f.sale_id = x.id)
+        order by (f.status = 'sold') desc, f.id for update loop
+      select * into h from public.for_sale_homes where id = hid;   -- as it is now: an earlier step of this loop may have changed it
+      if h.status = 'sold' and h.sale_id = x.id then
+        if not public.for_sale_sale_fits(h, x.id, x.addr_key, x.listing_id, x.sold_on) then update public.for_sale_homes set sale_id = null where id = h.id; end if;
+      elsif h.status = 'for_sale' then
+        sid := public.for_sale_sold_match(h, x.id);
+        if sid is not null then update public.for_sale_homes set status = 'sold', sale_id = sid, sold_marked_at = now() where id = h.id; end if;
+      end if;
+    end loop;
+  end loop;
+end $$;
+
+-- after insert or update on market_sales: the sale as filed (the Saturday REINZ run through agent_sales_import and sales_file, and every
+-- other filing). market_sales itself is never changed.
 create function public.market_sales_for_sale() returns trigger
 language plpgsql security definer set search_path = public as $$
-declare h public.for_sale_homes; sid uuid;
 begin
-  -- the same rule as for_sale_homes_rules (for_sale_sale_fits): each home for sale this sale may be (never one only offered: Tim hasn't
-  -- ticked it) takes its newest fitting sale; a home this sale marked sold that it no longer fits (its date or address changed) loses it,
-  -- and for_sale_homes_rules puts it back on the market and matches it afresh
-  for h in select * from public.for_sale_homes x
-      where (x.status = 'for_sale' and ((new.listing_id is not null and x.listing_id = new.listing_id) or (new.addr_key is not null and x.addr_key = new.addr_key)))
-         or (tg_op = 'UPDATE' and x.status = 'sold' and x.sale_id = new.id)
-      order by x.id for update loop
-    if h.status = 'for_sale' then
-      sid := public.for_sale_sold_match(h);
-      if sid is not null then update public.for_sale_homes set status = 'sold', sale_id = sid, sold_marked_at = now() where id = h.id; end if;
-    elsif not public.for_sale_sale_fits(h, new) then
-      update public.for_sale_homes set sale_id = null where id = h.id;
-    end if;
-  end loop;
-  return null;   -- market_sales itself is never changed
+  -- most sales of a Saturday run are of no home on the list: with no correction of Tim's applying to the sale (so it reads as filed)
+  -- and no home for sale with its address or listing number, nor one marked sold with it, there is nothing to do
+  if not exists (select 1 from public.sale_corrections sc where sc.cleared_at is null and sc.field in ('address', 'suburb', 'sold_on', 'listing_id')
+       and (sc.sale_id = new.id or (sc.sale_id is null and sc.prop_key = coalesce(new.addr_key, 'sale:' || new.id::text))))
+     and not exists (select 1 from public.for_sale_homes f where f.status = 'for_sale' and new.addr_key is not null and f.addr_key = new.addr_key)
+     and not exists (select 1 from public.for_sale_homes f where f.status = 'for_sale' and new.listing_id is not null and f.listing_id = new.listing_id)
+     and not exists (select 1 from public.for_sale_homes f where f.sale_id = new.id) then
+    return null;
+  end if;
+  perform public.for_sale_sales_recheck(array[new.id]);
+  return null;
 end $$;
 create trigger market_sales_for_sale after insert or update of listing_id, addr_key, sold_on, address, suburb on public.market_sales
   for each row execute function public.market_sales_for_sale();
 
-revoke all on function public.for_sale_src(text), public.for_sale_photos(uuid), public.for_sale_sale_fits(public.for_sale_homes, public.market_sales),
-  public.for_sale_sold_match(public.for_sale_homes), public.for_sale_json(public.for_sale_homes, jsonb), public.for_sale_rows_json(uuid[]), public.for_sale_homes_rules(),
-  public.appraisal_comp_for_sale(), public.appraisal_media_for_sale(), public.market_sales_for_sale() from public, anon, authenticated;
+-- after insert, update or delete on sale_corrections (Tim's Sales library corrections, made by agent_sale_correct and sales_correct_set,
+-- which this never changes): the sales the correction applies to, as it was and as it is (its own sale; or, made on the property, every
+-- sale of the property from that sale on), are matched again. Only the four fields matching reads (address, suburb, sold_on,
+-- listing_id). Deferred to the end of the save, so a correction replaced in one save (cleared, then the new one added) is read once, as
+-- it ends: a home is never let go in between.
+create function public.sale_corrections_for_sale() returns trigger
+language plpgsql security definer set search_path = public as $$
+declare ids uuid[] := '{}'; r record;
+begin
+  for r in select * from (values (case when tg_op <> 'INSERT' then old.prop_key end, case when tg_op <> 'INSERT' then old.sale_id end,
+        case when tg_op <> 'INSERT' then old.sold_on end, case when tg_op <> 'INSERT' then old.field end),
+      (case when tg_op <> 'DELETE' then new.prop_key end, case when tg_op <> 'DELETE' then new.sale_id end,
+        case when tg_op <> 'DELETE' then new.sold_on end, case when tg_op <> 'DELETE' then new.field end)) c(prop_key, sale_id, sold_on, field)
+      where c.field in ('address', 'suburb', 'sold_on', 'listing_id') loop
+    if r.sale_id is not null then ids := ids || r.sale_id;
+    else
+      ids := ids || coalesce((select array_agg(s.id) from public.market_sales s where s.addr_key = r.prop_key and s.sold_on >= r.sold_on), '{}')
+        || coalesce((select array_agg(s.id) from public.market_sales s
+             where s.id = case when r.prop_key ~ '^sale:[0-9a-f-]{36}$' then substr(r.prop_key, 6)::uuid end and s.sold_on >= r.sold_on), '{}');
+    end if;
+  end loop;
+  select array_agg(distinct u) into ids from unnest(ids) u;
+  perform public.for_sale_sales_recheck(ids);
+  return null;
+end $$;
+create constraint trigger sale_corrections_for_sale after insert or update or delete on public.sale_corrections
+  deferrable initially deferred for each row execute function public.sale_corrections_for_sale();
+
+revoke all on function public.for_sale_src(text), public.for_sale_photos(uuid), public.for_sale_sales(uuid[]), public.for_sale_sale_fits(public.for_sale_homes, uuid, text, text, date),
+  public.for_sale_sold_match(public.for_sale_homes, uuid), public.for_sale_json(public.for_sale_homes, jsonb), public.for_sale_rows_json(uuid[]), public.for_sale_homes_rules(),
+  public.appraisal_comp_for_sale(), public.appraisal_media_for_sale(), public.for_sale_sales_recheck(uuid[]), public.market_sales_for_sale(), public.sale_corrections_for_sale()
+  from public, anon, authenticated;
 
 -- ═══════════════ Tim's functions ═══════════════
 -- the For-sale list page: { status, counts: { for_sale, sold, to_check, withdrawn }, total, page, size, rows } (never the offered rows: not
@@ -462,7 +574,8 @@ begin
   foreach i in array p_ids loop
     select * into h from public.for_sale_homes where id = i for update;
     if not found then skipped := skipped || jsonb_build_object('id', i, 'why', 'That home isn''t on the list'); continue; end if;
-    if h.status not in ('offered', 'for_sale') then skipped := skipped || jsonb_build_object('id', i, 'address', h.address, 'why', case h.status when 'sold' then 'It has sold' else 'You marked it withdrawn' end); continue; end if;
+    if h.status not in ('offered', 'for_sale') then skipped := skipped || jsonb_build_object('id', i, 'address', h.address, 'why', case when h.status = 'sold' then 'It has sold'
+      when h.field_sources->'withdrawn'->>'source' = 'auto' then 'It is on your list again under a newer listing' else 'You marked it withdrawn' end); continue; end if;
     if exists (select 1 from public.appraisal_comps c where c.appraisal_id = a.id and c.for_sale_id = h.id) then skipped := skipped || jsonb_build_object('id', i, 'address', h.address, 'why', 'It is already on this appraisal'); continue; end if;
     -- a method the wording guard would refuse is left out (the guard would otherwise refuse the whole comparable)
     m := case when public.appraisal_wording_problem(to_jsonb(h.method)) = '' then h.method else '' end;
@@ -532,6 +645,7 @@ begin
   elsif ans = 'withdrawn' then
     if h.status not in ('for_sale', 'offered') then raise exception 'Only a home for sale can be marked withdrawn'; end if;
     h.status := 'withdrawn';
+    fs := fs || jsonb_build_object('withdrawn', jsonb_build_object('source', 'tim', 'at', at_));
   elsif ans = 'back' then
     if h.status not in ('withdrawn', 'sold') then raise exception 'Only a withdrawn or sold home can come back on the market'; end if;
     if h.status = 'sold' then
@@ -579,24 +693,26 @@ begin
   if jsonb_typeof(p_pack->'comps') is distinct from 'array' then raise exception 'The pack has no list of homes'; end if;
   if jsonb_array_length(p_pack->'comps') > 60 then raise exception 'At most 60 homes in one pack'; end if;
   d_src := coalesce(lower(public.appraisal_pack_text(p_pack->'source', 20)), 'relab');
-  d_at := coalesce(public.appraisal_pack_ts(p_pack->'gathered_at'), now());
+  begin d_at := coalesce(public.appraisal_pack_ts(p_pack->'gathered_at'), now());
+  exception when others then raise exception 'The date the pack was gathered must be a date and time'; end;
   for c in select value from jsonb_array_elements(p_pack->'comps') loop
-    i := i + 1;
+    i := i + 1; addr := '';
     begin
-      if jsonb_typeof(c) <> 'object' then raise exception 'not a home'; end if;
+      -- each reason a home is left out is said in plain words (the field's own name, as on the list page), never the database's
+      if jsonb_typeof(c) <> 'object' then raise exception 'It isn''t written as a home'; end if;
       st := coalesce(lower(public.appraisal_pack_text(c->'status', 20)), 'sold');
       if st <> 'listed' then not_listed := not_listed + 1; continue; end if;
       addr := regexp_replace(coalesce(public.appraisal_pack_text(c->'address', 400), ''), '\s+', ' ', 'g');
-      if length(addr) < 3 then raise exception 'no address'; end if;
-      if length(addr) > 300 then raise exception 'the address is too long'; end if;
+      if length(addr) < 3 then raise exception 'It has no address'; end if;
+      if length(addr) > 300 then raise exception 'Its address is too long'; end if;
       src := coalesce(lower(public.appraisal_pack_text(c->'source', 20)), d_src);
       src := case when src in ('relab', 'reinz', 'tim') then src else 'report' end;
-      select coalesce(public.appraisal_pack_text(c->'suburb', 100), '') as suburb, public.appraisal_pack_num(c->'price', 1, 999999999, 'price')::integer as price,
-        public.appraisal_pack_date(c->'listed_on', 'listed_on') as listed_on, public.appraisal_pack_text(c->'method', 100) as method,
-        public.appraisal_pack_num(c->'bedrooms', 0, 50, 'bedrooms')::integer as bedrooms, round(public.appraisal_pack_num(c->'bathrooms', 0, 50, 'bathrooms'), 1) as bathrooms,
-        public.appraisal_pack_num(c->'living_areas', 0, 9, 'living_areas')::smallint as living_areas,
-        round(public.appraisal_pack_num(c->'floor_m2', 0.1, 99999, 'floor_m2'), 1) as floor_m2, round(public.appraisal_pack_num(c->'land_m2', 0.1, 99999999, 'land_m2'), 1) as land_m2,
-        public.appraisal_pack_num(c->'cv', 1, 999999999, 'cv')::integer as cv, public.appraisal_pack_text(c->'agency', 150) as agency, public.appraisal_pack_text(c->'ad_text', 8000) as ad_text,
+      select coalesce(public.appraisal_pack_text(c->'suburb', 100), '') as suburb, public.appraisal_pack_num(c->'price', 1, 999999999, 'The price')::integer as price,
+        public.appraisal_pack_date(c->'listed_on', 'The date listed') as listed_on, public.appraisal_pack_text(c->'method', 100) as method,
+        public.appraisal_pack_num(c->'bedrooms', 0, 50, 'Bedrooms')::integer as bedrooms, round(public.appraisal_pack_num(c->'bathrooms', 0, 50, 'Bathrooms'), 1) as bathrooms,
+        public.appraisal_pack_num(c->'living_areas', 0, 9, 'Living areas')::smallint as living_areas,
+        round(public.appraisal_pack_num(c->'floor_m2', 0.1, 99999, 'The floor area'), 1) as floor_m2, round(public.appraisal_pack_num(c->'land_m2', 0.1, 99999999, 'The land area'), 1) as land_m2,
+        public.appraisal_pack_num(c->'cv', 1, 999999999, 'The capital value')::integer as cv, public.appraisal_pack_text(c->'agency', 150) as agency, public.appraisal_pack_text(c->'ad_text', 8000) as ad_text,
         public.appraisal_pack_url(c->'url') as url, public.appraisal_pack_text(c->'ref', 200) as ref, public.appraisal_pack_text(c->'listing_id', 200) as listing_id,
         coalesce(public.appraisal_pack_ts(c->'gathered_at'), d_at) as gathered_at
         into x;
@@ -641,7 +757,14 @@ begin
       end if;
     exception
       when unique_violation then skipped := skipped || jsonb_build_object('n', i, 'address', addr, 'why', 'It was being added to your list at the same moment. Bring the pack in again');
-      when others then skipped := skipped || jsonb_build_object('n', i, 'address', addr, 'why', sqlerrm);
+      -- our own reasons (raise exception, and the pack readers' "The price must be a number" and the like) as they are; a figure the
+      -- list's checks refuse, and anything else, in plain words
+      when raise_exception then skipped := skipped || jsonb_build_object('n', i, 'address', addr, 'why',
+        case when sqlerrm like 'gathered_at %' then 'The date it was gathered must be a date and time' else sqlerrm end);
+      when check_violation or not_null_violation or numeric_value_out_of_range or string_data_right_truncation or invalid_text_representation
+        or invalid_datetime_format or datetime_field_overflow then
+        skipped := skipped || jsonb_build_object('n', i, 'address', addr, 'why', 'One of its figures is outside what the list can keep');
+      when others then skipped := skipped || jsonb_build_object('n', i, 'address', addr, 'why', 'It couldn''t be read');
     end;
   end loop;
   return jsonb_build_object('added', added, 'known', known, 'not_listed', not_listed, 'skipped', skipped, 'ids', ids);
