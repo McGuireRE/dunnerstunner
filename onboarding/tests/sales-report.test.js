@@ -63,6 +63,11 @@ function fake(b) {
 expect(SB && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SB), 'the page knows the database address');
 expect(!/portal\.js|sw\.js|serviceWorker|supabase-js|fonts\.googleapis/.test(page0), 'no portal script, offline helper, database library or Google fonts in the page');
 expect(/<link rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sales-report\/">/.test(page0) && /og:title/.test(page0), 'the permalink is the page\'s canonical address, with a link preview');
+// the share preview (Tim, 18 Dec 2026, design C): one 1200 x 630 picture beside the page, named in the page by its full permalink address
+{ const img = fs.readFileSync(path.join(ROOT, 'sales-report', 'share.jpg'));
+  const sof = (() => { for (let i = 2; i < img.length - 9; i++) if (img[i] === 0xFF && (img[i + 1] === 0xC0 || img[i + 1] === 0xC2)) return { h: img.readUInt16BE(i + 5), w: img.readUInt16BE(i + 7) }; return {}; })();
+  expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 400000, 'the share picture is a 1200 x 630 JPEG under 400 KB: ' + JSON.stringify(sof) + ' ' + img.length);
+  expect(/<meta property="og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sales-report\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the link preview names the share picture by its full address, with its size'); }
 expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(page0) && !/\u2014|\u2013/.test(page0), 'no email address written into the page, no dashes');
 expect(page0.length < 140000, 'the page is light: ' + page0.length + ' bytes');
 expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-400-normal\.woff2/.test(page0), 'the portal\'s own photo viewer, colours and fonts');
