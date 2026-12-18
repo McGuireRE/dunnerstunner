@@ -30,6 +30,11 @@ expect(/<link rel="canonical" href="https:\/\/dunnerstunner\.co\.nz\/">/.test(pa
 expect((page0.match(/<svg class="scene"/g) || []).length === 3, 'three scenes');
 for (const f of ['anybody-latin-wdth-normal.woff2', 'hanken-grotesk-latin-wght-normal.woff2', 'hanken-grotesk-latin-ext-wght-normal.woff2', 'OFL-Anybody.txt', 'OFL-Hanken-Grotesk.txt'])
   expect(fs.existsSync(path.join(DIR, 'fonts', f)) && page0.includes(f.endsWith('.txt') ? 'fonts' : 'fonts/' + f), 'its own font file and licence: ' + f);
+// the share picture (Tim, 19 Dec 2026, 11:23am): one 1200 x 630 JPEG beside the page, named by its full address
+{ const img = fs.readFileSync(path.join(DIR, 'share.jpg'));
+  const sof = (() => { for (let i = 2; i < img.length - 9; i++) if (img[i] === 0xFF && (img[i + 1] === 0xC0 || img[i + 1] === 0xC2)) return { h: img.readUInt16BE(i + 5), w: img.readUInt16BE(i + 7) }; return {}; })();
+  expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 300000, 'the share picture is a 1200 x 630 JPEG under 300 KB: ' + JSON.stringify(sof) + ' ' + img.length);
+  expect(/<meta property="og:image" content="https:\/\/dunnerstunner\.co\.nz\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the share picture named in the page, with its size'); }
 expect(page0.length < 90000, 'the page is light: ' + page0.length + ' bytes');
 
 // NZ times as instants (December: NZDT, UTC+13)
