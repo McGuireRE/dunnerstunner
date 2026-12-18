@@ -149,6 +149,12 @@ __THEME_JS__
 <script>
 (function () {
   var host = location.hostname, path = location.pathname;
+  // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
+  // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
+  if (/^\\/(portal\\/)?sales-report(\\/|$)/.test(path)) {
+    location.replace((host.indexOf('portal.') === 0 ? 'https://packages.dunnerstunner.co.nz' : '') + '/sales-report/' + location.search + location.hash);
+    return;
+  }
   var portal = host.indexOf('portal.') === 0 || /^\\/portal(\\/|$)/.test(path);
   if (!portal) {
     document.body.insertAdjacentHTML('beforeend', '<div class="shell-msg"><h1>Page not found</h1><p>There is no page at this address.</p><p><a href="/">Go to the home page</a></p></div>');
@@ -198,3 +204,39 @@ os.makedirs(os.path.join(root, 'portal'), exist_ok=True)
 for f in [os.path.join(root, 'portal', 'index.html'), os.path.join(root, '404.html')]:
     open(f, 'w').write(shell)
     print('built', os.path.normpath(f), len(shell), 'bytes')
+
+# The Dunedin Sales Report (068, onboarding/SALES-REPORT-PLAN.md): one small page of its own at /sales-report/ (sales-report/index.html),
+# never the portal: no portal bundle, no offline helper, no sign-in. The same file works on packages.dunnerstunner.co.nz now, on
+# portal.dunnerstunner.co.nz once copied there (its public address, the permalink), and on one domain later, because everything it
+# loads is an absolute address. Its colours, fonts, photo viewer and chart styles are taken from styles.html, and the photo viewer and
+# charts are the shared lightbox-core.js and market-core.js, so they stay one. It talks only to the sales-report edge function.
+import re
+sb_url = re.search(r"const SB_URL = '(https://[a-z0-9]+\.supabase\.co)';", js).group(1)
+sb_key = re.search(r"const SB_KEY = '(sb_publishable_[A-Za-z0-9_-]+)';", js).group(1)
+def shared_css(src):
+    # the colour variables (light, dark by the device, dark by the switch): from ":root {" to the end of the ':root[data-theme="dark"]' block
+    a = src.index(':root {'); b = src.index('}', src.index(':root[data-theme="dark"] {')) + 1
+    out = [src[a:b]]
+    # the site's own fonts, the photo viewer's rules and the charts' rules (each rule with any lines that continue it)
+    take = False
+    for line in src.split('\n'):
+        if line[:1] not in (' ', '\t'):
+            take = line.startswith('@font-face') or line.startswith('.lbx') or (line.startswith('.mk-') and '.apv-doc' not in line) \
+                or (line.startswith('@media') and ('.lbx' in line or '.mk-' in line) and '.apv-doc' not in line)
+        if take: out.append(line)
+    css_out = '\n'.join(out)
+    for need in ['--accent-fill', '.lbx-img', '.mk-year .mk-sale', '.mk-dots .mk-v.w', "font-family: 'Barlow'", '.mk-legend']:
+        assert need in css_out, 'sales report: the shared styles lost ' + need
+    return css_out
+PERMALINK = 'https://portal.dunnerstunner.co.nz/sales-report/'
+srp = read('sales-report.html')
+for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
+             ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
+             ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
+    assert k in srp, 'sales report: no ' + k
+    srp = srp.replace(k, v)
+assert '__' + 'SB_' not in srp
+os.makedirs(os.path.join(root, 'sales-report'), exist_ok=True)
+sout = os.path.join(root, 'sales-report', 'index.html')
+open(sout, 'w').write(srp)
+print('built', os.path.normpath(sout), len(srp), 'bytes')

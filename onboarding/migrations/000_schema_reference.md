@@ -1358,3 +1358,125 @@ tests/for-sale-library.test.js, tests/for-sale-library-fixes.test.js, tests/for-
 tests/for-sale-library-fixes3.test.js, tests/for-sale-library-load.test.js, tests/for-sale-library-fixes5.test.js (the fifth review's
 fixes on the panel) and tests/for-sale-library-run-note.test.js (the run note's own scripts against Relab-shaped pages) (the mock mirrors the table, triggers and functions, and reads the market side's candidates as the
 SQL does).
+
+## 068_sales_report.sql (The Dunedin Sales Report, walled, with its permalink, 17 December 2026; written and tested on the local stand-in chain to 063 only, NOT applied)
+Additive: two new tables, one widened check, new functions, and `agent_leads` replaced from its live body with one line added. Edited
+in place after the four independent reviews of 17 December 2026 (still not applied). No
+signed-record guard, trigger or existing policy changes (the rollback test checks the guard's fingerprint before and after).
+- `report_signups` (RLS on; agents read through `report_signups_agent_read`; anon nothing; authenticated read only): one row per email
+  (unique, lower case, and one strict shape checked by the table:
+  `` ^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$ ``, the same as
+  report_public_signup, the door and the page, so no comma, semicolon, space, bracket or quote) that asked for the report. `first_name`, `last_name`, `email`, `mobile` as typed and `mobile_norm` (a NZ mobile
+  02..., or + and a country code from overseas: shape only), optional `mainly` (buying | selling | curious), `wants_update` (the form's
+  tick: they would like the market update; never consent, it only puts the question first on their report), `consent` (starts false;
+  set only by their own tap on the button on their report) with `consent_at` and `consent_words` (the exact words shown with the
+  button; all three set together or not at all), `via` print | online and `tag` (from `?from=` on the link), `net_hash` (a fingerprint
+  only), `token_hash` (SHA-256 of the link's token; the token itself is never stored: it is base64url(hmac(id, offer_settings.net_salt)),
+  so the same link can be sent again), `sent_count`, `last_sent_at`, `send_error`, `opened_at`, `last_opened_at`, `open_count`,
+  `contact_id`, `lead_id`, `suburbs_viewed`, the optional `address` and `timing` (soon | year | watching) with `more_at`, and
+  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once) and `dismissed_at` (its lead is gone; never made again).
+  Names are stored plain (curly apostrophes and other hyphens made ' and -). A row never opened is deleted 30 days after its last email
+  (in report_public_signup's cleanup).
+- `report_cache` (RLS on, no policies; anon and authenticated nothing): one row (id 1) with `to_on`, `built_at`, `teaser` (city figures
+  and suburb counts) and `rows` (the report's rows), made fresh by `report_cache_fresh()` at most every five minutes and each new NZ day.
+  The teaser reads only `teaser`, the report only `rows`.
+- `offer_hits` (018) kind check gains report_info, report_signup, report_send, report_spam, report_bad, report_view, report_photos,
+  report_more, report_cap (the site's daily cap reached: Tim told once), report_wide (a sign-up, or a robot's try, from an IPv6 /48). `person_links` is not changed.
+- Helpers (internal, no grants): `report_consent_ask` (the button's words and the line under it), `report_consent_words` (the two
+  joined: what a yes keeps), `report_suburb`, `report_token`, `report_token_hash`, `report_stamp`, `report_stamp_age`, `report_window`,
+  `report_rows` (the last twelve months of `sales_library_read('prospects')`, homes only, not left out, farms excluded by `ap_is_home`),
+  `report_groups`, `report_look` (header clip, Tim's picture and contact from `site_profile_public`), `report_hit`, `report_by_token`,
+  `report_signup_join` (the person and lead, at the first open of the emailed link), `report_name_clean`, `report_cache_fresh`.
+- Door functions, service role only (the `sales-report` edge function is the only way in for people with no account):
+  `report_public_open(net)` (prunes report marks over two days old; teaser figures from the cache and a signed form stamp; no consent
+  words), `report_public_signup(p, net, spam, wide)` (bot and rate guards: 5 a network in 10 minutes, 10 a day, 20 a day from one IPv6
+  /48 when the door gives `wide`, 3 emails an address a day, 100 a day across the site with `tell_tim` and Tim's email the first time in a day; then the row with the form's tick as `wants_update`; a
+  repeat only resends and never writes anything over; answers the token for the door's email), `report_public_mailed(id, kind, error)`,
+  `report_public_report(token, net)` (first open joins the person and lead, later opens never; never changes consent; answers every home
+  in the window from the cache, `consent_ask`, and `more` with address, timing, call, consent, wants and `off` when the lead is gone),
+  `report_public_photos`, `report_public_more(token, net, p)` (address, timing, the market update yes (`consent`), "Ask Tim to call me":
+  on an open lead that is not a file its step due now, named for the lead's `contact_id` (Tim's task on the lead, not data about the
+  sign-up's person); `call_new` once, Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
+  `person.connected` (the lead's `connected_at` is set) so the email says which). The yes, the owner link and the goal's want go only
+  to the sign-up's own person, never to the lead's person to connect with first: `report_signups.contact_id` while that record is not
+  archived; when it is archived (Tim's "Same person" join archives the record it joins away), the record the join kept, found by
+  following `crm_contacts.custom->>'joined_to'` (written by lead_person_join on the archived record; at most 5 joins) to a record not
+  archived that is in the lead's `lead_people` and whose `crm_contact_methods` hold the proven email (kind email, `value_norm` = the
+  sign-up's email); `report_signups.contact_id` is repointed to it. Never another person on the lead who merely holds the email (a
+  shared household email). With no pointer (archived by hand), no such record, or the person no longer in the lead's `lead_people`, no
+  one is changed and a line goes in `leads.notes` ("their record was joined or removed" / "they are no longer one of the people on this
+  lead"). The yes also changes no one (a line in `leads.notes`) when the person's `status` is not 'active' (the line then ends "Check
+  who is using this email." instead of "Check with them."), when the email is no longer among their own `crm_contact_methods` (same
+  ending), when any record's email method with that `value_norm` has `opted_out_at` or `bounced_at`, or when `marketing_consent` is
+  opted_out. Locks (seventh review): report_public_more locks the sign-up (`for update`; it may wait there), then takes, in one
+  `begin ... exception when lock_not_available` block and each `nowait`, the lead, its `lead_people` rows, their `person_links` rows
+  (source 'lead' and 'lead_person'), the lead's open `crm_tasks` row and its `crm_profiles` row (all `for no key update`), the
+  sign-up's own person and each record the joined_to pointer leads to (`for no key update`), the lead's `contact_id` person and its
+  `property_id` place (`for key share`: a new step points at them), and, when an address is given, `pg_try_advisory_xact_lock` on
+  lead_property_for's 'lw1-address:' key. If any is held by another transaction, the block's subtransaction rolls back, which lets go of
+  everything it took; it pauses (0.05, 0.1, 0.2, then 0.4 s, each times 0.8 to 1.2) and tries again, 8 tries in all (at most about 2.4
+  s of pauses); still busy, it answers `{ok: false, reason: 'busy'}` with none of the answers kept (the rate-limit mark is kept). After
+  the block it locks again only rows it already holds (its `crm_profiles` and `crm_tasks` selects are `for no key update` on held rows)
+  and otherwise writes only rows it holds or new rows (a new row could wait only on another uncommitted row with the same unique key:
+  the lead's one open step or one want, which Tim's functions make only after taking the lead; lead_person_join can also move a
+  person's own want onto the lead (setting `lead_id` on an existing `crm_profiles` row), but only inside agent_person_link_resolve,
+  behind a `person_links` row of the lead that the steps already hold). So it never waits on a row lock while
+  holding one of Tim's rows, whatever order Tim's taps take them in: agent_person_link_resolve takes a `person_links` row, then lead_person_join's people, then the lead's other rows and
+  the lead; agent_lead_person, agent_lead_people_add (with agent_lead_people_set for connect first), agent_lead_people_set,
+  agent_lead_use_record, agent_lead_step, agent_lead_want, agent_lead_save and agent_lead_connect (then lead_connect_person on the person)
+  take the lead first. The sixth review's fixed order (`person_links` rows, then the person, then the lead) deadlocked with the lead-first
+  taps, and the fifth review's (the person, then the lead) with "Same person": no fixed order agrees with both. report_public_report runs
+  report_signup_join in the same kind of block (8 tries, 'busy' with nothing made); the join, after its sign-up lock and person_find's
+  email lock, takes the person (`for no key update`), their email's `crm_contact_methods` row (`for update`) and their open sales
+  report lead (`for no key update`) `nowait` before lead_method or anything else changes them (it used to hold the email's lock and
+  row while it waited to change that lead, and deadlocked with Tim adding someone with the same email to it). Eighth review: person_find
+  chose the person from an unlocked read, so once the person and the email's row are held, a person found by email (not one just made)
+  must still be not archived and hold the email, and person_find is asked again (only reads: its email lock is already held); any
+  other answer raises `lock_not_available`, so the block tries again and person_find chooses afresh (a person it made in that try is
+  undone with it). The open sales report lead's id is read first without a lock, then that row is taken by id (`for no key update
+  nowait`) with its conditions checked again (open, `became_file_at` null, `came_from` a sales report one, this person's), then checked
+  to be still the newest such lead; a lead that drops out raises `lock_not_available`, so it is never followed by a second lead made in
+  the same try. A lead can have more than
+  one "Same person?" doubt: Tim himself puts one on a `lead_person` row when agent_lead_people_add, or agent_lead_person as another
+  owner, adds someone who may be on record; the pattern needs no special case for that. The proof
+  is tests/sales-report-race.js (two real sessions, below); the text checks in the rollback and fn tests only show the statements are
+  written this way. The address reshapes the lead only
+  while it is open, buyer-style with no property and `connected_at` is null; `place` is filled only when empty. The timing is always in
+  the lead's `said`; the goal's `crm_profiles` want (seller, `timeframe`, which `qa_from_profile` turns into a timing answer for its
+  `contact_id`) is made only for the sign-up's own person while they are in `lead_people` and the lead is a seller lead, open,
+  `became_file_at` null and `connected_at` null, and an existing want on the goal is changed only when its `contact_id` is theirs.
+  Eighth review: Tim's own timeframe is never written over. The report marks the timeframe it writes in the want's `criteria`
+  (`timeframe_by` 'sales_report' and `timeframe`, the words it wrote); agent_lead_want sets a seller want's `criteria` to '{}'
+  whenever Tim saves it (agent_contact_save does the same on a person's own want, which has no `lead_id`; lead_person_join moves wants
+  to another person or onto the lead without touching `timeframe` or `criteria`), and nothing else writes `timeframe` or `criteria`
+  (no page or edge function writes `crm_profiles` directly). The report changes `timeframe` only when it is empty or still equals
+  `criteria->>'timeframe'` with `timeframe_by` 'sales_report'. `lead_want_json` and `agent_person_get` read only `criteria->>'note'`
+  there, so the mark is never shown.
+- `agent_report_signups(lead)` (is_agent, authenticated): the sign-up facts for the lead screen's "From the sales report" fold.
+- `agent_leads` (063's text, live body md5 6046775ead8a5e16e2a75bec6a96b3c7) replaced: each lead also carries `came_from`. Same grants.
+- Records per sign-up: ONE person, joined to someone on record ONLY by the proven email (person_find: the same email with a name that
+  fits; the same email with another name is a separate person with a "Same person?" doubt); anyone else is a new relationship lead with
+  the ordinary "Same person?" flag (lead_possible_same) when the name or mobile is shared, and nothing is written to that other record
+  until Tim's own "Same person" joins them. The typed mobile is added to a NEW person only; a person found by the proven email gets
+  "Gave the mobile ... on the form." in the lead's `said` instead (unless their record has that number). ONE lead (buyer, no place, came_from "Dunedin sales report, printed QR code | online (tag)",
+  created_by 'sales report'; an open sales report lead of the same person is reused), stays a lead until Tim's "I've connected";
+  nothing to LockedOn or ActivePipe. An address makes it a seller lead at a NEW profile-only place; an address already on record (a
+  lead's place, a property file, Removed) is kept in the lead's words with no owner link. The market update yes (the button on their
+  report, through "more" with their token) sets crm_contacts.marketing_consent opted_in with consent_source 'Dunedin sales report' and
+  its time on the sign-up's own person (not the lead's connect-first person): never over opted_out, never onto a status other than
+  active, never onto an email unsubscribed or bounced on any record, or no longer on their record (a line in leads.notes instead); the
+  form's tick and opening the report never change consent.
+Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, in which every function
+and trigger the block reaches matches live (it differs in a few functions the block never reaches, the storage triggers and the agents
+table), and which since the fifth review carries live's triggers on every table the block writes:
+market_sales_keep, market_sales_for_sale, market_sales_touch, sale_corrections_for_sale, sale_corrections_touch, suburb_groups_touch,
+guard_header_clip, with their functions and the for_sale_homes and sale_removals tables they read; also meant for the practice run on
+live, as tests/sales-report-practice.sql: it stops at once unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534,
+and never deletes a sale), tests/sales-report-race.js (run by hand on the local stand-in, two real sessions on the same lead at the
+same moment, each way round: since the seventh review, report_public_more against agent_person_link_resolve, agent_lead_person "main",
+agent_lead_people_add with connect first, agent_lead_people_set "remove", agent_lead_use_record and agent_lead_connect, and
+report_public_report's first open against agent_lead_people_add of someone with the same email: no deadlock, both sides' changes kept;
+Tim holding the lead 3.5 s: 'busy' with nothing kept, then the same steps land; copies with the earlier lock statements deadlock),
+tests/sales-report-fn.test.js (the edge function's door, 'busy' passed on, and a text check of the lock pattern),
+tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and
+came_from), tests/portal-app.test.js (the offline helper leaves sales-report/ alone).
