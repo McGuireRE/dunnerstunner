@@ -1,6 +1,6 @@
-// The public front page (front/index.html; Tim, 18 Dec 2026, final look "Tim McGuire presents", 9:30pm), against a fake About and
+// The public front page (front/index.html; Tim, 18 Dec 2026, with his contact card in place of the "presents" tab, 19 Dec 2026, 10:30am), against a fake About and
 // contact (site_profile_public) with invented details only. Checks: a page of its own (no portal script, offline helper, database
-// library or Google fonts; its own fonts; no email address or phone number written into it; no dashes); the tab and the name; the
+// library or Google fonts; its own fonts; no email address or phone number written into it; no dashes); the name and no tab; his card on every scene (photo, name, phone); the
 // scene by the New Zealand clock at each edge (5am, noon, 9pm), wherever the visitor is; Show me another goes round all three and
 // stays put; the report button goes to the Dunedin Sales Report tagged as from the front page; "Who'd buy yours? Ask Tim" opens the
 // ways to reach him in his order, built from About and contact only (Call, Text and Email with first words written, the others as
@@ -16,7 +16,7 @@ const SB = (/sb: '(https:\/\/[a-z0-9]+\.supabase\.co)'/.exec(page0) || [])[1];
 const URL0 = 'https://packages.dunnerstunner.co.nz/front/';
 const SHOTS = !!process.env.FRONT_SHOTS;   // FRONT_SHOTS=1: the pictures for Tim at twice the size
 // invented details: never Tim's own
-const PROFILE = { name: 'Rb Agent', licence: 'Licensed (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: '', about: {},
+const PROFILE = { name: 'Rb Agent', licence: 'Licensed (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: {},
   channels: [{ key: 'call', value: '' }, { key: 'text', value: '' }, { key: 'email', value: '' }, { key: 'form', value: '' }, { key: 'whatsapp', value: '021000000' },
     { key: 'messenger', value: 'rb.agent' }, { key: 'signal', value: '+6421000000' }, { key: 'discord', value: 'x' }, { key: 'nosuch', value: 'x' }, { key: 'messenger', value: 'bad value!' }] };
 
@@ -49,6 +49,8 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const p = path.join(DIR, f); if (!p.startsWith(DIR) || !fs.existsSync(p)) return r.fulfill({ status: 404, body: '' });
       return r.fulfill({ contentType: f.endsWith('.html') ? 'text/html' : f.endsWith('.svg') ? 'image/svg+xml' : f.endsWith('.woff2') ? 'font/woff2' : 'text/plain', body: fs.readFileSync(p) });
     });
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+    await ctx.route(SB + '/storage/v1/object/public/site-public/**', r => o.noPic ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/png', body: PNG }));
     const calls = [];
     await ctx.route(SB + '/rest/v1/rpc/site_profile_public', async r => {
       const h0 = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*' };
@@ -79,20 +81,21 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
     // phone, morning: the look, the buttons, Show me another, Ask Tim
     {
       const s = await open({ at: nz(7) }), p = s.page;
-      expect((await p.textContent('.tab')).trim() === 'Tim McGuire presents…' && (await p.textContent('h1')).replace(/\s/g, '') === 'dunnerstunner', 'the tab and the name');
-      const tabFont = await p.$eval('.tab', e => getComputedStyle(e).fontFamily), font = await p.evaluate(() => document.fonts.check('900 20px Anybody') && document.fonts.check('600 17px "Hanken Grotesk"'));
-      expect(/Anybody/.test(tabFont) && font, 'the brand fonts are loaded from the page\'s own folder');
+      expect(!(await p.$('.tab')) && (await p.textContent('h1')).replace(/\s/g, '') === 'dunnerstunner', 'the name, and no presents tab');
+      const wmFont = await p.$eval('.wm', e => getComputedStyle(e).fontFamily), font = await p.evaluate(() => document.fonts.check('900 20px Anybody') && document.fonts.check('600 17px "Hanken Grotesk"'));
+      expect(/Anybody/.test(wmFont) && font, 'the brand fonts are loaded from the page\'s own folder');
       expect(s.reqs.every(u => !/googleapis|gstatic/.test(u)), 'nothing fetched from Google');
-      const tabBox = await p.$eval('.tab', e => e.getBoundingClientRect().toJSON()), wmBox = await p.$eval('.wm span', e => e.getBoundingClientRect().toJSON());
-      expect(tabBox.top === 0 && Math.abs(tabBox.left - wmBox.left) < 3, 'the tab hangs from the top edge, its left edge in line with the name: ' + JSON.stringify([tabBox.top, tabBox.left, wmBox.left]));
+      await p.waitForSelector('#card:not([hidden])');
+      const card = await p.evaluate(() => ({ src: document.getElementById('cardPic').getAttribute('src'), alt: document.getElementById('cardPic').alt, shown: !document.getElementById('cardPic').hidden, round: getComputedStyle(document.getElementById('cardPic')).borderRadius, name: document.getElementById('cardName').textContent, tel: document.querySelector('#cardReach a') && document.querySelector('#cardReach a').getAttribute('href'), phone: document.getElementById('cardReach').textContent }));
+      expect(card.src === SB + '/storage/v1/object/public/site-public/profile/rb.jpg' && card.alt === 'Rb Agent' && card.shown && card.round === '50%' && card.name === 'Rb Agent' && card.tel === 'tel:+64210000000' && card.phone === '021 000 0000', 'his card: face in a circle, name and phone, from About and contact: ' + JSON.stringify(card));
       expect((await p.textContent('.cap:not([hidden]) .lead')) === 'Every home is somebody’s stunner.', 'the tagline above the Who-do line');
       const rep = await p.getAttribute('.doors a', 'href');
       expect(rep === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'the report button, tagged as from the front page: ' + rep);
       expect((await p.$$('.doors a, .doors button')).length === 2, 'two buttons');
       expect(await p.$eval('.foot svg', e => e.getAttribute('aria-label')) === 'Powered by McGuire Real Estate', 'Powered by McGuire at the foot');
-      await p.waitForFunction(() => /Rb Agent/.test(document.getElementById('licence').textContent));
+      await p.waitForFunction(() => !document.getElementById('card').hidden);
       const lic = await p.textContent('#licence');
-      expect(lic === 'Rb Agent, 021 000 0000. McGuire Real Estate Limited, licensed (REAA 2008).' && await p.getAttribute('#licence a', 'href') === 'tel:+64210000000', 'the footer: his name and phone from About and contact, then the licence line: ' + lic);
+      expect(lic === 'McGuire Real Estate Limited, licensed (REAA 2008).', 'the footer: the licence line (his name and phone are on the card): ' + lic);
       expect(s.calls.length === 1 && s.calls[0].method === 'POST' && /^sb_publishable_/.test(s.calls[0].key || ''), 'About and contact read once, with the public key');
       expect(await noScroll(p), 'phone, morning: no sideways scroll');
       out.shot = SHOTS; await p.screenshot({ path: 'front_phone_morning.png' });
@@ -131,7 +134,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       for (const [name, at] of [['morning', nz(7)], ['afternoon', nz(15)], ['night', nz(22)]]) {
         if (label === 'phone' && name === 'morning') continue;
         const s = await open({ w, h, at });
-        await s.page.waitForFunction(() => /Rb Agent/.test(document.getElementById('licence').textContent));
+        await s.page.waitForFunction(() => !document.getElementById('card').hidden);
         expect(await noScroll(s.page), `${label}, ${name}: no sideways scroll`);
         await s.page.screenshot({ path: `front_${label}_${name}.png` });
         if (label === 'computer' && name === 'afternoon') { await s.page.click('#ask'); await s.page.waitForSelector('#ways a'); await s.page.screenshot({ path: 'front_computer_ask_tim.png' }); }
@@ -139,6 +142,9 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
         await s.ctx.close();
       }
     }
+    // the photo won't load: the card keeps his name and phone, no broken picture
+    { const s = await open({ at: nz(15), noPic: true }); await s.page.waitForSelector('#card:not([hidden])'); await s.page.waitForTimeout(300);
+      expect(await s.page.isHidden('#cardPic') && (await s.page.textContent('#cardName')) === 'Rb Agent', 'no photo: the card without a broken picture'); await s.ctx.close(); }
     // ?scene= shows that one
     { const s = await open({ q: '?scene=night', at: nz(7) }); expect((await scene(s.page)).n === '2', '?scene=night shows the night'); await s.ctx.close(); }
     // every width, open and closed, and short screens
@@ -156,14 +162,14 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const s = await open({ at: nz(15), profile: { name: 'Rb Agent', phone: '', email: '', channels: [] } });
       await s.page.click('#ask');
       await s.page.waitForFunction(() => /aren’t showing/.test(document.getElementById('ways').textContent));
-      expect((await s.page.$$('#ways a')).length === 0 && (await s.page.textContent('#licence')) === 'Rb Agent. McGuire Real Estate Limited, licensed (REAA 2008).', 'every way off: no links, a plain line, the footer without a phone');
+      expect((await s.page.$$('#ways a')).length === 0 && (await s.page.textContent('#cardReach')) === 'McGuire Real Estate' && !(await s.page.$('#cardReach a')), 'every way off: no links, a plain line, the card without a phone');
       await s.ctx.close();
     }
     // the details can't load: it says so, and Try again works
     {
       const s = await open({ at: nz(15), fail: { n: 2 } });
       await s.page.waitForTimeout(300);
-      expect((await s.page.textContent('#licence')) === 'McGuire Real Estate Limited, licensed (REAA 2008).', 'not loaded: the licence line alone');
+      expect(await s.page.isHidden('#card') && (await s.page.textContent('#licence')) === 'McGuire Real Estate Limited, licensed (REAA 2008).', 'not loaded: no card, the licence line alone');
       await s.page.click('#ask');
       await s.page.waitForSelector('#again');
       expect(/didn’t load/.test(await s.page.textContent('#ways')), 'not loaded: it says so');
