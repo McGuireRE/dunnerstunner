@@ -1408,8 +1408,11 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   lead"). The yes also changes no one (a line in `leads.notes`) when the person's `status` is not 'active' (the line then ends "Check
   who is using this email." instead of "Check with them."), when the email is no longer among their own `crm_contact_methods` (same
   ending), when any record's email method with that `value_norm` has `opted_out_at` or `bounced_at`, or when `marketing_consent` is
-  opted_out. report_public_more locks the sign-up, then the person (and each record the pointer leads to), then the lead: the people
-  before the lead, as lead_person_join does. The address reshapes the lead only
+  opted_out. report_public_more locks the sign-up, then the lead's `person_links` rows (source 'lead' and 'lead_person'; those with
+  `doubt` set first, then by id), then the person (and each record the pointer leads to), then the lead (sixth review): the order
+  agent_person_link_resolve takes them (the row with the doubt, then lead_person_join's people, then the lead's other rows and the
+  lead), so one waits at its first lock on those rows and no deadlock forms (tests/sales-report-race.js). Not covered: two rows of one
+  lead both with a doubt, where answering one changes the other; the sales report makes one doubt per lead. The address reshapes the lead only
   while it is open, buyer-style with no property and `connected_at` is null; `place` is filled only when empty. The timing is always in
   the lead's `said`; the goal's `crm_profiles` want (seller, `timeframe`, which `qa_from_profile` turns into a timing answer for its
   `contact_id`) is made only for the sign-up's own person while they are in `lead_people` and the lead is a seller lead, open,
@@ -1428,11 +1431,15 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   its time on the sign-up's own person (not the lead's connect-first person): never over opted_out, never onto a status other than
   active, never onto an email unsubscribed or bounced on any record, or no longer on their record (a line in leads.notes instead); the
   form's tick and opening the report never change consent.
-Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, whose live-definition
-functions match live by md5, and which since the fifth review carries live's triggers on every table the block writes:
+Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, in which every function
+and trigger the block reaches matches live (it differs in a few functions the block never reaches, the storage triggers and the agents
+table), and which since the fifth review carries live's triggers on every table the block writes:
 market_sales_keep, market_sales_for_sale, market_sales_touch, sale_corrections_for_sale, sale_corrections_touch, suburb_groups_touch,
 guard_header_clip, with their functions and the for_sale_homes and sale_removals tables they read; also meant for the practice run on
 live, as tests/sales-report-practice.sql: it stops at once unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534,
-and never deletes a sale), tests/sales-report-fn.test.js (the edge function's door),
+and never deletes a sale), tests/sales-report-race.js (sixth review, run by hand on the local stand-in: Tim's "Same person" and a
+visitor's optional steps on the same lead at the same moment, in two sessions, each way round: no deadlock; report_public_more takes
+the lead's person_links rows, those with a question first, before the person and the lead), tests/sales-report-fn.test.js (the edge
+function's door, and the lock order of the statements),
 tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and
 came_from), tests/portal-app.test.js (the offline helper leaves sales-report/ alone).

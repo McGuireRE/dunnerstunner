@@ -19,6 +19,7 @@ declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; v_m in
   v_c9 uuid; v_c10 uuid; tk10 text;   -- (third review)
   v_k uuid; v_c11 uuid;   -- (fourth review)
   v_c12 uuid; v_c13 uuid;   -- (fifth review)
+  v_ks uuid[];   -- (sixth review)
   v_r record;   -- a sign-up row (its type is made by the migration inside this block)
   good text;   -- a form stamp ten seconds old
 begin
@@ -349,6 +350,9 @@ begin
   if public.offer_hit_count('report_more', 'sig:' || s.id::text, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_more', 'sig:' || s.id::text);
   select * into s from public.report_signups where id = s.id for update;
+  perform 1 from public.person_links x
+   where (x.source = 'lead' and x.source_id = s.lead_id) or (x.source = 'lead_person' and x.source_id in (select y.id from public.lead_people y where y.lead_id = s.lead_id))
+   order by (x.doubt is null), x.id for update of x;
   select * into k from public.crm_contacts where id = s.contact_id for update;
   if k.id is not null and k.archived_at is null then
     c := k;
@@ -1113,13 +1117,82 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
     and coalesce((select marketing_consent = 'opted_in' and consent_source = 'Dunedin sales report' from public.crm_contacts where id = v_k), false)
     and coalesce((select marketing_consent = 'unknown' and consent_at is null from public.crm_contacts where id = v_c12), false)
     and (select marketing_consent from public.crm_contacts where id = v_cid) = 'unknown'
-    and (select coalesce(notes, '') = '' from public.leads where id = v_lid)) || '; ';
-  -- (fifth review) the person is locked before the lead, in lead_person_join's order, so the two never deadlock
-  out := out || 'report_public_more locks the person before the lead, as lead_person_join does: '
-    || coalesce((select position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc) between 1
-        and position('select * into l from public.leads where id = s.lead_id for update' in prosrc) - 1
+    and (select coalesce(notes, '') = '' from public.leads where id = v_lid)) || E';\n';
+  -- (sixth review) the yes follows the join's pointer (custom joined_to, at most 5 joins) to the record kept. Each case starts with
+  -- Tim's real "Same person" on the sign-up's question (the sign-up's person joined to the record he had), then:
+  --   twice: a second real "Same person" (on a question put on the lead's own row, as a second one would be): the yes lands on the last
+  --     record kept, the sign-up repointed there
+  --   five, six: five or six joins in a row (those after the first written by hand, as lead_person_join writes them, the last record on
+  --     the lead with the email): five land on the last record; six stop after 5, no one changed, a line for Tim
+  --   loop: the record kept points back at the first (by hand; no join makes one): no one changed, a line for Tim
+  --   inactive: the record kept is marked inactive: no one changed, the sign-up repointed there, "Check who is using this email."
+  foreach v_x in array array['twice', 'five', 'six', 'loop', 'inactive'] loop
+    v_n := array_position(array['twice', 'five', 'six', 'loop', 'inactive'], v_x);
+    insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Eighteen' || v_x, 'Rbtest Eighteen' || v_x, 'lead', 'unknown') returning id into v_k;
+    perform public.lead_method(v_k, 'email', 'rb-eighteen-own-' || v_x || '@example.com', null, 'given', null, null);
+    perform public.lead_method(v_k, 'phone', '029 9999 997' || v_n, null, 'given', null, null);
+    tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Eighteen' || v_x, 'email', 'rb-eighteen-' || v_x || '@example.com', 'mobile', '029 9999 997' || v_n, 'stamp', good), 'rb-net-w7-' || v_x)->>'token';
+    perform public.report_public_report(tk10, 'rb-net-w7-' || v_x); select * into v_r from public.report_signups where email = 'rb-eighteen-' || v_x || '@example.com';
+    v_lid := v_r.lead_id; v_cid := v_r.contact_id; v_ks := array[v_k];
+    perform set_config('request.jwt.claims', agent, true);
+    perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = v_lid), true);
+    if v_x = 'twice' then
+      insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Eighteensecond', 'Rbtest Eighteensecond', 'lead', 'unknown') returning id into v_c13;
+      update public.person_links set doubt = 'Rbtest second question', doubt_contact_id = v_c13 where source = 'lead' and source_id = v_lid;
+      perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = v_lid), true);
+      v_ks := v_ks || v_c13;
+    end if;
+    perform set_config('request.jwt.claims', '', true);
+    if v_x in ('five', 'six') then
+      for v_m in 2 .. case v_x when 'five' then 5 else 6 end loop
+        insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Eighteen' || v_x || v_m, 'Rbtest Eighteen' || v_x || v_m, 'lead', 'unknown') returning id into v_c13;
+        update public.crm_contacts set archived_at = now(), status = 'archived', custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', v_c13) where id = v_ks[array_length(v_ks, 1)];
+        v_ks := v_ks || v_c13;
+      end loop;
+      perform public.lead_people_put(v_lid, v_c13, 'co_buyer', false);
+      perform public.lead_method(v_c13, 'email', v_r.email, null, 'given', null, null);
+    elsif v_x = 'loop' then
+      update public.crm_contacts set archived_at = now(), status = 'archived', custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('joined_to', v_cid) where id = v_k;
+    elsif v_x = 'inactive' then
+      update public.crm_contacts set status = 'inactive' where id = v_k;
+    end if;
+    v_c13 := v_ks[array_length(v_ks, 1)];   -- the last record kept
+    ok := (select archived_at is not null and custom->>'joined_to' = v_k::text from public.crm_contacts where id = v_cid)
+      and (v_x <> 'twice' or (select archived_at is not null and custom->>'joined_to' = v_c13::text from public.crm_contacts where id = v_k))
+      and exists (select 1 from public.lead_people y join public.crm_contact_methods m on m.contact_id = y.contact_id where y.lead_id = v_lid and y.contact_id = v_c13 and m.kind = 'email' and m.value_norm = v_r.email);
+    j := public.report_public_more(tk10, 'rb-net-w7-' || v_x, '{"consent":"true"}');
+    ok := ok and j->>'ok' = 'true' and (select consent from public.report_signups where id = v_r.id)
+      and (select count(*) from public.crm_contacts where id = any(v_ks || v_cid) and marketing_consent = 'opted_in') = case when v_x in ('twice', 'five') then 1 else 0 end
+      and case when v_x in ('twice', 'five') then (select contact_id from public.report_signups where id = v_r.id) = v_c13
+          and coalesce((select marketing_consent = 'opted_in' and consent_source = 'Dunedin sales report' from public.crm_contacts where id = v_c13), false)
+          and (select coalesce(notes, '') = '' from public.leads where id = v_lid)
+        when v_x = 'inactive' then (select contact_id from public.report_signups where id = v_r.id) = v_k
+          and (select notes like '%but their record is marked inactive, so nothing was changed. Check who is using this email.%' from public.leads where id = v_lid)
+        else (select contact_id from public.report_signups where id = v_r.id) = v_cid
+          and (select notes like '%but their record was joined or removed, so no one was changed. Check with them.%' from public.leads where id = v_lid) end;
+    out := out || case v_x when 'twice' then 'two joins in a row: the yes on the last record kept, the sign-up repointed there'
+        when 'five' then 'five joins in a row: the yes on the last record kept, the sign-up repointed there'
+        when 'six' then 'six joins in a row: stops after 5, no one changed, a line for Tim'
+        when 'loop' then 'a join pointer that loops back: no one changed, a line for Tim'
+        else 'the record kept marked inactive: no one changed, the sign-up repointed there, Tim asked to check who is using the email' end
+      || ': ' || coalesce(ok, false) || '; ';
+  end loop;
+  out := out || E'\n';
+  -- (sixth review) the lock order of the definitions in this database (a text check only: the two-session check that neither deadlocks
+  -- is tests/sales-report-race.js, on the local stand-in). Tim's "Same person" takes the row with the question, then the people
+  -- (lead_person_join), then the lead's other person_links rows and the lead; report_public_more takes the lead's person_links rows
+  -- (those with a question first), then the person, then the lead, and changes the rows only after
+  out := out || 'report_public_more takes the lead''s person_links rows (a question first), then the person, then the lead: '
+    || coalesce((select position('perform 1 from public.person_links x' in prosrc) between 1 and position('order by (x.doubt is null), x.id for update of x' in prosrc) - 1
+        and position('order by (x.doubt is null), x.id for update of x' in prosrc) < position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc)
+        and position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc) < position('select * into l from public.leads where id = s.lead_id for update' in prosrc)
+        and position('select * into l from public.leads where id = s.lead_id for update' in prosrc) < position('update public.person_links' in prosrc)
       from pg_proc where oid = 'public.report_public_more(text,text,jsonb)'::regprocedure), false)
-    || ' / ' || coalesce((select position('from public.crm_contacts where id in (p_dup, p_target) order by id for update' in prosrc) between 1 and position('update public.leads' in prosrc) - 1
+    || '; as Tim''s "Same person" here takes them (the row, then the people, then the other rows and the lead): '
+    || coalesce((select position('from public.person_links where id = p_link for update' in prosrc) between 1 and position('perform public.lead_person_join(' in prosrc) - 1
+      from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure), false)
+    || ' / ' || coalesce((select position('from public.crm_contacts where id in (p_dup, p_target) order by id for update' in prosrc) between 1 and position('update public.person_links' in prosrc) - 1
+        and position('update public.person_links' in prosrc) < position('update public.leads' in prosrc)
       from pg_proc where oid = 'public.lead_person_join(uuid,uuid,uuid)'::regprocedure), false) || E';\n';
 
   -- ── a sign-up that shares a mobile and name with someone on record: everything goes on the NEW person; the other record gets nothing

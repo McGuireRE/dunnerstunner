@@ -1,7 +1,7 @@
 -- 068: the Dunedin Sales Report, walled, with its permalink (onboarding/SALES-REPORT-PLAN.md: Tim's answers of 17 December 2026 and
 -- his build go-ahead). Written and tested on the local stand-in chain only; NOT applied. Additive: two new tables (the sign-ups and
 -- a one-row cache of the report's figures), one widened check, new functions, and one function replaced from its live body with one
--- line added (agent_leads, marked 068). Changed after the five independent reviews of 17 December 2026.
+-- line added (agent_leads, marked 068). Changed after the six independent reviews of 17 and 18 December 2026.
 --
 -- People with no account never reach a table or a database function: the sales-report edge function (fn/sales_report.ts) is the only
 -- door, and the report_public_* functions below can be run by the service role only.
@@ -436,10 +436,10 @@ end $$;
 -- longer one of the lead's people or their record was joined or removed (a line in the lead's notes for Tim instead). The sign-up's own
 -- person: report_signups.contact_id while that record is not archived; once Tim's own "Same person" has joined it to another record
 -- (which archives it), the record that join kept (followed by its joined_to pointer, at most 5 joins) while it is on this lead and holds
--- the proven email, and the sign-up points at that record from then on. The person is locked before the lead (lead_person_join's
--- order). A call request puts an open lead's next step due now (Needs
--- you); the first one hands the edge function what Tim's email needs (call_new, with whether a step was made and whether Tim has
--- connected), and a repeat never emails him again.
+-- the proven email, and the sign-up points at that record from then on. The lead's person_links rows are locked first (any with a
+-- question waiting first), then the person, then the lead: the order Tim's "Same person" takes them (sixth review). A call request
+-- puts an open lead's next step due now (Needs you); the first one hands the edge function what Tim's email needs (call_new, with
+-- whether a step was made and whether Tim has connected), and a repeat never emails him again.
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
   t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo boolean; mb boolean;
@@ -452,10 +452,19 @@ begin
   if public.offer_hit_count('report_more', 'sig:' || s.id::text, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_more', 'sig:' || s.id::text);
   select * into s from public.report_signups where id = s.id for update;
+  -- (sixth review) The lead's person_links rows first, those with a "Same person?" question waiting first. Tim's "Same person"
+  -- (agent_person_link_resolve) locks the row with the question, then the people (lead_person_join), then the lead's other rows and
+  -- the lead; these steps change those rows near the end (the owner link), after the person and the lead. Taken here first, one of the
+  -- two always waits at its first lock on these rows, holding nothing the other needs: whichever starts first finishes first.
+  -- Not covered: two rows on the same lead each with a question waiting, where Tim's answer to one also changes the other (both naming
+  -- the same person). The sales report makes one question per lead, on its own row. Were it to happen, PostgreSQL finds the deadlock
+  -- and refuses one of the two with nothing kept, to be tapped again.
+  perform 1 from public.person_links x
+   where (x.source = 'lead' and x.source_id = s.lead_id) or (x.source = 'lead_person' and x.source_id in (select y.id from public.lead_people y where y.lead_id = s.lead_id))
+   order by (x.doubt is null), x.id for update of x;
   -- the sign-up's own person (the one its proven email made or found), never the lead's person to connect with first, whom Tim can
   -- change: the yes, the owner link and the goal's want go only to them, and only while they are still one of the lead's people.
-  -- (fifth review) The person is locked before the lead, in lead_person_join's order (it locks the people, then changes the lead), so a
-  -- join and these steps at the same moment wait for each other instead of deadlocking.
+  -- (fifth review) The person is locked before the lead, in lead_person_join's order (it locks the people, then changes the lead).
   -- (fifth review) Tim's own "Same person" archives the record it joins to another and writes the record kept on it (custom joined_to,
   -- lead_person_join). The sign-up's person is then found by following that pointer, at most 5 joins, to a record not archived that is
   -- one of this lead's people and holds the proven email (the join copies the email across); the sign-up points at it from then on.

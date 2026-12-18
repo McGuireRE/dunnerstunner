@@ -261,11 +261,33 @@ const path = require('path');
       'sale_corrections_touch BEFORE UPDATE ON public.sale_corrections', 'suburb_groups_touch BEFORE UPDATE ON public.suburb_groups',
       'guard_header_clip BEFORE INSERT OR DELETE OR UPDATE ON public.header_clips'].every(t => si.includes('CREATE ' + (t.startsWith('CONSTRAINT') ? '' : 'TRIGGER ') + t)),
       'the stand-in has live\'s triggers on the sales, corrections, suburb groups and header clips');
-    const more = fs.readFileSync(path.join(__dirname, '..', 'migrations', '068_sales_report.sql'), 'utf8').split('create function public.report_public_more(')[1].split('end $$;')[0];
-    expect(more.indexOf('select * into k from public.crm_contacts where id = s.contact_id for update') > 0
-      && more.indexOf('select * into k from public.crm_contacts where id = s.contact_id for update') < more.indexOf('select * into l from public.leads where id = s.lead_id for update')
-      && /k\.custom->>'joined_to'/.test(more) && /hops < 5/.test(more) && !/order by \(x\.id = l\.contact_id\) desc/.test(more),
-      'report_public_more: the person locked before the lead; after a join it follows the joined_to pointer (at most 5), never "whoever on the lead has the email"');
+    const mg = f => fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8');
+    const more = mg('068_sales_report.sql').split('create function public.report_public_more(')[1].split('end $$;')[0];
+    expect(/k\.custom->>'joined_to'/.test(more) && /hops < 5/.test(more) && !/order by \(x\.id = l\.contact_id\) desc/.test(more),
+      'report_public_more: after a join it follows the joined_to pointer (at most 5), never "whoever on the lead has the email"');
+    // (sixth review) the lock order, statement by statement, against Tim's "Same person" as it is on live: agent_person_link_resolve
+    // (061's text) locks the row with the question, then calls lead_person_join (063's text), which locks the people, then changes the
+    // lead's other person_links rows, then the lead. report_public_more must take the lead's person_links rows (those with a question
+    // first) before the person and the lead, and change them only after. The real two-session check is tests/sales-report-race.js
+    // (run by hand on the local stand-in; it needs PostgreSQL): Tim first and the visitor first, no deadlock, and both earlier orders
+    // deadlock there.
+    const pos = (txt, arr) => arr.map(x => txt.indexOf(x));
+    const rising = a => a.every((x, i) => x >= 0 && (i === 0 || x > a[i - 1]));
+    const resolve = mg('061_several_leads.sql').split('CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(')[1].split('end $function$')[0];
+    const join = mg('063_person_files.sql').split('create or replace function public.lead_person_join(')[1].split('end $$;')[0];
+    const later = fs.readdirSync(path.join(__dirname, '..', 'migrations')).filter(f => /^0(6[4-9]|[7-9]\d)_.*\.sql$/.test(f));
+    expect(later.every(f => !/function public\.(agent_person_link_resolve|lead_person_join)\(/i.test(mg(f))),
+      'no migration after 063 replaces agent_person_link_resolve or lead_person_join (so 061\'s and 063\'s texts are the ones checked)');
+    expect(rising(pos(resolve, ['select * into l from public.person_links where id = p_link for update', 'perform public.lead_person_join(']))
+      && rising(pos(join, ['from public.crm_contacts where id in (p_dup, p_target) order by id for update', 'update public.person_links', 'update public.leads'])),
+      'Tim\'s "Same person": the row with the question, then the people, then the lead\'s other person_links rows, then the lead');
+    const lockPl = 'perform 1 from public.person_links x';
+    expect(rising(pos(more, ['select * into s from public.report_signups where id = s.id for update', lockPl, 'order by (x.doubt is null), x.id for update of x',
+        'select * into k from public.crm_contacts where id = s.contact_id for update', 'select * into l from public.leads where id = s.lead_id for update', 'update public.person_links']))
+      && /x\.source = 'lead' and x\.source_id = s\.lead_id/.test(more) && /x\.source = 'lead_person' and x\.source_id in \(select y\.id from public\.lead_people y where y\.lead_id = s\.lead_id\)/.test(more)
+      && (more.slice(0, more.indexOf(lockPl)).match(/for update/g) || []).length === 1,
+      'report_public_more: only the sign-up before the lead\'s person_links rows (those with a question first), then the person, then the lead, and the rows changed only after');
+    expect(fs.existsSync(path.join(__dirname, 'sales-report-race.js')), 'the two-session race check is in the repository (tests/sales-report-race.js)');
   }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));

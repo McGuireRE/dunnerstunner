@@ -187,5 +187,29 @@ section.)
   longer on their own record.
 - When their record is not active (deceased, inactive, do not contact) or no longer has the email, the line for Tim says "Check who is
   using this email." rather than "Check with them."
-- The optional steps take the person before the lead, in the same order as the "Same person" join, so the two can never block each
-  other.
+- The optional steps take the person before the lead, as the "Same person" join does. (Sixth review: that alone did not stop the two
+  deadlocking, because the join starts on the lead's own link row, which the steps took last; see below.)
+
+## After the sixth independent review (18 December 2026, same branch; still nothing applied or deployed)
+- Tim's "Same person" tap and a visitor's optional steps (their yes, address or timing) on the same lead at the same moment could
+  deadlock: the tap takes the lead's link row first and the person next, the steps took the person first and the link row last. A
+  reviewer saw "deadlock detected". The steps now take the lead's link rows first (any with a "Same person?" question first), then the
+  person, then the lead. Whichever starts first finishes first; the other waits a moment and then goes ahead.
+- Why a question first, not plain id order: the tap starts on the row with the question and then changes the person's other row on
+  the same lead, so plain id order still deadlocked whenever that other row's id sorted first (ids are random: about half the leads).
+- Still possible, and only in a case the sales report never makes: two rows on the same lead both waiting on a "Same person?"
+  question, where Tim's answer to one also changes the other. If it ever happened, the database stops one of the two with nothing
+  kept, and it can be tapped again.
+- The check that it holds is tests/sales-report-race.js, run by hand on the local stand-in (two real sessions; it needs PostgreSQL,
+  so the test runner can't run it). Run on 18 December 2026: Tim first (3 pairs) and the visitor first (3 pairs), no deadlock, the
+  second one finishing only after the first each time; with Tim first, the yes, address and timing landed on the record the join kept. Its
+  two controls, the steps as they were before and the steps in plain id order, each deadlocked, so the test does see one. Run three
+  times, the same each time. The test runner checks the order of the statements against Tim's tap as it is on live.
+- The rollback test now also checks the yes following the join's pointer: two joins in a row (the yes on the last record kept, the
+  sign-up repointed there), five in a row (the same), six in a row (stops after 5: no one changed, a line for Tim), a pointer that
+  loops back (no one changed, a line for Tim), and a record kept that is marked inactive (no one changed, the sign-up repointed,
+  "Check who is using this email."). A version allowing 6 was tried and the six-in-a-row check failed, as it should.
+- The schema reference now says the stand-in matches live in every function and trigger the block reaches (it differs in a few it
+  never reaches, the storage triggers and the agents table), not that it matches live throughout.
+- tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: all checks passed, nothing
+  left behind.
