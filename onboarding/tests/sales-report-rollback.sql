@@ -382,6 +382,31 @@ begin
     from public.leads l join public.properties p on p.id = l.property_id where l.id = v_lid), false) || '; ';
   j := public.report_public_more(tk1, 'rb-net-l', '{"address":"14 Rbtest Lane, Rbvale"}');
   out := out || 'a second address: in its words only: ' || ((select property_id from public.leads where id = v_lid) = v_pid and (select said like '%Also gave the address 14 Rbtest Lane, Rbvale.' from public.leads where id = v_lid)) || '; ';
+  -- (eighth review) the want's timeframe: the report's own earlier words are changed by a later answer; Tim's own timeframe never is,
+  -- even when his words are one of the report's three; a timeframe Tim has left empty is filled
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"watching"}');
+  out := out || 'a later timing changes the report''s own earlier timeframe (marked as the report''s): ' || (j->>'ok' = 'true'
+    and coalesce((select timeframe = 'Keeping an eye on things' and criteria->>'timeframe_by' = 'sales_report' and criteria->>'timeframe' = 'Keeping an eye on things'
+      from public.crm_profiles where lead_id = v_lid), false)
+    and exists (select 1 from public.qa_answers q where q.source_ref = (select id from public.crm_profiles where lead_id = v_lid) and q.question_key = 'timing' and q.source = 'seller_profile'
+      and q.value = to_jsonb('Keeping an eye on things'::text))) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_want(v_lid, '{"timeframe":"6 to 12 months"}');
+  perform set_config('request.jwt.claims', '', true);
+  out := out || 'Tim sets the timeframe to 6 to 12 months on his want screen (the report''s mark cleared): '
+    || coalesce((select timeframe = '6 to 12 months' and criteria->>'timeframe_by' is null from public.crm_profiles where lead_id = v_lid), false) || '; ';
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"soon"}');
+  out := out || 'then the visitor answers soon: Tim''s 6 to 12 months stays, and so does his timing answer, with soon in the lead''s words: ' || (j->>'ok' = 'true'
+    and coalesce((select timeframe = '6 to 12 months' and criteria->>'timeframe_by' is null from public.crm_profiles where lead_id = v_lid), false)
+    and exists (select 1 from public.qa_answers q where q.source_ref = (select id from public.crm_profiles where lead_id = v_lid) and q.question_key = 'timing' and q.source = 'seller_profile'
+      and q.value = to_jsonb('6 to 12 months'::text))
+    and (select said like '%Thinking of moving: in the next 6 months.%' from public.leads where id = v_lid)) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_want(v_lid, '{}');
+  perform set_config('request.jwt.claims', '', true);
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"year"}');
+  out := out || 'a timeframe Tim has left empty is filled by the next answer: ' || (j->>'ok' = 'true'
+    and coalesce((select timeframe = '6 to 12 months' and criteria->>'timeframe_by' = 'sales_report' from public.crm_profiles where lead_id = v_lid), false)) || '; ';
   -- an address that is a property file is never joined
   insert into public.properties (address) values ('16 Rbtest Lane, Rbvale') returning id into v_fid;
   select lead_id into v_lid from public.report_signups where email = 'rb-notfive@example.com';

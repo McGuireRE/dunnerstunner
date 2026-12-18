@@ -298,6 +298,22 @@ const path = require('path');
       && (joinF.split('perform public.lead_method(')[0].match(LK) || []).length === 4 && (joinF.split('perform public.lead_method(')[0].match(/ nowait;/g) || []).length === 3
       && (joinF.match(LK) || []).length === 4,
       'report_public_report / report_signup_join (text check): the join runs in a block that tries again, and takes its rows "nowait" before changing any');
+    // (eighth review) TEXT CHECKS ONLY (the race test's "archive", "email_off", "lead_closed" and "lead_edited" cases, with the "old8"
+    // control, are the proof): once the person and their email's row are held, person_find is asked again and a different answer is
+    // treated as busy, so the retry chooses afresh; the open sales report lead is read by id first, then taken by that id "nowait" and
+    // checked again, and a lead that drops out is treated as busy, never followed by a new lead in the same try. And the report's own
+    // timeframe mark: the want's timeframe is changed only when empty or still the words the report last wrote.
+    const preMethod = joinF.split('perform public.lead_method(')[0];
+    expect((preMethod.match(/public\.person_find\(/g) || []).length === 2 && preMethod.indexOf('for no key update nowait;') < preMethod.lastIndexOf('public.person_find(')
+      && /if cid2 is distinct from cid or mb2 is distinct from mb then\n\s*raise exception using errcode = 'lock_not_available'/.test(preMethod)
+      && /if not found or exists \(select 1 from public\.crm_contacts x where x\.id = cid and x\.archived_at is not null\) then\n\s*raise exception using errcode = 'lock_not_available'/.test(preMethod),
+      'report_signup_join (text check): person_find asked again once the person and email are held; a changed answer is treated as busy');
+    expect(/select l\.id into lid from public\.leads l where [^;]*order by l\.created_at desc, l\.id desc limit 1;\n  if lid is not null then\n    perform 1 from public\.leads l where l\.id = lid and l\.contact_id = cid and l\.status = 'open' and l\.became_file_at is null and l\.came_from like 'Dunedin sales report%'\n     for no key update nowait;\n    if not found then raise exception using errcode = 'lock_not_available'/.test(preMethod)
+      && /if lid is distinct from \(select l\.id from public\.leads l [^;]*\) then\n    raise exception using errcode = 'lock_not_available'/.test(preMethod),
+      'report_signup_join (text check): the lead read by id, then taken by that id "nowait" and checked again; a lead that drops out is treated as busy');
+    expect(/criteria->>'timeframe_by' = 'sales_report' and timeframe = criteria->>'timeframe'/.test(more) && !/timeframe in \('Next 6 months'/.test(more)
+      && /jsonb_build_object\('timeframe_by', 'sales_report', 'timeframe', tf\)/.test(more),
+      'report_public_more (text check): the want\'s timeframe changed only when empty or still the report\'s own marked words');
     // and the handler passes "busy" on; the page tries once more by itself, then says so (tests/sales-report.test.js clicks through it)
     expect(/const REASONS = \[[^\]]*"busy"[^\]]*\]/.test(src), 'the door passes "busy" on');
     expect(fs.existsSync(path.join(__dirname, 'sales-report-race.js')) && /agent_lead_use_record/.test(fs.readFileSync(path.join(__dirname, 'sales-report-race.js'), 'utf8')),

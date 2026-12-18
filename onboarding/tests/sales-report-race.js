@@ -83,8 +83,10 @@ ALL.forEach((c, i) => { c.i = i + 1; });
     const ctl = (name, locks) => more.replace(blockRe, () => locks).replace('public.report_public_more(', `public.report_public_more_${name}(`)
       .replace(/for no key update;   -- \(seventh review\) already held/g, 'for update;');
     const join = await defOf('public.report_signup_join(uuid)'), rep = await defOf('public.report_public_report(text,text)');
-    const joinOld = join.replace(/  perform 1 from public\.crm_contacts where id = cid for no key update nowait;\n  perform 1 from public\.crm_contact_methods m [^\n]* for update nowait;\n/, '')
-      .replace('order by l.created_at desc limit 1 for no key update nowait;', 'order by l.created_at desc limit 1;').replace('public.report_signup_join(', 'public.report_signup_join_oldj(');
+    const joinLocks = /  perform 1 from public\.crm_contacts where id = cid for no key update nowait;\n[\s\S]*?message = 'The lead changed';\n  end if;\n/;
+    ok(joinLocks.test(join), 'the lock section is found in report_signup_join');
+    const joinOld = join.replace(joinLocks, () => `  select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+   order by l.created_at desc limit 1;\n`).replace('public.report_signup_join(', 'public.report_signup_join_oldj(');
     const repOld = rep.replace('public.report_public_report(', 'public.report_public_report_oldj(').replace('perform public.report_signup_join(s.id);', 'perform public.report_signup_join_oldj(s.id);');
     const made = [ctl('old6', OLD6), ctl('old5', OLD5), ctl('byid', BYID), joinOld, repOld];
     ok(made.every((d, k) => d !== [more, more, more, join, rep][k]) && made.slice(0, 4).every(d => !/ nowait;/.test(d) && !/exception when lock_not_available/.test(d))
@@ -239,6 +241,109 @@ ALL.forEach((c, i) => { c.i = i + 1; });
       const rec = { control: fn + ' against ' + tap, results: rs.map(r => r.c + ' ' + (r.e.split('\n').find(l => /ERROR/.test(l)) || last(r))) };
       out.controls.push(rec);
       ok(dl(rs), `control ${rec.control}: the deadlock is seen: ` + JSON.stringify(rec));
+    }
+
+    // (eighth review) the first open's choices, checked again once its rows are held. Tim's change lands in the moment between the
+    // first open's unlocked read and its lock (made wide here: in this scratch database only, person_find is wrapped so that, in a
+    // session with rb.slow on, it pauses 0.6 s after its read; for the lead, a copy of the join pauses 0.6 s after reading the lead's
+    // id). The visitor goes first; 0.3 s in, Tim's real tap, which finishes at once.
+    //   archive     Tim archives the person the email found (agent_person_archive): the first open must not join the archived record
+    //               (it tries again and person_find makes a new person). Control "old8" (report_signup_join as at 879cbca, no check
+    //               after the lock) joins the archived record, so the test sees it.
+    //   email_off   Tim takes the email off that person (agent_contact_method remove): the same, a new person.
+    //   lead_closed Tim closes their open sales report lead (agent_lead_close): the lead is checked by its id once held, found closed,
+    //               and the open tries again: one new open lead, no second.
+    //   lead_edited Tim closes and reopens it in one go (a changed row that still qualifies): that lead is used, no new lead.
+    {
+      const E8 = ['archive', 'email_off', 'old8', 'lead_closed', 'lead_edited'];
+      const wrap = await psql(`
+        alter function public.person_find(text, text, text, uuid, boolean, text) rename to person_find_fast;
+        create function public.person_find(p_name text, p_pref text, p_email text, p_property uuid, p_informal boolean, p_source text,
+          out contact_id uuid, out matched_by text, out doubt text, out doubt_contact uuid) returns record language plpgsql security definer set search_path = public as $w$
+        begin
+          select x.contact_id, x.matched_by, x.doubt, x.doubt_contact into contact_id, matched_by, doubt, doubt_contact from public.person_find_fast(p_name, p_pref, p_email, p_property, p_informal, p_source) x;
+          if current_setting('rb.slow', true) = 'on' then perform pg_sleep(0.6); end if;
+        end $w$;`);
+      if (wrap.c) throw new Error('person_find wrapper: ' + wrap.e);
+      const join8 = (await defOf('public.report_signup_join(uuid)')), rep8 = (await defOf('public.report_public_report(text,text)'));
+      const recheck = /  if mb <> 'new' then\n    perform 1 from public\.crm_contact_methods m [^\n]* for update nowait;\n[\s\S]*?\n  end if;\n/;
+      const leadRead = /(   order by l\.created_at desc, l\.id desc limit 1;\n)(  if lid is not null then\n)/;
+      ok(recheck.test(join8) && leadRead.test(join8), 'the eighth review\'s checks are found in report_signup_join');
+      const copies = [
+        join8.replace(recheck, () => `  perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;\n`)
+          .replace('public.report_signup_join(', 'public.report_signup_join_old8('),
+        rep8.replace('public.report_public_report(', 'public.report_public_report_old8(').replace('perform public.report_signup_join(s.id);', 'perform public.report_signup_join_old8(s.id);'),
+        join8.replace(leadRead, (m, a, b) => a + '  perform pg_sleep(0.6);\n' + b).replace('public.report_signup_join(', 'public.report_signup_join_slowl('),
+        rep8.replace('public.report_public_report(', 'public.report_public_report_slowl(').replace('perform public.report_signup_join(s.id);', 'perform public.report_signup_join_slowl(s.id);'),
+      ];
+      ok(copies.every(d => d !== join8 && d !== rep8) && !/'The person changed'/.test(copies[0]) && /perform pg_sleep\(0\.6\);\n  if lid is not null/.test(copies[2]), 'the eighth review\'s copies were made');
+      const mk8 = await psql(copies.map(d => d + ';').join('\n'));
+      if (mk8.c) throw new Error('eighth review copies: ' + mk8.e);
+      const set8 = await psql(`
+        ${AGENT}
+        do $s$ declare good text := public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint); kk uuid; tk text; r public.report_signups; nm text; e text;
+        begin
+          foreach nm in array array['${E8.join("','")}'] loop
+            e := 'rb-race8-' || replace(nm, '_', '-') || '@example.com';
+            if nm in ('archive', 'email_off', 'old8') then
+              -- someone already on record with this name and email (no goal of their own), found by the first open's email
+              insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbrace Eight' || translate(nm, '_8', 'xe'), 'Rbrace Eight' || translate(nm, '_8', 'xe'), 'contact', 'unknown') returning id into kk;
+              perform public.lead_method(kk, 'email', e, null, 'given', null, null);
+              insert into public.rc values ('e8k_' || nm, kk), ('e8m_' || nm, (select id from public.crm_contact_methods where contact_id = kk and kind = 'email'));
+              tk := public.report_public_signup(jsonb_build_object('first_name', 'Rbrace', 'last_name', 'Eight' || translate(nm, '_8', 'xe'), 'email', e, 'mobile', '029 9997 9001', 'stamp', good), 'rb-race8-net-' || nm)->>'token';
+              insert into public.rc values ('e8tk_' || nm, tk), ('e8sid_' || nm, (select id from public.report_signups where email = e));
+            else
+              -- their open sales report lead (a first sign-up opened), a second email on their record and a second sign-up with it
+              tk := public.report_public_signup(jsonb_build_object('first_name', 'Rbrace', 'last_name', 'Eight' || translate(nm, '_8', 'xe'), 'email', e, 'mobile', '029 9997 9002', 'stamp', good), 'rb-race8-net-' || nm)->>'token';
+              perform public.report_public_report(tk, 'rb-race8-net-' || nm);
+              select * into r from public.report_signups where email = e;
+              perform public.lead_method(r.contact_id, 'email', 'rb-race8-second-' || replace(nm, '_', '-') || '@example.com', null, 'given', null, null);
+              tk := public.report_public_signup(jsonb_build_object('first_name', 'Rbrace', 'last_name', 'Eight' || translate(nm, '_8', 'xe'), 'email', 'rb-race8-second-' || replace(nm, '_', '-') || '@example.com',
+                'mobile', '029 9997 9003', 'stamp', good), 'rb-race8-net2-' || nm)->>'token';
+              insert into public.rc values ('e8k_' || nm, r.contact_id), ('e8l_' || nm, r.lead_id), ('e8tk_' || nm, tk),
+                ('e8sid_' || nm, (select id from public.report_signups where email = 'rb-race8-second-' || replace(nm, '_', '-') || '@example.com'));
+            end if;
+          end loop;
+        end $s$;
+        select k, v from public.rc where k like 'e8%';`);
+      if (set8.c) throw new Error('eighth review set-up: ' + set8.e);
+      set8.o.split('\n').filter(l => l.includes('|')).forEach(l => { const [k, v] = l.split('|'); rc[k] = v; });
+      const v8 = nm => `${['archive', 'email_off', 'old8'].includes(nm) ? "set rb.slow = 'on'; " : ''}select coalesce(public.${{ old8: 'report_public_report_old8', lead_closed: 'report_public_report_slowl', lead_edited: 'report_public_report_slowl' }[nm] || 'report_public_report'}('${rc['e8tk_' + nm]}', 'rb-race8-v-${nm}')->>'reason', 'ok');`;
+      const t8 = nm => `${AGENT} ` + {
+        archive: `select (public.agent_person_archive('${rc['e8k_archive']}')->>'archived_at') is not null;`,
+        old8: `select (public.agent_person_archive('${rc['e8k_old8']}')->>'archived_at') is not null;`,
+        email_off: `select (public.agent_contact_method('${rc['e8k_email_off']}', '{"remove":true,"id":"${rc['e8m_email_off']}"}'::jsonb)->>'removed') is not null;`,
+        lead_closed: `select (public.agent_lead_close('${rc['e8l_lead_closed']}', 'other', '')->>'status') = 'closed';`,
+        lead_edited: `begin; select (public.agent_lead_close('${rc['e8l_lead_edited']}', 'other', '')->>'status') = 'closed'; select (public.agent_lead_reopen('${rc['e8l_lead_edited']}')->>'status') = 'open'; commit;`,
+      }[nm];
+      const after8 = nm => {
+        const sid = rc['e8sid_' + nm], k = rc['e8k_' + nm], l = rc['e8l_' + nm];
+        const openLeads = `(select count(*) from public.leads x where x.contact_id = '${k}' and x.status = 'open' and x.became_file_at is null and x.came_from like 'Dunedin sales report%')`;
+        return {
+          // a new person, with the email, on a new lead; the record Tim changed has no lead
+          archive: `(select s.contact_id <> '${k}' and s.lead_id is not null and (select contact_id from public.leads where id = s.lead_id) = s.contact_id
+                      and exists (select 1 from public.crm_contact_methods m where m.contact_id = s.contact_id and m.kind = 'email' and m.value_norm = s.email) from public.report_signups s where s.id = '${sid}')
+                    and (select archived_at is not null from public.crm_contacts where id = '${k}') and not exists (select 1 from public.leads where contact_id = '${k}')`,
+          email_off: `(select s.contact_id <> '${k}' and s.lead_id is not null and (select contact_id from public.leads where id = s.lead_id) = s.contact_id from public.report_signups s where s.id = '${sid}')
+                    and not exists (select 1 from public.crm_contact_methods m where m.contact_id = '${k}' and m.kind = 'email') and not exists (select 1 from public.leads where contact_id = '${k}')`,
+          // the control: the archived record joined (the problem the check after the lock prevents)
+          old8: `(select s.contact_id = '${k}' from public.report_signups s where s.id = '${sid}') and (select archived_at is not null from public.crm_contacts where id = '${k}')`,
+          lead_closed: `(select s.contact_id = '${k}' and s.lead_id is not null and s.lead_id <> '${l}' from public.report_signups s where s.id = '${sid}')
+                    and (select status = 'closed' from public.leads where id = '${l}') and ${openLeads} = 1`,
+          lead_edited: `(select s.contact_id = '${k}' and s.lead_id = '${l}' from public.report_signups s where s.id = '${sid}')
+                    and (select status = 'open' and position('Gave the mobile 029 9997 9003 on the form.' in said) > 0 from public.leads where id = '${l}') and ${openLeads} = 1`,
+        }[nm];
+      };
+      out.eighth = [];
+      for (const nm of E8) {
+        const [v, t] = await pair(v8(nm), t8(nm));
+        const res = (await psql(`select coalesce((${after8(nm)}), false);`)).o;
+        const rec = { case: nm, visitor: [v.c, last(v), v.ms], tim: [t.c, last(t), t.ms], result: res, e: (t.e + ' ' + v.e).trim().split('\n')[0] };
+        out.eighth.push(rec);
+        ok(!dl([t, v]) && t.c === 0 && v.c === 0 && !rec.e && last(v) === 'ok' && last(t) === 't', `eighth review, ${nm}: both answered, no error: ` + JSON.stringify(rec));
+        ok(t.ms < v.ms, `eighth review, ${nm}: Tim's change landed while the first open was between its read and its lock: ` + JSON.stringify(rec));
+        ok(res === 't', `eighth review, ${nm}: ${nm === 'old8' ? 'the control joins the archived record (the problem is seen)' : 'the first open chose again'}: ` + JSON.stringify(rec));
+      }
     }
   } catch (e) { errs.push('crashed: ' + e.message); }
   finally { try { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); } catch (e) { errs.push('scratch database not dropped: ' + e.message); } }

@@ -1417,8 +1417,10 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   everything it took; it pauses (0.05, 0.1, 0.2, then 0.4 s, each times 0.8 to 1.2) and tries again, 8 tries in all (at most about 2.4
   s of pauses); still busy, it answers `{ok: false, reason: 'busy'}` with none of the answers kept (the rate-limit mark is kept). After
   the block it locks again only rows it already holds (its `crm_profiles` and `crm_tasks` selects are `for no key update` on held rows)
-  and otherwise writes only rows it holds or new rows (a new row could wait only on another uncommitted insert of the same unique key:
-  the lead's one open step or one want, which Tim's functions make only after taking the lead). So it never waits on a row lock while
+  and otherwise writes only rows it holds or new rows (a new row could wait only on another uncommitted row with the same unique key:
+  the lead's one open step or one want, which Tim's functions make only after taking the lead; lead_person_join can also move a
+  person's own want onto the lead (setting `lead_id` on an existing `crm_profiles` row), but only inside agent_person_link_resolve,
+  behind a `person_links` row of the lead that the steps already hold). So it never waits on a row lock while
   holding one of Tim's rows, whatever order Tim's taps take them in: agent_person_link_resolve takes a `person_links` row, then lead_person_join's people, then the lead's other rows and
   the lead; agent_lead_person, agent_lead_people_add (with agent_lead_people_set for connect first), agent_lead_people_set,
   agent_lead_use_record, agent_lead_step, agent_lead_want, agent_lead_save and agent_lead_connect (then lead_connect_person on the person)
@@ -1427,7 +1429,14 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   report_signup_join in the same kind of block (8 tries, 'busy' with nothing made); the join, after its sign-up lock and person_find's
   email lock, takes the person (`for no key update`), their email's `crm_contact_methods` row (`for update`) and their open sales
   report lead (`for no key update`) `nowait` before lead_method or anything else changes them (it used to hold the email's lock and
-  row while it waited to change that lead, and deadlocked with Tim adding someone with the same email to it). A lead can have more than
+  row while it waited to change that lead, and deadlocked with Tim adding someone with the same email to it). Eighth review: person_find
+  chose the person from an unlocked read, so once the person and the email's row are held, a person found by email (not one just made)
+  must still be not archived and hold the email, and person_find is asked again (only reads: its email lock is already held); any
+  other answer raises `lock_not_available`, so the block tries again and person_find chooses afresh (a person it made in that try is
+  undone with it). The open sales report lead's id is read first without a lock, then that row is taken by id (`for no key update
+  nowait`) with its conditions checked again (open, `became_file_at` null, `came_from` a sales report one, this person's), then checked
+  to be still the newest such lead; a lead that drops out raises `lock_not_available`, so it is never followed by a second lead made in
+  the same try. A lead can have more than
   one "Same person?" doubt: Tim himself puts one on a `lead_person` row when agent_lead_people_add, or agent_lead_person as another
   owner, adds someone who may be on record; the pattern needs no special case for that. The proof
   is tests/sales-report-race.js (two real sessions, below); the text checks in the rollback and fn tests only show the statements are
@@ -1436,6 +1445,13 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   the lead's `said`; the goal's `crm_profiles` want (seller, `timeframe`, which `qa_from_profile` turns into a timing answer for its
   `contact_id`) is made only for the sign-up's own person while they are in `lead_people` and the lead is a seller lead, open,
   `became_file_at` null and `connected_at` null, and an existing want on the goal is changed only when its `contact_id` is theirs.
+  Eighth review: Tim's own timeframe is never written over. The report marks the timeframe it writes in the want's `criteria`
+  (`timeframe_by` 'sales_report' and `timeframe`, the words it wrote); agent_lead_want sets a seller want's `criteria` to '{}'
+  whenever Tim saves it (agent_contact_save does the same on a person's own want, which has no `lead_id`; lead_person_join moves wants
+  to another person or onto the lead without touching `timeframe` or `criteria`), and nothing else writes `timeframe` or `criteria`
+  (no page or edge function writes `crm_profiles` directly). The report changes `timeframe` only when it is empty or still equals
+  `criteria->>'timeframe'` with `timeframe_by` 'sales_report'. `lead_want_json` and `agent_person_get` read only `criteria->>'note'`
+  there, so the mark is never shown.
 - `agent_report_signups(lead)` (is_agent, authenticated): the sign-up facts for the lead screen's "From the sales report" fold.
 - `agent_leads` (063's text, live body md5 6046775ead8a5e16e2a75bec6a96b3c7) replaced: each lead also carries `came_from`. Same grants.
 - Records per sign-up: ONE person, joined to someone on record ONLY by the proven email (person_find: the same email with a name that

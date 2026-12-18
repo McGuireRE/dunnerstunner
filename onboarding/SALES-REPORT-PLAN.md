@@ -239,7 +239,10 @@ of what was done and claimed.)
 - A lead can have more than one "Same person?" question: Tim himself puts one on when he adds someone who may already be on record.
   The new way needs no special case for that.
 - Checked against every function on live that changes or locks leads, the people on a lead, their link rows, people or steps (listed
-  from live with a read-only query and matched against the stand-in; two differ from the stand-in in comments only): the steps and the
+  from live with a read-only query and matched against the stand-in; two differ from the stand-in in comments only; the eighth review
+  added that live also has agent_fv_fact, whose code differs from the stand-in's, and seven functions the stand-in lacks
+  (agent_appraisal_create, agent_appraisal_send, agent_council_accept, agent_council_cached, agent_council_remove, agent_end_agency,
+  agent_inspection_resolve), all writing only properties and none touching leads, the people on a lead, link rows, people or steps): the steps and the
   first open never wait on any of them while holding one of Tim's rows. The other door functions (open, sign-up, photos, the email
   record) touch only the sign-ups, the cache and the rate-limit marks, which none of Tim's taps lock.
 - The proof is tests/sales-report-race.js, run by hand on the local stand-in (two real sessions on the same lead at the same moment).
@@ -247,10 +250,51 @@ of what was done and claimed.)
   connect with first, taking a partner off, using another record of the place and "I've connected", each against the steps, and Tim
   adding a household partner against the first open: Tim first and the visitor first, 14 pairs, no deadlock, no error, both sides'
   changes there afterwards, the second always finishing just after the first. Tim holding the lead 3.5 seconds: the visitor told
-  "busy" after about 2.2 to 2.4 seconds with nothing kept, then the same steps (and the same first open) went through. The controls,
+  "busy" after about 2.2 to 2.4 seconds (eighth review: those times count from the start of the pair, so they include the race test's
+  0.3 s offset; the visitor's own wait was about 2.0 to 2.2 seconds) with nothing kept, then the same steps (and the same first open) went through. The controls,
   copies with the earlier lock statements (the sixth review's, the fifth review's, plain id order, and the first open as it was),
   deadlocked in all 9 pairings, the visitor's side stopped each time, so the test does see a deadlock when there is one.
 - The rollback test and the test runner check the statements are written this way. That is a text check only; the race test is the
   proof.
 - tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: all checks passed, nothing
   left behind.
+
+## After the eighth independent review (18 December 2026, same branch; still nothing applied or deployed)
+The review said the job can go to the practice run, with these items, fixed now so the file that is practised is the one that goes
+live.
+- The first open of the emailed link chose the person by their email from a read taken before it held that person. If Tim archived
+  that person, or took the email off them, in that moment, the sign-up could still be joined to them. Now, once the person and their
+  email are held, the choice is checked again (not archived, still has the email, and person_find, asked again, still chooses them).
+  If anything changed, it counts as busy: everything from that try is undone and the next try chooses afresh (a new person if no one
+  on record fits any more). Tested in the race test: Tim archiving the person, and Tim taking the email off them, each landing in that
+  moment (made wide in the scratch copy with a 0.6 s pause after person_find's read): each time a new person was made and the record
+  Tim changed got no lead. A control copy without the new check joined the archived record, so the test sees the problem.
+- The first open's look for their open sales report lead could, in a rare moment, drop a lead Tim had just changed and then make a
+  second one. Now it reads the lead's id first, then takes that lead by its id without waiting and checks it again (open, not a file,
+  a sales report lead, this person's), then checks it is still the newest. If it is not, that counts as busy and the next try looks
+  again, so a lead that drops out never leads to a second lead in the same try. Tested in the race test (a scratch copy pausing 0.6 s
+  after reading the id): Tim closing the lead in that moment gave one new open lead and no second; Tim closing and reopening it in
+  that moment kept the same lead, with no new one.
+- The visitor's timing could write over a timeframe Tim set himself when his words were one of the report's three ("Next 6 months",
+  "6 to 12 months", "Keeping an eye on things"). Now the report marks the timeframe it writes as its own (in the want's criteria, a
+  field a seller want does not otherwise use and nothing shows). Tim's own want screen clears that mark whenever he saves, and it is
+  the only thing besides the report that writes a lead's timeframe (checked on the stand-in, and the same seven functions compared
+  with live by a read-only query: identical). The report changes the timeframe only when it is empty or still the words it last
+  wrote. Rollback test: the report's own earlier timeframe is changed by a later answer; Tim sets "6 to 12 months" on his want screen,
+  the visitor then answers "soon": Tim's "6 to 12 months" stays (and his timing answer), "soon" goes in the lead's words; a timeframe
+  Tim leaves empty is filled by the next answer. Run against 879cbca's 068, the "Tim's value stays" check failed, as it should.
+- Wording: the schema reference now also says lead_person_join can move a person's own want onto the lead, only inside "Same
+  person" (agent_person_link_resolve), behind a link row of the lead that the steps already hold. The busy times in the seventh
+  section (about 2.2 to 2.4 s) count from the start of each pair, so include the race test's 0.3 s offset: the visitor's own wait is
+  about 2.0 to 2.2 s. The seventh section's list of functions checked against live now notes agent_fv_fact (its code differs from the
+  stand-in's) and the seven live functions the stand-in lacks (agent_appraisal_create, agent_appraisal_send, agent_council_accept,
+  agent_council_cached, agent_council_remove, agent_end_agency, agent_inspection_resolve): all write only properties, none touches
+  leads, the people on a lead, link rows, people or steps (from the review; not checked again here). An oddly split comment sentence
+  in 068 is mended, and 068's head now says how Tim's timeframe is kept, which is now true.
+- Also from the review, noted and left as it is: if Tim deletes a lead or a person that a sign-up points at while that sign-up's steps
+  are in their retry loop, his delete can wait up to about 2.4 s for them. That is a short wait, not a deadlock.
+- The race test, run twice on the final 068 (local stand-in, 18 December 2026), the same both times: the 14 pairs of the seventh
+  review fine (no deadlock, no error, both sides' changes there), the two busy cases answered "busy" (about 2.3 s from the pair's
+  start) with nothing kept and then went through, the 9 controls deadlocked, and the 5 new cases above as described.
+- tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: "ROLLBACK all checks
+  passed", nothing left behind. The test runner's checks for these are text checks only; the race and rollback tests are the proof.

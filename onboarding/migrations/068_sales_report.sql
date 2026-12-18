@@ -1,7 +1,7 @@
 -- 068: the Dunedin Sales Report, walled, with its permalink (onboarding/SALES-REPORT-PLAN.md: Tim's answers of 17 December 2026 and
 -- his build go-ahead). Written and tested on the local stand-in chain only; NOT applied. Additive: two new tables (the sign-ups and
 -- a one-row cache of the report's figures), one widened check, new functions, and one function replaced from its live body with one
--- line added (agent_leads, marked 068). Changed after the seven independent reviews of 17 and 18 December 2026.
+-- line added (agent_leads, marked 068). Changed after the eight independent reviews of 17 and 18 December 2026.
 --
 -- People with no account never reach a table or a database function: the sales-report edge function (fn/sales_report.ts) is the only
 -- door, and the report_public_* functions below can be run by the service role only.
@@ -53,7 +53,9 @@
 --   * Their timing (optional): always in the lead's words. On a seller lead (they gave their address) it is also the goal's want, which
 --     the existing qa_from_profile trigger makes a timing answer for that want's person: so the want is written only for the sign-up's
 --     own person, while they are on the lead and the lead is open, not a file and not yet connected, and a want already on the goal is
---     changed only when it is theirs (never the person Tim marks to connect with first).
+--     changed only when it is theirs (never the person Tim marks to connect with first). Tim's own timeframe is never written over: the
+--     report changes the want's timeframe only when it is empty or is still the words the report itself last wrote (it marks them in the
+--     want's criteria, which Tim's own want screen clears when he saves), so his words stay even when they match one of the report's.
 --   * "Ask Tim to call me": the door emails Tim once; on an open lead that is not a file, its next step is due now (Needs you). The step
 --     is Tim's task on the lead, so it names the lead's person to connect with first (not data about the sign-up's person). Tim's email
 --     says whether a step was made and whether he has connected with them.
@@ -234,7 +236,7 @@ $$;
 -- by the proven email (person_find); a shared mobile or name makes a new person with the "Same person?" flag, and nothing is written to
 -- the other record until Tim joins them.
 create function public.report_signup_join(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.report_signups; nm text; cid uuid; mb text; dbt text; dc uuid; lid uuid; cf text; sd text; ml text;
+declare s public.report_signups; nm text; cid uuid; mb text; dbt text; dc uuid; lid uuid; cf text; sd text; ml text; cid2 uuid; mb2 text;
   dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
   select * into s from public.report_signups where id = p_id for update;
@@ -254,11 +256,39 @@ begin
   -- may take the mobile line). Tim's lead screens take a lead first and then the email's lock (person_find), an email's row or the
   -- person; this has the email's lock already (person_find, above), so it must not then wait for the lead. If one is held, this stops
   -- at once (lock_not_available) and report_public_report, which calls it inside its own block, lets go of everything it took here
-  -- (the email's lock too), waits a moment and tries again (or answers "busy").
+  -- (the email's lock too, and any person person_find made), waits a moment and tries again from the top, person_find included (or
+  -- answers "busy").
   perform 1 from public.crm_contacts where id = cid for no key update nowait;
-  perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
+  -- (eighth review) person_find chose this person from a read taken before the lock. Now that the person and their email's row are
+  -- held (so neither can change), it is asked again: if the record was archived meanwhile, no longer holds the email, no longer fits
+  -- the name, or another record would now be chosen, this is treated as busy (lock_not_available), so the retry runs person_find
+  -- afresh. Asking again only reads (its email lock is already held here), so it never waits on Tim. A new person is this open's own
+  -- row, not yet seen by anyone else, so there is nothing to ask again.
+  if mb <> 'new' then
+    perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
+    if not found or exists (select 1 from public.crm_contacts x where x.id = cid and x.archived_at is not null) then
+      raise exception using errcode = 'lock_not_available', message = 'The person changed';
+    end if;
+    select x.contact_id, x.matched_by, x.doubt, x.doubt_contact into cid2, mb2, dbt, dc from public.person_find(nm, null, s.email, null, true, 'sales_report') x;
+    if cid2 is distinct from cid or mb2 is distinct from mb then
+      raise exception using errcode = 'lock_not_available', message = 'The person changed';   -- (a person person_find made is undone with it)
+    end if;
+  end if;
+  -- (eighth review) their open sales report lead: its id read first, then that row taken by its id without waiting and checked again
+  -- (open, not a file, a sales report lead, this person's), then checked to be still the newest such lead. A lead changed by Tim
+  -- between the read and the lock (closed, made a file, given another person, deleted) or a newer one now there is treated as busy,
+  -- so the retry looks again: a lead that drops out this way never leads to a second one being made.
   select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
-   order by l.created_at desc limit 1 for no key update nowait;
+   order by l.created_at desc, l.id desc limit 1;
+  if lid is not null then
+    perform 1 from public.leads l where l.id = lid and l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+     for no key update nowait;
+    if not found then raise exception using errcode = 'lock_not_available', message = 'The lead changed'; end if;
+  end if;
+  if lid is distinct from (select l.id from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+                           order by l.created_at desc, l.id desc limit 1) then
+    raise exception using errcode = 'lock_not_available', message = 'The lead changed';
+  end if;
   perform public.lead_method(cid, 'email', s.email, null, 'given', null, null);
   -- the mobile is typed, never proven: it goes on a NEW person only. A person found by the proven email never gets it on their record
   -- (anyone can type someone else's email and their own mobile); it is kept in the lead's own words for Tim instead, unless their record
@@ -458,13 +488,13 @@ end $$;
 -- (which archives it), the record that join kept (followed by its joined_to pointer, at most 5 joins) while it is on this lead and holds
 -- the proven email, and the sign-up points at that record from then on. After the sign-up, every row of Tim's records it will change
 -- is taken at once without waiting, or none is and it tries again shortly; still busy after 8 tries, it answers "busy" with none of
--- their answers kept (seventh review: see the block below). A call request
--- puts an open lead's next step due now (Needs you); the first one hands the edge function what Tim's email needs (call_new, with
--- whether a step was made and whether Tim has connected), and a repeat never emails him again.
+-- their answers kept (seventh review: see the block below). A call request puts an open lead's next step due now (Needs you); the
+-- first one hands the edge function what Tim's email needs (call_new, with whether a step was made and whether Tim has connected), and
+-- a repeat never emails him again.
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
   t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo boolean; mb boolean;
-  stepok boolean := false; k public.crm_contacts; hops int := 0; onrec boolean; ask text;
+  stepok boolean := false; k public.crm_contacts; hops int := 0; onrec boolean; ask text; tf text;
   pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ';
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -491,8 +521,7 @@ begin
   -- first, Tim waits a moment for them. After the block every row changed is one already held here, or a new one (the place, the
   -- owner link, the want, the step). "no key update" is the strength an ordinary update takes, so Tim adding a record that only
   -- points at one of these rows is never held up. If the rows are still busy after the last try, none of their answers is kept and the
-  -- page is told
-  -- "busy" (it tries once more by itself, then asks them to try again; an address and timing typed stay on the form).
+  -- page is told "busy" (it tries once more by itself, then asks them to try again; an address and timing typed stay on the form).
   for i in 1 .. 8 loop
     begin
       select * into l from public.leads where id = s.lead_id for no key update nowait;
@@ -609,7 +638,7 @@ begin
     lines := lines || ' Thinking of moving: ' || case tm when 'soon' then 'in the next 6 months' when 'year' then 'in 6 to 12 months' else 'just keeping an eye on things' end || '.';
   end if;
   -- a seller lead (they gave their address) keeps the timing on the goal's own want too (061's goal-level want; a buyer goal has no
-  -- timeframe, so a buyer's timing is in the lead's words only). Tim's own timeframe is never written over.
+  -- timeframe, so a buyer's timing is in the lead's words only). Tim's own timeframe is never written over (eighth review: see below).
   -- (fourth review) The want is data about a person (qa_from_profile makes it their timing answer), so it is written only for the
   -- sign-up's own person, while they are one of the lead's people and the lead is still as the report made it (open, not a file, not
   -- yet connected): a new want is theirs (never the lead's person to connect with first), and a want already on the goal is changed
@@ -617,12 +646,18 @@ begin
   select * into l from public.leads where id = l.id;
   if l.kind = 'seller' and s.timing is not null and onlead and l.status = 'open' and l.became_file_at is null and l.connected_at is null then
     select id, contact_id into prof, profwho from public.crm_profiles where lead_id = l.id for no key update;   -- (seventh review) already held
+    tf := case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end;
+    -- (eighth review) the report marks the timeframe it writes as its own, in the want's criteria (timeframe_by and the words it wrote;
+    -- a seller want keeps nothing else there). Tim's own want screen (agent_lead_want) clears a seller want's criteria whenever he saves
+    -- it, so once he has set the timeframe the mark is gone, even when his words are the same as one of the report's. The report then
+    -- changes the timeframe only when it is empty or is still exactly the words the report itself last wrote.
     if prof is null then
-      insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id, timeframe) values (c.id, 'seller', 'sales_report', null, l.id,
-        case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end);
+      insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id, timeframe, criteria) values (c.id, 'seller', 'sales_report', null, l.id, tf,
+        jsonb_build_object('timeframe_by', 'sales_report', 'timeframe', tf));
     elsif profwho = c.id then
-      update public.crm_profiles set timeframe = case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end
-       where id = prof and profile_type = 'seller' and (timeframe is null or timeframe in ('Next 6 months', '6 to 12 months', 'Keeping an eye on things'));
+      update public.crm_profiles set timeframe = tf, criteria = coalesce(criteria, '{}'::jsonb) || jsonb_build_object('timeframe_by', 'sales_report', 'timeframe', tf)
+       where id = prof and profile_type = 'seller'
+         and (coalesce(btrim(timeframe), '') = '' or (criteria->>'timeframe_by' = 'sales_report' and timeframe = criteria->>'timeframe'));
     end if;
   end if;
   if coalesce(p->>'call', '') = 'true' then

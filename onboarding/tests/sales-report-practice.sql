@@ -176,7 +176,7 @@ create function public.report_by_token(p_token text) returns public.report_signu
 $$;
 
 create function public.report_signup_join(p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare s public.report_signups; nm text; cid uuid; mb text; dbt text; dc uuid; lid uuid; cf text; sd text; ml text;
+declare s public.report_signups; nm text; cid uuid; mb text; dbt text; dc uuid; lid uuid; cf text; sd text; ml text; cid2 uuid; mb2 text;
   dt text := to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY');
 begin
   select * into s from public.report_signups where id = p_id for update;
@@ -189,9 +189,27 @@ begin
     update public.crm_contacts set relationship = 'lead', first_name = s.first_name, last_name = s.last_name where id = cid;
   end if;
   perform 1 from public.crm_contacts where id = cid for no key update nowait;
-  perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
+  if mb <> 'new' then
+    perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
+    if not found or exists (select 1 from public.crm_contacts x where x.id = cid and x.archived_at is not null) then
+      raise exception using errcode = 'lock_not_available', message = 'The person changed';
+    end if;
+    select x.contact_id, x.matched_by, x.doubt, x.doubt_contact into cid2, mb2, dbt, dc from public.person_find(nm, null, s.email, null, true, 'sales_report') x;
+    if cid2 is distinct from cid or mb2 is distinct from mb then
+      raise exception using errcode = 'lock_not_available', message = 'The person changed';   -- (a person person_find made is undone with it)
+    end if;
+  end if;
   select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
-   order by l.created_at desc limit 1 for no key update nowait;
+   order by l.created_at desc, l.id desc limit 1;
+  if lid is not null then
+    perform 1 from public.leads l where l.id = lid and l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+     for no key update nowait;
+    if not found then raise exception using errcode = 'lock_not_available', message = 'The lead changed'; end if;
+  end if;
+  if lid is distinct from (select l.id from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+                           order by l.created_at desc, l.id desc limit 1) then
+    raise exception using errcode = 'lock_not_available', message = 'The lead changed';
+  end if;
   perform public.lead_method(cid, 'email', s.email, null, 'given', null, null);
   if mb = 'new' then
     perform public.lead_method(cid, 'phone', s.mobile, null, 'given', null, null);   -- a NZ mobile is kept as a mobile (lead_method)
@@ -352,7 +370,7 @@ end $$;
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
   t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo boolean; mb boolean;
-  stepok boolean := false; k public.crm_contacts; hops int := 0; onrec boolean; ask text;
+  stepok boolean := false; k public.crm_contacts; hops int := 0; onrec boolean; ask text; tf text;
   pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ';
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -465,12 +483,14 @@ begin
   select * into l from public.leads where id = l.id;
   if l.kind = 'seller' and s.timing is not null and onlead and l.status = 'open' and l.became_file_at is null and l.connected_at is null then
     select id, contact_id into prof, profwho from public.crm_profiles where lead_id = l.id for no key update;   -- (seventh review) already held
+    tf := case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end;
     if prof is null then
-      insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id, timeframe) values (c.id, 'seller', 'sales_report', null, l.id,
-        case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end);
+      insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id, timeframe, criteria) values (c.id, 'seller', 'sales_report', null, l.id, tf,
+        jsonb_build_object('timeframe_by', 'sales_report', 'timeframe', tf));
     elsif profwho = c.id then
-      update public.crm_profiles set timeframe = case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end
-       where id = prof and profile_type = 'seller' and (timeframe is null or timeframe in ('Next 6 months', '6 to 12 months', 'Keeping an eye on things'));
+      update public.crm_profiles set timeframe = tf, criteria = coalesce(criteria, '{}'::jsonb) || jsonb_build_object('timeframe_by', 'sales_report', 'timeframe', tf)
+       where id = prof and profile_type = 'seller'
+         and (coalesce(btrim(timeframe), '') = '' or (criteria->>'timeframe_by' = 'sales_report' and timeframe = criteria->>'timeframe'));
     end if;
   end if;
   if coalesce(p->>'call', '') = 'true' then
@@ -883,6 +903,31 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
     from public.leads l join public.properties p on p.id = l.property_id where l.id = v_lid), false) || '; ';
   j := public.report_public_more(tk1, 'rb-net-l', '{"address":"14 Rbtest Lane, Rbvale"}');
   out := out || 'a second address: in its words only: ' || ((select property_id from public.leads where id = v_lid) = v_pid and (select said like '%Also gave the address 14 Rbtest Lane, Rbvale.' from public.leads where id = v_lid)) || '; ';
+  -- (eighth review) the want's timeframe: the report's own earlier words are changed by a later answer; Tim's own timeframe never is,
+  -- even when his words are one of the report's three; a timeframe Tim has left empty is filled
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"watching"}');
+  out := out || 'a later timing changes the report''s own earlier timeframe (marked as the report''s): ' || (j->>'ok' = 'true'
+    and coalesce((select timeframe = 'Keeping an eye on things' and criteria->>'timeframe_by' = 'sales_report' and criteria->>'timeframe' = 'Keeping an eye on things'
+      from public.crm_profiles where lead_id = v_lid), false)
+    and exists (select 1 from public.qa_answers q where q.source_ref = (select id from public.crm_profiles where lead_id = v_lid) and q.question_key = 'timing' and q.source = 'seller_profile'
+      and q.value = to_jsonb('Keeping an eye on things'::text))) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_want(v_lid, '{"timeframe":"6 to 12 months"}');
+  perform set_config('request.jwt.claims', '', true);
+  out := out || 'Tim sets the timeframe to 6 to 12 months on his want screen (the report''s mark cleared): '
+    || coalesce((select timeframe = '6 to 12 months' and criteria->>'timeframe_by' is null from public.crm_profiles where lead_id = v_lid), false) || '; ';
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"soon"}');
+  out := out || 'then the visitor answers soon: Tim''s 6 to 12 months stays, and so does his timing answer, with soon in the lead''s words: ' || (j->>'ok' = 'true'
+    and coalesce((select timeframe = '6 to 12 months' and criteria->>'timeframe_by' is null from public.crm_profiles where lead_id = v_lid), false)
+    and exists (select 1 from public.qa_answers q where q.source_ref = (select id from public.crm_profiles where lead_id = v_lid) and q.question_key = 'timing' and q.source = 'seller_profile'
+      and q.value = to_jsonb('6 to 12 months'::text))
+    and (select said like '%Thinking of moving: in the next 6 months.%' from public.leads where id = v_lid)) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_want(v_lid, '{}');
+  perform set_config('request.jwt.claims', '', true);
+  j := public.report_public_more(tk1, 'rb-net-l', '{"timing":"year"}');
+  out := out || 'a timeframe Tim has left empty is filled by the next answer: ' || (j->>'ok' = 'true'
+    and coalesce((select timeframe = '6 to 12 months' and criteria->>'timeframe_by' = 'sales_report' from public.crm_profiles where lead_id = v_lid), false)) || '; ';
   -- an address that is a property file is never joined
   insert into public.properties (address) values ('16 Rbtest Lane, Rbvale') returning id into v_fid;
   select lead_id into v_lid from public.report_signups where email = 'rb-notfive@example.com';
