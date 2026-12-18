@@ -49,7 +49,7 @@ begin
   out := out || case when v_x = sales_before then 'no sale changed; ' else 'A SALE CHANGED; ' end;
   out := out || 'the sign-ups start empty: ' || (not exists (select 1 from public.report_signups)) || '; ';
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
-     and p.proname <> 'agent_leads' and p.proname !~ '^report_' and p.proname !~ '^agent_report_';
+     and p.proname <> 'agent_leads' and p.proname !~ '^report_' and p.proname <> 'agent_report_signups';   -- (practice run on live, 18 Dec) only 068's own: live already has agent_report_imported
   out := out || case when v_x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
   select md5(regexp_replace(regexp_replace(prosrc, '\n[^\n]*-- 068:[^\n]*', ''), '\n[ \t]*--[^\n]*', '', 'g')) into v_x from pg_proc where oid = 'public.agent_leads()'::regprocedure;
   out := out || case when v_x = al_before then 'agent_leads as before but its one 068 line; ' else 'AGENT_LEADS CHANGED BEYOND ITS 068 LINE; ' end;
