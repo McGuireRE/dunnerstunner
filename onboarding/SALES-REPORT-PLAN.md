@@ -191,25 +191,66 @@ section.)
   deadlocking, because the join starts on the lead's own link row, which the steps took last; see below.)
 
 ## After the sixth independent review (18 December 2026, same branch; still nothing applied or deployed)
+(The lock order in the first four points below was wrong and has been replaced: the seventh review found it deadlocked with Tim's
+lead screens and his "I've connected", and that the visitor was the one stopped each time. See the next section. Kept as the record
+of what was done and claimed.)
 - Tim's "Same person" tap and a visitor's optional steps (their yes, address or timing) on the same lead at the same moment could
   deadlock: the tap takes the lead's link row first and the person next, the steps took the person first and the link row last. A
-  reviewer saw "deadlock detected". The steps now take the lead's link rows first (any with a "Same person?" question first), then the
-  person, then the lead. Whichever starts first finishes first; the other waits a moment and then goes ahead.
+  reviewer saw "deadlock detected". The steps were changed to take the lead's link rows first (any with a "Same person?" question
+  first), then the person, then the lead. That fixed "Same person" only: Tim's lead screens (changing who to connect with first,
+  adding someone to connect with first, taking someone off, using another record of the place) and "I've connected" take the lead
+  first, so against them this order deadlocked instead.
 - Why a question first, not plain id order: the tap starts on the row with the question and then changes the person's other row on
   the same lead, so plain id order still deadlocked whenever that other row's id sorted first (ids are random: about half the leads).
-- Still possible, and only in a case the sales report never makes: two rows on the same lead both waiting on a "Same person?"
-  question, where Tim's answer to one also changes the other. If it ever happened, the database stops one of the two with nothing
-  kept, and it can be tapped again.
-- The check that it holds is tests/sales-report-race.js, run by hand on the local stand-in (two real sessions; it needs PostgreSQL,
-  so the test runner can't run it). Run on 18 December 2026: Tim first (3 pairs) and the visitor first (3 pairs), no deadlock, the
-  second one finishing only after the first each time; with Tim first, the yes, address and timing landed on the record the join kept. Its
-  two controls, the steps as they were before and the steps in plain id order, each deadlocked, so the test does see one. Run three
-  times, the same each time. The test runner checks the order of the statements against Tim's tap as it is on live.
+- It said a lead with two "Same person?" questions was a case the sales report never makes. That was not right: Tim himself puts a
+  second question on a lead when he adds someone who may already be on record (agent_lead_people_add, or another owner). Since the
+  seventh review no order is relied on, so this needs no special case.
+- The check was tests/sales-report-race.js, run by hand on the local stand-in: Tim's "Same person" only, Tim first (3 pairs) and the
+  visitor first (3 pairs), no deadlock, with two controls that deadlocked. It did not try Tim's other taps on the lead, which is how
+  the deadlocks above were missed. The test runner's check of the statement order was a text check only.
 - The rollback test now also checks the yes following the join's pointer: two joins in a row (the yes on the last record kept, the
   sign-up repointed there), five in a row (the same), six in a row (stops after 5: no one changed, a line for Tim), a pointer that
   loops back (no one changed, a line for Tim), and a record kept that is marked inactive (no one changed, the sign-up repointed,
   "Check who is using this email."). A version allowing 6 was tried and the six-in-a-row check failed, as it should.
 - The schema reference now says the stand-in matches live in every function and trigger the block reaches (it differs in a few it
   never reaches, the storage triggers and the agents table), not that it matches live throughout.
+- tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: all checks passed, nothing
+  left behind.
+
+## After the seventh independent review (18 December 2026, same branch; still nothing applied or deployed)
+- The sixth review's fix was wrong. A reviewer showed that a visitor's optional steps (their yes, address, timing and "Ask Tim to
+  call me") deadlocked with Tim changing who to connect with first, adding someone to connect with first, and (by the same order)
+  taking someone off the lead, using another record of the place and tapping "I've connected". Each time the database stopped the
+  visitor's side, so their answers, and Tim's call email, were lost. Tim's taps do not all take the rows in one order ("Same person"
+  starts on the lead's link row; the lead screens and "I've connected" start on the lead), so no fixed order in the steps could agree
+  with all of them.
+- What the steps do now: after the sign-up's own row, they take every row of Tim's they will change (the lead, its people and their
+  link rows, its open step, its want, the sign-up's person and any record a "Same person" join kept, and the lead's person to call and
+  its place, so they can't be removed meanwhile) all at once, without waiting. If any one is in use, they let go of all of them, pause a moment and try again,
+  up to 8 tries (at most about 2.4 seconds of pauses). So they never sit holding one of Tim's rows while waiting for another: whichever
+  side takes the rows first finishes first, and the other goes ahead straight after. If Tim's side is still busy after the last try,
+  nothing of their answers is kept and the page is told "busy".
+- The first open of the emailed link (which makes or finds the person and the lead) had the same kind of problem: with a person found
+  by their email who already has an open sales report lead, it could deadlock with Tim adding someone with that same email to that
+  lead (a household email). It now takes the person, their email's record and that lead the same way, inside the same kind of retry.
+- The page: on "busy" it quietly tries once more after a moment and nearly always goes through. If it is still busy it says "That
+  didn't go through because it was busy for a moment. Please try again.", with the address and timing still on the form (and the
+  button ready again), or, for opening the report, with its Try again button and the link kept. The door passes "busy" on as it is.
+- A lead can have more than one "Same person?" question: Tim himself puts one on when he adds someone who may already be on record.
+  The new way needs no special case for that.
+- Checked against every function on live that changes or locks leads, the people on a lead, their link rows, people or steps (listed
+  from live with a read-only query and matched against the stand-in; two differ from the stand-in in comments only): the steps and the
+  first open never wait on any of them while holding one of Tim's rows. The other door functions (open, sign-up, photos, the email
+  record) touch only the sign-ups, the cache and the rate-limit marks, which none of Tim's taps lock.
+- The proof is tests/sales-report-race.js, run by hand on the local stand-in (two real sessions on the same lead at the same moment).
+  Run four times on 18 December 2026 (the last on the final 068; the first three differed from it in comments only), the same each time: Tim's "Same person", changing who to connect with first, adding someone to
+  connect with first, taking a partner off, using another record of the place and "I've connected", each against the steps, and Tim
+  adding a household partner against the first open: Tim first and the visitor first, 14 pairs, no deadlock, no error, both sides'
+  changes there afterwards, the second always finishing just after the first. Tim holding the lead 3.5 seconds: the visitor told
+  "busy" after about 2.2 to 2.4 seconds with nothing kept, then the same steps (and the same first open) went through. The controls,
+  copies with the earlier lock statements (the sixth review's, the fifth review's, plain id order, and the first open as it was),
+  deadlocked in all 9 pairings, the visitor's side stopped each time, so the test does see a deadlock when there is one.
+- The rollback test and the test runner check the statements are written this way. That is a text check only; the race test is the
+  proof.
 - tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: all checks passed, nothing
   left behind.

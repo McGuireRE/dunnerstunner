@@ -392,7 +392,7 @@ begin
       end if;
       exit;
     exception when lock_not_available then
-      if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- nothing kept: the page asks them to tap again
+      if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- none of their answers kept: the page asks them to try again
     end;
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;

@@ -1,7 +1,7 @@
 -- 068: the Dunedin Sales Report, walled, with its permalink (onboarding/SALES-REPORT-PLAN.md: Tim's answers of 17 December 2026 and
 -- his build go-ahead). Written and tested on the local stand-in chain only; NOT applied. Additive: two new tables (the sign-ups and
 -- a one-row cache of the report's figures), one widened check, new functions, and one function replaced from its live body with one
--- line added (agent_leads, marked 068). Changed after the six independent reviews of 17 and 18 December 2026.
+-- line added (agent_leads, marked 068). Changed after the seven independent reviews of 17 and 18 December 2026.
 --
 -- People with no account never reach a table or a database function: the sales-report edge function (fn/sales_report.ts) is the only
 -- door, and the report_public_* functions below can be run by the service role only.
@@ -251,9 +251,10 @@ begin
   end if;
   -- (seventh review) the rows of Tim's records this changes, taken without waiting, before anything is changed on them: the person
   -- (lead_stamp_connected may stamp them), their email's row (lead_method marks it given) and their open sales report lead (its words
-  -- may take the mobile line). Tim's lead screens take a lead first and then a person or an email's row; this took the email's lock
-  -- (person_find) and the email's row first. If one is held, this stops at once (lock_not_available) and report_public_report, which
-  -- calls it inside its own block, lets go of everything it took here, waits a moment and tries again (or answers "busy").
+  -- may take the mobile line). Tim's lead screens take a lead first and then the email's lock (person_find), an email's row or the
+  -- person; this has the email's lock already (person_find, above), so it must not then wait for the lead. If one is held, this stops
+  -- at once (lock_not_available) and report_public_report, which calls it inside its own block, lets go of everything it took here
+  -- (the email's lock too), waits a moment and tries again (or answers "busy").
   perform 1 from public.crm_contacts where id = cid for no key update nowait;
   perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
   select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
@@ -489,8 +490,9 @@ begin
   -- a row he may be waiting for: if Tim has the rows first, he finishes and the steps go ahead on a later try; if the steps have them
   -- first, Tim waits a moment for them. After the block every row changed is one already held here, or a new one (the place, the
   -- owner link, the want, the step). "no key update" is the strength an ordinary update takes, so Tim adding a record that only
-  -- points at one of these rows is never held up. If the rows are still busy after the last try, nothing is kept and the page is told
-  -- "busy" (it tries once more by itself, then asks them to tap again, with their answers still on the form).
+  -- points at one of these rows is never held up. If the rows are still busy after the last try, none of their answers is kept and the
+  -- page is told
+  -- "busy" (it tries once more by itself, then asks them to try again; an address and timing typed stay on the form).
   for i in 1 .. 8 loop
     begin
       select * into l from public.leads where id = s.lead_id for no key update nowait;
@@ -526,7 +528,7 @@ begin
       end if;
       exit;
     exception when lock_not_available then
-      if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- nothing kept: the page asks them to tap again
+      if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- none of their answers kept: the page asks them to try again
     end;
     perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
   end loop;

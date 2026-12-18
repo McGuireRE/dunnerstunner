@@ -1408,11 +1408,30 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   lead"). The yes also changes no one (a line in `leads.notes`) when the person's `status` is not 'active' (the line then ends "Check
   who is using this email." instead of "Check with them."), when the email is no longer among their own `crm_contact_methods` (same
   ending), when any record's email method with that `value_norm` has `opted_out_at` or `bounced_at`, or when `marketing_consent` is
-  opted_out. report_public_more locks the sign-up, then the lead's `person_links` rows (source 'lead' and 'lead_person'; those with
-  `doubt` set first, then by id), then the person (and each record the pointer leads to), then the lead (sixth review): the order
-  agent_person_link_resolve takes them (the row with the doubt, then lead_person_join's people, then the lead's other rows and the
-  lead), so one waits at its first lock on those rows and no deadlock forms (tests/sales-report-race.js). Not covered: two rows of one
-  lead both with a doubt, where answering one changes the other; the sales report makes one doubt per lead. The address reshapes the lead only
+  opted_out. Locks (seventh review): report_public_more locks the sign-up (`for update`; it may wait there), then takes, in one
+  `begin ... exception when lock_not_available` block and each `nowait`, the lead, its `lead_people` rows, their `person_links` rows
+  (source 'lead' and 'lead_person'), the lead's open `crm_tasks` row and its `crm_profiles` row (all `for no key update`), the
+  sign-up's own person and each record the joined_to pointer leads to (`for no key update`), the lead's `contact_id` person and its
+  `property_id` place (`for key share`: a new step points at them), and, when an address is given, `pg_try_advisory_xact_lock` on
+  lead_property_for's 'lw1-address:' key. If any is held by another transaction, the block's subtransaction rolls back, which lets go of
+  everything it took; it pauses (0.05, 0.1, 0.2, then 0.4 s, each times 0.8 to 1.2) and tries again, 8 tries in all (at most about 2.4
+  s of pauses); still busy, it answers `{ok: false, reason: 'busy'}` with none of the answers kept (the rate-limit mark is kept). After
+  the block it locks again only rows it already holds (its `crm_profiles` and `crm_tasks` selects are `for no key update` on held rows)
+  and otherwise writes only rows it holds or new rows (a new row could wait only on another uncommitted insert of the same unique key:
+  the lead's one open step or one want, which Tim's functions make only after taking the lead). So it never waits on a row lock while
+  holding one of Tim's rows, whatever order Tim's taps take them in: agent_person_link_resolve takes a `person_links` row, then lead_person_join's people, then the lead's other rows and
+  the lead; agent_lead_person, agent_lead_people_add (with agent_lead_people_set for connect first), agent_lead_people_set,
+  agent_lead_use_record, agent_lead_step, agent_lead_want, agent_lead_save and agent_lead_connect (then lead_connect_person on the person)
+  take the lead first. The sixth review's fixed order (`person_links` rows, then the person, then the lead) deadlocked with the lead-first
+  taps, and the fifth review's (the person, then the lead) with "Same person": no fixed order agrees with both. report_public_report runs
+  report_signup_join in the same kind of block (8 tries, 'busy' with nothing made); the join, after its sign-up lock and person_find's
+  email lock, takes the person (`for no key update`), their email's `crm_contact_methods` row (`for update`) and their open sales
+  report lead (`for no key update`) `nowait` before lead_method or anything else changes them (it used to hold the email's lock and
+  row while it waited to change that lead, and deadlocked with Tim adding someone with the same email to it). A lead can have more than
+  one "Same person?" doubt: Tim himself puts one on a `lead_person` row when agent_lead_people_add, or agent_lead_person as another
+  owner, adds someone who may be on record; the pattern needs no special case for that. The proof
+  is tests/sales-report-race.js (two real sessions, below); the text checks in the rollback and fn tests only show the statements are
+  written this way. The address reshapes the lead only
   while it is open, buyer-style with no property and `connected_at` is null; `place` is filled only when empty. The timing is always in
   the lead's `said`; the goal's `crm_profiles` want (seller, `timeframe`, which `qa_from_profile` turns into a timing answer for its
   `contact_id`) is made only for the sign-up's own person while they are in `lead_people` and the lead is a seller lead, open,
@@ -1437,9 +1456,11 @@ table), and which since the fifth review carries live's triggers on every table 
 market_sales_keep, market_sales_for_sale, market_sales_touch, sale_corrections_for_sale, sale_corrections_touch, suburb_groups_touch,
 guard_header_clip, with their functions and the for_sale_homes and sale_removals tables they read; also meant for the practice run on
 live, as tests/sales-report-practice.sql: it stops at once unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534,
-and never deletes a sale), tests/sales-report-race.js (sixth review, run by hand on the local stand-in: Tim's "Same person" and a
-visitor's optional steps on the same lead at the same moment, in two sessions, each way round: no deadlock; report_public_more takes
-the lead's person_links rows, those with a question first, before the person and the lead), tests/sales-report-fn.test.js (the edge
-function's door, and the lock order of the statements),
+and never deletes a sale), tests/sales-report-race.js (run by hand on the local stand-in, two real sessions on the same lead at the
+same moment, each way round: since the seventh review, report_public_more against agent_person_link_resolve, agent_lead_person "main",
+agent_lead_people_add with connect first, agent_lead_people_set "remove", agent_lead_use_record and agent_lead_connect, and
+report_public_report's first open against agent_lead_people_add of someone with the same email: no deadlock, both sides' changes kept;
+Tim holding the lead 3.5 s: 'busy' with nothing kept, then the same steps land; copies with the earlier lock statements deadlock),
+tests/sales-report-fn.test.js (the edge function's door, 'busy' passed on, and a text check of the lock pattern),
 tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and
 came_from), tests/portal-app.test.js (the offline helper leaves sales-report/ alone).
