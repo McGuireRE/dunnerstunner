@@ -50,6 +50,17 @@ main[data-scene="2"] .top { color: #FFF6E0; }
 .wm { margin: 2cqh 0 0; font-family: 'Anybody', sans-serif; font-weight: 900; font-stretch: 125%; line-height: 0.92; letter-spacing: -0.02em;
   font-size: min(8.6cqw, 13cqh); }
 .grow { flex-grow: 1; }
+/* Tim's contact card (Tim, 19 Dec 2026, 10:17am: "a contact card on all images (with face in circle)"), from About and contact */
+.top { padding-top: 5cqh; }
+.side { display: flex; align-items: flex-end; gap: 16px; flex-shrink: 0; }
+.card { display: flex; align-items: center; gap: 12px; background: #FFF6E0; color: #0B2A3A; padding: 8px 16px 8px 8px; box-sizing: border-box; }
+.card[hidden] { display: none; }
+.card .me { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; display: block; flex-shrink: 0; background: #FFB52E; }
+.card .me[hidden] { display: none; }
+.card p { margin: 0; }
+.cn { font-family: 'Anybody', sans-serif; font-weight: 900; font-stretch: 110%; font-size: 19px; line-height: 1.1; }
+.cp { font-size: 16px; font-weight: 600; margin-top: 2px !important; }
+.cp a { color: #0B2A3A; }
 .cap { position: relative; padding: 0 28px 20px; display: flex; align-items: flex-end; justify-content: space-between; gap: 32px; color: #FFF6E0; }
 .cap[hidden] { display: none; }
 /* Ask Tim open: on the same ink as the front hill, so his ways never sit over the drawing */
@@ -85,7 +96,13 @@ main[data-scene="2"] .top { color: #FFF6E0; }
   .tab { font-size: min(5.4cqw, 2.7cqh); }
   .doors { grid-template-columns: minmax(0, 1fr); }
   .doors a, .doors button { min-height: 56px; }
-  .cap { flex-direction: column; align-items: flex-start; gap: 12px; }
+  .cap { flex-direction: column; align-items: stretch; gap: 12px; }
+  .top { padding-top: 3cqh; }
+  .side { flex-direction: row-reverse; align-items: stretch; gap: 10px; }
+  .side .card { flex: 1; min-width: 0; }
+  .side .another { width: 112px; padding: 0 10px; line-height: 1.15; }
+  .cn { font-size: 17px; font-stretch: 100%; white-space: nowrap; }
+  .card { padding-right: 10px; }
 }
 @container (max-width: 700px) and (max-height: 760px) {
   .scene { height: calc(100% - 196px); }
@@ -149,13 +166,14 @@ main[data-scene="2"] .top { color: #FFF6E0; }
 <rect x="540" y="440" width="76" height="52" fill="#FFCE5C"/><path d="M565 440V492M591 440V492" stroke="#171545" stroke-width="4"/><path d="M636 520V462a20 20 0 0 1 40 0V520Z" fill="#171545"/><rect x="698" y="440" width="44" height="52" fill="#FFCE5C"/><path d="M720 440V492" stroke="#171545" stroke-width="4"/>
 <g transform="translate(1 0) scale(-1 1)"><path d="M0 610 C260 540 470 560 660 556 S1080 560 1280 600 V800 H0Z" fill="#0B2A3A"/></g><g transform="translate(2559 0) scale(-1 1)"><path d="M0 610 C260 540 470 560 660 556 S1080 560 1280 600 V800 H0Z" fill="#0B2A3A"/></g><path d="M0 610 C260 540 470 560 660 556 S1080 560 1280 600 V800 H0Z" fill="#0B2A3A"/></svg>
 <div class="top">
-<div class="lock"><p><span class="tab">Tim McGuire presents…</span></p><h1 class="wm"><span>dunner</span><span>stunner</span></h1></div>
+<div class="lock"><h1 class="wm"><span>dunner</span><span>stunner</span></h1></div>
 </div>
 <div class="grow"></div>
 <div class="cap" id="stunners">
 <div aria-live="polite"><p class="lead">Every home is somebody’s stunner.</p>
 <p class="say" id="who">Someone who wants the harbour with breakfast.</p></div>
-<button type="button" class="another" id="another">Show me another</button>
+<div class="side"><button type="button" class="another" id="another">Show me another</button>
+<div class="card" id="card" hidden><img class="me" id="cardPic" alt="" width="56" height="56" hidden><div><p class="cn" id="cardName"></p><p class="cp" id="cardReach"></p></div></div></div>
 </div>
 <div class="cap" id="askTim" hidden>
 <div><p class="lead">Who’d buy yours?</p>
@@ -204,7 +222,7 @@ window.FRONT_CONF = { sb: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_p
     var ctl = 'AbortController' in window ? new AbortController() : null, t = ctl && setTimeout(function () { ctl.abort(); }, 10000);
     loading = fetch(C.sb + '/rest/v1/rpc/site_profile_public', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.key }, body: '{}', signal: ctl ? ctl.signal : undefined })
       .then(function (r) { if (!r.ok) throw new Error('status ' + r.status); return r.json(); })
-      .then(function (j) { if (!j || typeof j !== 'object') throw new Error('empty'); S = j; foot(); return S; })
+      .then(function (j) { if (!j || typeof j !== 'object') throw new Error('empty'); S = j; foot(); card(); return S; })
       .finally(function () { if (t) clearTimeout(t); loading = null; });
     return loading;
   }
@@ -227,9 +245,17 @@ window.FRONT_CONF = { sb: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_p
       var href = d.href(v); return href ? { key: c.key, label: d.label, href: href } : null;
     }).filter(Boolean);
   }
+  // the card: his face, his name, and his phone (only while Call or Text is on). No name, no card. The footer keeps the licence line.
+  function card() {
+    if (!S || !S.name) return;
+    var pic = /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(S.photo_path || '')) ? C.sb + '/storage/v1/object/public/site-public/' + S.photo_path : '';
+    var img = $('cardPic'); if (pic) { img.src = pic; img.alt = S.name; img.hidden = false; img.onerror = function () { img.hidden = true; }; }
+    $('cardName').textContent = S.name;
+    $('cardReach').innerHTML = S.phone ? '<a href="tel:' + esc(nzIntl(S.phone)) + '">' + esc(S.phone) + '</a>' : 'McGuire Real Estate';
+    $('card').hidden = false;
+  }
   function foot() {
     var bits = [];
-    if (S && S.name) bits.push(esc(S.name) + (S.phone ? ', <a href="tel:' + esc(nzIntl(S.phone)) + '">' + esc(S.phone) + '</a>' : '') + '.');
     bits.push('McGuire Real Estate Limited, licensed (REAA 2008).');
     $('licence').innerHTML = bits.join(' ');
   }
