@@ -30,11 +30,12 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 const ASK = { button: "Yes, send me Tim's monthly Dunedin market update", note: 'By email, once a month. Unsubscribe any time.' };
-let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false;
+let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false, busyN = 0;   // busyN: the next answers to report or more are "busy" (seventh review)
 function fake(b) {
   b.__t = Date.now(); calls.push(b);
   if (b.action === 'open') return { ok: true, from: yearAgo, to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, stamp: String(1797539305950 + stampN++) + '.e8baebe4a3031e63d863a6229527794b' };
   if (b.action === 'signup') return { ok: true };
+  if ((b.action === 'report' || b.action === 'more') && busyN > 0) { busyN--; return { ok: false, reason: 'busy' }; }
   if (b.action === 'report' && reportErr) return { ok: false, reason: 'error' };
   if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more, consent_ask: ASK } : { ok: false, reason: 'closed' };
   if (b.action === 'photos') { const p = {}; (b.ids || []).forEach(id => { p[id] = [SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/a.jpg?token=t', SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/b.jpg?token=t']; }); return { ok: true, photos: p }; }
@@ -167,10 +168,19 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.selectOption('#pick', 'rbhill-suburbs'); await p.waitForFunction(() => /Rbhill suburbs/.test(document.querySelector('#h1').textContent));
     expect(/Suburb by suburb/.test(await p.evaluate(() => document.body.innerText)) && (await p.$$('#tAll tbody tr')).length === 10, 'report: the area with its suburbs, counted together');
     // the optional steps
-    calls = [];
+    // (seventh review) the first answer "busy": the page tries once more by itself, and it goes through
+    calls = []; busyN = 1;
     await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
     expect(calls.some(c => c.action === 'more' && c.call === true && c.token === TOK), 'optional: Ask Tim to call me');
+    expect(calls.filter(c => c.action === 'more' && c.call === true).length === 2 && calls[1].__t - calls[0].__t >= 1200, 'optional: "busy" once: tried again by itself after a moment');
+    // still "busy" on the second try: they are told plainly, their answers stay on the form, and their next tap saves them
+    calls = []; busyN = 2;
     await p.fill('#ad', '12 Rbsample Street, Rbvale'); await p.selectOption('#wh', 'soon'); await p.click('#moreGo');
+    await p.waitForFunction(() => !document.querySelector('#moreErr').hidden);
+    expect(await p.textContent('#moreErr') === 'That didn\'t go through because it was busy for a moment. Please try again.' && await p.inputValue('#ad') === '12 Rbsample Street, Rbvale'
+      && await p.inputValue('#wh') === 'soon' && calls.filter(c => c.action === 'more').length === 2 && !(await p.isDisabled('#moreGo')), 'optional: "busy" twice: told plainly, the answers still on the form');
+    expect(!(await side(p)), 'optional: the busy line, no sideways scroll at 390');
+    await p.click('#moreGo');
     await p.waitForFunction(() => /has your address/.test(document.querySelector('#moreSteps').innerText));
     expect(calls.some(c => c.action === 'more' && c.address === '12 Rbsample Street, Rbvale' && c.timing === 'soon'), 'optional: the address and timing');
     // the market update: asked on the report only, with the door's exact words; not ticked on the form, so after the other steps
@@ -300,6 +310,19 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.evaluate(() => { location.hash = '%'; }); await p.waitForSelector('#subList');
     expect(!perr.length && !(await p.$('#tiles .tile')), 'a broken # after a suburb: back to the landing, no page error: ' + perr.join(' | '));
     await ctx.close();
+
+    // (seventh review) the first open answered "busy" once: tried again by itself, and the report opens
+    calls = []; busyN = 1;
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#subList');
+    expect(calls.filter(c => c.action === 'report').length === 2 && !perr.length, 'report: "busy" once: tried again by itself, the report opens');
+    await ctx.close();
+    // "busy" twice: told plainly, with Try again, and the link kept
+    calls = []; busyN = 2;
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForFunction(() => /busy for a moment/.test(document.body.innerText));
+    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && !!(await p.$('button.btn')) && !perr.length, 'report: "busy" twice: told plainly, Try again, the link kept');
+    await ctx.close(); busyN = 0;
 
     // a link that isn't live
     live = false; calls = [];

@@ -162,7 +162,9 @@ export function capEmail(): { subject: string; html: string } {
   };
 }
 
-const REASONS = ["busy_network", "busy_site", "closed", "too_many"];
+// (seventh review) "busy": report and more could not take the rows of Tim's records they change within about 2 seconds (Tim working on
+// the same lead), so nothing was kept; the page tries once more, then asks the person to try again. Never a dead link.
+const REASONS = ["busy_network", "busy_site", "busy", "closed", "too_many"];
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
 const plain = (m: string) => /^(Please|That address is too long)/.test(m) ? m.slice(0, 200) : SORRY;

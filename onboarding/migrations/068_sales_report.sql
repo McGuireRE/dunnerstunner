@@ -249,6 +249,15 @@ begin
   if mb = 'new' then
     update public.crm_contacts set relationship = 'lead', first_name = s.first_name, last_name = s.last_name where id = cid;
   end if;
+  -- (seventh review) the rows of Tim's records this changes, taken without waiting, before anything is changed on them: the person
+  -- (lead_stamp_connected may stamp them), their email's row (lead_method marks it given) and their open sales report lead (its words
+  -- may take the mobile line). Tim's lead screens take a lead first and then a person or an email's row; this took the email's lock
+  -- (person_find) and the email's row first. If one is held, this stops at once (lock_not_available) and report_public_report, which
+  -- calls it inside its own block, lets go of everything it took here, waits a moment and tries again (or answers "busy").
+  perform 1 from public.crm_contacts where id = cid for no key update nowait;
+  perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
+  select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+   order by l.created_at desc limit 1 for no key update nowait;
   perform public.lead_method(cid, 'email', s.email, null, 'given', null, null);
   -- the mobile is typed, never proven: it goes on a NEW person only. A person found by the proven email never gets it on their record
   -- (anyone can type someone else's email and their own mobile); it is kept in the lead's own words for Tim instead, unless their record
@@ -262,9 +271,7 @@ begin
   if mb = 'new' and dbt is null then
     select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x;
   end if;
-  -- the lead: their open sales report lead if they have one, else a new one
-  select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
-   order by l.created_at desc limit 1;
+  -- the lead: their open sales report lead if they have one (found and taken above), else a new one
   if lid is null then
     cf := 'Dunedin sales report, ' || case when s.via = 'print' then 'printed QR code' else 'online' end || case when s.tag <> '' then ' (' || s.tag || ')' else '' end;
     sd := 'Asked for the Dunedin sales report on ' || dt || '.' || case s.mainly when 'buying' then ' Mainly buying.' when 'selling' then ' Mainly selling.' when 'curious' then ' Just curious.' else '' end
@@ -395,7 +402,19 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'closed');
   end if;
   perform public.report_hit('report_view', n);
-  if s.opened_at is null then perform public.report_signup_join(s.id);
+  if s.opened_at is null then
+    -- (seventh review) the join takes the rows of Tim's records it changes without waiting (see report_signup_join); when one is held
+    -- it stops, this block lets go of everything the join took, and it tries again after a short pause (as report_public_more does:
+    -- 8 tries, at most about 2.4 s of pauses). Still busy: "busy", with nothing made yet, so their next open makes it.
+    for i in 1 .. 8 loop
+      begin
+        perform public.report_signup_join(s.id);
+        exit;
+      exception when lock_not_available then
+        if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;
+      end;
+      perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+    end loop;
   elsif s.lead_id is null and s.dismissed_at is null then update public.report_signups set dismissed_at = now() where id = s.id;
   end if;
   update public.report_signups set opened_at = coalesce(opened_at, now()), last_opened_at = now(), open_count = open_count + 1 where id = s.id returning * into s;
@@ -436,8 +455,9 @@ end $$;
 -- longer one of the lead's people or their record was joined or removed (a line in the lead's notes for Tim instead). The sign-up's own
 -- person: report_signups.contact_id while that record is not archived; once Tim's own "Same person" has joined it to another record
 -- (which archives it), the record that join kept (followed by its joined_to pointer, at most 5 joins) while it is on this lead and holds
--- the proven email, and the sign-up points at that record from then on. The lead's person_links rows are locked first (any with a
--- question waiting first), then the person, then the lead: the order Tim's "Same person" takes them (sixth review). A call request
+-- the proven email, and the sign-up points at that record from then on. After the sign-up, every row of Tim's records it will change
+-- is taken at once without waiting, or none is and it tries again shortly; still busy after 8 tries, it answers "busy" with none of
+-- their answers kept (seventh review: see the block below). A call request
 -- puts an open lead's next step due now (Needs you); the first one hands the edge function what Tim's email needs (call_new, with
 -- whether a step was made and whether Tim has connected), and a repeat never emails him again.
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
@@ -452,46 +472,70 @@ begin
   if public.offer_hit_count('report_more', 'sig:' || s.id::text, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_more', 'sig:' || s.id::text);
   select * into s from public.report_signups where id = s.id for update;
-  -- (sixth review) The lead's person_links rows first, those with a "Same person?" question waiting first. Tim's "Same person"
-  -- (agent_person_link_resolve) locks the row with the question, then the people (lead_person_join), then the lead's other rows and
-  -- the lead; these steps change those rows near the end (the owner link), after the person and the lead. Taken here first, one of the
-  -- two always waits at its first lock on these rows, holding nothing the other needs: whichever starts first finishes first.
-  -- Not covered: two rows on the same lead each with a question waiting, where Tim's answer to one also changes the other (both naming
-  -- the same person). The sales report makes one question per lead, on its own row. Were it to happen, PostgreSQL finds the deadlock
-  -- and refuses one of the two with nothing kept, to be tapped again.
-  perform 1 from public.person_links x
-   where (x.source = 'lead' and x.source_id = s.lead_id) or (x.source = 'lead_person' and x.source_id in (select y.id from public.lead_people y where y.lead_id = s.lead_id))
-   order by (x.doubt is null), x.id for update of x;
-  -- the sign-up's own person (the one its proven email made or found), never the lead's person to connect with first, whom Tim can
-  -- change: the yes, the owner link and the goal's want go only to them, and only while they are still one of the lead's people.
-  -- (fifth review) The person is locked before the lead, in lead_person_join's order (it locks the people, then changes the lead).
-  -- (fifth review) Tim's own "Same person" archives the record it joins to another and writes the record kept on it (custom joined_to,
-  -- lead_person_join). The sign-up's person is then found by following that pointer, at most 5 joins, to a record not archived that is
-  -- one of this lead's people and holds the proven email (the join copies the email across); the sign-up points at it from then on.
-  -- Never "anyone on the lead holding the email": a household can share one email, and a partner is never opted in by someone else's
-  -- tap. With no pointer (a record archived by hand) or no such record, no one is changed and the note says their record was joined or
-  -- removed.
-  select * into k from public.crm_contacts where id = s.contact_id for update;
-  if k.id is not null and k.archived_at is null then
-    c := k;
-  else
-    while k.id is not null and k.archived_at is not null and hops < 5
-      and coalesce(k.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and (k.custom->>'joined_to')::uuid <> k.id loop
-      select * into k from public.crm_contacts where id = (k.custom->>'joined_to')::uuid for update;
-      hops := hops + 1;
-    end loop;
-  end if;
-  select * into l from public.leads where id = s.lead_id for update;
+  -- their answers are checked first (nothing is locked or changed for an answer that can't be taken)
+  a := public.lead_addr(p->>'address'); tm := nullif(coalesce(p->>'timing', ''), '');
+  if length(a) > 300 then raise exception 'That address is too long'; end if;
+  if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
+  if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
+  -- (seventh review) Every row of Tim's records that these steps change or point at is taken in one go, WITHOUT WAITING: the lead,
+  -- its people (lead_people), their person_links rows, its open step (crm_tasks), its want (crm_profiles), the sign-up's own person
+  -- and the records a "Same person" join kept (followed by joined_to, at most 5), the lead's person to connect with first and its
+  -- place (held only against being removed or rekeyed: a new step points at them), and the address's lock (lead_property_for's).
+  -- Tim's own taps take these in different orders (his "Same person" takes a person_links row, then the people, then the lead's
+  -- other rows and the lead; his lead screens and "I've connected" take the lead first, then its rows or the person), so no one order
+  -- here could agree with all of them. Instead: if any one is held by someone else, the block stops at once (lock_not_available),
+  -- every lock the block took goes with it, and it tries again after a short pause (0.05, 0.1, 0.2, then 0.4 s, each give or take a
+  -- fifth; 8 tries, at most about 2.4 s of pauses, well under the 8 s statement limit). So these steps never wait on Tim while holding
+  -- a row he may be waiting for: if Tim has the rows first, he finishes and the steps go ahead on a later try; if the steps have them
+  -- first, Tim waits a moment for them. After the block every row changed is one already held here, or a new one (the place, the
+  -- owner link, the want, the step). "no key update" is the strength an ordinary update takes, so Tim adding a record that only
+  -- points at one of these rows is never held up. If the rows are still busy after the last try, nothing is kept and the page is told
+  -- "busy" (it tries once more by itself, then asks them to tap again, with their answers still on the form).
+  for i in 1 .. 8 loop
+    begin
+      select * into l from public.leads where id = s.lead_id for no key update nowait;
+      perform 1 from public.lead_people y where y.lead_id = s.lead_id for no key update nowait;
+      perform 1 from public.person_links x
+       where (x.source = 'lead' and x.source_id = s.lead_id) or (x.source = 'lead_person' and x.source_id in (select y.id from public.lead_people y where y.lead_id = s.lead_id))
+       for no key update of x nowait;
+      perform 1 from public.crm_tasks x where x.lead_id = s.lead_id and x.done_at is null for no key update nowait;
+      perform 1 from public.crm_profiles x where x.lead_id = s.lead_id for no key update nowait;
+      -- the sign-up's own person (the one its proven email made or found), never the lead's person to connect with first, whom Tim can
+      -- change: the yes, the owner link and the goal's want go only to them, and only while they are still one of the lead's people.
+      -- (fifth review) Tim's own "Same person" archives the record it joins to another and writes the record kept on it (custom
+      -- joined_to, lead_person_join). The sign-up's person is then found by following that pointer, at most 5 joins, to a record not
+      -- archived that is one of this lead's people and holds the proven email (the join copies the email across); the sign-up points
+      -- at it from then on. Never "anyone on the lead holding the email": a household can share one email, and a partner is never opted
+      -- in by someone else's tap. With no pointer (a record archived by hand) or no such record, no one is changed and the note says
+      -- their record was joined or removed.
+      c := null; hops := 0;
+      select * into k from public.crm_contacts where id = s.contact_id for no key update nowait;
+      if k.id is not null and k.archived_at is null then
+        c := k;
+      else
+        while k.id is not null and k.archived_at is not null and hops < 5
+          and coalesce(k.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and (k.custom->>'joined_to')::uuid <> k.id loop
+          select * into k from public.crm_contacts where id = (k.custom->>'joined_to')::uuid for no key update nowait;
+          hops := hops + 1;
+        end loop;
+      end if;
+      if l.contact_id is not null then perform 1 from public.crm_contacts where id = l.contact_id for key share nowait; end if;
+      if l.property_id is not null then perform 1 from public.properties where id = l.property_id for key share nowait; end if;
+      if a <> '' and s.address = '' and not pg_try_advisory_xact_lock(hashtext('lw1-address:' || lower(public.lead_addr(a)))) then
+        raise exception using errcode = 'lock_not_available', message = 'The address is busy';
+      end if;
+      exit;
+    exception when lock_not_available then
+      if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- nothing kept: the page asks them to tap again
+    end;
+    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+  end loop;
   if c.id is null and k.id is not null and k.archived_at is null and k.id is distinct from s.contact_id
      and exists (select 1 from public.lead_people y where y.lead_id = l.id and y.contact_id = k.id)
      and exists (select 1 from public.crm_contact_methods m where m.contact_id = k.id and m.kind = 'email' and m.value_norm = s.email) then
     c := k;
     update public.report_signups set contact_id = c.id where id = s.id returning * into s;
   end if;
-  a := public.lead_addr(p->>'address'); tm := nullif(coalesce(p->>'timing', ''), '');
-  if length(a) > 300 then raise exception 'That address is too long'; end if;
-  if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
-  if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
   onlead := c.id is not null and exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = c.id);
   -- the market update: their own yes, with the button on their report (this door is reached only with their emailed link)
   if coalesce(p->>'consent', '') = 'true' and not s.consent then
@@ -570,7 +614,7 @@ begin
   -- only when it is theirs. Otherwise the timing stays in the lead's words only.
   select * into l from public.leads where id = l.id;
   if l.kind = 'seller' and s.timing is not null and onlead and l.status = 'open' and l.became_file_at is null and l.connected_at is null then
-    select id, contact_id into prof, profwho from public.crm_profiles where lead_id = l.id for update;
+    select id, contact_id into prof, profwho from public.crm_profiles where lead_id = l.id for no key update;   -- (seventh review) already held
     if prof is null then
       insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id, timeframe) values (c.id, 'seller', 'sales_report', null, l.id,
         case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end);
@@ -591,7 +635,7 @@ begin
     -- recorded about a person, so it follows whoever Tim has chosen to call.
     stepok := l.status = 'open' and l.became_file_at is null;
     if stepok then
-      select * into t from public.crm_tasks where lead_id = l.id and done_at is null for update;
+      select * into t from public.crm_tasks where lead_id = l.id and done_at is null for no key update;   -- (seventh review) already held
       if t.id is null then
         insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id) values ('Call them: they asked from the sales report', now(), l.contact_id,
           l.property_id, 'sales_report', l.id);

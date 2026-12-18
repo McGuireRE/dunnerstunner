@@ -188,6 +188,10 @@ begin
   if mb = 'new' then
     update public.crm_contacts set relationship = 'lead', first_name = s.first_name, last_name = s.last_name where id = cid;
   end if;
+  perform 1 from public.crm_contacts where id = cid for no key update nowait;
+  perform 1 from public.crm_contact_methods m where m.contact_id = cid and m.kind = 'email' and m.value_norm = s.email for update nowait;
+  select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
+   order by l.created_at desc limit 1 for no key update nowait;
   perform public.lead_method(cid, 'email', s.email, null, 'given', null, null);
   if mb = 'new' then
     perform public.lead_method(cid, 'phone', s.mobile, null, 'given', null, null);   -- a NZ mobile is kept as a mobile (lead_method)
@@ -197,8 +201,6 @@ begin
   if mb = 'new' and dbt is null then
     select x.contact_id, x.words into dc, dbt from public.lead_possible_same(cid) x;
   end if;
-  select l.id into lid from public.leads l where l.contact_id = cid and l.status = 'open' and l.became_file_at is null and l.came_from like 'Dunedin sales report%'
-   order by l.created_at desc limit 1;
   if lid is null then
     cf := 'Dunedin sales report, ' || case when s.via = 'print' then 'printed QR code' else 'online' end || case when s.tag <> '' then ' (' || s.tag || ')' else '' end;
     sd := 'Asked for the Dunedin sales report on ' || dt || '.' || case s.mainly when 'buying' then ' Mainly buying.' when 'selling' then ' Mainly selling.' when 'curious' then ' Just curious.' else '' end
@@ -307,7 +309,16 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'closed');
   end if;
   perform public.report_hit('report_view', n);
-  if s.opened_at is null then perform public.report_signup_join(s.id);
+  if s.opened_at is null then
+    for i in 1 .. 8 loop
+      begin
+        perform public.report_signup_join(s.id);
+        exit;
+      exception when lock_not_available then
+        if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;
+      end;
+      perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+    end loop;
   elsif s.lead_id is null and s.dismissed_at is null then update public.report_signups set dismissed_at = now() where id = s.id;
   end if;
   update public.report_signups set opened_at = coalesce(opened_at, now()), last_opened_at = now(), open_count = open_count + 1 where id = s.id returning * into s;
@@ -350,30 +361,47 @@ begin
   if public.offer_hit_count('report_more', 'sig:' || s.id::text, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_more', 'sig:' || s.id::text);
   select * into s from public.report_signups where id = s.id for update;
-  perform 1 from public.person_links x
-   where (x.source = 'lead' and x.source_id = s.lead_id) or (x.source = 'lead_person' and x.source_id in (select y.id from public.lead_people y where y.lead_id = s.lead_id))
-   order by (x.doubt is null), x.id for update of x;
-  select * into k from public.crm_contacts where id = s.contact_id for update;
-  if k.id is not null and k.archived_at is null then
-    c := k;
-  else
-    while k.id is not null and k.archived_at is not null and hops < 5
-      and coalesce(k.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and (k.custom->>'joined_to')::uuid <> k.id loop
-      select * into k from public.crm_contacts where id = (k.custom->>'joined_to')::uuid for update;
-      hops := hops + 1;
-    end loop;
-  end if;
-  select * into l from public.leads where id = s.lead_id for update;
+  a := public.lead_addr(p->>'address'); tm := nullif(coalesce(p->>'timing', ''), '');
+  if length(a) > 300 then raise exception 'That address is too long'; end if;
+  if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
+  if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
+  for i in 1 .. 8 loop
+    begin
+      select * into l from public.leads where id = s.lead_id for no key update nowait;
+      perform 1 from public.lead_people y where y.lead_id = s.lead_id for no key update nowait;
+      perform 1 from public.person_links x
+       where (x.source = 'lead' and x.source_id = s.lead_id) or (x.source = 'lead_person' and x.source_id in (select y.id from public.lead_people y where y.lead_id = s.lead_id))
+       for no key update of x nowait;
+      perform 1 from public.crm_tasks x where x.lead_id = s.lead_id and x.done_at is null for no key update nowait;
+      perform 1 from public.crm_profiles x where x.lead_id = s.lead_id for no key update nowait;
+      c := null; hops := 0;
+      select * into k from public.crm_contacts where id = s.contact_id for no key update nowait;
+      if k.id is not null and k.archived_at is null then
+        c := k;
+      else
+        while k.id is not null and k.archived_at is not null and hops < 5
+          and coalesce(k.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and (k.custom->>'joined_to')::uuid <> k.id loop
+          select * into k from public.crm_contacts where id = (k.custom->>'joined_to')::uuid for no key update nowait;
+          hops := hops + 1;
+        end loop;
+      end if;
+      if l.contact_id is not null then perform 1 from public.crm_contacts where id = l.contact_id for key share nowait; end if;
+      if l.property_id is not null then perform 1 from public.properties where id = l.property_id for key share nowait; end if;
+      if a <> '' and s.address = '' and not pg_try_advisory_xact_lock(hashtext('lw1-address:' || lower(public.lead_addr(a)))) then
+        raise exception using errcode = 'lock_not_available', message = 'The address is busy';
+      end if;
+      exit;
+    exception when lock_not_available then
+      if i = 8 then return jsonb_build_object('ok', false, 'reason', 'busy'); end if;   -- nothing kept: the page asks them to tap again
+    end;
+    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+  end loop;
   if c.id is null and k.id is not null and k.archived_at is null and k.id is distinct from s.contact_id
      and exists (select 1 from public.lead_people y where y.lead_id = l.id and y.contact_id = k.id)
      and exists (select 1 from public.crm_contact_methods m where m.contact_id = k.id and m.kind = 'email' and m.value_norm = s.email) then
     c := k;
     update public.report_signups set contact_id = c.id where id = s.id returning * into s;
   end if;
-  a := public.lead_addr(p->>'address'); tm := nullif(coalesce(p->>'timing', ''), '');
-  if length(a) > 300 then raise exception 'That address is too long'; end if;
-  if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
-  if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
   onlead := c.id is not null and exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = c.id);
   if coalesce(p->>'consent', '') = 'true' and not s.consent then
     update public.report_signups set consent = true, consent_at = now(), consent_words = public.report_consent_words() where id = s.id returning * into s;
@@ -436,7 +464,7 @@ begin
   end if;
   select * into l from public.leads where id = l.id;
   if l.kind = 'seller' and s.timing is not null and onlead and l.status = 'open' and l.became_file_at is null and l.connected_at is null then
-    select id, contact_id into prof, profwho from public.crm_profiles where lead_id = l.id for update;
+    select id, contact_id into prof, profwho from public.crm_profiles where lead_id = l.id for no key update;   -- (seventh review) already held
     if prof is null then
       insert into public.crm_profiles (contact_id, profile_type, source, property_id, lead_id, timeframe) values (c.id, 'seller', 'sales_report', null, l.id,
         case s.timing when 'soon' then 'Next 6 months' when 'year' then '6 to 12 months' else 'Keeping an eye on things' end);
@@ -453,7 +481,7 @@ begin
     end if;
     stepok := l.status = 'open' and l.became_file_at is null;
     if stepok then
-      select * into t from public.crm_tasks where lead_id = l.id and done_at is null for update;
+      select * into t from public.crm_tasks where lead_id = l.id and done_at is null for no key update;   -- (seventh review) already held
       if t.id is null then
         insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id) values ('Call them: they asked from the sales report', now(), l.contact_id,
           l.property_id, 'sales_report', l.id);
@@ -1178,22 +1206,32 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
       || ': ' || coalesce(ok, false) || '; ';
   end loop;
   out := out || E'\n';
-  -- (sixth review) the lock order of the definitions in this database (a text check only: the two-session check that neither deadlocks
-  -- is tests/sales-report-race.js, on the local stand-in). Tim's "Same person" takes the row with the question, then the people
-  -- (lead_person_join), then the lead's other person_links rows and the lead; report_public_more takes the lead's person_links rows
-  -- (those with a question first), then the person, then the lead, and changes the rows only after
-  out := out || 'report_public_more takes the lead''s person_links rows (a question first), then the person, then the lead: '
-    || coalesce((select position('perform 1 from public.person_links x' in prosrc) between 1 and position('order by (x.doubt is null), x.id for update of x' in prosrc) - 1
-        and position('order by (x.doubt is null), x.id for update of x' in prosrc) < position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc)
-        and position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc) < position('select * into l from public.leads where id = s.lead_id for update' in prosrc)
-        and position('select * into l from public.leads where id = s.lead_id for update' in prosrc) < position('update public.person_links' in prosrc)
+  -- (seventh review) how the definitions in this database take their locks. A TEXT CHECK ONLY: it shows the statements are written
+  -- the new way, not that they never deadlock. The proof that neither the visitor nor Tim is stopped by a deadlock is
+  -- tests/sales-report-race.js (two real sessions on the local stand-in, against each of Tim's taps, both orders). The new way: after
+  -- the sign-up's own row, report_public_more takes every row of Tim's records it changes inside one block, each "nowait", the block
+  -- catching lock_not_available (and so letting go of all it took) and trying again after a pause, "busy" after the last try; its only
+  -- other row locks come after that block, on rows it already holds. report_public_report runs report_signup_join inside such a
+  -- block, and the join takes the person, the email's row and their open sales report lead "nowait" before it changes anything of Tim's.
+  out := out || 'report_public_more: the sign-up, then Tim''s rows all "nowait" in one block that tries again, then only rows it holds: '
+    || coalesce((select (select count(*) from regexp_matches(split_part(prosrc, 'for i in 1 .. 8 loop', 1), 'for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;', 'g')) = 1
+        and position('select * into s from public.report_signups where id = s.id for update;' in split_part(prosrc, 'for i in 1 .. 8 loop', 1)) > 0
+        and (select count(*) from regexp_matches(split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1), 'for (no key update|key share)( of [a-z]+)? nowait;', 'g')) = 9
+        and (select count(*) from regexp_matches(split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1), 'for (update|no key update|key share|share)( of [a-z]+)?;', 'g')) = 0
+        and position('pg_try_advisory_xact_lock(hashtext(''lw1-address:''' in split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1)) > 0
+        and (select count(*) from regexp_matches(split_part(prosrc, 'exception when lock_not_available', 2), 'for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;', 'g')) = 2
+        and (select count(*) from regexp_matches(split_part(prosrc, 'exception when lock_not_available', 2), 'for no key update;   -- \(seventh review\) already held', 'g')) = 2
+        and position('''reason'', ''busy''' in split_part(prosrc, 'exception when lock_not_available', 2)) > 0 and position('pg_sleep(' in prosrc) > 0
       from pg_proc where oid = 'public.report_public_more(text,text,jsonb)'::regprocedure), false)
-    || '; as Tim''s "Same person" here takes them (the row, then the people, then the other rows and the lead): '
-    || coalesce((select position('from public.person_links where id = p_link for update' in prosrc) between 1 and position('perform public.lead_person_join(' in prosrc) - 1
-      from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure), false)
-    || ' / ' || coalesce((select position('from public.crm_contacts where id in (p_dup, p_target) order by id for update' in prosrc) between 1 and position('update public.person_links' in prosrc) - 1
-        and position('update public.person_links' in prosrc) < position('update public.leads' in prosrc)
-      from pg_proc where oid = 'public.lead_person_join(uuid,uuid,uuid)'::regprocedure), false) || E';\n';
+    || '; report_public_report runs the join in such a block: '
+    || coalesce((select position('perform public.report_signup_join(s.id);' in split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1)) > 0
+        and position('''reason'', ''busy''' in split_part(prosrc, 'exception when lock_not_available', 2)) > 0
+      from pg_proc where oid = 'public.report_public_report(text,text)'::regprocedure), false)
+    || '; the join takes Tim''s rows "nowait" before changing any: '
+    || coalesce((select (select count(*) from regexp_matches(split_part(prosrc, 'perform public.lead_method(', 1), 'for (no key update|update) nowait;', 'g')) = 3
+        and (select count(*) from regexp_matches(prosrc, 'for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;', 'g')) = 4
+        and position('from public.report_signups where id = p_id for update;' in prosrc) > 0
+      from pg_proc where oid = 'public.report_signup_join(uuid)'::regprocedure), false) || E';\n';
 
   -- ── a sign-up that shares a mobile and name with someone on record: everything goes on the NEW person; the other record gets nothing
   --    until Tim's own "Same person" (the existing one-tap flow) joins them ──

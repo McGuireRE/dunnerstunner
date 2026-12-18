@@ -705,22 +705,32 @@ begin
       || ': ' || coalesce(ok, false) || '; ';
   end loop;
   out := out || E'\n';
-  -- (sixth review) the lock order of the definitions in this database (a text check only: the two-session check that neither deadlocks
-  -- is tests/sales-report-race.js, on the local stand-in). Tim's "Same person" takes the row with the question, then the people
-  -- (lead_person_join), then the lead's other person_links rows and the lead; report_public_more takes the lead's person_links rows
-  -- (those with a question first), then the person, then the lead, and changes the rows only after
-  out := out || 'report_public_more takes the lead''s person_links rows (a question first), then the person, then the lead: '
-    || coalesce((select position('perform 1 from public.person_links x' in prosrc) between 1 and position('order by (x.doubt is null), x.id for update of x' in prosrc) - 1
-        and position('order by (x.doubt is null), x.id for update of x' in prosrc) < position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc)
-        and position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc) < position('select * into l from public.leads where id = s.lead_id for update' in prosrc)
-        and position('select * into l from public.leads where id = s.lead_id for update' in prosrc) < position('update public.person_links' in prosrc)
+  -- (seventh review) how the definitions in this database take their locks. A TEXT CHECK ONLY: it shows the statements are written
+  -- the new way, not that they never deadlock. The proof that neither the visitor nor Tim is stopped by a deadlock is
+  -- tests/sales-report-race.js (two real sessions on the local stand-in, against each of Tim's taps, both orders). The new way: after
+  -- the sign-up's own row, report_public_more takes every row of Tim's records it changes inside one block, each "nowait", the block
+  -- catching lock_not_available (and so letting go of all it took) and trying again after a pause, "busy" after the last try; its only
+  -- other row locks come after that block, on rows it already holds. report_public_report runs report_signup_join inside such a
+  -- block, and the join takes the person, the email's row and their open sales report lead "nowait" before it changes anything of Tim's.
+  out := out || 'report_public_more: the sign-up, then Tim''s rows all "nowait" in one block that tries again, then only rows it holds: '
+    || coalesce((select (select count(*) from regexp_matches(split_part(prosrc, 'for i in 1 .. 8 loop', 1), 'for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;', 'g')) = 1
+        and position('select * into s from public.report_signups where id = s.id for update;' in split_part(prosrc, 'for i in 1 .. 8 loop', 1)) > 0
+        and (select count(*) from regexp_matches(split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1), 'for (no key update|key share)( of [a-z]+)? nowait;', 'g')) = 9
+        and (select count(*) from regexp_matches(split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1), 'for (update|no key update|key share|share)( of [a-z]+)?;', 'g')) = 0
+        and position('pg_try_advisory_xact_lock(hashtext(''lw1-address:''' in split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1)) > 0
+        and (select count(*) from regexp_matches(split_part(prosrc, 'exception when lock_not_available', 2), 'for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;', 'g')) = 2
+        and (select count(*) from regexp_matches(split_part(prosrc, 'exception when lock_not_available', 2), 'for no key update;   -- \(seventh review\) already held', 'g')) = 2
+        and position('''reason'', ''busy''' in split_part(prosrc, 'exception when lock_not_available', 2)) > 0 and position('pg_sleep(' in prosrc) > 0
       from pg_proc where oid = 'public.report_public_more(text,text,jsonb)'::regprocedure), false)
-    || '; as Tim''s "Same person" here takes them (the row, then the people, then the other rows and the lead): '
-    || coalesce((select position('from public.person_links where id = p_link for update' in prosrc) between 1 and position('perform public.lead_person_join(' in prosrc) - 1
-      from pg_proc where oid = 'public.agent_person_link_resolve(uuid,boolean)'::regprocedure), false)
-    || ' / ' || coalesce((select position('from public.crm_contacts where id in (p_dup, p_target) order by id for update' in prosrc) between 1 and position('update public.person_links' in prosrc) - 1
-        and position('update public.person_links' in prosrc) < position('update public.leads' in prosrc)
-      from pg_proc where oid = 'public.lead_person_join(uuid,uuid,uuid)'::regprocedure), false) || E';\n';
+    || '; report_public_report runs the join in such a block: '
+    || coalesce((select position('perform public.report_signup_join(s.id);' in split_part(split_part(prosrc, 'for i in 1 .. 8 loop', 2), 'exception when lock_not_available', 1)) > 0
+        and position('''reason'', ''busy''' in split_part(prosrc, 'exception when lock_not_available', 2)) > 0
+      from pg_proc where oid = 'public.report_public_report(text,text)'::regprocedure), false)
+    || '; the join takes Tim''s rows "nowait" before changing any: '
+    || coalesce((select (select count(*) from regexp_matches(split_part(prosrc, 'perform public.lead_method(', 1), 'for (no key update|update) nowait;', 'g')) = 3
+        and (select count(*) from regexp_matches(prosrc, 'for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;', 'g')) = 4
+        and position('from public.report_signups where id = p_id for update;' in prosrc) > 0
+      from pg_proc where oid = 'public.report_signup_join(uuid)'::regprocedure), false) || E';\n';
 
   -- ── a sign-up that shares a mobile and name with someone on record: everything goes on the NEW person; the other record gets nothing
   --    until Tim's own "Same person" (the existing one-tap flow) joins them ──

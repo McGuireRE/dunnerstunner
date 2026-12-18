@@ -718,7 +718,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   // one strict email shape, the same as the door's (fn/sales_report_handler.ts EMAIL_RE) and the database's (068), on the lower-cased email
   const EMAIL_OK = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
-    busy_site: 'The report is very busy just now. Please try again later today.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+    busy_site: 'The report is very busy just now. Please try again later today.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
   // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
   // The door also turns away a form sent under 3 seconds after its stamp was given out (a robot's speed), and a phone's autofill can
@@ -1002,7 +1002,15 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       D.more = j.more || D.more; moreSteps();
     });
   }
-  const more = p => call(Object.assign({ action: 'more', token }, p));
+  // (seventh review) "busy": the rows of Tim's records it changes were in use just then (Tim working on the same lead), and nothing was
+  // kept. Tried once more by itself after a moment; still busy, they are asked to try again, with their answers still on the form.
+  const pause = ms => new Promise(r => setTimeout(r, ms));
+  const more = async p => {
+    const body = Object.assign({ action: 'more', token }, p);
+    let j = await call(body);
+    if (j && j.reason === 'busy') { await pause(1500); j = await call(body); }
+    return j;
+  };
   function wireForget() {
     $('forget').addEventListener('click', () => { kept.set(''); token = ''; history.replaceState(null, '', location.pathname + location.search); location.reload(); });
   }
@@ -1040,7 +1048,8 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   /* ───────── start ───────── */
   async function start() {
     if (token) {
-      const j = await call({ action: 'report', token });
+      let j = await call({ action: 'report', token });
+      if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'report', token }); }   // (seventh review) as the steps do
       if (j && j.ok === true) { D = j; look(j.look); report(); return; }
       if (j && j.reason === 'closed') { kept.set(''); token = ''; return open('That link isn\'t working any more. Ask for a new one below and it comes straight to your email.'); }
       main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`;

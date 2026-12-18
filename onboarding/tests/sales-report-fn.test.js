@@ -137,6 +137,13 @@ const path = require('path');
   answer.report_public_more = { data: null, error: { message: 'Please add your street address, for example 12 Sample Street, Mornington' } };
   r = await post({ action: 'more', token: TOK, address: 'x' }); j = await r.json(); expect(j.error && j.error.startsWith('Please add your street address'), 'more: a refusal shown plainly');
   delete answer.report_public_more;
+  // (seventh review) "busy" from the database (the rows of Tim's records were in use for about 2 seconds): passed on as "busy", never
+  // as a dead link, and no email to Tim
+  mails = []; answer.report_public_more = { data: { ok: false, reason: 'busy' }, error: null };
+  r = await post({ action: 'more', token: TOK, call: true }); j = await r.json(); expect(j.ok === false && j.reason === 'busy' && !mails.length, 'more: busy is passed on as busy, nothing emailed');
+  answer.report_public_report = { data: { ok: false, reason: 'busy' }, error: null };
+  r = await post({ action: 'report', token: TOK }); j = await r.json(); expect(j.ok === false && j.reason === 'busy', 'report: busy is passed on as busy (the page keeps the link)');
+  delete answer.report_public_report;
 
   // review fixes: an IPv6 caller is counted by its /64; IPv4 as it is; offer-public's own reading unchanged
   const C = H.cutNet;
@@ -265,29 +272,36 @@ const path = require('path');
     const more = mg('068_sales_report.sql').split('create function public.report_public_more(')[1].split('end $$;')[0];
     expect(/k\.custom->>'joined_to'/.test(more) && /hops < 5/.test(more) && !/order by \(x\.id = l\.contact_id\) desc/.test(more),
       'report_public_more: after a join it follows the joined_to pointer (at most 5), never "whoever on the lead has the email"');
-    // (sixth review) the lock order, statement by statement, against Tim's "Same person" as it is on live: agent_person_link_resolve
-    // (061's text) locks the row with the question, then calls lead_person_join (063's text), which locks the people, then changes the
-    // lead's other person_links rows, then the lead. report_public_more must take the lead's person_links rows (those with a question
-    // first) before the person and the lead, and change them only after. The real two-session check is tests/sales-report-race.js
-    // (run by hand on the local stand-in; it needs PostgreSQL): Tim first and the visitor first, no deadlock, and both earlier orders
-    // deadlock there.
-    const pos = (txt, arr) => arr.map(x => txt.indexOf(x));
-    const rising = a => a.every((x, i) => x >= 0 && (i === 0 || x > a[i - 1]));
-    const resolve = mg('061_several_leads.sql').split('CREATE OR REPLACE FUNCTION public.agent_person_link_resolve(')[1].split('end $function$')[0];
-    const join = mg('063_person_files.sql').split('create or replace function public.lead_person_join(')[1].split('end $$;')[0];
-    const later = fs.readdirSync(path.join(__dirname, '..', 'migrations')).filter(f => /^0(6[4-9]|[7-9]\d)_.*\.sql$/.test(f));
-    expect(later.every(f => !/function public\.(agent_person_link_resolve|lead_person_join)\(/i.test(mg(f))),
-      'no migration after 063 replaces agent_person_link_resolve or lead_person_join (so 061\'s and 063\'s texts are the ones checked)');
-    expect(rising(pos(resolve, ['select * into l from public.person_links where id = p_link for update', 'perform public.lead_person_join(']))
-      && rising(pos(join, ['from public.crm_contacts where id in (p_dup, p_target) order by id for update', 'update public.person_links', 'update public.leads'])),
-      'Tim\'s "Same person": the row with the question, then the people, then the lead\'s other person_links rows, then the lead');
-    const lockPl = 'perform 1 from public.person_links x';
-    expect(rising(pos(more, ['select * into s from public.report_signups where id = s.id for update', lockPl, 'order by (x.doubt is null), x.id for update of x',
-        'select * into k from public.crm_contacts where id = s.contact_id for update', 'select * into l from public.leads where id = s.lead_id for update', 'update public.person_links']))
-      && /x\.source = 'lead' and x\.source_id = s\.lead_id/.test(more) && /x\.source = 'lead_person' and x\.source_id in \(select y\.id from public\.lead_people y where y\.lead_id = s\.lead_id\)/.test(more)
-      && (more.slice(0, more.indexOf(lockPl)).match(/for update/g) || []).length === 1,
-      'report_public_more: only the sign-up before the lead\'s person_links rows (those with a question first), then the person, then the lead, and the rows changed only after');
-    expect(fs.existsSync(path.join(__dirname, 'sales-report-race.js')), 'the two-session race check is in the repository (tests/sales-report-race.js)');
+    // (seventh review) The lock pattern, read from 068's text. A TEXT CHECK ONLY: it shows the statements are written the new way, not
+    // that they never deadlock. The proof is tests/sales-report-race.js, run by hand on the local stand-in (two real sessions; it needs
+    // PostgreSQL, so this runner can't run it): each of Tim's taps that takes these rows, both ways round, with no deadlock and both
+    // sides' changes kept, "busy" and then a retry when Tim holds the lead too long, and copies with the earlier lock statements that
+    // deadlock. The pattern: after the sign-up's own row, every row of Tim's records report_public_more changes is taken in one block,
+    // each "nowait", the block catching lock_not_available (which lets go of everything it took), pausing and trying again, "busy"
+    // after 8 tries; after the block only rows it already holds are locked again. report_public_report runs report_signup_join inside
+    // such a block, and the join takes its rows "nowait" before lead_method changes anything.
+    const LK = /for (update|no key update|key share|share)( of [a-z]+)?( nowait)?;/g;
+    const blk = more.split('for i in 1 .. 8 loop');
+    const inBlk = blk.length === 2 ? blk[1].split('exception when lock_not_available')[0] : '', afterBlk = more.split('exception when lock_not_available')[1] || '';
+    expect(blk.length === 2 && (blk[0].match(LK) || []).length === 1 && blk[0].includes('select * into s from public.report_signups where id = s.id for update;')
+      && (inBlk.match(LK) || []).length === 9 && (inBlk.match(LK) || []).every(x => / nowait;$/.test(x)) && /pg_try_advisory_xact_lock\(hashtext\('lw1-address:'/.test(inBlk)
+      && ['from public.leads where id = s.lead_id', 'from public.lead_people y', 'from public.person_links x', 'from public.crm_tasks x', 'from public.crm_profiles x',
+        'from public.crm_contacts where id = s.contact_id', "from public.crm_contacts where id = (k.custom->>'joined_to')::uuid", 'from public.crm_contacts where id = l.contact_id for key share nowait',
+        'from public.properties where id = l.property_id for key share nowait'].every(x => inBlk.includes(x))
+      && (afterBlk.match(LK) || []).length === 2 && (afterBlk.match(/for no key update;   -- \(seventh review\) already held/g) || []).length === 2
+      && /if i = 8 then return jsonb_build_object\('ok', false, 'reason', 'busy'\)/.test(afterBlk) && /perform pg_sleep\(least\(0\.05 \* 2 \^ \(i - 1\), 0\.4\)/.test(afterBlk),
+      'report_public_more (text check): the sign-up, then every row of Tim\'s it changes "nowait" in one block that tries again, "busy" after 8 tries, then only rows it holds');
+    const rep = mg('068_sales_report.sql').split('create function public.report_public_report(')[1].split('end $$;')[0];
+    const joinF = mg('068_sales_report.sql').split('create function public.report_signup_join(')[1].split('end $$;')[0];
+    const rb = rep.split('for i in 1 .. 8 loop');
+    expect(rb.length === 2 && rb[1].split('exception when lock_not_available')[0].includes('perform public.report_signup_join(s.id);') && /'reason', 'busy'/.test(rb[1])
+      && (joinF.split('perform public.lead_method(')[0].match(LK) || []).length === 4 && (joinF.split('perform public.lead_method(')[0].match(/ nowait;/g) || []).length === 3
+      && (joinF.match(LK) || []).length === 4,
+      'report_public_report / report_signup_join (text check): the join runs in a block that tries again, and takes its rows "nowait" before changing any');
+    // and the handler passes "busy" on; the page tries once more by itself, then says so (tests/sales-report.test.js clicks through it)
+    expect(/const REASONS = \[[^\]]*"busy"[^\]]*\]/.test(src), 'the door passes "busy" on');
+    expect(fs.existsSync(path.join(__dirname, 'sales-report-race.js')) && /agent_lead_use_record/.test(fs.readFileSync(path.join(__dirname, 'sales-report-race.js'), 'utf8')),
+      'the two-session race check is in the repository (tests/sales-report-race.js), with each of Tim\'s taps');
   }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));
