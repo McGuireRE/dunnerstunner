@@ -1,7 +1,7 @@
 -- 068: the Dunedin Sales Report, walled, with its permalink (onboarding/SALES-REPORT-PLAN.md: Tim's answers of 17 December 2026 and
 -- his build go-ahead). Written and tested on the local stand-in chain only; NOT applied. Additive: two new tables (the sign-ups and
 -- a one-row cache of the report's figures), one widened check, new functions, and one function replaced from its live body with one
--- line added (agent_leads, marked 068). Changed after the four independent reviews of 17 December 2026.
+-- line added (agent_leads, marked 068). Changed after the five independent reviews of 17 December 2026.
 --
 -- People with no account never reach a table or a database function: the sales-report edge function (fn/sales_report.ts) is the only
 -- door, and the report_public_* functions below can be run by the service role only.
@@ -37,11 +37,13 @@
 --     own tap on "Yes, send me Tim's monthly Dunedin market update" on the report, sent with their link's token ("more"): kept with the
 --     time and the exact words shown, and the sign-up's own person marked opted in: never the lead's person to connect with first, whom
 --     Tim can change. The sign-up's own person is the one its proven email made or found (report_signups.contact_id) while that record
---     is not archived; once Tim's own "Same person" has joined it to another record, the kept record on the lead that holds the proven
---     email (the sign-up then points at it). Never over an opt-out (the person's or their email's), never onto an email that has
---     bounced, never onto a record that is not active (do not contact, inactive, deceased, archived), and no one at all when that
---     person is no longer one of the lead's people or their record was joined or removed with no kept record holding the email (a line
---     in the lead's notes for Tim instead). Opening the report never changes consent.
+--     is not archived; once Tim's own "Same person" has joined it to another record, the record that join kept (its joined_to pointer,
+--     followed at most 5 joins) while that record is on the lead and holds the proven email (the sign-up then points at it); never
+--     anyone else on the lead who has the email (a shared household email). Never over an opt-out (the person's, or the email's on any
+--     record), never onto an email that has bounced on any record or is no longer on their record, never onto a record that is not
+--     active (do not contact, inactive, deceased, archived), and no one at all when that person is no longer one of the lead's people
+--     or their record was joined or removed with no kept record found (a line in the lead's notes for Tim instead: "Check who is using
+--     this email." when the record is not active or no longer has the email). Opening the report never changes consent.
 --   * Their address (optional): the lead becomes a seller lead at a place marked profile only (lead_property_for, 059), with the
 --     sign-up's own person as its owner from the lead, ONLY when that place is new and the lead is still as the report made it (open,
 --     buyer-style with no property, not yet connected, that person still on it); the lead's place words are filled only when empty. An
@@ -429,17 +431,19 @@ end $$;
 -- more: the optional steps, onto the same person and lead, with the person's own link. {address, timing, call, consent}. The market
 -- update yes ({consent: true}, from the button on their report) is kept on the sign-up with the time and the exact words shown, and the
 -- sign-up's own person (never the lead's person to connect with first, whom Tim can change) is marked opted in: never over an opt-out
--- (the person's or their email's), never onto an email that has bounced, never onto anyone whose record is not active (do not contact,
--- inactive, deceased, archived), and no one when that person is no longer one of the lead's people or their record was joined or
--- removed (a line in the lead's notes for Tim instead). The sign-up's own person: report_signups.contact_id while that record is not
--- archived; once Tim's own "Same person" has joined it to another record (which archives it), the kept record on this lead that holds
--- the proven email, and the sign-up points at that record from then on. A call request puts an open lead's next step due now (Needs
+-- (the person's, or the email's on any record), never onto an email that has bounced on any record or is no longer on their record,
+-- never onto anyone whose record is not active (do not contact, inactive, deceased, archived), and no one when that person is no
+-- longer one of the lead's people or their record was joined or removed (a line in the lead's notes for Tim instead). The sign-up's own
+-- person: report_signups.contact_id while that record is not archived; once Tim's own "Same person" has joined it to another record
+-- (which archives it), the record that join kept (followed by its joined_to pointer, at most 5 joins) while it is on this lead and holds
+-- the proven email, and the sign-up points at that record from then on. The person is locked before the lead (lead_person_join's
+-- order). A call request puts an open lead's next step due now (Needs
 -- you); the first one hands the edge function what Tim's email needs (call_new, with whether a step was made and whether Tim has
 -- connected), and a repeat never emails him again.
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
-  t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo timestamptz; mb timestamptz;
-  stepok boolean := false;
+  t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo boolean; mb boolean;
+  stepok boolean := false; k public.crm_contacts; hops int := 0; onrec boolean; ask text;
   pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ';
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -448,46 +452,62 @@ begin
   if public.offer_hit_count('report_more', 'sig:' || s.id::text, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_more', 'sig:' || s.id::text);
   select * into s from public.report_signups where id = s.id for update;
+  -- the sign-up's own person (the one its proven email made or found), never the lead's person to connect with first, whom Tim can
+  -- change: the yes, the owner link and the goal's want go only to them, and only while they are still one of the lead's people.
+  -- (fifth review) The person is locked before the lead, in lead_person_join's order (it locks the people, then changes the lead), so a
+  -- join and these steps at the same moment wait for each other instead of deadlocking.
+  -- (fifth review) Tim's own "Same person" archives the record it joins to another and writes the record kept on it (custom joined_to,
+  -- lead_person_join). The sign-up's person is then found by following that pointer, at most 5 joins, to a record not archived that is
+  -- one of this lead's people and holds the proven email (the join copies the email across); the sign-up points at it from then on.
+  -- Never "anyone on the lead holding the email": a household can share one email, and a partner is never opted in by someone else's
+  -- tap. With no pointer (a record archived by hand) or no such record, no one is changed and the note says their record was joined or
+  -- removed.
+  select * into k from public.crm_contacts where id = s.contact_id for update;
+  if k.id is not null and k.archived_at is null then
+    c := k;
+  else
+    while k.id is not null and k.archived_at is not null and hops < 5
+      and coalesce(k.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and (k.custom->>'joined_to')::uuid <> k.id loop
+      select * into k from public.crm_contacts where id = (k.custom->>'joined_to')::uuid for update;
+      hops := hops + 1;
+    end loop;
+  end if;
   select * into l from public.leads where id = s.lead_id for update;
+  if c.id is null and k.id is not null and k.archived_at is null and k.id is distinct from s.contact_id
+     and exists (select 1 from public.lead_people y where y.lead_id = l.id and y.contact_id = k.id)
+     and exists (select 1 from public.crm_contact_methods m where m.contact_id = k.id and m.kind = 'email' and m.value_norm = s.email) then
+    c := k;
+    update public.report_signups set contact_id = c.id where id = s.id returning * into s;
+  end if;
   a := public.lead_addr(p->>'address'); tm := nullif(coalesce(p->>'timing', ''), '');
   if length(a) > 300 then raise exception 'That address is too long'; end if;
   if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
   if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
-  -- the sign-up's own person (the one its proven email made or found), never the lead's person to connect with first, whom Tim can
-  -- change: the yes, the owner link and the goal's want go only to them, and only while they are still one of the lead's people.
-  -- (fourth review) Tim's own "Same person" archives the record it joins to another: then the sign-up's person is the kept record on this
-  -- lead that holds the proven email (the join copies the email across), and the sign-up points at it from then on. When there is none,
-  -- no one is changed and the note says their record was joined or removed.
-  select * into c from public.crm_contacts where id = s.contact_id and archived_at is null for update;
-  if c.id is null then
-    select x.* into c from public.crm_contacts x
-     where x.archived_at is null and exists (select 1 from public.lead_people y where y.lead_id = l.id and y.contact_id = x.id)
-       and exists (select 1 from public.crm_contact_methods m where m.contact_id = x.id and m.kind = 'email' and m.value_norm = s.email)
-     order by (x.id = l.contact_id) desc, x.created_at, x.id limit 1 for update;
-    if c.id is not null then
-      update public.report_signups set contact_id = c.id where id = s.id returning * into s;
-    end if;
-  end if;
   onlead := c.id is not null and exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = c.id);
   -- the market update: their own yes, with the button on their report (this door is reached only with their emailed link)
   if coalesce(p->>'consent', '') = 'true' and not s.consent then
     update public.report_signups set consent = true, consent_at = now(), consent_words = public.report_consent_words() where id = s.id returning * into s;
-    -- (fourth review) their email on their record: unsubscribed or bounced before means no yes is recorded on the person
-    select m.opted_out_at, m.bounced_at into mo, mb from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm = s.email;
+    -- (fifth review) their email: unsubscribed or bounced on ANY record that has it means no yes is recorded on the person, and so does
+    -- the email no longer being on their own record (Tim took it off)
+    select coalesce(bool_or(m.opted_out_at is not null), false), coalesce(bool_or(m.bounced_at is not null), false), coalesce(bool_or(m.contact_id = c.id), false)
+      into mo, mb, onrec from public.crm_contact_methods m where m.kind = 'email' and m.value_norm = s.email;
+    ask := 'Check with them.';
     if c.id is null then
       why := 'their record was joined or removed, so no one was changed';
     elsif not onlead then
       why := 'they are no longer one of the people on this lead, so no one was changed';
-    elsif c.status = 'do_not_contact' then why := 'they are marked do not contact, so nothing was changed';
-    elsif coalesce(c.status, '') <> 'active' then why := 'their record is marked ' || coalesce(nullif(c.status, ''), 'not active') || ', so nothing was changed';
-    elsif mo is not null then why := 'their email was unsubscribed before, so nothing was changed';
-    elsif mb is not null then why := 'emails to them have bounced before, so nothing was changed';
+    elsif c.status = 'do_not_contact' then why := 'they are marked do not contact, so nothing was changed'; ask := 'Check who is using this email.';
+    elsif coalesce(c.status, '') <> 'active' then
+      why := 'their record is marked ' || coalesce(nullif(c.status, ''), 'not active') || ', so nothing was changed'; ask := 'Check who is using this email.';
+    elsif not onrec then why := 'their email is no longer on their record, so nothing was changed'; ask := 'Check who is using this email.';
+    elsif mo then why := 'their email was unsubscribed before, so nothing was changed';
+    elsif mb then why := 'emails to them have bounced before, so nothing was changed';
     elsif c.marketing_consent = 'opted_out' then why := 'they had opted out before, so they are still opted out';
     elsif c.marketing_consent is distinct from 'opted_in' then
       update public.crm_contacts set marketing_consent = 'opted_in', consent_source = 'Dunedin sales report', consent_at = s.consent_at where id = c.id;
     end if;
     if why is not null then
-      note := concat_ws(E'\n', note, pre || 'said "' || s.consent_words || '", but ' || why || '. Check with them.');
+      note := concat_ws(E'\n', note, pre || 'said "' || s.consent_words || '", but ' || why || '. ' || ask);
     end if;
     lines := lines || ' Said yes to your monthly market update.';
   end if;

@@ -173,3 +173,19 @@ section.)
 - The page reads a broken link after the # (such as #%) as no suburb instead of stopping with an error.
 - The live practice run reads tests/sales-report-practice.sql, the block built from the final 068 text (regenerate it after any change
   to 068 or the rollback test).
+
+## After the fifth independent review (17 December 2026, same branch; still nothing applied or deployed)
+- The practice run would have stopped on live: it removed one of its own invented sales at the end, and live keeps every sale unless
+  Tim himself removes it (a guard on the sales). It now marks that sale "leave out" instead, as Tim's own "leave out" does. The local
+  stand-in now has live's guards on the sales, corrections, suburb groups and header clips, copied exactly, so a refusal like that shows
+  in local testing first.
+- The practice run checks first that the signing guard is exactly the one expected, and stops at once if not.
+- A shared household email: after Tim's "Same person" join, a later yes goes only to the record that join kept (the archived record
+  says which), never to a partner on the lead who happens to use the same email, even the one Tim calls first. A record archived by hand
+  (no join), or a join that leads nowhere on the lead, changes no one and Tim gets the line in the notes.
+- The yes is also refused (a line for Tim) when the email was unsubscribed or bounced on any record that has it, or when it is no
+  longer on their own record.
+- When their record is not active (deceased, inactive, do not contact) or no longer has the email, the line for Tim says "Check who is
+  using this email." rather than "Check with them."
+- The optional steps take the person before the lead, in the same order as the "Same person" join, so the two can never block each
+  other.

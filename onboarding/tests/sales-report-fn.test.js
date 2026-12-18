@@ -246,5 +246,26 @@ const path = require('path');
   // (fourth review) the live practice run reads exactly the final 068 text: the kept block is what the builder makes now
   expect(require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'sales-report-rollback.js')], { encoding: 'utf8' }) === fs.readFileSync(path.join(__dirname, 'sales-report-practice.sql'), 'utf8'),
     'tests/sales-report-practice.sql is the block built from the final 068 and the rollback test (rebuild: node onboarding/tests/sales-report-rollback.js > onboarding/tests/sales-report-practice.sql)');
+  // (fifth review) the practice block stops at once unless the signing guard is the one expected, and never deletes a sale (live's
+  // market_sales_keep refuses one unless an agent is signed in); the stand-in carries live's triggers on the tables the block writes
+  {
+    const prac = fs.readFileSync(path.join(__dirname, 'sales-report-practice.sql'), 'utf8');
+    const body = prac.slice(prac.indexOf('begin\n'));
+    expect(/^begin\n(\s*--[^\n]*\n)*\s*if md5\(pg_get_functiondef\('public\.guard_signed_agreement'::regproc\)\) is distinct from '760e3d102c39745128881f89f0bf8534' then\n\s*raise exception/.test(body),
+      'the practice block checks the signing guard\'s fingerprint before anything else and stops at once');
+    expect(!/delete\s+from\s+public\.market_sales\b/i.test(prac) && /update public\.market_sales set left_out = true, left_out_by = 'rb', left_out_at = now\(\) where source_ref = 'rb-sr-11'/.test(prac),
+      'the practice block never deletes a sale: it marks its own one left out');
+    const si = fs.readFileSync(path.join(__dirname, 'sales-report-standin.sql'), 'utf8');
+    expect(['market_sales_keep BEFORE DELETE ON public.market_sales', 'market_sales_for_sale AFTER INSERT OR UPDATE OF listing_id, addr_key, sold_on, address, suburb ON public.market_sales',
+      'market_sales_touch BEFORE UPDATE ON public.market_sales', 'CONSTRAINT TRIGGER sale_corrections_for_sale AFTER INSERT OR DELETE OR UPDATE ON public.sale_corrections',
+      'sale_corrections_touch BEFORE UPDATE ON public.sale_corrections', 'suburb_groups_touch BEFORE UPDATE ON public.suburb_groups',
+      'guard_header_clip BEFORE INSERT OR DELETE OR UPDATE ON public.header_clips'].every(t => si.includes('CREATE ' + (t.startsWith('CONSTRAINT') ? '' : 'TRIGGER ') + t)),
+      'the stand-in has live\'s triggers on the sales, corrections, suburb groups and header clips');
+    const more = fs.readFileSync(path.join(__dirname, '..', 'migrations', '068_sales_report.sql'), 'utf8').split('create function public.report_public_more(')[1].split('end $$;')[0];
+    expect(more.indexOf('select * into k from public.crm_contacts where id = s.contact_id for update') > 0
+      && more.indexOf('select * into k from public.crm_contacts where id = s.contact_id for update') < more.indexOf('select * into l from public.leads where id = s.lead_id for update')
+      && /k\.custom->>'joined_to'/.test(more) && /hops < 5/.test(more) && !/order by \(x\.id = l\.contact_id\) desc/.test(more),
+      'report_public_more: the person locked before the lead; after a join it follows the joined_to pointer (at most 5), never "whoever on the lead has the email"');
+  }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));

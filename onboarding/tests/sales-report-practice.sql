@@ -18,9 +18,14 @@ declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; v_m in
   tk1 text; tk2 text; tk3 text; tk4 text; tk5 text; tk6 text; tk7 text;
   v_c9 uuid; v_c10 uuid; tk10 text;   -- (third review)
   v_k uuid; v_c11 uuid;   -- (fourth review)
+  v_c12 uuid; v_c13 uuid;   -- (fifth review)
   v_r record;   -- a sign-up row (its type is made by the migration inside this block)
   good text;   -- a form stamp ten seconds old
 begin
+  -- (fifth review) the signing guard must be exactly the one expected before anything else runs: stop at once if not
+  if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
+    raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
+  end if;
   -- ── before 068 ──
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname <> 'agent_leads';
@@ -334,8 +339,8 @@ end $$;
 
 create function public.report_public_more(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); s public.report_signups; l public.leads; a text; tm text; pid uuid; made boolean; isfile boolean; callnew boolean := false;
-  t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo timestamptz; mb timestamptz;
-  stepok boolean := false;
+  t public.crm_tasks; lines text := ''; prof uuid; profwho uuid; c public.crm_contacts; why text; onlead boolean; note text; mo boolean; mb boolean;
+  stepok boolean := false; k public.crm_contacts; hops int := 0; onrec boolean; ask text;
   pre text := 'Sales report, ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY') || ': ';
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -344,39 +349,49 @@ begin
   if public.offer_hit_count('report_more', 'sig:' || s.id::text, null, interval '1 hour') >= 20 then return jsonb_build_object('ok', false, 'reason', 'busy_network'); end if;
   perform public.report_hit('report_more', 'sig:' || s.id::text);
   select * into s from public.report_signups where id = s.id for update;
+  select * into k from public.crm_contacts where id = s.contact_id for update;
+  if k.id is not null and k.archived_at is null then
+    c := k;
+  else
+    while k.id is not null and k.archived_at is not null and hops < 5
+      and coalesce(k.custom->>'joined_to', '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and (k.custom->>'joined_to')::uuid <> k.id loop
+      select * into k from public.crm_contacts where id = (k.custom->>'joined_to')::uuid for update;
+      hops := hops + 1;
+    end loop;
+  end if;
   select * into l from public.leads where id = s.lead_id for update;
+  if c.id is null and k.id is not null and k.archived_at is null and k.id is distinct from s.contact_id
+     and exists (select 1 from public.lead_people y where y.lead_id = l.id and y.contact_id = k.id)
+     and exists (select 1 from public.crm_contact_methods m where m.contact_id = k.id and m.kind = 'email' and m.value_norm = s.email) then
+    c := k;
+    update public.report_signups set contact_id = c.id where id = s.id returning * into s;
+  end if;
   a := public.lead_addr(p->>'address'); tm := nullif(coalesce(p->>'timing', ''), '');
   if length(a) > 300 then raise exception 'That address is too long'; end if;
   if a <> '' and (length(a) < 5 or a !~ '[0-9]' or a !~ '[[:alpha:]]{2}') then raise exception 'Please add your street address, for example 12 Sample Street, Mornington'; end if;
   if tm is not null and tm not in ('soon', 'year', 'watching') then raise exception 'Please choose one'; end if;
-  select * into c from public.crm_contacts where id = s.contact_id and archived_at is null for update;
-  if c.id is null then
-    select x.* into c from public.crm_contacts x
-     where x.archived_at is null and exists (select 1 from public.lead_people y where y.lead_id = l.id and y.contact_id = x.id)
-       and exists (select 1 from public.crm_contact_methods m where m.contact_id = x.id and m.kind = 'email' and m.value_norm = s.email)
-     order by (x.id = l.contact_id) desc, x.created_at, x.id limit 1 for update;
-    if c.id is not null then
-      update public.report_signups set contact_id = c.id where id = s.id returning * into s;
-    end if;
-  end if;
   onlead := c.id is not null and exists (select 1 from public.lead_people x where x.lead_id = l.id and x.contact_id = c.id);
   if coalesce(p->>'consent', '') = 'true' and not s.consent then
     update public.report_signups set consent = true, consent_at = now(), consent_words = public.report_consent_words() where id = s.id returning * into s;
-    select m.opted_out_at, m.bounced_at into mo, mb from public.crm_contact_methods m where m.contact_id = c.id and m.kind = 'email' and m.value_norm = s.email;
+    select coalesce(bool_or(m.opted_out_at is not null), false), coalesce(bool_or(m.bounced_at is not null), false), coalesce(bool_or(m.contact_id = c.id), false)
+      into mo, mb, onrec from public.crm_contact_methods m where m.kind = 'email' and m.value_norm = s.email;
+    ask := 'Check with them.';
     if c.id is null then
       why := 'their record was joined or removed, so no one was changed';
     elsif not onlead then
       why := 'they are no longer one of the people on this lead, so no one was changed';
-    elsif c.status = 'do_not_contact' then why := 'they are marked do not contact, so nothing was changed';
-    elsif coalesce(c.status, '') <> 'active' then why := 'their record is marked ' || coalesce(nullif(c.status, ''), 'not active') || ', so nothing was changed';
-    elsif mo is not null then why := 'their email was unsubscribed before, so nothing was changed';
-    elsif mb is not null then why := 'emails to them have bounced before, so nothing was changed';
+    elsif c.status = 'do_not_contact' then why := 'they are marked do not contact, so nothing was changed'; ask := 'Check who is using this email.';
+    elsif coalesce(c.status, '') <> 'active' then
+      why := 'their record is marked ' || coalesce(nullif(c.status, ''), 'not active') || ', so nothing was changed'; ask := 'Check who is using this email.';
+    elsif not onrec then why := 'their email is no longer on their record, so nothing was changed'; ask := 'Check who is using this email.';
+    elsif mo then why := 'their email was unsubscribed before, so nothing was changed';
+    elsif mb then why := 'emails to them have bounced before, so nothing was changed';
     elsif c.marketing_consent = 'opted_out' then why := 'they had opted out before, so they are still opted out';
     elsif c.marketing_consent is distinct from 'opted_in' then
       update public.crm_contacts set marketing_consent = 'opted_in', consent_source = 'Dunedin sales report', consent_at = s.consent_at where id = c.id;
     end if;
     if why is not null then
-      note := concat_ws(E'\n', note, pre || 'said "' || s.consent_words || '", but ' || why || '. Check with them.');
+      note := concat_ws(E'\n', note, pre || 'said "' || s.consent_words || '", but ' || why || '. ' || ask);
     end if;
     lines := lines || ' Said yes to your monthly market update.';
   end if;
@@ -562,6 +577,11 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
   insert into public.sale_corrections (prop_key, sale_id, sold_on, field, value, set_by) select coalesce(addr_key, 'sale:' || id), id, sold_on, 'price', '710000', 'rb' from public.market_sales where id = v_s2;
   insert into public.suburb_groups (name, suburbs, mode) values ('Rbhill suburbs', array['Rbhill', 'Rbdale', 'St Rbclair'], 'one_suburb'), ('Rb never', array['Rbvale', 'Rbhill'], 'never_mix');
   if not exists (select 1 from public.header_clips where archived_at is null) then
+    -- (fifth review) live's guard_header_clip takes a clip only once its file is in storage (the stand-in has the guard now too); live
+    -- has clips, so this never runs there
+    insert into storage.objects (bucket_id, name, metadata) values ('header-library', 'clips/rb-default.mp4', '{"mimetype":"video/mp4","size":"1000"}'),
+      ('header-library', 'stills/rb-default.jpg', '{"mimetype":"image/jpeg","size":"100"}'), ('header-library', 'clips/rb-botanic.mp4', '{"mimetype":"video/mp4","size":"1000"}'),
+      ('header-library', 'stills/rb-botanic.jpg', '{"mimetype":"image/jpeg","size":"100"}');
     insert into public.header_clips (title, path, still_path, credit, mime_type, is_default) values ('Rb default', 'clips/rb-default.mp4', 'stills/rb-default.jpg', 'Rb', 'video/mp4', true),
       ('Botanical gardens aerial', 'clips/rb-botanic.mp4', 'stills/rb-botanic.jpg', 'Rb', 'video/mp4', false);
   end if;
@@ -795,6 +815,7 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
     and (select relationship from public.crm_contacts where id = v_r.contact_id) = 'lead') || '; ';
   -- the same email as Rbtest Two with another name (a fresh row, as if the first were removed): a separate person, flagged
   update public.report_signups set email = 'rb-two-old@example.com' where email = 'rb-two@example.com';
+  perform public.lead_method(v_c1, 'email', 'rb-two-old@example.com', null, 'given', null, null);   -- (fifth review) the renamed sign-up's email on their record too
   tk3 := public.report_public_signup(jsonb_build_object('first_name', 'Rbother', 'last_name', 'Person', 'email', 'rb-two@example.com', 'mobile', '029 9999 9912', 'stamp', good), 'rb-net-i')->>'token';
   j := public.report_public_report(tk3, 'rb-net-i'); select * into v_r from public.report_signups where email = 'rb-two@example.com';
   out := out || 'a known email with another name: a separate person, flagged for Tim: ' || (v_r.contact_id <> v_c1
@@ -915,7 +936,7 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
   out := out || 'an opt-out is never changed, a line for Tim, their yes kept on the sign-up: ' || coalesce((select c.marketing_consent = 'opted_out' and s.consent
       and l.notes like '%said "Yes, send me Tim''s monthly Dunedin market update%but they had opted out before%'
     from public.report_signups s join public.crm_contacts c on c.id = s.contact_id join public.leads l on l.id = s.lead_id where s.email = 'rb-six@example.com' and c.id = v_c6), false) || '; ';
-  out := out || 'do not contact is never touched, a line for Tim: ' || coalesce((select c.marketing_consent = 'unknown' and c.status = 'do_not_contact' and c.consent_at is null and l.notes like '%marked do not contact, so nothing was changed%'
+  out := out || 'do not contact is never touched, a line for Tim: ' || coalesce((select c.marketing_consent = 'unknown' and c.status = 'do_not_contact' and c.consent_at is null and l.notes like '%marked do not contact, so nothing was changed. Check who is using this email.%'
     from public.report_signups s join public.crm_contacts c on c.id = s.contact_id join public.leads l on l.id = s.lead_id where s.email = 'rb-seven@example.com' and c.id = v_c7), false) || '; ';
   perform public.report_public_more(tk8, 'rb-net-n', '{"consent":"true"}'); perform public.report_public_report(tk8, 'rb-net-n');
   out := out || 'the line is written once: ' || ((select (length(l.notes) - length(replace(l.notes, 'had opted out before', ''))) / length('had opted out before') from public.leads l join public.report_signups s on s.lead_id = l.id where s.email = 'rb-six@example.com') = 1) || E';\n';
@@ -992,29 +1013,54 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
       and l.notes like '%gave the address 26 Rbtest Lane, Rbvale, but they are no longer one of the people on this lead, so no one was made its owner.%'
       from public.leads l where l.id = v_lid), false)
     and not exists (select 1 from public.properties where lower(address) like '26 rbtest lane%') and not exists (select 1 from public.crm_property_links where contact_id in (v_c9, v_cid))) || '; ';
-  -- the sign-up's own person archived
+  -- the sign-up's own person archived by hand (no join, so no pointer to a kept record); (fifth review) even with someone else on the lead
+  -- who holds the same email (a household sharing one), no one is changed
   tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Eleven', 'email', 'rb-eleven@example.com', 'mobile', '029 9999 9964', 'stamp', good), 'rb-net-w3')->>'token';
   perform public.report_public_report(tk10, 'rb-net-w3'); select * into v_r from public.report_signups where email = 'rb-eleven@example.com';
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Houseeleven', 'Rbtest Houseeleven', 'lead', 'unknown') returning id into v_c12;
+  perform public.lead_method(v_c12, 'email', 'rb-eleven@example.com', null, 'given', null, null);
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_people_add(v_r.lead_id, jsonb_build_object('contact_id', v_c12, 'part', 'co_buyer', 'connect_first', true));
+  perform set_config('request.jwt.claims', '', true);
   update public.crm_contacts set archived_at = now() where id = v_r.contact_id;
   j := public.report_public_more(tk10, 'rb-net-w3', '{"consent":"true"}');
-  out := out || 'their own person archived: not changed, a line for Tim: ' || (j->>'ok' = 'true' and (select marketing_consent from public.crm_contacts where id = v_r.contact_id) = 'unknown'
+  out := out || 'their own person archived by hand: not changed, nor the other person on the lead with the same email, a line for Tim: ' || (j->>'ok' = 'true'
+    and (select marketing_consent from public.crm_contacts where id = v_r.contact_id) = 'unknown'
+    and (select marketing_consent = 'unknown' and consent_at is null from public.crm_contacts where id = v_c12)
+    and (select contact_id = v_c12 from public.leads where id = v_r.lead_id)
     and (select notes like '%but their record was joined or removed, so no one was changed. Check with them.%' from public.leads where id = v_r.lead_id)
     and (select contact_id from public.report_signups where id = v_r.id) = v_r.contact_id) || '; ';
   -- (fourth review) before the person is marked opted in: their email unsubscribed or bounced before, or their record not active, means
   -- no one is changed (the yes kept on the sign-up, a line for Tim)
-  foreach v_x in array array['optout', 'bounce', 'inactive'] loop
+  -- (fifth review) the email unsubscribed or bounced on ANY record that has it (not only theirs), or no longer on their record, also
+  -- means no one is changed; a record not active (deceased, say) asks Tim to check who is using the email, not to check with them
+  foreach v_x in array array['optout', 'bounce', 'inactive', 'deceased', 'elseout', 'elsebounce', 'gone'] loop
     tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Fifteen' || v_x, 'email', 'rb-fifteen-' || v_x || '@example.com', 'mobile', '029 9999 9967', 'stamp', good), 'rb-net-x-' || v_x)->>'token';
     perform public.report_public_report(tk10, 'rb-net-x-' || v_x); select * into v_r from public.report_signups where email = 'rb-fifteen-' || v_x || '@example.com';
+    v_c13 := null;
     if v_x = 'optout' then update public.crm_contact_methods set opted_out_at = now() where contact_id = v_r.contact_id and kind = 'email';
     elsif v_x = 'bounce' then update public.crm_contact_methods set bounced_at = now() where contact_id = v_r.contact_id and kind = 'email';
-    else update public.crm_contacts set status = 'inactive' where id = v_r.contact_id; end if;
+    elsif v_x in ('inactive', 'deceased') then update public.crm_contacts set status = v_x where id = v_r.contact_id;
+    elsif v_x in ('elseout', 'elsebounce') then
+      -- another record holds the same email, unsubscribed or bounced there (theirs is clean)
+      insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Elsewhere', 'Rbtest Elsewhere', 'contact', 'unknown') returning id into v_c13;
+      perform public.lead_method(v_c13, 'email', v_r.email, null, 'given', null, null);
+      update public.crm_contact_methods set opted_out_at = case when v_x = 'elseout' then now() end, bounced_at = case when v_x = 'elsebounce' then now() end
+       where contact_id = v_c13 and kind = 'email';
+    else delete from public.crm_contact_methods where contact_id = v_r.contact_id and kind = 'email';   -- Tim took the email off their record
+    end if;
     j := public.report_public_more(tk10, 'rb-net-x-' || v_x, '{"consent":"true"}');
     ok := j->>'ok' = 'true' and (select marketing_consent = 'unknown' and consent_at is null from public.crm_contacts where id = v_r.contact_id)
       and (select consent from public.report_signups where id = v_r.id)
-      and (select notes like '%' || case v_x when 'optout' then 'but their email was unsubscribed before, so nothing was changed.'
-             when 'bounce' then 'but emails to them have bounced before, so nothing was changed.' else 'but their record is marked inactive, so nothing was changed.' end || ' Check with them.%'
+      and (v_c13 is null or (select marketing_consent = 'unknown' from public.crm_contacts where id = v_c13))
+      and (select notes like '%' || case when v_x in ('optout', 'elseout') then 'but their email was unsubscribed before, so nothing was changed. Check with them.'
+             when v_x in ('bounce', 'elsebounce') then 'but emails to them have bounced before, so nothing was changed. Check with them.'
+             when v_x = 'gone' then 'but their email is no longer on their record, so nothing was changed. Check who is using this email.'
+             else 'but their record is marked ' || v_x || ', so nothing was changed. Check who is using this email.' end || '%'
+           and notes not like '%' || v_x || ', so nothing was changed. Check with them.%'
            from public.leads where id = v_r.lead_id);
-    out := out || 'their ' || case v_x when 'optout' then 'email unsubscribed before' when 'bounce' then 'email bounced before' else 'record marked inactive' end
+    out := out || 'their ' || case v_x when 'optout' then 'email unsubscribed before' when 'bounce' then 'email bounced before' when 'elseout' then 'email unsubscribed on another record'
+        when 'elsebounce' then 'email bounced on another record' when 'gone' then 'email no longer on their record' else 'record marked ' || v_x end
       || ': not opted in, a line for Tim: ' || coalesce(ok, false) || '; ';
   end loop;
   -- (fourth review) Tim's own "Same person" first (it archives the sign-up's person and keeps the other record, which gets the email),
@@ -1042,6 +1088,39 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
     and not exists (select 1 from public.crm_property_links where contact_id = v_cid)
     and coalesce((select contact_id = v_k and timeframe = 'Next 6 months' from public.crm_profiles where lead_id = v_lid), false)
     and exists (select 1 from public.qa_answers where contact_id = v_k and question_key = 'timing') and not exists (select 1 from public.qa_answers where contact_id = v_cid)) || E';\n';
+  -- (fifth review) a shared household email: after Tim's "Same person", the yes follows the join's own pointer (joined_to) to the record
+  -- it kept, never a second person on the lead who also holds the email, even the one Tim marks to connect with first
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Seventeen', 'Rbtest Seventeen', 'lead', 'unknown') returning id into v_k;
+  perform public.lead_method(v_k, 'email', 'rb-seventeen-own@example.com', null, 'given', null, null);
+  perform public.lead_method(v_k, 'phone', '029 9999 9969', null, 'given', null, null);
+  tk10 := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Seventeen', 'email', 'rb-seventeen-home@example.com', 'mobile', '029 9999 9969', 'stamp', good), 'rb-net-w6')->>'token';
+  perform public.report_public_report(tk10, 'rb-net-w6'); select * into v_r from public.report_signups where email = 'rb-seventeen-home@example.com';
+  v_lid := v_r.lead_id; v_cid := v_r.contact_id;
+  insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbtest Housemate', 'Rbtest Housemate', 'lead', 'unknown') returning id into v_c12;
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_person_link_resolve((select id from public.person_links where source = 'lead' and source_id = v_lid), true);
+  perform public.agent_lead_people_add(v_lid, jsonb_build_object('contact_id', v_c12, 'part', 'co_buyer', 'connect_first', true));
+  perform set_config('request.jwt.claims', '', true);
+  perform public.lead_method(v_c12, 'email', 'rb-seventeen-home@example.com', null, 'given', null, null);   -- the household's one email, on the partner too
+  out := out || 'a household: the sign-up''s person joined to the record Tim had (its pointer written), a partner who is connect-first holds the same email: '
+    || ((select archived_at is not null and custom->>'joined_to' = v_k::text from public.crm_contacts where id = v_cid)
+      and (select contact_id = v_c12 from public.leads where id = v_lid)
+      and (select count(*) from public.lead_people y join public.crm_contact_methods m on m.contact_id = y.contact_id
+           where y.lead_id = v_lid and m.kind = 'email' and m.value_norm = 'rb-seventeen-home@example.com') = 2) || '; ';
+  j := public.report_public_more(tk10, 'rb-net-w6', '{"consent":"true"}');
+  out := out || 'then their yes: on the record the join kept, never the connect-first partner with the same email: ' || (j->>'ok' = 'true'
+    and (select contact_id from public.report_signups where id = v_r.id) = v_k
+    and coalesce((select marketing_consent = 'opted_in' and consent_source = 'Dunedin sales report' from public.crm_contacts where id = v_k), false)
+    and coalesce((select marketing_consent = 'unknown' and consent_at is null from public.crm_contacts where id = v_c12), false)
+    and (select marketing_consent from public.crm_contacts where id = v_cid) = 'unknown'
+    and (select coalesce(notes, '') = '' from public.leads where id = v_lid)) || '; ';
+  -- (fifth review) the person is locked before the lead, in lead_person_join's order, so the two never deadlock
+  out := out || 'report_public_more locks the person before the lead, as lead_person_join does: '
+    || coalesce((select position('select * into k from public.crm_contacts where id = s.contact_id for update' in prosrc) between 1
+        and position('select * into l from public.leads where id = s.lead_id for update' in prosrc) - 1
+      from pg_proc where oid = 'public.report_public_more(text,text,jsonb)'::regprocedure), false)
+    || ' / ' || coalesce((select position('from public.crm_contacts where id in (p_dup, p_target) order by id for update' in prosrc) between 1 and position('update public.leads' in prosrc) - 1
+      from pg_proc where oid = 'public.lead_person_join(uuid,uuid,uuid)'::regprocedure), false) || E';\n';
 
   -- ── a sign-up that shares a mobile and name with someone on record: everything goes on the NEW person; the other record gets nothing
   --    until Tim's own "Same person" (the existing one-tap flow) joins them ──
@@ -1116,7 +1195,9 @@ grant execute on function public.agent_report_signups(uuid) to authenticated;
   out := out || 'and read again after five minutes, in the teaser and the report: ' || ((j->'suburbs'->>'Rbvale') = '2'
     and exists (select 1 from jsonb_array_elements(j2->'rows') e where e->>1 = '11 Rbtest Street')) || '; ';
   update public.report_cache set to_on = to_on - 1;
-  delete from public.market_sales where source_ref = 'rb-sr-11';
+  -- (fifth review) never a delete: live's market_sales_keep refuses one unless an agent is signed in. The sale is marked left out,
+  -- as Tim's "leave out" does, so the next read leaves it out
+  update public.market_sales set left_out = true, left_out_by = 'rb', left_out_at = now() where source_ref = 'rb-sr-11';
   insert into public.offer_hits (kind, net, at) values ('report_view', 'rb-old-mark', now() - interval '3 days');
   perform public.report_public_open('rb-net-v');
   out := out || 'an open prunes rate-limit marks over two days old: ' || (not exists (select 1 from public.offer_hits where net = 'rb-old-mark')) || '; ';

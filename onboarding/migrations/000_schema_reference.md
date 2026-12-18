@@ -1399,12 +1399,17 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   sign-up's person); `call_new` once, Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
   `person.connected` (the lead's `connected_at` is set) so the email says which). The yes, the owner link and the goal's want go only
   to the sign-up's own person, never to the lead's person to connect with first: `report_signups.contact_id` while that record is not
-  archived; when it is archived (Tim's "Same person" join archives the record it joins away), the non-archived person in the lead's
-  `lead_people` whose `crm_contact_methods` hold the proven email (kind email, `value_norm` = the sign-up's email), and
-  `report_signups.contact_id` is repointed to them. When there is none, or the person is no longer in the lead's `lead_people`, no one
-  is changed and a line goes in `leads.notes` ("their record was joined or removed" / "they are no longer one of the people on this
-  lead"). The yes also changes no one (a line in `leads.notes`) when the person's `status` is not 'active', or the sign-up's email
-  method on their record has `opted_out_at` or `bounced_at`, or `marketing_consent` is opted_out. The address reshapes the lead only
+  archived; when it is archived (Tim's "Same person" join archives the record it joins away), the record the join kept, found by
+  following `crm_contacts.custom->>'joined_to'` (written by lead_person_join on the archived record; at most 5 joins) to a record not
+  archived that is in the lead's `lead_people` and whose `crm_contact_methods` hold the proven email (kind email, `value_norm` = the
+  sign-up's email); `report_signups.contact_id` is repointed to it. Never another person on the lead who merely holds the email (a
+  shared household email). With no pointer (archived by hand), no such record, or the person no longer in the lead's `lead_people`, no
+  one is changed and a line goes in `leads.notes` ("their record was joined or removed" / "they are no longer one of the people on this
+  lead"). The yes also changes no one (a line in `leads.notes`) when the person's `status` is not 'active' (the line then ends "Check
+  who is using this email." instead of "Check with them."), when the email is no longer among their own `crm_contact_methods` (same
+  ending), when any record's email method with that `value_norm` has `opted_out_at` or `bounced_at`, or when `marketing_consent` is
+  opted_out. report_public_more locks the sign-up, then the person (and each record the pointer leads to), then the lead: the people
+  before the lead, as lead_person_join does. The address reshapes the lead only
   while it is open, buyer-style with no property and `connected_at` is null; `place` is filled only when empty. The timing is always in
   the lead's `said`; the goal's `crm_profiles` want (seller, `timeframe`, which `qa_from_profile` turns into a timing answer for its
   `contact_id`) is made only for the sign-up's own person while they are in `lead_people` and the lead is a seller lead, open,
@@ -1421,9 +1426,13 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   lead's place, a property file, Removed) is kept in the lead's words with no owner link. The market update yes (the button on their
   report, through "more" with their token) sets crm_contacts.marketing_consent opted_in with consent_source 'Dunedin sales report' and
   its time on the sign-up's own person (not the lead's connect-first person): never over opted_out, never onto a status other than
-  active, never onto an email method unsubscribed or bounced (a line in leads.notes instead); the form's tick and opening the report
-  never change consent.
+  active, never onto an email unsubscribed or bounced on any record, or no longer on their record (a line in leads.notes instead); the
+  form's tick and opening the report never change consent.
 Tests: tests/sales-report-rollback.js/.sql (local stand-in chain to 063 plus tests/sales-report-standin.sql, whose live-definition
-functions match live by md5; also meant for the practice run on live), tests/sales-report-fn.test.js (the edge function's door),
+functions match live by md5, and which since the fifth review carries live's triggers on every table the block writes:
+market_sales_keep, market_sales_for_sale, market_sales_touch, sale_corrections_for_sale, sale_corrections_touch, suburb_groups_touch,
+guard_header_clip, with their functions and the for_sale_homes and sale_removals tables they read; also meant for the practice run on
+live, as tests/sales-report-practice.sql: it stops at once unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534,
+and never deletes a sale), tests/sales-report-fn.test.js (the edge function's door),
 tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and
 came_from), tests/portal-app.test.js (the offline helper leaves sales-report/ alone).
