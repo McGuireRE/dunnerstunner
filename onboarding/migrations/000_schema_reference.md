@@ -1480,3 +1480,71 @@ Tim holding the lead 3.5 s: 'busy' with nothing kept, then the same steps land; 
 tests/sales-report-fn.test.js (the edge function's door, 'busy' passed on, and a text check of the lock pattern),
 tests/sales-report.test.js (the public page), tests/sales-report-leads.test.js (Tim's side; the mock mirrors agent_report_signups and
 came_from), tests/portal-app.test.js (the offline helper leaves sales-report/ alone).
+
+## 069_report_follow_up.sql (The sales report follow-up, 19 December 2026; written and tested on the local stand-in chain to 063 plus 068 only, NOT applied)
+Additive. No new table. Tim's approval: "1 yes 2 yes 3 yes 4 yes" (18 and 19 December 2026) and "build it" (19 December).
+- `report_signups` (068) gains `relab_state` (null waiting, found, none), `relab_finds` jsonb (an array of at most 5 `{address, suburb,
+  since}`, at most 2,000 characters), `relab_looked_at`, `relab_pick` smallint (-1 "None of these", or 0 to 4: a find), `relab_ticked_at`;
+  check `report_signups_relab_check` keeps them consistent (state and its time together, pick and its time together, a pick only after
+  a look and inside the finds, none means no finds, found means at least one). RLS unchanged; no grant changed.
+- Helpers (no grants): `report_sub_key(text)` (immutable: lower case, punctuation as spaces, Mount as Mt), `report_suburb_lib()`
+  (stable: the distinct `market_sales.suburb` names read once, as jsonb {key: the name through report_suburb}, keyed as written and
+  through report_suburb; the first name in order when two share a key), `report_lib_name(text, jsonb)` (immutable: a name through
+  report_suburb, in the library's spelling when its key is there), `report_addr_suburb(text, lib jsonb default null)` (stable: the last
+  comma part, not the first, with letters and no digits once trailing postcodes and city, region or country words (Dunedin City, Otago,
+  South Island, New Zealand, NZ, Aotearoa; Dunedin unless the part is North, South, East, West or Central Dunedin) are off, skipping a part
+  that is only Dunedin, Dunedin City, Otago, South Island, New Zealand, NZ or Aotearoa, given through report_lib_name; else the longest run
+  of up to 6 words at the end of the address, with or without those and a postcode at its end, that is a library key; "Saint" never
+  "St"; lib null: the library read here, at most once), `report_addr_key(text)` (immutable: lower case, punctuation and spaces gone,
+  street types in one form, Flat/Unit dropped, a trailing city, region, country or postcode off; two number groups keep a "/" between
+  them, so 1/2 and 12, or Flat 21, 2 and 2/12, stay different), `report_lives_in(report_signups, lib jsonb default null)` ({source typed
+  | relab | none | tick | wait | off, address, suburb, other}: the typed address wins; `other` is the ticked Relab home when its
+  report_addr_key, with or without Relab's suburb, differs from the typed address's; Relab's suburb through report_lib_name). The agent
+  functions that look at many sign-ups pass `(select report_suburb_lib())`, so the library is read once per call; agent_report_moves
+  works out Lives in once per sign-up (a materialized CTE) before spreading it over the suburbs looked at.
+- Tim's functions (is_agent, authenticated, closed to PUBLIC and anon): `agent_report_waiting()` (sign-ups never opened, name as typed,
+  when, via and tag, `goes_at`; never email or mobile), `agent_report_relab_waiting()` (opened, lead open and not a file, `relab_state`
+  null; at most 20, oldest open first), `agent_report_relab_fill(signup, finds)` (once only: a filled sign-up answers `already` and is
+  never written over; refuses more than 5, any key but address, suburb and since, a bad year, markup, an unopened sign-up),
+  `agent_report_relab_tick(signup, choice)` (once only; when no address was typed, 068's report_public_more address path exactly:
+  lead_property_for, only a NEW profile-only place, only while the lead is open, buyer-style with no property, not connected and the
+  sign-up's own person (068's joined_to rule) is on it: lead kind seller with that place, `person_links` property and owner role,
+  `lead_people.part` owner, `crm_property_links` owner source 'lead', the open step's property; otherwise a dated line in `leads.notes`.
+  Locks: 068's rule, every row it changes taken nowait in one block, 8 tries with jittered pauses, then `{ok: false, reason: 'busy'}`
+  with nothing kept; proof tests/report-follow-up-race.js), `agent_report_follow()` (Lives in and suburbs looked at per sales report
+  lead), `agent_report_moves()` (opened sign-ups of the last 90 days: lives-in suburb or 'Unknown' to each looked-at slug, counted, with
+  who; at most 30). `agent_report_signups` (068, live md5 94483e0104e0e1289bf325abc20fb128) replaced: the same fields plus the five
+  relab fields and `lives`.
+- The follow-up trail, as the lead's one open `crm_tasks` step (source 'report_trail:1', ':7', ':30'): trigger `report_trail_start`
+  (after update of `lead_id` on report_signups, null to set: only 068's report_signup_join does that, inside its nowait block) makes
+  "Call <first name>" due in a day on an open, unconnected, not-file sales report lead with no open step, no trail before and no other
+  sign-up on it (the lead's place taken `for key share nowait`, left null if held); constraint
+  trigger `report_trail_next` (after update of `done_at` on crm_tasks, deferrable initially deferred, so it runs when Tim's tap ends)
+  makes "Week check: call <first name>" due at the sign-up plus 7 days, then "Month check: call <first name>" at plus 30 days (never
+  before now; the lead, person and place taken `for key share nowait` first: a person or place held elsewhere is left null on the new
+  step, a lead held elsewhere means no next step), only while the lead is open, not a file, not connected and has no open step;
+  constraint trigger `report_trail_stop` (after update of status, connected_at, became_file_at on leads, deferrable initially deferred)
+  re-reads the lead at the end of the transaction and, if it is closed, a file or connected, ticks its open trail step done, taken
+  `for no key update nowait` (8 tries, jittered 0.05 to 0.4 s pauses, then left); constraint trigger `report_trail_tidy` (after update on
+  crm_tasks of an open trail step, deferrable initially deferred) ticks that step done at the end of the transaction that changed it if
+  its lead is by then closed, a file or connected; `report_trail_sweep()` (run by report_trail_next and report_trail_stop) ticks done
+  every open trail step on a lead closed, a file or connected, `for no key update of t skip locked` (never waits), the net for the two
+  narrow cases where the stop and the tidy can both miss (a holder past the stop's tries that rolls back; a tidy that read the lead just
+  before the stop's commit); trigger `report_trail_mine` (before update of `title` on crm_tasks, when the old source is 'report_trail:%',
+  the source unchanged and the title changed) sets the source to 'lead' (what agent_lead_step gives a new step of Tim's) unless the new
+  title is the old one up to spaces and capitals: a reworded trail step is Tim's own (never stopped, swept or followed). None of the trail
+  triggers waits for a lock (the live lead_person_join takes the contacts and then every step naming the duplicate without the leads). A
+  trail step is moved with agent_lead_step as any step (only the day moved: still the trail's); 068's "Ask Tim to call me" brings it
+  forward. No email is ever sent by any of this.
+- Applying 069 changes no other stored row; it inserts, once, the first trail step ("Call <first name>" of the first sign-up opened on
+  it, due in a day, source 'report_trail:1', the lead's person and place) on each lead that has a sign-up and is open, not a file, not
+  connected, a sales report lead, with no open step and no trail step ever. Existing opened sign-ups are waiting for Relab.
+Tests: tests/report-follow-up-rollback.js/.sql (the block; the practice run on live reads tests/report-follow-up-practice.sql, built
+from it; it stops unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534 and 068 is there),
+tests/report-follow-up-race.js (local only: the tick against "Same person", a new person to connect with first, adding someone to
+connect with first, taking a partner off, "I've connected", ticking the step off and a visitor's steps, both ways round; busy; a control
+with plain waiting locks deadlocks; the trail across real transactions; the "Same person" join against "I've connected" and against
+ticking the trail step on another lead whose step names the duplicate, both ways round, with controls showing the earlier stop and
+next-step triggers deadlock; the sweep skipping a held step without waiting), tests/sales-report-follow-up.test.js (Tim's screens; the
+Next step editor on a trail step: day only, new words then "I've connected", new words then ticked; odd suburbs and flats; the mock
+mirrors the functions and the triggers).

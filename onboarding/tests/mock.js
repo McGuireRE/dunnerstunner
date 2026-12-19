@@ -1,7 +1,7 @@
 (function(){
 const DB = JSON.parse(localStorage.getItem('mockdb')||'null') || {agreements:[],agreement_people:[],agreement_events:[],signatures:[],lawyer_links:[],aml_files:[],aml_events:[],email_log:[],cancellation_requests:[]};
 window.__mockDB = DB;   // tests reach the mock's own data (as another request would leave it)
-const save=()=>{ try{ sharedSync(); }catch(e){ console.warn('sharedSync',e); } try{ leadFileSync(); }catch(e){ console.warn('leadFileSync',e); } localStorage.setItem('mockdb',JSON.stringify(DB)); };   // LW0: the shared records follow every write, as the triggers do
+const save=()=>{ try{ sharedSync(); }catch(e){ console.warn('sharedSync',e); } try{ leadFileSync(); }catch(e){ console.warn('leadFileSync',e); } try{ reportTrailStop(); }catch(e){ console.warn('reportTrailStop',e); } localStorage.setItem('mockdb',JSON.stringify(DB)); };   // LW0: the shared records follow every write, as the triggers do
 const uid=()=>crypto.randomUUID(); const now=()=>new Date().toISOString();
 // ── property file emulation (mirrors migrations/001 and 002) ──
 const PT=()=>(DB.properties||=[]), PP=()=>(DB.property_people||=[]);
@@ -613,7 +613,50 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 063
   'agent_lead_card',
   // 068
-  'agent_report_signups'];
+  'agent_report_signups',
+  // 069
+  'agent_report_waiting','agent_report_relab_waiting','agent_report_relab_fill','agent_report_relab_tick','agent_report_follow','agent_report_moves'];
+// 069 report_trail_stop (the trigger on leads): a lead closed, made a file or connected has its open trail step ticked done
+function reportTrailStop(){ (DB.crm_tasks||[]).forEach(t=>{ if(t.done_at||!/^report_trail:/.test(t.source||'')) return; const l=(DB.leads||[]).find(x=>x.id===t.lead_id);
+  if(l&&(l.status!=='open'||l.became_file_at||l.connected_at)){ t.done_at=new Date().toISOString(); t.updated_at=t.done_at; } }); }
+// 069 report_trail_next (deferred to the end of Tim's tap): a trail step ticked done makes the next, a week then a month after the sign-up
+function reportTrailNext(l,t0){ const st=+String((t0||{}).source||'').split(':')[1], nx=st===1?7:st===7?30:0; if(!nx||!l) return;
+  if(l.status!=='open'||l.became_file_at||l.connected_at) return;
+  if((DB.crm_tasks||[]).some(t=>t.lead_id===l.id&&(!t.done_at||t.source==='report_trail:'+nx))) return;
+  const s=(DB.report_signups||[]).filter(x=>x.lead_id===l.id).sort((a,b)=>a.created_at<b.created_at?-1:1)[0];
+  const due=new Date(Math.max(Date.parse((s||l).created_at)+nx*864e5,Date.now()+3*864e5)).toISOString();
+  DB.crm_tasks.push({id:uid(),title:(nx===7?'Week check: call ':'Month check: call ')+((s&&s.first_name)||'them'),due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'report_trail:'+nx,lead_id:l.id,created_at:stamp(),updated_at:now()}); }
+// 069 report_addr_suburb and report_lives_in: where they live, for Tim (the typed address wins; else the ticked Relab home)
+const rsSub=t=>String(t||'').trim().replace(/^(st\.?|saint)\s+/i,'Saint ');
+// (second review) the last comma part that is a place name, a postcode at its end taken off, never the city, region or country; else the
+// end of the address against the Sales library's suburbs (longest wins)
+const RS_IGN=/^(dunedin|dunedin city|otago|south island|new zealand|nz|aotearoa)$/;
+const rsNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+// (third review) report_sub_key (Mount as Mt), report_suburb_lib (the library once: key to the name in the report's spelling) and
+// report_lib_name (the library's own spelling when it has the place)
+const rsKey=t=>rsNorm(t).replace(/\bmount\b/g,'mt');
+function reportSuburbLib(){ const m={}; [...new Set((DB.market_sales||[]).map(r=>r.suburb).filter(Boolean))].sort().forEach(sb=>[rsKey(sb),rsKey(rsSub(sb))].forEach(k=>{ if(k&&!(k in m)) m[k]=rsSub(sb); })); return m; }
+const rsLibName=(t,lib)=>{ const k=rsKey(rsSub(t)); return lib&&k in lib?lib[k]:rsSub(t); };
+function reportAddrSuburb(a,lib){ a=String(a||'').slice(0,300); const ps=a.split(',');
+  for(let i=ps.length-1;i>0;i--){ let x=ps[i].trim().replace(/\s+/g,' ');
+    for(;;){ let m=x.replace(/\s*\b([0-9]{4}|dunedin city|otago|south island|new zealand|nz|aotearoa)$/i,'').trim();
+      if(m===x&&/\s\bdunedin$/i.test(x)&&!/^(north|south|east|west|central)\s+dunedin$/i.test(x)) m=x.replace(/\s+dunedin$/i,'').trim();
+      if(m===x) break; x=m; }
+    if(/[a-z]{2}/i.test(x)&&!/[0-9]/.test(x)&&!RS_IGN.test(x.toLowerCase())) return rsLibName(x.slice(0,60),lib||reportSuburbLib()); }
+  lib=lib||reportSuburbLib(); const n=rsKey(a), k=(' '+n).replace(/(\s(dunedin city|dunedin|otago|south island|new zealand|nz|aotearoa|[0-9]{4}))+$/,'').trim(); let best=null, bl=0;
+  [n,k].forEach(v=>{ const w=v?v.split(' '):[]; for(let i=Math.max(0,w.length-6);i<w.length;i++){ const m=w.slice(i).join(' '); if(m in lib&&!RS_IGN.test(m)&&(m.length>bl||(m.length===bl&&lib[m]<best))){ best=lib[m]; bl=m.length; } } });
+  return best||''; }
+// (second review) one home however it is written: street types in one form, Flat or Unit dropped, a city, region, country or postcode at the end off
+const RS_WORDS=[['street','st'],['saint','st'],['road','rd'],['avenue','ave'],['av','ave'],['place','pl'],['crescent','cres'],['cr','cres'],['terrace','tce'],['terr','tce'],['drive','dr'],['lane','ln'],['court','ct'],['highway','hwy'],['close','cl'],['grove','gr'],['parade','pde'],['square','sq'],['boulevard','blvd'],['esplanade','esp'],['mount','mt'],['flat',''],['unit',''],['apartment',''],['apt','']];
+function reportAddrKey(p){ let a=' '+rsNorm(String(p||'').slice(0,300))+' '; RS_WORDS.forEach(([w,r])=>{ a=a.replace(new RegExp('\\b'+w+'\\b','g'),r); });
+  // (third review) two number groups keep a mark between them (1/2 and 12 stay two homes)
+  return a.replace(/(\s+(dunedin city|dunedin|otago|south island|new zealand|nz|aotearoa|[0-9]{4}))+\s*$/,'').replace(/([0-9][a-z]?)\s+(?=[0-9])/g,'$1/').replace(/ /g,''); }
+function reportLivesIn(s,lib){ const f=s.relab_pick>=0?(s.relab_finds||[])[s.relab_pick]:null, fa=f?[f.address,f.suburb].filter(Boolean).join(', '):null, k=reportAddrKey;
+  if(s.address) return {source:'typed',address:s.address,suburb:reportAddrSuburb(s.address,lib),other:fa&&k(fa)!==k(s.address)&&k(f.address)!==k(s.address)?fa:null};
+  if(fa) return {source:'relab',address:fa,suburb:f.suburb?rsLibName(f.suburb,lib||reportSuburbLib()):''};
+  if(s.relab_state==='none'||s.relab_pick===-1) return {source:'none'};
+  if(s.relab_state==='found') return {source:'tick'};
+  return {source:s.lead_id?'wait':'off'}; }
 const ctRel=c=>(c&&c.relationship)||'contact', ctTemp=c=>(c&&c.temperature)||'dormant';
 // lead_becomes_file(): each new first visit, check, appraisal, agreement or Questions before we meet on a profile-only property makes it the file
 function leadFileSync(){ const first=!DB._lfs; const seen=(DB._lfs||={});
@@ -786,10 +829,12 @@ function leadRpc(name,a,me){
     CCL().push({id:uid(),communication_id:m.id,contact_id:l.contact_id,property_id:l.property_id,role:'about',matched_by:'manual',lead_id:l.id,created_at:now()});
     if(l.contact_id&&!['sighting','note'].includes(ch)){ const c=CT().find(x=>x.id===l.contact_id); if(c&&(!c.last_contacted_at||c.last_contacted_at<at)) c.last_contacted_at=at; }
     save(); return ok(m); }
-  if(name==='agent_lead_step'){ const l=L(a.p_id), p=a.p||{}, ti=lTxt(p,'title',200); let t=CTK().find(x=>x.lead_id===l.id&&!x.done_at);
-    if(p.done){ if(!t) return bad('There is no next step to tick off'); t.done_at=now(); t.updated_at=now(); t=null; }
+  if(name==='agent_lead_step'){ const l=L(a.p_id), p=a.p||{}, ti=lTxt(p,'title',200); let t=CTK().find(x=>x.lead_id===l.id&&!x.done_at), t0=null;
+    if(p.done){ if(!t) return bad('There is no next step to tick off'); t.done_at=now(); t.updated_at=now(); t0=t; t=null; }
     if(ti){ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(p.due_on||''))) return bad('Choose the day'); const due=nzDue(p.due_on);
-      if(t) Object.assign(t,{title:ti,due_at:due,updated_at:now()}); else CTK().push({id:uid(),title:ti,due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'lead',lead_id:l.id,created_at:stamp(),updated_at:now()}); }
+      // 069 (third review) report_trail_mine: new words on a trail step make it Tim's own step (source 'lead'); the same words keep it the trail's
+      if(t){ const nw=x=>String(x||'').trim().replace(/\s+/g,' ').toLowerCase(); if(/^report_trail:/.test(t.source||'')&&nw(ti)!==nw(t.title)) t.source='lead'; Object.assign(t,{title:ti,due_at:due,updated_at:now()}); } else CTK().push({id:uid(),title:ti,due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'lead',lead_id:l.id,created_at:stamp(),updated_at:now()}); }
+    if(t0) reportTrailNext(l,t0);   // 069: the trail's next step, as the deferred trigger makes it when the tap ends
     save(); return ok(CTK().filter(x=>x.lead_id===l.id).sort((x,y)=>x.created_at<y.created_at?1:-1)); }
   if(name==='agent_lead_close'){ if(!['sold_other','not_selling','no_reply','other'].includes(a.p_reason)) return bad('Choose why'); const l=LD().find(x=>x.id===a.p_id&&x.status==='open'); if(!l) return bad('Lead not found, or already closed');
     Object.assign(l,{status:'closed',closed_at:now(),closed_reason:a.p_reason,closed_note:String(a.p_note||'').trim(),updated_at:now()}); save(); return ok(l); }
@@ -876,7 +921,49 @@ function leadRpc(name,a,me){
   if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
     wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
     suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
-    dismissed_at:s.dismissed_at||null})));
+    dismissed_at:s.dismissed_at||null,
+    // 069: Relab's finds and Tim's tick, and Lives in
+    relab_state:s.relab_state||null,relab_finds:s.relab_finds||[],relab_looked_at:s.relab_looked_at||null,relab_pick:s.relab_pick??null,relab_ticked_at:s.relab_ticked_at||null,lives:reportLivesIn(s)})));
+  // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
+  const RSU=()=>(DB.report_signups||=[]);
+  if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
+    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString()})));
+  if(name==='agent_report_relab_waiting') return ok(RSU().filter(s=>!s.relab_state&&s.opened_at&&!s.dismissed_at&&LD().some(l=>l.id===s.lead_id&&l.status==='open'&&!l.became_file_at))
+    .sort((x,y)=>x.opened_at<y.opened_at?-1:1).slice(0,20).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,address:s.address||'',suburb:reportAddrSuburb(s.address),looked_at:s.suburbs_viewed||[]})));
+  if(name==='agent_report_relab_fill'){ const f=a.p_finds; if(!Array.isArray(f)) return bad('The finds must be a list (an empty list for none found)'); if(f.length>5) return bad('At most 5 homes: if more owners have this name, send the 5 that fit best');
+    const y0=new Date().getFullYear(), o=[];
+    for(const x of f){ if(!x||typeof x!=='object'||Object.keys(x).some(k=>!['address','suburb','since'].includes(k))) return bad('Each home is {address, suburb, since}');
+      const ad=String(x.address||'').replace(/\s+/g,' ').trim(), sb=rsSub(String(x.suburb||'').replace(/\s+/g,' ').trim());
+      if(ad.length<5||ad.length>200||!/[0-9]/.test(ad)||!/[a-z]{2}/i.test(ad)||/[<>"\\{}]/.test(ad)) return bad("A home's address can't be read: "+ad.slice(0,60));
+      if(sb.length>60||(sb&&!/^[a-z][a-z .'-]*$/i.test(sb))) return bad("A home's suburb can't be read");
+      if(x.since!=null&&!(/^[0-9]{4}$/.test(String(x.since))&&+x.since>=1900&&+x.since<=y0)) return bad("The year owned since can't be read");
+      o.push({address:ad,suburb:sb,since:x.since==null?null:+x.since}); }
+    const s=RSU().find(x=>x.id===a.p_signup); if(!s) return bad("That sign-up isn't there any more"); if(!s.lead_id) return bad("That sign-up hasn't been opened, so it isn't looked up");
+    if(s.relab_state) return ok({ok:true,already:true,state:s.relab_state});
+    Object.assign(s,{relab_state:o.length?'found':'none',relab_finds:o,relab_looked_at:now(),updated_at:now()}); save(); return ok({ok:true,state:s.relab_state,n:o.length}); }
+  if(name==='agent_report_relab_tick'){ const ch=a.p_choice; if(!Number.isInteger(ch)||ch<-1||ch>4) return bad('Choose one of the homes, or None of these');
+    const s=RSU().find(x=>x.id===a.p_signup); if(!s) return bad("That sign-up isn't there any more"); if(!s.relab_state) return bad("Relab hasn't been looked at for them yet");
+    if(s.relab_pick!=null){ if(s.relab_pick===ch) return ok({ok:true,again:true,lives:reportLivesIn(s)}); return bad('You have already ticked for them'); }
+    const fs=s.relab_finds||[]; if(ch>=fs.length) return bad("That home isn't one of Relab's finds for them");
+    Object.assign(s,{relab_pick:ch,relab_ticked_at:now(),updated_at:now()}); let linked=false, note=null;
+    const l=LD().find(x=>x.id===s.lead_id), ad=ch>=0?[fs[ch].address,fs[ch].suburb].filter(Boolean).join(', '):null;
+    const pre='Relab, '+new Date().toLocaleDateString('en-NZ',{day:'numeric',month:'short',year:'numeric',timeZone:'Pacific/Auckland'})+': ';
+    if(ad&&!s.address&&l){ const onl=!!s.contact_id&&LPP().some(x=>x.lead_id===l.id&&x.contact_id===s.contact_id);
+      if(l.kind!=='buyer'||l.property_id||l.status!=='open'||l.connected_at||!onl) note=pre+'you ticked '+ad+' as their home. It was not linked to them, because '+(!onl?'they are no longer one of the people on this lead':l.status!=='open'?'this lead is closed':l.connected_at?'you have connected with them, so the lead is yours to shape':'this lead already has a place')+'.';
+      else { const r=leadPropertyFor(ad), pr=PT().find(x=>x.id===r.id);
+        if(r.made&&pr&&pr.profile_only){ Object.assign(l,{kind:'seller',property_id:r.id,place:l.place||ad.slice(0,300),updated_at:now()});
+          PLK().filter(x=>x.source==='lead'&&x.source_id===l.id).forEach(x=>{ x.property_id=r.id; if(x.contact_id===s.contact_id) x.role='owner'; });
+          const rows=LPP().filter(x=>x.lead_id===l.id); PLK().filter(x=>x.source==='lead_person'&&rows.some(y=>y.id===x.source_id)).forEach(x=>{ x.property_id=r.id; });
+          rows.filter(x=>x.contact_id===s.contact_id).forEach(x=>{ x.part='owner'; }); ownerLinkLead(s.contact_id,r.id);
+          CTK().filter(x=>x.lead_id===l.id&&!x.done_at).forEach(x=>{ x.property_id=r.id; }); note=pre+'you ticked '+ad+' as their home, so they are its owner on this lead.'; linked=true; }
+        else note=pre+'you ticked '+ad+' as their home. It is already on your leads, so this lead was not joined to it.'; } }
+    if(note&&l) l.notes=[l.notes||'',note].filter(Boolean).join('\n');
+    save(); return ok({ok:true,linked,lives:reportLivesIn(s)}); }
+  if(name==='agent_report_follow'){ const lib=reportSuburbLib(); return ok(RSU().filter(s=>s.lead_id).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,lead_id:s.lead_id,first_name:s.first_name,lives:reportLivesIn(s,lib),looked_at:s.suburbs_viewed||[],open_count:s.open_count||0}))); }
+  if(name==='agent_report_moves'){ const m=new Map(), lib=reportSuburbLib();
+    RSU().filter(s=>s.opened_at&&Date.parse(s.created_at)>=Date.now()-90*864e5).forEach(s=>{ const fr=reportLivesIn(s,lib).suburb||'Unknown';
+      (s.suburbs_viewed||[]).forEach(tt=>{ const k=fr+'|'+tt; if(!m.has(k)) m.set(k,{from:fr,to:tt,n:0,who:[]}); const e=m.get(k); e.n++; e.who.push({lead_id:s.lead_id,name:s.first_name+' '+s.last_name}); }); });
+    return ok([...m.values()].sort((x,y)=>y.n-x.n||(x.from<y.from?-1:x.from>y.from?1:x.to<y.to?-1:1)).slice(0,30)); }
   // 063 agent_lead_card: the picture Tim picked for a goal's card (empty clears it): a photo or post screenshot with a preview, not
   // removed, on a seller goal's place, or with one of the people on a buyer goal
   if(name==='agent_lead_card'){ const l=L(a.p_id);

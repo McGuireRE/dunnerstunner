@@ -298,3 +298,72 @@ live.
   start) with nothing kept and then went through, the 9 controls deadlocked, and the 5 new cases above as described.
 - tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: "ROLLBACK all checks
   passed", nothing left behind. The test runner's checks for these are text checks only; the race and rollback tests are the proof.
+
+## Follow-up (19 Dec 2026)
+Tim's storyboard of 18 December (report-follow-up), approved "1 yes 2 yes 3 yes 4 yes" (18 December 7:42pm, 19 December 12:41pm) and
+"build it" (19 December 12:37pm). Branch claude/project-thread-a1z05v. Written and tested locally only; nothing applied or deployed.
+What was built:
+- Leads gains a "Sales report" chip (shown once there is a sales report lead or a waiting sign-up): its leads, then the sign-ups never
+  opened as dashed "Waiting to open" rows (name as typed, when, printed QR code or online, "Not proven yet", the day it goes), then
+  "Where people look from" (lives-in suburb to looked-at suburb, last 90 days, simple bars; a tap on a line shows who, each a link to
+  the lead). Every sales report lead, on any chip, shows "Lives in <suburb>, looking at <suburbs>" ("Saint", never "St").
+- The lead's "From the sales report" shows Lives in, and, once Relab has been looked at, the finds to tick ("This one" or "None of
+  these"), once. A ticked home, when they typed no address, goes through this report's own address path (a NEW profile-only place, them
+  its owner, the lead a seller lead there; an address already on his records is never joined, a line in his notes instead). The address
+  they typed always wins; when Relab's ticked home differs: "Relab shows a different home: ...". Nothing found, or None of these, and
+  no address typed: "Not an owner on Relab".
+- Relab is looked up once per person, by Claude in Tim's Chrome (onboarding/REPORT-RELAB-RUN.md), only for sign-ups that were opened.
+  Marked not yet run: Relab's owner search has not been seen, and its two reading scripts are written on the watched first run (with
+  a structure-only look at the page: tags, roles, class names and counts, never any words or names from it), then committed to the run
+  note and reviewed before any unwatched run.
+- The follow-up trail, as reminders (the lead's one open step, on Needs you as any due step): "Call <first name>" due a day after the
+  lead is made, then "Week check" 7 days after the sign-up, then "Month check" 30 days after, each made when Tim ticks the one before.
+  Movable with the step editing. It stops when he taps "I've connected" or closes the lead, or the lead becomes a file (the open trail
+  step is ticked done as the tap ends). "Ask Tim to call me" brings the trail's step forward (one open step).
+- Where they live, read from the address they typed: the suburb is never the city, region, country or postcode ("12 Sample Street,
+  Mosgiel, Dunedin 9024" is Mosgiel); typed with no commas, the end of the address is matched against the suburbs in his Sales library
+  ("12 sample street mosgiel" is Mosgiel). "Relab shows a different home" only when it really is a different home: St and Street, Rd
+  and Road and the like, capitals, commas, the city and the postcode don't count as differences.
+- The database: migration 069 (see 000_schema_reference.md): columns on report_signups only, no new table.
+What it does not do: no new emails (only the monthly update to those who tapped yes, as before); nothing to LockedOn or ActivePipe;
+leads stay leads until "I've connected"; no person or lead from a sign-up never opened; no daily sweep of Relab and no area search; no
+scheduled task made or changed; the public report page and the sales-report edge function are unchanged (nothing to copy to
+McGuireRE/portal). The sign-ups already opened on live (two on 19 December) get the trail's first step when 069 is applied, "Call
+<first name>" due the next day, once, on each lead that is open, not a file, not connected and has no open step; they are also listed
+for the first Relab run.
+After the independent review of the follow-up (19 December 2026, same branch; still nothing applied or deployed):
+- No new deadlock with the "Same person" join: the trail's stop now runs as Tim's tap ends and never waits for a step another tap holds
+  (it tries again for about 2 seconds, and a tap that changed the step closes it as it ends if the lead is by then closed, a file or
+  connected); the week and month checks never wait either (a person or place someone else is holding at that moment is left off the
+  new step, which still sits on the lead). The live join itself is unchanged. Race test: tests/report-follow-up-race.js (the join
+  against "I've connected" and against ticking the step on another lead of the same person, both ways round, with controls showing the
+  old triggers deadlock).
+- The suburb of a typed address, and the "different home" note, as above.
+- The trail starts once for the sign-ups already opened.
+- The Relab run note allows a structure-only look at Relab's page on the watched first run only.
+After the second independent review (19 December 2026, same branch; still nothing applied or deployed):
+- Tim's own words on a trail step make it his own step. Changing the words of the trail's step in "Change the next step" turns it into
+  an ordinary step of his (as if he had set it himself): "I've connected" and closing leave it open, and ticking it makes no "Week
+  check"; the trail ends there. Moving only the day keeps it the trail's, and the trail carries on. A lead whose trail step he reworded
+  never starts the trail again when the same person signs up again.
+- A safety net for the trail's stop: in two rare cases (another tap holding the step for more than about 2 seconds and then failing,
+  or finishing at just the wrong moment) a closed or connected lead could keep its trail step open. Every later trail tick and every
+  later close or "I've connected" now ticks any such step done, without ever waiting.
+- Faster "Where people look from" and Leads cards: the Sales library's suburb list is read once per screen, not once per person per
+  suburb (about 25 ms for 400 sign-ups on the stand-in, against about 0.7 s before).
+- Odd suburbs: "Mosgiel NZ" is Mosgiel; "Mount Cargill" is the library's "Mt Cargill" (one place, not two), Relab's too; "South
+  Island" is never a suburb; "Dunedin North" stays as typed; a suburb in the library is given with the library's own capitals.
+- "Different home" keeps a flat and its street number apart: 1/2 and 12 Sample St, or Flat 21, 2 and 2/12 Sample St, are different
+  homes; "Flat 2, 12 Sample Road" and "2/12 Sample Rd" are one.
+The practice run on live (below) briefly blocks the sign-ups table (069 adds columns to it) and writes to leads and crm_tasks inside
+its block (all undone at the end): run it at a quiet time, not while a visitor is likely to be signing up or Tim is working on leads.
+Go-live order: independent review; with Tim's "ready", the practice run of 069 on live (tests/report-follow-up-practice.sql, rebuilt by
+`node onboarding/tests/report-follow-up-rollback.js > onboarding/tests/report-follow-up-practice.sql` after any change; it must end
+"ROLLBACK all checks passed" and leave nothing); with Tim's "put it live", apply 069; merge the branch (the portal bundle goes out with
+the site); then the watched first Relab run, which writes OWNER SEARCH and OWNER READ into the run note.
+Undo: the screens: revert the merge. The database (only if Tim asks): drop the triggers report_trail_start, report_trail_next,
+report_trail_stop, report_trail_tidy and report_trail_mine; drop the functions agent_report_waiting, agent_report_relab_waiting,
+agent_report_relab_fill, agent_report_relab_tick, agent_report_follow, agent_report_moves, report_lives_in, report_addr_suburb,
+report_addr_key, report_sub_key, report_suburb_lib, report_lib_name, report_trail_sweep; put agent_report_signups back
+to 068's text; the five relab_* columns and their check can stay (harmless) or be dropped once Tim agrees, as they hold his ticks. Steps
+the trail made stay as ordinary steps on the leads.
