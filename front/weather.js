@@ -1,13 +1,17 @@
 /* Riviera weather (Tim, 19 Dec 2026: "the in-joke about dunedin is that it is the riviera of the south"; 12:11pm answers: sign, snow to
    come and go within 30s, all 3 scenes, cameos yes, viewer can pause or fast forward). The moving layer over the front page scenes:
    a summer's day with squalls, hail, sleet and now and then snow that settles and melts, plus cameos.
-   Flat shapes only, no pictures. Stops when the tab is hidden; still for people who ask for less motion. */
+   Flat shapes only, no pictures. Stops when the tab is hidden; still for people who ask for less motion.
+   The look switch (Tim, 19 Dec 2026): in the elegant look (data-look on <html>) everything stands still and nothing shows, and the
+   animation frame is stopped; back in fun it starts again as on arrival. */
 (function () {
   'use strict';
   var NS = 'http://www.w3.org/2000/svg';
   var main = document.getElementById('poster');
   var scenes = [].slice.call(document.querySelectorAll('.scene'));
-  var lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var rm0 = window.matchMedia('(prefers-reduced-motion: reduce)').matches, lessMotion = rm0;
+  var root = document.documentElement;
+  function active() { return root.getAttribute('data-look') !== 'elegant'; }
   function el(tag, a, p) { var e = document.createElementNS(NS, tag); for (var k in a) e.setAttribute(k, a[k]); if (p) p.appendChild(e); return e; }
   function rnd(a, b) { return a + Math.random() * (b - a); }
   function pick(a) { return a[Math.floor(Math.random() * a.length)]; }
@@ -71,19 +75,19 @@
     list.forEach(function (it) {
       if (it.d) paths.filter(function (p) { return (p.getAttribute('d') || '').indexOf(it.d) === 0; }).forEach(function (p) {
         var last = p;
-        if (it.fill) { var f = el('path', { d: p.getAttribute('d'), fill: '#FFFFFF', 'fill-opacity': 0 }); last = after(p, f); fx.push({ t: 'fill', e: f, op: it.fill }); }
-        if (it.cap) { var c = el('path', { d: openD(p.getAttribute('d')), fill: 'none', stroke: '#FFFFFF', 'stroke-width': 0, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); after(last, c); fx.push({ t: 'cap', e: c, w: it.cap }); }
+        if (it.fill) { var f = el('path', { 'class': 'wxfx', d: p.getAttribute('d'), fill: '#FFFFFF', 'fill-opacity': 0 }); last = after(p, f); fx.push({ t: 'fill', e: f, op: it.fill }); }
+        if (it.cap) { var c = el('path', { 'class': 'wxfx', d: openD(p.getAttribute('d')), fill: 'none', stroke: '#FFFFFF', 'stroke-width': 0, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); after(last, c); fx.push({ t: 'cap', e: c, w: it.cap }); }
       });
       if (it.blob) [].forEach.call(sc.querySelectorAll('ellipse[fill="' + it.blob + '"]'), function (e) {
         var cx = +e.getAttribute('cx'), cy = +e.getAttribute('cy'), rx = +e.getAttribute('rx'), ry = +e.getAttribute('ry');
-        var b = el('ellipse', { cx: cx, cy: cy - ry * 0.62, rx: rx * 0.72, ry: ry * 0.38, fill: '#FFFFFF', 'fill-opacity': 0 }); after(e, b); fx.push({ t: 'blob', e: b });
+        var b = el('ellipse', { 'class': 'wxfx', cx: cx, cy: cy - ry * 0.62, rx: rx * 0.72, ry: ry * 0.38, fill: '#FFFFFF', 'fill-opacity': 0 }); after(e, b); fx.push({ t: 'blob', e: b });
       });
       if (it.after || it.afterRect) {
         var refs = it.after ? paths.filter(function (p) { return (p.getAttribute('d') || '').indexOf(it.after) === 0; })
           : [].filter.call(sc.querySelectorAll('rect'), function (r) { return r.getAttribute('x') + ',' + r.getAttribute('y') === it.afterRect; });
         refs.forEach(function (r) {
-          if (it.thermo) { var tp = el('path', { d: it.thermo, stroke: '#FFFFFF', 'stroke-width': 6, fill: 'none' }); after(r, tp); var Lt = 78; tp.setAttribute('stroke-dasharray', Lt + ' ' + Lt); tp.setAttribute('stroke-dashoffset', Lt); fx.push({ t: 'thermo', e: tp, L: Lt }); return; }
-          var c = el('path', { d: it.path, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 0, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); after(r, c); fx.push({ t: 'cap', e: c, w: it.w });
+          if (it.thermo) { var tp = el('path', { 'class': 'wxfx', d: it.thermo, stroke: '#FFFFFF', 'stroke-width': 6, fill: 'none' }); after(r, tp); var Lt = 78; tp.setAttribute('stroke-dasharray', Lt + ' ' + Lt); tp.setAttribute('stroke-dashoffset', Lt); fx.push({ t: 'thermo', e: tp, L: Lt }); return; }
+          var c = el('path', { 'class': 'wxfx', d: it.path, fill: 'none', stroke: '#FFFFFF', 'stroke-width': 0, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }); after(r, c); fx.push({ t: 'cap', e: c, w: it.w });
         });
       }
     });
@@ -414,9 +418,9 @@
     schedule(); weatherStep(dt); snowStep(); partsStep(dt);
     cams = cams.filter(function (c) { var ok = c.step(dt); if (!ok) { if (c.end) c.end(); c.els.forEach(function (e) { e.remove(); }); } return ok; });
     draw();
-    if (running && !document.hidden) raf = requestAnimationFrame(frame);
+    if (running && active() && !document.hidden) raf = requestAnimationFrame(frame);
   }
-  function go() { if (!raf && running && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
+  function go() { if (!raf && running && active() && !document.hidden) { last = 0; raf = requestAnimationFrame(frame); } }
   document.addEventListener('visibilitychange', go);
   function stillLife() {
     clearCameos(); parts = []; W = null; cloudG.textContent = ''; dim.setAttribute('opacity', 0); draw();
@@ -446,19 +450,36 @@
   new MutationObserver(function () {
     var n = Number(main.getAttribute('data-scene')) || 0; if (n === cur) return;
     cur = n; clearCameos(); measure(); buildGround(); sign();
+    if (!active()) return;
     if (lessMotion) stillLife(); else if (auto) nextCameo = T + 1;
   }).observe(main, { attributes: true, attributeFilter: ['data-scene'] });
-  window.addEventListener('resize', function () { measure(); sign(); if (lessMotion) stillLife(); });
+  window.addEventListener('resize', function () { measure(); sign(); if (lessMotion && active()) stillLife(); });
+
+  // the look switch: elegant stops everything and clears it (cameos, clouds, rain, snow, the canvas, the animation frame); back in fun it
+  // starts as it did on arrival (still for people who ask for less motion)
+  function hush() {
+    if (raf) { cancelAnimationFrame(raf); raf = 0; }
+    clearCameos(); parts = []; W = null; cloudG.textContent = ''; dim.setAttribute('opacity', 0);
+    snowHold = null; setLevel(0); say(''); draw();
+  }
+  function wake() {
+    lessMotion = rm0; running = !rm0; speed = 1; ff.setAttribute('aria-pressed', 'false'); paintBtn();
+    measure(); buildGround(); sign(); clearCameos();
+    nextCameo = T + 1; nextWeather = T + rnd(8, 13);
+    if (lessMotion) stillLife(); else go();
+    draw();
+  }
+  new MutationObserver(function () { if (active()) wake(); else hush(); }).observe(root, { attributes: true, attributeFilter: ['data-look'] });
 
   measure(); buildGround(); sign();
-  if (lessMotion) stillLife(); else go();
+  if (!active()) hush(); else if (lessMotion) stillLife(); else go();
   draw();
 
   // for the tests only
   window.WX = {
-    weather: function (k) { if (lessMotion) return false; running = true; paintBtn(); go(); return startWeather(k); },
-    cameo: function (n) { if (lessMotion) return false; return cameo(n); },
+    weather: function (k) { if (lessMotion || !active()) return false; running = true; paintBtn(); go(); return startWeather(k); },
+    cameo: function (n) { if (lessMotion || !active()) return false; return cameo(n); },
     setAuto: function (v) { auto = v; },
-    state: function () { return { scene: cur, weather: W && W.kind, level: level, running: running, speed: speed, lessMotion: lessMotion, cameos: cams.map(function (c) { return c.kind; }) }; }
+    state: function () { return { look: active() ? 'fun' : 'elegant', scene: cur, weather: W && W.kind, level: level, running: running && active(), speed: speed, lessMotion: lessMotion, cameos: cams.map(function (c) { return c.kind; }) }; }
   };
 })();
