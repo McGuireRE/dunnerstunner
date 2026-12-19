@@ -32,7 +32,8 @@
 --                            inside its nowait retry block: the lead is the join's own (new, or held nowait), as is the person.
 --        report_trail_next   (deferred to the end of Tim's own transaction) when a trail step is ticked done: the next, "Week check:
 --                            call <first name>" due 7 days after the sign-up, then "Month check: call <first name>" due 30 days
---                            after; never earlier than now. Only while the lead is open, not a file, not connected and has no open
+--                            after; never sooner than 3 days after the last one was ticked (a call made late is not followed by
+--                            another call due at once). Only while the lead is open, not a file, not connected and has no open
 --                            step (so Tim's own new step in the same tap wins, and a second open step is never made).
 --        report_trail_stop   when a lead is closed, made a file or connected ("I've connected"): its open trail step is ticked done,
 --                            so the trail stops. Reopening does not start it again.
@@ -283,7 +284,8 @@ end $$;
 create trigger report_trail_start after update of lead_id on public.report_signups for each row
   when (old.lead_id is null and new.lead_id is not null) execute function public.report_trail_start();
 
--- the next step, at the end of the transaction that ticked a trail step done: a week after the sign-up, then a month (never before now),
+-- the next step, at the end of the transaction that ticked a trail step done: a week after the sign-up, then a month (never sooner than
+-- 3 days from the tick),
 -- only while the lead is open, not a file, not connected and has no open step (Tim's own new step in the same tap wins)
 create function public.report_trail_next() returns trigger language plpgsql security definer set search_path = public as $$
 declare l public.leads; st int := nullif(split_part(new.source, ':', 2), '')::int; nx int; s public.report_signups;
@@ -296,7 +298,7 @@ begin
   select * into s from public.report_signups where lead_id = l.id order by created_at limit 1;
   insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id)
   values (left(case nx when 7 then 'Week check: call ' else 'Month check: call ' end || coalesce(s.first_name, 'them'), 200),
-    greatest(coalesce(s.created_at, l.created_at) + make_interval(days => nx), now()), l.contact_id, l.property_id, 'report_trail:' || nx, l.id);
+    greatest(coalesce(s.created_at, l.created_at) + make_interval(days => nx), now() + interval '3 days'), l.contact_id, l.property_id, 'report_trail:' || nx, l.id);
   return null;
 end $$;
 create constraint trigger report_trail_next after update of done_at on public.crm_tasks deferrable initially deferred for each row

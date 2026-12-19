@@ -211,12 +211,14 @@ begin
     and (select title = 'Call Rbtest' and due_at <= now() from public.crm_tasks where lead_id = lc and done_at is null) and j->'person'->>'step' = 'true') || '; ';
   -- ticked done: a week after the sign-up, then a month, then nothing
   perform set_config('request.jwt.claims', agent, true);
+  -- the call was made late (the sign-up was 6 days ago): the week check is never due sooner than 3 days after the tick
+  update public.report_signups set created_at = created_at - interval '6 days' where id = sa;
   perform public.agent_lead_step(la, '{"done": true}');
   out := out || 'nothing more until Tim''s tap ends: ' || (not exists (select 1 from public.crm_tasks where lead_id = la and done_at is null)) || '; ';
   set constraints all immediate; set constraints all deferred;
   select * into v_t from public.crm_tasks where lead_id = la and done_at is null;
-  out := out || 'ticked done: "Week check: call Rbtest", 7 days after the sign-up: ' || (v_t.title = 'Week check: call Rbtest' and v_t.source = 'report_trail:7'
-    and v_t.due_at = (select created_at + interval '7 days' from public.report_signups where id = sa) and v_t.property_id = (select property_id from public.leads where id = la)) || '; ';
+  out := out || 'ticked done late: "Week check: call Rbtest", 3 days after the tick, not the day after: ' || (v_t.title = 'Week check: call Rbtest' and v_t.source = 'report_trail:7'
+    and v_t.due_at = now() + interval '3 days' and v_t.due_at > (select created_at + interval '7 days' from public.report_signups where id = sa) and v_t.property_id = (select property_id from public.leads where id = la)) || '; ';
   -- moved with the existing step editing: stays the trail's
   perform public.agent_lead_step(la, jsonb_build_object('title', 'Week check: call Rbtest', 'due_on', to_char((now() at time zone 'Pacific/Auckland')::date + 2, 'YYYY-MM-DD')));
   out := out || 'moved with the step editing, still the trail''s: ' || ((select source = 'report_trail:7' and due_at > now() + interval '1 day' from public.crm_tasks where lead_id = la and done_at is null)) || '; ';

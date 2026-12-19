@@ -624,7 +624,7 @@ function reportTrailNext(l,t0){ const st=+String((t0||{}).source||'').split(':')
   if(l.status!=='open'||l.became_file_at||l.connected_at) return;
   if((DB.crm_tasks||[]).some(t=>t.lead_id===l.id&&(!t.done_at||t.source==='report_trail:'+nx))) return;
   const s=(DB.report_signups||[]).filter(x=>x.lead_id===l.id).sort((a,b)=>a.created_at<b.created_at?-1:1)[0];
-  const due=new Date(Math.max(Date.parse((s||l).created_at)+nx*864e5,Date.now())).toISOString();
+  const due=new Date(Math.max(Date.parse((s||l).created_at)+nx*864e5,Date.now()+3*864e5)).toISOString();
   DB.crm_tasks.push({id:uid(),title:(nx===7?'Week check: call ':'Month check: call ')+((s&&s.first_name)||'them'),due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'report_trail:'+nx,lead_id:l.id,created_at:stamp(),updated_at:now()}); }
 // 069 report_addr_suburb and report_lives_in: where they live, for Tim (the typed address wins; else the ticked Relab home)
 const rsSub=t=>String(t||'').trim().replace(/^(st\.?|saint)\s+/i,'Saint ');
