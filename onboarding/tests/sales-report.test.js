@@ -7,7 +7,11 @@
 // tap for the sale, chips, tiles with photos through the shared photo viewer, by bedrooms, the area that opens as one with its
 // suburbs, every sale); the optional steps; the market update yes on the report (the door's exact words, first when they ticked the
 // form); the form waits 3.5 seconds after its stamp; a broken link after the # (#%) read as no suburb; a link that isn't live; phone width 390 px with no sideways scroll, light and dark.
-// Screenshots: tests/out/sales_report_*.
+// The look switch (Tim, 19 Dec 2026): the page is elegant as it always was, plus a "More fun please" button at the right of the top bar; fun is the poster look of the front page
+// (cream page, ink, Anybody and Hanken from the front page's folder, square corners, the wordmark, a flat band in the sky of the hour with that hour's scene at its foot, an ink footer with
+// Powered by McGuire), the header video not loaded at all; one look.js built in from front/look.js; the choice kept on the device only, ?look= on arrival wins; fun reads well in dark mode too;
+// the report, chips, tiles and photo viewer still work in fun; no sideways scroll at 360, 390 and 1440 in both looks, light and dark; the word "discreet" nowhere.
+// Screenshots: tests/out/sales_report_* (sales_report_look_* for the two looks).
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
 const page0 = fs.readFileSync(path.join(ROOT, 'sales-report', 'index.html'), 'utf8');
@@ -59,6 +63,12 @@ function fake(b) {
   const hb = M.yearSales(pts, { from: yearAgo, to: today, shade: { lo: 450000, hi: 550000 } });
   expect(/class="mk-shade" x="46" y=/.test(hb), 'chart: a price band shaded across the width');
 }
+// the look switch is built in from the one source
+{ const lj = fs.readFileSync(path.join(ROOT, 'front', 'look.js'), 'utf8');
+  expect(page0.includes(lj) && page0.split(lj).length === 2 && /<script data-default="elegant">/.test(page0), 'look: front/look.js built in once, the report starting elegant');
+  expect(!/discreet/i.test(page0), 'the word "discreet" is nowhere in the sales report');
+  expect((page0.match(/<svg class="hs" data-n="[012]"/g) || []).length === 3 && /<path id="hsSun"/.test(page0), 'look: the three scenes of the hour are in the page, the sun mark once');
+  expect(/https:\/\/packages\.dunnerstunner\.co\.nz\/front\/fonts\/anybody-latin-wdth-normal\.woff2/.test(page0) && /https:\/\/packages\.dunnerstunner\.co\.nz\/front\/fonts\/hanken-grotesk-latin-wght-normal\.woff2/.test(page0), 'look: the fun fonts are the front page\'s, by absolute address'); }
 // the built page on its own
 expect(SB && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SB), 'the page knows the database address');
 expect(!/portal\.js|sw\.js|serviceWorker|supabase-js|fonts\.googleapis/.test(page0), 'no portal script, offline helper, database library or Google fonts in the page');
@@ -69,9 +79,10 @@ expect(/<link rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sal
   expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 400000, 'the share picture is a 1200 x 630 JPEG under 400 KB: ' + JSON.stringify(sof) + ' ' + img.length);
   expect(/<meta property="og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sales-report\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the link preview names the share picture by its full address, with its size'); }
 expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(page0) && !/\u2014|\u2013/.test(page0), 'no email address written into the page, no dashes');
-expect(page0.length < 140000, 'the page is light: ' + page0.length + ' bytes');
+expect(page0.length < 165000, 'the page is light (it carries the three fun scenes, the sun mark kept once): ' + page0.length + ' bytes');
 expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-400-normal\.woff2/.test(page0), 'the portal\'s own photo viewer, colours and fonts');
 
+const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an instant, by the New Zealand clock (December: UTC+13)
 (async () => {
   const b = await chromium.launch();
   async function open(o) {
@@ -91,6 +102,7 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     });
     const p = await ctx.newPage(); const perr = []; p.on('pageerror', e => perr.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) perr.push(m.text()); });
     if (o.token) await p.addInitScript(t => { try { localStorage.setItem('mreSalesReport', t); } catch (e) { } }, o.token);
+    if (o.at) await p.clock.setFixedTime(o.at);
     await p.goto(o.url || URL0);
     return { ctx, p, perr, reqs };
   }
@@ -328,6 +340,147 @@ expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-4
     await p.waitForFunction(() => /busy for a moment/.test(document.body.innerText));
     expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && !!(await p.$('button.btn')) && !perr.length, 'report: "busy" twice: told plainly, Try again, the link kept');
     await ctx.close(); busyN = 0;
+
+
+    // ===== the look switch =====
+    const lookOf = p => p.evaluate(() => document.documentElement.getAttribute('data-look'));
+    const btnT = p => p.$eval('.mood-btn', e => e.innerText.trim());
+    const cstyle = (p, sel, pr) => p.$eval(sel, (e, x) => getComputedStyle(e)[x], pr);
+    const hide = (p, sel) => p.$$eval(sel, es => es.length > 0 && es.every(e => getComputedStyle(e).display === 'none'));
+    const vids = reqs => reqs.filter(u => /rb\.mp4|stills\/rb\.jpg/.test(u));
+    // elegant by default: as it always was, with the button at the right of the top bar
+    {
+      calls = [];
+      let { ctx, p, perr, reqs } = await open({ at: nzAt(7) });
+      await p.waitForSelector('#subList'); await p.waitForSelector('#heroVid');
+      expect(await lookOf(p) === 'elegant' && await btnT(p) === 'More fun please', 'look: elegant by default, the button says More fun please: ' + await lookOf(p) + ' / ' + await btnT(p));
+      const bar = await p.evaluate(() => { const r = document.querySelector('.mood-btn').getBoundingClientRect(), c = getComputedStyle(document.querySelector('.mood-btn')), hd = document.querySelector('header.top .wrap').getBoundingClientRect(), lg = document.querySelector('.logo.lt').getBoundingClientRect();
+        return { tag: document.querySelector('.mood-btn').tagName, right: r.right, hdRight: hd.right, mid: innerWidth / 2, top: r.top, hdBottom: hd.bottom, logoLeft: lg.left, bg: c.backgroundColor, bd: c.borderTopColor + ' ' + c.borderTopWidth, rad: c.borderTopLeftRadius, ff: c.fontFamily, h: r.height }; });
+      expect(bar.tag === 'BUTTON' && bar.right > bar.mid && bar.right <= bar.hdRight && bar.top < bar.hdBottom && bar.h >= 40, 'look: the button is a real button on the right of the top bar: ' + JSON.stringify(bar));
+      expect(bar.bg === 'rgb(255, 255, 255)' && bar.bd === 'rgb(43, 42, 40) 1px' && bar.rad === '6px' && /Barlow/.test(bar.ff), 'look: Barlow, white, 1px border, 6px corners: ' + JSON.stringify(bar));
+      const el = await p.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.querySelector('h1')).fontFamily, logo: getComputedStyle(document.querySelector('.logo.lt')).display, wmk: getComputedStyle(document.querySelector('.wmk')).display,
+        scene: getComputedStyle(document.getElementById('heroScene')).display, vid: !!document.querySelector('video'), pw: getComputedStyle(document.querySelector('.pw')).display, sky: document.getElementById('hero').getAttribute('data-sky'), foot: getComputedStyle(document.querySelector('footer.band')).backgroundColor }));
+      expect(el.bg === 'rgb(247, 245, 242)' && /Cormorant/.test(el.font) && el.logo !== 'none' && el.wmk === 'none' && el.scene === 'none' && el.vid && el.pw === 'none' && el.sky === null, 'look: elegant is the page as it was (logo, Cormorant, the video, no scene, no Powered mark): ' + JSON.stringify(el));
+      expect(vids(reqs).length >= 1 && reqs.every(u => !/front\/fonts\/(anybody|hanken)/.test(u)), 'look: elegant fetches none of the fun fonts: ' + reqs.filter(u => /front\/fonts/.test(u)).join(' '));
+      expect(await p.evaluate(() => localStorage.getItem('ds-look')) === null && !perr.length, 'look: nothing stored until they choose: ' + perr.join(' | '));
+      // one tap: fun, at once, no reload, saved, focus kept; the video is taken out
+      await p.evaluate(() => { window.__same = 1; }); let navs = 0; p.on('framenavigated', () => navs++);
+      await p.click('.mood-btn'); await p.mouse.move(200, 600);
+      expect(await lookOf(p) === 'fun' && await btnT(p) === 'Less fun please', 'look: one tap makes it fun, the button says Less fun please');
+      expect(await p.evaluate(() => window.__same === 1) && navs === 0 && await p.evaluate(() => localStorage.getItem('ds-look')) === 'fun', 'look: no reload, and the choice is saved on the device');
+      expect(await p.evaluate(() => document.activeElement === document.querySelector('.mood-btn')), 'look: focus stays on the button');
+      expect(await p.evaluate(() => !document.querySelector('video') && !document.querySelector('.vbtn') && !document.querySelector('.credit') && !document.querySelector('.poster')), 'look: fun takes the header video out (nothing keeps playing hidden)');
+      await p.evaluate(() => document.fonts.ready);
+      const fun = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr], hero = document.getElementById('hero');
+        return { bg: g('body', 'backgroundColor'), ink: g('body', 'color'), body: g('body', 'fontFamily'), h1: g('h1', 'fontFamily'), h1w: g('h1', 'fontWeight'), heroBg: g('#hero', 'backgroundColor'), heroInk: g('#hero h1', 'color'), sky: hero.dataset.sky,
+          logos: [...document.querySelectorAll('.logo')].map(x => getComputedStyle(x).display).join(), wmk: g('.wmk', 'display'), wmkFont: g('.wmk', 'fontFamily'), wmkText: document.querySelector('.wmk').innerText,
+          scene: document.querySelectorAll('#heroScene svg.hs').length, vb: document.querySelector('#heroScene svg').getAttribute('viewBox'), hidden: document.querySelector('#heroScene svg').getAttribute('aria-hidden'),
+          sunUse: !!document.querySelector('#heroScene use'), sunBox: (() => { const u = document.querySelector('#heroScene use').getBoundingClientRect(); return u.width > 40 && u.height > 40; })(),
+          foot: g('footer.band', 'backgroundColor'), footInk: g('footer.band', 'color'), pw: g('.pw', 'display'), pwLabel: document.querySelector('.pw').getAttribute('aria-label'), btn: [g('.mood-btn', 'backgroundColor'), g('.mood-btn', 'borderTopColor'), g('.mood-btn', 'borderTopWidth'), g('.mood-btn', 'borderRadius'), g('.mood-btn', 'fontFamily')],
+          overflowOK: document.documentElement.scrollWidth <= innerWidth, heroH: hero.getBoundingClientRect().height };
+      });
+      expect(fun.bg === 'rgb(255, 246, 224)' && fun.ink === 'rgb(11, 42, 58)' && /Hanken/.test(fun.body) && /Anybody/.test(fun.h1) && fun.h1w === '900', 'fun: cream page, ink, Hanken body, Anybody 900 headings: ' + JSON.stringify([fun.bg, fun.ink, fun.body, fun.h1, fun.h1w]));
+      expect(fun.logos === 'none,none' && fun.wmk === 'block' && /Anybody/.test(fun.wmkFont) && fun.wmkText === 'dunnerstunner', 'fun: the logo gives way to the dunnerstunner wordmark: ' + JSON.stringify([fun.logos, fun.wmkText]));
+      expect(fun.heroBg === 'rgb(255, 181, 46)' && fun.heroInk === 'rgb(11, 42, 58)' && fun.sky === '0', 'fun: a flat morning band with ink text at 7am: ' + JSON.stringify([fun.heroBg, fun.heroInk, fun.sky]));
+      expect(fun.scene === 1 && fun.vb === '240 190 800 430' && fun.hidden === 'true' && fun.sunUse && fun.sunBox, 'fun: the scene of the hour at the foot, cropped to the whole sun and house: ' + JSON.stringify([fun.scene, fun.vb, fun.sunUse, fun.sunBox]));
+      expect(fun.foot === 'rgb(11, 42, 58)' && fun.footInk === 'rgb(255, 246, 224)' && fun.pw === 'block' && fun.pwLabel === 'Powered by McGuire Real Estate', 'fun: an ink footer with cream text and the Powered by McGuire mark: ' + JSON.stringify([fun.foot, fun.footInk, fun.pw]));
+      expect(fun.btn[0] === 'rgb(255, 246, 224)' && fun.btn[1] === 'rgb(11, 42, 58)' && fun.btn[2] === '2px' && fun.btn[3] === '0px' && /Hanken/.test(fun.btn[4]), 'fun: the button is cream with a 2px ink border, square, Hanken: ' + JSON.stringify(fun.btn));
+      // the teaser's controls in fun: square, an accent button with white text, readable inputs
+      const ctl = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { btn: [g('#wallForm .btn', 'backgroundColor'), g('#wallForm .btn', 'color'), g('#wallForm .btn', 'borderRadius')], inp: [g('#wallForm input.t', 'backgroundColor'), g('#wallForm input.t', 'color'), g('#wallForm input.t', 'borderRadius')], wall: g('.wall', 'borderRadius'), sub: g('#subList a', 'borderRadius'), fig: g('.fg .v', 'fontFamily') }; });
+      expect(ctl.btn[0] === 'rgb(235, 74, 51)' && ctl.btn[1] === 'rgb(255, 255, 255)' && ctl.btn[2] === '0px', 'fun: the accent button is #EB4A33 with white text, square: ' + ctl.btn);
+      expect(ctl.inp[0] === 'rgb(255, 255, 255)' && ctl.inp[1] === 'rgb(11, 42, 58)' && ctl.inp[2] === '0px' && ctl.wall === '0px' && ctl.sub === '0px' && /Anybody/.test(ctl.fig), 'fun: inputs readable (ink on white), square cards: ' + JSON.stringify(ctl));
+      expect(await side(p) === false, 'fun: no sideways scroll at 390');
+      expect(reqs.some(u => /front\/fonts\/anybody/.test(u)) && reqs.some(u => /front\/fonts\/hanken/.test(u)), 'fun: Anybody and Hanken come from the front page\'s folder');
+      await p.screenshot({ path: 'sales_report_look_fun_390.png', fullPage: true });
+      expect(!perr.length, 'no page errors: ' + perr.join(' | '));
+      // and back: the video returns, the scene goes
+      await p.click('.mood-btn');
+      expect(await lookOf(p) === 'elegant' && await btnT(p) === 'More fun please' && await p.evaluate(() => localStorage.getItem('ds-look')) === 'elegant', 'look: back to elegant, saved');
+      await p.waitForSelector('#heroVid');
+      expect(await p.evaluate(() => document.querySelectorAll('#heroScene svg').length === 0 && !document.getElementById('hero').dataset.sky && !!document.querySelector('.vbtn')), 'look: back in elegant the video and its button return, the scene goes');
+      await p.mouse.move(200, 600); await p.screenshot({ path: 'sales_report_look_elegant_390.png', fullPage: true });
+      expect(!perr.length, 'no page errors: ' + perr.join(' | '));
+      await ctx.close();
+    }
+    // the saved choice is used on the next load; ?look= on arrival wins and is saved; fun never asks for the video
+    {
+      let { ctx, p, perr, reqs } = await open({ at: nzAt(7), url: URL0 + '?look=fun' });
+      await p.waitForSelector('#subList');
+      expect(await lookOf(p) === 'fun' && await p.evaluate(() => localStorage.getItem('ds-look')) === 'fun', 'look: ?look=fun on arrival wins and is saved');
+      expect(vids(reqs).length === 0 && await p.evaluate(() => !document.querySelector('video')), 'look: arriving in fun, the video and its still are never asked for: ' + vids(reqs).join(' '));
+      await p.reload(); await p.waitForSelector('#subList');
+      expect(await lookOf(p) === 'fun' && await btnT(p) === 'Less fun please', 'look: the saved choice is used on the next load');
+      await p.goto(URL0 + '?look=elegant'); await p.waitForSelector('#subList');
+      expect(await lookOf(p) === 'elegant' && await p.evaluate(() => localStorage.getItem('ds-look')) === 'elegant', 'look: ?look=elegant beats a saved fun, and is saved');
+      await p.goto(URL0 + '?look=wild'); await p.waitForSelector('#subList');
+      expect(await lookOf(p) === 'elegant', 'look: an unknown ?look= is ignored');
+      // the "from" tag still works beside it
+      calls = []; await p.goto(URL0 + '?from=front&look=fun'); await p.waitForSelector('#subList'); await p.waitForSelector('#wallForm');
+      expect(await lookOf(p) === 'fun', 'look: ?from=front&look=fun: the look is taken, beside the tag');
+      expect(!perr.length, 'no page errors: ' + perr.join(' | '));
+      await ctx.close();
+      // storage blocked: the page and the switch still work
+      ({ ctx, p, perr } = await open({ at: nzAt(7) }));
+      await p.addInitScript(() => { Object.defineProperty(window, 'localStorage', { get() { throw new Error('blocked'); } }); });
+      await p.reload(); await p.waitForSelector('#subList');
+      await p.click('.mood-btn');
+      expect(await lookOf(p) === 'fun' && await btnT(p) === 'Less fun please' && !perr.length, 'look: with storage blocked the switch still works: ' + perr.join(' | '));
+      await ctx.close();
+    }
+    // the sky of the hour, by the New Zealand clock: 5am to noon, noon to 9pm, 9pm to 5am
+    for (const [h, m, sky, bg, ink] of [[4, 59, '2', 'rgb(44, 42, 120)', 'rgb(255, 246, 224)'], [5, 0, '0', 'rgb(255, 181, 46)', 'rgb(11, 42, 58)'], [11, 59, '0', 'rgb(255, 181, 46)', 'rgb(11, 42, 58)'], [12, 0, '1', 'rgb(138, 219, 230)', 'rgb(11, 42, 58)'],
+      [20, 59, '1', 'rgb(138, 219, 230)', 'rgb(11, 42, 58)'], [21, 0, '2', 'rgb(44, 42, 120)', 'rgb(255, 246, 224)']]) {
+      const { ctx, p } = await open({ at: nzAt(h, m), url: URL0 + '?look=fun' });
+      await p.waitForSelector('#subList');
+      const r = await p.evaluate(() => ({ sky: document.getElementById('hero').dataset.sky, bg: getComputedStyle(document.getElementById('hero')).backgroundColor, ink: getComputedStyle(document.querySelector('#hero h1')).color, kick: getComputedStyle(document.querySelector('#hero .kick')).color,
+        scene: document.querySelector('#heroScene svg').dataset.n }));
+      expect(r.sky === sky && r.scene === sky && r.bg === bg && r.ink === ink && r.kick === ink, `fun at ${h}:${String(m).padStart(2, '0')} NZ: sky ${sky}, band ${bg}, text ${ink}: ${JSON.stringify(r)}`);
+      await ctx.close();
+    }
+    // fun in the visitor's dark mode: the poster is the same
+    {
+      const { ctx, p, perr } = await open({ at: nzAt(15), scheme: 'dark', url: URL0 + '?look=fun' });
+      await p.waitForSelector('#subList');
+      const r = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { bg: g('body', 'backgroundColor'), ink: g('body', 'color'), hero: g('#hero', 'backgroundColor'), inp: [g('#wallForm input.t', 'backgroundColor'), g('#wallForm input.t', 'color')], sub: [g('#subList a', 'backgroundColor'), g('#subList a', 'color')], foot: g('footer.band', 'backgroundColor'), scheme: g('html', 'colorScheme'), muted: g('.fg .k', 'color') }; });
+      expect(r.bg === 'rgb(255, 246, 224)' && r.ink === 'rgb(11, 42, 58)' && r.hero === 'rgb(138, 219, 230)' && r.inp.join() === 'rgb(255, 255, 255),rgb(11, 42, 58)' && r.sub.join() === 'rgb(255, 255, 255),rgb(11, 42, 58)' && r.foot === 'rgb(11, 42, 58)' && r.scheme === 'light', 'fun in dark mode: the same poster, inputs and cards readable: ' + JSON.stringify(r));
+      await ctx.close();
+      const d = await open({ at: nzAt(15), scheme: 'dark', url: URL0 + '?look=elegant' });
+      await d.p.waitForSelector('#subList');
+      const e = await d.p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { bg: g('body', 'backgroundColor'), btn: [g('.mood-btn', 'backgroundColor'), g('.mood-btn', 'color'), g('.mood-btn', 'borderTopColor')] }; });
+      expect(e.bg === 'rgb(24, 23, 22)' && e.btn.join() === 'rgb(34, 33, 32),rgb(242, 238, 233),rgb(242, 238, 233)', 'elegant in dark mode: the dark page, the button on the dark surface: ' + JSON.stringify(e));
+      await d.ctx.close();
+    }
+    // the report in fun: figures, suburb link, chart, chips, tiles and the photo viewer all still work
+    {
+      calls = [];
+      const { ctx, p, perr } = await open({ at: nzAt(15), token: TOK, url: URL0 + '?look=fun#saint-rbclair' });
+      await p.waitForSelector('#tiles .tile'); await p.waitForFunction(() => document.querySelector('#tiles .ph img'));
+      expect(await p.evaluate(() => document.querySelectorAll('#chart svg.mk-v.n .mk-sale').length === 14 && document.querySelectorAll('#chips button').length >= 2), 'fun report: the year of sales on the chart, the chips');
+      const t = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { tile: [g('#tiles .tile', 'borderRadius'), g('#tiles .tile', 'backgroundColor')], price: g('#tiles .tile .p', 'fontFamily'), chip: g('#chips button', 'borderRadius') }; });
+      expect(t.tile[0] === '0px' && t.tile[1] === 'rgb(255, 255, 255)' && /Anybody/.test(t.price) && t.chip === '0px', 'fun report: square tiles and chips, Anybody prices: ' + JSON.stringify(t));
+      await p.click('#tiles .ph'); await p.waitForSelector('.lbx:not([hidden])');
+      expect(/1 of 2/.test(await p.textContent('.lbx-at')), 'fun report: a photo still opens the shared photo viewer');
+      await p.keyboard.press('Escape'); await p.waitForSelector('.lbx', { state: 'hidden' });
+      await p.click('#chart svg.mk-v.n .mk-sale.on');
+      expect(/Rbclair Street.*\$[0-9,]+, sold/.test(await p.textContent('#saleAt')), 'fun report: a tap on a dot still names the sale');
+      expect(!(await side(p)), 'fun report: no sideways scroll at 390');
+      expect(await p.$eval('#hero h1', e => /Saint Rbclair/.test(e.textContent)) && await p.evaluate(() => document.querySelectorAll('#heroScene svg').length === 1), 'fun report: the heading changes and the scene stays');
+      await p.screenshot({ path: 'sales_report_look_fun_report_390.png', fullPage: true });
+      expect(!perr.length, 'no page errors: ' + perr.join(' | '));
+      await ctx.close();
+    }
+    // layout: no sideways scroll at 360, 390 and 1440, both looks, light and dark, on the teaser and the report
+    for (const look of ['elegant', 'fun']) for (const scheme of ['light', 'dark']) for (const w of [360, 390, 1440]) {
+      for (const [what, opts] of [['teaser', {}], ['report', { token: TOK }]]) {
+        const { ctx, p, perr } = await open({ at: nzAt(22), w, scheme, url: URL0 + '?look=' + look + (what === 'report' ? '#saint-rbclair' : ''), token: opts.token });
+        await p.waitForSelector(what === 'report' ? '#tiles .tile' : '#subList'); await p.evaluate(() => document.fonts.ready);
+        expect(!(await side(p)), `look ${look} ${scheme} ${w}, ${what}: no sideways scroll`);
+        const r = await p.evaluate(() => { const b = document.querySelector('.mood-btn').getBoundingClientRect(); return { h: b.height, l: b.left, r: b.right, on: b.right <= innerWidth && b.left >= 0 }; });
+        expect(r.on && r.h >= 40, `look ${look} ${w}, ${what}: the switch is on screen and 40px high`);
+        expect(!perr.length, 'no page errors: ' + perr.join(' | '));
+        await ctx.close();
+      }
+    }
 
     // a link that isn't live
     live = false; calls = [];

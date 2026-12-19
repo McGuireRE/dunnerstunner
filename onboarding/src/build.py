@@ -230,9 +230,30 @@ def shared_css(src):
     return css_out
 PERMALINK = 'https://portal.dunnerstunner.co.nz/sales-report/'
 srp = read('sales-report.html')
+# The look switch (Tim, 19 Dec 2026): the one switch script (front/look.js) is built in, never copied; the three scenes of the hour (the fun
+# look's header) and the Powered by McGuire mark are taken from the front page, so they stay one.
+front_dir = os.path.join(root, 'front')
+look_js = open(os.path.join(front_dir, 'look.js')).read()
+front_html = open(os.path.join(front_dir, 'index.html')).read()
+scene_re = re.compile(r'<svg class="scene" data-n="([012])" viewBox="[^"]*" role="img" aria-label="[^"]*">(.*?)</svg>', re.S)
+found = scene_re.findall(front_html)
+assert [n for n, _ in found] == ['0', '1', '2'], 'sales report: expected the three scenes in front/index.html, found ' + str([n for n, _ in found])
+# cropped to the sun with both heads, the house and the water; the ground carries on past the edges (the drawing is overflow: visible)
+# the cut-out sun mark is the same drawing in all three (about 8 KB each): kept once and used three times, so the page stays light
+sun_re = re.compile(r'<path transform="(translate\(640 300\) scale\(0\.98\))" d="([^"]*)" fill="(#[0-9A-Fa-f]{6})" fill-rule="evenodd"/>')
+suns = {m.group(2) for _, b_ in found for m in sun_re.finditer(b_)}
+assert len(suns) == 1 and all(len(sun_re.findall(b_)) == 1 for _, b_ in found), 'sales report: the three scenes no longer share one sun mark'
+sun_d = suns.pop()
+found = [(n, sun_re.sub(r'<use href="#hsSun" transform="\1" fill="\3"/>', b_)) for n, b_ in found]
+sun_defs = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><path id="hsSun" d="' + sun_d + '" fill-rule="evenodd"/></defs></svg>'
+scenes = ''.join('<svg class="hs" data-n="%s" viewBox="240 190 800 430" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">%s</svg>' % (n, body_) for n, body_ in found)
+pw = re.search(r'<footer class="foot">(<svg aria-label="Powered by McGuire Real Estate".*?</svg>)', front_html, re.S)
+assert pw, 'sales report: no Powered by McGuire mark in front/index.html'
+powered = pw.group(1).replace('<svg ', '<svg class="pw" ', 1)
+assert 'look.js' in look_js or 'ds-look' in look_js
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
