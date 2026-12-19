@@ -686,9 +686,9 @@ Builds on 036 (live). Additive only: no existing column, row, policy, function, 
   worked out at view time only.
 - `appraisal_versions` (appraisal_id, previous_id, chain_id): "Make an updated version". `appraisal_mail` (snapshot_id, to_addr, subject,
   body with [the appraisal link], status queued|sending|sent|failed): the words never change; status only moves on (`guard_appraisal_mail`).
-  `appraisal_events` (sent, opened, proceeded, plan_built, update_asked (once per person per copy), expiry_done (Tim ticked the expiry item Done, once per copy, seen and notified at once); notified_at and seen_at set once each; `guard_appraisal_event`).
+  `appraisal_events` (sent, opened (since 070: once per visit, a visit being all of one person's opens of the appraisal, any version, within an hour; detail {version, visit}), proceeded, plan_built, update_asked (once per person per copy), expiry_done (Tim ticked the expiry item Done, once per copy, seen and notified at once); notified_at and seen_at set once each; `guard_appraisal_event`).
   `appraisal_vendor_plans` (a plan the vendor built on the packages page; one current per person per appraisal, older ones superseded
-  once, at most 10 saves per person per version; `guard_vendor_plan`). Unique indexes: opened once per person per copy, plan_built once per person per copy,
+  once, at most 10 saves per person per version; `guard_vendor_plan`). Unique indexes: opened once per person per copy (dropped by 070, see there), plan_built once per person per copy,
   proceeded once per person per appraisal. RLS on all five: select for is_agent() only; no direct
   writes for anyone; nothing for anon or vendors.
 - `prelistings.appraisal_id`: the appraisal a Questions before we meet came from ("I'd like to proceed"); kept once set.
@@ -1548,3 +1548,30 @@ ticking the trail step on another lead whose step names the duplicate, both ways
 next-step triggers deadlock; the sweep skipping a held step without waiting), tests/sales-report-follow-up.test.js (Tim's screens; the
 Next step editor on a trail step: day only, new words then "I've connected", new words then ticked; odd suburbs and flats; the mock
 mirrors the functions and the triggers).
+
+## 070_appraisal_visits.sql (Every visit to a sent appraisal, 19 December 2026; written and tested on the local stand-in chain to 037 only, NOT applied)
+Additive. No new table, column, policy or grant; no stored row changes. Tim: "every time they open a report, I get notified, or at least
+it is logged and viewable under the leads or contact log" (19 December 2026, 8:46pm); "yes, as recommended" (8:52pm); "build it" (9:01pm).
+- `vendor_appraisal_read(p_id, p_version default null)` replaced from its live body (md5 of prosrc 54f0109dab1f16678c7e637005cb3a22,
+  the same as 037's) with only the lines marked 070 changed: when the signed-in person may read the copy, it takes
+  `pg_advisory_xact_lock(hashtextextended('appraisal_visit:' || chain_id || ':' || lower(email), 0))`, then inserts an 'opened' row only
+  if that person has no 'opened' row on the same chain (any version) with `at > now() - interval '1 hour'`; detail {version, visit},
+  visit = that person's earlier 'opened' rows on the chain + 1. Returns event_id for a new visit, null otherwise (as before), so notify
+  (ap_event) emails Tim once per visit. Security definer, search_path, owner and grants unchanged (create or replace).
+- Index `appraisal_events_opened_once` (unique (snapshot_id, actor) where kind = 'opened') dropped (an index only; no row removed;
+  nothing else used it); index `appraisal_events_opened_visit` (chain_id, actor, at) where kind = 'opened' added.
+- `appraisal_event_mine` unchanged: it already lets a vendor ask about any of their own visit rows. Existing 'opened' rows keep
+  detail {version}; a missing visit reads as a first visit in the portal and the email.
+- The portal (no database change): Home's Needs you groups unseen 'opened' rows into one line per person and appraisal ("... opened the
+  appraisal again", the visits since Tim last looked); Done marks the whole group seen with `agent_appraisal_events_seen`. The appraisal's
+  "Sent to the vendor" card counts each recipient's visits. The lead and person pages read `appraisal_events` directly (Tim's select
+  policy) by the lead's property and by the person's lower-cased email addresses, and show each visit among the touches, as theirs:
+  nothing is written to crm_communications, and no lead or person field changes.
+- The notify function's email for a visit after the first: "<who> came back to their appraisal: <address>" (mail-core.js
+  appraisalEventNotice, visit from the row's detail); the function must be redeployed for this wording.
+Tests: tests/appraisal-visits-rollback.js/.sql (the block, one summary line; the practice run on live reads
+tests/appraisal-visits-practice.sql, built from it; it stops unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534 and
+the unique index is still there), tests/appraisal-visits-standin.sql (live-shaped rows on the 037 stand-in), tests/appraisal-visits-race.js
+(local only: two reads at the same moment make one visit, for the same copy, two versions and an email in capitals; eight together make
+one; two people make two without waiting; a control without the lock makes two), tests/appraisal-visits.test.js (the screens and the
+mock), tests/appraisal-notify-fn.test.js (the wording).
