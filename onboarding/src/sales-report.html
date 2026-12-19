@@ -17,10 +17,16 @@
 <link rel="canonical" href="__PERMALINK__">
 <link rel="preconnect" href="__SB_URL__" crossorigin>
 __THEME_JS__
+<script data-default="elegant">
+__LOOK_JS__
+</script>
 <style>
 /* The Dunedin Sales Report (068): one small page of its own, never the portal. Built by onboarding/src/build.py from
    onboarding/src/sales-report.html and sales-report.js, with the portal's own colours, fonts, photo viewer and chart styles taken
-   from styles.html, so they stay one. Do not edit sales-report/index.html by hand. */
+   from styles.html, so they stay one. Do not edit sales-report/index.html by hand.
+   The look switch (Tim, 19 Dec 2026): this page is elegant (as it always was) until a visitor taps "More fun please", then fun: the poster look of
+   the front page. The one switch script is front/look.js, built in by build.py (so it stays one); the three scenes and the Powered by McGuire mark
+   are taken from front/index.html by build.py too. The fun fonts are the front page's own, loaded from its folder, and only when fun is used. */
 __SHARED_CSS__
 * { box-sizing: border-box; min-width: 0; }
 html { -webkit-text-size-adjust: 100%; }
@@ -137,13 +143,80 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
 .me-pic { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
 footer { font-size: 14.5px; color: var(--muted); }
+footer.band { padding-top: 0; }
 .busy { padding: 40px 0; color: var(--muted); }
+/* ===== the look switch: elegant (everything above, as ever) and fun (below) ===== */
+@font-face { font-family: 'Anybody'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/anybody-latin-wdth-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/hanken-grotesk-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/hanken-grotesk-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: none; }
+.bar-r { display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap; }
+.mood-btn { white-space: nowrap; min-height: 40px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font: 600 15px 'Barlow', 'Helvetica Neue', Arial, sans-serif; cursor: pointer; }
+.mood-btn:hover { background: var(--line); }
+.mood-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wmk, .pw, #heroScene { display: none; }
+/* fun: the poster look of the front page. The colours are the poster's, the same in light and dark. */
+:root[data-look="fun"]:not([data-fun]) { --bg: #FFF6E0; --surface: #FFFFFF; --ink: #0B2A3A; --muted: #33525F; --line: #0B2A3A; --accent: #C23A25; --accent-soft: #FFE7AE;
+  --ok: #2F7D4F; --ok-soft: #E8F3EC; --warn: #9A5B00; --warn-soft: #FFF4E0; --banner: #0B2A3A; --banner-ink: #FFF6E0; --on-accent: #FFFFFF; --accent-fill: #EB4A33;
+  --on-ok: #FFFFFF; --ok-text: #25683F; --display: 'Anybody', 'Arial Black', sans-serif; --body: 'Hanken Grotesk', system-ui, sans-serif; color-scheme: light; }
+[data-look="fun"] h1, [data-look="fun"] h2, [data-look="fun"] h3 { font-weight: 900; font-stretch: 115%; letter-spacing: -0.01em; }
+[data-look="fun"] h1 { font-size: clamp(30px, 6.4vw, 52px); line-height: 1.02; }
+[data-look="fun"] h2 { font-size: clamp(24px, 4.2vw, 30px); line-height: 1.1; }
+[data-look="fun"] h3 { font-size: 20px; }
+[data-look="fun"] .logo, [data-look="fun"] .logo.lt, [data-look="fun"] .logo.dk { display: none !important; }
+[data-look="fun"] header.top a { text-decoration: none; }
+[data-look="fun"] .wmk { display: block; font: 900 clamp(16px, 4.2vw, 28px)/1 'Anybody', sans-serif; font-stretch: 125%; letter-spacing: -0.02em; color: var(--ink); }
+[data-look="fun"] header.top { border-bottom: 0; }
+[data-look="fun"] .mood-btn { border: 2px solid #0B2A3A; border-radius: 0; background: #FFF6E0; color: #0B2A3A; font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; }
+[data-look="fun"] .mood-btn:hover { background: #FFE7AE; }
+[data-look="fun"] .hero { display: block; min-height: 0; background: #FFB52E; color: #0B2A3A; }
+[data-look="fun"] .hero[data-sky="1"] { background: #8ADBE6; }
+[data-look="fun"] .hero[data-sky="2"] { background: #2C2A78; color: #FFF6E0; }
+[data-look="fun"] .hero::after { display: none; }
+[data-look="fun"] .hero .in { padding-top: clamp(28px, 5vw, 44px); padding-bottom: 0; }
+[data-look="fun"] .hero h1, [data-look="fun"] .hero .kick { color: inherit; }
+[data-look="fun"] .hero .kick { font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+[data-look="fun"] #heroScene { display: block; }
+.hs { display: block; width: min(100%, 860px); height: auto; margin: 12px auto 0; overflow: visible; }
+[data-look="fun"] .lede { color: var(--ink); }
+[data-look="fun"] .fg { border-top: 6px solid var(--ink); }
+[data-look="fun"] .fg .v { font-weight: 900; font-stretch: 100%; font-size: clamp(22px, 4.6vw, 32px); }
+[data-look="fun"] .tile .p { font-weight: 900; font-stretch: 100%; font-size: 26px; }
+[data-look="fun"] .tq { border-left: 6px solid var(--ink); }
+[data-look="fun"] .tq blockquote { font-weight: 700; font-stretch: 100%; font-size: clamp(18px, 2.6vw, 23px); }
+[data-look="fun"] .btn, [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .tile, [data-look="fun"] .subs a, [data-look="fun"] .find input,
+[data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select, [data-look="fun"] .seg label, [data-look="fun"] .chips button,
+[data-look="fun"] .wall .lockline { border-radius: 0; }
+[data-look="fun"] .btn { font-weight: 700; }
+[data-look="fun"] .btn.ghost { border: 2px solid var(--ink); }
+[data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .subs a, [data-look="fun"] .seg label, [data-look="fun"] .chips button { border: 2px solid var(--ink); }
+[data-look="fun"] .card.soft, [data-look="fun"] .wall .lockline { border: 2px dashed var(--ink); }
+[data-look="fun"] .tile { border: 2px solid var(--ink); border-top: 6px solid #EB4A33; }
+[data-look="fun"] .subs a, [data-look="fun"] .card, [data-look="fun"] .tile { background: #FFFFFF; }
+[data-look="fun"] .find input, [data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select { background: #FFFFFF; color: var(--ink); border: 2px solid var(--ink); }
+[data-look="fun"] .seg label, [data-look="fun"] .chips button { background: #FFFFFF; }
+[data-look="fun"] .chips button[aria-pressed="true"] { background: var(--ink); color: #FFF6E0; }
+[data-look="fun"] .tile .ph { background: #FFE7AE; }
+[data-look="fun"] table.t th, [data-look="fun"] table.t td { border-bottom-color: #E3D7B5; }
+[data-look="fun"] .note { border-left-color: var(--ink); }
+[data-look="fun"] footer.band { background: #0B2A3A; color: #FFF6E0; padding-top: clamp(22px, 4vw, 44px); margin-top: 24px; }
+[data-look="fun"] footer.band a { color: inherit; }
+[data-look="fun"] .pw { display: block; height: 30px; width: auto; margin: 0 0 10px; }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
-  <a href="#" aria-label="All suburbs"><img class="logo lt" src="__LOGO_LIGHT__" alt="McGuire Real Estate" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="McGuire Real Estate" width="150" height="30"></a>
-  <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
+  <a href="#" aria-label="All suburbs"><img class="logo lt" src="__LOGO_LIGHT__" alt="McGuire Real Estate" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="McGuire Real Estate" width="150" height="30"><span class="wmk" aria-hidden="true">dunnerstunner</span></a>
+  <div class="bar-r">
+    <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
+    <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
+  </div>
 </div></header>
 
 <div class="hero" id="hero">
@@ -151,7 +224,10 @@ footer { font-size: 14.5px; color: var(--muted); }
     <p class="kick" id="kick">Dunedin Sales Report</p>
     <h1 id="h1">What sold in Dunedin this year</h1>
   </div>
+  <div id="heroScene" aria-hidden="true"></div>
 </div>
+__SUNDEFS__
+<template id="heroScenes">__SCENES__</template>
 
 <section class="band" id="reviewBand" hidden style="padding-bottom:0"><div class="wrap" id="review"></div></section>
 
@@ -166,7 +242,7 @@ footer { font-size: 14.5px; color: var(--muted); }
   <div class="note" id="aboutMe"></div>
 </div></section>
 
-<footer class="band" style="padding-top:0"><div class="wrap" id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></footer>
+<footer class="band"><div class="wrap">__POWERED__<div id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></div></footer>
 
 <script>
 __LBX__

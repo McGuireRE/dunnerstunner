@@ -17,10 +17,60 @@
 <link rel="canonical" href="https://portal.dunnerstunner.co.nz/sales-report/">
 <link rel="preconnect" href="https://hwpwyjxhdvlqrjwzxzqz.supabase.co" crossorigin>
 <script>try{var mt=localStorage.getItem('mreTheme');if(mt==='dark'||mt==='light')document.documentElement.setAttribute('data-theme',mt)}catch(e){}</script>
+<script data-default="elegant">
+/* The look switch (Tim, 19 Dec 2026: "Less fun please", "More fun please"). One small script, one source, used by the front page
+   (front/look.js, in the head) and built into the Dunedin Sales Report by onboarding/src/build.py.
+   The look is an attribute on <html>: data-look="fun" or data-look="elegant". Each page names its own starting look in the script
+   tag (data-default). A visitor's own choice wins and is remembered on their device only (localStorage "ds-look"; nothing is sent
+   anywhere). The two pages are on different addresses, so storage does not cross: ?look=fun or ?look=elegant on arrival also wins
+   (and is saved), and a link marked data-look-link carries the visitor's choice to the other page, once they have made one.
+   Set in the head, before the first paint, so there is no flash of the wrong look. */
+(function () {
+  'use strict';
+  var KEY = 'ds-look', LOOKS = ['fun', 'elegant'];
+  var root = document.documentElement, me = document.currentScript;
+  var base = me && me.getAttribute('data-default') === 'elegant' ? 'elegant' : 'fun';
+  function ok(v) { v = String(v || '').toLowerCase(); return LOOKS.indexOf(v) >= 0 ? v : null; }
+  function read() { try { return ok(localStorage.getItem(KEY)); } catch (e) { return null; } }
+  function save(v) { try { localStorage.setItem(KEY, v); } catch (e) { } }
+  var chosen = null;
+  try { chosen = ok(new URLSearchParams(location.search).get('look')); } catch (e) { }
+  if (chosen) save(chosen); else chosen = read();
+  var look = chosen || base;
+  root.setAttribute('data-look', look);
+
+  function links() {
+    var a = document.querySelectorAll('a[data-look-link]');
+    for (var i = 0; i < a.length; i++) {
+      if (!a[i].hasAttribute('data-look-href')) a[i].setAttribute('data-look-href', a[i].getAttribute('href'));
+      var h = a[i].getAttribute('data-look-href');
+      if (chosen) { try { var u = new URL(h, location.href); u.searchParams.set('look', chosen); h = u.href; } catch (e) { } }
+      a[i].setAttribute('href', h);
+    }
+  }
+  function apply(v) {
+    look = v; chosen = v; save(v);
+    root.setAttribute('data-look', v);
+    links();
+    try { document.dispatchEvent(new CustomEvent('ds-look', { detail: v })); } catch (e) { }
+  }
+  function wire() {
+    var b = document.querySelectorAll('[data-look-btn]');
+    for (var i = 0; i < b.length; i++) b[i].addEventListener('click', function () { apply(look === 'fun' ? 'elegant' : 'fun'); });
+    links();
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire); else wire();
+  window.DS_LOOK = { get: function () { return look; }, chosen: function () { return chosen; }, set: function (v) { if (ok(v)) apply(ok(v)); } };
+})();
+
+</script>
 <style>
 /* The Dunedin Sales Report (068): one small page of its own, never the portal. Built by onboarding/src/build.py from
    onboarding/src/sales-report.html and sales-report.js, with the portal's own colours, fonts, photo viewer and chart styles taken
-   from styles.html, so they stay one. Do not edit sales-report/index.html by hand. */
+   from styles.html, so they stay one. Do not edit sales-report/index.html by hand.
+   The look switch (Tim, 19 Dec 2026): this page is elegant (as it always was) until a visitor taps "More fun please", then fun: the poster look of
+   the front page. The one switch script is front/look.js, built in by build.py (so it stays one); the three scenes and the Powered by McGuire mark
+   are taken from front/index.html by build.py too. The fun fonts are the front page's own, loaded from its folder, and only when fun is used. */
 :root {
   --bg: #F7F5F2;          /* page */
   --surface: #FFFFFF;     /* cards */
@@ -259,13 +309,80 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
 .me-pic { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
 footer { font-size: 14.5px; color: var(--muted); }
+footer.band { padding-top: 0; }
 .busy { padding: 40px 0; color: var(--muted); }
+/* ===== the look switch: elegant (everything above, as ever) and fun (below) ===== */
+@font-face { font-family: 'Anybody'; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 50% 150%;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/anybody-latin-wdth-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/hanken-grotesk-latin-wght-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+@font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
+  src: url('https://packages.dunnerstunner.co.nz/front/fonts/hanken-grotesk-latin-ext-wght-normal.woff2') format('woff2');
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: none; }
+.bar-r { display: flex; align-items: center; justify-content: flex-end; gap: 8px 12px; flex-wrap: wrap; }
+.mood-btn { white-space: nowrap; min-height: 40px; padding: 0 14px; border: 1px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink);
+  font: 600 15px 'Barlow', 'Helvetica Neue', Arial, sans-serif; cursor: pointer; }
+.mood-btn:hover { background: var(--line); }
+.mood-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.wmk, .pw, #heroScene { display: none; }
+/* fun: the poster look of the front page. The colours are the poster's, the same in light and dark. */
+:root[data-look="fun"]:not([data-fun]) { --bg: #FFF6E0; --surface: #FFFFFF; --ink: #0B2A3A; --muted: #33525F; --line: #0B2A3A; --accent: #C23A25; --accent-soft: #FFE7AE;
+  --ok: #2F7D4F; --ok-soft: #E8F3EC; --warn: #9A5B00; --warn-soft: #FFF4E0; --banner: #0B2A3A; --banner-ink: #FFF6E0; --on-accent: #FFFFFF; --accent-fill: #EB4A33;
+  --on-ok: #FFFFFF; --ok-text: #25683F; --display: 'Anybody', 'Arial Black', sans-serif; --body: 'Hanken Grotesk', system-ui, sans-serif; color-scheme: light; }
+[data-look="fun"] h1, [data-look="fun"] h2, [data-look="fun"] h3 { font-weight: 900; font-stretch: 115%; letter-spacing: -0.01em; }
+[data-look="fun"] h1 { font-size: clamp(30px, 6.4vw, 52px); line-height: 1.02; }
+[data-look="fun"] h2 { font-size: clamp(24px, 4.2vw, 30px); line-height: 1.1; }
+[data-look="fun"] h3 { font-size: 20px; }
+[data-look="fun"] .logo, [data-look="fun"] .logo.lt, [data-look="fun"] .logo.dk { display: none !important; }
+[data-look="fun"] header.top a { text-decoration: none; }
+[data-look="fun"] .wmk { display: block; font: 900 clamp(16px, 4.2vw, 28px)/1 'Anybody', sans-serif; font-stretch: 125%; letter-spacing: -0.02em; color: var(--ink); }
+[data-look="fun"] header.top { border-bottom: 0; }
+[data-look="fun"] .mood-btn { border: 2px solid #0B2A3A; border-radius: 0; background: #FFF6E0; color: #0B2A3A; font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; }
+[data-look="fun"] .mood-btn:hover { background: #FFE7AE; }
+[data-look="fun"] .hero { display: block; min-height: 0; background: #FFB52E; color: #0B2A3A; }
+[data-look="fun"] .hero[data-sky="1"] { background: #8ADBE6; }
+[data-look="fun"] .hero[data-sky="2"] { background: #2C2A78; color: #FFF6E0; }
+[data-look="fun"] .hero::after { display: none; }
+[data-look="fun"] .hero .in { padding-top: clamp(28px, 5vw, 44px); padding-bottom: 0; }
+[data-look="fun"] .hero h1, [data-look="fun"] .hero .kick { color: inherit; }
+[data-look="fun"] .hero .kick { font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+[data-look="fun"] #heroScene { display: block; }
+.hs { display: block; width: min(100%, 860px); height: auto; margin: 12px auto 0; overflow: visible; }
+[data-look="fun"] .lede { color: var(--ink); }
+[data-look="fun"] .fg { border-top: 6px solid var(--ink); }
+[data-look="fun"] .fg .v { font-weight: 900; font-stretch: 100%; font-size: clamp(22px, 4.6vw, 32px); }
+[data-look="fun"] .tile .p { font-weight: 900; font-stretch: 100%; font-size: 26px; }
+[data-look="fun"] .tq { border-left: 6px solid var(--ink); }
+[data-look="fun"] .tq blockquote { font-weight: 700; font-stretch: 100%; font-size: clamp(18px, 2.6vw, 23px); }
+[data-look="fun"] .btn, [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .tile, [data-look="fun"] .subs a, [data-look="fun"] .find input,
+[data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select, [data-look="fun"] .seg label, [data-look="fun"] .chips button,
+[data-look="fun"] .wall .lockline { border-radius: 0; }
+[data-look="fun"] .btn { font-weight: 700; }
+[data-look="fun"] .btn.ghost { border: 2px solid var(--ink); }
+[data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .subs a, [data-look="fun"] .seg label, [data-look="fun"] .chips button { border: 2px solid var(--ink); }
+[data-look="fun"] .card.soft, [data-look="fun"] .wall .lockline { border: 2px dashed var(--ink); }
+[data-look="fun"] .tile { border: 2px solid var(--ink); border-top: 6px solid #EB4A33; }
+[data-look="fun"] .subs a, [data-look="fun"] .card, [data-look="fun"] .tile { background: #FFFFFF; }
+[data-look="fun"] .find input, [data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select { background: #FFFFFF; color: var(--ink); border: 2px solid var(--ink); }
+[data-look="fun"] .seg label, [data-look="fun"] .chips button { background: #FFFFFF; }
+[data-look="fun"] .chips button[aria-pressed="true"] { background: var(--ink); color: #FFF6E0; }
+[data-look="fun"] .tile .ph { background: #FFE7AE; }
+[data-look="fun"] table.t th, [data-look="fun"] table.t td { border-bottom-color: #E3D7B5; }
+[data-look="fun"] .note { border-left-color: var(--ink); }
+[data-look="fun"] footer.band { background: #0B2A3A; color: #FFF6E0; padding-top: clamp(22px, 4vw, 44px); margin-top: 24px; }
+[data-look="fun"] footer.band a { color: inherit; }
+[data-look="fun"] .pw { display: block; height: 30px; width: auto; margin: 0 0 10px; }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
-  <a href="#" aria-label="All suburbs"><img class="logo lt" src="https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png" alt="McGuire Real Estate" width="150" height="30"><img class="logo dk" src="https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png" alt="McGuire Real Estate" width="150" height="30"></a>
-  <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
+  <a href="#" aria-label="All suburbs"><img class="logo lt" src="https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png" alt="McGuire Real Estate" width="150" height="30"><img class="logo dk" src="https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png" alt="McGuire Real Estate" width="150" height="30"><span class="wmk" aria-hidden="true">dunnerstunner</span></a>
+  <div class="bar-r">
+    <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
+    <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
+  </div>
 </div></header>
 
 <div class="hero" id="hero">
@@ -273,7 +390,58 @@ footer { font-size: 14.5px; color: var(--muted); }
     <p class="kick" id="kick">Dunedin Sales Report</p>
     <h1 id="h1">What sold in Dunedin this year</h1>
   </div>
+  <div id="heroScene" aria-hidden="true"></div>
 </div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><path id="hsSun" d="M-100 0A100 100 0 1 0 100 0A100 100 0 1 0 -100 0ZM-50.0 57.5L-50.3 57.4L-50.3 11.0L-50.4 -35.4L-50.1 -35.7L-49.8 -36.0L-38.4 -36.0L-27.0 -36.0L-26.6 -35.6C-25.9 -34.8 -25.3 -34.1 -25.1 -33.7C-25.0 -33.5 -24.9 -33.3 -24.8 -33.2C-24.7 -33.2 -24.5 -32.9 -24.3 -32.6C-24.1 -32.2 -23.9 -31.8 -23.7 -31.6C-23.5 -31.4 -23.3 -31.1 -23.2 -30.8C-23.0 -30.6 -22.8 -30.2 -22.6 -29.9C-22.4 -29.7 -22.0 -29.2 -21.7 -28.9C-21.4 -28.5 -21.2 -28.2 -21.2 -28.1C-21.2 -28.0 -21.0 -27.7 -20.7 -27.3C-20.4 -27.0 -20.2 -26.7 -20.2 -26.6C-20.2 -26.5 -19.9 -26.1 -19.6 -25.6C-18.7 -24.5 -18.4 -24.1 -17.3 -22.5C-17.1 -22.3 -16.8 -21.8 -16.6 -21.5C-16.3 -21.3 -16.2 -21.0 -16.2 -20.9C-16.2 -20.8 -16.0 -20.5 -15.7 -20.2C-15.5 -20.0 -15.2 -19.6 -15.1 -19.3C-15.0 -19.1 -14.7 -18.7 -14.5 -18.5C-14.3 -18.2 -14.1 -18.0 -14.1 -17.9C-14.1 -17.8 -13.9 -17.4 -13.6 -17.1C-13.4 -16.8 -13.0 -16.3 -12.8 -16.0C-12.6 -15.8 -12.3 -15.3 -12.1 -14.9C-11.9 -14.6 -11.7 -14.3 -11.6 -14.3C-11.5 -14.3 -11.4 -14.0 -11.2 -13.7C-11.1 -13.5 -10.6 -12.7 -10.1 -12.1C-9.6 -11.5 -9.1 -10.8 -9.0 -10.5C-8.8 -10.2 -8.6 -9.9 -8.5 -9.8C-8.4 -9.8 -8.2 -9.4 -8.1 -9.2C-7.9 -8.9 -7.6 -8.5 -7.4 -8.2C-6.3 -6.9 -6.1 -6.5 -6.1 -6.4C-6.1 -6.3 -5.9 -6.0 -5.7 -5.8C-5.5 -5.6 -5.2 -5.1 -5.1 -4.9C-4.9 -4.6 -4.7 -4.2 -4.5 -4.0C-4.3 -3.9 -4.2 -3.7 -4.2 -3.6C-4.2 -3.5 -4.0 -3.2 -3.7 -3.0C-3.5 -2.7 -3.1 -2.2 -3.0 -1.9C-2.8 -1.6 -2.6 -1.2 -2.4 -1.1C-2.3 -1.0 -2.1 -0.7 -2.0 -0.5C-1.9 -0.3 -1.7 -0.0 -1.6 0.1C-1.4 0.2 -1.1 0.5 -1.0 0.8C-0.8 1.1 -0.6 1.5 -0.4 1.7C-0.2 2.0 0.0 2.2 0.0 2.3C0.0 2.4 0.2 2.8 0.5 3.1C0.8 3.4 1.0 3.7 1.0 3.8C1.0 3.9 1.2 4.3 1.5 4.6C1.8 5.0 2.0 5.3 2.0 5.4C2.0 5.5 2.2 5.8 2.5 6.0C3.0 6.6 3.4 7.2 3.9 8.0C4.1 8.4 4.3 8.8 4.5 8.9C4.6 9.1 4.9 9.4 5.0 9.7C5.2 9.9 5.4 10.2 5.5 10.3C5.6 10.3 5.8 10.6 5.9 10.8C6.1 11.1 6.4 11.6 6.6 11.9C6.9 12.2 7.1 12.5 7.1 12.6C7.1 12.6 7.2 12.9 7.5 13.1C7.9 13.6 8.6 14.6 8.9 15.2C9.1 15.4 9.3 15.8 9.6 16.0C9.8 16.3 10.0 16.6 10.0 16.6C10.0 16.8 10.9 18.1 11.6 18.9C11.8 19.2 12.1 19.7 12.3 20.0L12.7 20.7L12.4 21.1C12.3 21.3 12.1 21.5 12.1 21.7C12.0 21.8 11.9 22.1 11.7 22.2C11.5 22.3 11.3 22.6 11.2 22.8C11.0 23.0 10.6 23.7 10.1 24.2C9.6 24.8 9.2 25.5 9.0 25.7C8.9 25.9 8.7 26.2 8.6 26.2C8.4 26.3 8.2 26.6 8.1 26.8C8.0 27.1 7.8 27.5 7.6 27.8C7.1 28.4 6.5 29.2 6.1 29.7C6.0 29.9 5.7 30.3 5.5 30.5C5.3 30.7 5.0 31.0 4.9 31.3C4.5 31.9 3.8 32.9 3.4 33.3C3.2 33.5 3.0 33.8 2.9 34.0C2.8 34.1 2.6 34.4 2.5 34.5C1.9 35.2 1.4 36.0 1.1 36.6C0.5 37.6 -0.5 37.6 -1.0 36.4C-1.1 36.1 -1.5 35.7 -1.7 35.4C-1.9 35.2 -2.1 34.9 -2.1 34.8C-2.1 34.7 -2.3 34.5 -2.4 34.4C-2.6 34.3 -2.8 34.0 -3.0 33.8C-3.1 33.6 -3.6 32.9 -4.0 32.3C-4.5 31.7 -5.0 31.1 -5.1 30.9C-5.2 30.7 -5.5 30.4 -5.6 30.3C-5.8 30.1 -5.9 30.0 -5.9 29.9C-5.9 29.8 -6.1 29.5 -6.4 29.2C-6.6 28.9 -7.0 28.5 -7.1 28.1C-7.3 27.8 -7.5 27.5 -7.6 27.4C-7.8 27.3 -7.9 27.1 -8.0 26.8C-8.1 26.6 -8.4 26.3 -8.6 26.1C-8.8 25.9 -9.1 25.5 -9.2 25.3C-9.6 24.8 -10.3 23.7 -10.7 23.3C-11.1 22.8 -11.7 22.0 -12.2 21.2C-12.4 20.9 -12.9 20.2 -13.4 19.7C-13.8 19.2 -14.1 18.8 -14.1 18.7C-14.1 18.6 -14.4 18.4 -14.6 18.1C-14.9 17.8 -15.2 17.4 -15.3 17.2C-15.6 16.7 -16.4 15.6 -16.6 15.4C-16.8 15.2 -17.0 14.9 -17.2 14.6C-17.4 14.3 -17.9 13.7 -18.2 13.3C-19.2 12.0 -19.8 11.2 -20.0 10.8C-20.2 10.6 -20.4 10.3 -20.6 10.1C-20.8 9.9 -21.1 9.5 -21.3 9.2C-21.8 8.3 -22.6 7.3 -22.8 7.1C-22.9 7.0 -23.1 6.7 -23.3 6.4C-23.4 6.2 -23.6 5.9 -23.6 5.9C-23.7 5.9 -23.9 5.6 -24.2 5.3C-24.6 4.5 -24.9 4.3 -25.4 4.5L-25.6 4.6L-25.6 30.8C-25.6 45.2 -25.6 57.1 -25.6 57.2C-25.6 57.3 -25.8 57.4 -26.1 57.5C-26.7 57.8 -49.5 57.8 -50.0 57.5ZM26.0 57.5C25.8 57.4 25.6 57.3 25.6 57.2C25.6 57.1 25.6 45.2 25.6 30.8C25.6 2.1 25.7 4.2 24.9 4.3C24.6 4.3 24.5 4.5 24.2 5.0C24.1 5.4 23.8 5.8 23.6 5.9C23.5 6.1 23.3 6.4 23.2 6.6C23.1 6.8 22.9 7.1 22.7 7.2C22.4 7.6 21.7 8.6 21.4 9.1C21.2 9.4 21.0 9.7 20.8 9.9C20.6 10.1 20.3 10.5 20.1 10.7C19.3 11.9 17.9 13.6 17.7 13.6C17.4 13.6 16.6 12.7 16.2 12.1C16.0 11.7 15.7 11.3 15.6 11.1C15.1 10.6 14.4 9.7 14.1 9.2C14.0 8.9 13.7 8.5 13.5 8.2C13.3 8.0 13.1 7.7 13.1 7.7C13.1 7.6 13.0 7.3 12.7 7.1C12.3 6.6 11.6 5.6 11.3 5.0C11.1 4.8 10.9 4.4 10.6 4.2C10.4 3.9 10.2 3.6 10.2 3.6C10.2 3.4 9.3 2.1 8.6 1.3C8.4 1.0 8.2 0.6 8.0 0.4C7.9 0.2 7.8 -0.0 7.6 -0.1C7.5 -0.2 7.3 -0.6 7.1 -0.9C6.9 -1.3 6.6 -1.8 6.4 -2.0C5.0 -3.7 5.1 -3.6 5.1 -4.3C5.1 -4.6 5.1 -4.9 5.2 -5.0C5.4 -5.1 6.9 -7.2 7.2 -7.7C7.3 -8.0 7.5 -8.2 7.6 -8.2C7.6 -8.2 7.8 -8.5 8.0 -8.9C8.2 -9.2 8.5 -9.7 8.7 -10.0C8.9 -10.2 9.3 -10.7 9.6 -11.0C9.9 -11.4 10.1 -11.7 10.1 -11.8C10.1 -11.9 10.3 -12.2 10.5 -12.4C10.7 -12.6 10.9 -13.0 11.1 -13.3C11.2 -13.6 11.5 -14.0 11.7 -14.1C11.8 -14.3 12.0 -14.5 12.0 -14.6C12.0 -14.7 12.2 -15.0 12.4 -15.2C12.7 -15.4 13.0 -15.9 13.2 -16.3C13.3 -16.6 13.6 -16.9 13.7 -17.0C13.8 -17.1 14.0 -17.4 14.1 -17.6C14.2 -17.8 14.5 -18.2 14.7 -18.4C15.1 -18.8 15.6 -19.5 16.1 -20.5C16.2 -20.7 16.5 -21.1 16.8 -21.4C17.0 -21.6 17.2 -21.9 17.2 -22.0C17.2 -22.1 17.4 -22.4 17.7 -22.8C18.0 -23.1 18.3 -23.6 18.5 -23.9C18.7 -24.1 19.0 -24.5 19.1 -24.7C19.2 -25.0 19.7 -25.7 20.2 -26.3C20.7 -26.9 21.2 -27.6 21.3 -27.9C21.5 -28.2 21.6 -28.4 21.7 -28.4C21.8 -28.4 22.0 -28.7 22.2 -29.1C22.4 -29.4 22.7 -29.9 22.9 -30.2C23.1 -30.4 23.5 -30.9 23.7 -31.2C24.0 -31.6 24.2 -31.9 24.2 -32.0C24.2 -32.1 24.4 -32.4 24.6 -32.6C24.8 -32.8 25.1 -33.3 25.2 -33.6C25.4 -33.9 25.6 -34.2 25.8 -34.2C25.9 -34.3 26.1 -34.6 26.3 -34.9C26.6 -35.4 27.4 -36.0 27.9 -36.0C28.2 -36.0 33.2 -36.0 39.1 -36.0L49.8 -36.0L50.1 -35.7L50.4 -35.4L50.4 11.0L50.4 57.3L50.2 57.5C49.9 57.7 26.6 57.8 26.0 57.5ZM-43.5 -45.5C-44.0 -45.6 -44.6 -45.8 -44.9 -45.9C-45.1 -46.1 -45.7 -46.3 -46.2 -46.4C-46.6 -46.6 -47.2 -46.8 -47.3 -47.0C-47.4 -47.1 -47.8 -47.4 -48.0 -47.5C-48.6 -47.8 -51.5 -50.7 -51.5 -50.9C-51.5 -51.0 -51.7 -51.4 -52.0 -51.8C-52.2 -52.1 -52.5 -52.7 -52.6 -53.0C-52.7 -53.3 -52.9 -53.7 -53.0 -53.9C-53.1 -54.1 -53.2 -54.4 -53.2 -54.5C-53.2 -54.7 -53.2 -55.1 -53.4 -55.5C-53.5 -56.1 -53.6 -56.6 -53.5 -58.3L-53.5 -60.4L-53.1 -61.2C-52.9 -61.7 -52.7 -62.4 -52.6 -62.8C-52.5 -63.2 -52.2 -63.7 -52.0 -64.0C-51.8 -64.3 -51.6 -64.7 -51.6 -64.9C-51.5 -65.4 -48.3 -68.6 -47.9 -68.6C-47.8 -68.6 -47.5 -68.8 -47.1 -69.1C-46.6 -69.4 -46.1 -69.6 -45.5 -69.8C-45.1 -69.9 -44.5 -70.1 -44.3 -70.2C-43.2 -70.9 -37.7 -70.8 -35.7 -70.0C-35.3 -69.8 -34.7 -69.6 -34.4 -69.6C-34.1 -69.5 -33.7 -69.3 -33.5 -69.2C-33.4 -69.1 -33.1 -68.9 -32.8 -68.7C-32.1 -68.4 -29.2 -65.7 -29.2 -65.4C-29.2 -65.3 -29.0 -65.1 -28.8 -64.9C-28.7 -64.7 -28.4 -64.2 -28.3 -63.8C-28.1 -63.4 -27.9 -63.0 -27.8 -62.8C-27.5 -62.5 -27.3 -62.0 -27.3 -61.5C-27.3 -61.2 -27.2 -60.8 -27.1 -60.4C-26.9 -59.7 -26.8 -56.3 -27.0 -55.7C-27.1 -55.6 -27.2 -55.0 -27.3 -54.5C-27.4 -53.5 -28.2 -51.7 -28.9 -51.0C-29.1 -50.7 -29.3 -50.5 -29.3 -50.4C-29.3 -50.2 -31.9 -47.7 -32.4 -47.4C-32.8 -47.3 -33.1 -47.0 -33.2 -46.9C-33.3 -46.8 -33.7 -46.6 -34.2 -46.5C-34.6 -46.3 -35.2 -46.1 -35.4 -45.9C-36.3 -45.4 -41.5 -45.1 -43.5 -45.5ZM37.6 -45.4C37.6 -45.4 37.2 -45.5 36.7 -45.6C36.2 -45.7 35.6 -45.8 35.4 -45.9C35.2 -46.1 34.7 -46.3 34.3 -46.4C34.0 -46.5 33.5 -46.8 33.3 -46.9C33.1 -47.1 32.7 -47.3 32.4 -47.5C31.7 -47.8 29.6 -49.9 29.3 -50.6C29.1 -50.8 28.8 -51.3 28.6 -51.5C28.4 -51.7 28.3 -52.0 28.3 -52.1C28.3 -52.1 28.1 -52.6 27.8 -53.1C27.5 -53.8 27.4 -54.2 27.3 -55.1C27.2 -55.7 27.1 -56.4 27.0 -56.7C26.9 -57.3 26.9 -59.0 27.0 -59.4C27.1 -59.6 27.2 -60.2 27.3 -60.7C27.4 -61.9 28.3 -64.2 28.9 -64.8C29.1 -65.0 29.3 -65.2 29.3 -65.3C29.3 -65.5 30.9 -67.3 31.4 -67.6C31.6 -67.8 32.1 -68.1 32.3 -68.3C32.5 -68.5 32.9 -68.7 33.1 -68.8C33.4 -68.9 33.8 -69.1 34.0 -69.2C34.4 -69.5 35.4 -69.9 36.7 -70.4C38.5 -70.9 43.3 -70.8 44.2 -70.2C44.5 -70.1 45.0 -69.9 45.5 -69.8C46.1 -69.6 46.6 -69.4 47.1 -69.1C47.5 -68.8 47.8 -68.6 47.9 -68.6C48.2 -68.6 51.5 -65.4 51.5 -65.1C51.5 -65.0 51.7 -64.7 52.0 -64.4C52.3 -63.9 52.6 -63.2 52.7 -62.8C52.7 -62.8 52.8 -62.3 53.1 -61.9L53.5 -61.0L53.5 -58.4C53.6 -55.6 53.4 -54.4 53.0 -53.7C52.9 -53.5 52.7 -53.1 52.6 -52.7C52.5 -52.4 52.2 -51.8 52.0 -51.5C51.7 -51.1 51.5 -50.8 51.5 -50.7C51.5 -50.6 51.2 -50.2 50.9 -49.8C50.5 -49.4 50.3 -49.0 50.3 -49.0C50.3 -48.9 49.9 -48.7 49.5 -48.5C49.1 -48.3 48.7 -48.0 48.6 -47.9C48.5 -47.7 48.2 -47.5 47.9 -47.4C47.6 -47.2 47.3 -47.0 47.2 -46.9C47.1 -46.8 46.7 -46.6 46.2 -46.4C45.7 -46.3 45.1 -46.1 44.9 -46.0C44.1 -45.5 43.1 -45.3 40.3 -45.3C38.9 -45.3 37.6 -45.4 37.6 -45.4Z" fill-rule="evenodd"/></defs></svg>
+<template id="heroScenes"><svg class="hs" data-n="0" viewBox="240 190 800 430" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false"><rect x="-1280" width="3840" height="800" fill="#FFB52E"/><path d="M640 300L3218 639L3042 1295ZM640 300L2703 1883L2223 2363ZM640 300L1635 2702L979 2878ZM640 300L301 2878L-355 2702ZM640 300L-943 2363L-1423 1883ZM640 300L-1762 1295L-1938 639ZM640 300L-1938 -39L-1762 -695ZM640 300L-1423 -1283L-943 -1763ZM640 300L-355 -2102L301 -2278ZM640 300L979 -2278L1635 -2102ZM640 300L2223 -1763L2703 -1283ZM640 300L3042 -695L3218 -39Z" fill="#FFC255"/><circle cx="640" cy="300" r="97" fill="#FFB52E"/><use href="#hsSun" transform="translate(640 300) scale(0.98)" fill="#EB4A33"/>
+<g transform="translate(1 0) scale(-1 1)"><path d="M0 372 L170 318 L330 352 L500 330 L700 352 L900 312 L1090 346 L1280 300 V800 H0Z" fill="#E56A3A"/>
+<path d="M0 402 L210 372 L460 396 L760 376 L1010 398 L1280 366 V800 H0Z" fill="#B8453A"/>
+<rect y="418" width="1280" height="382" fill="#1C8C92"/><path d="M780 440h220M830 458h140M180 446h190M240 466h90" stroke="#FFE7AE" stroke-width="5" stroke-linecap="round"/>
+<path d="M0 560 C220 470 420 500 640 496 S1080 470 1280 540 V800 H0Z" fill="#12606A"/>
+<ellipse cx="330" cy="512" rx="44" ry="50" fill="#0E4A54"/><ellipse cx="392" cy="520" rx="32" ry="36" fill="#0E4A54"/><ellipse cx="905" cy="512" rx="46" ry="52" fill="#0E4A54"/><ellipse cx="968" cy="522" rx="34" ry="39" fill="#0E4A54"/><ellipse cx="1040" cy="520" rx="24" ry="27" fill="#0E4A54"/>
+</g><g transform="translate(2559 0) scale(-1 1)"><path d="M0 372 L170 318 L330 352 L500 330 L700 352 L900 312 L1090 346 L1280 300 V800 H0Z" fill="#E56A3A"/>
+<path d="M0 402 L210 372 L460 396 L760 376 L1010 398 L1280 366 V800 H0Z" fill="#B8453A"/>
+<rect y="418" width="1280" height="382" fill="#1C8C92"/><path d="M780 440h220M830 458h140M180 446h190M240 466h90" stroke="#FFE7AE" stroke-width="5" stroke-linecap="round"/>
+<path d="M0 560 C220 470 420 500 640 496 S1080 470 1280 540 V800 H0Z" fill="#12606A"/>
+<ellipse cx="330" cy="512" rx="44" ry="50" fill="#0E4A54"/><ellipse cx="392" cy="520" rx="32" ry="36" fill="#0E4A54"/><ellipse cx="905" cy="512" rx="46" ry="52" fill="#0E4A54"/><ellipse cx="968" cy="522" rx="34" ry="39" fill="#0E4A54"/><ellipse cx="1040" cy="520" rx="24" ry="27" fill="#0E4A54"/>
+</g><path d="M0 372 L170 318 L330 352 L500 330 L700 352 L900 312 L1090 346 L1280 300 V800 H0Z" fill="#E56A3A"/>
+<path d="M0 402 L210 372 L460 396 L760 376 L1010 398 L1280 366 V800 H0Z" fill="#B8453A"/>
+<rect y="418" width="1280" height="382" fill="#1C8C92"/><path d="M780 440h220M830 458h140M180 446h190M240 466h90" stroke="#FFE7AE" stroke-width="5" stroke-linecap="round"/>
+<path d="M0 560 C220 470 420 500 640 496 S1080 470 1280 540 V800 H0Z" fill="#12606A"/>
+<ellipse cx="330" cy="512" rx="44" ry="50" fill="#0E4A54"/><ellipse cx="392" cy="520" rx="32" ry="36" fill="#0E4A54"/><ellipse cx="905" cy="512" rx="46" ry="52" fill="#0E4A54"/><ellipse cx="968" cy="522" rx="34" ry="39" fill="#0E4A54"/><ellipse cx="1040" cy="520" rx="24" ry="27" fill="#0E4A54"/>
+<rect x="520" y="408" width="240" height="100" fill="#FFF6E0"/><path d="M500 412 L560 340 H720 L780 412Z" fill="#8E1C2A"/><path d="M536 412 L586 346 L636 412Z" fill="#FFF6E0"/><path d="M524 414 L586 334 L648 414 H632 L586 356 L540 414Z" fill="#8E1C2A"/><rect x="700" y="326" width="22" height="42" fill="#5E1020"/>
+<rect x="572" y="428" width="30" height="50" fill="#0B2A3A"/><rect x="664" y="430" width="24" height="78" fill="#EB4A33"/><rect x="706" y="430" width="30" height="44" fill="#0B2A3A"/><path d="M640 420H776M650 420V508M696 420V508M744 420V508" stroke="#fff" stroke-width="5"/><rect x="636" y="414" width="150" height="9" fill="#5E1020"/>
+<g transform="translate(1 0) scale(-1 1)"><path d="M0 620 C260 530 470 530 660 560 S1080 590 1280 600 V800 H0Z" fill="#0B2A3A"/></g><g transform="translate(2559 0) scale(-1 1)"><path d="M0 620 C260 530 470 530 660 560 S1080 590 1280 600 V800 H0Z" fill="#0B2A3A"/></g><path d="M0 620 C260 530 470 530 660 560 S1080 590 1280 600 V800 H0Z" fill="#0B2A3A"/></svg><svg class="hs" data-n="1" viewBox="240 190 800 430" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false"><rect x="-1280" width="3840" height="800" fill="#8ADBE6"/><path d="M640 300L3218 639L3042 1295ZM640 300L2703 1883L2223 2363ZM640 300L1635 2702L979 2878ZM640 300L301 2878L-355 2702ZM640 300L-943 2363L-1423 1883ZM640 300L-1762 1295L-1938 639ZM640 300L-1938 -39L-1762 -695ZM640 300L-1423 -1283L-943 -1763ZM640 300L-355 -2102L301 -2278ZM640 300L979 -2278L1635 -2102ZM640 300L2223 -1763L2703 -1283ZM640 300L3042 -695L3218 -39Z" fill="#9FE3EC"/><circle cx="640" cy="300" r="97" fill="#8ADBE6"/><use href="#hsSun" transform="translate(640 300) scale(0.98)" fill="#FFC23D"/>
+<g transform="translate(1 0) scale(-1 1)"><path d="M860 420 L930 330 L1060 300 L1280 280 V440 H860Z" fill="#2E7F6B"/><path d="M860 420 L930 330 L980 372 L960 440 H860Z" fill="#D9A55B"/>
+<rect y="408" width="1280" height="200" fill="#157A9C"/><path d="M0 448h420M120 470h300M860 452h420" stroke="#FFF6E0" stroke-width="6" stroke-linecap="round"/>
+<path d="M0 500 C300 470 700 520 1280 478 V800 H0Z" fill="#FFF6E0"/><path d="M0 516 C300 488 700 534 1280 494 V800 H0Z" fill="#F3C977"/>
+</g><g transform="translate(2559 0) scale(-1 1)"><path d="M860 420 L930 330 L1060 300 L1280 280 V440 H860Z" fill="#2E7F6B"/><path d="M860 420 L930 330 L980 372 L960 440 H860Z" fill="#D9A55B"/>
+<rect y="408" width="1280" height="200" fill="#157A9C"/><path d="M0 448h420M120 470h300M860 452h420" stroke="#FFF6E0" stroke-width="6" stroke-linecap="round"/>
+<path d="M0 500 C300 470 700 520 1280 478 V800 H0Z" fill="#FFF6E0"/><path d="M0 516 C300 488 700 534 1280 494 V800 H0Z" fill="#F3C977"/>
+</g><path d="M860 420 L930 330 L1060 300 L1280 280 V440 H860Z" fill="#2E7F6B"/><path d="M860 420 L930 330 L980 372 L960 440 H860Z" fill="#D9A55B"/>
+<rect y="408" width="1280" height="200" fill="#157A9C"/><path d="M0 448h420M120 470h300M860 452h420" stroke="#FFF6E0" stroke-width="6" stroke-linecap="round"/>
+<path d="M0 500 C300 470 700 520 1280 478 V800 H0Z" fill="#FFF6E0"/><path d="M0 516 C300 488 700 534 1280 494 V800 H0Z" fill="#F3C977"/>
+<!-- a single bay villa (Tim, 19 Dec 2026, 12:14pm: "can we turn it into a single bay villa") --><rect x="724" y="314" width="28" height="6" fill="#8A4B2A"/><rect x="728" y="320" width="20" height="40" fill="#B4532F"/><path d="M572 398 L612 344 H748 L792 398Z" fill="#2E7F6B"/><path d="M630 346V398M652 346V398M674 346V398M696 346V398M718 346V398M740 346V398M762 362V398" stroke="#26705E" stroke-width="2"/><rect x="600" y="398" width="186" height="114" fill="#F4EEE2"/><rect x="498" y="392" width="116" height="120" fill="#F4EEE2"/><path d="M498 404H786M498 413H786M498 422H786M498 431H786M498 440H786M498 449H786M498 458H786M498 467H786M498 476H786M498 485H786M498 494H786M498 503H786" stroke="#E2D8C6" stroke-width="2"/><path d="M486 398 L556 322 L626 398Z" fill="#2E7F6B"/><path d="M490 396 L556 326 L622 396" stroke="#FFF6E0" stroke-width="5" fill="none"/><path d="M556 326V310" stroke="#FFF6E0" stroke-width="3"/><circle cx="556" cy="370" r="8" fill="#FFF6E0"/><circle cx="556" cy="370" r="4" fill="#2E7F6B"/><path d="M502 420 L512 410 H600 L610 420Z" fill="#2E7F6B"/><rect x="508" y="420" width="96" height="76" fill="#FFF6E0"/><rect x="514" y="428" width="20" height="60" fill="#157A9C"/><rect x="540" y="428" width="32" height="60" fill="#157A9C"/><rect x="578" y="428" width="20" height="60" fill="#157A9C"/><path d="M540 456H572M514 456H534M578 456H598" stroke="#FFF6E0" stroke-width="3"/><rect x="504" y="496" width="104" height="6" fill="#FFF6E0"/><rect x="718" y="434" width="46" height="62" fill="#FFF6E0"/><rect x="722" y="438" width="38" height="25" fill="#157A9C"/><rect x="722" y="467" width="38" height="25" fill="#157A9C"/><rect x="646" y="428" width="30" height="7" fill="#8ADBE6"/><rect x="646" y="437" width="30" height="73" fill="#1C8C92"/><circle cx="670" cy="474" r="2.2" fill="#FFCE5C"/><path d="M612 420 Q612 404 628 404 H790 V420Z" fill="#2E7F6B"/><path d="M636 406V420M652 406V420M668 406V420M684 406V420M700 406V420M716 406V420M732 406V420M748 406V420M764 406V420M780 406V420" stroke="#8CCBB8" stroke-width="6"/><rect x="612" y="420" width="178" height="5" fill="#FFF6E0"/><rect x="616" y="420" width="6" height="90" fill="#FFF6E0"/><rect x="700" y="420" width="6" height="90" fill="#FFF6E0"/><rect x="780" y="420" width="6" height="90" fill="#FFF6E0"/><path d="M622 425 L636 425 L622 439Z M700 425 L686 425 L700 439Z M706 425 L720 425 L706 439Z M780 425 L766 425 L780 439Z" fill="#FFF6E0"/><rect x="480" y="510" width="320" height="12" fill="#8A4B2A"/>
+<path d="M826 520 L846 400" stroke="#fff" stroke-width="16" stroke-linecap="round"/><path d="M828 506 L843 414" stroke="#EB4A33" stroke-width="4"/>
+<g transform="translate(1 0) scale(-1 1)"><path d="M0 588 C200 532 420 530 660 530 S1080 536 1280 566 V800 H0Z" fill="#0B2A3A"/></g><g transform="translate(2559 0) scale(-1 1)"><path d="M0 588 C200 532 420 530 660 530 S1080 536 1280 566 V800 H0Z" fill="#0B2A3A"/></g><path d="M0 588 C200 532 420 530 660 530 S1080 536 1280 566 V800 H0Z" fill="#0B2A3A"/></svg><svg class="hs" data-n="2" viewBox="240 190 800 430" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false"><rect x="-1280" width="3840" height="800" fill="#2C2A78"/><path d="M640 300L3218 639L3042 1295ZM640 300L2703 1883L2223 2363ZM640 300L1635 2702L979 2878ZM640 300L301 2878L-355 2702ZM640 300L-943 2363L-1423 1883ZM640 300L-1762 1295L-1938 639ZM640 300L-1938 -39L-1762 -695ZM640 300L-1423 -1283L-943 -1763ZM640 300L-355 -2102L301 -2278ZM640 300L979 -2278L1635 -2102ZM640 300L2223 -1763L2703 -1283ZM640 300L3042 -695L3218 -39Z" fill="#34328A"/><circle cx="640" cy="300" r="97" fill="#2C2A78"/><use href="#hsSun" transform="translate(640 300) scale(0.98)" fill="#FFE7AE"/>
+<g transform="translate(1 0) scale(-1 1)"><g fill="#FFE7AE"><circle cx="120" cy="300" r="3"/><circle cx="260" cy="262" r="4"/><circle cx="410" cy="310" r="3"/><circle cx="1110" cy="270" r="4"/><circle cx="1210" cy="330" r="3"/><circle cx="780" cy="270" r="3"/></g>
+<path d="M0 420 L240 330 L470 390 L760 312 L1040 384 L1280 324 V800 H0Z" fill="#3F4AA8"/>
+<path d="M0 500 C260 420 470 470 700 440 S1100 430 1280 470 V800 H0Z" fill="#1B6F6A"/>
+<g fill="#FFB52E"><rect x="170" y="470" width="9" height="11"/><rect x="230" y="484" width="9" height="11"/><rect x="1090" y="462" width="9" height="11"/><rect x="1160" y="476" width="9" height="11"/></g>
+<ellipse cx="420" cy="500" rx="60" ry="69" fill="#0F4F50"/><ellipse cx="490" cy="514" rx="44" ry="50" fill="#0F4F50"/><ellipse cx="850" cy="500" rx="62" ry="71" fill="#0F4F50"/><ellipse cx="930" cy="512" rx="48" ry="55" fill="#0F4F50"/><ellipse cx="1010" cy="520" rx="32" ry="36" fill="#0F4F50"/>
+</g><g transform="translate(2559 0) scale(-1 1)"><g fill="#FFE7AE"><circle cx="120" cy="300" r="3"/><circle cx="260" cy="262" r="4"/><circle cx="410" cy="310" r="3"/><circle cx="1110" cy="270" r="4"/><circle cx="1210" cy="330" r="3"/><circle cx="780" cy="270" r="3"/></g>
+<path d="M0 420 L240 330 L470 390 L760 312 L1040 384 L1280 324 V800 H0Z" fill="#3F4AA8"/>
+<path d="M0 500 C260 420 470 470 700 440 S1100 430 1280 470 V800 H0Z" fill="#1B6F6A"/>
+<g fill="#FFB52E"><rect x="170" y="470" width="9" height="11"/><rect x="230" y="484" width="9" height="11"/><rect x="1090" y="462" width="9" height="11"/><rect x="1160" y="476" width="9" height="11"/></g>
+<ellipse cx="420" cy="500" rx="60" ry="69" fill="#0F4F50"/><ellipse cx="490" cy="514" rx="44" ry="50" fill="#0F4F50"/><ellipse cx="850" cy="500" rx="62" ry="71" fill="#0F4F50"/><ellipse cx="930" cy="512" rx="48" ry="55" fill="#0F4F50"/><ellipse cx="1010" cy="520" rx="32" ry="36" fill="#0F4F50"/>
+</g><g fill="#FFE7AE"><circle cx="120" cy="300" r="3"/><circle cx="260" cy="262" r="4"/><circle cx="410" cy="310" r="3"/><circle cx="1110" cy="270" r="4"/><circle cx="1210" cy="330" r="3"/><circle cx="780" cy="270" r="3"/></g>
+<path d="M0 420 L240 330 L470 390 L760 312 L1040 384 L1280 324 V800 H0Z" fill="#3F4AA8"/>
+<path d="M0 500 C260 420 470 470 700 440 S1100 430 1280 470 V800 H0Z" fill="#1B6F6A"/>
+<g fill="#FFB52E"><rect x="170" y="470" width="9" height="11"/><rect x="230" y="484" width="9" height="11"/><rect x="1090" y="462" width="9" height="11"/><rect x="1160" y="476" width="9" height="11"/></g>
+<ellipse cx="420" cy="500" rx="60" ry="69" fill="#0F4F50"/><ellipse cx="490" cy="514" rx="44" ry="50" fill="#0F4F50"/><ellipse cx="850" cy="500" rx="62" ry="71" fill="#0F4F50"/><ellipse cx="930" cy="512" rx="48" ry="55" fill="#0F4F50"/><ellipse cx="1010" cy="520" rx="32" ry="36" fill="#0F4F50"/>
+<rect x="520" y="420" width="240" height="100" fill="#B4532F"/><path d="M500 424 L548 356 H732 L780 424Z" fill="#171545"/><rect x="560" y="330" width="26" height="46" fill="#B4532F"/>
+<rect x="540" y="440" width="76" height="52" fill="#FFCE5C"/><path d="M565 440V492M591 440V492" stroke="#171545" stroke-width="4"/><path d="M636 520V462a20 20 0 0 1 40 0V520Z" fill="#171545"/><rect x="698" y="440" width="44" height="52" fill="#FFCE5C"/><path d="M720 440V492" stroke="#171545" stroke-width="4"/>
+<g transform="translate(1 0) scale(-1 1)"><path d="M0 610 C260 540 470 560 660 556 S1080 560 1280 600 V800 H0Z" fill="#0B2A3A"/></g><g transform="translate(2559 0) scale(-1 1)"><path d="M0 610 C260 540 470 560 660 556 S1080 560 1280 600 V800 H0Z" fill="#0B2A3A"/></g><path d="M0 610 C260 540 470 560 660 556 S1080 560 1280 600 V800 H0Z" fill="#0B2A3A"/></svg></template>
 
 <section class="band" id="reviewBand" hidden style="padding-bottom:0"><div class="wrap" id="review"></div></section>
 
@@ -288,7 +456,7 @@ footer { font-size: 14.5px; color: var(--muted); }
   <div class="note" id="aboutMe"></div>
 </div></section>
 
-<footer class="band" style="padding-top:0"><div class="wrap" id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></footer>
+<footer class="band"><div class="wrap"><svg class="pw" aria-label="Powered by McGuire Real Estate" viewBox="0 0 106.67 19.66" role="img"><path transform="translate(-0.47 11.4)" d="M0.465 0.000V-4.321H1.800Q2.511 -4.321 2.881 -4.011Q3.251 -3.700 3.251 -3.090Q3.251 -2.480 2.877 -2.158Q2.504 -1.835 1.800 -1.835H1.090V0.000ZM1.090 -2.396H1.736Q2.153 -2.396 2.386 -2.559Q2.620 -2.723 2.620 -3.083Q2.620 -3.435 2.394 -3.595Q2.168 -3.756 1.736 -3.756H1.090ZM5.240 0.053Q4.807 0.053 4.466 -0.149Q4.124 -0.352 3.930 -0.712Q3.735 -1.072 3.735 -1.532Q3.735 -1.991 3.927 -2.349Q4.119 -2.706 4.461 -2.908Q4.803 -3.110 5.240 -3.110Q5.678 -3.110 6.014 -2.908Q6.350 -2.706 6.545 -2.349Q6.739 -1.991 6.739 -1.531Q6.739 -1.073 6.545 -0.715Q6.351 -0.357 6.012 -0.152Q5.673 0.053 5.240 0.053ZM5.241 -0.482Q5.514 -0.482 5.714 -0.612Q5.914 -0.742 6.022 -0.978Q6.131 -1.214 6.131 -1.532Q6.131 -1.855 6.022 -2.090Q5.914 -2.325 5.714 -2.452Q5.514 -2.579 5.241 -2.579Q4.961 -2.579 4.759 -2.450Q4.557 -2.320 4.448 -2.088Q4.339 -1.855 4.339 -1.532Q4.339 -1.214 4.448 -0.978Q4.557 -0.742 4.759 -0.612Q4.961 -0.482 5.241 -0.482ZM8.091 0.000 7.173 -3.057H7.818L8.402 -0.923L9.076 -3.057H9.605L10.278 -0.935L10.869 -3.057H11.515L10.591 0.000H10.039L9.343 -2.205L8.650 0.000ZM13.407 0.053Q13.035 0.053 12.760 -0.070Q12.484 -0.193 12.306 -0.412Q12.127 -0.631 12.039 -0.913Q11.950 -1.195 11.950 -1.508Q11.950 -1.818 12.036 -2.106Q12.122 -2.393 12.294 -2.619Q12.466 -2.845 12.732 -2.977Q12.998 -3.110 13.357 -3.110Q13.712 -3.110 13.972 -2.989Q14.233 -2.868 14.401 -2.656Q14.569 -2.444 14.652 -2.176Q14.735 -1.908 14.735 -1.614Q14.735 -1.582 14.732 -1.497Q14.729 -1.411 14.716 -1.337H12.554Q12.576 -0.930 12.809 -0.709Q13.041 -0.489 13.424 -0.489Q13.682 -0.489 13.888 -0.574Q14.094 -0.658 14.267 -0.839L14.639 -0.450Q14.457 -0.274 14.269 -0.163Q14.080 -0.052 13.873 0.001Q13.665 0.053 13.407 0.053ZM14.135 -1.643Q14.147 -1.693 14.151 -1.742Q14.156 -1.792 14.156 -1.840Q14.156 -1.983 14.105 -2.120Q14.054 -2.257 13.957 -2.366Q13.859 -2.475 13.713 -2.539Q13.567 -2.603 13.371 -2.603Q13.117 -2.603 12.938 -2.489Q12.758 -2.375 12.662 -2.190Q12.565 -2.005 12.546 -1.787H14.336ZM15.440 0.000V-3.057H16.051V-2.234L15.919 -2.210Q15.955 -2.480 16.112 -2.682Q16.269 -2.884 16.485 -2.997Q16.702 -3.110 16.914 -3.110Q17.060 -3.110 17.193 -3.076Q17.327 -3.042 17.468 -2.961L17.170 -2.416Q17.098 -2.454 16.994 -2.481Q16.890 -2.507 16.793 -2.507Q16.653 -2.507 16.517 -2.455Q16.382 -2.403 16.273 -2.293Q16.165 -2.184 16.106 -2.001Q16.080 -1.915 16.065 -1.776Q16.049 -1.638 16.049 -1.393V0.000ZM19.315 0.053Q18.943 0.053 18.668 -0.070Q18.393 -0.193 18.214 -0.412Q18.036 -0.631 17.947 -0.913Q17.858 -1.195 17.858 -1.508Q17.858 -1.818 17.945 -2.106Q18.031 -2.393 18.203 -2.619Q18.374 -2.845 18.640 -2.977Q18.906 -3.110 19.266 -3.110Q19.621 -3.110 19.881 -2.989Q20.141 -2.868 20.309 -2.656Q20.477 -2.444 20.560 -2.176Q20.644 -1.908 20.644 -1.614Q20.644 -1.582 20.640 -1.497Q20.637 -1.411 20.625 -1.337H18.462Q18.485 -0.930 18.717 -0.709Q18.950 -0.489 19.333 -0.489Q19.591 -0.489 19.797 -0.574Q20.002 -0.658 20.176 -0.839L20.548 -0.450Q20.366 -0.274 20.177 -0.163Q19.989 -0.052 19.781 0.001Q19.573 0.053 19.315 0.053ZM20.043 -1.643Q20.056 -1.693 20.060 -1.742Q20.064 -1.792 20.064 -1.840Q20.064 -1.983 20.014 -2.120Q19.963 -2.257 19.865 -2.366Q19.768 -2.475 19.622 -2.539Q19.475 -2.603 19.280 -2.603Q19.025 -2.603 18.846 -2.489Q18.667 -2.375 18.570 -2.190Q18.474 -2.005 18.455 -1.787H20.244ZM22.567 0.053Q22.155 0.053 21.849 -0.154Q21.543 -0.362 21.374 -0.722Q21.206 -1.083 21.206 -1.531Q21.206 -2.021 21.389 -2.375Q21.571 -2.728 21.881 -2.919Q22.191 -3.110 22.567 -3.110Q22.843 -3.110 23.068 -3.000Q23.292 -2.889 23.448 -2.691Q23.605 -2.492 23.664 -2.226L23.512 -2.174V-4.321H24.114V0.000H23.512V-0.880L23.689 -0.873Q23.610 -0.574 23.447 -0.367Q23.285 -0.160 23.061 -0.053Q22.837 0.053 22.567 0.053ZM22.694 -0.505Q22.956 -0.505 23.151 -0.634Q23.347 -0.764 23.455 -0.996Q23.564 -1.228 23.564 -1.531Q23.564 -1.835 23.455 -2.066Q23.347 -2.298 23.151 -2.427Q22.956 -2.557 22.694 -2.557Q22.434 -2.557 22.236 -2.428Q22.037 -2.299 21.926 -2.068Q21.815 -1.836 21.815 -1.531Q21.815 -1.226 21.926 -0.994Q22.037 -0.763 22.236 -0.634Q22.434 -0.505 22.694 -0.505ZM28.123 0.053Q27.853 0.053 27.627 -0.053Q27.400 -0.160 27.241 -0.367Q27.082 -0.574 27.001 -0.873L27.178 -0.880V0.000H26.576V-4.321H27.178V-2.174L27.026 -2.216Q27.090 -2.482 27.244 -2.683Q27.398 -2.884 27.623 -2.997Q27.848 -3.110 28.123 -3.110Q28.500 -3.110 28.810 -2.919Q29.119 -2.728 29.301 -2.375Q29.483 -2.021 29.483 -1.531Q29.483 -1.083 29.315 -0.722Q29.147 -0.362 28.841 -0.154Q28.535 0.053 28.123 0.053ZM27.995 -0.505Q28.257 -0.505 28.455 -0.634Q28.653 -0.763 28.764 -0.994Q28.875 -1.226 28.875 -1.531Q28.875 -1.836 28.764 -2.068Q28.653 -2.299 28.455 -2.428Q28.257 -2.557 27.995 -2.557Q27.735 -2.557 27.539 -2.427Q27.343 -2.298 27.235 -2.066Q27.126 -1.835 27.126 -1.531Q27.126 -1.228 27.235 -0.996Q27.343 -0.764 27.539 -0.634Q27.735 -0.505 27.995 -0.505ZM30.475 1.260 31.071 -0.177 29.893 -3.057H30.559L31.393 -0.785L32.236 -3.057H32.893L31.134 1.260Z" fill="#FFF6E0"/><g transform="translate(35.94 -1.60)"><circle cx="10.23" cy="11.43" r="9.45" fill="#fff"/><path d="M14.148 7.059C13.438 7.059 12.828 6.562 12.828 5.801C12.828 5.023 13.438 4.527 14.148 4.527C14.859 4.527 15.469 5.023 15.469 5.801C15.469 6.562 14.859 7.059 14.148 7.059ZM15.148 17.082H12.699V11.816L11.938 12.844L10.664 11.02L12.855 7.895H15.148V17.082ZM10.262 15.109H10.199L7.75 11.816V17.082H5.312V7.895H7.625L11.492 13.445L10.262 15.109ZM6.312 4.527C7.027 4.527 7.633 5.023 7.633 5.801C7.633 6.562 7.027 7.059 6.312 7.059C5.602 7.059 4.992 6.562 4.992 5.801C4.992 5.023 5.602 4.527 6.312 4.527ZM10.23 1.602C4.852 1.602 0.492 6.004 0.492 11.434C0.492 16.863 4.852 21.266 10.23 21.266C15.613 21.266 19.973 16.863 19.973 11.434C19.973 6.004 15.613 1.602 10.23 1.602" fill="#CA283C" fill-rule="evenodd"/><path d="M26.945 10.968 29.476 7.39V13.109H32.007V3.14H29.632L26.913 7.203L24.21 3.14H21.804V13.109H24.335V7.39L26.882 10.968H26.945ZM26.945 10.968M32.402 9.453C32.402 11.812 34.012 13.265 36.184 13.265C36.918 13.265 37.606 13.125 38.121 12.75V10.609C37.652 10.953 37.152 11.125 36.559 11.125C35.637 11.125 34.887 10.562 34.887 9.453C34.887 8.359 35.637 7.781 36.559 7.781C37.152 7.781 37.652 7.968 38.121 8.296V6.156C37.606 5.781 36.918 5.64 36.184 5.64C34.012 5.64 32.402 7.109 32.402 9.453ZM32.402 9.453M43.672 10.953C42.172 10.953 41.156 9.843 41.156 8.156C41.156 6.437 42.281 5.375 43.844 5.375C45.062 5.375 45.953 5.734 46.719 6.296V3.765C45.984 3.281 44.953 2.984 43.844 2.984C40.719 2.984 38.578 5.031 38.578 8.156C38.578 11.156 40.5 13.265 43.594 13.265C44.969 13.265 46.234 12.859 47.234 11.937V7.546H43.515V9.625H44.953V10.593C44.625 10.843 44.187 10.953 43.672 10.953ZM43.672 10.953M54.788 5.796H52.272V10.234C52.131 10.734 51.694 11.046 51.241 11.046C50.584 11.046 50.303 10.609 50.303 10V5.796H47.788V10.593C47.788 12.218 48.741 13.265 50.334 13.265C51.147 13.265 51.881 12.937 52.272 12.468V13.109H54.788V5.796ZM54.788 5.796M58.024 5.796H55.493V13.109H58.024V5.796ZM58.196 3.828C58.196 2.984 57.54 2.437 56.774 2.437C55.993 2.437 55.336 2.984 55.336 3.828C55.336 4.656 55.993 5.187 56.774 5.187C57.54 5.187 58.196 4.656 58.196 3.828ZM58.196 3.828M63.601 5.765C63.492 5.703 63.242 5.64 62.914 5.64C62.195 5.64 61.633 5.968 61.273 6.453V5.796H58.742V13.109H61.273V8.828C61.398 8.296 61.867 8 62.554 8C62.961 8 63.304 8.062 63.601 8.218V5.765ZM63.601 5.765M70.711 10.046V9.296C70.711 7.125 69.57 5.64 67.32 5.64C65.32 5.64 63.82 7.218 63.82 9.5C63.82 11.859 65.383 13.265 67.711 13.265C68.758 13.265 69.633 13.046 70.195 12.625V10.687C69.477 11.125 68.883 11.281 68.117 11.281C67.18 11.281 66.461 10.921 66.258 10.046H70.711ZM67.414 7.578C68.024 7.578 68.399 8 68.461 8.609H66.289C66.461 7.953 66.867 7.578 67.414 7.578ZM67.414 7.578M38.386 18.397 39.464 19.991H39.808L38.714 18.382C39.277 18.304 39.636 17.96 39.636 17.382C39.636 16.726 39.183 16.366 38.48 16.366H37.245V19.991H37.542V18.397H38.386ZM37.542 16.632H38.464C39.011 16.632 39.339 16.897 39.339 17.382C39.339 17.851 39.011 18.132 38.464 18.132H37.542V16.632ZM37.542 16.632M40.688 16.366V19.991H42.906V19.71H40.969V18.257H42.719V17.976H40.969V16.647H42.906V16.366H40.688ZM40.688 16.366M45.009 16.366 43.603 19.991H43.9L44.353 18.804H45.947L46.415 19.991H46.712L45.29 16.366H45.009ZM45.15 16.757 45.837 18.522H44.462L45.15 16.757ZM45.15 16.757M47.549 19.991H49.783V19.71H47.846V16.366H47.549V19.991ZM47.549 19.991M52.247 16.366V19.991H54.466V19.71H52.528V18.257H54.278V17.976H52.528V16.647H54.466V16.366H52.247ZM52.247 16.366M55.256 19.679C55.491 19.897 55.881 20.038 56.366 20.038C57.022 20.038 57.491 19.663 57.491 19.085C57.491 18.616 57.256 18.351 56.725 18.132L56.178 17.882C55.787 17.741 55.553 17.585 55.553 17.226C55.553 16.804 55.897 16.585 56.35 16.585C56.756 16.585 57.069 16.726 57.35 16.96V16.616C57.084 16.429 56.709 16.319 56.35 16.319C55.756 16.319 55.256 16.616 55.256 17.226C55.256 17.788 55.662 18.007 56.037 18.163L56.553 18.382C56.991 18.569 57.194 18.726 57.194 19.085C57.194 19.507 56.881 19.772 56.366 19.772C55.944 19.772 55.6 19.647 55.256 19.335V19.679ZM55.256 19.679M58.149 16.647H59.446V19.991H59.743V16.647H61.071V16.366H58.149V16.647ZM58.149 16.647M62.74 16.366 61.334 19.991H61.631L62.084 18.804H63.677L64.146 19.991H64.443L63.021 16.366H62.74ZM62.881 16.757 63.568 18.522H62.193L62.881 16.757ZM62.881 16.757M64.712 16.647H66.009V19.991H66.306V16.647H67.634V16.366H64.712V16.647ZM64.712 16.647M68.511 16.366V19.991H70.73V19.71H68.793V18.257H70.543V17.976H68.793V16.647H70.73V16.366H68.511ZM68.511 16.366" fill="#FFF6E0"/></g></svg><div id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></div></footer>
 
 <script>
 // A shared photo viewer (Tim, 30 November 2026: "click a photo to open a carousel overlay"), built once so any page can use it. Behaviour
@@ -743,10 +911,27 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   const main = $('main');
 
   /* ───────── around the report: header, review, about, footer ───────── */
-  function look(l) {
-    l = l || {};
-    const h = l.header, hero = $('hero');
-    if (h && h.video && !hero.querySelector('video')) {
+  // the look switch (Tim, 19 Dec 2026; look.js, built in): elegant is the page as it was, with the header video; fun is the poster look, a flat
+  // band in the sky of the hour (New Zealand clock, as on the front page: 5am to noon, noon to 9pm, 9pm to 5am) with that hour's scene at its
+  // foot. In fun the video is not loaded at all, and one already loading is stopped and taken out.
+  let HDR = null;
+  const skyNow = () => { const h = Number(new Intl.DateTimeFormat('en-NZ', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Pacific/Auckland' }).format(new Date())) % 24; return h >= 21 || h < 5 ? 2 : h < 12 ? 0 : 1; };
+  const isFun = () => !!window.DS_LOOK && window.DS_LOOK.get() === 'fun';
+  function heroScene() {
+    const hero = $('hero'), at = $('heroScene');
+    at.textContent = '';
+    if (!isFun()) { hero.removeAttribute('data-sky'); return; }
+    const n = skyNow(); hero.setAttribute('data-sky', String(n));
+    at.appendChild($('heroScenes').content.children[n].cloneNode(true));
+  }
+  function heroMedia() {
+    const hero = $('hero'), v = hero.querySelector('video'), h = HDR;
+    if (isFun() || !(h && h.video)) {
+      if (v) { v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); }
+      hero.querySelectorAll('video, .poster, .credit, .vbtn').forEach(e => e.remove());
+      return;
+    }
+    if (!v) {
       const still = h.still ? `<img class="poster" src="${esc(h.still)}" alt="Dunedin from the air">` : '';
       const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
       hero.insertAdjacentHTML('afterbegin', still + `<video id="heroVid" src="${esc(h.video)}"${h.still ? ` poster="${esc(h.still)}"` : ''}${quiet ? '' : ' autoplay'} muted loop playsinline preload="metadata" aria-hidden="true"></video>`);
@@ -755,6 +940,12 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       b.addEventListener('click', () => { if (v.paused) v.play().catch(() => { }); else v.pause(); });
       v.addEventListener('play', lab); v.addEventListener('pause', lab); lab();
     }
+  }
+  document.addEventListener('ds-look', () => { heroMedia(); heroScene(); });
+  heroScene();
+  function look(l) {
+    l = l || {};
+    const h = HDR = l.header || null; heroMedia();
     const r = l.review;
     if (r && r.body) {
       $('review').innerHTML = `<figure class="tq"><div class="stars" role="img" aria-label="Rated 5 out of 5">★★★★★</div><blockquote>“${esc(r.body)}”</blockquote><figcaption><strong>${esc(r.reviewer)}</strong> · Google review${r.on ? ', ' + esc(nz(r.on, { month: 'long', year: 'numeric' })) : ''}</figcaption></figure>`;

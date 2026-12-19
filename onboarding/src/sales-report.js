@@ -65,10 +65,27 @@
   const main = $('main');
 
   /* ───────── around the report: header, review, about, footer ───────── */
-  function look(l) {
-    l = l || {};
-    const h = l.header, hero = $('hero');
-    if (h && h.video && !hero.querySelector('video')) {
+  // the look switch (Tim, 19 Dec 2026; look.js, built in): elegant is the page as it was, with the header video; fun is the poster look, a flat
+  // band in the sky of the hour (New Zealand clock, as on the front page: 5am to noon, noon to 9pm, 9pm to 5am) with that hour's scene at its
+  // foot. In fun the video is not loaded at all, and one already loading is stopped and taken out.
+  let HDR = null;
+  const skyNow = () => { const h = Number(new Intl.DateTimeFormat('en-NZ', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Pacific/Auckland' }).format(new Date())) % 24; return h >= 21 || h < 5 ? 2 : h < 12 ? 0 : 1; };
+  const isFun = () => !!window.DS_LOOK && window.DS_LOOK.get() === 'fun';
+  function heroScene() {
+    const hero = $('hero'), at = $('heroScene');
+    at.textContent = '';
+    if (!isFun()) { hero.removeAttribute('data-sky'); return; }
+    const n = skyNow(); hero.setAttribute('data-sky', String(n));
+    at.appendChild($('heroScenes').content.children[n].cloneNode(true));
+  }
+  function heroMedia() {
+    const hero = $('hero'), v = hero.querySelector('video'), h = HDR;
+    if (isFun() || !(h && h.video)) {
+      if (v) { v.pause(); v.removeAttribute('src'); v.removeAttribute('poster'); v.load(); }
+      hero.querySelectorAll('video, .poster, .credit, .vbtn').forEach(e => e.remove());
+      return;
+    }
+    if (!v) {
       const still = h.still ? `<img class="poster" src="${esc(h.still)}" alt="Dunedin from the air">` : '';
       const quiet = matchMedia('(prefers-reduced-motion: reduce)').matches;
       hero.insertAdjacentHTML('afterbegin', still + `<video id="heroVid" src="${esc(h.video)}"${h.still ? ` poster="${esc(h.still)}"` : ''}${quiet ? '' : ' autoplay'} muted loop playsinline preload="metadata" aria-hidden="true"></video>`);
@@ -77,6 +94,12 @@
       b.addEventListener('click', () => { if (v.paused) v.play().catch(() => { }); else v.pause(); });
       v.addEventListener('play', lab); v.addEventListener('pause', lab); lab();
     }
+  }
+  document.addEventListener('ds-look', () => { heroMedia(); heroScene(); });
+  heroScene();
+  function look(l) {
+    l = l || {};
+    const h = HDR = l.header || null; heroMedia();
     const r = l.review;
     if (r && r.body) {
       $('review').innerHTML = `<figure class="tq"><div class="stars" role="img" aria-label="Rated 5 out of 5">★★★★★</div><blockquote>“${esc(r.body)}”</blockquote><figcaption><strong>${esc(r.reviewer)}</strong> · Google review${r.on ? ', ' + esc(nz(r.on, { month: 'long', year: 'numeric' })) : ''}</figcaption></figure>`;
