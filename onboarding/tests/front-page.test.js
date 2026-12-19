@@ -18,6 +18,7 @@
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), DIR = path.join(ROOT, 'front');
 const page0 = fs.readFileSync(path.join(DIR, 'index.html'), 'utf8');
+const DEF = 'a beautiful Dunedin thing, especially in reference to a gorgeous property or day. Or wave. Or view. Or pretty much anything from Dunedin.';   // Tim, 19 Dec 2026, 1:45pm
 const errs = [], out = {}; const expect = (c, m) => { if (!c) errs.push(m); };
 const SB = (/sb: '(https:\/\/[a-z0-9]+\.supabase\.co)'/.exec(page0) || [])[1];
 const URL0 = 'https://packages.dunnerstunner.co.nz/front/';
@@ -286,7 +287,9 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await p.$eval('.mood-btn', e => e.tagName === 'BUTTON' && e.type === 'button'), 'look: the switch is a real button');
       expect(await p.getAttribute('.doors a', 'href') === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'look: before any choice the report link carries no look');
       expect(!(await p.evaluate(() => localStorage.getItem('ds-look'))), 'look: nothing is stored until they choose');
-      expect(await gone(p, '.tagline') && await gone(p, '.s-logo'), 'look: the tagline and the McGuire logo are not shown in fun');
+      expect(await gone(p, '.s-logo'), 'look: the McGuire logo is not shown in fun');
+      const d = await p.evaluate(() => { const e = document.getElementById('def'), w = document.querySelector('.wm').getBoundingClientRect(), r = e.getBoundingClientRect(); return { t: e.innerText.replace(/\s+/g, ' ').trim(), pos: getComputedStyle(e.querySelector('.pos')).fontStyle, vis: getComputedStyle(e).display, inside: r.left >= w.left - 1 && r.right <= w.right + 1, below: r.top >= w.bottom - 1 }; });
+      expect(d.t === 'noun ' + DEF && d.pos === 'italic' && d.vis !== 'none' && d.inside && d.below, 'fun: the definition under the name, in his words, no wider than the name: ' + JSON.stringify(d));
       expect(s.reqs.every(u => !/cormorant|barlow|logo-(light|dark)/.test(u)), 'look: fun visitors download none of the elegant fonts or logos: ' + s.reqs.filter(u => /cormorant|barlow|logo-/.test(u)).join(' '));
       const st = await p.evaluate(() => WX.state());
       expect(st.look === 'fun' && st.running, 'look: the weather runs in fun: ' + JSON.stringify(st));
@@ -314,7 +317,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
         const sc = document.querySelector('.scene.on'), kids = [...sc.children].slice(0, 4).map(k => getComputedStyle(k).display);
         const shapes = [...sc.querySelectorAll(':scope > path:nth-child(n+5), :scope > rect:nth-child(n+5)')].slice(0, 6).map(k => { const c = getComputedStyle(k); return [c.fill, c.stroke, c.strokeWidth, c.vectorEffect]; });
         return { bg: g('main', 'backgroundColor'), htmlBg: getComputedStyle(document.documentElement).backgroundColor, wmFont: g('.wm', 'fontFamily'), wmW: g('.wm', 'fontWeight'), wmH: r('.wm').height, wmFs: parseFloat(g('.wm', 'fontSize')),
-          spans: [...document.querySelectorAll('.wm span')].map(x => getComputedStyle(x).display).join(), tag: document.querySelector('.tagline').innerText, tagFont: g('.tagline', 'fontFamily'), tagStyle: g('.tagline', 'fontStyle'), tagColor: g('.tagline', 'color'), tagAlign: g('.tagline', 'textAlign'),
+          spans: [...document.querySelectorAll('.wm span')].map(x => getComputedStyle(x).display).join(), tag: document.getElementById('def').innerText.replace(/\s+/g, ' ').trim(), tagFont: g('.def', 'fontFamily'), tagStyle: g('.def .pos', 'fontStyle'), posFont: g('.def .pos', 'fontFamily'), tagColor: g('.def', 'color'), tagAlign: g('.def', 'textAlign'),
           lead: getComputedStyle(document.querySelector('#stunners .lead')).display, say: g('.say', 'fontFamily'), sayW: g('.say', 'fontWeight'), kids, shapes, op: g('.scene.on', 'opacity'),
           door: [g('.doors a', 'backgroundColor'), g('.doors a', 'color'), g('.doors a', 'borderRadius'), g('.doors a', 'fontFamily'), g('.doors a', 'fontWeight')], door2: [g('.doors button', 'backgroundColor'), g('.doors button', 'borderTopColor'), g('.doors button', 'borderTopWidth'), g('.doors button', 'borderRadius')],
           card: [g('.card', 'backgroundColor'), g('.card', 'borderTopColor'), g('.card', 'borderTopWidth')], foot: [g('.foot', 'backgroundColor'), g('.foot', 'borderTopWidth'), g('.foot p', 'color')], footSvg: getComputedStyle(document.querySelector('.foot svg path[fill="#FFF6E0"]')).fill,
@@ -324,8 +327,8 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       });
       expect(e.bg === 'rgb(247, 245, 242)' && e.htmlBg === 'rgb(247, 245, 242)', 'elegant: the appraisal page colour behind it: ' + e.bg);
       expect(/Cormorant/.test(e.wmFont) && e.wmW === '500' && e.spans === 'inline,inline' && e.wmH < e.wmFs * 1.4, 'elegant: the name in Cormorant 500 on one line: ' + JSON.stringify([e.wmFont, e.wmW, e.spans, e.wmH, e.wmFs]));
-      expect(e.tag === 'Every home is somebody’s stunner.' && /Cormorant/.test(e.tagFont) && e.tagStyle === 'italic' && e.tagColor === 'rgb(110, 106, 101)' && e.tagAlign === 'center', 'elegant: the tagline under the name, Cormorant italic, muted, centred: ' + JSON.stringify([e.tag, e.tagStyle, e.tagColor, e.tagAlign]));
-      expect(e.lead === 'none' && /Cormorant/.test(e.say) && e.sayW === '500', 'elegant: the gold lead line is gone and the Who-do line is Cormorant 500');
+      expect(e.tag === 'noun ' + DEF && /Barlow/.test(e.tagFont) && /Cormorant/.test(e.posFont) && e.tagStyle === 'italic' && e.tagColor === 'rgb(110, 106, 101)' && e.tagAlign === 'center', 'elegant: the definition under the name, Barlow, muted, centred, noun in Cormorant italic: ' + JSON.stringify([e.tag, e.tagFont, e.tagStyle, e.tagColor, e.tagAlign]));
+      expect(e.lead !== 'none' && /Cormorant/.test(e.say) && e.sayW === '500', 'elegant: the lead line stays above the Who-do line, which is Cormorant 500');
       expect(e.kids.every(d => d === 'none'), 'elegant: the sky, rays, sun and cut-out sun mark are hidden: ' + e.kids);
       expect(e.shapes.length > 3 && e.shapes.every(x => x[0] === 'none' && x[1] === 'rgb(43, 42, 40)' && x[2] === '1.2px' && x[3] === 'non-scaling-stroke'), 'elegant: every other shape is a 1.2px ink line, no fill: ' + JSON.stringify(e.shapes.slice(0, 2)));
       expect(Math.abs(Number(e.op) - 0.42) < 0.01, 'elegant: the drawing is faint: ' + e.op);
@@ -368,7 +371,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       await p.waitForTimeout(1200);
       const rain = await p.evaluate(() => { const c = document.querySelector('canvas.wxc'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
       expect(rain > 50, 'fun again: the rain falls: ' + rain);
-      expect(await p.evaluate(() => getComputedStyle(document.querySelector('.s-logo')).display) === 'none' && await gone(p, '.tagline'), 'fun again: no elegant logo or tagline');
+      expect(await p.evaluate(() => getComputedStyle(document.querySelector('.s-logo')).display) === 'none' , 'fun again: no elegant logo');
       expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
       await s.ctx.close();
     }
@@ -417,7 +420,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const fun = await p.evaluate(() => ({ bg: getComputedStyle(document.documentElement).backgroundColor, main: getComputedStyle(document.querySelector('main')).backgroundColor, door: getComputedStyle(document.querySelector('.doors a')).backgroundColor }));
       expect(fun.bg === 'rgb(11, 42, 58)' && fun.door === 'rgb(255, 181, 46)', 'dark: the fun poster is the same as in light: ' + JSON.stringify(fun));
       await p.click('.mood-btn'); await p.mouse.move(200, 500); await p.evaluate(() => document.fonts.ready);
-      const e = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { bg: g('main', 'backgroundColor'), htmlBg: g('html', 'backgroundColor'), wm: g('.wm', 'color'), muted: g('.tagline', 'color'), door: [g('.doors a', 'backgroundColor'), g('.doors a', 'color')], door2: [g('.doors button', 'backgroundColor'), g('.doors button', 'color'), g('.doors button', 'borderTopColor')], card: g('.card', 'backgroundColor'), line: g('.card', 'borderTopColor'), foot: g('.foot', 'borderTopColor'), logo: document.querySelector('.s-logo img').currentSrc.split('/').pop(), btn: [g('.mood-btn', 'backgroundColor'), g('.mood-btn', 'color')], svg: getComputedStyle(document.querySelectorAll('.scene.on > path')[4]).stroke }; });
+      const e = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { bg: g('main', 'backgroundColor'), htmlBg: g('html', 'backgroundColor'), wm: g('.wm', 'color'), muted: g('.def', 'color'), door: [g('.doors a', 'backgroundColor'), g('.doors a', 'color')], door2: [g('.doors button', 'backgroundColor'), g('.doors button', 'color'), g('.doors button', 'borderTopColor')], card: g('.card', 'backgroundColor'), line: g('.card', 'borderTopColor'), foot: g('.foot', 'borderTopColor'), logo: document.querySelector('.s-logo img').currentSrc.split('/').pop(), btn: [g('.mood-btn', 'backgroundColor'), g('.mood-btn', 'color')], svg: getComputedStyle(document.querySelectorAll('.scene.on > path')[4]).stroke }; });
       expect(e.bg === 'rgb(24, 23, 22)' && e.htmlBg === 'rgb(24, 23, 22)' && e.wm === 'rgb(242, 238, 233)' && e.muted === 'rgb(168, 162, 155)', 'dark elegant: page, ink and muted colours: ' + JSON.stringify([e.bg, e.wm, e.muted]));
       expect(e.door[0] === 'rgb(240, 100, 76)' && e.door[1] === 'rgb(24, 23, 22)', 'dark elegant: the report door is the lighter red with dark text: ' + e.door);
       expect(e.door2[0] === 'rgb(34, 33, 32)' && e.door2[1] === 'rgb(242, 238, 233)' && e.card === 'rgb(34, 33, 32)' && e.line === 'rgb(58, 56, 53)' && e.foot === 'rgb(58, 56, 53)', 'dark elegant: surfaces and lines: ' + JSON.stringify([e.door2, e.card, e.line]));
@@ -457,9 +460,10 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await noScroll(p), `look ${look} ${scheme} ${w} x ${h}, Ask Tim open: no sideways scroll`);
       await p.click('#ask');
       const r = await p.evaluate(() => { const b = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
-        return { btn: b(document.querySelector('.mood-btn')), wm: b(document.querySelector('.wm')), tag: b(document.querySelector('.tagline')), logo: b(document.querySelector('.s-logo')), pauses: [...document.querySelectorAll('.wxpause')].map(b) }; });
+        return { btn: b(document.querySelector('.mood-btn')), wm: b(document.querySelector('.wm')), tag: b(document.getElementById('def')), logo: b(document.querySelector('.s-logo')), pauses: [...document.querySelectorAll('.wxpause')].map(b) }; });
       expect(r.btn.height >= 40 && r.btn.left >= 0 && r.btn.right <= w, `look ${look} ${w}: the button is 40px high and on screen`);
       expect(!overlap(r.btn, r.wm), `look ${look} ${scheme} ${w} x ${h}: the button does not cover the name: ${JSON.stringify([r.btn, r.wm])}`);
+      expect(!overlap(r.btn, r.tag) && r.tag.height > 0, `look ${look} ${scheme} ${w} x ${h}: the definition shows and the button does not cover it`);
       if (look === 'fun') expect(r.pauses.length === 2 && r.pauses.every(x => !overlap(r.btn, x)), `look fun ${w}: the weather buttons do not collide with the switch`);
       if (look === 'elegant') expect(!overlap(r.btn, r.logo) && r.logo.width > 0 && !overlap(r.logo, r.wm), `look elegant ${w}: the logo and the switch do not collide, or cover the name`);
       expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
