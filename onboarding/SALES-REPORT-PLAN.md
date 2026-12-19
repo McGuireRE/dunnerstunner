@@ -341,6 +341,20 @@ After the independent review of the follow-up (19 December 2026, same branch; st
 - The suburb of a typed address, and the "different home" note, as above.
 - The trail starts once for the sign-ups already opened.
 - The Relab run note allows a structure-only look at Relab's page on the watched first run only.
+After the second independent review (19 December 2026, same branch; still nothing applied or deployed):
+- Tim's own words on a trail step make it his own step. Changing the words of the trail's step in "Change the next step" turns it into
+  an ordinary step of his (as if he had set it himself): "I've connected" and closing leave it open, and ticking it makes no "Week
+  check"; the trail ends there. Moving only the day keeps it the trail's, and the trail carries on. A lead whose trail step he reworded
+  never starts the trail again when the same person signs up again.
+- A safety net for the trail's stop: in two rare cases (another tap holding the step for more than about 2 seconds and then failing,
+  or finishing at just the wrong moment) a closed or connected lead could keep its trail step open. Every later trail tick and every
+  later close or "I've connected" now ticks any such step done, without ever waiting.
+- Faster "Where people look from" and Leads cards: the Sales library's suburb list is read once per screen, not once per person per
+  suburb (about 25 ms for 400 sign-ups on the stand-in, against about 0.7 s before).
+- Odd suburbs: "Mosgiel NZ" is Mosgiel; "Mount Cargill" is the library's "Mt Cargill" (one place, not two), Relab's too; "South
+  Island" is never a suburb; "Dunedin North" stays as typed; a suburb in the library is given with the library's own capitals.
+- "Different home" keeps a flat and its street number apart: 1/2 and 12 Sample St, or Flat 21, 2 and 2/12 Sample St, are different
+  homes; "Flat 2, 12 Sample Road" and "2/12 Sample Rd" are one.
 The practice run on live (below) briefly blocks the sign-ups table (069 adds columns to it) and writes to leads and crm_tasks inside
 its block (all undone at the end): run it at a quiet time, not while a visitor is likely to be signing up or Tim is working on leads.
 Go-live order: independent review; with Tim's "ready", the practice run of 069 on live (tests/report-follow-up-practice.sql, rebuilt by
@@ -348,7 +362,8 @@ Go-live order: independent review; with Tim's "ready", the practice run of 069 o
 "ROLLBACK all checks passed" and leave nothing); with Tim's "put it live", apply 069; merge the branch (the portal bundle goes out with
 the site); then the watched first Relab run, which writes OWNER SEARCH and OWNER READ into the run note.
 Undo: the screens: revert the merge. The database (only if Tim asks): drop the triggers report_trail_start, report_trail_next,
-report_trail_stop and report_trail_tidy; drop the functions agent_report_waiting, agent_report_relab_waiting, agent_report_relab_fill,
-agent_report_relab_tick, agent_report_follow, agent_report_moves, report_lives_in, report_addr_suburb, report_addr_key; put agent_report_signups back
+report_trail_stop, report_trail_tidy and report_trail_mine; drop the functions agent_report_waiting, agent_report_relab_waiting,
+agent_report_relab_fill, agent_report_relab_tick, agent_report_follow, agent_report_moves, report_lives_in, report_addr_suburb,
+report_addr_key, report_sub_key, report_suburb_lib, report_lib_name, report_trail_sweep; put agent_report_signups back
 to 068's text; the five relab_* columns and their check can stay (harmless) or be dropped once Tim agrees, as they hold his ticks. Steps
 the trail made stay as ordinary steps on the leads.

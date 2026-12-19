@@ -16,7 +16,7 @@ declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; good t
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   others_before text; guard_before text; trg_before text; leads_before text; tasks_before text; signups_before text; pol_before text; links_before text;
   start_n int; start_leads text;
-  tka text; tkb text; tkc text; tkd text; tke text; sa uuid; sb uuid; sc uuid; sd uuid; se uuid; la uuid; lb uuid; lc uuid; ld uuid; le uuid; v_pid uuid; v_t record; v_r record;
+  tka text; tkb text; tkc text; tkd text; tke text; tkf text; tkg text; sf uuid; sg uuid; lf uuid; lg uuid; sa uuid; sb uuid; sc uuid; sd uuid; se uuid; la uuid; lb uuid; lc uuid; ld uuid; le uuid; v_pid uuid; v_t record; v_r record;
 begin
   -- the signing guard must be exactly the one expected before anything else runs: stop at once if not
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
@@ -59,11 +59,12 @@ begin
     || ', and each is waiting for Relab (opened) or off: ' || (not exists (select 1 from public.report_signups where relab_state is not null or relab_finds <> '[]'::jsonb or relab_pick is not null)) || '; ';
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname <> 'agent_report_signups' and p.proname not in ('report_addr_suburb', 'report_addr_key', 'report_lives_in', 'report_trail_start', 'report_trail_next', 'report_trail_stop', 'report_trail_tidy',
+       'report_sub_key', 'report_suburb_lib', 'report_lib_name', 'report_trail_sweep', 'report_trail_mine',
        'agent_report_waiting', 'agent_report_relab_waiting', 'agent_report_relab_fill', 'agent_report_relab_tick', 'agent_report_follow', 'agent_report_moves');
   out := out || case when v_x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
   out := out || case when md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before then 'signing guard unchanged; ' else 'THE SIGNING GUARD CHANGED; ' end;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into v_x from pg_trigger
-   where not tgisinternal and tgname not in ('report_trail_start', 'report_trail_next', 'report_trail_stop', 'report_trail_tidy');
+   where not tgisinternal and tgname not in ('report_trail_start', 'report_trail_next', 'report_trail_stop', 'report_trail_tidy', 'report_trail_mine');
   out := out || case when v_x = trg_before then 'every existing trigger unchanged; ' else 'A TRIGGER CHANGED; ' end;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into v_x from pg_policies q;
   out := out || case when v_x = pol_before then 'no policy changed; ' else 'A POLICY CHANGED; ' end;
@@ -76,12 +77,17 @@ begin
     and has_function_privilege('authenticated', 'public.agent_report_follow()', 'execute') and not has_function_privilege('anon', 'public.agent_report_follow()', 'execute')
     and has_function_privilege('authenticated', 'public.agent_report_moves()', 'execute') and not has_function_privilege('anon', 'public.agent_report_moves()', 'execute')
     and has_function_privilege('authenticated', 'public.agent_report_signups(uuid)', 'execute') and not has_function_privilege('anon', 'public.agent_report_signups(uuid)', 'execute')
-    and not has_function_privilege('authenticated', 'public.report_lives_in(public.report_signups)', 'execute') and not has_function_privilege('anon', 'public.report_lives_in(public.report_signups)', 'execute')
-    and not has_function_privilege('authenticated', 'public.report_addr_suburb(text)', 'execute') and not has_function_privilege('authenticated', 'public.report_trail_next()', 'execute')
+    and not has_function_privilege('authenticated', 'public.report_lives_in(public.report_signups, jsonb)', 'execute') and not has_function_privilege('anon', 'public.report_lives_in(public.report_signups, jsonb)', 'execute')
+    and not has_function_privilege('authenticated', 'public.report_addr_suburb(text, jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.report_trail_next()', 'execute')
+    and not has_function_privilege('authenticated', 'public.report_sub_key(text)', 'execute') and not has_function_privilege('authenticated', 'public.report_suburb_lib()', 'execute')
+    and not has_function_privilege('authenticated', 'public.report_lib_name(text, jsonb)', 'execute') and not has_function_privilege('authenticated', 'public.report_trail_sweep()', 'execute')
+    and not has_function_privilege('anon', 'public.report_trail_sweep()', 'execute') and not has_function_privilege('authenticated', 'public.report_trail_mine()', 'execute')
     and not has_function_privilege('anon', 'public.report_trail_start()', 'execute') and not has_function_privilege('anon', 'public.report_trail_stop()', 'execute')
     and not has_function_privilege('authenticated', 'public.report_addr_key(text)', 'execute') and not has_function_privilege('authenticated', 'public.report_trail_tidy()', 'execute')) || '; ';
   out := out || 'the stop and the tidy wait for the end of the transaction: ' || ((select count(*) from pg_trigger where tgname in ('report_trail_stop', 'report_trail_tidy', 'report_trail_next')
     and tgdeferrable and tginitdeferred) = 3) || '; ';
+  out := out || 'Tim''s words on a trail step: a plain trigger before the write, on the title only: ' || ((select count(*) from pg_trigger where tgname = 'report_trail_mine'
+    and tgrelid = 'public.crm_tasks'::regclass and not tgdeferrable and pg_get_triggerdef(oid) like '%BEFORE UPDATE OF title ON public.crm_tasks%') = 1) || '; ';
   out := out || 'the door unchanged (no report_public_ function changed, as checked above); ';
   out := out || 'the suburb of a typed address: ' || (public.report_addr_suburb('12 Rbsample Street, St Rbclair') = 'Saint Rbclair' and public.report_addr_suburb('12 Rbsample Street') = ''
     and public.report_addr_suburb('Flat 2, 12 Rbsample Street, Rbvale, Dunedin 9012') = 'Rbvale') || '; ';
@@ -96,11 +102,26 @@ begin
     public.report_addr_suburb('12 rbsample street rbmosgiel') = 'Rbmosgiel' and public.report_addr_suburb('12 rbsample street south rbmosgiel') = 'South Rbmosgiel'
     and public.report_addr_suburb('12 rbsample street st rbkilda dunedin 9012') = 'Saint Rbkilda' and public.report_addr_suburb('12 rbsample street saint rbkilda') = 'Saint Rbkilda'
     and public.report_addr_suburb('12 rbsample street rbnowhere') = '') || '; ';
+  -- (third review) a region or country word at the end of a part; Mount and Mt as the library writes it; South Island never a suburb;
+  -- Dunedin North and North Dunedin as typed (places); the library's capitals
+  insert into public.market_sales (suburb, sold_on, price, source, address) values ('Mt Rbcargill', '2000-01-01', 1, 'other', '4 Rbtest Sale Lane');
+  out := out || 'odd suburbs: "Rbmosgiel NZ", "Mount Rbcargill" (the library''s "Mt Rbcargill"), "South Island", "Dunedin North", "North Dunedin", lower case: ' || (
+    public.report_addr_suburb('12 Rbsample Street, Rbmosgiel NZ') = 'Rbmosgiel' and public.report_addr_suburb('12 Rbsample Street, Saint Rbclair Dunedin 9012') = 'Saint Rbclair'
+    and public.report_addr_suburb('12 Rbsample Street, Mount Rbcargill') = 'Mt Rbcargill' and public.report_addr_suburb('12 Rbsample Street, Mt. Rbcargill') = 'Mt Rbcargill'
+    and public.report_addr_suburb('12 rbsample street mount rbcargill') = 'Mt Rbcargill' and public.report_addr_suburb('12 Rbsample Street, South Island') = ''
+    and public.report_addr_suburb('12 Rbsample Street, Rbvale, South Island, NZ') = 'Rbvale' and public.report_addr_suburb('12 Rbsample Street, Rbvale South Island') = 'Rbvale'
+    and public.report_addr_suburb('12 Rbsample Street, Dunedin North') = 'Dunedin North' and public.report_addr_suburb('12 Rbsample Street, North Dunedin') = 'North Dunedin'
+    and public.report_addr_suburb('12 Rbsample Street, rbmosgiel') = 'Rbmosgiel' and public.report_addr_suburb('12 Rbsample Street, Rbmosgiel', public.report_suburb_lib()) = 'Rbmosgiel') || '; ';
   out := out || 'one home however it is written: ' || (public.report_addr_key('12 Rbsample Street, Rbmosgiel') = public.report_addr_key('12 Rbsample St, Rbmosgiel')
     and public.report_addr_key('Flat 2, 12 Rbsample Road, Rbmosgiel, Dunedin 9024') = public.report_addr_key('2/12 rbsample rd rbmosgiel')
     and public.report_addr_key('4 Rbsample Ave, St Rbkilda') = public.report_addr_key('4 RBSAMPLE AVENUE, Saint Rbkilda, New Zealand')
     and public.report_addr_key('12 Rbsample Street, Rbmosgiel') <> public.report_addr_key('12 Rbsample Road, Rbmosgiel')
-    and public.report_addr_key('12 Rbsample Street, Rbmosgiel') <> public.report_addr_key('14 Rbsample Street, Rbmosgiel')) || E';\n';
+    and public.report_addr_key('12 Rbsample Street, Rbmosgiel') <> public.report_addr_key('14 Rbsample Street, Rbmosgiel')) || '; ';
+  -- (third review) a flat and its street number stay two numbers
+  out := out || 'different homes stay different: 1/2 and 12, Flat 21, 2 and 2/12, 3A/12 and 3/12: ' || (public.report_addr_key('1/2 Rbsample St') <> public.report_addr_key('12 Rbsample St')
+    and public.report_addr_key('Flat 21, 2 Rbsample St') <> public.report_addr_key('2/12 Rbsample St') and public.report_addr_key('Flat 21, 2 Rbsample St') = public.report_addr_key('21/2 Rbsample Street')
+    and public.report_addr_key('Unit 3, 12 Rbsample Street, Rbmosgiel') = public.report_addr_key('3/12 Rbsample St, Rbmosgiel') and public.report_addr_key('3A/12 Rbsample St') <> public.report_addr_key('3/12 Rbsample St')
+    and public.report_addr_key('3A/12 Rbsample St') = public.report_addr_key('Flat 3A, 12 Rbsample Street') and public.report_addr_key('12 Rbsample St, Rbmosgiel 9024') = public.report_addr_key('12 Rbsample Street, Rbmosgiel')) || E';\n';
 
   -- ── 1. Waiting to open ──
   good := public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint);
@@ -205,6 +226,10 @@ begin
     and (select public.report_lives_in(jsonb_populate_record(null::public.report_signups, to_jsonb(s)
       || jsonb_build_object('address', '12 Rbsample Street', 'relab_finds', '[{"address": "12 Rbsample St", "suburb": "Rbmosgiel", "since": null}]'::jsonb, 'relab_pick', 0)))->>'other'
     from public.report_signups s where s.id = sb) is null) || '; ';
+  -- (third review) Relab's suburb in the library's own spelling too (Mount as the library's Mt)
+  out := out || 'Relab''s "Mount Rbcargill" is the library''s "Mt Rbcargill": ' || ((select public.report_lives_in(jsonb_populate_record(null::public.report_signups, to_jsonb(s)
+      || jsonb_build_object('address', '', 'relab_finds', '[{"address": "8 Rbsample Road", "suburb": "Mount Rbcargill", "since": null}]'::jsonb, 'relab_pick', 0)))->>'suburb'
+    from public.report_signups s where s.id = sb) = 'Mt Rbcargill') || '; ';
   -- none found
   j := public.agent_report_relab_fill(sc, '[]');
   out := out || 'none found: Not an owner on Relab: ' || (j->>'state' = 'none' and (select public.report_lives_in(s)->>'source' from public.report_signups s where id = sc) = 'none') || '; ';
@@ -265,7 +290,7 @@ begin
     and v_t.due_at = now() + interval '3 days' and v_t.due_at > (select created_at + interval '7 days' from public.report_signups where id = sa) and v_t.property_id = (select property_id from public.leads where id = la)) || '; ';
   -- moved with the existing step editing: stays the trail's
   perform public.agent_lead_step(la, jsonb_build_object('title', 'Week check: call Rbtest', 'due_on', to_char((now() at time zone 'Pacific/Auckland')::date + 2, 'YYYY-MM-DD')));
-  out := out || 'moved with the step editing, still the trail''s: ' || ((select source = 'report_trail:7' and due_at > now() + interval '1 day' from public.crm_tasks where lead_id = la and done_at is null)) || '; ';
+  out := out || 'only the day moved with the step editing (same words): still the trail''s, and it carries on below: ' || ((select source = 'report_trail:7' and due_at > now() + interval '1 day' from public.crm_tasks where lead_id = la and done_at is null)) || '; ';
   perform public.agent_lead_step(la, '{"done": true}'); set constraints all immediate; set constraints all deferred;
   select * into v_t from public.crm_tasks where lead_id = la and done_at is null;
   out := out || 'then "Month check", 30 days after: ' || (v_t.title = 'Month check: call Rbtest' and v_t.source = 'report_trail:30'
@@ -302,12 +327,50 @@ begin
   perform public.agent_lead_close(lb, 'not_selling', ''); perform public.agent_lead_reopen(lb); set constraints all immediate; set constraints all deferred;
   out := out || 'closed and reopened before the tap ends: the trail step stays: ' || (exists (select 1 from public.crm_tasks where lead_id = lb and done_at is null and title = 'Rbtest keep step')) || '; ';
   update public.crm_tasks set done_at = now() where lead_id = lb and done_at is null; set constraints all immediate; set constraints all deferred;
+  -- (third review) Tim's own words on a trail step make it his own step; only the day moved keeps it the trail's (above)
+  perform set_config('request.jwt.claims', '', true);
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Mine', 'email', 'rb-mine@example.com', 'mobile', '029 9999 9806', 'stamp', good), 'rb-fu-net-f');
+  tkf := j->>'token'; sf := (j->>'id')::uuid;
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Sweep', 'email', 'rb-sweep@example.com', 'mobile', '029 9999 9807', 'stamp', good), 'rb-fu-net-g');
+  tkg := j->>'token'; sg := (j->>'id')::uuid;
+  perform public.report_public_report(tke, 'rb-fu-net-e'); perform public.report_public_report(tkf, 'rb-fu-net-f'); perform public.report_public_report(tkg, 'rb-fu-net-g');
+  select lead_id into le from public.report_signups where id = se; select lead_id into lf from public.report_signups where id = sf; select lead_id into lg from public.report_signups where id = sg;
+  out := out || 'three more opened, each with the trail''s first step: ' || ((select count(*) from public.crm_tasks where lead_id in (le, lf, lg) and done_at is null and source = 'report_trail:1') = 3) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_lead_step(le, jsonb_build_object('title', 'Rbtest my own reminder', 'due_on', to_char((now() at time zone 'Pacific/Auckland')::date + 4, 'YYYY-MM-DD')));
+  out := out || 'new words on the trail step: his own step now (source lead, as agent_lead_step gives one), his words and day: ' || (
+    (select source = 'lead' and title = 'Rbtest my own reminder' and due_at > now() + interval '3 days' from public.crm_tasks where lead_id = le and done_at is null)) || '; ';
+  perform public.agent_lead_connect(le); set constraints all immediate; set constraints all deferred;
+  out := out || 'then "I''ve connected": his step stays open: ' || (exists (select 1 from public.crm_tasks where lead_id = le and done_at is null and title = 'Rbtest my own reminder')) || '; ';
+  perform public.agent_lead_step(lf, jsonb_build_object('title', 'Rbtest phone after the open home', 'due_on', to_char((now() at time zone 'Pacific/Auckland')::date + 1, 'YYYY-MM-DD')));
+  perform public.agent_lead_step(lf, '{"done": true}'); set constraints all immediate; set constraints all deferred;
+  out := out || 'new words, then ticked: no "Week check", nothing open: ' || (not exists (select 1 from public.crm_tasks where lead_id = lf and done_at is null)
+    and (select count(*) from public.crm_tasks where lead_id = lf) = 1) || '; ';
+  -- (third review) the safety net: a trail step left open on a closed lead (the stop's tries ran out) is closed by the next trail tick
+  -- anywhere, and by the next stop
+  perform public.agent_lead_close(ld, 'not_selling', ''); set constraints all immediate; set constraints all deferred;
+  insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id) values ('Call Rbtest', now(), null, null, 'report_trail:1', ld);
+  set constraints all immediate; set constraints all deferred;
+  out := out || 'a trail step left open on a closed lead: ' || (exists (select 1 from public.crm_tasks where lead_id = ld and done_at is null)) || '; ';
+  perform public.agent_lead_step(lg, '{"done": true}'); set constraints all immediate; set constraints all deferred;
+  out := out || 'closed by the next trail tick (on another lead), which still makes its own "Week check": ' || (not exists (select 1 from public.crm_tasks where lead_id = ld and done_at is null)
+    and exists (select 1 from public.crm_tasks where lead_id = lg and done_at is null and source = 'report_trail:7')) || '; ';
+  insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id) values ('Call Rbtest', now(), null, null, 'report_trail:1', ld);
+  set constraints all immediate; set constraints all deferred;
+  perform public.agent_lead_close(lg, 'not_selling', ''); set constraints all immediate; set constraints all deferred;
+  out := out || 'and by the next stop (on another lead), which closes its own: ' || (not exists (select 1 from public.crm_tasks where lead_id in (ld, lg) and done_at is null)) || '; ';
+  out := out || 'the safety net never touches a step of Tim''s own: ' || (exists (select 1 from public.crm_tasks where lead_id = le and done_at is null and source = 'lead')) || '; ';
   perform set_config('request.jwt.claims', '', true);
   -- a second sign-up of the same person on their open sales report lead never restarts it (the lead is reused, it already had a trail)
   update public.report_signups set lead_id = null where id = sb;
   update public.report_signups set lead_id = lb where id = sb;
   out := out || 'a lead that had a trail never starts it again: ' || (not exists (select 1 from public.crm_tasks where lead_id = lb and done_at is null)) || '; ';
-  out := out || 'nothing sent to LockedOn: ' || (not exists (select 1 from public.leads where id in (la, lb, lc, ld) and lockedon_added_at is not null)) || '; ';
+  -- (third review) nor when Tim's words replaced its trail step (no trail step left on it): another sign-up joining it starts nothing
+  update public.report_signups set lead_id = null where id = sg;
+  update public.report_signups set lead_id = lf where id = sg;
+  out := out || 'a reused lead whose trail step Tim reworded never starts again: ' || (not exists (select 1 from public.crm_tasks where lead_id = lf and done_at is null)
+    and not exists (select 1 from public.crm_tasks where lead_id = lf and source like 'report\_trail:%')) || '; ';
+  out := out || 'nothing sent to LockedOn: ' || (not exists (select 1 from public.leads where id in (la, lb, lc, ld, le, lf, lg) and lockedon_added_at is not null)) || '; ';
   out := out || 'the signing guard still unchanged: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before) || ';';
 
   out := case when out ~ '[A-Z]{4,}' or out ~ 'false' then 'PROBLEMS: ' || (select count(*) from regexp_matches(out, '(false|[A-Z]{4,})', 'g')) else 'all checks passed' end || E'\n' || out;

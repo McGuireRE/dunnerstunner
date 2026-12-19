@@ -4,7 +4,9 @@
 // both ways round. The tick follows 068's rule: every row it changes taken at once, nowait; if one is held it lets go of all, pauses and
 // tries again (8 tries), then answers "busy" with nothing kept.
 // Also, across real transactions (the deferred trigger only runs when a transaction ends): the trail's first step made by a real first
-// open, and the next made when Tim's tick-off commits.
+// open, and the next made when Tim's tick-off commits. (third review) The safety net (report_trail_sweep) never waits: a trail step
+// left open on a closed lead, held 1.5 s by a transaction that rolls back, is skipped by Tim's tick on another lead (which ends at
+// once with its week check) and swept by the next stop.
 // (second review) The trail triggers against the live "Same person" join (lead_person_join), which holds the duplicate's and the kept
 // person's records and then moves every step that names the duplicate, on any lead, without taking those leads: a second lead whose
 // trail step still names the duplicate (made by a real second sign-up; Tim made the kept person its person to connect with, by the
@@ -205,6 +207,23 @@ ALL.forEach((c, i) => { c.i = i + 1; });
     const lines = tr.o.split('\n');
     out.trail = { c: tr.c, lines, e: tr.e.split('\n')[0] };
     ok(tr.c === 0 && /^Week check: call Rbrace\|report_trail:7$/.test(lines[lines.length - 3]) && lines[lines.length - 1] === 'none', 'the trail across real transactions: ' + JSON.stringify(out.trail));
+
+    // (third review) the safety net never waits: a trail step left open on that closed lead (as when the stop's tries ran out), held by
+    // another transaction for 1.5 s that then rolls back (so its tidy never runs); 0.3 s in, Tim ticks another lead's trail step (its
+    // next step runs the sweep). The tick ends at once with its week check, the held step is left; the next stop (closing that other
+    // lead) sweeps it.
+    const lid1 = (await psql(`select lead_id from public.report_signups where email = 'rb-furace-1@example.com'`)).o, lidB = rc['lid' + BUSY[0].i];
+    const stale = (await psql(`insert into public.crm_tasks (title, due_at, source, lead_id) values ('Call Rbrace', now(), 'report_trail:1', '${lid1}') returning id;`)).o.split('\n').pop();
+    const [hold, tk] = await pair(`begin; select 1 from public.crm_tasks where id = '${stale}' for update; select pg_sleep(1.5); rollback;`,
+      `${AGENT} select jsonb_array_length(public.agent_lead_step('${lidB}', '{"done":true}'::jsonb)) > 0;`);
+    const mid = (await psql(`select (select done_at is null from public.crm_tasks where id = '${stale}') || '|' || exists (select 1 from public.crm_tasks where lead_id = '${lidB}' and done_at is null and source = 'report_trail:7');`)).o;
+    const cl = await psql(`${AGENT} select (public.agent_lead_close('${lidB}', 'no_reply', '')->>'status');`);
+    const end = (await psql(`select (select done_at is not null from public.crm_tasks where id = '${stale}') || '|' || not exists (select 1 from public.crm_tasks where lead_id = '${lidB}' and done_at is null);`)).o;
+    out.sweep = { hold: [hold.c, hold.ms], tick: [tk.c, last(tk), tk.ms], mid, close: [cl.c, last(cl)], end, e: (hold.e + ' ' + tk.e + ' ' + cl.e).trim().split('\n')[0] };
+    ok(hold.c === 0 && tk.c === 0 && cl.c === 0 && last(tk) === 't' && !out.sweep.e, 'the sweep: no error: ' + JSON.stringify(out.sweep));
+    ok(tk.ms < hold.ms - 500, 'the sweep never waits: the tick ended before the holder let go: ' + JSON.stringify(out.sweep));
+    ok(mid === 'true|true', 'the held step left for later, the tick\'s own week check made: ' + JSON.stringify(out.sweep));
+    ok(end === 'true|true', 'the next stop swept the step left open: ' + JSON.stringify(out.sweep));
 
     // (second review) the trail against the "Same person" join, on a second lead whose trail step still names the duplicate
     out.joins = []; out.jcontrols = [];

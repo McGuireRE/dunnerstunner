@@ -175,6 +175,73 @@ const seed = () => ({
     const same = fol.find(x => x.id === 'SX7');
     expect(same && same.lives.source === 'typed' && same.lives.other === null, '"12 Rbsample Street, Mosgiel" typed and Relab\'s "12 Rbsample St", Mosgiel: the same home, no note: ' + JSON.stringify(same && same.lives));
     await ctx.close();
+
+    // (third review) odd suburbs (a country word inside the part, Mount and the library's Mt, South Island, Dunedin North as typed) and
+    // a flat and its street number staying two homes
+    {
+      const { ctx, p } = await mk(390, 'light');
+      await p.goto(PB);
+      const odd = [['12 Rbsample Street, Mosgiel NZ', 'Mosgiel'], ['12 Rbsample Street, Mount Rbcargill', 'Mt Rbcargill'], ['12 rbsample street mount rbcargill', 'Mt Rbcargill'],
+        ['12 Rbsample Street, South Island', ''], ['12 Rbsample Street, Rbmosgiel, South Island, NZ', 'Rbmosgiel'], ['12 Rbsample Street, Dunedin North', 'Dunedin North'],
+        ['12 Rbsample Street, North Dunedin', 'North Dunedin'], ['12 Rbsample Street, rbmosgiel', 'Rbmosgiel'],
+        // Relab's flat 1/2 is not the typed 12; flat 21 at number 2 is not flat 2 at number 12; "Flat 2, 12 ... Road" is "2/12 ... Rd"
+        ['12 Rbsample St, Rbmosgiel', 'Rbmosgiel', '1/2 Rbsample St'], ['Flat 21, 2 Rbsample St, Rbmosgiel', 'Rbmosgiel', '2/12 Rbsample St'], ['Flat 2, 12 Rbsample Road, Rbmosgiel', 'Rbmosgiel', '2/12 Rbsample Rd']];
+      await p.evaluate(([s, ag, odd]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } }));
+        s.market_sales = ['Rbmosgiel', 'Mt Rbcargill', 'North Dunedin', 'Dunedin'].map((x, i) => ({ id: 'MS' + i, suburb: x, sold_on: '2000-01-01', price: 1, address: i + ' Rbtest Sale Lane' }));
+        odd.forEach(([a, , rel], i) => s.report_signups.push({ id: 'SO' + i, first_name: 'Rbodd', last_name: 'Case', email: 'rb-odd-' + i + '@example.com', created_at: new Date().toISOString(), opened_at: new Date().toISOString(),
+          lead_id: 'L4', contact_id: 'C4', address: a, suburbs_viewed: [], relab_state: rel ? 'found' : null, relab_finds: rel ? [{ address: rel, suburb: 'Rbmosgiel', since: null }] : [], relab_pick: rel ? 0 : null }));
+        s.report_signups.push({ id: 'SOR', first_name: 'Rbodd', last_name: 'Relab', email: 'rb-odd-r@example.com', created_at: new Date().toISOString(), opened_at: new Date().toISOString(), lead_id: 'L4', contact_id: 'C4',
+          address: '', suburbs_viewed: [], relab_state: 'found', relab_finds: [{ address: '8 Rbsample Road', suburb: 'Mount Rbcargill', since: null }], relab_pick: 0 });
+        localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT, odd]);
+      await p.goto(PB); await p.waitForTimeout(800);
+      const fo = await p.evaluate(async () => (await window.supabase.createClient('x', 'y').rpc('agent_report_follow')).data);
+      odd.forEach(([a, want, rel], i) => { const f = fo.find(x => x.id === 'SO' + i);
+        expect(f && f.lives.suburb === want, 'the suburb of "' + a + '" is "' + want + '": ' + JSON.stringify(f && f.lives));
+        if (rel) expect(f && (rel === '2/12 Rbsample Rd' ? f.lives.other === null : f.lives.other === rel + ', Rbmosgiel'), '"' + a + '" and Relab\'s "' + rel + '": ' + (rel === '2/12 Rbsample Rd' ? 'one home' : 'two homes') + ': ' + JSON.stringify(f && f.lives)); });
+      const fr = fo.find(x => x.id === 'SOR');
+      expect(fr && fr.lives.suburb === 'Mt Rbcargill', 'Relab\'s "Mount Rbcargill" is the library\'s "Mt Rbcargill": ' + JSON.stringify(fr && fr.lives));
+      await ctx.close();
+    }
+
+    // (third review) the Next step editor on a trail step: only the day moved keeps it the trail's (ticked, the week check follows); new
+    // words make it Tim's own step ("I've connected" leaves it open; ticked, no week check follows)
+    {
+      const { ctx, p } = await mk(390, 'light');
+      await p.goto(PB);
+      await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } }));
+        s.crm_tasks.push({ id: 'T4', title: 'Call Lee', due_at: new Date(Date.now() + 864e5).toISOString(), done_at: null, contact_id: 'C4', property_id: null, lead_id: 'L4', source: 'report_trail:1', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        localStorage.setItem('mockdb', JSON.stringify(s)); }, [seed(), AGENT]);
+      const day = n => new Date(Date.now() + n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+      const editStep = async (lid, title, due) => {
+        await p.goto(PB + 'leads/' + lid); await p.waitForSelector('#ldStepFold');
+        await p.click('#ldStepFold summary'); if (title != null) await p.fill('#ldStepT', title); await p.fill('#ldStepD', due);
+        const was = await p.evaluate(l => JSON.stringify(JSON.parse(localStorage.getItem('mockdb')).crm_tasks.find(x => x.lead_id === l && !x.done_at)), lid);
+        await p.click('#ldStepSave');
+        await p.waitForFunction(([l, w]) => JSON.stringify(JSON.parse(localStorage.getItem('mockdb')).crm_tasks.find(x => x.lead_id === l && !x.done_at)) !== w, [lid, was]);
+        await p.waitForTimeout(600);
+      };
+      // only the day moved: still the trail's, and ticking it makes the week check
+      await editStep('L3', null, day(3));
+      let d = await db(p), t3 = d.crm_tasks.find(x => x.id === 'T3');
+      expect(t3.source === 'report_trail:1' && t3.title === 'Call Kim' && t3.due_at.slice(0, 10) >= day(2), 'only the day moved: still the trail\'s step: ' + JSON.stringify(t3));
+      await p.click('#ldStepDone'); await p.waitForFunction(() => /Ticked off/.test(document.body.innerText)); await p.waitForTimeout(400);
+      d = await db(p);
+      expect(d.crm_tasks.some(x => x.lead_id === 'L3' && !x.done_at && x.source === 'report_trail:7' && x.title === 'Week check: call Kim'), 'only the day moved, then ticked: the trail carries on with the week check');
+      // new words, then "I've connected": his step stays open
+      await editStep('L1', 'Rbown: ring about the open home', day(2));
+      d = await db(p); const t1 = d.crm_tasks.find(x => x.id === 'T1');
+      expect(t1.source === 'lead' && t1.title === 'Rbown: ring about the open home', 'new words: Tim\'s own step now: ' + JSON.stringify(t1));
+      await p.click('[data-pconnect]'); await p.waitForTimeout(1200);
+      d = await db(p);
+      expect(d.crm_tasks.some(x => x.id === 'T1' && !x.done_at) && d.crm_tasks.filter(x => x.lead_id === 'L1').length === 1, 'new words, then "I\'ve connected": his step stays open, nothing made');
+      // new words, then ticked: no week check
+      await editStep('L4', 'Rbown: send the Mosgiel numbers', day(1));
+      await p.click('#ldStepDone'); await p.waitForFunction(() => /Ticked off/.test(document.body.innerText)); await p.waitForTimeout(400);
+      d = await db(p);
+      expect(!d.crm_tasks.some(x => x.lead_id === 'L4' && !x.done_at) && d.crm_tasks.filter(x => x.lead_id === 'L4').length === 1, 'new words, then ticked: no week check follows');
+      expect(!(await side(p)), 'the lead page after the step changes, no sideways scroll at 390');
+      await ctx.close();
+    }
   } catch (e) { errs.push('crashed: ' + e.stack); }
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

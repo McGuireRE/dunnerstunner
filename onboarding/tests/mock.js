@@ -630,20 +630,30 @@ function reportTrailNext(l,t0){ const st=+String((t0||{}).source||'').split(':')
 const rsSub=t=>String(t||'').trim().replace(/^(st\.?|saint)\s+/i,'Saint ');
 // (second review) the last comma part that is a place name, a postcode at its end taken off, never the city, region or country; else the
 // end of the address against the Sales library's suburbs (longest wins)
-const RS_IGN=/^(dunedin|dunedin city|otago|new zealand|nz|aotearoa)$/;
+const RS_IGN=/^(dunedin|dunedin city|otago|south island|new zealand|nz|aotearoa)$/;
 const rsNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-function reportAddrSuburb(a){ a=String(a||'').slice(0,300); const ps=a.split(',');
-  for(let i=ps.length-1;i>0;i--){ const x=ps[i].trim().replace(/\s*\b[0-9]{4}$/,'').replace(/\s+/g,' ').trim(); if(/[a-z]{2}/i.test(x)&&!/[0-9]/.test(x)&&!RS_IGN.test(x.toLowerCase())) return rsSub(x.slice(0,60)); }
-  const n=' '+rsNorm(a), k=n.replace(/(\s(dunedin city|dunedin|otago|new zealand|nz|aotearoa|[0-9]{4}))+$/,''); let best=null, bl=0;
-  [...new Set((DB.market_sales||[]).map(r=>r.suburb).filter(Boolean))].sort().forEach(sb=>[rsNorm(sb),rsNorm(rsSub(sb))].forEach(v=>{ if(v&&!RS_IGN.test(v)&&(n.endsWith(' '+v)||k.endsWith(' '+v))&&v.length>bl){ best=sb; bl=v.length; } }));
-  return best?rsSub(best):''; }
+// (third review) report_sub_key (Mount as Mt), report_suburb_lib (the library once: key to the name in the report's spelling) and
+// report_lib_name (the library's own spelling when it has the place)
+const rsKey=t=>rsNorm(t).replace(/\bmount\b/g,'mt');
+function reportSuburbLib(){ const m={}; [...new Set((DB.market_sales||[]).map(r=>r.suburb).filter(Boolean))].sort().forEach(sb=>[rsKey(sb),rsKey(rsSub(sb))].forEach(k=>{ if(k&&!(k in m)) m[k]=rsSub(sb); })); return m; }
+const rsLibName=(t,lib)=>{ const k=rsKey(rsSub(t)); return lib&&k in lib?lib[k]:rsSub(t); };
+function reportAddrSuburb(a,lib){ a=String(a||'').slice(0,300); const ps=a.split(',');
+  for(let i=ps.length-1;i>0;i--){ let x=ps[i].trim().replace(/\s+/g,' ');
+    for(;;){ let m=x.replace(/\s*\b([0-9]{4}|dunedin city|otago|south island|new zealand|nz|aotearoa)$/i,'').trim();
+      if(m===x&&/\s\bdunedin$/i.test(x)&&!/^(north|south|east|west|central)\s+dunedin$/i.test(x)) m=x.replace(/\s+dunedin$/i,'').trim();
+      if(m===x) break; x=m; }
+    if(/[a-z]{2}/i.test(x)&&!/[0-9]/.test(x)&&!RS_IGN.test(x.toLowerCase())) return rsLibName(x.slice(0,60),lib||reportSuburbLib()); }
+  lib=lib||reportSuburbLib(); const n=rsKey(a), k=(' '+n).replace(/(\s(dunedin city|dunedin|otago|south island|new zealand|nz|aotearoa|[0-9]{4}))+$/,'').trim(); let best=null, bl=0;
+  [n,k].forEach(v=>{ const w=v?v.split(' '):[]; for(let i=Math.max(0,w.length-6);i<w.length;i++){ const m=w.slice(i).join(' '); if(m in lib&&!RS_IGN.test(m)&&(m.length>bl||(m.length===bl&&lib[m]<best))){ best=lib[m]; bl=m.length; } } });
+  return best||''; }
 // (second review) one home however it is written: street types in one form, Flat or Unit dropped, a city, region, country or postcode at the end off
 const RS_WORDS=[['street','st'],['saint','st'],['road','rd'],['avenue','ave'],['av','ave'],['place','pl'],['crescent','cres'],['cr','cres'],['terrace','tce'],['terr','tce'],['drive','dr'],['lane','ln'],['court','ct'],['highway','hwy'],['close','cl'],['grove','gr'],['parade','pde'],['square','sq'],['boulevard','blvd'],['esplanade','esp'],['mount','mt'],['flat',''],['unit',''],['apartment',''],['apt','']];
 function reportAddrKey(p){ let a=' '+rsNorm(String(p||'').slice(0,300))+' '; RS_WORDS.forEach(([w,r])=>{ a=a.replace(new RegExp('\\b'+w+'\\b','g'),r); });
-  return a.replace(/(\s+(dunedin city|dunedin|otago|new zealand|nz|aotearoa|[0-9]{4}))+\s*$/,'').replace(/ /g,''); }
-function reportLivesIn(s){ const f=s.relab_pick>=0?(s.relab_finds||[])[s.relab_pick]:null, fa=f?[f.address,f.suburb].filter(Boolean).join(', '):null, k=reportAddrKey;
-  if(s.address) return {source:'typed',address:s.address,suburb:reportAddrSuburb(s.address),other:fa&&k(fa)!==k(s.address)&&k(f.address)!==k(s.address)?fa:null};
-  if(fa) return {source:'relab',address:fa,suburb:f.suburb||''};
+  // (third review) two number groups keep a mark between them (1/2 and 12 stay two homes)
+  return a.replace(/(\s+(dunedin city|dunedin|otago|south island|new zealand|nz|aotearoa|[0-9]{4}))+\s*$/,'').replace(/([0-9][a-z]?)\s+(?=[0-9])/g,'$1/').replace(/ /g,''); }
+function reportLivesIn(s,lib){ const f=s.relab_pick>=0?(s.relab_finds||[])[s.relab_pick]:null, fa=f?[f.address,f.suburb].filter(Boolean).join(', '):null, k=reportAddrKey;
+  if(s.address) return {source:'typed',address:s.address,suburb:reportAddrSuburb(s.address,lib),other:fa&&k(fa)!==k(s.address)&&k(f.address)!==k(s.address)?fa:null};
+  if(fa) return {source:'relab',address:fa,suburb:f.suburb?rsLibName(f.suburb,lib||reportSuburbLib()):''};
   if(s.relab_state==='none'||s.relab_pick===-1) return {source:'none'};
   if(s.relab_state==='found') return {source:'tick'};
   return {source:s.lead_id?'wait':'off'}; }
@@ -822,7 +832,8 @@ function leadRpc(name,a,me){
   if(name==='agent_lead_step'){ const l=L(a.p_id), p=a.p||{}, ti=lTxt(p,'title',200); let t=CTK().find(x=>x.lead_id===l.id&&!x.done_at), t0=null;
     if(p.done){ if(!t) return bad('There is no next step to tick off'); t.done_at=now(); t.updated_at=now(); t0=t; t=null; }
     if(ti){ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(p.due_on||''))) return bad('Choose the day'); const due=nzDue(p.due_on);
-      if(t) Object.assign(t,{title:ti,due_at:due,updated_at:now()}); else CTK().push({id:uid(),title:ti,due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'lead',lead_id:l.id,created_at:stamp(),updated_at:now()}); }
+      // 069 (third review) report_trail_mine: new words on a trail step make it Tim's own step (source 'lead'); the same words keep it the trail's
+      if(t){ const nw=x=>String(x||'').trim().replace(/\s+/g,' ').toLowerCase(); if(/^report_trail:/.test(t.source||'')&&nw(ti)!==nw(t.title)) t.source='lead'; Object.assign(t,{title:ti,due_at:due,updated_at:now()}); } else CTK().push({id:uid(),title:ti,due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'lead',lead_id:l.id,created_at:stamp(),updated_at:now()}); }
     if(t0) reportTrailNext(l,t0);   // 069: the trail's next step, as the deferred trigger makes it when the tap ends
     save(); return ok(CTK().filter(x=>x.lead_id===l.id).sort((x,y)=>x.created_at<y.created_at?1:-1)); }
   if(name==='agent_lead_close'){ if(!['sold_other','not_selling','no_reply','other'].includes(a.p_reason)) return bad('Choose why'); const l=LD().find(x=>x.id===a.p_id&&x.status==='open'); if(!l) return bad('Lead not found, or already closed');
@@ -948,9 +959,9 @@ function leadRpc(name,a,me){
         else note=pre+'you ticked '+ad+' as their home. It is already on your leads, so this lead was not joined to it.'; } }
     if(note&&l) l.notes=[l.notes||'',note].filter(Boolean).join('\n');
     save(); return ok({ok:true,linked,lives:reportLivesIn(s)}); }
-  if(name==='agent_report_follow') return ok(RSU().filter(s=>s.lead_id).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,lead_id:s.lead_id,first_name:s.first_name,lives:reportLivesIn(s),looked_at:s.suburbs_viewed||[],open_count:s.open_count||0})));
-  if(name==='agent_report_moves'){ const m=new Map();
-    RSU().filter(s=>s.opened_at&&Date.parse(s.created_at)>=Date.now()-90*864e5).forEach(s=>{ const fr=reportLivesIn(s).suburb||'Unknown';
+  if(name==='agent_report_follow'){ const lib=reportSuburbLib(); return ok(RSU().filter(s=>s.lead_id).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,lead_id:s.lead_id,first_name:s.first_name,lives:reportLivesIn(s,lib),looked_at:s.suburbs_viewed||[],open_count:s.open_count||0}))); }
+  if(name==='agent_report_moves'){ const m=new Map(), lib=reportSuburbLib();
+    RSU().filter(s=>s.opened_at&&Date.parse(s.created_at)>=Date.now()-90*864e5).forEach(s=>{ const fr=reportLivesIn(s,lib).suburb||'Unknown';
       (s.suburbs_viewed||[]).forEach(tt=>{ const k=fr+'|'+tt; if(!m.has(k)) m.set(k,{from:fr,to:tt,n:0,who:[]}); const e=m.get(k); e.n++; e.who.push({lead_id:s.lead_id,name:s.first_name+' '+s.last_name}); }); });
     return ok([...m.values()].sort((x,y)=>y.n-x.n||(x.from<y.from?-1:x.from>y.from?1:x.to<y.to?-1:1)).slice(0,30)); }
   // 063 agent_lead_card: the picture Tim picked for a goal's card (empty clears it): a photo or post screenshot with a preview, not
