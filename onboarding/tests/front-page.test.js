@@ -53,10 +53,16 @@ function wx00() { return fs.readFileSync(path.join(DIR, 'weather.js'), 'utf8'); 
   const sof = (() => { for (let i = 2; i < img.length - 9; i++) if (img[i] === 0xFF && (img[i + 1] === 0xC0 || img[i + 1] === 0xC2)) return { h: img.readUInt16BE(i + 5), w: img.readUInt16BE(i + 7) }; return {}; })();
   expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 300000, 'the share picture is a 1200 x 630 JPEG under 300 KB: ' + JSON.stringify(sof) + ' ' + img.length);
   expect(/<meta property="og:image" content="https:\/\/dunnerstunner\.co\.nz\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the share picture named in the page, with its size'); }
+const DSOUND_NAMES = ['Saint Clair Jangle', 'Octagon Drone', 'Peninsula Fuzz'];
 const wx0 = fs.readFileSync(path.join(DIR, 'weather.js'), 'utf8');
 expect(/<script src="weather\.js" defer><\/script>/.test(page0), 'the weather layer is loaded from beside the page');
 expect(!/\u2014|\u2013/.test(wx0) && !/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(wx0) && !/fetch\(|XMLHttpRequest/.test(wx0), 'weather.js: no dashes, no contact details, fetches nothing');
 expect(wx0.length < 40000, 'weather.js is light: ' + wx0.length + ' bytes');
+// Dunedin Sound music (Tim, 20 Dec 2026): one small script after the weather, original tunes made in the browser, nothing fetched or remembered
+const mu0 = fs.readFileSync(path.join(DIR, 'music.js'), 'utf8');
+expect(/<script src="weather\.js" defer><\/script>\n<script src="music\.js" defer><\/script>/.test(page0), 'the music is loaded from beside the page, after the weather');
+expect(!/\u2014|\u2013/.test(mu0) && !/fetch\(|XMLHttpRequest|sendBeacon|localStorage|sessionStorage|indexedDB|new Audio|\.mp3|\.mid\b/.test(mu0), 'music.js: no dashes, fetches nothing, remembers nothing, no sound files');
+expect(mu0.length < 20000, 'music.js is light: ' + mu0.length + ' bytes');
 expect(!/#FF6F4E/.test(page0) && /Illustration of a single bay villa on the sand/.test(page0), 'the afternoon house is a single bay villa, not the coral one');
 expect(page0.length < 90000, 'the page is light: ' + page0.length + ' bytes');
 
@@ -391,6 +397,45 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(rain > 50, 'fun again: the rain falls: ' + rain);
       expect(await p.evaluate(() => getComputedStyle(document.querySelector('.s-logo')).display) === 'none' , 'fun again: no elegant logo');
       expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
+      await s.ctx.close();
+    }
+    // Dunedin Sound music: silent until tapped, every visit; the speaker, fast forward and pause in one row level with the look switch
+    for (const [w, h] of [[360, 640], [390, 844], [1440, 900]]) {
+      const s = await open({ w, h, at: nz(15) }), p = s.page, label = 'music ' + w;
+      await p.waitForFunction(() => window.DSOUND && window.WX);
+      const st0 = await p.evaluate(() => DSOUND.state());
+      expect(!st0.playing && !st0.ctx, label + ': silent on arrival, no sound made or prepared: ' + JSON.stringify(st0));
+      expect(await p.getAttribute('.wxsnd', 'aria-pressed') === 'false' && await p.getAttribute('.wxsnd', 'aria-label') === 'Play some music', label + ': the speaker reads Play some music');
+      const row = await p.evaluate(() => { const b = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
+        return { mood: b(document.querySelector('.mood-btn')), kids: [...document.querySelector('.wxbar').children].map(e => e.className), btns: [...document.querySelectorAll('.wxbar > button')].map(b), wm: b(document.querySelector('.wm')) }; });
+      expect(row.kids.join() === 'wxsnd,wxpause wxff,wxpause', label + ': one row: music, fast forward, pause: ' + row.kids);
+      const mid = x => (x.top + x.bottom) / 2;
+      expect(row.btns.every(x => x.width >= 44 && x.height >= 44 && x.right <= w && x.left > row.mood.right && Math.abs(mid(x) - mid(row.mood)) <= 4), label + ': all three on screen, 44px, to the right of the switch and level with it: ' + JSON.stringify(row));
+      expect(row.btns.every(x => !overlap(x, row.wm)), label + ': the row does not cover the name');
+      await p.click('.wxsnd'); await p.waitForTimeout(300);
+      const st1 = await p.evaluate(() => DSOUND.state());
+      expect(st1.playing && st1.ctx && await p.getAttribute('.wxsnd', 'aria-pressed') === 'true' && await p.getAttribute('.wxsnd', 'aria-label') === 'Mute the music', label + ': a tap plays: ' + JSON.stringify(st1));
+      const now = await p.evaluate(() => { const n = document.querySelector('.wxnow'); return { on: n.classList.contains('on'), t: n.textContent }; });
+      expect(now.on && /An original tune in the Dunedin Sound style/.test(now.t) && DSOUND_NAMES.some(n => now.t.includes(n)), label + ': it says what is playing: ' + now.t);
+      expect(await noScroll(p), label + ': playing, no sideways scroll');
+      await p.click('.wxsnd');
+      expect(!(await p.evaluate(() => DSOUND.state().playing)) && await p.getAttribute('.wxsnd', 'aria-label') === 'Play some music', label + ': a second tap mutes');
+      if (w === 390) {
+        // the weather buttons still work from the row
+        await p.click('.wxpause:not(.wxff)');
+        expect(!(await p.evaluate(() => WX.state().running)), label + ': pause still stops the weather from the row');
+        await p.click('.wxpause:not(.wxff)');
+        // elegant stops it and hides the row; back in fun it stays silent
+        await p.click('.wxsnd'); await p.click('.mood-btn'); await p.waitForTimeout(200);
+        expect(!(await p.evaluate(() => DSOUND.state().playing)) && await gone(p, '.wxbar') && await gone(p, '.wxnow'), label + ': elegant stops the music and hides the row');
+        await p.click('.mood-btn'); await p.waitForTimeout(200);
+        expect(!(await p.evaluate(() => DSOUND.state().playing)) && !(await gone(p, '.wxbar')), label + ': back in fun, the row is back and it stays silent');
+        // silent on every visit, even after it was playing
+        await p.click('.wxsnd'); await p.reload(); await p.waitForFunction(() => window.DSOUND);
+        const st2 = await p.evaluate(() => DSOUND.state());
+        expect(!st2.playing && !st2.ctx, label + ': silent again on the next visit: ' + JSON.stringify(st2));
+      }
+      expect(!s.perr.length, label + ': no page errors: ' + s.perr.join(' | '));
       await s.ctx.close();
     }
     // the saved choice is used on the next load, with no flash (set before the page paints); ?look= on arrival wins and is saved
