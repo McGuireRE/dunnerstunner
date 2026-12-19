@@ -5,8 +5,8 @@ sign-ups` (or adds it to his existing morning Relab run himself: this note creat
 2026 for Tim's approved follow-up ("1 yes 2 yes 3 yes 4 yes", 18 and 19 December 2026). Technical notes only. The portal's side is
 migration 069 (agent_report_relab_waiting, agent_report_relab_fill); Tim ticks on the lead's page (agent_report_relab_tick).
 
-**Not yet run for real: Relab's owner search has not been seen. The first run is watched (Tim or the builder watching, one name only),
-and records here what Relab's owner search looks like before any unwatched run.**
+**First run watched 19 Dec 2026; OWNER SEARCH and OWNER READ (step 2) were written then and fixed after review. Every run stays
+watched until those fixed scripts have passed a second watched run and a clean review.**
 
 ## What it does, and what it never does
 - Only the names `agent_report_relab_waiting` lists: sign-ups that were opened (the email is proven) and have a lead, not yet looked up.
@@ -55,11 +55,11 @@ sign-ups are waiting for Relab." and stop. Each entry is `{ id, first_name, last
 most 20. Work through them one at a time (steps 2 and 3), keeping a tally: homes found, none found, not looked up and why.
 
 ## 2. Relab: one name
-Relab tab (once, reused): open https://app.relab.ai/owner-search , run SIGNED IN (signed out: LOGIN once, then as FOR-SALE-LOAD-RUN.md step 3 says),
-then TITLE LOCK. The name goes from the portal tab to the Relab tab only as the argument written into OWNER SEARCH (Claude copies
+Relab tab (once, reused): open https://app.relab.ai/owner-search , run SIGNED IN (signed out: LOGIN once, then as FOR-SALE-LOAD-RUN.md step 3 says;
+after signing in, open https://app.relab.ai/owner-search again and run SIGNED IN once more), then TITLE LOCK. The name goes from the portal tab to the Relab tab only as the argument written into OWNER SEARCH (Claude copies
 `first_name` and `last_name` of entry k, read with `JSON.stringify([__wait[k].first_name, __wait[k].last_name])` in the portal tab).
 
-OWNER LABELS (the first run only, and after any "page has changed"): answers only true or false for each fixed label, so the run note
+OWNER LABELS (watched runs only: the first run, and a watched run after any "page has changed"): answers only true or false for each fixed label, so the run note
 can be written from what Relab shows; nothing else from the page.
 ```js
 const NAMES = ['Owner', 'Owners', 'Owner Name', 'Owner Search', 'Search by owner', 'Search owners', 'Name', 'Address', 'Suburb', 'Owned since', 'Purchased', 'Last sale'];
@@ -70,7 +70,7 @@ const ph = new Set([...document.querySelectorAll('input')].filter(vis).map(e => 
 const out = {}; for (const n of NAMES) out[n] = seen.has(nz(n)) || ph.has(nz(n)); JSON.stringify(out)
 ```
 
-SHAPE (the watched first run only, and after any "page has changed"; never on an unwatched run): the page's structure, never its words.
+SHAPE (watched runs only: the first run, and a watched run after any "page has changed"; never on an unwatched run): the page's structure, never its words.
 It answers only element tags, roles, class names, ids, input types, and counts, for the form controls and for the repeated blocks that
 look like result rows or table rows; never any text from the page (no textContent, innerText, value, placeholder, title, alt, aria-label
 or href), so never a name, an address or a number shown on the page. Class names and ids are cut to 40 characters, and a class name or
@@ -90,91 +90,153 @@ const rows = [...groups].filter(([, n]) => n >= 3).sort((a, b) => b[1] - a[1]).s
 JSON.stringify({ forms, rows })
 ```
 
-OWNER SEARCH and OWNER READ: written on the watched first run, 19 Dec 2026 (Tim watching at the Asus). What Relab shows: the owner
-search is its own page, https://app.relab.ai/owner-search . It has Person and Company tabs (`.owner-mode-tab`), two boxes labelled
-"Last name" and "First name(s)" (`aria-label`), two ticks (`label.owner-check`: "Exact match" and "Previous owners"), a location
-filter, and a Search button (`.owner-search-btn`). Results come back on the same page, with no page load: a list of owner cards
-(`.owner-card`, each with `.owner-name` and `.owner-location-text`, the suburbs they own in) and, for the selected card, a table
-(`.owner-results`) of that owner's homes, one `tbody tr` each, with headed columns (Address, Ownership, Suburb, City, ..., Sold Date).
-No result: `.owner-empty-title` shows. Not used: the location filter (setting Dunedin City did not narrow the cards on the first
-run, so OWNER READ keeps only rows whose City is Dunedin), "Previous owners" (always off), and the Ownership column (it lists every
-owner's name: never read).
+OWNER SEARCH and OWNER READ: written on the watched first run, 19 Dec 2026 (Tim watching at the Asus), then fixed after an independent
+review. What Relab shows: the owner search is its own page, https://app.relab.ai/owner-search . It has Person and Company tabs
+(`.owner-mode-tab`), two boxes labelled "Last name" and "First name(s)" (`aria-label`), two ticks (`label.owner-check`: "Exact match"
+and "Previous owners"), a location filter, a Search button (`.owner-search-btn`) and a "Clear all" button (`.clear-owner-search`,
+which empties the boxes, the ticks and the results). Results come back on the same page, with no page load: a list of owner cards
+(`.owner-card`, each with `.owner-name` and `.owner-location-text`; the first card is selected, `owner-card--selected`) and, for the
+selected card, a table (`.owner-results`) of that owner's homes, one `tbody tr` each, with headed columns (Address, Val Ref,
+Ownership, Suburb, City, ..., Sold Date). `.owner-empty-title` reads "Search by name" before a search and "No owners found" after one
+that found nobody. The location filter (`.search-toolbar-location`, then Region, District and Suburb boxes and Apply) is set to the
+Otago region: with no location Relab answered 20 cards for a common name where Otago gave 4, and choosing only Dunedin City did not
+narrow it on the first run, so OWNER READ keeps only rows whose City is in Dunedin City. Not used: "Previous owners" (always off), and the Ownership column (it lists every owner's name:
+never read).
 
-Rules for both: the title lock and the navigation guard in place; the path must stay /owner-search (a change means the page has
-changed: file nothing for that person). A search that returns cards for some other name is never read.
+Rules for both: each starts with the navigation guard and checks the title lock (TITLE LOCK first), and clicks nothing unless
+`locked`; the path must stay /owner-search. `locked false`: run TITLE LOCK once more and the script again; `locked false` again,
+`full true` or `path false`: Relab's page has changed, file nothing for that person (they stay waiting) and tell Tim this note needs
+updating. Both read only visible text. The name goes in exactly as step 2's answer gives it: its double-quoted list is pasted as
+`const [FIRST, LAST] = ...`.
 
-OWNER SEARCH (FIRST and LAST copied from the portal tab as step 2 says; Person tab, Exact match on)
+OWNER SEARCH (Clear all first, so nothing from the last person can be read; Otago; Person tab, Exact match on)
 ```js
-const FIRST = 'First', LAST = 'Last';
+const [FIRST, LAST] = ["First", "Last"]; // step 2's answer, pasted as it is
+window.__found = null; window.__search = null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+if (window.navigation && !window.__ng) { navigation.addEventListener('navigate', e => { if (!e.destination.sameDocument && e.cancelable) { e.preventDefault(); window.__full = true; } }); window.__ng = true; }
+const locked = !!window.__ng && !!window.__tl && window.__tl.doc === document && document.title === 'Relab';
+const vis = e => !!e && !!e.offsetParent && getComputedStyle(e).visibility === 'visible';
+const vt = e => { if (!e) return ''; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), a = []; while (w.nextNode()) if (vis(w.currentNode.parentElement)) a.push(w.currentNode.nodeValue); return a.join('').replace(/\s+/g, ' ').trim(); };
 const set = (el, v) => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, v); el.dispatchEvent(new Event('input', { bubbles: true })); };
-const okPath = () => location.pathname === '/owner-search';
-const person = [...document.querySelectorAll('.owner-mode-tab')].find(b => b.textContent.trim() === 'Person');
-if (person && !person.classList.contains('relab-pill-tab--active')) { person.click(); await sleep(400); }
-const L = document.querySelector('input[aria-label="Last name"]'), F = document.querySelector('input[aria-label="First name(s)"]');
-const tick = t => [...document.querySelectorAll('label.owner-check')].find(l => l.textContent.trim() === t)?.querySelector('input[type=checkbox]');
-const ex = tick('Exact match'), prev = tick('Previous owners');
-if (ex && !ex.checked) ex.click(); if (prev && prev.checked) prev.click();
-if (L && F) { set(L, LAST); set(F, FIRST); }
-await sleep(250);
-const went = !!(L && F && L.value === LAST && F.value === FIRST && ex && ex.checked && !(prev && prev.checked));
-if (went) { document.querySelector('.owner-search-btn').click(); await sleep(2000); } // let the last search's cards clear
-let cards = 0, empty = false;
-for (let i = 0; went && i < 20; i++) { await sleep(500); cards = document.querySelectorAll('.owner-card').length; empty = !!document.querySelector('.owner-empty-title'); if (cards || empty) break; }
-document.title = 'Relab';
-JSON.stringify({ boxes: !!(L && F), went, exact: !!(ex && ex.checked), path: okPath(), cards, empty })
+const none = () => [...document.querySelectorAll('.owner-empty-title')].some(e => vis(e) && vt(e) === 'No owners found');
+const cardsNow = () => [...document.querySelectorAll('.owner-card')].filter(vis).length;
+let cleared = false, went = false, cards = 0, nobody = false;
+if (locked && location.pathname === '/owner-search') {
+  const clr = document.querySelector('.clear-owner-search'); if (clr && vis(clr)) clr.click();
+  for (let i = 0; i < 10; i++) { await sleep(300); if (!cardsNow() && !document.querySelector('.owner-results') && !none()) { cleared = true; break; } }
+}
+// Clear all also clears the location: set the Region to Otago again (it fills its five districts), then Apply
+const locText = () => vt(document.querySelector('.search-toolbar-location'));
+let otago = false;
+if (cleared) {
+  const fld = lab => [...document.querySelectorAll('.v-field')].filter(vis).find(f => vt(f.querySelector('label')) === lab);
+  if (!/^Otago\b/.test(locText())) {
+    document.querySelector('.search-toolbar-location')?.click(); await sleep(600);
+    const R = fld('Region'), ri = R && R.querySelector('input');
+    if (ri) { ri.focus(); R.click(); await sleep(300); set(ri, 'Otago'); await sleep(1400); }
+    const ap = [...document.querySelectorAll('button')].find(b => vis(b) && vt(b) === 'Apply'); if (ap) { ap.click(); await sleep(800); }
+  }
+  otago = /^Otago\b/.test(locText());
+}
+if (cleared && otago) {
+  const person = [...document.querySelectorAll('.owner-mode-tab')].find(b => vt(b) === 'Person');
+  if (person && !person.classList.contains('relab-pill-tab--active')) { person.click(); await sleep(400); }
+  const L = document.querySelector('input[aria-label="Last name"]'), F = document.querySelector('input[aria-label="First name(s)"]');
+  const tick = t => [...document.querySelectorAll('label.owner-check')].find(l => vt(l) === t)?.querySelector('input[type=checkbox]');
+  const ex = tick('Exact match'), prev = tick('Previous owners'), btn = document.querySelector('.owner-search-btn');
+  if (ex && !ex.checked) ex.click(); if (prev && prev.checked) prev.click();
+  if (L && F) { set(L, LAST); set(F, FIRST); }
+  await sleep(250);
+  went = !!(L && F && btn && vis(btn) && L.value === LAST && F.value === FIRST && ex && ex.checked && !(prev && prev.checked)
+    && person && person.classList.contains('relab-pill-tab--active'));
+  if (went) btn.click();
+  for (let i = 0; went && i < 30; i++) { await sleep(500); cards = cardsNow(); nobody = none(); if (cards || nobody) break; }
+}
+if (went && (cards || nobody)) window.__search = { k: FIRST + '|' + LAST, cards, nobody };
+JSON.stringify({ locked, cleared, otago, went, cards, nobody, path: location.pathname === '/owner-search', full: !!window.__full })
 ```
-`went false` or `path false`: file nothing for that person and tell Tim Relab's page has changed. `empty true` with no cards: FILL with
-an empty list (none found). Otherwise OWNER READ.
+- `cleared false`, `otago false` or `went false` (and `locked`, `path` true): Relab's page has changed (as above).
+- `went true` with `cards 0` and `nobody false`: Relab was slow. Run OWNER SEARCH once more; the same again: not looked up, they stay
+  waiting (never a FILL), and say so to Tim.
+- `nobody true`: none found. If the first name may be a short form (a nickname, where a title uses the full name), ask Tim before
+  filing "none" (a filed "none" can't be looked up again); on an unwatched run, leave that person waiting and mention it in the one
+  line to Tim. Otherwise FILL with an empty list.
+- `cards` 1 or more: OWNER READ.
 
-OWNER READ (the same FIRST and LAST). A card counts only when its owner name is exactly the searched first and last name (case,
-spacing, curly apostrophes and hyphen kinds ignored; middle names between them allowed); its homes count only when the City column
-says Dunedin. `since` is the year of the Sold Date column (the last sale, so the year this owner bought; null when none is shown).
-Answers only counts; the homes stay in the page as `__found` (at most 5).
+OWNER READ (the same pasted name). A card counts only when its owner name is exactly the searched first and last name (case, spacing,
+accents, curly apostrophes and hyphen kinds ignored; middle names between them allowed). A home counts only when the row's City is a
+Dunedin City town (the fixed list below), its address starts with a number or Flat/Unit and passes FILL's checks, and its suburb is
+plain letters. `since` is the year of the Sold Date column (the last sale, so the year this owner bought; null when none is shown).
+Every card is read; the homes are sorted newest `since` first and the first 5 kept (`more` true when there were more). It answers only
+counts; the homes stay in the page as `__found = { k, homes }`.
 ```js
-const FIRST = 'First', LAST = 'Last';
+const [FIRST, LAST] = ["First", "Last"]; // the same as OWNER SEARCH
+window.__found = null;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const nz = s => (s || '').normalize('NFKD').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u2010-\u2015]/g, '-').toLowerCase().replace(/\s+/g, ' ').trim();
-const nameOk = t => { const w = nz(t).split(' '); const f = nz(FIRST).split(' '), l = nz(LAST).split(' ');
-  return w.length >= f.length + l.length && f.every((x, i) => w[i] === x) && l.every((x, i) => w[w.length - l.length + i] === x); };
-const found = []; let cards = 0, counted = 0, rowsSeen = 0, outside = 0, bad = false;
-cards = document.querySelectorAll('.owner-card').length;
-for (let i = 0; i < cards && found.length < 5; i++) {
-  const c = document.querySelectorAll('.owner-card')[i];
-  if (!c || !nameOk(c.querySelector('.owner-name')?.textContent)) continue;
+const TOWNS = ['dunedin', 'mosgiel', 'port chalmers', 'brighton', 'waikouaiti', 'karitane', 'middlemarch', 'outram', 'waitati',
+  'warrington', 'seacliff', 'allanton', 'henley', 'momona', 'portobello', 'broad bay', 'macandrew bay', 'aramoana', 'long beach'];
+const locked = !!window.__ng && !!window.__tl && window.__tl.doc === document && document.title === 'Relab';
+const vis = e => !!e && !!e.offsetParent && getComputedStyle(e).visibility === 'visible';
+const vt = e => { if (!e) return ''; const w = document.createTreeWalker(e, NodeFilter.SHOW_TEXT), a = []; while (w.nextNode()) if (vis(w.currentNode.parentElement)) a.push(w.currentNode.nodeValue); return a.join('').replace(/\s+/g, ' ').trim(); };
+const nz = s => (s || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u2010-\u2015]/g, '-').toLowerCase().replace(/\s+/g, ' ').trim();
+const f = nz(FIRST).split(' '), l = nz(LAST).split(' ');
+const nameOk = t => { const w = nz(t).split(' '); return w.length >= f.length + l.length && f.every((x, i) => w[i] === x) && l.every((x, i) => w[w.length - l.length + i] === x); };
+const addrOk = a => a.length >= 5 && a.length <= 120 && a.split(' ').length <= 8 && /^([0-9]|flat |unit )/i.test(a) && /[A-Za-z]{2}/.test(a) && !/[<>"\\{}]/.test(a);
+const subOk = s => s === '' || (s.length <= 60 && /^[A-Za-z\u00c0-\u017e][A-Za-z\u00c0-\u017e .'-]*$/.test(s));
+const tbl = () => { const R = document.querySelector('.owner-results'); return R && vis(R) ? R : null; };
+const homes = []; let cards = 0, counted = 0, rows = 0, outside = 0, skipped = 0, bad = false;
+const here = () => location.pathname === '/owner-search' && !window.__full;
+if (!locked || !here() || !window.__search || window.__search.k !== FIRST + '|' + LAST) bad = true;
+cards = bad ? 0 : [...document.querySelectorAll('.owner-card')].filter(vis).length;
+for (let i = 0; !bad && i < cards; i++) {
+  const c = [...document.querySelectorAll('.owner-card')].filter(vis)[i];
+  if (!c || !nameOk(vt(c.querySelector('.owner-name')))) continue;
   counted++;
-  c.querySelector('.owner-card-primary')?.click(); await sleep(1800); document.title = 'Relab';
-  if (location.pathname !== '/owner-search') { bad = true; break; }
-  const R = document.querySelector('.owner-results'); if (!R) { bad = true; break; }
-  const heads = [...R.querySelectorAll('thead th')].map(h => h.textContent.trim());
+  if (!c.classList.contains('owner-card--selected')) {
+    const before = tbl(), oldRows = new Set(before ? before.querySelectorAll('tbody tr') : []);
+    c.querySelector('.owner-card-primary')?.click();
+    let ok = false;
+    for (let j = 0; j < 20; j++) { await sleep(300); const R = tbl(); const tr = R ? [...R.querySelectorAll('tbody tr')] : [];
+      if (c.classList.contains('owner-card--selected') && tr.length && tr.every(x => !oldRows.has(x))) { ok = true; break; } }
+    if (!ok) { bad = true; break; }
+  }
+  if (!here()) { bad = true; break; }
+  const R = tbl(); if (!R) { bad = true; break; }
+  const heads = [...R.querySelectorAll('thead th')].map(h => vt(h).toLowerCase());
   const ix = n => heads.indexOf(n);
-  if (ix('Address') < 0 || ix('Suburb') < 0 || ix('City') < 0) { bad = true; break; }
+  if (ix('address') < 0 || ix('suburb') < 0 || ix('city') < 0) { bad = true; break; }
   for (const tr of R.querySelectorAll('tbody tr')) {
-    rowsSeen++;
-    const td = [...tr.children], g = n => ix(n) >= 0 ? (td[ix(n)]?.textContent || '').replace(/\s+/g, ' ').trim() : '';
-    if (!/^dunedin\b/i.test(g('City'))) { outside++; continue; }
-    const sb = g('Suburb'); let a = g('Address');
+    rows++;
+    const td = [...tr.children]; if (td.length !== heads.length) { bad = true; break; }
+    const g = n => ix(n) >= 0 ? vt(td[ix(n)]) : '';
+    if (!TOWNS.includes(nz(g('city')))) { outside++; continue; }
+    const sb = g('suburb').replace(/[\u2018\u2019\u02bc]/g, "'"); let a = g('address');
     if (sb && a.toLowerCase().endsWith(', ' + sb.toLowerCase())) a = a.slice(0, -(sb.length + 2)).trim();
-    const y = (g('Sold Date').match(/\b(19|20)\d\d\b/) || [null])[0];
-    if (found.length < 5 && !found.some(f => f.address === a)) found.push({ address: a, suburb: sb, since: y ? +y : null });
+    if (!addrOk(a) || !subOk(sb)) { skipped++; continue; }
+    const y = (g('sold date').match(/\b(19|20)\d\d\b/) || [null])[0];
+    if (!homes.some(h => h.address.toLowerCase() === a.toLowerCase())) homes.push({ address: a, suburb: sb, since: y ? +y : null });
   }
 }
-window.__found = bad ? null : found;
-JSON.stringify({ cards, counted, rows: rowsSeen, outside, n: bad ? null : found.length, bad })
+homes.sort((a, b) => (b.since || 0) - (a.since || 0));
+if (!bad) window.__found = { k: FIRST + '|' + LAST, homes: homes.slice(0, 5) };
+JSON.stringify({ locked, cards, counted, rows, outside, skipped, n: bad ? null : Math.min(homes.length, 5), more: homes.length > 5, bad })
 ```
-`bad true`: file nothing for that person and tell Tim Relab's page has changed. Then Claude copies `JSON.stringify(__found)` from the
-Relab tab into FILL in the portal tab (the homes go across only as FILL's argument, never into a message). `n 0`: FILL with an empty
-list. More than 5 Dunedin homes under one exact name: the first 5 only (FILL takes at most 5), and say so to Tim.
-
-A first name that may be a short form (a nickname, where a title uses the full name) and finds nothing: ask Tim before filing "none"
-(a filed "none" can't be looked up again). On an unwatched run, leave that person waiting and mention it in the one line to Tim.
+- `bad true`: run OWNER SEARCH and OWNER READ once more; `bad true` again: not looked up, they stay waiting, and tell Tim this note
+  needs updating. Never FILL from a `bad` answer.
+- Otherwise Claude reads `JSON.stringify(__found)` in the Relab tab, checks its `k` is this person's name, and pastes its `homes` into
+  FILL in the portal tab (the homes go across only as FILL's argument, never into a message). `n 0`: FILL with an empty list (with
+  `counted` 1 or more and `outside` 1 or more, the tally notes "owns only outside Dunedin"). `more true`: say to Tim that more than 5
+  Dunedin homes were under that name. `skipped` 1 or more: say to Tim that some rows couldn't be read.
 
 The watched first run (19 Dec 2026) also used one screenshot and `find` on Relab's empty owner search form, before any name was
 typed, to learn its layout. That is not allowed on any later run.
 
 ## 3. File it (in the portal tab)
-FILL (the homes from OWNER READ; an empty list when none matched)
+FILL (the homes from OWNER READ; an empty list when none matched). K is the entry's place in `__wait`; FILL refuses unless that
+entry's name is the pair searched (paste step 2's answer into NAME).
 ```js
+const NAME = ["First", "Last"]; if (JSON.stringify([__wait[K].first_name, __wait[K].last_name]) !== JSON.stringify(NAME)) throw new Error('Not the person searched');
 const r = await __c.rpc('agent_report_relab_fill', { p_signup: __wait[K].id, p_finds: [ { address: '12 Sample Street', suburb: 'Mosgiel', since: 2016 } ] });
 JSON.stringify({ err: r.error?.message || null, state: r.data?.state, already: !!r.data?.already })
 ```
@@ -188,7 +250,7 @@ homes to tick on their leads, 1 is not an owner on Relab." With any not looked u
 changed): it stays waiting."
 
 ## Not done yet
-- OWNER SEARCH and OWNER READ (above): written on the watched first run, 19 Dec 2026. They need an independent review before any
-  unwatched run; until then every run is watched.
+- OWNER SEARCH and OWNER READ (above): written on the watched first run, 19 Dec 2026, and fixed after the first review. Before any
+  unwatched run they need a second watched run as written and a clean review; until then every run is watched.
 - No scheduled task is made or changed by this note. Adding this to Tim's morning Relab run is Tim's own choice, after the first
   watched run.
