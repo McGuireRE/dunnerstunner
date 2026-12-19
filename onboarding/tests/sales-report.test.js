@@ -11,6 +11,9 @@
 // (cream page, ink, Anybody and Hanken from the front page's folder, square corners, the wordmark, a flat band in the sky of the hour with that hour's scene at its foot, an ink footer with
 // Powered by McGuire), the header video not loaded at all; one look.js built in from front/look.js; the choice kept on the device only, ?look= on arrival wins; fun reads well in dark mode too;
 // the report, chips, tiles and photo viewer still work in fun; no sideways scroll at 360, 390 and 1440 in both looks, light and dark; the word "discreet" nowhere.
+// The Riviera weather in the header (Tim, 20 Dec 2026): front/weather.js built in once; in fun the whole drawing of the hour sits over the crop, the weather
+// runs behind the words with pause and fast forward, a squall darkens the strip above the drawing, cameos visit; the scene follows the clock while open;
+// less motion is a still scene; elegant stands it still and clears it.
 // Screenshots: tests/out/sales_report_* (sales_report_look_* for the two looks).
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path'), vm = require('vm');
 const ROOT = path.join(__dirname, '..', '..');
@@ -19,6 +22,7 @@ const errs = [], out = {}; const expect = (c, m) => { if (!c) errs.push(m); };
 const SB = (/fn: '(https:\/\/[a-z0-9]+\.supabase\.co)\/functions\/v1\/sales-report'/.exec(page0) || [])[1];
 const PK = 'https://packages.dunnerstunner.co.nz', URL0 = PK + '/sales-report/';
 const TOK = 'Zq3_kX9-aB4cD7eF0gH2iJ5kL8mN1oP6qR9sT3uV7wX';
+const WXJS = fs.readFileSync(path.join(ROOT, 'front', 'weather.js'), 'utf8');
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const day = n => new Date(Date.parse(today + 'T12:00:00Z') - n * 864e5).toISOString().slice(0, 10);
@@ -67,7 +71,9 @@ function fake(b) {
 { const lj = fs.readFileSync(path.join(ROOT, 'front', 'look.js'), 'utf8');
   expect(page0.includes(lj) && page0.split(lj).length === 2 && /<script data-default="elegant">/.test(page0), 'look: front/look.js built in once, the report starting elegant');
   expect(!/discreet/i.test(page0), 'the word "discreet" is nowhere in the sales report');
-  expect((page0.match(/<svg class="hs" data-n="[012]"/g) || []).length === 3 && /<path id="hsSun"/.test(page0), 'look: the three scenes of the hour are in the page, the sun mark once');
+  expect((page0.match(/<svg class="scene" data-n="[012]" viewBox="0 0 1280 800"/g) || []).length === 3 && /<path id="hsSun"/.test(page0) && !/<template id="heroScenes">/.test(page0), 'look: the three scenes of the hour are in the page whole, the sun mark once');
+  expect(!page0.includes(WXJS.slice(0, 400)) && /wx: 'https:\/\/packages\.dunnerstunner\.co\.nz\/front\/weather\.js'/.test(page0), 'weather: front/weather.js is loaded from the front page\'s folder, never copied in (Tim, 20 Dec 2026)');
+  expect(/\.wxpause \{/.test(page0) && /\.wxff \{/.test(page0), 'weather: its rules (pause and fast forward buttons) come from the front page');
   expect(/https:\/\/packages\.dunnerstunner\.co\.nz\/front\/fonts\/anybody-latin-wdth-normal\.woff2/.test(page0) && /https:\/\/packages\.dunnerstunner\.co\.nz\/front\/fonts\/hanken-grotesk-latin-wght-normal\.woff2/.test(page0), 'look: the fun fonts are the front page\'s, by absolute address'); }
 // the built page on its own
 expect(SB && /^https:\/\/[a-z0-9]+\.supabase\.co$/.test(SB), 'the page knows the database address');
@@ -93,6 +99,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     await ctx.route('**/*', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route(URL0 + '**', r => r.fulfill({ contentType: 'text/html', body: page0 }));
     await ctx.route(PK + '/onboarding/**', r => r.fulfill({ status: 404, body: '' }));
+    await ctx.route(PK + '/front/weather.js', r => r.fulfill({ contentType: 'text/javascript', body: WXJS }));
     await ctx.route(SB + '/storage/**', r => r.fulfill({ contentType: 'image/png', body: PNG }));
     await ctx.route(SB + '/functions/v1/sales-report', async r => {
       const h = { 'Access-Control-Allow-Origin': PK, 'Access-Control-Allow-Headers': 'apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
@@ -102,7 +109,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     });
     const p = await ctx.newPage(); const perr = []; p.on('pageerror', e => perr.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/404|Failed to load resource/.test(m.text())) perr.push(m.text()); });
     if (o.token) await p.addInitScript(t => { try { localStorage.setItem('mreSalesReport', t); } catch (e) { } }, o.token);
-    if (o.at) await p.clock.setFixedTime(o.at);
+    if (o.clock) await p.clock.install({ time: o.clock }); else if (o.at) await p.clock.setFixedTime(o.at);
     await p.goto(o.url || URL0);
     return { ctx, p, perr, reqs };
   }
@@ -359,9 +366,9 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       expect(bar.tag === 'BUTTON' && bar.right > bar.mid && bar.right <= bar.hdRight && bar.top < bar.hdBottom && bar.h >= 40, 'look: the button is a real button on the right of the top bar: ' + JSON.stringify(bar));
       expect(bar.bg === 'rgb(255, 255, 255)' && bar.bd === 'rgb(43, 42, 40) 1px' && bar.rad === '6px' && /Barlow/.test(bar.ff), 'look: Barlow, white, 1px border, 6px corners: ' + JSON.stringify(bar));
       const el = await p.evaluate(() => ({ bg: getComputedStyle(document.body).backgroundColor, font: getComputedStyle(document.querySelector('h1')).fontFamily, logo: getComputedStyle(document.querySelector('.logo.lt')).display, wmk: getComputedStyle(document.querySelector('.wmk')).display,
-        scene: getComputedStyle(document.getElementById('heroScene')).display, vid: !!document.querySelector('video'), pw: getComputedStyle(document.querySelector('.pw')).display, sky: document.getElementById('hero').getAttribute('data-sky'), foot: getComputedStyle(document.querySelector('footer.band')).backgroundColor }));
-      expect(el.bg === 'rgb(247, 245, 242)' && /Cormorant/.test(el.font) && el.logo !== 'none' && el.wmk === 'none' && el.scene === 'none' && el.vid && el.pw === 'none' && el.sky === null, 'look: elegant is the page as it was (logo, Cormorant, the video, no scene, no Powered mark): ' + JSON.stringify(el));
-      expect(vids(reqs).length >= 1 && reqs.every(u => !/front\/fonts\/(anybody|hanken)/.test(u)), 'look: elegant fetches none of the fun fonts: ' + reqs.filter(u => /front\/fonts/.test(u)).join(' '));
+        scene: getComputedStyle(document.getElementById('heroScene')).display + getComputedStyle(document.getElementById('poster')).visibility, vid: !!document.querySelector('video'), pw: getComputedStyle(document.querySelector('.pw')).display, sky: document.getElementById('hero').getAttribute('data-sky'), foot: getComputedStyle(document.querySelector('footer.band')).backgroundColor }));
+      expect(el.bg === 'rgb(247, 245, 242)' && /Cormorant/.test(el.font) && el.logo !== 'none' && el.wmk === 'none' && el.scene === 'nonehidden' && el.vid && el.pw === 'none' && el.sky === null, 'look: elegant is the page as it was (logo, Cormorant, the video, no scene, no Powered mark): ' + JSON.stringify(el));
+      expect(vids(reqs).length >= 1 && reqs.every(u => !/front\/fonts\/(anybody|hanken)|front\/weather\.js/.test(u)), 'look: elegant fetches none of the fun fonts, nor the weather: ' + reqs.filter(u => /front\/fonts/.test(u)).join(' '));
       expect(await p.evaluate(() => localStorage.getItem('ds-look')) === null && !perr.length, 'look: nothing stored until they choose: ' + perr.join(' | '));
       // one tap: fun, at once, no reload, saved, focus kept; the video is taken out
       await p.evaluate(() => { window.__same = 1; }); let navs = 0; p.on('framenavigated', () => navs++);
@@ -374,15 +381,31 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       const fun = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr], hero = document.getElementById('hero');
         return { bg: g('body', 'backgroundColor'), ink: g('body', 'color'), body: g('body', 'fontFamily'), h1: g('h1', 'fontFamily'), h1w: g('h1', 'fontWeight'), heroBg: g('#hero', 'backgroundColor'), heroInk: g('#hero h1', 'color'), sky: hero.dataset.sky,
           logos: [...document.querySelectorAll('.logo')].map(x => getComputedStyle(x).display).join(), wmk: g('.wmk', 'display'), wmkFont: g('.wmk', 'fontFamily'), wmkText: document.querySelector('.wmk').innerText,
-          scene: document.querySelectorAll('#heroScene svg.hs').length, vb: document.querySelector('#heroScene svg').getAttribute('viewBox'), hidden: document.querySelector('#heroScene svg').getAttribute('aria-hidden'),
-          sunUse: !!document.querySelector('#heroScene use'), sunBox: (() => { const u = document.querySelector('#heroScene use').getBoundingClientRect(); return u.width > 40 && u.height > 40; })(),
+          scene: document.querySelectorAll('#poster svg.scene.on').length, vb: document.querySelector('#poster svg.scene.on').getAttribute('viewBox'), hidden: document.querySelector('#poster svg.scene.on').getAttribute('aria-hidden'),
+          sunUse: !!document.querySelector('#poster .scene.on use'), sunBox: (() => { const u = document.querySelector('#poster .scene.on use').getBoundingClientRect(); return u.width > 40 && u.height > 40; })(),
           foot: g('footer.band', 'backgroundColor'), footInk: g('footer.band', 'color'), pw: g('.pw', 'display'), pwLabel: document.querySelector('.pw').getAttribute('aria-label'), btn: [g('.mood-btn', 'backgroundColor'), g('.mood-btn', 'borderTopColor'), g('.mood-btn', 'borderTopWidth'), g('.mood-btn', 'borderRadius'), g('.mood-btn', 'fontFamily')],
           overflowOK: document.documentElement.scrollWidth <= innerWidth, heroH: hero.getBoundingClientRect().height };
       });
       expect(fun.bg === 'rgb(255, 246, 224)' && fun.ink === 'rgb(11, 42, 58)' && /Hanken/.test(fun.body) && /Anybody/.test(fun.h1) && fun.h1w === '900', 'fun: cream page, ink, Hanken body, Anybody 900 headings: ' + JSON.stringify([fun.bg, fun.ink, fun.body, fun.h1, fun.h1w]));
       expect(fun.logos === 'none,none' && fun.wmk === 'block' && /Anybody/.test(fun.wmkFont) && fun.wmkText === 'dunnerstunner', 'fun: the logo gives way to the dunnerstunner wordmark: ' + JSON.stringify([fun.logos, fun.wmkText]));
       expect(fun.heroBg === 'rgb(255, 181, 46)' && fun.heroInk === 'rgb(11, 42, 58)' && fun.sky === '0', 'fun: a flat morning band with ink text at 7am: ' + JSON.stringify([fun.heroBg, fun.heroInk, fun.sky]));
-      expect(fun.scene === 1 && fun.vb === '240 190 800 430' && fun.hidden === 'true' && fun.sunUse && fun.sunBox, 'fun: the scene of the hour at the foot, cropped to the whole sun and house: ' + JSON.stringify([fun.scene, fun.vb, fun.sunUse, fun.sunBox]));
+      expect(fun.scene === 1 && fun.vb === '0 0 1280 800' && fun.hidden === 'true' && fun.sunUse && fun.sunBox, 'fun: the scene of the hour at the foot, cropped to the whole sun and house: ' + JSON.stringify([fun.scene, fun.vb, fun.sunUse, fun.sunBox]));
+      // the Riviera weather in the band (Tim, 20 Dec 2026): the whole drawing laid exactly over the crop, the weather running, behind the words
+      await p.waitForFunction(() => !!window.WX); const wxs = await p.evaluate(() => { const s = document.querySelector('#poster .scene.on').getBoundingClientRect(), c = document.querySelector('#heroScene .hs').getBoundingClientRect(), k = c.width / 800, h = document.getElementById('hero').getBoundingClientRect();
+        const b = [...document.querySelectorAll('#poster .wxpause')].map(x => { const r = x.getBoundingClientRect(); return { in: r.top >= h.top && r.bottom <= h.bottom && r.left >= 0 && r.right <= innerWidth, w: r.width, pe: getComputedStyle(x).pointerEvents, label: x.getAttribute('aria-label') }; });
+        return { fit: [s.left - (c.left - 240 * k), s.top - (c.top - 190 * k), s.width - 1280 * k].map(v => Math.abs(v) < 1.5), state: window.WX && window.WX.state(), b, cv: !!document.querySelector('#poster canvas.wxc'), ov: !!document.querySelector('#poster svg.wxs'),
+          z: [getComputedStyle(document.querySelector('#hero .in')).zIndex, getComputedStyle(document.getElementById('poster')).zIndex], hiddenCrop: getComputedStyle(document.querySelector('#heroScene .hs')).height }; });
+      expect(wxs.fit.every(Boolean) && wxs.state && wxs.state.look === 'fun' && wxs.state.running && wxs.state.scene === 0 && wxs.cv && wxs.ov && wxs.z.join() === '2,1', 'weather: the morning drawing sits over the crop, the weather runs behind the words: ' + JSON.stringify(wxs));
+      expect(wxs.b.length === 2 && wxs.b.every(x => x.in && x.w >= 44 && x.pe === 'auto') && wxs.b.some(x => /^Pause/.test(x.label || '')) && wxs.b.some(x => /Fast forward/.test(x.label || '')), 'weather: pause and fast forward buttons in the band, 44px, tappable: ' + JSON.stringify(wxs.b));
+      expect(await p.evaluate(() => window.WX.weather('squall')), 'weather: a squall can blow through the report header');
+      await p.waitForTimeout(2500);
+      const sq = await p.evaluate(() => ({ st: window.WX.state(), dim: Number(getComputedStyle(document.getElementById('poster'), '::before').opacity), gap: parseFloat(getComputedStyle(document.getElementById('poster'), '::before').height) }));
+      expect(sq.st.weather === 'squall' && sq.dim > 0 && sq.gap > 0, 'weather: the squall darkens the strip of band above the drawing too: ' + JSON.stringify(sq));
+      await p.click('#poster .wxpause:not(.wxff)');
+      expect(await p.evaluate(() => !window.WX.state().running), 'weather: the pause button stops it');
+      await p.click('#poster .wxpause:not(.wxff)');
+      expect(await p.evaluate(() => window.WX.state().running), 'weather: and plays it again');
+      expect(await p.evaluate(() => window.WX.cameo('penguin')) && await p.evaluate(() => window.WX.state().cameos.includes('penguin')), 'weather: a cameo can visit the report header');
       expect(fun.foot === 'rgb(11, 42, 58)' && fun.footInk === 'rgb(255, 246, 224)' && fun.pw === 'block' && fun.pwLabel === 'Powered by McGuire Real Estate', 'fun: an ink footer with cream text and the Powered by McGuire mark: ' + JSON.stringify([fun.foot, fun.footInk, fun.pw]));
       expect(fun.btn[0] === 'rgb(255, 246, 224)' && fun.btn[1] === 'rgb(11, 42, 58)' && fun.btn[2] === '2px' && fun.btn[3] === '0px' && /Hanken/.test(fun.btn[4]), 'fun: the button is cream with a 2px ink border, square, Hanken: ' + JSON.stringify(fun.btn));
       // the teaser's controls in fun: square, an accent button with white text, readable inputs
@@ -397,7 +420,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.click('.mood-btn');
       expect(await lookOf(p) === 'elegant' && await btnT(p) === 'More fun please' && await p.evaluate(() => localStorage.getItem('ds-look')) === 'elegant', 'look: back to elegant, saved');
       await p.waitForSelector('#heroVid');
-      expect(await p.evaluate(() => document.querySelectorAll('#heroScene svg').length === 0 && !document.getElementById('hero').dataset.sky && !!document.querySelector('.vbtn')), 'look: back in elegant the video and its button return, the scene goes');
+      expect(await p.evaluate(() => getComputedStyle(document.getElementById('poster')).visibility === 'hidden' && !document.getElementById('hero').dataset.sky && !!document.querySelector('.vbtn')), 'look: back in elegant the video and its button return, the scene goes');
+      expect(await p.evaluate(() => { const s = window.WX.state(); return s.look === 'elegant' && !s.running && !s.weather && !s.cameos.length; }), 'weather: in elegant it stands still and clears');
       await p.mouse.move(200, 600); await p.screenshot({ path: 'sales_report_look_elegant_390.png', fullPage: true });
       expect(!perr.length, 'no page errors: ' + perr.join(' | '));
       await ctx.close();
@@ -432,9 +456,28 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       [20, 59, '1', 'rgb(138, 219, 230)', 'rgb(11, 42, 58)'], [21, 0, '2', 'rgb(44, 42, 120)', 'rgb(255, 246, 224)']]) {
       const { ctx, p } = await open({ at: nzAt(h, m), url: URL0 + '?look=fun' });
       await p.waitForSelector('#subList');
+      await p.waitForFunction(() => !!window.WX); 
       const r = await p.evaluate(() => ({ sky: document.getElementById('hero').dataset.sky, bg: getComputedStyle(document.getElementById('hero')).backgroundColor, ink: getComputedStyle(document.querySelector('#hero h1')).color, kick: getComputedStyle(document.querySelector('#hero .kick')).color,
-        scene: document.querySelector('#heroScene svg').dataset.n }));
-      expect(r.sky === sky && r.scene === sky && r.bg === bg && r.ink === ink && r.kick === ink, `fun at ${h}:${String(m).padStart(2, '0')} NZ: sky ${sky}, band ${bg}, text ${ink}: ${JSON.stringify(r)}`);
+        scene: document.querySelector('#poster .scene.on').dataset.n, on: document.querySelectorAll('#poster .scene.on').length, ds: document.getElementById('poster').dataset.scene, wx: window.WX.state().scene }));
+      expect(r.sky === sky && r.scene === sky && r.on === 1 && r.ds === sky && String(r.wx) === sky && r.bg === bg && r.ink === ink && r.kick === ink, `fun at ${h}:${String(m).padStart(2, '0')} NZ: sky ${sky}, band ${bg}, text ${ink}: ${JSON.stringify(r)}`);
+      await ctx.close();
+    }
+    // left open past noon, the band and its scene follow the clock (Tim, 20 Dec 2026: "changing scenes")
+    {
+      const { ctx, p, perr } = await open({ clock: nzAt(11, 59), url: URL0 + '?look=fun' });
+      await p.waitForSelector('#subList');
+      await p.waitForFunction(() => !!window.WX); const before = await p.evaluate(() => [document.getElementById('hero').dataset.sky, document.querySelector('#poster .scene.on').dataset.n, window.WX.state().scene].join());
+      await p.clock.runFor(2 * 60000);
+      const after = await p.evaluate(() => [document.getElementById('hero').dataset.sky, document.querySelector('#poster .scene.on').dataset.n, window.WX.state().scene, document.querySelectorAll('#poster .scene.on').length].join());
+      expect(before === '0,0,0' && after === '1,1,1,1' && !perr.length, 'weather: left open past noon, morning turns to afternoon, band, scene and weather together: ' + before + ' -> ' + after + ' ' + perr.join(' | '));
+      await ctx.close();
+    }
+    // asking for less motion: a still summer scene, no weather running
+    {
+      const { ctx, p, perr } = await open({ at: nzAt(15), url: URL0 + '?look=fun' });
+      await p.emulateMedia({ reducedMotion: 'reduce' }); await p.reload(); await p.waitForSelector('#subList');
+      await p.waitForFunction(() => !!window.WX); const s = await p.evaluate(() => window.WX.state());
+      expect(s.lessMotion && !s.running && s.scene === 1 && !perr.length, 'weather: less motion gives a still scene: ' + JSON.stringify(s) + perr.join(' | '));
       await ctx.close();
     }
     // fun in the visitor's dark mode: the poster is the same
@@ -464,7 +507,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.click('#chart svg.mk-v.n .mk-sale.on');
       expect(/Rbclair Street.*\$[0-9,]+, sold/.test(await p.textContent('#saleAt')), 'fun report: a tap on a dot still names the sale');
       expect(!(await side(p)), 'fun report: no sideways scroll at 390');
-      expect(await p.$eval('#hero h1', e => /Saint Rbclair/.test(e.textContent)) && await p.evaluate(() => document.querySelectorAll('#heroScene svg').length === 1), 'fun report: the heading changes and the scene stays');
+      expect(await p.$eval('#hero h1', e => /Saint Rbclair/.test(e.textContent)) && await p.evaluate(() => document.querySelectorAll('#poster .scene.on').length === 1), 'fun report: the heading changes and the scene stays');
+      expect(await p.evaluate(() => { const s = document.querySelector('#poster .scene.on').getBoundingClientRect(), c = document.querySelector('#heroScene .hs').getBoundingClientRect(), k = c.width / 800; return Math.abs(s.top - (c.top - 190 * k)) < 1.5 && Math.abs(s.left - (c.left - 240 * k)) < 1.5; }), 'weather: with the suburb\'s longer heading the drawing still sits over the crop');
       await p.screenshot({ path: 'sales_report_look_fun_report_390.png', fullPage: true });
       expect(!perr.length, 'no page errors: ' + perr.join(' | '));
       await ctx.close();
