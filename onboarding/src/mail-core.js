@@ -513,10 +513,15 @@
     return { subject, body };
   }
   // Tim's own note when a vendor opens their appraisal, presses "I'd like to proceed" or saves a plan they built (the notify function).
-  // i: { kind: 'opened' | 'proceeded' | 'plan_built', who (their name or email), address, version, total (a built plan's total), portalUrl }
+  // i: { kind: 'opened' | 'proceeded' | 'plan_built', who (their name or email), address, version, total (a built plan's total), portalUrl,
+  // visit (070: their visit number on the appraisal, from the row's detail; a later visit reads "came back") }
   function appraisalEventNotice(i) {
     const who = s_(i.who) || 'A vendor', addr = s_(i.address) || 'an appraisal', v = +i.version > 1 ? ` (version ${+i.version})` : '';
-    const t = { opened: [`${who} opened their appraisal: ${addr}`, `${who} has opened the appraisal you sent for ${addr}${v}.`],
+    // 070: a visit after their first (all of one person's opens of the appraisal within an hour is one visit); missing or 1: as before
+    const visit = Number.isInteger(+i.visit) && +i.visit > 1 ? +i.visit : 0;
+    const nth = n => n + ((n % 100 >= 11 && n % 100 <= 13) ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' }[n % 10] || 'th'));
+    const t = { opened: visit ? [`${who} came back to their appraisal: ${addr}`, `${who} opened the appraisal you sent for ${addr}${v} again. That's their ${nth(visit)} visit.`]
+        : [`${who} opened their appraisal: ${addr}`, `${who} has opened the appraisal you sent for ${addr}${v}.`],
       proceeded: [`${who} would like to proceed: ${addr}`, `${who} pressed "I'd like to proceed" on their appraisal for ${addr}${v}. Their Questions before we meet is open, linked to this appraisal, and you'll hear when they send their answers.`],
       update_asked: [`${who} asked for an updated appraisal: ${addr}`, `${who} asked for an updated appraisal of ${addr}${v}. The one they have is more than three months old, so its price estimate is no longer current.`],
       plan_built: [`${who} built their own marketing plan: ${addr}`, `${who} built their own marketing plan from their appraisal for ${addr}${v}${money(i.total) ? `, coming to ${money(i.total)} including GST` : ''}. It's saved to their appraisal.`] }[i.kind]

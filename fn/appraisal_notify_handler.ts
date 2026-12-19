@@ -12,7 +12,8 @@
 //             052: or the database's five-minute cron job asks, with mode "cron" and the secret only the database and this function know
 //             (compared in constant time). Either way each batch is claimed once, so it can never go twice.
 //   ap_event  A vendor's own event (opened, proceeded, plan_built), asked with their own token (appraisal_event_mine): Tim is
-//             emailed once (notified_at is taken first, so a second call sends nothing). Only ever to Tim.
+//             emailed once (notified_at is taken first, so a second call sends nothing). Only ever to Tim. 070: an 'opened' row is a
+//             visit (one per person per appraisal per hour); a later visit (detail.visit > 1) reads "came back to their appraisal".
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 export type ApDeps = {
@@ -105,7 +106,7 @@ export function makeAppraisalNotify(d: ApDeps) {
       if (!e) return d.json({ ok: true, note: "already told" });
       const s = await d.snapshot(e.snapshot_id);
       const who = ((s?.recipients || []).find((r: any) => String(r.email || "").toLowerCase() === String(e.actor || "").toLowerCase()) || {}).name || e.actor;
-      const n = d.MAIL.appraisalEventNotice({ kind: e.kind, who, address: s?.content?.address || "", version: s?.version, total: e.detail?.total, portalUrl: d.portalUrl + "appraisals/" + (s?.appraisal_id || e.chain_id) });
+      const n = d.MAIL.appraisalEventNotice({ kind: e.kind, who, address: s?.content?.address || "", version: s?.version, total: e.detail?.total, visit: e.detail?.visit, portalUrl: d.portalUrl + "appraisals/" + (s?.appraisal_id || e.chain_id) });
       try { await d.send("appraisal_" + e.kind, { to: d.timEmail, subject: n.subject, html: d.MAIL.toHtml(n.body) }); }
       catch (_) { return d.json({ ok: false, note: "Tim wasn't emailed; it shows on his Needs you list" }); }
       return d.json({ ok: true });
