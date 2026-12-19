@@ -62,8 +62,10 @@ begin
 -- kind but 'sent', not yet told, their own email). The 'opened' rows already there keep their detail ({version}); a missing visit reads
 -- as a first visit everywhere. guard_appraisal_event and every signed-record protection are unchanged.
 
-drop index public.appraisal_events_opened_once;
-create index appraisal_events_opened_visit on public.appraisal_events (chain_id, actor, at) where kind = 'opened';
+-- 070 review: the new body first, so no read ever runs the old body (its "on conflict") without the old index; then the index swap,
+-- which waits at most five seconds for its brief lock on appraisal_events rather than queueing behind a long transaction.
+set local lock_timeout = '5s';
+
 
 create or replace function public.vendor_appraisal_read(p_id uuid, p_version integer default null) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -95,6 +97,9 @@ begin
     'asked', exists (select 1 from public.appraisal_events e where e.snapshot_id = s.id and e.kind = 'update_asked' and e.actor = em),
     'newest', jsonb_build_object('snapshot_id', n.id, 'version', n.version, 'sent_at', n.sent_at, 'expires_at', public.appraisal_expires_at(n.sealed_at)));
 end $$;
+
+drop index public.appraisal_events_opened_once;
+create index appraisal_events_opened_visit on public.appraisal_events (chain_id, actor, at) where kind = 'opened';
 
   -- ── applying 070: the function, the index swap, nothing stored changed ──
   select md5(prosrc) into v_x from pg_proc where oid = 'public.vendor_appraisal_read(uuid, integer)'::regprocedure;
