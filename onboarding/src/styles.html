@@ -2224,6 +2224,25 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .needs .ld-goals .ld-step { display: block; max-width: none; text-align: left; margin: 1px 0 0; }
 .ld-with, .ld-doubtmark, .ld-src { display: block; margin: 2px 0 0; }
 .ld-doubtmark { color: var(--warn); }
+/* 069: the sales report follow-up. Lives in and looking at on a card; "Waiting to open" rows dashed; Relab's finds to tick; where people look from */
+.ld-lives { display: block; margin: 2px 0 0; overflow-wrap: anywhere; }
+.ld-lives b { font-weight: 600; color: var(--ink); }
+.needs li.ld-wait { display: block; border: 1px dashed var(--line); border-radius: 10px; padding: 8px 10px; margin: 6px 0; opacity: .9; }
+.ld-wait .small { display: block; margin-top: 2px; overflow-wrap: anywhere; }
+.ld-waittag { display: inline-block; font-size: 12.5px; border-radius: 999px; padding: 1px 8px; background: var(--warn-soft); color: var(--warn); margin-left: 6px; }
+.ld-rshead { margin: 12px 0 4px; font-size: 15px; }
+.ld-moves { list-style: none; margin: 4px 0 0; padding: 0; }
+.ld-moves li { margin: 2px 0; }
+.ld-moves button.ld-mv { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 40px; background: none; border: 0; padding: 4px 0; color: var(--ink); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.ld-mv .t { flex: 0 1 55%; min-width: 0; overflow-wrap: anywhere; }
+.ld-mv .bar { flex: 1 1 auto; min-width: 20px; height: 12px; }
+.ld-mv .bar i { display: block; height: 12px; border-radius: 3px; background: var(--accent); }
+.ld-mv .n { flex: none; min-width: 2ch; text-align: right; color: var(--muted); }
+.ld-mvwho { margin: 0 0 6px; padding-left: 10px; font-size: 14px; }
+.ld-finds { list-style: none; margin: 6px 0; padding: 0; }
+.ld-finds li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.ld-finds li span { min-width: 0; overflow-wrap: anywhere; }
+.ld-relabnote { color: var(--warn); }
 .ld-tag { display: inline-block; font-size: 12.5px; font-weight: 600; border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; margin-right: 6px; color: var(--muted); vertical-align: 1px; }
 .needs li.ld-pp { display: block; }
 .ld-pp .ld-head .btn.link { padding: 0; min-height: 0; flex: none; }

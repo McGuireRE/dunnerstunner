@@ -10856,28 +10856,40 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
     if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
     main().innerHTML = '<div class="loading">Loading...</div>';
-    const all = await leadsLoad(); if (!$('#main .loading')) return;
+    // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
+    // waiting to open, and, on the Sales report chip, where people look from
+    const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
+    const [all, rsFollow, rsWait, rsMoves] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), LEADS_TAB === 'report' ? rsGet('agent_report_moves') : []]);
+    if (!$('#main .loading')) return;
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
+    const rsBy = new Map(rsFollow.filter(x => x && x.lead_id).map(x => [x.lead_id, x]));
+    const isRS = l => /^Dunedin sales report/.test(l.came_from || '');
+    if (LEADS_TAB === 'report' && !all.some(isRS) && !rsWait.length) LEADS_TAB = 'all';
     const open = all.filter(l => l.status === 'open' && !l.became_file_at), done = all.filter(l => l.status !== 'open' || l.became_file_at);
     const order = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? (a.step.due_at < b.step.due_at ? -1 : 1) : 0) || (a.created_at < b.created_at ? 1 : -1);
     // one card per person (the goal's person to connect with first); a goal with no person yet is its own card
     const cards = [], byP = new Map();
     open.forEach(l => { const k = okId(l.contact_id) ? l.contact_id : 'lead:' + l.id; let c = byP.get(k);
       if (!c) { c = { cid: okId(l.contact_id) ? l.contact_id : null, name: l.name, rel: l.relationship, goals: [] }; byP.set(k, c); cards.push(c); } c.goals.push(l); });
-    const has = (c, k) => k === 'all' || c.goals.some(g => g.kind === k);
+    const fits = (g, k) => k === 'all' || (k === 'report' ? isRS(g) : g.kind === k);
+    const has = (c, k) => c.goals.some(g => fits(g, k));
     const n = k => cards.filter(c => has(c, k)).length;
-    const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => LEADS_TAB === 'all' || g.kind === LEADS_TAB).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
+    const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => fits(g, LEADS_TAB)).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
+    const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
-    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${/^Dunedin sales report/.test(l.came_from || '') ? `<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
+    const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     main().innerHTML = `<div class="view-pad" id="ldList">${head}
-      <div class="chip-row ld-tabs" role="tablist">${[['all', 'All'], ['seller', 'Selling'], ['buyer', 'Buying']].map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k)}</span></button>`).join('')}</div>
-      ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(card).join('')}</ul></div>` : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : LEADS_TAB === 'seller' ? 'No sellers yet.' : 'No leads yet.'} Capture one with + New.</p></div>`}
+      <div class="chip-row ld-tabs" role="tablist">${[['all', 'All'], ['seller', 'Selling'], ['buyer', 'Buying']].concat(all.some(isRS) || rsWait.length ? [['report', 'Sales report']] : []).map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k) + (k === 'report' ? rsWait.length : 0)}</span></button>`).join('')}</div>
+      ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(card).join('')}</ul></div>` : LEADS_TAB === 'report' ? '' : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : LEADS_TAB === 'seller' ? 'No sellers yet.' : 'No leads yet.'} Capture one with + New.</p></div>`}
+      ${LEADS_TAB === 'report' ? rsReportPartHTML(rsWait, rsMoves) : ''}
       ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
+    // 069: where people look from: a tap on a line shows who
+    $$('[data-mv]').forEach(b => b.addEventListener('click', () => { const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; }));
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once
     // from the phone's own copy (it sends by itself if there is no signal just now)
     const rows = $('#ldRows'); if (rows) rows.addEventListener('change', async e => {
@@ -11363,9 +11375,42 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const RS_TIMING = { soon: 'In the next 6 months', year: 'In 6 to 12 months', watching: 'Just keeping an eye on things' };
   const rsDay = t => t ? new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Pacific/Auckland' }) : '';
   const rsSuburb = s => String(s || '').split('-').filter(Boolean).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
+  // 069: "Lives in <suburb>, looking at <suburbs>" (Tim only). Lives in: the address they typed on the report wins, else the home Tim
+  // ticked from Relab's finds; "Not an owner on Relab" when Relab found nothing or he ticked None of these
+  const rsLivesHTML = (lv, looked) => { lv = lv || {}; const at = (looked || []).map(rsSuburb).filter(Boolean);
+    const where = lv.source === 'typed' || lv.source === 'relab' ? `Lives in <b translate="no">${esc(lv.suburb || lv.address || '')}</b>` : lv.source === 'none' ? 'Not an owner on Relab'
+      : lv.source === 'tick' ? 'Lives in ? (Relab finds to tick on the lead)' : lv.source === 'wait' ? 'Lives in ? (Relab check to come)' : '';
+    const look = at.length ? `${where ? 'looking at' : 'Looking at'} <b translate="no">${esc(at.join(', '))}</b>` : '';
+    return [where, look].filter(Boolean).join(', '); };
+  // 069: the Sales report chip on Leads, under the cards: the sign-ups never opened (dashed, nothing made from them) and where people
+  // look from (lives-in suburb to looked-at suburb, last 90 days; a tap on a line shows who)
+  function rsReportPartHTML(wait, moves) {
+    const max = Math.max(1, ...moves.map(m => +m.n || 0));
+    const w = x => `<li class="ld-wait" data-rswait="${esc(x.id)}"><strong translate="no">${esc(((x.first_name || '') + ' ' + (x.last_name || '')).trim())}</strong><span class="ld-waittag">Waiting to open</span>
+      <span class="small">Signed up ${esc(shortDay(x.created_at))} · ${esc((x.via === 'print' ? 'Printed QR code' : 'Online') + (x.tag ? ' (' + x.tag + ')' : ''))}</span>
+      <span class="small">Not proven yet: anyone can type an email. Nothing is made from it until the link is opened. Goes ${esc(rsDay(x.goes_at))} if never opened.</span></li>`;
+    return `${wait.length ? `<h2 class="ld-rshead">Waiting to open <span class="small">${wait.length}</span></h2><div class="card tight"><ul class="needs ld-waits" id="ldWaits">${wait.map(w).join('')}</ul></div>` : ''}
+      <section class="card tight" id="ldMoves"><h2>Where people look from <span class="small">Last 90 days</span></h2>
+      ${moves.length ? `<ul class="ld-moves">${moves.map((m, i) => `<li><button type="button" class="ld-mv" data-mv="${i}" aria-expanded="false"><span class="t" translate="no">${esc(m.from)} to ${esc(rsSuburb(m.to))}</span><span class="bar" aria-hidden="true"><i style="width:${Math.max(4, Math.round(100 * (+m.n || 0) / max))}%"></i></span><span class="n">${esc(String(m.n))}</span></button>
+        <div class="ld-mvwho" hidden translate="no">${(m.who || []).map(x => okId(x.lead_id) ? plink('leads/' + x.lead_id, esc(x.name || 'Name not known')) : esc(x.name || '')).join(', ')}</div></li>`).join('')}</ul>
+        <p class="small">Tap a line to see who. Where sign-ups live against the suburbs they open, for you only. "Unknown" until Relab or their own address says where they live.</p>`
+      : '<p class="small">No suburbs looked at in the last 90 days yet.</p>'}</section>`;
+  }
   function reportSignupHTML(s) {
     const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
-    return `<div class="pf-facts ld-rs">`
+    // 069: Lives in, Relab's finds (to tick once) and the note when Relab's home differs from the one they typed
+    const lv = s.lives || {}, finds = Array.isArray(s.relab_finds) ? s.relab_finds : [], fa = x => x ? [x.address, x.suburb].filter(Boolean).join(', ') : '';
+    const top = rsLivesHTML(lv, s.suburbs_viewed);
+    const livesV = lv.source === 'typed' ? esc(lv.address) + ' <span class="small">(the address they gave)</span>' : lv.source === 'relab' ? esc(lv.address) + ' <span class="small">(from Relab, you ticked it)</span>'
+      : lv.source === 'none' ? 'Not an owner on Relab' : lv.source === 'tick' ? 'Tick their home from Relab\'s finds below' : lv.source === 'wait' ? 'Waiting for Relab: looked up once, by your Relab run' : '';
+    const relabV = s.relab_pick != null && s.relab_pick >= 0 ? esc('You ticked ' + fa(finds[s.relab_pick]) + ', ' + rsDay(s.relab_ticked_at))
+      : s.relab_pick === -1 ? esc('None of these, ' + rsDay(s.relab_ticked_at)) : s.relab_state === 'none' ? esc('No owner with this name, ' + rsDay(s.relab_looked_at)) : '';
+    const pick = s.relab_state === 'found' && s.relab_pick == null && finds.length ? `<div class="ld-relab" id="ldRelab-${esc(s.id)}"><p class="small" style="margin:8px 0 0"><strong>Relab finds ${finds.length} ${finds.length === 1 ? 'owner' : 'owners'} with this name.</strong> Tick their home, or None of these. ${qm('Looked up once, by your Relab run in your Chrome. Owner details stay on your screens only. Their mobile and any address they gave are above, to help you pick. A ticked home becomes Lives in, with them as its owner on this lead.')}</p>
+      <ul class="ld-finds">${finds.map((x, i) => `<li><span translate="no">${esc(fa(x))}${x.since ? ` <span class="small">owned since ${esc(String(x.since))}</span>` : ''}</span><button class="btn ghost" type="button" data-rstick="${esc(s.id)}" data-rsc="${i}">This one</button></li>`).join('')}</ul>
+      <div class="toolbar"><button class="btn link" type="button" data-rstick="${esc(s.id)}" data-rsc="-1">None of these</button></div></div>` : '';
+    return (top ? `<p class="small ld-lives" style="margin:6px 0">${top}</p>` : '') + `<div class="pf-facts ld-rs">`
+      + f('Lives in', livesV, true)
+      + (lv.other ? f('Relab', `<span class="ld-relabnote">Relab shows a different home: <span translate="no">${esc(lv.other)}</span></span>`, true) : f('Relab', relabV, true))
       + f('Asked for it', esc(rsDay(s.created_at)))
       + f('Came in', esc((s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : '')))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
@@ -11381,7 +11426,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Market update', esc(s.consent ? 'Said yes on their report, ' + rsDay(s.consent_at) + ': "' + (s.consent_words || '') + '"'
           : s.wants_update ? 'Ticked "would like it" on the form, but has not said yes on their report yet, so nothing is sent' : 'Not asked for'), true)
       + (s.dismissed_at ? f('This goal', esc('Gone since ' + rsDay(s.dismissed_at) + '. Their link still opens the report; nothing is made again.'), true) : '')
-      + '</div>';
+      + '</div>' + pick;
   }
   // a lead's page: the status and what to do next at the top, the sighting, the property half and the person half
   async function viewLead(id, msg) {
@@ -11501,6 +11546,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>`; }
     const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
+    // 069: Tim's tick on Relab's finds (once): a home, or None of these
+    $$('[data-rstick]').forEach(b => b.addEventListener('click', async () => { const none = b.dataset.rsc === '-1';
+      const r = await leadCall(b, 'agent_report_relab_tick', { p_signup: b.dataset.rstick, p_choice: Number(b.dataset.rsc) });
+      if (!r) return; if (r.ok === false) return atBtn(b, 'That was busy for a moment. Please tap again.', 'err');
+      redraw(none ? 'Kept: none of these is their home.' : r.linked ? 'Ticked. That home is Lives in, with them as its owner on this lead.' : (r.lives || {}).source === 'typed' ? 'Ticked. The address they gave stays as Lives in.' : 'Ticked. See the line in your notes.'); }));
     const sd = $('#ldStepDone'); if (sd) sd.addEventListener('click', async () => { if (await leadCall(sd, 'agent_lead_step', { p_id: id, p: { done: true } })) redraw('Ticked off.'); });
     const ss = $('#ldStepSave'); if (ss) ss.addEventListener('click', async () => { const t = $('#ldStepT').value.trim(); if (!t) return atBtn(ss, 'Say what the step is.', 'err'); if (await leadCall(ss, 'agent_lead_step', { p_id: id, p: { title: t, due_on: $('#ldStepD').value } })) redraw('Next step saved.'); });
     $$('[data-touch]').forEach(b => b.addEventListener('click', async () => { const tw = $('#ldTouchWho'); if (await leadCall(b, 'agent_lead_touch', { p_id: id, p: Object.assign({ channel: b.dataset.touch, summary: $('#ldTouchSum').value.trim() }, tw && okId(tw.value) ? { contact_id: tw.value } : {}) }, 'Logging...')) redraw(lbl(LEAD_CH, b.dataset.touch) + ' logged.'); }));
