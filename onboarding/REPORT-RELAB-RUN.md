@@ -12,7 +12,8 @@ watched until those fixed scripts have passed a second watched run and a clean r
 - Only the names `agent_report_relab_waiting` lists: sign-ups that were opened (the email is proven) and have a lead, not yet looked up.
   Each is looked up ONCE: once filed, the portal never lists it again and never takes a second fill. Never a daily sweep of everyone,
   never a search of an area, never a name from anywhere else.
-- One person at a time, one search per person: their first and last name as they typed it.
+- One person at a time, one search per person: their first and last name as they typed it. Only on a watched run, and only when Tim
+  names it, a second search with the first name on their title (ALT, see FILL).
 - It must match an owner's name, so (unlike the for-sale run) it may read the owner names on the result rows of that ONE searched name,
   inside the page, only to decide whether a row's owner is that name. It returns only the matching properties' address, suburb and the
   year owned since (when shown). It never returns, keeps, repeats or reports any owner's name (the searched one included), any other
@@ -152,6 +153,7 @@ if (cleared && otago) {
     && person && person.classList.contains('relab-pill-tab--active'));
   if (went) btn.click();
   for (let i = 0; went && i < 30; i++) { await sleep(500); cards = cardsNow(); nobody = none(); if (cards || nobody) break; }
+  if (nobody && !cards) { await sleep(1500); cards = cardsNow(); nobody = none() && !cards; } // "No owners found" must hold
 }
 const capped = cards >= 20 || [...document.querySelectorAll('.v-pagination, [class*="pagination"], [class*="load-more"]')].some(vis);
 if (went && (cards || nobody)) window.__search = { k: FIRST + '|' + LAST, cards, nobody, capped };
@@ -191,7 +193,7 @@ const vt = e => { if (!e) return ''; const w = document.createTreeWalker(e, Node
 const nz = s => (s || '').normalize('NFKD').replace(/\p{M}/gu, '').replace(/[\u2018\u2019\u02bc]/g, "'").replace(/[\u2010-\u2015]/g, '-').toLowerCase().replace(/\s+/g, ' ').trim();
 const f = nz(FIRST).split(' '), l = nz(LAST).split(' ');
 const nameOk = t => { const w = nz(t).split(' '); return w.length >= f.length + l.length && f.every((x, i) => w[i] === x) && l.every((x, i) => w[w.length - l.length + i] === x); };
-const addrOk = a => a.length >= 5 && a.length <= 120 && a.split(' ').length <= 8 && /^([0-9]|flat |unit )/i.test(a) && /[A-Za-z]{2}/.test(a) && !/[<>"\\{}]/.test(a);
+const addrOk = a => a.length >= 5 && a.length <= 120 && a.split(' ').length <= 8 && /^([0-9]|flat |unit )/i.test(a) && /[0-9]/.test(a) && /[A-Za-z]{2}/.test(a) && !/[<>"\\{}]/.test(a);
 const subOk = s => s === '' || (s.length <= 60 && /^[A-Za-z\u00c0-\u017e][A-Za-z\u00c0-\u017e .'-]*$/.test(s));
 const tbl = () => { const R = document.querySelector('.owner-results'); return R && vis(R) ? R : null; };
 const homes = []; let cards = 0, counted = 0, rows = 0, outside = 0, skipped = 0, bad = false;
@@ -214,6 +216,8 @@ for (let i = 0; !bad && i < cards; i++) {
       if (c.classList.contains('owner-card--selected') && tr.length && tr.every(x => !oldRows.has(x))) { ok = true; break; } }
     if (!ok) { bad = true; break; }
   }
+  { const a1 = [...(tbl()?.querySelectorAll('tbody tr') || [])]; await sleep(600); const a2 = [...(tbl()?.querySelectorAll('tbody tr') || [])];
+    if (!a1.length || a1.length !== a2.length || a1.some((x, j) => x !== a2[j])) { bad = true; break; } } // rows settled
   if (!here()) { bad = true; break; }
   const R = tbl(); if (!R) { bad = true; break; }
   const heads = [...R.querySelectorAll('thead th')].map(h => vt(h).toLowerCase());
@@ -242,6 +246,8 @@ JSON.stringify({ locked, cards, counted, rows, outside, skipped, n: bad ? null :
 - `n` 1 or more: Claude reads `JSON.stringify(__found)` in the Relab tab and pastes it whole into FILL in the portal tab, which
   refuses unless its `k` is the person filed (the homes go across only as FILL's argument, never into a message). `more true`: say to
   Tim that more than 5 Dunedin homes were under that name. `skipped` 1 or more or `capped true`: say to Tim the list may be incomplete.
+  `outside` 1 or more: on a watched run, check `outCities` with Tim before FILL (a Dunedin City town missing from TOWNS is added here
+  and OWNER READ run again); on an unwatched run, file the homes found and name the `outCities` in the tally.
 - `n 0`: never filed as "none" from OWNER READ (only OWNER SEARCH's `nobody true` can be, as above). They stay waiting, and Claude
   tells Tim why in the tally: `counted 0` (owners shown, none under exactly that name), `skipped` 1 or more (rows couldn't be read),
   or only homes outside Dunedin City (with `outCities`, so a Dunedin City town missing from TOWNS can be added here). On a watched run
@@ -251,16 +257,25 @@ The watched first run (19 Dec 2026) also used one screenshot and `find` on Relab
 typed, to learn its layout. That is not allowed on any later run.
 
 ## 3. File it (in the portal tab)
-FILL (FOUND: OWNER READ's `__found` pasted whole, or `{ "k": "First|Last", "homes": [] }` for a "none" that the rules above allow).
-K is the entry's place in `__wait`; FILL refuses unless that entry's name is the pair searched.
+FILL. FOUND is pasted whole from the Relab tab: OWNER READ's `__found` for homes, or OWNER SEARCH's `__search` for a "none" that the
+rules above allow. K is the entry's place in `__wait`. ALT is null, except on a watched run where Tim has named the first name on
+their title and OWNER SEARCH was run with it (then FILL accepts that first name with their last name; a "none" from an ALT search is
+filed only on Tim's own say-so). FILL refuses unless FOUND is for the entry's name (or ALT), and a "none" only from a search that held
+"No owners found" and wasn't capped.
 ```js
 const FOUND = { "k": "First|Last", "homes": [ { "address": "12 Sample Street", "suburb": "Mosgiel", "since": 2016 } ] };
-if ([__wait[K].first_name, __wait[K].last_name].join('|') !== FOUND.k) throw new Error('Not the person searched');
-const r = await __c.rpc('agent_report_relab_fill', { p_signup: __wait[K].id, p_finds: FOUND.homes });
+const ALT = null;
+const w = __wait[K], ks = [w.first_name + '|' + w.last_name].concat(ALT ? [ALT + '|' + w.last_name] : []);
+if (!ks.includes(FOUND.k)) throw new Error('Not the person searched');
+const finds = Array.isArray(FOUND.homes) ? FOUND.homes : (FOUND.nobody === true && FOUND.capped === false && FOUND.cards === 0 ? [] : null);
+if (!finds) throw new Error('Not a result that can be filed');
+if (!finds.length && Array.isArray(FOUND.homes)) throw new Error('OWNER READ never files none');
+const r = await __c.rpc('agent_report_relab_fill', { p_signup: w.id, p_finds: finds });
 JSON.stringify({ err: r.error?.message || null, state: r.data?.state, already: !!r.data?.already })
 ```
 `already true` means it was filed before (a repeat after a lost reply): not a failure, go on. A refusal in plain words (an address or
-year that can't be read): fill again without that home, and mention it to Tim. If the portal says the session ended, run `await __renew()`
+year that can't be read): fill again without that home (in FOUND.homes), and mention it to Tim; if no home is left, file nothing (they
+stay waiting) and tell Tim. If the portal says the session ended, run `await __renew()`
 and try once more. Then the next person (back to step 2, the same Relab tab, TITLE LOCK again after any page load).
 
 ## 4. Tell Tim and tidy up
