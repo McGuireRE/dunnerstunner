@@ -200,6 +200,10 @@ const homes = []; let cards = 0, counted = 0, rows = 0, outside = 0, skipped = 0
 const here = () => location.pathname === '/owner-search' && !window.__full;
 if (!locked || !here() || !window.__search || window.__search.k !== FIRST + '|' + LAST) bad = true;
 cards = bad ? 0 : [...document.querySelectorAll('.owner-card')].filter(vis).length;
+if (!bad) { // let the first (selected) card's table settle before anything, whether or not its name matches
+  let prev = -1;
+  for (let j = 0; j < 20; j++) { const n = tbl() ? tbl().querySelectorAll('tbody tr').length : 0; if (n && n === prev) break; prev = n; await sleep(400); }
+}
 for (let i = 0; !bad && i < cards; i++) {
   const c = [...document.querySelectorAll('.owner-card')].filter(vis)[i];
   if (!c || !nameOk(vt(c.querySelector('.owner-name')))) continue;
@@ -250,8 +254,8 @@ JSON.stringify({ locked, cards, counted, rows, outside, skipped, n: bad ? null :
   and OWNER READ run again); on an unwatched run, file the homes found and name the `outCities` in the tally.
 - `n 0`: never filed as "none" from OWNER READ (only OWNER SEARCH's `nobody true` can be, as above). They stay waiting, and Claude
   tells Tim why in the tally: `counted 0` (owners shown, none under exactly that name), `skipped` 1 or more (rows couldn't be read),
-  or only homes outside Dunedin City (with `outCities`, so a Dunedin City town missing from TOWNS can be added here). On a watched run
-  Tim may say to file "none" instead.
+  or only homes outside Dunedin City (with `outCities`, so a Dunedin City town missing from TOWNS can be added here). Never filed as
+  "none" by any other route.
 
 The watched first run (19 Dec 2026) also used one screenshot and `find` on Relab's empty owner search form, before any name was
 typed, to learn its layout. That is not allowed on any later run.
