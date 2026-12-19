@@ -2798,13 +2798,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         go: () => agreed || wd ? viewOfferAgent(m.offer_id) : viewSigning(m.signing_id), mail: true }); });
     // LW3 phase E (037): what vendors did with an appraisal Tim sent (until he ticks it Done), and an appraisal email that didn't go
     const quiet = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
-    const aevs = await quiet(sb.from('appraisal_events').select('id,snapshot_id,chain_id,property_id,kind,actor,at,seen_at').is('seen_at', null).neq('kind', 'sent').order('at', { ascending: false }));
+    const aevs = await quiet(sb.from('appraisal_events').select('id,snapshot_id,chain_id,property_id,kind,actor,at,detail,seen_at').is('seen_at', null).neq('kind', 'sent').order('at', { ascending: false }));
+    // 070: each visit is its own 'opened' row; Tim sees one line per person and appraisal, the newest visit on it, and Done marks them all seen
+    const aVisits = {}; aevs.filter(e => e.kind === 'opened').forEach(e => { (aVisits[e.chain_id + '|' + e.actor] ||= []).push(e); });
     // a plan built: Tim is emailed once; later saves show here as the plan's newest save
     const aplans = aevs.some(e => e.kind === 'plan_built') ? await quiet(sb.from('appraisal_vendor_plans').select('chain_id,email,created_at,plan').is('superseded_at', null)) : [];
     const amails = await quiet(sb.from('appraisal_mail').select('id,snapshot_id,status').in('status', ['failed', 'sending', 'queued']));
     const asnaps = aevs.length || amails.length ? await quiet(sb.from('appraisal_snapshots').select('id,appraisal_id,property_id,recipients').in('id', [...new Set(aevs.map(e => e.snapshot_id).concat(amails.map(m => m.snapshot_id)))])) : [];
     const apOpenPage = aid => () => PORTAL ? portalNav('appraisals/' + aid) : viewAppraisalView(aid, false);
     aevs.forEach(e => { const s = asnaps.find(x => x.id === e.snapshot_id); if (!s) return; const pr = props.find(p => p.id === s.property_id);
+      if (e.kind === 'opened') { const g = aVisits[e.chain_id + '|' + e.actor] || [e]; if (g[0] !== e) return;   // the newest visit stands for the group
+        const n = +((e.detail || {}).visit) || 1, again = g.length > 1 || n > 1;
+        needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (again ? 'opened the appraisal again' : AP_EV.opened), where: (pr && pr.address) || 'Appraisal',
+          sub: g.length > 1 ? `${g.length} visits since you last looked, latest ${fmtDT(e.at)}` : again ? `Visit ${n}, ${fmtDT(e.at)}` : 'Their appraisal, ' + fmtDT(e.at), apEvent: e.id, apVisits: g.map(x => x.id),
+          go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
+        return; }
       const cur = e.kind === 'plan_built' ? aplans.find(p => p.chain_id === e.chain_id && p.email === e.actor) : null;
       needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (AP_EV[e.kind] || e.kind) + (e.kind === 'update_asked' && pr && pr.address ? ': ' + pr.address : ''), where: (pr && pr.address) || 'Appraisal', sub: cur && cur.created_at > e.at ? `Plan last changed ${fmtDT(cur.created_at)}${(cur.plan || {}).total != null ? ', ' + money(+cur.plan.total) + ' incl. GST' : ''}` : 'Their appraisal, ' + fmtDT(e.at), hot: e.kind === 'proceeded', apEvent: e.id,
         go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: [e.id] })); } }); });
@@ -11331,12 +11339,38 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // on people/<id> only: who is around them, the touches with them, and their leads
   function profPersonMoreHTML(c) {
     return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs">${c.around.map(r => `<li><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div></li>`).join('')}</ul>` : '<p class="small">None recorded. Add people around them from their lead.</p>'}
-      <h3>Touches</h3>${leadTouchesHTML(c.touches || [])}
+      <h3>Touches${(c.apVisits || []).length ? ' and appraisal visits' : ''}</h3>${leadTouchesHTML(c.touches || [], c.apVisits || [], { addr: true })}
       ${(c.goals || []).length > 1 && (c.touches || []).length ? `<p class="small pp-goalnote">Each touch is logged once and shows on all ${c.goals.length} goals.</p>` : ''}
       ${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}`;
   }
-  // one line a touch: how, when, the line about it
-  const leadTouchesHTML = ts => ts.length ? `<ul class="ld-touches">${ts.map(t => `<li><strong>${esc(lbl(LEAD_CH, t.channel))}</strong> <span class="small">${esc(shortDay(t.occurred_at))}${t.summary ? ' · ' + esc(t.summary) : ''}</span></li>`).join('')}</ul>` : '<p class="small">No touches yet.</p>';
+  // one line a touch: how, when, the line about it. 070: with the person's visits to an appraisal Tim sent, by date among them, marked as
+  // theirs (o.who: their name, always on a lead page, so a co-owner's or a former owner's visit never reads as the lead's own person;
+  // o.addr: the address, on the person page). A visit is never a touch.
+  const leadTouchesHTML = (ts, vs, o) => { o = o || {}; vs = vs || [];
+    const rows = ts.map(t => ({ at: t.occurred_at, h: `<li><strong>${esc(lbl(LEAD_CH, t.channel))}</strong> <span class="small">${esc(shortDay(t.occurred_at))}${t.summary ? ' · ' + esc(t.summary) : ''}</span></li>` }))
+      .concat(vs.map(v => ({ at: v.at, h: `<li class="ld-visit" data-apvisit="${esc(v.id)}"><strong>Opened the appraisal (version ${esc(v.version)})</strong> <span class="small">${esc(shortDay(v.at) + ', ' + apTime(v.at))}${o.who ? ' · <span translate="no">' + esc(v.who) + '</span>' : ''}${o.addr && v.address ? ' · <span translate="no">' + esc(v.address) + '</span>' : ''}</span> <span class="pill">Their visit</span></li>` })));
+    if (vs.length) rows.sort((a, b) => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0));
+    if (!rows.length) return '<p class="small">No touches yet.</p>';
+    // 070 review: a keen vendor's many visits fold after the newest ten, as on the Sent card
+    const top = vs.length && rows.length > 10 ? rows.slice(0, 10) : rows, rest = rows.length > top.length ? rows.slice(top.length) : [];
+    return `<ul class="ld-touches">${top.map(r => r.h).join('')}</ul>${rest.length ? `<details class="pf-edit ld-fold"><summary>Show the other ${rest.length}</summary><ul class="ld-touches">${rest.map(r => r.h).join('')}</ul></details>` : ''}`; };
+  const apTime = t => new Date(t).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase();
+  // 070: a vendor's visits to the appraisals Tim sent, read from appraisal_events (his own select) by the lead's property or by the
+  // person's email addresses (lower-cased): {id, at, version, who, email, address}, newest first. Nothing is copied or written.
+  async function apVisitsFor(o) {
+    const emails = [...new Set((o.emails || []).map(x => String(x || '').trim().toLowerCase()).filter(Boolean))];
+    if (!o.property && !emails.length) return [];
+    try {
+      let q = sb.from('appraisal_events').select('id,snapshot_id,property_id,actor,at,detail').eq('kind', 'opened');
+      q = o.property ? q.eq('property_id', o.property) : q.in('actor', emails);
+      const evs = (await must(q.order('at', { ascending: false }))) || [];
+      if (!evs.length) return [];
+      const [snaps, props] = await Promise.all([must(sb.from('appraisal_snapshots').select('id,version,recipients').in('id', [...new Set(evs.map(e => e.snapshot_id))])),
+        o.property ? [] : must(sb.from('properties').select('id,address').in('id', [...new Set(evs.map(e => e.property_id))]))]);
+      return evs.map(e => { const s = (snaps || []).find(x => x.id === e.snapshot_id) || null, pr = (props || []).find(x => x.id === e.property_id);
+        return { id: e.id, at: e.at, version: +((e.detail || {}).version) || (s && s.version) || 1, who: apWho(s, e.actor), email: e.actor, address: (pr && pr.address) || '' }; });
+    } catch (_) { return []; }
+  }
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
@@ -11447,8 +11481,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const bc = d.kind === 'buyer' && !p && okId(d.contact_id) ? d.contact_id : null;
     const bcids = bc ? [...new Set((Array.isArray(d.people) ? d.people.map(x => x.id) : []).concat([bc]).filter(okId))] : [];
     const docsOf = q => (async () => { try { return (await must(q.order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })();
-    const [facts, docs, pc] = await Promise.all([p && !pFile ? profileLoad(p.id) : [], p && !pFile ? docsOf(sb.from('property_documents').select('*').eq('property_id', p.id)) : bc ? docsOf(sb.from('property_documents').select('*').in('contact_id', bcids)) : [],
-      c ? (async () => { try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: c.id }); return !error && data ? data : c; } catch (_) { return c; } })() : null]);
+    const [facts, docs, pc, apVis] = await Promise.all([p && !pFile ? profileLoad(p.id) : [], p && !pFile ? docsOf(sb.from('property_documents').select('*').eq('property_id', p.id)) : bc ? docsOf(sb.from('property_documents').select('*').in('contact_id', bcids)) : [],
+      c ? (async () => { try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: c.id }); return !error && data ? data : c; } catch (_) { return c; } })() : null,
+      p && okId(p.id) ? apVisitsFor({ property: p.id }) : []]);   // 070: visits to the appraisals Tim sent for this place
     if (CUR !== 'leads/' + id) return;   // Tim has moved on
     const open = d.status === 'open', file = !!d.became_file_at || (p && !p.profile_only), step = (d.steps || []).find(s => !s.done_at) || null;
     const placeOk = p && crAddrOk(String(p.address || ''));
@@ -11542,7 +11577,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ldPGot" value="given" checked>They gave these</label><label class="chip"><input type="radio" name="ldPGot" value="found">I found these</label></div>
           <label class="f" for="ldPWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldPWhere" maxlength="200">
           <div class="toolbar"><button class="btn primary" type="button" id="ldPSave">Add</button></div></details>
-        <div id="ldTouches">${(d.touches || []).length ? `<h2>Touches</h2>${leadTouchesHTML(d.touches)}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
+        <div id="ldTouches">${(d.touches || []).length || apVis.length ? `<h2>Touches${apVis.length ? ' and appraisal visits' : ''}</h2>${leadTouchesHTML(d.touches || [], apVis, { who: true })}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
         ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>`; }
     const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
@@ -11670,6 +11705,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (CUR !== 'people/' + cid) return;
     // 063: the photos and documents that sit with them (a buyer's), in one compact fold; no goal here, so no "Show on the card"
     let pdocs = []; try { pdocs = (await must(sb.from('property_documents').select('*').eq('contact_id', cid).order('created_at', { ascending: false }))) || []; } catch (_) { }
+    // 070: their visits to appraisals Tim sent them, by their email addresses, shown among the touches (never a touch)
+    c.apVisits = await apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) });
     if (CUR !== 'people/' + cid) return;   // the store's list is drawn with its own view below, and wired with it after
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one
     const goals = c.goals || [], openG = goals.filter(g => g.status === 'open' && !g.became_file_at);
@@ -12606,6 +12643,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return Object.entries(sel).map(([k, q]) => { const i = I[k]; return { name: i ? (i.group === 'trademe' && i.desc ? 'Trade Me Platinum (' + String(i.desc).replace('Expected sale price ', '') + ')' : i.name) : k, q: +q || 1, qty: !!(i && i.qty) }; });
   }
   const apPlanText = plan => apPlanLines(plan).map(l => l.name + (l.qty && l.q > 1 ? ' × ' + l.q : '')).join(', ');
+  // 070: each person it was sent to (any version, named as the newest copy names them), with how many visits and the latest
+  function apVisitsHTML(sd) {
+    const ppl = []; sd.snaps.forEach(s => (s.recipients || []).forEach(r => { const em = String(r.email || '').toLowerCase(); if (em && !ppl.some(x => x.em === em)) ppl.push({ em, name: r.name || r.email }); }));
+    if (!ppl.length) return '';
+    return `<h3 style="margin-top:14px">Their visits</h3><div id="apVisits">${ppl.map(p => { const vs = sd.evs.filter(e => e.kind === 'opened' && String(e.actor || '').toLowerCase() === p.em);
+      return `<p class="small" style="margin:4px 0" data-apvisits="${esc(p.em)}"><strong translate="no">${esc(p.name)}</strong>: ${vs.length ? `opened ${vs.length === 1 ? 'once' : vs.length + ' times'}, last ${esc(fmtDT(vs[0].at))}` : 'Not opened yet'}</p>`; }).join('')}</div>`;
+  }
   function apSentHTML(rec, sd) {
     if (!sd.snaps.length) return '';
     const newest = sd.snaps[0], mine = sd.snaps.find(s => s.appraisal_id === rec.id) || null;
@@ -12617,8 +12661,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             ${m.status === 'failed' || m.status === 'queued' ? `<div class="toolbar"><button class="btn ghost" type="button" data-apresend="${esc(m.id)}">Send the email again</button></div>` : ''}
             ${m.status === 'sending' ? `<div class="toolbar"><button class="btn ghost" type="button" data-apunstick="${esc(m.id)}">I've checked: it didn't arrive</button></div>` : ''}` : ''}
           ${(s.left_out || []).length ? `<p class="small" style="margin:6px 0 0">Left out of their copy: ${(s.left_out || []).map(x => esc(apLeftWhat(x)) + ' (' + esc(x.why || '') + ')').join('; ')}.</p>` : ''}</div>`; }).join('<hr class="soft" style="margin:12px 0">')}
-      ${sd.evs.filter(e => AP_EV[e.kind]).length ? `<h3 style="margin-top:14px">What they did</h3><ul class="needs" id="apEvents">${sd.evs.filter(e => AP_EV[e.kind]).map(e => { const s = sd.snaps.find(x => x.id === e.snapshot_id);
-          return `<li><div class="what"><strong translate="no">${esc(apWho(s, e.actor))}</strong> <span>${esc(AP_EV[e.kind] || e.kind)}</span><span class="small">${esc(fmtDT(e.at))}${s ? ', version ' + s.version : ''}</span></div></li>`; }).join('')}</ul>` : '<p class="small" id="apEvents">Not opened yet.</p>'}
+      ${apVisitsHTML(sd)}
+      ${(() => { const evs = sd.evs.filter(e => AP_EV[e.kind]); if (!evs.length) return '';   // each person reads "Not opened yet" under Their visits
+        // 070: every event stays listed; past the newest 10, the rest fold away
+        const li = e => { const s = sd.snaps.find(x => x.id === e.snapshot_id), n = e.kind === 'opened' ? +((e.detail || {}).visit) || 0 : 0;
+          return `<li><div class="what"><strong translate="no">${esc(apWho(s, e.actor))}</strong> <span>${esc(AP_EV[e.kind] || e.kind)}</span> <span class="small">${esc(fmtDT(e.at))}${s ? ', version ' + s.version : ''}${n > 1 ? ', visit ' + n : ''}</span></div></li>`; };
+        return `<h3 style="margin-top:14px">What they did</h3><ul class="needs" id="apEvents">${evs.slice(0, 10).map(li).join('')}</ul>${evs.length > 10 ? `<details class="pf-edit" id="apEventsMore"><summary>Show the other ${evs.length - 10}</summary><ul class="needs">${evs.slice(10).map(li).join('')}</ul></details>` : ''}`; })()}
       ${sd.plans.length ? `<h3 style="margin-top:14px">Plans they built</h3>${sd.plans.map(p => `<p class="small ap-plan" style="margin:4px 0"><strong translate="no">${esc(apWho(newest, p.email))}</strong>, ${esc(fmtDT(p.created_at))}: ${esc(apPlanText(p.plan))}${(p.plan || {}).total != null ? `, ${esc(money(+p.plan.total))} incl. GST` : ''}</p>`).join('')}` : ''}
       <div class="toolbar">${mine ? plink(`appraisals/${rec.id}/copy`, 'See their copy', 'btn ghost') : ''}${sd.draft ? plink(`appraisals/${sd.draft.id}/setup`, 'Open the updated version', 'btn primary') : rec.status === 'sent' && newest.appraisal_id === rec.id ? '<button class="btn primary" type="button" id="apNewVer">Make an updated version</button>' : ''}</div>
       ${rec.status === 'sent' && newest.appraisal_id !== rec.id ? '<p class="small">A newer version has been sent. They see that one.</p>' : ''}

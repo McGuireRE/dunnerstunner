@@ -2237,7 +2237,10 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   if(name==='vendor_appraisals_mine'){ const chains=[...new Set(APS().filter(apVendorOk).map(s=>s.chain_id))]; return ok(chains.map(apNewest).filter(Boolean).sort((x,y)=>x.sent_at<y.sent_at?1:-1).map(s=>({chain_id:s.chain_id,snapshot_id:s.id,address:s.content.address,version:s.version,sent_at:s.sent_at}))); }
   if(name==='vendor_appraisal_read'){ const chain=apChain(a.p_id); let s=APS().find(x=>x.id===a.p_id)||(a.p_version!=null?APS().find(x=>x.chain_id===chain&&x.version===a.p_version):apNewest(chain));
     if(!s||!apVendorOk(s)) return bad('Not found'); let ev=null; const nw=apNewest(s.chain_id);
-    if(!APE().some(e=>e.snapshot_id===s.id&&e.kind==='opened'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'opened',actor:em,at:now(),detail:{version:s.version},notified_at:null,seen_at:null}); }
+    // 070: one 'opened' row per visit: none when this person has one on the same appraisal (any version) in the last hour; detail
+    // {version, visit} (visit: their earlier 'opened' rows on it, plus one). The clock is the page's (page.clock in the tests).
+    const mineOpen=APE().filter(e=>e.chain_id===s.chain_id&&e.kind==='opened'&&e.actor===em);
+    if(!mineOpen.some(e=>Date.parse(e.at)>Date.now()-36e5)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'opened',actor:em,at:now(),detail:{version:s.version,visit:mineOpen.length+1},notified_at:null,seen_at:null}); }
     const plan=APP().find(p=>p.chain_id===s.chain_id&&p.email===em&&!p.superseded_at);
     const pl=(DB.prelistings||[]).filter(l=>l.property_id===s.property_id&&l.status!=='closed'&&String(l.contact_email||'').toLowerCase()===em&&l.appraisal_id&&apChain(l.appraisal_id)===s.chain_id)[0];
     save(); return ok({snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at,sealed_at:s.sealed_at,seal_sha256:s.seal_sha256,expires_at:apPlus3(s.sealed_at).toISOString(),content:c(s.content),plan:plan?c(plan.plan):null,prelisting_id:pl?pl.id:null,event_id:ev,
@@ -2354,7 +2357,7 @@ function apNotifyInvoke(b){ const me=S&&S.user, res=(d,st)=>st&&st>=400?Promise.
     const link='https://packages.dunnerstunner.co.nz/onboarding/?appraisal='+s.chain_id; log({kind:'appraisal_sent',to:m.to_addr,subject:m.subject,link,html:window.MAIL.toHtml(m.body,link,{token:window.MAIL.APPRAISAL_LINK,label:'Open my appraisal'})});
     m.status='sent'; m.sent_at=now(); m.error=null; save(); return ok({ok:true}); }
   if(b.type==='ap_event'){ const e=APE().find(x=>x.id===b.event_id); if(!me||!e||e.kind==='sent'||e.notified_at||e.actor!==apEmail()) return res({error:'Not allowed'},403);
-    e.notified_at=now(); const s=APS().find(x=>x.id===e.snapshot_id); const n=window.MAIL.appraisalEventNotice({kind:e.kind,who:((s.recipients||[]).find(r=>r.email===e.actor)||{}).name||e.actor,address:s.content.address,version:s.version,total:(e.detail||{}).total});
+    e.notified_at=now(); const s=APS().find(x=>x.id===e.snapshot_id); const n=window.MAIL.appraisalEventNotice({kind:e.kind,who:((s.recipients||[]).find(r=>r.email===e.actor)||{}).name||e.actor,address:s.content.address,version:s.version,total:(e.detail||{}).total,visit:(e.detail||{}).visit});
     log({kind:'appraisal_'+e.kind,to:'tim',subject:n.subject}); save(); return ok({ok:true}); }
   // 051: one email to Tim per batch of a vendor's document opens (appraisal_doc_opens_claim: every open of that person's copy not yet
   // emailed, once the first is ten minutes old); never to the vendor; the sweep is Tim's (his Home)

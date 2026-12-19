@@ -4,6 +4,8 @@
 // appraisal>), a copy to Tim; it is taken once (a second press is refused, nothing sent twice); a mail-server failure records
 // "failed" with the reason and says nothing went; a send that can't be recorded says it may have gone. ap_event: only the vendor's
 // own event (asked with their token), Tim emailed once with who and what, a second call tells nobody; bad requests refused.
+// 070: each visit (an 'opened' row) emails Tim; a first visit, or an old row with no visit number, reads as before; a later visit reads
+// "<who> came back to their appraisal: <address>" and "... again. That's their 2nd visit."
 const path = require('path');
 (async () => {
   const errs = [], out = {};
@@ -12,7 +14,12 @@ const path = require('path');
   const H = await import(path.join(__dirname, '..', '..', 'fn', 'appraisal_notify_handler.ts'));
   const MID = 'aaaaaaaa-1111-4111-8111-000000000001', SID = 'bbbbbbbb-2222-4222-8222-000000000002', CHAIN = 'cccccccc-3333-4333-8333-000000000003';
   const sent = [], mails = { [MID]: { id: MID, snapshot_id: SID, to_addr: ['rb-owner@example.com', 'rb-pl@example.com'], subject: 'Your appraisal: RB 9 Send Street', body: 'Hello Robin,\n\nIt is ready.\n\n[the appraisal link]\n\nTim', status: 'queued' } };
-  const events = { 7: { id: 7, snapshot_id: SID, chain_id: CHAIN, kind: 'proceeded', actor: 'rb-owner@example.com', detail: {}, notified_at: null }, 8: { id: 8, snapshot_id: SID, chain_id: CHAIN, kind: 'plan_built', actor: 'rb-owner@example.com', detail: { total: 2450.5 }, notified_at: null } };
+  const events = { 7: { id: 7, snapshot_id: SID, chain_id: CHAIN, kind: 'proceeded', actor: 'rb-owner@example.com', detail: {}, notified_at: null }, 8: { id: 8, snapshot_id: SID, chain_id: CHAIN, kind: 'plan_built', actor: 'rb-owner@example.com', detail: { total: 2450.5 }, notified_at: null },
+    // 070: visits (one 'opened' row per person per appraisal per hour): an old-style first open (no visit number), a first visit, a later one
+    9: { id: 9, snapshot_id: SID, chain_id: CHAIN, kind: 'opened', actor: 'rb-owner@example.com', detail: { version: 1 }, notified_at: null },
+    10: { id: 10, snapshot_id: SID, chain_id: CHAIN, kind: 'opened', actor: 'rb-owner@example.com', detail: { version: 1, visit: 1 }, notified_at: null },
+    11: { id: 11, snapshot_id: SID, chain_id: CHAIN, kind: 'opened', actor: 'rb-owner@example.com', detail: { version: 1, visit: 2 }, notified_at: null },
+    12: { id: 12, snapshot_id: SID, chain_id: CHAIN, kind: 'opened', actor: 'rb-owner@example.com', detail: { version: 1, visit: 13 }, notified_at: null } };
   let failSend = false, failFinish = false;
   const deps = {
     json: (b, s) => new Response(JSON.stringify(b), { status: s || 200, headers: { 'Content-Type': 'application/json' } }),
@@ -52,6 +59,20 @@ const path = require('path');
   r = await call({ type: 'ap_event', event_id: 7 }, 'Bearer owner'); expect(r.status === 403 && sent.length === before + 1, 'told once: a second call tells nobody');
   failSend = true; r = await call({ type: 'ap_event', event_id: 8 }, 'Bearer owner'); j = await r.json(); failSend = false;
   expect(j.ok === false && /Needs you/.test(j.note) && events[8].notified_at, 'a failed notice is not retried by the vendor; it waits on Tim\'s Needs you list');
+  // 070: each visit is its own email to Tim; a first visit (or an old row with no visit number) reads exactly as before
+  const visitMail = async id => { const n = sent.length; const rr = await call({ type: 'ap_event', event_id: id }, 'Bearer owner'); const jj = await rr.json(); return jj.ok && sent.length === n + 1 ? sent[sent.length - 1] : null; };
+  const v0 = await visitMail(9), v1 = await visitMail(10), v2 = await visitMail(11), v13 = await visitMail(12);
+  out.visits = [v0, v1, v2, v13].map(x => x && { to: x.to, subject: x.subject, body: x.html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() });
+  const first = { subject: 'Robin opened their appraisal: RB 9 Send Street', line: 'Robin has opened the appraisal you sent for RB 9 Send Street.' };
+  expect(v0 && v0.subject === first.subject && v0.html.includes(first.line) && v0.to === 'tim-test@example.com', 'an old-style open (no visit number): exactly the old wording, to Tim: ' + JSON.stringify(out.visits[0]));
+  expect(v1 && v1.subject === first.subject && v1.html.includes(first.line) && !/again|visit/.test(v1.html), 'a first visit: exactly the old wording: ' + JSON.stringify(out.visits[1]));
+  expect(v2 && v2.subject === 'Robin came back to their appraisal: RB 9 Send Street' && /Robin opened the appraisal you sent for RB 9 Send Street again\. That(&#39;|&#x27;|')s their 2nd visit\./.test(v2.html) && /Open the appraisal/.test(v2.html) && /portal\.dunnerstunner\.co\.nz\/appraisals\//.test(v2.html) && v2.to === 'tim-test@example.com' && !v2.bcc,
+    'a later visit: "came back", "That\'s their 2nd visit.", the link, to Tim alone: ' + JSON.stringify(out.visits[2]));
+  expect(v13 && /That(&#39;|&#x27;|')s their 13th visit\./.test(v13.html), 'the 13th visit: "13th": ' + JSON.stringify(out.visits[3]));
+  const M = globalThis.MAIL;
+  expect(M.appraisalEventNotice({ kind: 'opened', who: 'Robin', address: 'RB 9', version: 2, visit: 3 }).body === "Robin opened the appraisal you sent for RB 9 (version 2) again. That's their 3rd visit."
+    && M.appraisalEventNotice({ kind: 'opened', who: 'Robin', address: 'RB 9', visit: 21 }).body.includes('21st') && M.appraisalEventNotice({ kind: 'opened', who: 'Robin', address: 'RB 9', visit: 112 }).body.includes('112th')
+    && M.appraisalEventNotice({ kind: 'proceeded', who: 'Robin', address: 'RB 9', visit: 4 }).subject === 'Robin would like to proceed: RB 9', 'the version note and ordinals; other kinds never read the visit');
   r = await call({ type: 'ap_other' }, 'Bearer tim'); expect(r.status === 400, 'unknown type: 400');
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));
