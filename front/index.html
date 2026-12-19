@@ -150,6 +150,28 @@ html:not([data-look="elegant"]) .lk-el, html[data-look="elegant"] .lk-fun { disp
 .lock .def { width: 0; min-width: 100%; margin: 1.4cqh 0 0; font-size: clamp(14px, 1.45cqw, 19px); line-height: 1.35; font-weight: 500; text-wrap: pretty; }
 .def .pos { font-style: italic; font-weight: 700; margin-right: 0.3em; }
 @media (max-width: 700px) { main .top { padding-top: 62px; } }
+/* phones (Tim, 19 Dec 2026, 2:00pm: "on mobile, it looks too cluttered. best not to have it over the sun/logo. maybe a single line scroll integrated with
+   the text"): in fun the definition leaves the sky and runs on one line after the tagline, round and round; tap it to hold it. Computers keep it under the name. */
+.tk2, .tkcopy { display: none; }
+.tk2 i { font-weight: 700; }
+@media (max-width: 700px) {
+  [data-look="fun"] .lock .def { display: none; }
+  [data-look="fun"] #tick { overflow: hidden; white-space: nowrap; cursor: pointer; margin-left: -28px; margin-right: -28px; padding: 0 28px;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, transparent, #000 24px, #000 calc(100% - 24px), transparent); }
+  [data-look="fun"] .tk { display: inline-flex; }
+  [data-look="fun"] .tk2, [data-look="fun"] .tkcopy { display: inline; }
+  [data-look="fun"] .tkr { flex-shrink: 0; padding-right: 0.3em; }
+}
+@media (max-width: 700px) and (prefers-reduced-motion: no-preference) {
+  [data-look="fun"] .tk { animation: tick 32s linear 3s infinite; }
+  [data-look="fun"] #tick.held .tk { animation-play-state: paused; }
+}
+@keyframes tick { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+/* less motion: no scroll, the tagline and the definition simply wrap */
+@media (max-width: 700px) and (prefers-reduced-motion: reduce) {
+  [data-look="fun"] #tick { white-space: normal; cursor: auto; -webkit-mask-image: none; mask-image: none; margin: 0; padding: 0; }
+  [data-look="fun"] .tk { display: inline; } [data-look="fun"] .tkcopy { display: none; }
+}
 /* elegant: the same page in the McGuire look of the appraisals (colours and fonts of onboarding/src/styles.html) */
 html[data-look="elegant"] { --s-bg: #F7F5F2; --s-surface: #FFFFFF; --s-ink: #2B2A28; --s-muted: #6E6A65; --s-line: #E4E0DA; --s-accent: #C23A25; --s-on-accent: #FFFFFF;
   color-scheme: light dark; background: var(--s-bg); }
@@ -261,7 +283,7 @@ html[data-look="elegant"] { --s-bg: #F7F5F2; --s-surface: #FFFFFF; --s-ink: #2B2
 </div>
 <div class="grow"></div>
 <div class="cap" id="stunners">
-<div aria-live="polite"><p class="lead">Every home is somebody’s stunner.</p>
+<div aria-live="polite"><p class="lead" id="tick"><span class="tk"><span class="tkr"><span class="tk1">Every home is somebody’s stunner.</span><span class="tk2"> · dunnerstunner <i>noun</i> a beautiful Dunedin thing, especially in reference to a gorgeous property or day. Or wave. Or view. Or pretty much anything from Dunedin. · </span></span><span class="tkr tkcopy" aria-hidden="true"></span></span></p>
 <p class="say" id="who">Someone who wants the harbour with breakfast.</p></div>
 <div class="side"><button type="button" class="another" id="another">Show me another</button>
 <div class="card" id="card" hidden><img class="me" id="cardPic" alt="" width="56" height="56" hidden><div><p class="cn" id="cardName"></p><p class="cp" id="cardReach"></p></div></div></div>
@@ -303,6 +325,9 @@ window.FRONT_CONF = { sb: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_p
   show(current());
   // left open past 5am, noon or 9pm, the scene follows the clock (until they've picked one with Show me another)
   setInterval(function () { if (picked == null) show(byClock()); }, 60000);
+  // the one-line scroll on phones: a second copy follows the first so the loop has no gap; a tap holds it or lets it run
+  var tick = $('tick'); tick.querySelector('.tkcopy').innerHTML = tick.querySelector('.tkr').innerHTML;
+  tick.addEventListener('click', function () { tick.classList.toggle('held'); });
   $('another').addEventListener('click', function () { picked = (current() + 1) % 3; show(picked); });
 
   // Tim's About and contact, as the public may see it (site_profile_public: off means off). Nothing about him is typed into the page.

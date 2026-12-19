@@ -117,7 +117,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       await p.waitForSelector('#card:not([hidden])');
       const card = await p.evaluate(() => ({ src: document.getElementById('cardPic').getAttribute('src'), alt: document.getElementById('cardPic').alt, shown: !document.getElementById('cardPic').hidden, round: getComputedStyle(document.getElementById('cardPic')).borderRadius, name: document.getElementById('cardName').textContent, tel: document.querySelector('#cardReach a') && document.querySelector('#cardReach a').getAttribute('href'), phone: document.getElementById('cardReach').textContent }));
       expect(card.src === SB + '/storage/v1/object/public/site-public/profile/rb.jpg' && card.alt === 'Rb Agent' && card.shown && card.round === '50%' && card.name === 'Rb Agent' && card.tel === 'tel:+64210000000' && card.phone === '021 000 0000', 'his card: face in a circle, name and phone, from About and contact: ' + JSON.stringify(card));
-      expect((await p.textContent('.cap:not([hidden]) .lead')) === 'Every home is somebody’s stunner.', 'the tagline above the Who-do line');
+      expect((await p.textContent('.cap:not([hidden]) .tk1')) === 'Every home is somebody’s stunner.', 'the tagline above the Who-do line');
       const rep = await p.getAttribute('.doors a', 'href');
       expect(rep === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'the report button, tagged as from the front page: ' + rep);
       expect((await p.$$('.doors a, .doors button')).length === 2, 'two buttons');
@@ -288,8 +288,26 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await p.getAttribute('.doors a', 'href') === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'look: before any choice the report link carries no look');
       expect(!(await p.evaluate(() => localStorage.getItem('ds-look'))), 'look: nothing is stored until they choose');
       expect(await gone(p, '.s-logo'), 'look: the McGuire logo is not shown in fun');
-      const d = await p.evaluate(() => { const e = document.getElementById('def'), w = document.querySelector('.wm').getBoundingClientRect(), r = e.getBoundingClientRect(); return { t: e.innerText.replace(/\s+/g, ' ').trim(), pos: getComputedStyle(e.querySelector('.pos')).fontStyle, vis: getComputedStyle(e).display, inside: r.left >= w.left - 1 && r.right <= w.right + 1, below: r.top >= w.bottom - 1 }; });
-      expect(d.t === 'noun ' + DEF && d.pos === 'italic' && d.vis !== 'none' && d.inside && d.below, 'fun: the definition under the name, in his words, no wider than the name: ' + JSON.stringify(d));
+      // phones (Tim, 19 Dec 2026, 2:00pm): not over the sun; one line that scrolls after the tagline, a tap holds it
+      const t = await p.evaluate(() => { const e = document.getElementById('tick'), k = e.querySelector('.tk'), c = getComputedStyle(k), r = e.getBoundingClientRect();
+        return { def: getComputedStyle(document.getElementById('def')).display, txt: e.querySelector('.tkr').innerText.replace(/\s+/g, ' ').trim(), copy: e.querySelector('.tkcopy').getAttribute('aria-hidden'),
+          h: r.height, ws: getComputedStyle(e).whiteSpace, anim: c.animationName, play: c.animationPlayState, sunTop: document.querySelector('.scene.on').getBoundingClientRect().top }; });
+      expect(t.def === 'none', 'phone fun: the definition is not under the name, over the sun');
+      expect(t.txt === 'Every home is somebody’s stunner. · dunnerstunner noun ' + DEF + ' ·', 'phone fun: the tagline, then his definition, on the scrolling line: ' + t.txt);
+      expect(t.ws === 'nowrap' && t.h < 30 && t.anim === 'tick' && t.play === 'running' && t.copy === 'true', 'phone fun: one line, scrolling, its loop copy hidden from screen readers: ' + JSON.stringify(t));
+      await p.click('#tick');
+      expect(await p.evaluate(() => getComputedStyle(document.querySelector('#tick .tk')).animationPlayState) === 'paused', 'phone fun: a tap holds the scroll');
+      await p.click('#tick');
+      expect(await p.evaluate(() => getComputedStyle(document.querySelector('#tick .tk')).animationPlayState) === 'running', 'phone fun: a second tap lets it run');
+      { const c = await open({ w: 1440, h: 900, at: nz(7) }), q = c.page;
+        const d = await q.evaluate(() => { const e = document.getElementById('def'), w = document.querySelector('.wm').getBoundingClientRect(), r = e.getBoundingClientRect(); return { t: e.innerText.replace(/\s+/g, ' ').trim(), pos: getComputedStyle(e.querySelector('.pos')).fontStyle, vis: getComputedStyle(e).display, inside: r.left >= w.left - 1 && r.right <= w.right + 1, below: r.top >= w.bottom - 1, tk2: getComputedStyle(document.querySelector('#tick .tk2')).display, lead: document.querySelector('#tick').innerText.trim() }; });
+        expect(d.t === 'noun ' + DEF && d.pos === 'italic' && d.vis !== 'none' && d.inside && d.below, 'computer fun: the definition under the name, in his words, no wider than the name: ' + JSON.stringify(d));
+        expect(d.tk2 === 'none' && d.lead === 'Every home is somebody’s stunner.', 'computer fun: the tagline alone above the Who-do line, no scroll');
+        await c.ctx.close(); }
+      { const c = await open({ at: nz(7), rm: true }), q = c.page;
+        const r = await q.evaluate(() => { const e = document.getElementById('tick'); return { anim: getComputedStyle(e.querySelector('.tk')).animationName, ws: getComputedStyle(e).whiteSpace, copy: getComputedStyle(e.querySelector('.tkcopy')).display, def: getComputedStyle(document.getElementById('def')).display }; });
+        expect(r.anim === 'none' && r.ws === 'normal' && r.copy === 'none' && r.def === 'none', 'phone fun, less motion: no scroll, the tagline and definition simply wrap: ' + JSON.stringify(r));
+        await c.ctx.close(); }
       expect(s.reqs.every(u => !/cormorant|barlow|logo-(light|dark)/.test(u)), 'look: fun visitors download none of the elegant fonts or logos: ' + s.reqs.filter(u => /cormorant|barlow|logo-/.test(u)).join(' '));
       const st = await p.evaluate(() => WX.state());
       expect(st.look === 'fun' && st.running, 'look: the weather runs in fun: ' + JSON.stringify(st));
@@ -463,7 +481,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
         return { btn: b(document.querySelector('.mood-btn')), wm: b(document.querySelector('.wm')), tag: b(document.getElementById('def')), logo: b(document.querySelector('.s-logo')), pauses: [...document.querySelectorAll('.wxpause')].map(b) }; });
       expect(r.btn.height >= 40 && r.btn.left >= 0 && r.btn.right <= w, `look ${look} ${w}: the button is 40px high and on screen`);
       expect(!overlap(r.btn, r.wm), `look ${look} ${scheme} ${w} x ${h}: the button does not cover the name: ${JSON.stringify([r.btn, r.wm])}`);
-      expect(!overlap(r.btn, r.tag) && r.tag.height > 0, `look ${look} ${scheme} ${w} x ${h}: the definition shows and the button does not cover it`);
+      if (look === 'elegant' || w > 700) expect(!overlap(r.btn, r.tag) && r.tag.height > 0, `look ${look} ${scheme} ${w} x ${h}: the definition shows and the button does not cover it`);
       if (look === 'fun') expect(r.pauses.length === 2 && r.pauses.every(x => !overlap(r.btn, x)), `look fun ${w}: the weather buttons do not collide with the switch`);
       if (look === 'elegant') expect(!overlap(r.btn, r.logo) && r.logo.width > 0 && !overlap(r.logo, r.wm), `look elegant ${w}: the logo and the switch do not collide, or cover the name`);
       expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
