@@ -128,6 +128,9 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(rep === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'the report button, tagged as from the front page: ' + rep);
       expect((await p.$$('.doors a, .doors button')).length === 2, 'two buttons');
       expect(await p.$eval('.foot svg', e => e.getAttribute('aria-label')) === 'Powered by McGuire Real Estate', 'Powered by McGuire at the foot');
+      // badge links (Tim, 20 Dec 2026): the McGuire badges go to mcguire.co.nz, in a new tab
+      const bl = await p.evaluate(() => ['.s-logo', '.foot .pw-a'].map(q => { const a = document.querySelector(q); return a && [a.tagName, a.getAttribute('href'), a.target, a.rel, a.getAttribute('aria-label')].join('|'); }));
+      expect(bl[0] === 'A|https://mcguire.co.nz/|_blank|noopener|McGuire Real Estate (opens in a new tab)' && bl[1] === 'A|https://mcguire.co.nz/|_blank|noopener|Powered by McGuire Real Estate (opens in a new tab)' && !!(await p.$('.foot .pw-a > svg')), 'badge links: the logo and Powered by McGuire open mcguire.co.nz in a new tab: ' + bl.join(' / '));
       await p.waitForFunction(() => !document.getElementById('card').hidden);
       const lic = await p.textContent('#licence');
       expect(lic === 'McGuire Real Estate Limited, licensed (REAA 2008).', 'the footer: the licence line (his name and phone are on the card): ' + lic);

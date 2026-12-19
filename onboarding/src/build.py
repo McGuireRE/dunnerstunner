@@ -257,7 +257,7 @@ wx_css = re.search(r'^\.wxs \{.*?^@media \(max-width: 700px\) \{ \.wxpause[^\n]*
 assert wx_css and '.wxff' in wx_css.group(0), 'sales report: the weather rules moved in front/index.html'
 wx_css = wx_css.group(0).rstrip('\n')
 assert "getElementById('poster')" in wx_js and "querySelector('.grow')" in wx_js, 'sales report: front/weather.js no longer looks for #poster and .grow'
-pw = re.search(r'<footer class="foot">(<svg aria-label="Powered by McGuire Real Estate".*?</svg>)', front_html, re.S)
+pw = re.search(r'<footer class="foot"><a class="pw-a"[^>]*>(<svg aria-label="Powered by McGuire Real Estate".*?</svg>)</a>', front_html, re.S)
 assert pw, 'sales report: no Powered by McGuire mark in front/index.html'
 powered = pw.group(1).replace('<svg ', '<svg class="pw" ', 1)
 assert 'look.js' in look_js or 'ds-look' in look_js

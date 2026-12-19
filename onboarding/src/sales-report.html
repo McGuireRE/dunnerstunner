@@ -228,11 +228,15 @@ __WX_CSS__
 [data-look="fun"] footer.band { background: #0B2A3A; color: #FFF6E0; padding-top: clamp(22px, 4vw, 44px); margin-top: 24px; }
 [data-look="fun"] footer.band a { color: inherit; }
 [data-look="fun"] .pw { display: block; height: 30px; width: auto; margin: 0 0 10px; }
+.pw-a { display: none; }
+.mg-a { display: block; }
+[data-look="fun"] .mg-a { display: none; }
+[data-look="fun"] .pw-a { display: block; width: max-content; }
 </style>
 </head>
 <body>
 <header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
-  <a href="#" aria-label="All suburbs"><img class="logo lt" src="__LOGO_LIGHT__" alt="McGuire Real Estate" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="McGuire Real Estate" width="150" height="30"><span class="wmk" aria-hidden="true">dunnerstunner</span></a>
+  <div class="hd-brand"><a class="mg-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)"><img class="logo lt" src="__LOGO_LIGHT__" alt="" width="150" height="30"><img class="logo dk" src="__LOGO_DARK__" alt="" width="150" height="30"></a><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner (opens in a new tab)">dunnerstunner</a></div>
   <div class="bar-r">
     <div class="who" id="whoBox" hidden><label for="pick">Suburb</label><select id="pick"><option value="">All suburbs</option></select></div>
     <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
@@ -262,7 +266,7 @@ __SUNDEFS__
   <div class="note" id="aboutMe"></div>
 </div></section>
 
-<footer class="band"><div class="wrap">__POWERED__<div id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></div></footer>
+<footer class="band"><div class="wrap"><a class="pw-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="Powered by McGuire Real Estate (opens in a new tab)">__POWERED__</a><div id="foot">Sale figures from REINZ, as held in McGuire Real Estate's records.</div></div></footer>
 
 <script>
 __LBX__
