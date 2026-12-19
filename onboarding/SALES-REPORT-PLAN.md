@@ -313,23 +313,42 @@ What was built:
   they typed always wins; when Relab's ticked home differs: "Relab shows a different home: ...". Nothing found, or None of these, and
   no address typed: "Not an owner on Relab".
 - Relab is looked up once per person, by Claude in Tim's Chrome (onboarding/REPORT-RELAB-RUN.md), only for sign-ups that were opened.
-  Marked not yet run: Relab's owner search has not been seen, and its two reading scripts are written on the watched first run.
+  Marked not yet run: Relab's owner search has not been seen, and its two reading scripts are written on the watched first run (with
+  a structure-only look at the page: tags, roles, class names and counts, never any words or names from it), then committed to the run
+  note and reviewed before any unwatched run.
 - The follow-up trail, as reminders (the lead's one open step, on Needs you as any due step): "Call <first name>" due a day after the
   lead is made, then "Week check" 7 days after the sign-up, then "Month check" 30 days after, each made when Tim ticks the one before.
-  Movable with the step editing. It stops when he taps "I've connected" or closes the lead (the open trail step is ticked done). "Ask Tim
-  to call me" brings the trail's step forward (one open step).
+  Movable with the step editing. It stops when he taps "I've connected" or closes the lead, or the lead becomes a file (the open trail
+  step is ticked done as the tap ends). "Ask Tim to call me" brings the trail's step forward (one open step).
+- Where they live, read from the address they typed: the suburb is never the city, region, country or postcode ("12 Sample Street,
+  Mosgiel, Dunedin 9024" is Mosgiel); typed with no commas, the end of the address is matched against the suburbs in his Sales library
+  ("12 sample street mosgiel" is Mosgiel). "Relab shows a different home" only when it really is a different home: St and Street, Rd
+  and Road and the like, capitals, commas, the city and the postcode don't count as differences.
 - The database: migration 069 (see 000_schema_reference.md): columns on report_signups only, no new table.
 What it does not do: no new emails (only the monthly update to those who tapped yes, as before); nothing to LockedOn or ActivePipe;
 leads stay leads until "I've connected"; no person or lead from a sign-up never opened; no daily sweep of Relab and no area search; no
 scheduled task made or changed; the public report page and the sales-report edge function are unchanged (nothing to copy to
-McGuireRE/portal). The two sign-ups already opened on live get no trail step (the trail starts only at a first open after 069); Tim can
-set their next step himself. They will be listed for the first Relab run.
+McGuireRE/portal). The sign-ups already opened on live (two on 19 December) get the trail's first step when 069 is applied, "Call
+<first name>" due the next day, once, on each lead that is open, not a file, not connected and has no open step; they are also listed
+for the first Relab run.
+After the independent review of the follow-up (19 December 2026, same branch; still nothing applied or deployed):
+- No new deadlock with the "Same person" join: the trail's stop now runs as Tim's tap ends and never waits for a step another tap holds
+  (it tries again for about 2 seconds, and a tap that changed the step closes it as it ends if the lead is by then closed, a file or
+  connected); the week and month checks never wait either (a person or place someone else is holding at that moment is left off the
+  new step, which still sits on the lead). The live join itself is unchanged. Race test: tests/report-follow-up-race.js (the join
+  against "I've connected" and against ticking the step on another lead of the same person, both ways round, with controls showing the
+  old triggers deadlock).
+- The suburb of a typed address, and the "different home" note, as above.
+- The trail starts once for the sign-ups already opened.
+- The Relab run note allows a structure-only look at Relab's page on the watched first run only.
+The practice run on live (below) briefly blocks the sign-ups table (069 adds columns to it) and writes to leads and crm_tasks inside
+its block (all undone at the end): run it at a quiet time, not while a visitor is likely to be signing up or Tim is working on leads.
 Go-live order: independent review; with Tim's "ready", the practice run of 069 on live (tests/report-follow-up-practice.sql, rebuilt by
 `node onboarding/tests/report-follow-up-rollback.js > onboarding/tests/report-follow-up-practice.sql` after any change; it must end
 "ROLLBACK all checks passed" and leave nothing); with Tim's "put it live", apply 069; merge the branch (the portal bundle goes out with
 the site); then the watched first Relab run, which writes OWNER SEARCH and OWNER READ into the run note.
-Undo: the screens: revert the merge. The database (only if Tim asks): drop the triggers report_trail_start, report_trail_next and
-report_trail_stop; drop the functions agent_report_waiting, agent_report_relab_waiting, agent_report_relab_fill,
-agent_report_relab_tick, agent_report_follow, agent_report_moves, report_lives_in, report_addr_suburb; put agent_report_signups back
+Undo: the screens: revert the merge. The database (only if Tim asks): drop the triggers report_trail_start, report_trail_next,
+report_trail_stop and report_trail_tidy; drop the functions agent_report_waiting, agent_report_relab_waiting, agent_report_relab_fill,
+agent_report_relab_tick, agent_report_follow, agent_report_moves, report_lives_in, report_addr_suburb, report_addr_key; put agent_report_signups back
 to 068's text; the five relab_* columns and their check can stay (harmless) or be dropped once Tim agrees, as they hold his ticks. Steps
 the trail made stay as ordinary steps on the leads.

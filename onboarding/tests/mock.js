@@ -628,9 +628,21 @@ function reportTrailNext(l,t0){ const st=+String((t0||{}).source||'').split(':')
   DB.crm_tasks.push({id:uid(),title:(nx===7?'Week check: call ':'Month check: call ')+((s&&s.first_name)||'them'),due_at:due,done_at:null,contact_id:l.contact_id,property_id:l.property_id,source:'report_trail:'+nx,lead_id:l.id,created_at:stamp(),updated_at:now()}); }
 // 069 report_addr_suburb and report_lives_in: where they live, for Tim (the typed address wins; else the ticked Relab home)
 const rsSub=t=>String(t||'').trim().replace(/^(st\.?|saint)\s+/i,'Saint ');
-function reportAddrSuburb(a){ const ps=String(a||'').split(','); for(let i=ps.length-1;i>0;i--){ const x=ps[i].trim(); if(/[a-z]{2}/i.test(x)&&!/[0-9]/.test(x)) return rsSub(x.slice(0,60)); } return ''; }
-function reportLivesIn(s){ const f=s.relab_pick>=0?(s.relab_finds||[])[s.relab_pick]:null, fa=f?[f.address,f.suburb].filter(Boolean).join(', '):null, k=v=>String(v||'').toLowerCase().replace(/[^a-z0-9]/g,'');
-  if(s.address) return {source:'typed',address:s.address,suburb:reportAddrSuburb(s.address),other:fa&&k(fa)!==k(s.address)?fa:null};
+// (second review) the last comma part that is a place name, a postcode at its end taken off, never the city, region or country; else the
+// end of the address against the Sales library's suburbs (longest wins)
+const RS_IGN=/^(dunedin|dunedin city|otago|new zealand|nz|aotearoa)$/;
+const rsNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+function reportAddrSuburb(a){ a=String(a||'').slice(0,300); const ps=a.split(',');
+  for(let i=ps.length-1;i>0;i--){ const x=ps[i].trim().replace(/\s*\b[0-9]{4}$/,'').replace(/\s+/g,' ').trim(); if(/[a-z]{2}/i.test(x)&&!/[0-9]/.test(x)&&!RS_IGN.test(x.toLowerCase())) return rsSub(x.slice(0,60)); }
+  const n=' '+rsNorm(a), k=n.replace(/(\s(dunedin city|dunedin|otago|new zealand|nz|aotearoa|[0-9]{4}))+$/,''); let best=null, bl=0;
+  [...new Set((DB.market_sales||[]).map(r=>r.suburb).filter(Boolean))].sort().forEach(sb=>[rsNorm(sb),rsNorm(rsSub(sb))].forEach(v=>{ if(v&&!RS_IGN.test(v)&&(n.endsWith(' '+v)||k.endsWith(' '+v))&&v.length>bl){ best=sb; bl=v.length; } }));
+  return best?rsSub(best):''; }
+// (second review) one home however it is written: street types in one form, Flat or Unit dropped, a city, region, country or postcode at the end off
+const RS_WORDS=[['street','st'],['saint','st'],['road','rd'],['avenue','ave'],['av','ave'],['place','pl'],['crescent','cres'],['cr','cres'],['terrace','tce'],['terr','tce'],['drive','dr'],['lane','ln'],['court','ct'],['highway','hwy'],['close','cl'],['grove','gr'],['parade','pde'],['square','sq'],['boulevard','blvd'],['esplanade','esp'],['mount','mt'],['flat',''],['unit',''],['apartment',''],['apt','']];
+function reportAddrKey(p){ let a=' '+rsNorm(String(p||'').slice(0,300))+' '; RS_WORDS.forEach(([w,r])=>{ a=a.replace(new RegExp('\\b'+w+'\\b','g'),r); });
+  return a.replace(/(\s+(dunedin city|dunedin|otago|new zealand|nz|aotearoa|[0-9]{4}))+\s*$/,'').replace(/ /g,''); }
+function reportLivesIn(s){ const f=s.relab_pick>=0?(s.relab_finds||[])[s.relab_pick]:null, fa=f?[f.address,f.suburb].filter(Boolean).join(', '):null, k=reportAddrKey;
+  if(s.address) return {source:'typed',address:s.address,suburb:reportAddrSuburb(s.address),other:fa&&k(fa)!==k(s.address)&&k(f.address)!==k(s.address)?fa:null};
   if(fa) return {source:'relab',address:fa,suburb:f.suburb||''};
   if(s.relab_state==='none'||s.relab_pick===-1) return {source:'none'};
   if(s.relab_state==='found') return {source:'tick'};

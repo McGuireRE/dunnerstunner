@@ -5,6 +5,16 @@
 // tries again (8 tries), then answers "busy" with nothing kept.
 // Also, across real transactions (the deferred trigger only runs when a transaction ends): the trail's first step made by a real first
 // open, and the next made when Tim's tick-off commits.
+// (second review) The trail triggers against the live "Same person" join (lead_person_join), which holds the duplicate's and the kept
+// person's records and then moves every step that names the duplicate, on any lead, without taking those leads: a second lead whose
+// trail step still names the duplicate (made by a real second sign-up; Tim made the kept person its person to connect with, by the
+// real tap; the step's person is then set to the duplicate directly, the shape the reviewer found), against
+//   joinconnect "I've connected" on that second lead (it takes the lead, then waits for the kept person's record)
+//   jointick    ticking that second lead's trail step done (the next step is made when the tap ends)
+// both ways round: "join first" holds both records 0.8 s, then joins; 0.3 s in, Tim's tap. "Tap first": Tim's tap in a transaction
+// held 0.8 s; 0.3 s in, the join. Both: no deadlock, no error, both changes there; the connected lead keeps no open trail step; the
+// ticked one has its week check. Controls: the stop as it was (at the update, waiting) and the next step's checks waiting for the
+// person must each deadlock against "join first", so the test sees the deadlock the change removes.
 //
 // Makes a scratch database from the stand-in (srtest: the chain to 063 plus tests/sales-report-standin.sql), applies 068 and 069, then
 // one lead per case (a real sign-up and first open, then Relab's finds filed). Tim's taps:
@@ -35,7 +45,10 @@ const CASES = [];
 for (const tap of TAPS) for (const first of ['other', 'tick']) CASES.push({ tap, first });
 const BUSY = [{ tap: 'busy', busy: true }];
 const CONTROLS = [{ tap: 'same', control: true }];
-const ALL = [...CASES, ...BUSY, ...CONTROLS];
+const JOINS = [];
+for (const tap of ['joinconnect', 'jointick']) for (const first of ['join', 'tap']) JOINS.push({ tap, first });
+const JCONTROLS = [{ tap: 'joinconnect', control: 'stop' }, { tap: 'jointick', control: 'next' }];
+const ALL = [...CASES, ...BUSY, ...CONTROLS, ...JOINS, ...JCONTROLS];
 ALL.forEach((c, i) => { c.i = i + 1; });
 
 (async () => {
@@ -61,7 +74,7 @@ ALL.forEach((c, i) => { c.i = i + 1; });
       begin
         for c in select * from jsonb_array_elements(cs) loop
           i := (c->>'i')::int; ln := 'R' || chr(96 + (i - 1) / 26 + 1) || chr(96 + (i - 1) % 26 + 1) || 'fu';
-          if c->>'tap' = 'same' then
+          if c->>'tap' in ('same', 'joinconnect', 'jointick') then
             insert into public.crm_contacts (kind, display_name, legal_name, relationship, marketing_consent) values ('person', 'Rbrace ' || ln, 'Rbrace ' || ln, 'lead', 'unknown') returning id into kk;
             perform public.lead_method(kk, 'email', 'rb-furace-own-' || i || '@example.com', null, 'given', null, null);
             perform public.lead_method(kk, 'phone', '029 9996 9' || lpad(i::text, 3, '0'), null, 'given', null, null);
@@ -73,19 +86,30 @@ ALL.forEach((c, i) => { c.i = i + 1; });
           select * into r from public.report_signups where email = 'rb-furace-' || i || '@example.com';
           perform public.agent_report_relab_fill(r.id, jsonb_build_array(jsonb_build_object('address', i || ' Rbtest Race Lane', 'suburb', 'Rbvale', 'since', 2010)));
           insert into public.rc values ('tk' || i, tk), ('lid' || i, r.lead_id), ('cid' || i, r.contact_id), ('sid' || i, r.id);
-          if c->>'tap' = 'same' then
+          if c->>'tap' in ('same', 'joinconnect', 'jointick') then
             update public.person_links set id = ('00000000-0000-4000-8000-' || lpad(i::text, 12, '0'))::uuid where source = 'lead_person' and source_id = (select id from public.lead_people where lead_id = r.lead_id);
             update public.person_links set id = ('ffffffff-ffff-4fff-bfff-' || lpad(i::text, 12, '0'))::uuid where source = 'lead' and source_id = r.lead_id and doubt_contact_id = kk returning id into lk;
             insert into public.rc values ('link' || i, lk);
+          end if;
+          if c->>'tap' in ('joinconnect', 'jointick') then
+            -- the second lead: a real second sign-up and first open (its trail step), Tim makes the kept person its person to connect
+            -- with (the real tap), then its trail step is set to name the duplicate
+            tk := public.report_public_signup(jsonb_build_object('first_name', 'Rbtwo', 'last_name', ln, 'email', 'rb-furace-two-' || i || '@example.com',
+              'mobile', '029 9995 9' || lpad(i::text, 3, '0'), 'stamp', good), 'rb-furace-two-net-' || i)->>'token';
+            perform public.report_public_report(tk, 'rb-furace-two-net-' || i);
+            select lead_id into lk from public.report_signups where email = 'rb-furace-two-' || i || '@example.com';
+            perform public.agent_lead_person(lk, jsonb_build_object('as', 'main', 'contact_id', kk));
+            update public.crm_tasks set contact_id = r.contact_id where lead_id = lk and done_at is null and source = 'report_trail:1';
+            insert into public.rc values ('l2_' || i, lk), ('t2_' || i, (select id from public.crm_tasks where lead_id = lk and done_at is null));
           elsif c->>'tap' = 'remove' then
             j := public.agent_lead_people_add(r.lead_id, jsonb_build_object('part', 'co_buyer', 'name', 'Rbrace Partner' || ln, 'email', 'rb-furace-partner-' || i || '@example.com'));
             insert into public.rc values ('pc' || i, j->>'contact_id');
           end if;
         end loop;
       end $s$;
-      select count(*) from public.rc r join public.crm_tasks t on t.lead_id = r.v::uuid where r.k like 'lid%' and t.done_at is null and t.source = 'report_trail:1';`);
+      select count(*) from public.rc r join public.crm_tasks t on t.lead_id = r.v::uuid where (r.k like 'lid%' or r.k like 'l2\\_%') and t.done_at is null and t.source = 'report_trail:1';`);
     if (setup.c) throw new Error('set-up failed: ' + setup.e);
-    ok(setup.o.split('\n').pop() === String(ALL.length), 'set-up: every case has its lead with the trail\'s first step (made by the real first open): ' + setup.o.split('\n').pop());
+    ok(setup.o.split('\n').pop() === String(ALL.length + JOINS.length + JCONTROLS.length), 'set-up: every case has its lead with the trail\'s first step (made by the real first open): ' + setup.o.split('\n').pop());
     const rc = {}; (await psql('select k, v from public.rc')).o.split('\n').forEach(l => { const [k, v] = l.split('|'); rc[k] = v; });
 
     const tickCall = (c, fn) => `${AGENT} select coalesce(public.${fn || 'agent_report_relab_tick'}('${rc['sid' + c.i]}', 0)->>'reason', 'ok');`;
@@ -181,6 +205,57 @@ ALL.forEach((c, i) => { c.i = i + 1; });
     const lines = tr.o.split('\n');
     out.trail = { c: tr.c, lines, e: tr.e.split('\n')[0] };
     ok(tr.c === 0 && /^Week check: call Rbrace\|report_trail:7$/.test(lines[lines.length - 3]) && lines[lines.length - 1] === 'none', 'the trail across real transactions: ' + JSON.stringify(out.trail));
+
+    // (second review) the trail against the "Same person" join, on a second lead whose trail step still names the duplicate
+    out.joins = []; out.jcontrols = [];
+    const joinSide = (c, hold) => `${AGENT} ${hold ? `begin; select 1 from public.crm_contacts where id in ('${rc['cid' + c.i]}', '${rc['k' + c.i]}') order by id for update; select pg_sleep(0.8); ` : ''}select public.agent_person_link_resolve('${rc['link' + c.i]}', true)->>'matched_by';${hold ? ' commit;' : ''}`;
+    const tapCall = c => c.tap === 'joinconnect' ? `select (public.agent_lead_connect('${rc['l2_' + c.i]}')->>'connected_at') is not null;`
+      : `select jsonb_array_length(public.agent_lead_step('${rc['l2_' + c.i]}', '{"done":true}'::jsonb)) > 0;`;
+    const tapSide = (c, hold) => `${AGENT} ${hold ? 'begin; ' : ''}${tapCall(c)}${hold ? ' select pg_sleep(0.8); commit;' : ''}`;
+    // the join landed (the first lead is the kept person's, the duplicate's step on the second lead names the kept person too), and Tim's
+    // tap landed: connected with no open trail step left, or the step ticked with the week check made
+    const joinLanded = async c => {
+      const i = c.i, l2 = rc['l2_' + i], t2 = rc['t2_' + i];
+      const r = await psql(`select coalesce((select contact_id = '${rc['k' + i]}' from public.leads where id = '${rc['lid' + i]}'), false)
+        || '|' || coalesce((select contact_id = '${rc['k' + i]}' and done_at is not null from public.crm_tasks where id = '${t2}'), false)
+        || '|' || ${c.tap === 'joinconnect'
+          ? `coalesce((select connected_at is not null from public.leads where id = '${l2}'), false) || '|' || not exists (select 1 from public.crm_tasks where lead_id = '${l2}' and done_at is null and source like 'report\\_trail:%')`
+          : `exists (select 1 from public.crm_tasks where lead_id = '${l2}' and done_at is null and source = 'report_trail:7') || '|' || coalesce((select coalesce(contact_id::text, 'left off') from public.crm_tasks where lead_id = '${l2}' and done_at is null), 'none')`};`);
+      return r.o;
+    };
+    for (const c of JOINS) {
+      const [a, b] = c.first === 'join' ? await pair(joinSide(c, true), tapSide(c, false)) : await pair(tapSide(c, true), joinSide(c, false));
+      const [jn, tp] = c.first === 'join' ? [a, b] : [b, a];
+      const after = await joinLanded(c);
+      const rec = { case: c.tap + ', ' + (c.first === 'join' ? 'the join first' : 'Tim\'s tap first'), join: [jn.c, last(jn), jn.ms], tap: [tp.c, last(tp), tp.ms], landed: after, e: (jn.e + ' ' + tp.e).trim().split('\n')[0] };
+      out.joins.push(rec);
+      ok(!dl([jn, tp]) && jn.c === 0 && tp.c === 0 && !rec.e, `${rec.case}: no deadlock and no error: ` + JSON.stringify(rec));
+      ok(last(jn) === 'tim' && last(tp) === 't', `${rec.case}: both answered as expected: ` + JSON.stringify(rec));
+      ok(/^true\|true\|true\|/.test(after) && (c.tap === 'jointick' || after === 'true|true|true|true'), `${rec.case}: the join and Tim's tap both landed, and no trail step left open on the connected lead: ` + after);
+    }
+    // controls, last (they change the triggers): the stop as it was before the second review (at the update, waiting), and the next
+    // step's checks waiting for the person, each against "join first", must deadlock
+    for (const c of JCONTROLS) {
+      if (c.control === 'stop') {
+        const r = await psql(`drop trigger report_trail_stop on public.leads;
+          create function public.report_trail_stop_was() returns trigger language plpgsql security definer set search_path = public as $f$
+          begin update public.crm_tasks set done_at = now() where lead_id = new.id and done_at is null and source like 'report\\_trail:%'; return null; end $f$;
+          create trigger report_trail_stop_was after update of status, connected_at, became_file_at on public.leads for each row
+            when ((old.status = 'open' and new.status <> 'open') or (old.connected_at is null and new.connected_at is not null)
+               or (old.became_file_at is null and new.became_file_at is not null)) execute function public.report_trail_stop_was();`);
+        if (r.c) throw new Error('control (stop): ' + r.e);
+      } else {
+        const nx = (await psql(`select pg_get_functiondef('public.report_trail_next()'::regprocedure)`)).o;
+        const was = nx.replace(/ for key share nowait/g, ' for key share');
+        ok(was !== nx && !/ nowait/.test(was), 'the control copy of the next step was made');
+        const r = await psql(was + ';');
+        if (r.c) throw new Error('control (next): ' + r.e);
+      }
+      const rs = await pair(joinSide(c, true), tapSide(c, false));
+      const rec = { control: (c.control === 'stop' ? 'the stop as it was' : 'the next step waiting for the person') + ', against the join holding the records', results: rs.map(r => r.c + ' ' + (r.e.split('\n').find(l => /ERROR/.test(l)) || last(r))) };
+      out.jcontrols.push(rec);
+      ok(dl(rs), `control ${rec.control}: the deadlock is seen: ` + JSON.stringify(rec));
+    }
   } catch (e) { errs.push('crashed: ' + e.message); }
   finally { try { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); } catch (e) { errs.push('scratch database not dropped: ' + e.message); } }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

@@ -1487,9 +1487,13 @@ Additive. No new table. Tim's approval: "1 yes 2 yes 3 yes 4 yes" (18 and 19 Dec
   since}`, at most 2,000 characters), `relab_looked_at`, `relab_pick` smallint (-1 "None of these", or 0 to 4: a find), `relab_ticked_at`;
   check `report_signups_relab_check` keeps them consistent (state and its time together, pick and its time together, a pick only after
   a look and inside the finds, none means no finds, found means at least one). RLS unchanged; no grant changed.
-- Helpers (no grants): `report_addr_suburb(text)` (the last comma part with letters and no digits, through report_suburb, "Saint" never
-  "St"), `report_lives_in(report_signups)` ({source typed | relab | none | tick | wait | off, address, suburb, other}: the typed address
-  wins; `other` is the ticked Relab home when it differs).
+- Helpers (no grants): `report_addr_suburb(text)` (stable: the last comma part, not the first, with letters and no digits once a
+  trailing 4-digit postcode is off, skipping Dunedin, Dunedin City, Otago, New Zealand, NZ, Aotearoa; else the end of the address, with
+  or without those and a postcode at its end, against the distinct `market_sales.suburb` names as written or through report_suburb,
+  longest first; through report_suburb, "Saint" never "St"), `report_addr_key(text)` (immutable: lower case, punctuation and spaces
+  gone, street types in one form, Flat/Unit dropped, a trailing city, region, country or postcode off), `report_lives_in(report_signups)`
+  ({source typed | relab | none | tick | wait | off, address, suburb, other}: the typed address wins; `other` is the ticked Relab home
+  when its report_addr_key, with or without Relab's suburb, differs from the typed address's).
 - Tim's functions (is_agent, authenticated, closed to PUBLIC and anon): `agent_report_waiting()` (sign-ups never opened, name as typed,
   when, via and tag, `goes_at`; never email or mobile), `agent_report_relab_waiting()` (opened, lead open and not a file, `relab_state`
   null; at most 20, oldest open first), `agent_report_relab_fill(signup, finds)` (once only: a filled sign-up answers `already` and is
@@ -1508,14 +1512,23 @@ Additive. No new table. Tim's approval: "1 yes 2 yes 3 yes 4 yes" (18 and 19 Dec
   "Call <first name>" due in a day on an open, unconnected, not-file sales report lead with no open step and no trail before; constraint
   trigger `report_trail_next` (after update of `done_at` on crm_tasks, deferrable initially deferred, so it runs when Tim's tap ends)
   makes "Week check: call <first name>" due at the sign-up plus 7 days, then "Month check: call <first name>" at plus 30 days (never
-  before now), only while the lead is open, not a file, not connected and has no open step; trigger `report_trail_stop` (after update of
-  status, connected_at, became_file_at on leads) ticks the open trail step done when the lead is closed, made a file or connected. A
-  trail step is moved or renamed with agent_lead_step as any step; 068's "Ask Tim to call me" brings it forward. No email is ever sent
-  by any of this.
-- Applying 069 changes no stored row: existing opened sign-ups are waiting for Relab and get no trail step.
+  before now; the lead, person and place taken `for key share nowait` first: a person or place held elsewhere is left null on the new
+  step, a lead held elsewhere means no next step), only while the lead is open, not a file, not connected and has no open step;
+  constraint trigger `report_trail_stop` (after update of status, connected_at, became_file_at on leads, deferrable initially deferred)
+  re-reads the lead at the end of the transaction and, if it is closed, a file or connected, ticks its open trail step done, taken
+  `for no key update nowait` (8 tries, jittered 0.05 to 0.4 s pauses, then left); constraint trigger `report_trail_tidy` (after update on
+  crm_tasks of an open trail step, deferrable initially deferred) ticks that step done at the end of the transaction that changed it if
+  its lead is by then closed, a file or connected. None of the trail triggers waits for a lock (the live lead_person_join takes the
+  contacts and then every step naming the duplicate without the leads). A trail step is moved or renamed with agent_lead_step as any
+  step; 068's "Ask Tim to call me" brings it forward. No email is ever sent by any of this.
+- Applying 069 changes no other stored row; it inserts, once, the first trail step ("Call <first name>" of the first sign-up opened on
+  it, due in a day, source 'report_trail:1', the lead's person and place) on each lead that has a sign-up and is open, not a file, not
+  connected, a sales report lead, with no open step and no trail step ever. Existing opened sign-ups are waiting for Relab.
 Tests: tests/report-follow-up-rollback.js/.sql (the block; the practice run on live reads tests/report-follow-up-practice.sql, built
 from it; it stops unless guard_signed_agreement's md5 is 760e3d102c39745128881f89f0bf8534 and 068 is there),
 tests/report-follow-up-race.js (local only: the tick against "Same person", a new person to connect with first, adding someone to
 connect with first, taking a partner off, "I've connected", ticking the step off and a visitor's steps, both ways round; busy; a control
-with plain waiting locks deadlocks; the trail across real transactions), tests/sales-report-follow-up.test.js (Tim's screens; the mock
+with plain waiting locks deadlocks; the trail across real transactions; the "Same person" join against "I've connected" and against
+ticking the trail step on another lead whose step names the duplicate, both ways round, with controls showing the earlier stop and
+next-step triggers deadlock), tests/sales-report-follow-up.test.js (Tim's screens; the mock
 mirrors the functions and the triggers).

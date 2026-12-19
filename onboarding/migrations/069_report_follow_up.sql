@@ -35,8 +35,12 @@
 --                            after; never sooner than 3 days after the last one was ticked (a call made late is not followed by
 --                            another call due at once). Only while the lead is open, not a file, not connected and has no open
 --                            step (so Tim's own new step in the same tap wins, and a second open step is never made).
---        report_trail_stop   when a lead is closed, made a file or connected ("I've connected"): its open trail step is ticked done,
---                            so the trail stops. Reopening does not start it again.
+--        report_trail_stop   (deferred to the end of the transaction) when a lead is closed, made a file or connected ("I've
+--                            connected"): its open trail step is ticked done, so the trail stops. Reopening does not start it again.
+--        report_trail_tidy   (deferred) a transaction that changed an open trail step (a "Same person" join moving it to the kept
+--                            record, say) ticks it done when it ends if its lead is by then closed, a file or connected.
+--        the sign-ups already opened before 069 (their leads open, not a file, not connected, with no open step and no trail):
+--                            their first step, "Call <first name>" due in a day, made once here, exactly as report_trail_start would.
 --      068's "Ask Tim to call me" finds the trail's open step and brings it forward (its own rule: one open step per lead).
 --   6. agent_report_signups (068) also answers the Relab fields and Lives in.
 --
@@ -46,8 +50,22 @@
 -- begin ... exception when lock_not_available block, each nowait; if any is held it lets go of all, pauses (0.05 to 0.4 s, jittered)
 -- and tries again, 8 tries, then answers busy with nothing kept. What it chooses (the sign-up's state, the person, the lead's shape) is
 -- read inside the block, after the locks. agent_report_relab_fill writes only the sign-up row (it may wait there briefly for a visitor's
--- steps, which hold it at most about 2.4 s while they try). The trail triggers write only crm_tasks rows of a lead whose row the
--- transaction already holds (the join's lead, Tim's lead in agent_lead_step or the lead being updated).
+-- steps, which hold it at most about 2.4 s while they try).
+-- The trail triggers never wait for a lock (second review: not every function that holds a step takes its lead first; the live
+-- "Same person" join, lead_person_join, holds the duplicate's and the kept person's records and then moves every step that names the
+-- duplicate, on any lead, without taking those leads). So:
+--   report_trail_start runs inside 068's join, on the join's own new lead and person (held nowait there), with no place yet.
+--   report_trail_stop runs when the transaction ends (after "I've connected" has waited for the person's record, say) and takes the
+--     open trail step without waiting; if another transaction holds it, it lets go, pauses (0.05 to 0.4 s) and tries again, 8 tries,
+--     then leaves it. The only transaction that can keep holding that step then is one that changed it (every other function that
+--     takes a step also takes its lead, which is held here: agent_lead_step and agent_lead_use_record wait for the lead first; 068's
+--     visitor steps and 069's tick take both nowait and let go at once), and report_trail_tidy, deferred to that
+--     transaction's end, ticks it done there if the lead is by then closed, a file or connected. So a closed, file or connected lead
+--     never keeps a trail step open once both have ended.
+--   report_trail_next takes the new step's lead, person and place without waiting before it makes the step: a person or place held
+--     by someone else (a "Same person" join, say) is left off the step (the step stays on the lead); a lead held by someone else
+--     (never from Tim's lead screens, which hold it) means no next step.
+--   report_trail_tidy changes only a row its own transaction already holds.
 
 -- ═══════════════ the sign-up's Relab fields (all bounded) ═══════════════
 alter table public.report_signups
@@ -66,19 +84,55 @@ alter table public.report_signups
     and (relab_state is distinct from 'found' or jsonb_array_length(relab_finds) > 0));
 
 -- ═══════════════ helpers (nobody may call them directly) ═══════════════
--- the suburb of an address as typed ("12 Sample Street, Saint Clair" is Saint Clair): the last part after a comma that has letters and
--- no digits, in the report's one spelling (report_suburb: "St Clair" is "Saint Clair"); '' when there is none
-create function public.report_addr_suburb(p text) returns text language sql immutable set search_path = public as $$
-  select coalesce((select public.report_suburb(left(btrim(x), 60)) from unnest(string_to_array(coalesce(p, ''), ',')) with ordinality as u(x, o)
-    where o > 1 and btrim(x) ~ '[[:alpha:]]{2}' and btrim(x) !~ '[0-9]' order by o desc limit 1), '')
-$$;
+-- the suburb of an address as typed, in the report's one spelling (report_suburb: "St Clair" is "Saint Clair"); '' when there is none.
+-- (second review) 1. The last part after a comma (never the first) that is a place name once a postcode at its end is taken off,
+-- skipping a part that is the city, the region or the country (Dunedin, Dunedin City, Otago, New Zealand, NZ, Aotearoa): so
+-- "12 Sample Street, Saint Clair", "12 Sample Street, Mosgiel, Dunedin", "..., Waverley, Dunedin, New Zealand" and
+-- "12 Sample St, Mosgiel 9024" give Saint Clair, Mosgiel, Waverley and Mosgiel. 2. When no part fits ("12 sample street mosgiel"),
+-- the end of the address, with any city, region, country or postcode at its end taken off or not, against the suburbs of the Sales
+-- library (market_sales.suburb, about a hundred names, as written there or in the report's spelling); the longest that fits wins
+-- (South Dunedin before Dunedin). Bounded: the first 300 characters only, one read of the library's distinct suburbs (its suburb index).
+create function public.report_addr_suburb(p text) returns text language plpgsql stable set search_path = public as $$
+declare a text := left(coalesce(p, ''), 300); r record; n text; k text; best text;
+  ign constant text := '^(dunedin|dunedin city|otago|new zealand|nz|aotearoa)$';
+begin
+  for r in select btrim(u.x) x, u.o from unnest(string_to_array(a, ',')) with ordinality as u(x, o) where u.o > 1 order by u.o desc loop
+    n := btrim(regexp_replace(regexp_replace(r.x, '\s*\m[0-9]{4}$', ''), '\s+', ' ', 'g'));
+    if n ~ '[[:alpha:]]{2}' and n !~ '[0-9]' and lower(n) !~ ign then return public.report_suburb(left(n, 60)); end if;
+  end loop;
+  n := ' ' || btrim(regexp_replace(lower(a), '[^a-z0-9]+', ' ', 'g'));
+  k := regexp_replace(n, '(\s(dunedin city|dunedin|otago|new zealand|nz|aotearoa|[0-9]{4}))+$', '');
+  select d.s into best
+    from (select distinct m.suburb s from public.market_sales m) d
+    cross join lateral (values (btrim(regexp_replace(lower(d.s), '[^a-z0-9]+', ' ', 'g'))), (btrim(regexp_replace(lower(public.report_suburb(d.s)), '[^a-z0-9]+', ' ', 'g')))) f(v)
+   where f.v <> '' and f.v !~ ign and (n like ('% ' || f.v) or k like ('% ' || f.v))
+   order by length(f.v) desc, d.s limit 1;
+  return coalesce(public.report_suburb(best), '');
+end $$;
+-- (second review) an address as a key for "is this the same home": lower case, punctuation and spaces gone, street types in one form
+-- (Street and St, Road and Rd, Avenue and Ave, Place and Pl, Crescent and Cres, Terrace and Tce, Drive and Dr, Lane and Ln, Court
+-- and Ct, Highway and Hwy, Close, Grove, Parade, Square, Boulevard, Esplanade, Mount; Saint and St), Flat or Unit dropped, and a
+-- city, region, country or postcode at the end taken off. So "12 Sample Street, Mosgiel" and "12 Sample St, Mosgiel" are one home.
+create function public.report_addr_key(p text) returns text language plpgsql immutable set search_path = public as $$
+declare a text := ' ' || btrim(regexp_replace(lower(left(coalesce(p, ''), 300)), '[^a-z0-9]+', ' ', 'g')) || ' '; w text[];
+begin
+  foreach w slice 1 in array array[['street', 'st'], ['saint', 'st'], ['road', 'rd'], ['avenue', 'ave'], ['av', 'ave'], ['place', 'pl'], ['crescent', 'cres'],
+      ['cr', 'cres'], ['terrace', 'tce'], ['terr', 'tce'], ['drive', 'dr'], ['lane', 'ln'], ['court', 'ct'], ['highway', 'hwy'], ['close', 'cl'], ['grove', 'gr'],
+      ['parade', 'pde'], ['square', 'sq'], ['boulevard', 'blvd'], ['esplanade', 'esp'], ['mount', 'mt'], ['flat', ''], ['unit', ''], ['apartment', ''], ['apt', '']] loop
+    a := regexp_replace(a, '\m' || w[1] || '\M', w[2], 'g');
+  end loop;
+  a := regexp_replace(a, '(\s+(dunedin city|dunedin|otago|new zealand|nz|aotearoa|[0-9]{4}))+\s*$', '');
+  return replace(a, ' ', '');
+end $$;
 -- where they live, for Tim: {source, address, suburb, other}. source: typed (the address they gave on the report wins), relab (the home
 -- Tim ticked), none (Relab found nothing, or Tim ticked "None of these", and no address typed), tick (finds wait for Tim's tick), wait
--- (waiting for Relab), off (never opened, so never looked up). other: the ticked Relab home when it differs from the typed address.
+-- (waiting for Relab), off (never opened, so never looked up). other: the ticked Relab home when it differs from the typed address
+-- (second review: compared as report_addr_key, with or without Relab's suburb, so "12 Sample Street, Mosgiel" typed and Relab's
+-- "12 Sample St", Mosgiel are the same home).
 create function public.report_lives_in(s public.report_signups) returns jsonb language sql stable set search_path = public as $$
   select case
     when s.address <> '' then jsonb_build_object('source', 'typed', 'address', s.address, 'suburb', public.report_addr_suburb(s.address),
-      'other', case when f.a is not null and lower(regexp_replace(f.a, '[^a-z0-9]', '', 'gi')) <> lower(regexp_replace(s.address, '[^a-z0-9]', '', 'gi')) then f.a end)
+      'other', case when f.a is not null and public.report_addr_key(s.address) not in (public.report_addr_key(f.a), public.report_addr_key(s.relab_finds->s.relab_pick->>'address')) then f.a end)
     when f.a is not null then jsonb_build_object('source', 'relab', 'address', f.a, 'suburb', f.sb)
     when s.relab_state = 'none' or s.relab_pick = -1 then jsonb_build_object('source', 'none')
     when s.relab_state = 'found' then jsonb_build_object('source', 'tick')
@@ -286,9 +340,13 @@ create trigger report_trail_start after update of lead_id on public.report_signu
 
 -- the next step, at the end of the transaction that ticked a trail step done: a week after the sign-up, then a month (never sooner than
 -- 3 days from the tick),
--- only while the lead is open, not a file, not connected and has no open step (Tim's own new step in the same tap wins)
+-- only while the lead is open, not a file, not connected and has no open step (Tim's own new step in the same tap wins).
+-- (second review) The step's lead, person and place are taken first without waiting (the step's own checks would otherwise wait for
+-- them, and a "Same person" join holding the person while it waits for the ticked step would deadlock): a person or place held by
+-- someone else is left off the new step (it is still the lead's step, on the lead and on Needs you); a lead held by someone else
+-- (never from Tim's lead screens, which hold it) means no next step.
 create function public.report_trail_next() returns trigger language plpgsql security definer set search_path = public as $$
-declare l public.leads; st int := nullif(split_part(new.source, ':', 2), '')::int; nx int; s public.report_signups;
+declare l public.leads; st int := nullif(split_part(new.source, ':', 2), '')::int; nx int; s public.report_signups; cid uuid; pid uuid;
 begin
   nx := case st when 1 then 7 when 7 then 30 end;
   if nx is null then return null; end if;
@@ -296,24 +354,76 @@ begin
   if l.id is null or l.status <> 'open' or l.became_file_at is not null or l.connected_at is not null then return null; end if;
   if exists (select 1 from public.crm_tasks t where t.lead_id = l.id and (t.done_at is null or t.source = 'report_trail:' || nx)) then return null; end if;
   select * into s from public.report_signups where lead_id = l.id order by created_at limit 1;
+  begin
+    perform 1 from public.leads where id = l.id for key share nowait;
+  exception when lock_not_available then return null;
+  end;
+  cid := l.contact_id; pid := l.property_id;
+  if cid is not null then
+    begin perform 1 from public.crm_contacts where id = cid for key share nowait; exception when lock_not_available then cid := null; end;
+  end if;
+  if pid is not null then
+    begin perform 1 from public.properties where id = pid for key share nowait; exception when lock_not_available then pid := null; end;
+  end if;
   insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id)
   values (left(case nx when 7 then 'Week check: call ' else 'Month check: call ' end || coalesce(s.first_name, 'them'), 200),
-    greatest(coalesce(s.created_at, l.created_at) + make_interval(days => nx), now() + interval '3 days'), l.contact_id, l.property_id, 'report_trail:' || nx, l.id);
+    greatest(coalesce(s.created_at, l.created_at) + make_interval(days => nx), now() + interval '3 days'), cid, pid, 'report_trail:' || nx, l.id);
   return null;
 end $$;
 create constraint trigger report_trail_next after update of done_at on public.crm_tasks deferrable initially deferred for each row
   when (old.done_at is null and new.done_at is not null and new.source like 'report\_trail:%') execute function public.report_trail_next();
 
--- the trail stops when the lead is closed, made a file or connected ("I've connected"): its open trail step is ticked done. The lead's
--- row is the updater's already (an update holds it), and every function that holds a lead's open step took the lead first.
+-- the trail stops when the lead is closed, made a file or connected ("I've connected"): its open trail step is ticked done.
+-- (second review) Deferred to the end of the transaction, and never waiting: the live "Same person" join (lead_person_join) holds the
+-- duplicate's and the kept person's records and then moves every step that names the duplicate, on any lead, without taking those
+-- leads; "I've connected" takes the lead and then waits for the person's record. Taking the step at the update, as before, held it
+-- while "I've connected" waited for the join, and the join waited for the step: a deadlock. Now, when the transaction ends (its
+-- waits over), the step is taken without waiting; if another transaction holds it, this lets go, pauses (0.05 to 0.4 s, jittered)
+-- and tries again, 8 tries, then leaves it for report_trail_tidy (see the head of this file). Read again at the end: a lead reopened
+-- in the same transaction keeps its step.
 create function public.report_trail_stop() returns trigger language plpgsql security definer set search_path = public as $$
+declare l public.leads;
 begin
-  update public.crm_tasks set done_at = now() where lead_id = new.id and done_at is null and source like 'report\_trail:%';
+  select * into l from public.leads where id = new.id;
+  if l.id is null or (l.status = 'open' and l.became_file_at is null and l.connected_at is null) then return null; end if;
+  for i in 1 .. 8 loop
+    begin
+      update public.crm_tasks set done_at = now() where id in (select t.id from public.crm_tasks t
+        where t.lead_id = l.id and t.done_at is null and t.source like 'report\_trail:%' for no key update nowait);
+      return null;
+    exception when lock_not_available then
+      if i = 8 then return null; end if;
+    end;
+    perform pg_sleep(least(0.05 * 2 ^ (i - 1), 0.4) * (0.8 + random() * 0.4));
+  end loop;
   return null;
 end $$;
-create trigger report_trail_stop after update of status, connected_at, became_file_at on public.leads for each row
+create constraint trigger report_trail_stop after update of status, connected_at, became_file_at on public.leads deferrable initially deferred for each row
   when ((old.status = 'open' and new.status <> 'open') or (old.connected_at is null and new.connected_at is not null)
      or (old.became_file_at is null and new.became_file_at is not null)) execute function public.report_trail_stop();
+
+-- (second review) a transaction that changed an open trail step (a "Same person" join moving it to the kept record, Tim moving its day)
+-- ticks it done when it ends if its lead is by then closed, a file or connected: so a step that report_trail_stop found held is closed
+-- by the transaction holding it. It changes only that row, which its own transaction already holds (no wait).
+create function public.report_trail_tidy() returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  if exists (select 1 from public.leads l where l.id = new.lead_id and (l.status <> 'open' or l.became_file_at is not null or l.connected_at is not null)) then
+    update public.crm_tasks set done_at = now() where id = new.id and done_at is null;
+  end if;
+  return null;
+end $$;
+create constraint trigger report_trail_tidy after update on public.crm_tasks deferrable initially deferred for each row
+  when (new.done_at is null and new.source like 'report\_trail:%') execute function public.report_trail_tidy();
+
+-- (second review) the sign-ups already opened before 069 never had a first open after it, so their trail would never start: once, here,
+-- each of their leads that is open, not a file, not connected, a sales report lead, with no open step and no trail step ever, gets the
+-- first step exactly as report_trail_start would make it: "Call <first name>" (the first sign-up opened on it), due in a day.
+insert into public.crm_tasks (title, due_at, contact_id, property_id, source, lead_id)
+select left('Call ' || s.first_name, 200), now() + interval '1 day', l.contact_id, l.property_id, 'report_trail:1', l.id
+  from public.leads l
+  cross join lateral (select x.first_name from public.report_signups x where x.lead_id = l.id order by x.opened_at nulls last, x.created_at, x.id limit 1) s
+ where l.status = 'open' and l.became_file_at is null and l.connected_at is null and coalesce(l.came_from, '') like 'Dunedin sales report%'
+   and not exists (select 1 from public.crm_tasks t where t.lead_id = l.id and (t.done_at is null or t.source like 'report\_trail:%'));
 
 -- ═══════════════ 6. agent_report_signups (068, replaced from its live body; the fields marked 069 added) ═══════════════
 create or replace function public.agent_report_signups(p_lead uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -331,8 +441,8 @@ begin
 end $$;
 
 -- ═══════════════ privileges ═══════════════
-revoke all on function public.report_addr_suburb(text), public.report_lives_in(public.report_signups), public.report_trail_start(), public.report_trail_next(),
-  public.report_trail_stop() from public, anon, authenticated;
+revoke all on function public.report_addr_suburb(text), public.report_addr_key(text), public.report_lives_in(public.report_signups), public.report_trail_start(),
+  public.report_trail_next(), public.report_trail_stop(), public.report_trail_tidy() from public, anon, authenticated;
 revoke all on function public.agent_report_waiting(), public.agent_report_relab_waiting(), public.agent_report_relab_fill(uuid, jsonb),
   public.agent_report_relab_tick(uuid, int), public.agent_report_follow(), public.agent_report_moves() from public, anon;
 grant execute on function public.agent_report_waiting(), public.agent_report_relab_waiting(), public.agent_report_relab_fill(uuid, jsonb),

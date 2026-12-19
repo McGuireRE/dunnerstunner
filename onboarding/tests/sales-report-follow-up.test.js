@@ -159,6 +159,21 @@ const seed = () => ({
     expect(run.w.length === 1 && run.w[0].id === 'S4' && run.w[0].first_name === 'Lee' && JSON.stringify(run.w[0].looked_at) === '["roslyn"]', 'the run\'s waiting list: only the one not yet looked up: ' + JSON.stringify(run.w));
     expect(/Each home is/.test(run.bad || '') && run.f.state === 'found' && run.again.already === true && run.s.relab_finds.length === 1 && run.s.relab_finds[0].suburb === 'Saint Kilda'
       && /hasn't been opened/.test(run.un || ''), 'fill: no owner names, once only, the report\'s spelling, never an unopened one: ' + JSON.stringify(run));
+    // (second review) the suburb of a typed address is never the city, region, country or postcode; with no comma, the end of the
+    // address against the Sales library's suburbs; the same home written two ways is no "different home"
+    const subs = [['12 Rbsample Street, Rbmosgiel, Dunedin', 'Rbmosgiel'], ['12 Rbsample Street, Rbwaverley, Dunedin, New Zealand', 'Rbwaverley'], ['12 Rbsample St, Rbmosgiel 9024', 'Rbmosgiel'],
+      ['12 rbsample street rbmosgiel', 'Rbmosgiel'], ['12 rbsample street south rbmosgiel', 'South Rbmosgiel'], ['12 rbsample street st rbkilda dunedin 9012', 'Saint Rbkilda'], ['12 Rbsample Street, Dunedin', ''],
+      ['12 Rbsample Street, Mosgiel', 'Mosgiel']];
+    await p.evaluate(subs => { const d = JSON.parse(localStorage.getItem('mockdb'));
+      d.market_sales = ['Rbmosgiel', 'South Rbmosgiel', 'St Rbkilda', 'Dunedin'].map((s, i) => ({ id: 'MS' + i, suburb: s, sold_on: '2000-01-01', price: 1, address: i + ' Rbtest Sale Lane' }));
+      subs.forEach(([a], i) => d.report_signups.push({ id: 'SX' + i, first_name: 'Rbsub', last_name: 'Case', email: 'rb-sub-' + i + '@example.com', created_at: new Date().toISOString(), opened_at: new Date().toISOString(),
+        lead_id: 'L4', contact_id: 'C4', address: a, suburbs_viewed: [], relab_state: i === 7 ? 'found' : null, relab_finds: i === 7 ? [{ address: '12 Rbsample St', suburb: 'Mosgiel', since: null }] : [], relab_pick: i === 7 ? 0 : null }));
+      localStorage.setItem('mockdb', JSON.stringify(d)); }, subs);
+    await p.goto(PB); await p.waitForTimeout(800);
+    const fol = await p.evaluate(async () => (await window.supabase.createClient('x', 'y').rpc('agent_report_follow')).data);
+    subs.forEach(([a, want], i) => { const f = fol.find(x => x.id === 'SX' + i); expect(f && f.lives.suburb === want, 'the suburb of "' + a + '" is "' + want + '": ' + JSON.stringify(f && f.lives)); });
+    const same = fol.find(x => x.id === 'SX7');
+    expect(same && same.lives.source === 'typed' && same.lives.other === null, '"12 Rbsample Street, Mosgiel" typed and Relab\'s "12 Rbsample St", Mosgiel: the same home, no note: ' + JSON.stringify(same && same.lives));
     await ctx.close();
   } catch (e) { errs.push('crashed: ' + e.stack); }
   await b.close();
