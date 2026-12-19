@@ -71,12 +71,45 @@
   let HDR = null;
   const skyNow = () => { const h = Number(new Intl.DateTimeFormat('en-NZ', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Pacific/Auckland' }).format(new Date())) % 24; return h >= 21 || h < 5 ? 2 : h < 12 ? 0 : 1; };
   const isFun = () => !!window.DS_LOOK && window.DS_LOOK.get() === 'fun';
+  // The Riviera weather in the header (Tim, 20 Dec 2026, 7:48am: "Any way the same animations and changing scenes can be incorporated into
+  // the header too?"): the whole drawing of each scene sits in #poster, and the one of the hour is laid exactly over the crop #heroScene keeps
+  // room for (240 190 800 430 of the 1280 x 800 drawing), so the front page's weather layer (front/weather.js, loaded from the front page's folder once in fun)
+  // works on it as it does on the front page. Left open past 5am, noon or 9pm, the band and its scene follow the clock.
+  function placeScene() {
+    const hero = $('hero'), po = $('poster'), hs = document.querySelector('#heroScene .hs');
+    if (!isFun() || !hs) return;
+    const r = hs.getBoundingClientRect(), h = hero.getBoundingClientRect(), k = r.width / 800;
+    if (!k) return;
+    po.querySelectorAll('.scene').forEach(s => {
+      s.style.left = (r.left - h.left - 240 * k) + 'px'; s.style.top = (r.top - h.top - 190 * k) + 'px';
+      s.style.width = (1280 * k) + 'px'; s.style.height = (800 * k) + 'px';
+    });
+    // the strip of band above the drawing, darkened with it when a squall passes
+    po.style.setProperty('--gap', Math.max(0, r.top - h.top - 190 * k) + 'px');
+  }
   function heroScene() {
-    const hero = $('hero'), at = $('heroScene');
-    at.textContent = '';
-    if (!isFun()) { hero.removeAttribute('data-sky'); return; }
-    const n = skyNow(); hero.setAttribute('data-sky', String(n));
-    at.appendChild($('heroScenes').content.children[n].cloneNode(true));
+    const hero = $('hero'), po = $('poster'), n = skyNow();
+    po.querySelectorAll('.scene').forEach((s, i) => s.classList.toggle('on', i === n));
+    if (isFun()) { hero.setAttribute('data-sky', String(n)); placeScene(); } else hero.removeAttribute('data-sky');
+    po.setAttribute('data-scene', String(n));
+  }
+  setInterval(() => { if ($('poster').getAttribute('data-scene') !== String(skyNow())) heroScene(); }, 60000);
+  window.addEventListener('resize', placeScene);
+  // the heading changes height (a suburb's name, the fonts arriving): the drawing moves with the band, and the weather measures again
+  if (window.ResizeObserver) { const heroRO = new ResizeObserver(() => { placeScene(); window.dispatchEvent(new Event('resize')); }); heroRO.observe($('hero')); }
+  // the weather layer is asked for the first time the page is in fun (never in elegant), then follows the look by itself
+  let wxAsked = false;
+  function wxLoad() {
+    if (wxAsked || !isFun() || !C.wx) return;
+    wxAsked = true;
+    const sc = document.createElement('script'); sc.src = C.wx; sc.async = true;
+    sc.onload = () => {
+      const po = $('poster'), dim = po.querySelector('.wxs > rect');
+      if (!dim) return;
+      const dimMO = new MutationObserver(() => po.style.setProperty('--dim', dim.getAttribute('opacity') || 0));
+      dimMO.observe(dim, { attributes: true, attributeFilter: ['opacity'] });
+    };
+    document.body.appendChild(sc);
   }
   function heroMedia() {
     const hero = $('hero'), v = hero.querySelector('video'), h = HDR;
@@ -95,8 +128,8 @@
       v.addEventListener('play', lab); v.addEventListener('pause', lab); lab();
     }
   }
-  document.addEventListener('ds-look', () => { heroMedia(); heroScene(); });
-  heroScene();
+  document.addEventListener('ds-look', () => { heroMedia(); heroScene(); wxLoad(); });
+  heroScene(); wxLoad();
   function look(l) {
     l = l || {};
     const h = HDR = l.header || null; heroMedia();

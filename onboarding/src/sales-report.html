@@ -183,7 +183,27 @@ html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: non
 [data-look="fun"] .hero h1, [data-look="fun"] .hero .kick { color: inherit; }
 [data-look="fun"] .hero .kick { font: 700 15px 'Hanken Grotesk', system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
 [data-look="fun"] #heroScene { display: block; }
-.hs { display: block; width: min(100%, 860px); height: auto; margin: 12px auto 0; overflow: visible; }
+.hs { display: block; width: min(100%, 860px); aspect-ratio: 800 / 430; margin: 12px auto 0; }
+/* Riviera weather in the header (Tim, 20 Dec 2026, 7:48am: "Any way the same animations and changing scenes can be incorporated into the
+   header too?"). The front page's weather layer (front/weather.js, built in, never copied) runs over the band: the whole drawing of the hour
+   sits exactly over the crop that #heroScene keeps room for, the weather falls behind the words, and a soft glow in the sky's own colour
+   keeps the heading readable when a cloud passes. In elegant none of it shows and the weather stands still. */
+#poster { position: absolute; inset: 0; z-index: 1; pointer-events: none; visibility: hidden; }
+[data-look="fun"] #poster { visibility: visible; }
+[data-look="elegant"] #poster .wxs, [data-look="elegant"] #poster .wxc, [data-look="elegant"] #poster .wxpause, [data-look="elegant"] #poster .wxfx { display: none !important; }
+[data-look="fun"] .hero { position: relative; overflow: hidden; }
+[data-look="fun"] .hero .in { position: relative; z-index: 2; }
+/* laid out in elegant too (hidden), so the weather layer always has a drawing to measure */
+#poster .scene { position: absolute; left: 0; top: 0; width: 1280px; height: 800px; display: none; overflow: visible; }
+#poster .scene.on { display: block; }
+#poster .grow { position: absolute !important; inset: 0; }
+#poster .wxpause { pointer-events: auto; z-index: 3; }
+#poster::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: var(--gap, 0px); background: #1E2E3B; opacity: var(--dim, 0); }
+__WX_CSS__
+@media (max-width: 700px) { #poster .wxpause { top: auto; bottom: 8px; } }
+[data-look="fun"] .hero[data-sky="0"] h1 { text-shadow: 0 0 14px #FFB52E, 0 0 4px #FFB52E; }
+[data-look="fun"] .hero[data-sky="1"] h1 { text-shadow: 0 0 14px #8ADBE6, 0 0 4px #8ADBE6; }
+[data-look="fun"] .hero[data-sky="2"] h1 { text-shadow: 0 0 14px #2C2A78, 0 0 4px #2C2A78; }
 [data-look="fun"] .lede { color: var(--ink); }
 [data-look="fun"] .fg { border-top: 6px solid var(--ink); }
 [data-look="fun"] .fg .v { font-weight: 900; font-stretch: 100%; font-size: clamp(22px, 4.6vw, 32px); }
@@ -224,10 +244,10 @@ html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: non
     <p class="kick" id="kick">Dunedin Sales Report</p>
     <h1 id="h1">What sold in Dunedin this year</h1>
   </div>
-  <div id="heroScene" aria-hidden="true"></div>
+  <div id="heroScene" aria-hidden="true"><div class="hs"></div></div>
+  <div id="poster" data-scene="0">__SCENES__<div class="grow"></div></div>
 </div>
 __SUNDEFS__
-<template id="heroScenes">__SCENES__</template>
 
 <section class="band" id="reviewBand" hidden style="padding-bottom:0"><div class="wrap" id="review"></div></section>
 
@@ -251,7 +271,7 @@ __LBX__
 __MKT__
 </script>
 <script>
-window.SR_CONF = { fn: '__SB_URL__/functions/v1/sales-report', key: '__SB_KEY__', pub: '__SB_URL__/storage/v1/object/public/site-public/' };
+window.SR_CONF = { fn: '__SB_URL__/functions/v1/sales-report', key: '__SB_KEY__', pub: '__SB_URL__/storage/v1/object/public/site-public/', wx: 'https://packages.dunnerstunner.co.nz/front/weather.js' };
 __PAGE_JS__
 </script>
 </body>

@@ -246,14 +246,24 @@ assert len(suns) == 1 and all(len(sun_re.findall(b_)) == 1 for _, b_ in found), 
 sun_d = suns.pop()
 found = [(n, sun_re.sub(r'<use href="#hsSun" transform="\1" fill="\3"/>', b_)) for n, b_ in found]
 sun_defs = '<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false"><defs><path id="hsSun" d="' + sun_d + '" fill-rule="evenodd"/></defs></svg>'
-scenes = ''.join('<svg class="hs" data-n="%s" viewBox="240 190 800 430" preserveAspectRatio="xMidYMax meet" aria-hidden="true" focusable="false">%s</svg>' % (n, body_) for n, body_ in found)
+# the whole drawing of each scene (Tim, 20 Dec 2026: the Riviera weather in the header too): the page lays it exactly over the crop
+# (240 190 800 430) that #heroScene keeps room for, so the front page's weather layer finds the drawing it knows
+scenes = ''.join('<svg class="scene" data-n="%s" viewBox="0 0 1280 800" aria-hidden="true" focusable="false">%s</svg>' % (n, body_) for n, body_ in found)
+# the weather layer's own rules (the drawing over the scene, the falling weather, the pause and fast forward buttons) are built in from the
+# front page, never copied; the layer itself (front/weather.js) is loaded from the front page's folder only once a visitor is in fun, so
+# there is one weather and the elegant page stays as light as it was
+wx_js = open(os.path.join(front_dir, 'weather.js')).read()
+wx_css = re.search(r'^\.wxs \{.*?^@media \(max-width: 700px\) \{ \.wxpause[^\n]*\n', front_html, re.S | re.M)
+assert wx_css and '.wxff' in wx_css.group(0), 'sales report: the weather rules moved in front/index.html'
+wx_css = wx_css.group(0).rstrip('\n')
+assert "getElementById('poster')" in wx_js and "querySelector('.grow')" in wx_js, 'sales report: front/weather.js no longer looks for #poster and .grow'
 pw = re.search(r'<footer class="foot">(<svg aria-label="Powered by McGuire Real Estate".*?</svg>)', front_html, re.S)
 assert pw, 'sales report: no Powered by McGuire mark in front/index.html'
 powered = pw.group(1).replace('<svg ', '<svg class="pw" ', 1)
 assert 'look.js' in look_js or 'ds-look' in look_js
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
