@@ -168,7 +168,7 @@ let B = null;
   expect(/Touches and appraisal visits/.test(await txt('#ldTouches h2')), 'the heading says it holds visits too');
   // review: a long history folds after the newest ten, and every visit names who it was, whatever the lead's people (a co-owner the
   // appraisal also went to, or a former owner, must never read as the lead's own person)
-  expect((await p.$$eval('#ldTouches > ul.ld-touches > li', l => l.length)) === 10 && /Show the other 4/.test(await txt('#ldTouches details.ld-more summary')), 'the lead history folds after ten');
+  expect((await p.$$eval('#ldTouches > ul.ld-touches > li', l => l.length)) === 10 && /Show the other 4/.test(await txt('#ldTouches details.ld-fold summary')), 'the lead history folds after ten');
   expect(lv.every(x => /· (Robin|Casey) Their visit$/.test(x)), 'every visit on the lead names who it was');
   expect(!(await side()), 'the lead page: no sideways scroll at 390 px');
   await shot('#ldTouches', 'lead_history_light');
