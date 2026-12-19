@@ -7,6 +7,9 @@
 // their services write links, the sign-in form and anything unknown or malformed left out), Esc and "Back to the stunners" close it;
 // with every way off it says so; when the details can't load it says so and Try again works; the footer's name and phone; Powered by
 // McGuire and the licence line; no sideways scroll from 360 to 2560 px wide, open and closed.
+// Riviera weather (Tim, 19 Dec 2026, 11:49am to 12:16pm): the afternoon house is a single bay villa (no coral or yellow); weather.js beside the page
+// (no dashes, no contact details); the weather layer, the beach sign, cameos only where they belong, a pause and a fast forward button for
+// every viewer; snow falls, settles and melts within 30 seconds (under 8 with fast forward); people who ask for less motion get a still scene.
 // Pictures: tests/out/front_* (phone 390 x 844 and computer 1440 x 900, morning, afternoon and night, and the Ask Tim panel).
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), DIR = path.join(ROOT, 'front');
@@ -35,6 +38,11 @@ for (const f of ['anybody-latin-wdth-normal.woff2', 'hanken-grotesk-latin-wght-n
   const sof = (() => { for (let i = 2; i < img.length - 9; i++) if (img[i] === 0xFF && (img[i + 1] === 0xC0 || img[i + 1] === 0xC2)) return { h: img.readUInt16BE(i + 5), w: img.readUInt16BE(i + 7) }; return {}; })();
   expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 300000, 'the share picture is a 1200 x 630 JPEG under 300 KB: ' + JSON.stringify(sof) + ' ' + img.length);
   expect(/<meta property="og:image" content="https:\/\/dunnerstunner\.co\.nz\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the share picture named in the page, with its size'); }
+const wx0 = fs.readFileSync(path.join(DIR, 'weather.js'), 'utf8');
+expect(/<script src="weather\.js" defer><\/script>/.test(page0), 'the weather layer is loaded from beside the page');
+expect(!/\u2014|\u2013/.test(wx0) && !/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(wx0) && !/fetch\(|XMLHttpRequest/.test(wx0), 'weather.js: no dashes, no contact details, fetches nothing');
+expect(wx0.length < 40000, 'weather.js is light: ' + wx0.length + ' bytes');
+expect(!/#FF6F4E/.test(page0) && /Illustration of a single bay villa on the sand/.test(page0), 'the afternoon house is a single bay villa, not the coral one');
 expect(page0.length < 90000, 'the page is light: ' + page0.length + ' bytes');
 
 // NZ times as instants (December: NZDT, UTC+13)
@@ -45,14 +53,14 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
   async function open(o) {
     o = o || {};
     const w = o.w || 390, h = o.h || 844, phone = w < 500;
-    const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: phone, isMobile: phone, timezoneId: o.tz || 'Pacific/Auckland', colorScheme: o.scheme || 'light' });
+    const ctx = await b.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: SHOTS ? 2 : 1, hasTouch: phone, isMobile: phone, timezoneId: o.tz || 'Pacific/Auckland', colorScheme: o.scheme || 'light', reducedMotion: o.rm ? 'reduce' : 'no-preference' });
     ctx.setDefaultTimeout(10000);
     const reqs = [];
     await ctx.route('**/*', r => { reqs.push(r.request().url()); return r.fulfill({ status: 404, body: '' }); });
     await ctx.route(URL0 + '**', r => {
       const u = new URL(r.request().url()), f = u.pathname.replace('/front/', '') || 'index.html';
       const p = path.join(DIR, f); if (!p.startsWith(DIR) || !fs.existsSync(p)) return r.fulfill({ status: 404, body: '' });
-      return r.fulfill({ contentType: f.endsWith('.html') ? 'text/html' : f.endsWith('.svg') ? 'image/svg+xml' : f.endsWith('.woff2') ? 'font/woff2' : 'text/plain', body: fs.readFileSync(p) });
+      return r.fulfill({ contentType: f.endsWith('.html') ? 'text/html' : f.endsWith('.js') ? 'text/javascript' : f.endsWith('.svg') ? 'image/svg+xml' : f.endsWith('.woff2') ? 'font/woff2' : 'text/plain', body: fs.readFileSync(p) });
     });
     const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
     await ctx.route(SB + '/storage/v1/object/public/site-public/**', r => o.noPic ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ contentType: 'image/png', body: PNG }));
@@ -191,6 +199,61 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(/Just a moment/.test(await s.page.textContent('#ways')), 'slow: Just a moment while it loads');
       await s.page.waitForSelector('#ways a[data-way="call"]');
       expect(s.calls.length === 1, 'slow: read once, not twice');
+      await s.ctx.close();
+    }
+    // Riviera weather
+    for (const [w, h] of [[390, 844], [1440, 900]]) {
+      const s = await open({ w, h }), p = s.page, label = w < 500 ? 'phone' : 'computer';
+      await p.waitForFunction(() => window.WX);
+      await p.evaluate(() => WX.setAuto(false));
+      const lay = await p.evaluate(() => ({ svg: !!document.querySelector('svg.wxs'), cv: !!document.querySelector('canvas.wxc'),
+        pause: document.querySelector('.wxpause:not(.wxff)').getAttribute('aria-label'), ff: document.querySelector('.wxff').getAttribute('aria-label'),
+        sign: [...document.querySelectorAll('svg.wxs text')].map(t => t.textContent).join(' '), st: WX.state() }));
+      expect(lay.svg && lay.cv && lay.pause === 'Pause the weather' && lay.ff === 'Fast forward the weather' && lay.st.running && !lay.st.lessMotion, label + ': the weather layer and its two buttons: ' + JSON.stringify(lay));
+      expect(lay.sign === 'RIVIERA OF THE SOUTH', label + ': the beach sign says Riviera of the South: ' + lay.sign);
+      const btns = await p.$$eval('.wxpause', bs => bs.map(b => { const r = b.getBoundingClientRect(); return r.width >= 44 && r.height >= 44 && r.right <= innerWidth; }));
+      expect(btns.length === 2 && btns.every(Boolean), label + ': both buttons on screen and big enough to tap');
+      // cameos where they belong
+      await p.evaluate(() => { while (document.getElementById('poster').dataset.scene !== '2') document.getElementById('another').click(); });
+      const night = await p.evaluate(() => [WX.cameo('umbrellas'), WX.cameo('surfer'), WX.cameo('penguin'), WX.cameo('sealion')]);
+      expect(night.join() === 'false,false,true,true', label + ': at night no umbrellas or surfer; penguins and a sea lion: ' + night);
+      await p.evaluate(() => { while (document.getElementById('poster').dataset.scene !== '1') document.getElementById('another').click(); });
+      const day = await p.evaluate(() => [WX.cameo('umbrellas'), WX.cameo('surfer'), WX.cameo('tui'), WX.cameo('umbrellas')]);
+      expect(day.join() === 'true,true,true,false', label + ': on the beach umbrellas, a surfer and a tui, never two of a kind: ' + day);
+      // a squall, then snow with fast forward: falls, settles and melts within 30 seconds (under 8 at four times)
+      expect(await p.evaluate(() => WX.weather('squall')), label + ': a squall starts');
+      await p.waitForTimeout(1500);
+      const rain = await p.evaluate(() => { const c = document.querySelector('canvas.wxc'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
+      expect(rain > 50, label + ': the squall draws rain: ' + rain);
+      expect(!(await p.evaluate(() => WX.weather('snow'))), label + ': one weather at a time');
+      await p.waitForFunction(() => !WX.state().weather, null, { timeout: 20000 });
+      await p.click('.wxff');
+      expect(await p.getAttribute('.wxff', 'aria-pressed') === 'true' && (await p.evaluate(() => WX.state().speed)) === 4, label + ': fast forward runs it four times as fast');
+      const t0 = Date.now(); await p.evaluate(() => WX.weather('snow'));
+      await p.waitForFunction(() => WX.state().level === 1, null, { timeout: 8000 });
+      if (label === 'phone') await p.screenshot({ path: 'front_phone_snow.png' });
+      await p.waitForFunction(() => WX.state().level === 0 && !WX.state().weather, null, { timeout: 12000 });
+      const secs = (Date.now() - t0) / 1000;
+      expect(secs < 9, label + ': snow comes and goes within 30 seconds (' + secs.toFixed(1) + 's at four times)');
+      // pause stops it; play starts it again
+      await p.click('.wxpause:not(.wxff)');
+      expect(await p.getAttribute('.wxpause:not(.wxff)', 'aria-label') === 'Play the weather' && !(await p.evaluate(() => WX.state().running)), label + ': pause stops the weather');
+      await p.click('.wxpause:not(.wxff)');
+      expect(await p.evaluate(() => WX.state().running), label + ': play starts it again');
+      expect(await noScroll(p), label + ': weather on, no sideways scroll');
+      expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
+      await s.ctx.close();
+    }
+    // less motion: a still summer scene, nothing moving, the play button offered
+    {
+      const s = await open({ rm: true, q: '?scene=afternoon' }), p = s.page;
+      await p.waitForFunction(() => window.WX); await p.waitForTimeout(600);
+      const st = await p.evaluate(() => WX.state());
+      const ink = await p.evaluate(() => { const c = document.querySelector('canvas.wxc'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; });
+      expect(st.lessMotion && !st.running && st.cameos.join() === 'umbrellas,sealion' && ink === 0 && await p.getAttribute('.wxpause:not(.wxff)', 'aria-label') === 'Play the weather', 'less motion: a still beach with umbrellas and a sea lion, no weather, a play button: ' + JSON.stringify(st) + ' ' + ink);
+      expect(!(await p.evaluate(() => WX.weather('hail'))), 'less motion: no weather starts by itself');
+      await p.screenshot({ path: 'front_phone_less_motion.png' });
+      expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
       await s.ctx.close();
     }
   } catch (e) { errs.push('crashed: ' + (e && e.stack || e)); }
