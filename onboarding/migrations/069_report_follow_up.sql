@@ -383,7 +383,9 @@ end $$;
 -- ═══════════════ 5. the follow-up trail (reminders as the lead's one open step; never emails) ═══════════════
 -- (third review) the safety net: any open trail step on a lead closed, a file or connected is ticked done, taking only the steps no one
 -- holds (skip locked: never a wait; a step held now is left for the next sweep). Ticking a step done changes no key, so nothing on the
--- lead, person or place is taken. Run by report_trail_next and report_trail_stop (Tim's transactions, at their end).
+-- lead, person or place is taken. Run by report_trail_next and report_trail_stop at the end of the transaction that set them off:
+-- usually Tim's own taps, but also a visitor's first open of the report or "Same person" when either marks a lead connected
+-- (lead_stamp_connected). It never waits, so that is harmless.
 create function public.report_trail_sweep() returns void language plpgsql security definer set search_path = public as $$
 begin
   update public.crm_tasks set done_at = now() where id in (select t.id from public.crm_tasks t join public.leads l on l.id = t.lead_id
