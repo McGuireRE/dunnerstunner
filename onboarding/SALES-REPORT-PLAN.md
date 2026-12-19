@@ -298,3 +298,38 @@ live.
   start) with nothing kept and then went through, the 9 controls deadlocked, and the 5 new cases above as described.
 - tests/sales-report-practice.sql rebuilt from the final 068 and rollback test; run on the local stand-in: "ROLLBACK all checks
   passed", nothing left behind. The test runner's checks for these are text checks only; the race and rollback tests are the proof.
+
+## Follow-up (19 Dec 2026)
+Tim's storyboard of 18 December (report-follow-up), approved "1 yes 2 yes 3 yes 4 yes" (18 December 7:42pm, 19 December 12:41pm) and
+"build it" (19 December 12:37pm). Branch claude/project-thread-a1z05v. Written and tested locally only; nothing applied or deployed.
+What was built:
+- Leads gains a "Sales report" chip (shown once there is a sales report lead or a waiting sign-up): its leads, then the sign-ups never
+  opened as dashed "Waiting to open" rows (name as typed, when, printed QR code or online, "Not proven yet", the day it goes), then
+  "Where people look from" (lives-in suburb to looked-at suburb, last 90 days, simple bars; a tap on a line shows who, each a link to
+  the lead). Every sales report lead, on any chip, shows "Lives in <suburb>, looking at <suburbs>" ("Saint", never "St").
+- The lead's "From the sales report" shows Lives in, and, once Relab has been looked at, the finds to tick ("This one" or "None of
+  these"), once. A ticked home, when they typed no address, goes through this report's own address path (a NEW profile-only place, them
+  its owner, the lead a seller lead there; an address already on his records is never joined, a line in his notes instead). The address
+  they typed always wins; when Relab's ticked home differs: "Relab shows a different home: ...". Nothing found, or None of these, and
+  no address typed: "Not an owner on Relab".
+- Relab is looked up once per person, by Claude in Tim's Chrome (onboarding/REPORT-RELAB-RUN.md), only for sign-ups that were opened.
+  Marked not yet run: Relab's owner search has not been seen, and its two reading scripts are written on the watched first run.
+- The follow-up trail, as reminders (the lead's one open step, on Needs you as any due step): "Call <first name>" due a day after the
+  lead is made, then "Week check" 7 days after the sign-up, then "Month check" 30 days after, each made when Tim ticks the one before.
+  Movable with the step editing. It stops when he taps "I've connected" or closes the lead (the open trail step is ticked done). "Ask Tim
+  to call me" brings the trail's step forward (one open step).
+- The database: migration 069 (see 000_schema_reference.md): columns on report_signups only, no new table.
+What it does not do: no new emails (only the monthly update to those who tapped yes, as before); nothing to LockedOn or ActivePipe;
+leads stay leads until "I've connected"; no person or lead from a sign-up never opened; no daily sweep of Relab and no area search; no
+scheduled task made or changed; the public report page and the sales-report edge function are unchanged (nothing to copy to
+McGuireRE/portal). The two sign-ups already opened on live get no trail step (the trail starts only at a first open after 069); Tim can
+set their next step himself. They will be listed for the first Relab run.
+Go-live order: independent review; with Tim's "ready", the practice run of 069 on live (tests/report-follow-up-practice.sql, rebuilt by
+`node onboarding/tests/report-follow-up-rollback.js > onboarding/tests/report-follow-up-practice.sql` after any change; it must end
+"ROLLBACK all checks passed" and leave nothing); with Tim's "put it live", apply 069; merge the branch (the portal bundle goes out with
+the site); then the watched first Relab run, which writes OWNER SEARCH and OWNER READ into the run note.
+Undo: the screens: revert the merge. The database (only if Tim asks): drop the triggers report_trail_start, report_trail_next and
+report_trail_stop; drop the functions agent_report_waiting, agent_report_relab_waiting, agent_report_relab_fill,
+agent_report_relab_tick, agent_report_follow, agent_report_moves, report_lives_in, report_addr_suburb; put agent_report_signups back
+to 068's text; the five relab_* columns and their check can stay (harmless) or be dropped once Tim agrees, as they hold his ticks. Steps
+the trail made stay as ordinary steps on the leads.
