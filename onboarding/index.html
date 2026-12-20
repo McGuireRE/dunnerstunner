@@ -22528,15 +22528,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const st = t.status === 'checked' ? (t.suburb ? 'on since ' + rsDayShort(t.checked_at) : 'mobile checked ' + rsDayShort(t.checked_at))
       : t.status === 'waiting' ? 'waiting' + (t.suburb ? ' (texted, not tapped yet)' : ' (the call text, not tapped yet)')
       : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
-      : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
+      : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
     const said = t.suburb && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
-    return (t.suburb ? '' : '<span class="small">No sold texts asked for.</span> ') + sub + esc(st) + said;
+    // 071 (review): a number that asked to stop is never texted again, from any sign-up; else Tim can stop it here (lifted only on his say-so, in the database)
+    const stopN = t.number_stopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
+      : t.sid ? ` <button class="btn link" type="button" data-rstxstop="${esc(t.sid)}">Stop texts to this number</button>` : '';
+    return (t.suburb ? '' : '<span class="small">No sold texts asked for.</span> ') + sub + esc(st) + said + stopN;
   };
   const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text' };
   const rsSentV = t => {
     const list = t && Array.isArray(t.sent) ? t.sent.slice(0, 5) : [];
     if (!list.length) return '';
-    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
+    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : x.status === 'unknown' ? 'no answer from the sender (it may have gone)' : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
   };
   function reportSignupHTML(s) {
     const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
@@ -22560,7 +22563,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
       + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : '', true)
       + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${t && t.mobile ? ` <span class="small">(${t.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
-      + f('Texts', rsTextsV(t), true)
+      + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
       + f('Opened the report', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
@@ -22701,6 +22704,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const r = await leadCall(b, 'agent_report_relab_tick', { p_signup: b.dataset.rstick, p_choice: Number(b.dataset.rsc) });
       if (!r) return; if (r.ok === false) return atBtn(b, 'That was busy for a moment. Please tap again.', 'err');
       redraw(none ? 'Kept: none of these is their home.' : r.linked ? 'Ticked. That home is Lives in, with them as its owner on this lead.' : (r.lives || {}).source === 'typed' ? 'Ticked. The address they gave stays as Lives in.' : 'Ticked. See the line in your notes.'); }));
+    // 071 (review): "Stop texts to this number" (asked once on the button itself, then stopped for good from every sign-up)
+    $$('[data-rstxstop]').forEach(b => b.addEventListener('click', async () => {
+      if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to stop all texts to this number'; return; }
+      const r = await leadCall(b, 'agent_report_text_stop', { p_signup: b.dataset.rstxstop }, 'Stopping...');
+      if (r) redraw('Texts stopped to this number. Nothing more goes to it from the sales report.'); }));
     const sd = $('#ldStepDone'); if (sd) sd.addEventListener('click', async () => { if (await leadCall(sd, 'agent_lead_step', { p_id: id, p: { done: true } })) redraw('Ticked off.'); });
     const ss = $('#ldStepSave'); if (ss) ss.addEventListener('click', async () => { const t = $('#ldStepT').value.trim(); if (!t) return atBtn(ss, 'Say what the step is.', 'err'); if (await leadCall(ss, 'agent_lead_step', { p_id: id, p: { title: t, due_on: $('#ldStepD').value } })) redraw('Next step saved.'); });
     $$('[data-touch]').forEach(b => b.addEventListener('click', async () => { const tw = $('#ldTouchWho'); if (await leadCall(b, 'agent_lead_touch', { p_id: id, p: Object.assign({ channel: b.dataset.touch, summary: $('#ldTouchSum').value.trim() }, tw && okId(tw.value) ? { contact_id: tw.value } : {}) }, 'Logging...')) redraw(lbl(LEAD_CH, b.dataset.touch) + ' logged.'); }));

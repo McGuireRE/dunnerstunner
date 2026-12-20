@@ -47,8 +47,11 @@ const seed = () => ({
   // 071: S1 has texts on for Rbvale (checked), with six texts logged (only the 5 newest show); S2 stopped them by replying STOP
   report_texts: [{ id: 'RT1', signup_id: 'S1', suburb: 'Rbvale', mobile: '029 9999 9901', mobile_e164: '+642999999901', status: 'checked', consent_words: TXW, consent_at: ago(100), asked_at: ago(100), checked_at: ago(99), stopped_at: null, stop_how: null },
     { id: 'RT2', signup_id: 'S2', suburb: 'Rbhill', mobile: '029 9999 9903', mobile_e164: '+642999999903', status: 'stopped', consent_words: TXW, consent_at: ago(60), asked_at: ago(60), checked_at: null, stopped_at: ago(50), stop_how: 'reply' }],
-  text_log: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'TL' + i, to_norm: '+642999999901', body: 'Rb text number ' + i + ' Details: https://packages.dunnerstunner.co.nz/sales-report/?s=Rb_code-000' + i, purpose: i === 1 ? 'report_first' : 'report_sold',
-    ref_kind: 'report_texts', ref_id: 'RT1', status: i === 5 ? 'failed' : 'sent', error: i === 5 ? 'MessageMedia said 500' : null, created_at: ago(100 - i * 10) })),
+  // (review) the log keeps a text's link with its code masked, as 071's report_text_queue stores it
+  text_log: [1, 2, 3, 4, 5, 6].map(i => ({ id: 'TL' + i, to_norm: '+642999999901', body: 'Rb text number ' + i + ' Details: https://packages.dunnerstunner.co.nz/sales-report/?s=… Tim McGuire', purpose: i === 1 ? 'report_first' : 'report_sold',
+    ref_kind: 'report_texts', ref_id: 'RT1', status: i === 5 ? 'failed' : i === 4 ? 'unknown' : 'sent', error: i === 5 ? 'MessageMedia said 500' : null, created_at: ago(100 - i * 10) }))
+    // (review) S2's number asked to stop (its STOP reply noted for the number, for good)
+    .concat([{ id: 'TLS', to_norm: '+642999999903', body: 'Replied: STOP', purpose: 'stop', status: 'note', ref_kind: null, ref_id: null, error: null, created_at: ago(50) }]),
 });
 (async () => {
   const b = await chromium.launch();
@@ -92,6 +95,8 @@ const seed = () => ({
       const sentL = await p.$$eval('#ldReport .ld-texts li', ls => ls.map(l => l.innerText));
       expect(sentL.length === 5 && /Rb text number 6/.test(sentL[0]) && /Rb text number 2/.test(sentL[4]) && !sentL.some(x => /Rb text number 1 /.test(x)) && /Sold text · failed: MessageMedia said 500/.test(sentL[1]) && /Sold text · sent/.test(sentL[0]),
         scheme + ': 071 the fold: the texts sent, newest first, 5 at most, a failure with why: ' + JSON.stringify(sentL));
+      expect(/Sold text · no answer from the sender \(it may have gone\)/.test(sentL[2]) && sentL.every(x => x.includes('?s=… Tim McGuire')), scheme + ': (review) a timeout shows as no answer; the links show masked: ' + JSON.stringify(sentL));
+      expect(await p.textContent('#ldReport [data-rstxstop]') === 'Stop texts to this number' && !/asked us to stop/.test(f), scheme + ': (review) "Stop texts to this number" on the texts');
       expect(!(await side(p)), scheme + ': the lead\'s page, no sideways scroll at 390');
       await p.screenshot({ path: 'sales_report_lead_' + scheme + '.png', fullPage: true });
       await p.goto(PB + 'leads/L2'); await p.waitForTimeout(1000);
@@ -107,6 +112,7 @@ const seed = () => ({
       const f3 = await txt(p, '#ldReport');
       expect(/has not said yes on their report yet, so nothing is sent/.test(f3) && !/Said yes on their report/.test(f3), scheme + ': the fold: the form\'s tick is wanted only: ' + f3);
       expect(f3.includes('Rbhill, stopped (replied STOP ' + dayShort(ago(50)) + ')') && f3.includes('029 9999 9903 (not checked yet)') && !(await p.$('#ldReport .ld-texts')), scheme + ': 071 the fold: "stopped (replied STOP <date>)", no texts sent: ' + f3);
+      expect(f3.includes('This number has asked us to stop texting it. Nothing more goes to it.') && !(await p.$('#ldReport [data-rstxstop]')), scheme + ': (review) a number that asked to stop says so, with no stop button: ' + f3);
       expect(!(await side(p)), scheme + ': the question, no sideways scroll at 390');
       await p.screenshot({ path: 'sales_report_lead_same_' + scheme + '.png', fullPage: true });
       if (scheme === 'light') {
@@ -133,11 +139,21 @@ const seed = () => ({
         }
         expect(!(await side(p)), '071: the texts lines, no sideways scroll at 390');
         await p.screenshot({ path: 'sales_report_lead_texts_light.png', fullPage: true });
+        // (review) Tim's "Stop texts to this number": asked once on the button, then stopped for good (agent_report_text_stop)
+        await p.click('#ldReport [data-rstxstop]');
+        expect(await p.textContent('#ldReport [data-rstxstop]') === 'Tap again to stop all texts to this number', '(review) Tim\'s stop: asked once on the button');
+        await p.click('#ldReport [data-rstxstop]'); await p.waitForFunction(() => /asked us to stop texting it/.test(document.querySelector('#ldReport').innerText));
+        const db = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb'))), fs2 = await txt(p, '#ldReport');
+        expect(db.text_log.filter(g => g.to_norm === '+642999999901' && g.purpose === 'stop' && g.status === 'note').length === 1 && db.report_texts.find(x => x.id === 'RT1').stop_how === 'tim'
+          && fs2.includes('stopped (you stopped texts to this number ') && !(await p.$('#ldReport [data-rstxstop]')), '(review) Tim\'s stop: noted for the number, the request stopped, the fold says so: ' + fs2);
+        await p.screenshot({ path: 'sales_report_lead_texts_stopped_light.png', fullPage: true });
       }
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });
       expect(r && r.error, scheme + ': a vendor is refused the sign-ups');
+      const r2 = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_text_stop', { p_signup: 'S2' }); });
+      expect(r2 && r2.error, scheme + ': (review) a vendor is refused Tim\'s stop');
       await ctx.close();
     }
   } catch (e) { errs.push('crashed: ' + e.stack); }

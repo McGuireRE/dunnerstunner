@@ -615,7 +615,12 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 068
   'agent_report_signups',
   // 069
-  'agent_report_waiting','agent_report_relab_waiting','agent_report_relab_fill','agent_report_relab_tick','agent_report_follow','agent_report_moves'];
+  'agent_report_waiting','agent_report_relab_waiting','agent_report_relab_fill','agent_report_relab_tick','agent_report_follow','agent_report_moves',
+  // 071 (review)
+  'agent_report_text_stop'];
+// 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
+function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
+  .sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:(x.purpose==='stop'?-1:1))[0]; return !!n&&n.purpose==='stop'; }
 // 069 report_trail_stop (the trigger on leads): a lead closed, made a file or connected has its open trail step ticked done
 function reportTrailStop(){ (DB.crm_tasks||[]).forEach(t=>{ if(t.done_at||!/^report_trail:/.test(t.source||'')) return; const l=(DB.leads||[]).find(x=>x.id===t.lead_id);
   if(l&&(l.status!=='open'||l.became_file_at||l.connected_at)){ t.done_at=new Date().toISOString(); t.updated_at=t.done_at; } }); }
@@ -927,7 +932,14 @@ function leadRpc(name,a,me){
     // 071 (mirrors migrations/071_sales_texts.sql): the sold-near-me request (report_texts, one a sign-up) and its 5 newest texts (text_log), newest first
     texts:(()=>{ const t=(DB.report_texts||[]).find(x=>x.signup_id===s.id); if(!t) return null;
       return {suburb:t.suburb||null,status:t.status,mobile:t.mobile,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
+        number_stopped:textStopped(t.mobile_e164),call_words:t.call_words||null,call_words_at:t.call_words_at||null,   // 071 (review)
         sent:(DB.text_log||[]).filter(g=>g.ref_kind==='report_texts'&&g.ref_id===t.id).sort((x,y)=>x.created_at<y.created_at?1:-1).slice(0,5).map(g=>({at:g.created_at,status:g.status,purpose:g.purpose,body:g.body,error:g.error||null}))}; })()})));
+  // 071 (review) agent_report_text_stop: Tim's "Stop texts to this number" (text_stop_number: a 'stop' note once, every request with the number stopped)
+  if(name==='agent_report_text_stop'){ const t=(DB.report_texts||[]).find(x=>x.signup_id===a.p_signup); if(!t) return bad('No texts for them to stop');
+    if(textStopped(t.mobile_e164)) return ok({ok:true,again:true,stopped:0});
+    (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
+    let n=0; (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===t.mobile_e164&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } });
+    save(); return ok({ok:true,stopped:n}); }
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
   if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
