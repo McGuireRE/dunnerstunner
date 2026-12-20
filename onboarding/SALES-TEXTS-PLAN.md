@@ -131,7 +131,11 @@ text). Name-check pictures: project files real-names/5 to 7.
   reply that carries neither MessageMedia's id of our message nor our reference is ours only when it is a stop and its sender is a
   number we texted in the last 30 days (a text sent or unknown); any other such reply is left alone. (Fifth review) The same for a
   reply whose id or reference matches none of our texts (a STOP to Tim's own web-to-text from a number we texted lately stops our
-  texts to it too); a reply that is not a stop is still left alone. A stop stops that number for good: a 'stop' note in text_log, every
+  texts to it too); a reply that is not a stop is still left alone. (Sixth review) Such a reply, carrying an id or reference we
+  don't hold, answers someone else's text, so it is taken only when it is the bare word ("Can you stop by Saturday?" to Tim's
+  own text is left alone); with no ids at all the whole rule applies, as before. Any stop matched only by its number, bare or
+  not, is also emailed to Tim once (reading it takes it off his MessageNet account's list): it may have been meant for his own
+  texts or a LockedOn campaign too, so he stops that number there as well. A stop stops that number for good: a 'stop' note in text_log, every
   request with it stopped, and no first, call or daily text to it again from any sign-up (the card says "That number has
   asked us to stop texting it."). Tim's "Stop texts to this number" on the lead does the same, for every number of that
   sign-up. Only Tim lifts it, by a database note ('stop_lifted'). A stop that holds anything more than the bare word
@@ -141,6 +145,8 @@ text). Name-check pictures: project files real-names/5 to 7.
 - Off switch: offer_settings gains texts_on boolean default false (071). While false: the card is not shown, nothing
   is sent, the run does nothing but read replies. (Fifth review) The shared sender (text_log_queue) refuses too ("Texts are
   switched off"), as while held; a STOP never sends, so it is still honoured. Tim's "put it live" turns it on as a separate, recorded step.
+  texts_on gates the shared sender for every purpose, not only the sales report's: while it is off (or texts are held), any other
+  part of the portal that texts through text_log_queue is refused too.
 
 ## 4. The Texting engine (shared)
 
@@ -226,7 +232,10 @@ a text against an opened link) no longer happen, and that the old order deadlock
 1. The MessageNet sub-account just for the portal, its key and secret in the function's secrets (MESSAGENET_API_KEY,
    MESSAGENET_API_SECRET).
 2. 071 applied (after the practice run), the door deployed.
-3. Turn texts_on on (Tim's say-so, a recorded step). Texts stay held at first: there has been no clean read of the replies yet.
+3. Check site_profile has Tim's email set before switching texts_on on: a reply that must be emailed to him and never can be is
+   never confirmed, so it comes back on every read and holds texts for good. Then turn texts_on on (Tim's say-so, a recorded
+   step); it gates the shared sender (text_log_queue) for every purpose, not just the sales report's. Texts stay held
+   at first: there has been no clean read of the replies yet.
 4. Wait for one clean read (the replies job runs every 15 minutes once texts_on is on): offer_settings.texts_replies_clean_at is set
    and the card appears on reports. Then texts flow. If it is not set within the hour, the replies cannot be read: look at the
    function's log (Tim is emailed that texts are paused).
