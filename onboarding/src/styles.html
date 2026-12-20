@@ -2290,4 +2290,35 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .p-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 0; }
 .p-lookk { font-size: 14px; font-weight: 600; color: var(--muted); }
 .ld-around > .pf-edit:first-child { margin-top: 4px; }
+/* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
+   only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
+@media (min-width: 900px) {
+  body.pnav-on .top-inner { max-width: 1180px; }
+  /* the menu moves up into the bar, between the logo and Tim's picture; its box lets clicks through, its links take them */
+  body.pnav-on .pnav { top: env(safe-area-inset-top, 0px); bottom: auto; height: 64px; padding-bottom: 0; background: none; border-top: 0; pointer-events: none; }
+  body.pnav-on .pnav-in { max-width: 1180px; height: 100%; display: flex; justify-content: center; align-items: center; gap: 4px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+  body.pnav-on .pnav a { pointer-events: auto; min-height: 44px; padding: 0 14px; font-size: 15.5px; border-top: 0; border-bottom: 3px solid transparent; }
+  body.pnav-on .pnav a[aria-current="page"] { border-bottom-color: var(--accent); }
+  body.pnav-on .pnav a:focus-visible { outline-offset: -2px; }
+  body.pnav-on #ldRows .ld-pic { flex-basis: 44px; width: 44px; height: 44px; }
+  /* a narrow desktop window (900 to 1100 px): a smaller gap and font so the menu stays clear of the logo and the controls */
+  @media (max-width: 1099px) { body.pnav-on .pnav a { padding: 0 8px; font-size: 15px; } body.pnav-on .pnav-in { gap: 0; } }
+  /* with no menu at the foot, its room goes: a normal bottom space, the step bar and the toast sit at the bottom again */
+  body.pnav-on main { padding-bottom: 140px; }
+  body.pnav-on .actions { bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+  body.pnav-on .toast { bottom: calc(90px + env(safe-area-inset-bottom, 0px)); }
+  /* Leads and Home use the whole frame; every other portal page keeps its own column under the new bar */
+  body.pnav-on main:has(> #ldList), body.pnav-on main:has(> #pHome) { max-width: 1180px; }
+  body:has(main > #ldList) .p-up-row, body:has(main > #ldList) .off-bar, body:has(main > #pHome) .p-up-row, body:has(main > #pHome) .off-bar { max-width: 1180px; }
+  /* Leads: one line a person, the person in a column on the left, the goals on the right */
+  body.pnav-on #ldRows li.ld-card { display: grid; grid-template-columns: 250px minmax(0, 1fr); column-gap: 24px; align-items: center; padding: 6px 0; }
+  body.pnav-on #ldRows .ld-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-start; gap: 2px 8px; }
+  body.pnav-on #ldRows .ld-meta { max-width: none; justify-content: flex-start; }
+  body.pnav-on #ldRows .ld-goals { margin: 0; }
+  body.pnav-on #ldRows .ld-goals > li { padding: 3px 0; }
+  /* Home: Needs you on the left, Start on the right, top-aligned */
+  body.pnav-on #pHome { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 40px; align-items: start; }
+  body.pnav-on #pHome > :not(.ph-col) { grid-column: 1 / -1; }
+  body.pnav-on #pHome .ph-col > h2:first-child { margin-top: 0; }
+}
 </style>
