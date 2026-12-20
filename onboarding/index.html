@@ -22535,7 +22535,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!t) return '';
     const c = t.call && typeof t.call === 'object' ? t.call : null, sold = !!(t.suburb && t.status);
     const said = sold && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
-    const callV = c ? (sold ? ` <span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true))}</span>` : esc(rsTxSt(c, true))) : '';
+    const callV = c ? (sold ? `<br><span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true))}</span>` : esc(rsTxSt(c, true))) : '';
     // 071 (review): a number that asked to stop is never texted again, from any sign-up; else Tim can stop it here (lifted only on his say-so, in the database)
     const allStopped = [sold ? t.number_stopped : null, c ? c.number_stopped : null].filter(x => x !== null).every(Boolean);
     const stopN = allStopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
