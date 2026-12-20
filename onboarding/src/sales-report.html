@@ -235,10 +235,7 @@ __WX_CSS__
 .pin .pin-in { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 48px; padding: 0 max(16px, 5vw, env(safe-area-inset-right, 0px)) 0 max(16px, 5vw, env(safe-area-inset-left, 0px)); }
 .pin a { text-decoration: none; }
 html { scroll-padding-top: 56px; }
-.pin-logo { height: 26px; width: auto; display: block; }
-.pin-logo.dk { display: none; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]):not([data-look="fun"]) .pin-logo.lt { display: none; } :root:not([data-theme="light"]):not([data-look="fun"]) .pin-logo.dk { display: block; } }
-:root[data-theme="dark"]:not([data-look="fun"]) .pin-logo.lt { display: none; } :root[data-theme="dark"]:not([data-look="fun"]) .pin-logo.dk { display: block; }
+.pin-svg { height: 28px; width: auto; display: block; color: var(--ink); }
 [data-look="fun"] .pin { border-bottom: 2px solid var(--ink); }
 [data-look="fun"] .pin .wmk { font-size: 20px; }
 @media print { .pin { display: none !important; } }
@@ -253,7 +250,7 @@ html { scroll-padding-top: 56px; }
     <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
   </div>
 </div></header>
-<div class="pin" id="pin" hidden><div class="wrap pin-in"><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner (opens in a new tab)">dunnerstunner</a><a class="pin-mg" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)"><img class="pin-logo lt" src="__LOGO_LIGHT__" alt="" width="130" height="26"><img class="pin-logo dk" src="__LOGO_DARK__" alt="" width="130" height="26"></a></div></div>
+<div class="pin" id="pin" hidden><div class="wrap pin-in"><a class="wmk" href="https://dunnerstunner.co.nz/" target="_blank" rel="noopener" data-look-link aria-label="dunnerstunner (opens in a new tab)">dunnerstunner</a><a class="pin-mg" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="McGuire Real Estate (opens in a new tab)">__PIN_LOGO__</a></div></div>
 
 <div class="hero" id="hero">
   <div class="in">
