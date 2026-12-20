@@ -124,6 +124,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const card = await p.evaluate(() => ({ src: document.getElementById('cardPic').getAttribute('src'), alt: document.getElementById('cardPic').alt, shown: !document.getElementById('cardPic').hidden, round: getComputedStyle(document.getElementById('cardPic')).borderRadius, name: document.getElementById('cardName').textContent, tel: document.querySelector('#cardReach a') && document.querySelector('#cardReach a').getAttribute('href'), phone: document.getElementById('cardReach').textContent }));
       expect(card.src === SB + '/storage/v1/object/public/site-public/profile/rb.jpg' && card.alt === 'Rb Agent' && card.shown && card.round === '50%' && card.name === 'Rb Agent' && card.tel === 'tel:+64210000000' && card.phone === '021 000 0000', 'his card: face in a circle, name and phone, from About and contact: ' + JSON.stringify(card));
       expect((await p.textContent('.cap:not([hidden]) .tk1')) === 'Every home is somebody’s stunner.', 'the tagline above the Who-do line');
+      expect(/^This home is for someone /.test(await p.textContent('#who')), 'the Who-do line reads "This home is for someone ..." (Tim, 20 Dec 2026): ' + await p.textContent('#who'));
       const rep = await p.getAttribute('.doors a', 'href');
       expect(rep === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'the report button, tagged as from the front page: ' + rep);
       expect((await p.$$('.doors a, .doors button')).length === 2, 'two buttons');
