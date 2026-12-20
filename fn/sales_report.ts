@@ -15,7 +15,7 @@ const textClient: TextClient = {
   env: (name) => Deno.env.get(name),
   db: {
     queue: async (row) => { const { data, error } = await admin().rpc("text_log_queue", { p: row }); if (error) throw new Error(error.message); return data as string; },
-    result: async (id, providerId, err) => { const { error } = await admin().rpc("text_log_result", { p_id: id, p_provider: providerId, p_error: err }); if (error) throw new Error(error.message); },
+    result: async (id, providerId, err, unknown) => { const { error } = await admin().rpc("text_log_result", { p_id: id, p_provider: providerId, p_error: err, p_unknown: unknown === true }); if (error) throw new Error(error.message); },
   },
 };
 

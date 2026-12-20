@@ -33,7 +33,7 @@
 
 import { APP_ORIGINS } from "./cors_app.ts";
 import { netOf } from "./offer_public_handler.ts";   // the caller's network, read as the offer form's door reads it (one rule)
-import type { Reply, TextMsg } from "./texts.ts";
+import type { Reply, SendResult, TextMsg } from "./texts.ts";
 export { netOf };
 
 // An IPv6 address read into its eight groups; an IPv4 address written as IPv6 (::ffff:203.0.113.7) as that IPv4 address; anything
@@ -102,7 +102,7 @@ export type Deps = {
   // (071) the Texting engine (fn/texts.ts) as this door uses it; missing or not ready (no texting secrets): nothing is texted
   texts?: {
     ready: () => boolean;
-    send: (m: TextMsg) => Promise<{ ok: boolean; error?: string }>;   // sendText: logs the answer in text_log, never throws
+    send: (m: TextMsg) => Promise<SendResult>;                        // sendText: logs the answer in text_log, never throws (unknown: a timeout)
     replies: () => Promise<Reply[]>;                                   // readReplies
     confirm: (ids: string[]) => Promise<boolean>;                      // confirmReplies
   };
@@ -162,7 +162,7 @@ const MAINLY: Record<string, string> = { buying: "Mainly buying", selling: "Main
 const TIMING: Record<string, string> = { soon: "In the next 6 months", year: "In 6 to 12 months", watching: "Just keeping an eye on things" };
 // the one email to Tim when someone asks him to call. It says what happened (fourth review): step (a call step on Needs you, made or
 // brought forward; false on a lead he closed or made a file) and connected (he has already connected with them), from report_public_more
-// (071) mobile_checked: true, the number was checked by a text link; false, not yet; missing, not said (an older sign-up's mobile)
+// (071) mobile_checked: true, the number was checked by a text link; false, not yet; missing, not said (a mobile given on the old form)
 export function callEmail(p: any): { subject: string; html: string } {
   p = p && typeof p === "object" ? p : {};
   const checked = p.mobile_checked === true ? " (checked by text)" : p.mobile_checked === false ? " (not checked yet)" : "";   // 071
@@ -217,7 +217,7 @@ export function replyEmail(r: any): { subject: string; html: string } {
 <tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">From</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${from ? `<a href="tel:${esc(from.replace(/[^0-9+]/g, ""))}">${esc(from)}</a>` : "Unknown number"}</td></tr>
 ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Who</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${named}</td></tr>` : ""}
 <tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Said</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA;white-space:pre-wrap">${esc(String(r.words || "")) || "(nothing)"}</td></tr></table>
-<p>Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer.</p>
+<p>${r.stop === true ? "It reads as a stop, but it came with no number we could match, so nothing could be stopped. Look at your MessageNet account for who sent it." : "Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer."}</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
@@ -225,7 +225,7 @@ ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA
 // (seventh review) "busy": report and more could not take the rows of Tim's records they change within about 2 seconds (Tim working on
 // the same lead), so nothing was kept; the page tries once more, then asks the person to try again. Never a dead link.
 const REASONS = ["busy_network", "busy_site", "busy", "closed", "too_many"];
-const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "busy_texts", "busy_network", "closed"];   // 071
+const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed"];   // 071
 export const TEXT_FAILED = "We couldn't send the text just now. Please try again in a few minutes.";   // 071
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
@@ -256,16 +256,17 @@ export function makeHandler(d: Deps) {
     if (!t || typeof t !== "object") return { on: false, state: "none" };
     return Object.assign({}, t, { on: t.on === true && textsReady() });
   };
-  // a text the database queued (log_id, to, body): sent now. true sent, false failed, null nothing to send
-  const sendQueued = async (q: any, purpose: string): Promise<boolean | null> => {
+  // a text the database queued (log_id, to, body): sent now. "sent", "failed", "unknown" (a timeout: it may still arrive, and is never
+  // sent again by itself), or null (nothing to send)
+  const sendQueued = async (q: any, purpose: string): Promise<"sent" | "failed" | "unknown" | null> => {
     if (!q || typeof q !== "object" || typeof q.log_id !== "string" || !d.texts) {
       if (q && typeof q.log_id === "string") await rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: "Texting is not set up" });
-      return q && typeof q.log_id === "string" ? false : null;
+      return q && typeof q.log_id === "string" ? "failed" : null;
     }
     try {
       const r = await d.texts.send({ to: String(q.to || ""), body: String(q.body || ""), purpose, ref_kind: "report_texts", log_id: q.log_id });
-      return r && r.ok === true;
-    } catch (_) { return false; }
+      return r && r.ok === true ? "sent" : r && r.unknown === true ? "unknown" : "failed";
+    } catch (_) { return "failed"; }
   };
   const tellTextsCap = async (to: unknown) => {
     if (typeof to !== "string" || !to) return;
@@ -277,22 +278,26 @@ export function makeHandler(d: Deps) {
     const { data, error } = await rpc("report_texts_run", {});
     if (error || !data) return { ok: false, reason: "error" };
     if (data.on !== true) return { ok: true, on: false, sent: 0, failed: 0 };
-    let sent = 0, failed = 0;
-    for (const q of Array.isArray(data.texts) ? data.texts : []) { (await sendQueued(q, "report_sold")) ? sent++ : failed++; }
+    let sent = 0, failed = 0, unknown = 0;
+    for (const q of Array.isArray(data.texts) ? data.texts : []) { const r = await sendQueued(q, "report_sold"); if (r === "sent") sent++; else if (r === "unknown") unknown++; else failed++; }
     if (data.tell_tim === true) await tellTextsCap(data.tim_email);
-    return { ok: true, on: true, sent, failed, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
+    return { ok: true, on: true, sent, failed, unknown, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
   };
   // replies: each logged once; a stop is done in the database; any other reply is emailed to Tim, then marked told. Only replies
-  // fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told then)
+  // fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told then). (review) Only replies to a
+  // text of ours: one with neither its original message id nor our reference is never sent to the database, and one the database
+  // doesn't know as ours (ours: false) is left as it is, unconfirmed (Tim's own web-to-text and LockedOn use the same account)
   const readTextReplies = async () => {
     const list = await d.texts!.replies();
     const done: string[] = [];
-    let stops = 0, told = 0, waiting = 0;
+    let stops = 0, told = 0, waiting = 0, others = 0;
     for (const r of list) {
-      const { data, error } = await rpc("report_texts_reply", { p_reply: r.id, p_from: r.from, p_words: r.words });
+      if (!r.message_id && !r.ref) { others++; continue; }
+      const { data, error } = await rpc("report_texts_reply", { p_reply: r.id, p_from: r.from, p_words: r.words, p_message: r.message_id || null, p_ref: r.ref || null });
       if (error || !data || data.ok !== true) { waiting++; continue; }
+      if (data.ours === false) { others++; continue; }
       if (data.again === true) { done.push(r.id); continue; }
-      if (data.stop === true) { stops++; done.push(r.id); continue; }
+      if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
       if (data.tell_tim === true && typeof data.tim_email === "string" && data.tim_email && typeof data.log_id === "string") {
         const m = replyEmail(data);
         try {
@@ -303,7 +308,7 @@ export function makeHandler(d: Deps) {
       } else waiting++;
     }
     const confirmed = done.length ? await d.texts!.confirm(done) : false;
-    return { ok: true, read: list.length, stops, told, waiting, confirmed };
+    return { ok: true, read: list.length, stops, told, waiting, others, confirmed };
   };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });
@@ -403,9 +408,9 @@ export function makeHandler(d: Deps) {
         if (data.tell_tim === true) await tellTextsCap(data.tim_email);
         return json({ ok: false, reason: TEXT_REASONS.includes(data.reason) ? data.reason : "closed" });
       }
-      const sent = await sendQueued(data.send, "report_first");
+      const sent = await sendQueued(data.send, "report_first");   // unknown (a timeout): shown as texted, never sent again by itself
       const texts = textsOut(data.texts);
-      if (sent === false) return json({ ok: false, error: TEXT_FAILED, texts });
+      if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts });
       return json({ ok: true, texts });
     }
 
@@ -453,7 +458,8 @@ export function makeHandler(d: Deps) {
         const to = typeof data.tim_email === "string" ? data.tim_email : "";
         if (!to) mailError = "No email address on Tim's profile";
         else {
-          const m = callEmail(Object.assign({}, data.person, call ? { mobile: call.mobile, mobile_checked: call.checked === true } : {}));   // 071
+          // 071: checked or not yet; (review) nothing said about checking for a mobile given on the old form (checked null)
+          const m = callEmail(Object.assign({}, data.person, call ? { mobile: call.mobile, mobile_checked: call.checked === true ? true : call.checked === false ? false : undefined } : {}));
           try { await d.mail("sales_report_call", { to, subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
         }
         await rpc("report_public_mailed", { p_id: data.id, p_kind: "call", p_error: mailError });   // Needs you shows it either way

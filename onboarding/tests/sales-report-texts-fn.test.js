@@ -6,6 +6,9 @@
 // token back); the cron actions (no secret, a wrong or short secret, the run's texts sent, replies: a STOP confirmed, any other reply
 // emailed to Tim then marked told, a failed email left for the next run); "Ask Tim to call me" with a mobile (kept first, texted after
 // the call is saved, the text let go when it isn't, Tim's email says checked or not); and the practice block is the builder's output.
+// (review) Also: a timeout is unknown (never failed, never resent), no text without its log row, replies only to a text of ours (Tim's own
+// web-to-text and LockedOn replies left alone and unconfirmed), a stop with no number emails Tim once, a number that asked to stop is
+// refused on the card, and an old form's mobile is given to Tim with nothing said about checking.
 const path = require('path'), fs = require('fs');
 (async () => {
   const errs = [], out = {};
@@ -22,6 +25,7 @@ const path = require('path'), fs = require('fs');
     const u = new URL(url), body = init && init.body ? JSON.parse(init.body) : null;
     api.push({ url: String(url), method: init.method, auth: init.headers.Authorization, body });
     if (apiMode === 'throw') throw new Error('network down ' + KEY);
+    if (apiMode === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))));
     if (apiMode === 'bad') return new Response(JSON.stringify({ message: 'Invalid destination ' + SEC }), { status: 400 });
     if (u.pathname === '/v1/messages' && init.method === 'POST') return new Response(JSON.stringify({ messages: [{ message_id: 'rb-mm-' + api.length, status: 'queued' }] }), { status: 202 });
     if (u.pathname === '/v1/replies' && init.method === 'GET') return new Response(JSON.stringify({ replies }), { status: 200 });
@@ -29,11 +33,12 @@ const path = require('path'), fs = require('fs');
     return new Response('{}', { status: 404 });
   };
   let logs = [];
+  let queueFail = false;
   const tdb = {
-    queue: async (row) => { logs.push(['queue', row]); return 'rb-log-' + logs.length; },
-    result: async (id, pid, err) => { logs.push(['result', id, pid, err]); },
+    queue: async (row) => { logs.push(['queue', row]); if (queueFail) throw new Error('That number has asked us to stop texting it'); return 'rb-log-' + logs.length; },
+    result: async (id, pid, err, unknown) => { logs.push(['result', id, pid, err, unknown]); },
   };
-  const client = (env) => ({ env: env || goodEnv, db: tdb, fetch: fakeFetch });
+  const client = (env) => ({ env: env || goodEnv, db: tdb, fetch: fakeFetch, timeoutMs: 50 });
 
   // ---- the engine on its own
   expect(T.nzMobile('029 9999 9901') === '+642999999901' && T.nzMobile('+64 29 9999 9901') === '+642999999901' && T.nzMobile('(029) 9999-990') === '+64299999990'
@@ -70,10 +75,24 @@ const path = require('path'), fs = require('fs');
   apiMode = 'throw'; logs = [];
   s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'g' });
   expect(!s.ok && /network down/.test(s.error) && !s.error.includes(KEY) && logs[0][3] === s.error, 'sendText: a network fault logged (never throws), the key never in it');
+  // (review) a timeout: unknown, never failed (MessageMedia may still deliver it)
+  apiMode = 'hang'; logs = [];
+  s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'h' });
+  expect(!s.ok && s.unknown === true && s.error === T.TIMED_OUT && logs.length === 1 && logs[0][1] === 'h' && logs[0][3] === T.TIMED_OUT && logs[0][4] === true, 'sendText: a timeout is logged as unknown (not failed): ' + JSON.stringify(logs));
+  apiMode = 'throw'; logs = [];
+  s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'i' });
+  expect(!s.unknown && logs[0][4] === false, 'sendText: a network fault (not a timeout) is failed');
+  // (review) no log row (the database refused it: that number asked to stop): nothing sent
+  apiMode = 'ok'; api = []; logs = []; queueFail = true;
+  s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb' });
+  queueFail = false;
+  expect(!s.ok && s.error === T.NOT_LOGGED && !api.length, 'sendText: a text whose row could not be made is never sent');
   apiMode = 'ok'; api = [];
-  replies = [{ reply_id: 'rb-r1', content: 'Stop', source_number: '+642999999901', date_received: '2026-12-21T01:00:00Z' }, { reply_id: 'bad id!', content: 'x', source_number: '+64' }, { content: 'no id' }];
+  replies = [{ reply_id: 'rb-r1', message_id: 'rb-mm-7', metadata: { ref: '11111111-2222-4333-8444-555555555555' }, content: 'Stop', source_number: '+642999999901', date_received: '2026-12-21T01:00:00Z' },
+    { reply_id: 'rb-r2', content: 'Tim\'s own', source_number: '+642999999902', metadata: { ref: 'not ours' } }, { reply_id: 'bad id!', content: 'x', source_number: '+64' }, { content: 'no id' }];
   let rr = await T.readReplies(client());
-  expect(rr.length === 1 && rr[0].id === 'rb-r1' && rr[0].from === '+642999999901' && rr[0].words === 'Stop' && api[0].method === 'GET' && api[0].url.endsWith('/v1/replies'), 'readReplies: the replies waiting, only those with a proper id');
+  expect(rr.length === 2 && rr[0].id === 'rb-r1' && rr[0].from === '+642999999901' && rr[0].words === 'Stop' && rr[0].message_id === 'rb-mm-7' && rr[0].ref === '11111111-2222-4333-8444-555555555555'
+    && rr[1].message_id === null && rr[1].ref === null && api[0].method === 'GET' && api[0].url.endsWith('/v1/replies'), 'readReplies: the replies waiting, only those with a proper id, each with the text it answers (message_id, our ref)');
   expect((await T.readReplies(client(envOf({})))).length === 0, 'readReplies: not set up: none (MessageMedia keeps them)');
   api = [];
   expect(await T.confirmReplies(client(), ['rb-r1', 'bad id!']) === true && api[0].url.endsWith('/v1/replies/confirmed') && JSON.stringify(api[0].body) === JSON.stringify({ reply_ids: ['rb-r1'] }), 'confirmReplies: only proper ids confirmed');
@@ -98,6 +117,8 @@ const path = require('path'), fs = require('fs');
     if (fn === 'report_texts_secret') return { data: CRON, error: null };
     if (fn === 'report_texts_run') return { data: { on: true, texts: [{ log_id: 'rb-run-1', to: '+642999999901', body: 'Just sold in Rbvale' }, { log_id: 'rb-run-2', to: '+642999999903', body: '2 more sales in Rbhill' }], unchecked: 1, proven: 0 }, error: null };
     if (fn === 'report_texts_reply') {
+      if (args.p_message !== 'rb-mm-ours' && !args.p_ref) return { data: { ok: true, ours: false }, error: null };   // (review) not a text of ours
+      if (args.p_reply === 'rb-stop-nonum') return { data: { ok: true, stop: true, tell_tim: true, log_id: 'rb-log-nonum', tim_email: 'rb-agent@example.com', from: '', words: 'STOP', who: [] }, error: null };
       if (/stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
       if (args.p_reply === 'rb-again') return { data: { ok: true, again: true }, error: null };
       if (args.p_reply === 'rb-dberr') return { data: null, error: { message: 'timeout' } };
@@ -148,12 +169,15 @@ const path = require('path'), fs = require('fs');
     'texts: the first text sent at once with its log row; the answer never carries the text or its code');
   reset(); sendOk = false; r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); sendOk = true;
   expect(j.ok === false && j.error === H.TEXT_FAILED && j.texts.state === 'waiting', 'texts: a send that failed is said plainly (they can try again)');
+  { const keep = texts.send; texts.send = async (m) => { sent.push(m); return { ok: false, unknown: true, error: 'No answer' }; };
+    reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); texts.send = keep;
+    expect(j.ok === true && j.texts.state === 'waiting' && !j.error, 'texts: a timeout (unknown) is shown as texted, never as failed (so it is not sent again)'); }
   reset(); ready = false; r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
   expect(j.ok === false && j.reason === 'off' && !calls.length && !sent.length, 'texts: texting not set up: refused before the database');
   r = await post({ action: 'texts', token: TOK, stop: true }); j = await r.json(); ready = true;
   const st = calls.find(c => c[0] === 'report_public_texts');
   expect(j.ok === true && j.texts.state === 'stopped' && st && JSON.stringify(st[1].p) === JSON.stringify({ stop: 'true' }) && !sent.length, 'texts: a stop is always taken, set up or not');
-  for (const reason of ['off', 'too_many_texts', 'texted_today', 'busy_texts', 'closed']) {
+  for (const reason of ['off', 'too_many_texts', 'texted_today', 'number_stopped', 'busy_texts', 'closed']) {
     answer.report_public_texts = { data: { ok: false, reason }, error: null };
     reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
     expect(j.ok === false && j.reason === reason && !sent.length && !mails.length, 'texts: refused: ' + reason);
@@ -208,6 +232,9 @@ const path = require('path'), fs = require('fs');
   let n = 0; texts.send = async (m) => { sent.push(m); return { ok: ++n === 1 }; };
   reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
   expect(j.sent === 1 && j.failed === 1, 'texts_run: a failed send is counted (its row says why; the next run tries again)');
+  n = 0; texts.send = async (m) => { sent.push(m); return ++n === 1 ? { ok: false, unknown: true, error: 'No answer' } : { ok: true }; };
+  reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
+  expect(j.sent === 1 && j.unknown === 1 && j.failed === 0, 'texts_run: a timeout is counted as unknown, not failed (never sent again by itself)');
   texts.send = async (m) => { sent.push(m); return sendOk ? { ok: true } : { ok: false, error: 'x' }; };
   answer.report_texts_run = { data: { on: false, texts: [] }, error: null };
   reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
@@ -218,20 +245,31 @@ const path = require('path'), fs = require('fs');
   delete answer.report_texts_run;
 
   // replies
-  inbox = [{ id: 'rb-1', from: '+642999999901', words: 'STOP', at: null }, { id: 'rb-2', from: '+642999999903', words: 'Can <b>Tim</b> call me?', at: null }, { id: 'rb-again', from: '+642999999901', words: 'hi', at: null }, { id: 'rb-dberr', from: '+642999999901', words: 'hi', at: null }];
+  const ours = { message_id: 'rb-mm-ours', ref: null };
+  inbox = [{ id: 'rb-1', from: '+642999999901', words: 'STOP', at: null, ...ours }, { id: 'rb-2', from: '+642999999903', words: 'Can <b>Tim</b> call me?', at: null, ...ours }, { id: 'rb-again', from: '+642999999901', words: 'hi', at: null, ...ours },
+    { id: 'rb-dberr', from: '+642999999901', words: 'hi', at: null, ...ours },
+    // (review) Tim's own web-to-text or LockedOn replies on the same account: one with no original id, one whose original isn't ours
+    { id: 'rb-tim-1', from: '+642999999909', words: 'STOP', at: null, message_id: null, ref: null }, { id: 'rb-tim-2', from: '+642999999909', words: 'See you at 3', at: null, message_id: 'tims-own', ref: null }];
   reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
-  expect(j.ok === true && j.read === 4 && j.stops === 1 && j.told === 1 && j.waiting === 1, 'texts_replies: a stop, a reply told, one read before, one the database could not take: ' + JSON.stringify(j));
-  expect(JSON.stringify(confirmed) === JSON.stringify(['rb-1', 'rb-2', 'rb-again']), 'texts_replies: only replies fully handled are confirmed (the database error comes again)');
-  expect(calls.filter(c => c[0] === 'report_texts_reply').every(c => typeof c[1].p_reply === 'string' && 'p_from' in c[1] && 'p_words' in c[1]) && calls.some(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-r-rb-2'), 'texts_replies: each reply logged; the told one marked told');
+  expect(j.ok === true && j.read === 6 && j.stops === 1 && j.told === 1 && j.waiting === 1 && j.others === 2, 'texts_replies: a stop, a reply told, one read before, one the database could not take, two not ours: ' + JSON.stringify(j));
+  expect(JSON.stringify(confirmed) === JSON.stringify(['rb-1', 'rb-2', 'rb-again']), 'texts_replies: only replies fully handled are confirmed (the database error comes again; replies not ours never)');
+  expect(!calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-tim-1') && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-tim-2' && c[1].p_message === 'tims-own'),
+    'texts_replies: a reply with no original id never reaches the database; one with an id is checked there (and left alone when not ours)');
+  expect(calls.filter(c => c[0] === 'report_texts_reply').every(c => typeof c[1].p_reply === 'string' && 'p_from' in c[1] && 'p_words' in c[1] && 'p_message' in c[1] && 'p_ref' in c[1]) && calls.some(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-r-rb-2'), 'texts_replies: each reply logged; the told one marked told');
   const re = mails.find(m => m[0] === 'sales_report_reply');
   expect(mails.length === 1 && re && re[1].to === 'rb-agent@example.com' && /Jo Rbtest/.test(re[1].subject) && re[1].html.includes('tel:+642999999903') && re[1].html.includes('Can &lt;b&gt;Tim&lt;/b&gt; call me?') && !re[1].html.includes('<b>Tim') && !/\u2014|\u2013/.test(re[1].html),
     'texts_replies: Tim\'s one email: the number, who, and the words (escaped), no dashes');
-  inbox = [{ id: 'rb-3', from: '+642999999903', words: 'Thanks', at: null }];
+  inbox = [{ id: 'rb-3', from: '+642999999903', words: 'Thanks', at: null, ...ours }];
   reset(); mailFail = true; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); mailFail = false;
   expect(j.told === 0 && j.waiting === 1 && !confirmed.length && !calls.some(c => c[0] === 'report_texts_reply_told'), 'texts_replies: Tim\'s email failed: not marked told, not confirmed (told on the next run)');
   answer.report_texts_reply = { data: { ok: true, stop: false, tell_tim: true, log_id: 'rb-x', tim_email: null, from: '+642999999903', words: 'x', who: [] }, error: null };
   reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json(); delete answer.report_texts_reply;
   expect(j.waiting === 1 && !confirmed.length && !mails.length, 'texts_replies: no email on Tim\'s profile: kept for later');
+  // (review) a stop that came with no number we could match: Tim told once, then confirmed
+  inbox = [{ id: 'rb-stop-nonum', from: '', words: 'STOP', at: null, ...ours }];
+  reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+  { const em = mails.find(m => m[0] === 'sales_report_reply');
+    expect(j.told === 1 && JSON.stringify(confirmed) === '["rb-stop-nonum"]' && em && /Unknown number/.test(em[1].html) && /no number we could match/.test(em[1].html), 'texts_replies: a stop with no number: Tim emailed once, confirmed'); }
   reset(); ready = false; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); ready = true;
   expect(j.ready === false && !calls.some(c => c[0] === 'report_texts_reply'), 'texts_replies: texting not set up: nothing read');
   inbox = [];
@@ -246,6 +284,11 @@ const path = require('path'), fs = require('fs');
   answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9901', checked: true, send: null }, error: null };
   reset(); r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
   expect(j.ok && !sent.length && mails.find(m => m[0] === 'sales_report_call')[1].html.includes('(checked by text)'), 'more: a checked mobile: no text, Tim\'s email says "checked by text"');
+  // (review) a mobile given on the old form (no request: checked null): the email says nothing about checking
+  answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9906', checked: null, send: null }, error: null };
+  reset(); r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
+  { const em = mails.find(m => m[0] === 'sales_report_call');
+    expect(j.ok && em && em[1].html.includes('tel:02999999906') && !/checked/.test(em[1].html), 'more: an old form\'s mobile: Tim\'s email gives it with nothing about checking'); }
   answer.report_public_texts = { data: { ok: true, mobile: null, checked: false, send: null }, error: null };
   reset(); r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
   expect(r.status === 400 && /mobile/.test(j.error) && !calls.some(c => c[0] === 'report_public_more') && !mails.length, 'more: no mobile anywhere: asked for, nothing saved');
@@ -267,6 +310,7 @@ const path = require('path'), fs = require('fs');
 
   // the email words
   const ce = H.textsCapEmail(), rpe = H.replyEmail({ from: '+642999999903', words: 'Hello', who: [] });
+  expect(/have not been stopped/.test(rpe.html) && /could be stopped/.test(H.replyEmail({ from: '', words: 'STOP', stop: true }).html), 'the reply email: a stop with no number says nothing could be stopped');
   expect(!/\u2014|\u2013/.test(ce.html + ce.subject + rpe.html + rpe.subject) && /a text reply from \+642999999903/.test(rpe.subject), 'the cap and reply emails: plain, no dashes');
 
   // the files: no secret anywhere; the practice block is exactly what the builder makes

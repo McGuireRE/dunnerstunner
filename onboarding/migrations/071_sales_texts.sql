@@ -9,9 +9,10 @@
 --                             daily run does nothing (the replies are still read and a STOP is always honoured). Tim's "put it live"
 --                             turns it on as a separate, recorded step (not this file).
 --   report_signups            mobile and mobile_norm may now be empty (the form no longer asks; an old cached page may still send one,
---                             checked as 068 checks it). Two new checks, NOT VALID (rows already there keep whatever they have):
---                             report_signups_names_full (each name at least 2 letters, letters counted, not characters) and
---                             report_signups_mobile_pair (both or neither).
+--                             checked as 068 checks it). The 2-letter rule (letters counted, not characters) as a trigger,
+--                             report_signups_names_full, on a new sign-up and on an update that changes a name only (an old row
+--                             with a one-letter name keeps working: opened, "more", a checked mobile, Tim's taps). One new check,
+--                             NOT VALID (rows already there keep whatever they have): report_signups_mobile_pair (both or neither).
 --   offer_hits                its kind check widened (as 068 widened it; nothing removed) with report_texts (a request on the card or
 --                             a call request with a mobile, per sign-up), report_text_open (a code link opened, per network) and
 --                             report_text_cap (the day's site cap of texts reached: Tim told once).
@@ -51,11 +52,18 @@
 --   report_public_text_open(...)   the door's "text_open": a code from a text, worked out to their report's own link (token)
 --   report_texts_run()             the daily run: waiting over 7 days becomes unchecked; checked requests get the sales that reached the
 --                                  library since their last text (one text a day at most)
---   report_texts_reply(...)        one reply read from MessageMedia: logged once; STOP and its kin stop every request with that number
+--   report_texts_reply(...)        one reply read from MessageMedia, only one to a text of ours (its message id or our reference): logged
+--                                  once; STOP and its kin stop that number for good
 --   report_texts_reply_told(id)    the door's mark once Tim's email about a reply has gone
 --   report_texts_secret()          the cron jobs' secret, for the door to check (service role only)
 --   text_log_queue(p)              the shared sender's own log row, for a text sent from elsewhere (service role only)
---   text_log_result(id, ...)       the shared sender's answer for a row: sent (with the provider's id) or failed (with why)
+--   text_log_result(id, ...)       the shared sender's answer for a row: sent (with the provider's id), failed (with why), or unknown (a
+--                                  timeout: it may still arrive, so it is never sent again by itself)
+--   text_stopped(number)           (review) the number asked us to stop (a STOP reply, or Tim's stop): never texted again until Tim lifts it
+--                                  by a database note
+--   text_stop_number(number, ...)  (review) a number's stop: noted once in text_log, every request with it stopped
+--   agent_report_text_stop(signup) (review) Tim's "Stop texts to this number" on the lead (is_agent; noted with who tapped it)
+--   report_signups_names_full()    (review) the trigger of the 2-letter rule (a new sign-up, or a name changed)
 --
 -- Replaced from their LIVE bodies (read with pg_get_functiondef on live, 21 December 2026; the same md5 as the local stand-in's), with
 -- every changed or added line marked 071:
@@ -77,8 +85,18 @@ alter table public.offer_settings add column texts_on boolean not null default f
 
 -- ═══════════════ the sign-ups: real names, the mobile optional ═══════════════
 alter table public.report_signups alter column mobile drop not null, alter column mobile_norm drop not null;
-alter table public.report_signups add constraint report_signups_names_full
-  check (length(regexp_replace(first_name, '[^[:alpha:]]', '', 'g')) >= 2 and length(regexp_replace(last_name, '[^[:alpha:]]', '', 'g')) >= 2) not valid;
+-- (review) the 2-letter rule as a trigger, not a check: a NOT VALID check still fires on every later update of an old row (live has an
+-- opened sign-up with a one-letter name, and opening its report, "more" and Tim's own taps update it). The trigger looks only at a new
+-- sign-up and at an update that changes a name, so an old row keeps working as it is.
+create function public.report_signups_names_full() returns trigger language plpgsql set search_path = public as $$
+begin
+  if (tg_op = 'INSERT' or new.first_name is distinct from old.first_name or new.last_name is distinct from old.last_name)
+     and (length(regexp_replace(coalesce(new.first_name, ''), '[^[:alpha:]]', '', 'g')) < 2 or length(regexp_replace(coalesce(new.last_name, ''), '[^[:alpha:]]', '', 'g')) < 2) then
+    raise exception 'Please write your first and last name in full' using errcode = 'check_violation';
+  end if;
+  return new;
+end $$;
+create trigger report_signups_names_full before insert or update of first_name, last_name on public.report_signups for each row execute function public.report_signups_names_full();
 alter table public.report_signups add constraint report_signups_mobile_pair check ((mobile is null) = (mobile_norm is null)) not valid;
 
 -- ═══════════════ a widened check (nothing removed) ═══════════════
@@ -90,23 +108,28 @@ alter table public.offer_hits add constraint offer_hits_kind_check check (kind =
 -- ═══════════════ the Texting engine's log ═══════════════
 create table public.text_log (
   id uuid primary key default gen_random_uuid(),
-  to_norm text not null check (to_norm ~ '^\+?[0-9]{3,20}$'),   -- the number texted (E.164), or the number a reply came from
-  body text not null check (length(body) <= 1600),               -- the words sent, or the reply's words
-  purpose text not null check (purpose ~ '^[a-z_]{1,40}$'),      -- report_first, report_sold, report_call, reply, ...
+  to_norm text check (to_norm ~ '^\+?[0-9]{3,20}$'),   -- the number texted (E.164), or the number a reply came from (none: a reply with no number)
+  body text not null check (length(body) <= 1600),               -- the words sent (a link's code masked: ?s=…), the reply's words, or a note's
+  purpose text not null check (purpose ~ '^[a-z_]{1,40}$'),      -- report_first, report_sold, report_call, reply, stop, stop_lifted, ...
   ref_kind text check (ref_kind ~ '^[a-z_]{1,40}$'),             -- what it is about (report_texts)
   ref_id uuid,
   provider_id text check (length(provider_id) <= 100),           -- MessageMedia's message id, or its reply id
-  status text not null default 'queued' check (status in ('queued', 'sent', 'failed', 'reply')),
+  -- unknown: no answer from MessageMedia in time (it may still arrive), so it is never sent again by itself; note: a number's stop, or its lift
+  status text not null default 'queued' check (status in ('queued', 'sent', 'failed', 'unknown', 'reply', 'note')),
   error text check (length(error) <= 300),
   code_hash text unique check (code_hash ~ '^[0-9a-f]{64}$'),    -- a report text's link code, as its SHA-256 only
+  reply_to uuid references public.text_log(id),                  -- a reply: the text of ours it answers
   created_at timestamptz not null default now(),
   sent_at timestamptz,
-  check ((status = 'sent') = (sent_at is not null))
+  check ((status = 'sent') = (sent_at is not null)),
+  check (to_norm is not null or status = 'reply'),
+  check (status <> 'note' or (purpose in ('stop', 'stop_lifted') and to_norm ~ '^\+642[0-9]{7,9}$'))
 );
 create unique index text_log_reply on public.text_log (provider_id) where status = 'reply';
 create index text_log_ref on public.text_log (ref_kind, ref_id, created_at desc);
 create index text_log_to on public.text_log (to_norm, created_at desc);
 create index text_log_at on public.text_log (created_at);
+create index text_log_provider on public.text_log (provider_id) where status <> 'reply';   -- a reply's original message, found by its id
 alter table public.text_log enable row level security;
 create policy text_log_agent_read on public.text_log for select to authenticated using (public.is_agent());
 revoke all on public.text_log from anon;
@@ -126,13 +149,16 @@ create table public.report_texts (
   checked_at timestamptz,                        -- the number proven: a code link from a text to it opened
   proven_at timestamptz,                         -- the proven number written as 068 writes a mobile (report_text_proven)
   stopped_at timestamptz,
-  stop_how text check (stop_how in ('reply', 'page')),
+  stop_how text check (stop_how in ('reply', 'page', 'tim')),   -- a STOP reply, their own stop on the card, or Tim's stop on the lead
   seen_to timestamptz not null default now(),    -- sales that reached the Sales library up to here are texted, or were there before
   pending_to timestamptz,                        -- a text on its way covers the library up to here
   last_text_at timestamptz,
+  call_words text check (length(call_words) <= 400),   -- "Ask Tim to call me" with a mobile: the words under its field, kept with the call
+  call_words_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check ((suburb is null) = (consent_at is null) and (consent_at is null) = (consent_words is null)),
+  check ((call_words is null) = (call_words_at is null)),
   check ((status = 'stopped') = (stopped_at is not null) and (stopped_at is null) = (stop_how is null)),
   check (status <> 'checked' or checked_at is not null)
 );
@@ -165,7 +191,8 @@ $$;
 create function public.report_texts_ask() returns jsonb language sql immutable set search_path = public as $$
   select jsonb_build_object('heading', 'Know the moment a home sells near you', 'line', 'A short text each time a home in your suburb sells, with the price.',
     'button', 'Text me when a home sells',
-    'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.')
+    'words', 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.',
+    'call_words', 'We''ll text you to confirm. Reply STOP to end.')   -- (review) under the mobile field of "Ask Tim to call me", kept with the call
 $$;
 -- the report's suburb entries, as the page makes them: each of Tim's areas that open as one (with a sale in the rows), then every other
 -- suburb with a sale
@@ -213,12 +240,14 @@ begin
   end loop;
   return t || tail;
 end $$;
--- a text put in the log (queued), with its code's SHA-256, for the door to send; the request's library mark waits on it (pending_to)
+-- a text put in the log (queued), with its code's SHA-256, for the door to send; the request's library mark waits on it (pending_to).
+-- (review) The log keeps the words with the link's code masked (?s=…): the real code goes only to the door, to send; Tim's lead page
+-- shows the log, and a code there would open the person's report.
 create function public.report_text_queue(p_req uuid, p_to text, p_body text, p_purpose text, p_code text, p_cut timestamptz) returns jsonb language plpgsql security definer set search_path = public as $$
 declare lid uuid;
 begin
   insert into public.text_log (to_norm, body, purpose, ref_kind, ref_id, code_hash)
-  values (p_to, p_body, p_purpose, 'report_texts', p_req, encode(extensions.digest(p_code, 'sha256'), 'hex')) returning id into lid;
+  values (p_to, replace(p_body, '?s=' || p_code, '?s=…'), p_purpose, 'report_texts', p_req, encode(extensions.digest(p_code, 'sha256'), 'hex')) returning id into lid;
   if p_cut is not null then update public.report_texts set pending_to = p_cut where id = p_req; end if;
   return jsonb_build_object('log_id', lid, 'to', p_to, 'body', p_body);
 end $$;
@@ -226,7 +255,7 @@ end $$;
 -- hands back Tim's email so he hears once (a report_text_cap mark, as 068's sign-up cap).
 create function public.report_text_cap() returns jsonb language plpgsql security definer set search_path = public as $$
 begin
-  if (select count(*) from public.text_log where created_at > now() - interval '1 day' and status in ('queued', 'sent')) < 50 then return null; end if;
+  if (select count(*) from public.text_log where created_at > now() - interval '1 day' and status in ('queued', 'sent', 'unknown')) < 50 then return null; end if;
   perform pg_advisory_xact_lock(hashtext('report-text-cap'));
   if public.offer_hit_count('report_text_cap', null, null, interval '1 day') = 0 then
     perform public.report_hit('report_text_cap', 'site');
@@ -234,14 +263,39 @@ begin
   end if;
   return jsonb_build_object('tell_tim', false);
 end $$;
+-- (review) a number that asked to stop: a STOP reply (or its kin) from it, or Tim's "Stop texts to this number" on the lead. It is
+-- never texted again from any sign-up (no first text, call text or daily text) until it is lifted, and only Tim lifts it: by a database
+-- note on his say-so, a row written by hand, for example
+--   insert into public.text_log (to_norm, body, purpose, status) values ('+6421...', 'Lifted on Tim''s say-so, <date>: <why>', 'stop_lifted', 'note');
+-- The newest stop or lift for the number decides (a stop wins a tie).
+create function public.text_stopped(p_to text) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce((select g.purpose = 'stop' from public.text_log g where g.to_norm = p_to and g.status = 'note' and g.purpose in ('stop', 'stop_lifted')
+    order by g.created_at desc, (g.purpose = 'stop') desc limit 1), false)
+$$;
+-- a number's stop: noted once (a 'stop' note with why: p_words), and every request with that number stopped at once (p_how: reply or
+-- tim). Answers how many requests it stopped.
+create function public.text_stop_number(p_to text, p_how text, p_words text) returns int language plpgsql security definer set search_path = public as $$
+declare n int;
+begin
+  if coalesce(p_to, '') !~ '^\+642[0-9]{7,9}$' then return 0; end if;
+  perform pg_advisory_xact_lock(hashtext('text-stop:' || p_to));
+  if not public.text_stopped(p_to) then
+    insert into public.text_log (to_norm, body, purpose, status) values (p_to, left(coalesce(p_words, 'Stopped'), 1600), 'stop', 'note');
+  end if;
+  update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = p_how, pending_to = null where mobile_e164 = p_to and status <> 'stopped';
+  get diagnostics n = row_count;
+  return n;
+end $$;
+
 -- the card's state on their report: none (not asked, or only the call text went; unchecked says a number went unanswered), waiting,
 -- on, stopped. on: texts_on (the door also needs the texting secrets before it shows the card). mobile: as they typed it (their own
--- report only). checked: the mobile is proven.
+-- report only). checked: the mobile is proven. number_stopped: that number asked us to stop (text_stopped).
 create function public.report_texts_state(p_signup uuid) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object('on', coalesce((select texts_on from public.offer_settings limit 1), false), 'ask', public.report_texts_ask(),
     'state', case when r.id is null then 'none' when r.status = 'stopped' then 'stopped' when r.suburb is null or r.status = 'unchecked' then 'none'
       when r.status = 'checked' then 'on' else 'waiting' end,
-    'unchecked', coalesce(r.status = 'unchecked', false), 'suburb', r.suburb, 'mobile', coalesce(r.mobile, s.mobile), 'checked', coalesce(r.checked_at is not null and r.status <> 'stopped', false))
+    'unchecked', coalesce(r.status = 'unchecked', false), 'suburb', r.suburb, 'mobile', coalesce(r.mobile, s.mobile), 'checked', coalesce(r.checked_at is not null and r.status <> 'stopped', false),
+    'number_stopped', coalesce(public.text_stopped(r.mobile_e164), false))   -- (review) their number asked us to stop (a STOP reply, or Tim)
     from public.report_signups s left join public.report_texts r on r.signup_id = s.id where s.id = p_signup
 $$;
 
@@ -291,15 +345,19 @@ end $$;
 --                      new, or the request was stopped or unchecked; a change of suburb alone sends nothing. Same number already
 --                      checked: on at once.
 --   {stop: 'true'}     their own stop on the card: the request stopped now (always taken, even with the off switch on)
---   {call: 'true', mobile}   "Ask Tim to call me": the mobile kept (the request made with no suburb if there was none), and one text
---                      ("Thanks <first name>. Tim McGuire will call you on this number soon. Your report: <link> Reply STOP to end.") when
---                      the number is not checked yet, texts are on and the limits allow; never refused for the limits (the call goes
---                      either way). Answers {mobile, checked} for Tim's email.
+--   {call: 'true', mobile}   "Ask Tim to call me": the mobile kept (the request made with no suburb if there was none), with the words
+--                      under its field (call_words, when texts are on), and one text ("Thanks <first name>. Tim McGuire, McGuire Real
+--                      Estate, will call you on this number soon. Your report: <link> Reply STOP to end.") when the number is not checked
+--                      yet, texts are on and the limits allow; never refused for the limits (the call goes either way, with no text).
+--                      (review) A call with a mobile counts toward the sign-up's 3 a day, and over it no text goes; a number is never
+--                      sent a second call or first text for the same request (on any day) while it is unchecked; a number that asked
+--                      to stop is never texted. Answers {mobile, checked} for Tim's email; checked is null for a mobile given on the
+--                      old form (no request), so the email says nothing about checking.
 -- Answers {ok, texts (the card's state), send: {log_id, to, body} | null} | {ok false, reason off | too_many_texts | texted_today |
--- busy_texts (with tell_tim and tim_email the first time in a day) | closed}.
+-- number_stopped (that number asked us to stop) | busy_texts (with tell_tim and tim_email the first time in a day) | closed}.
 create function public.report_public_texts(p_token text, p_net text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare s public.report_signups; r public.report_texts; e164 text; mo text; ent text; on_ boolean; rows_ jsonb; code text; body text; snd jsonb; cap jsonb;
-  newnum boolean; first_ boolean; sales jsonb; fname text; w jsonb := public.report_texts_ask();
+  newnum boolean; first_ boolean; sales jsonb; fname text; w jsonb := public.report_texts_ask(); nhits int;
 begin
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   s := public.report_by_token(p_token);
@@ -318,10 +376,12 @@ begin
   -- "Ask Tim to call me"
   if coalesce(p->>'call', '') = 'true' then
     if mo = '' or (r.id is not null and public.report_text_e164(mo) = r.mobile_e164 and r.checked_at is not null) then
-      return jsonb_build_object('ok', true, 'mobile', coalesce(r.mobile, s.mobile), 'checked', coalesce(r.checked_at is not null and r.status <> 'stopped' and (mo = '' or public.report_text_e164(mo) = r.mobile_e164), false), 'send', null);
+      -- (review) checked: null when there is no request (a mobile given on the old form: nothing to say about checking)
+      return jsonb_build_object('ok', true, 'mobile', coalesce(r.mobile, s.mobile), 'checked', case when r.id is not null then coalesce(r.checked_at is not null and r.status <> 'stopped' and (mo = '' or public.report_text_e164(mo) = r.mobile_e164), false) end, 'send', null);
     end if;
     e164 := public.report_text_e164(mo);
     if e164 is null or length(mo) > 20 then raise exception 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)'; end if;
+    nhits := public.offer_hit_count('report_texts', 'sig:' || s.id::text, null, interval '1 day');   -- (review) counted toward the 3 a day
     perform public.report_hit('report_texts', 'sig:' || s.id::text);
     if r.id is null then
       insert into public.report_texts (signup_id, suburb, mobile, mobile_e164, status) values (s.id, null, mo, e164, 'waiting') returning * into r;
@@ -329,14 +389,18 @@ begin
       update public.report_texts set mobile = mo, mobile_e164 = e164, asked_at = now(), checked_at = null, proven_at = null, pending_to = null,
         status = 'waiting', stopped_at = null, stop_how = null where id = r.id returning * into r;
     end if;
-    -- one text, when it can go: texts on, the number not stopped, under the limits
-    if on_ and r.status in ('waiting', 'unchecked')
+    -- (review) the words under the mobile field, kept with the call (shown only while texts are on)
+    if on_ then update public.report_texts set call_words = w->>'call_words', call_words_at = now() where id = r.id returning * into r; end if;
+    -- one text, when it can go: texts on, the number not asked to stop, the sign-up under its 3 a day, never a second text to this
+    -- unchecked number for this request (any day: a wrong number is texted once only), one first or call text a number a day, the site's cap
+    if on_ and r.status in ('waiting', 'unchecked') and nhits < 3 and not public.text_stopped(e164)
+       and not exists (select 1 from public.text_log x where x.ref_kind = 'report_texts' and x.ref_id = r.id and x.to_norm = e164 and x.purpose in ('report_first', 'report_call') and x.status <> 'failed')
        and not exists (select 1 from public.text_log x where x.to_norm = e164 and x.purpose in ('report_first', 'report_call') and x.status <> 'failed' and x.created_at > now() - interval '1 day')
        and public.report_text_cap() is null then
       code := public.report_text_code();
       fname := public.report_text_gsm(s.first_name);
       fname := case when fname = '' or fname ~ '\.[A-Za-z]' or length(fname) > 20 then '' else ' ' || fname end;
-      snd := public.report_text_queue(r.id, e164, 'Thanks' || fname || '. Tim McGuire will call you on this number soon. Your report: ' || public.report_text_link(code) || ' Reply STOP to end.',
+      snd := public.report_text_queue(r.id, e164, 'Thanks' || fname || '. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: ' || public.report_text_link(code) || ' Reply STOP to end.',
         'report_call', code, null);
     end if;
     return jsonb_build_object('ok', true, 'mobile', r.mobile, 'checked', r.checked_at is not null and r.status <> 'stopped', 'send', snd);
@@ -347,6 +411,7 @@ begin
   if mo = '' and r.id is not null then mo := r.mobile; end if;
   e164 := public.report_text_e164(mo);
   if e164 is null or length(mo) > 20 then raise exception 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)'; end if;
+  if public.text_stopped(e164) then return jsonb_build_object('ok', false, 'reason', 'number_stopped'); end if;   -- (review) for good, from any sign-up
   perform public.report_cache_fresh();
   select c.rows into rows_ from public.report_cache c where c.id = 1;
   ent := btrim(coalesce(p->>'suburb', ''));
@@ -389,8 +454,10 @@ end $$;
 
 -- text_open: a code from a text (?s=<code>), worked out to their report's own link. The code is live for 30 days, on a text that was
 -- not a failure. The first open from the number the request now has checks it (waiting or unchecked becomes checked) and writes the
--- proven mobile (report_text_proven, tried again by the daily run when Tim's rows are busy). A stopped request stays stopped. A code
--- that isn't live is counted per network (as 068 counts a token that isn't live) and answers closed.
+-- proven mobile (report_text_proven, tried again by the daily run when Tim's rows are busy). A code that isn't live is counted per
+-- network (as 068 counts a token that isn't live) and answers closed. (review) A code is live only while its text's number is still the
+-- request's number, the request is not stopped and the number has not asked us to stop: otherwise it is like an expired code (no token,
+-- and nothing checked).
 create function public.report_public_text_open(p_code text, p_net text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare n text := public.offer_net(p_net); g public.text_log; r public.report_texts; s public.report_signups;
 begin
@@ -400,6 +467,7 @@ begin
        and created_at > now() - interval '30 days';
   end if;
   if g.id is not null then select * into r from public.report_texts where id = g.ref_id; end if;
+  if r.id is not null and (g.to_norm is distinct from r.mobile_e164 or r.status = 'stopped' or public.text_stopped(r.mobile_e164)) then r := null; end if;   -- (review)
   if r.id is not null then select * into s from public.report_signups where id = r.signup_id; end if;
   if s.id is null then
     if public.offer_hit_count('report_bad', n, null, interval '1 hour') < 30 then perform public.report_hit('report_bad', n); end if;
@@ -410,6 +478,8 @@ begin
   perform 1 from public.report_signups where id = s.id for update;
   perform pg_advisory_xact_lock(hashtext('report-texts:' || s.id::text));
   select * into r from public.report_texts where id = r.id for update;
+  -- (review) read again under the lock: changed or stopped meanwhile, it is closed as above
+  if g.to_norm is distinct from r.mobile_e164 or r.status = 'stopped' then return jsonb_build_object('ok', false, 'reason', 'closed'); end if;
   if g.to_norm = r.mobile_e164 and r.status in ('waiting', 'unchecked') then
     update public.report_texts set status = 'checked', checked_at = coalesce(checked_at, now()) where id = r.id returning * into r;
   end if;
@@ -432,15 +502,19 @@ end $$;
 -- unchecked; a checked mobile whose writes were busy is written now (one try each, never waiting); then each checked request with a
 -- suburb gets the sales in its suburb that reached the Sales library since its last text (by the library row's created time) and are
 -- in the report's rows: none, nothing sent; one, the one-sale words; two or more, "N more sales". At most one text a request a day,
--- and 50 a day across the site (Tim told once). A text on its way for over an hour with no answer is let go (pending_to cleared).
+-- and 50 a day across the site (Tim told once). (review) A text still queued after an hour (no answer came) is marked unknown: it may
+-- have gone, so it is never sent again by itself, and its request's library mark moves on as if it went. A number that asked us to stop
+-- gets nothing. One daily text a number a day: a second request with that number waits for another day (with the same suburb, its sales
+-- were in the first one's text, so its mark moves on); the request texted longest ago goes first.
 create function public.report_texts_run() returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.report_texts; rows_ jsonb; built timestamptz; sales jsonb; code text; out jsonb := '[]'::jsonb; cap jsonb; tell jsonb; nproven int := 0; nunchecked int;
 begin
   if not coalesce((select texts_on from public.offer_settings limit 1), false) then return jsonb_build_object('on', false, 'texts', '[]'::jsonb); end if;
   update public.report_texts set status = 'unchecked' where status = 'waiting' and asked_at < now() - interval '7 days';
   get diagnostics nunchecked = row_count;
-  update public.report_texts x set pending_to = null where x.pending_to is not null
-     and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = x.id and g.status = 'queued' and g.created_at > now() - interval '1 hour');
+  update public.text_log set status = 'unknown', error = 'No answer from the sender within an hour: it may have gone' where status = 'queued' and created_at < now() - interval '1 hour';   -- (review)
+  update public.report_texts x set seen_to = greatest(x.seen_to, x.pending_to), last_text_at = coalesce(x.last_text_at, now()), pending_to = null where x.pending_to is not null   -- (review) as if it went
+     and not exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = x.id and g.status = 'queued');
   for r in select * from public.report_texts where status = 'checked' and proven_at is null loop
     begin
       if public.report_text_proven(r.id) then nproven := nproven + 1; end if;
@@ -450,7 +524,15 @@ begin
   perform public.report_cache_fresh();
   select c.rows, c.built_at into rows_, built from public.report_cache c where c.id = 1;
   for r in select * from public.report_texts where status = 'checked' and suburb is not null and pending_to is null
-      and (last_text_at is null or last_text_at < now() - interval '20 hours') order by checked_at, id for update skip locked loop
+      and (last_text_at is null or last_text_at < now() - interval '20 hours') order by coalesce(last_text_at, '-infinity'), checked_at, id for update skip locked loop
+    if public.text_stopped(r.mobile_e164) then continue; end if;   -- (review) that number asked us to stop
+    -- (review) one daily text a number a day
+    if exists (select 1 from public.text_log g join public.report_texts o on o.id = g.ref_id where g.ref_kind = 'report_texts' and g.to_norm = r.mobile_e164
+                 and g.purpose = 'report_sold' and g.status <> 'failed' and g.created_at > now() - interval '20 hours' and o.suburb = r.suburb and o.id <> r.id) then
+      update public.report_texts set seen_to = greatest(seen_to, built) where id = r.id;   -- the same suburb's sales went to this number today
+      continue;
+    end if;
+    if exists (select 1 from public.text_log g where g.to_norm = r.mobile_e164 and g.purpose = 'report_sold' and g.status <> 'failed' and g.created_at > now() - interval '20 hours') then continue; end if;
     select coalesce(jsonb_agg(q.e order by (q.e->>3) desc, q.e->>1), '[]'::jsonb) into sales from (
       select e from jsonb_array_elements(coalesce(rows_, '[]'::jsonb)) e join public.market_sales m on m.id = (e->>0)::uuid
        where e->>2 = any (public.report_text_subs(r.suburb)) and m.created_at > r.seen_to and m.created_at <= built) q;
@@ -466,32 +548,48 @@ begin
   return jsonb_build_object('on', true, 'texts', out, 'unchecked', nunchecked, 'proven', nproven) || coalesce(tell, '{}'::jsonb);
 end $$;
 
--- one reply read from MessageMedia: logged once (by its reply id). A reply that is only STOP, STOP ALL, UNSUBSCRIBE, END, CANCEL or
--- QUIT (any case, spaces trimmed, a full stop or ! after it allowed) stops every request with that number at once, off switch or not.
--- Any other reply hands the door what Tim's one email needs (tell_tim, with his email and who has that number).
-create function public.report_texts_reply(p_reply text, p_from text, p_words text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare g public.text_log; fr text := coalesce(public.report_text_e164(p_from), case when coalesce(p_from, '') ~ '^\+?[0-9]{3,20}$' then p_from end, '0');
-  w text := left(coalesce(p_words, ''), 1600); lid uuid; stop_ boolean; n int := 0;
+-- one reply read from MessageMedia. (review) Only a reply to a text of ours is taken: its original message id (p_message, MessageMedia's
+-- message_id) is a text we sent (text_log.provider_id), or the reference we gave it (p_ref, our log row's id, in the message's metadata)
+-- is ours. Any other reply on Tim's account (his own web-to-text, LockedOn) is left untouched: {ours: false}, nothing logged, and the
+-- door does not confirm it. Logged once (by its reply id), with the text it answers (reply_to). The number: the sender's when it is a
+-- number, else the number we texted; none at all is logged with no number (never refused) and Tim is told. A stop (any case, spaces
+-- trimmed): a reply that starts with stop, unsubscribe, end, cancel, quit or opt out, or holds "stop texting", "stop sending" or "no more
+-- texts". It stops the number for good (text_stop_number: every request with it, now and later), off switch or not. Any other reply
+-- hands the door what Tim's one email needs (tell_tim, with his email and who has that number).
+create function public.report_texts_reply(p_reply text, p_from text, p_words text, p_message text default null, p_ref text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare g public.text_log; o public.text_log; fr text; w text := left(coalesce(p_words, ''), 1600); lw text; lid uuid; stop_ boolean; n int := 0; nums text[];
 begin
   if coalesce(p_reply, '') !~ '^[A-Za-z0-9._:-]{1,100}$' then raise exception 'Not a reply id'; end if;
-  insert into public.text_log (to_norm, body, purpose, provider_id, status) values (fr, w, 'reply', p_reply, 'reply')
+  select * into o from public.text_log x where x.status not in ('reply', 'note')
+     and ((coalesce(p_message, '') ~ '^[A-Za-z0-9._:-]{1,100}$' and x.provider_id = p_message)
+       or (coalesce(p_ref, '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and x.id = p_ref::uuid))
+   order by x.created_at desc limit 1;
+  select * into g from public.text_log where provider_id = p_reply and status = 'reply';
+  if o.id is null and g.id is null then return jsonb_build_object('ok', true, 'ours', false); end if;   -- not ours: untouched
+  fr := coalesce(public.report_text_e164(p_from), case when coalesce(p_from, '') ~ '^\+?[0-9]{3,20}$' then p_from end, o.to_norm);
+  insert into public.text_log (to_norm, body, purpose, provider_id, status, reply_to) values (fr, w, 'reply', p_reply, 'reply', o.id)
   on conflict (provider_id) where status = 'reply' do nothing returning id into lid;
   if lid is null then
     -- read before: done when it was a stop or Tim was told; else (his email failed) he is told now
     select * into g from public.text_log where provider_id = p_reply and status = 'reply';
     if g.error is not null then return jsonb_build_object('ok', true, 'again', true); end if;
     lid := g.id; w := g.body; fr := g.to_norm;
+    if o.id is null and g.reply_to is not null then select * into o from public.text_log where id = g.reply_to; end if;
   end if;
-  stop_ := regexp_replace(upper(btrim(w)), '\s+', ' ', 'g') ~ '^(STOP|STOP ALL|UNSUBSCRIBE|END|CANCEL|QUIT)[.!]?$';
-  if stop_ then
-    update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'reply', pending_to = null where mobile_e164 = fr and status <> 'stopped';
-    get diagnostics n = row_count;
+  lw := lower(btrim(regexp_replace(w, '\s+', ' ', 'g')));
+  stop_ := lw ~ '^(stop|unsubscribe|end|cancel|quit|opt ?-?out)([^[:alnum:]]|$)' or lw ~ '(stop texting|stop sending|no more texts?)([^[:alnum:]]|$)';
+  -- the numbers it stops: the sender's and the one we texted (the same in practice)
+  select coalesce(array_agg(distinct x), '{}') into nums from unnest(array[public.report_text_e164(fr), o.to_norm]) x where x ~ '^\+642[0-9]{7,9}$';
+  if stop_ and cardinality(nums) > 0 then
+    for i in 1 .. cardinality(nums) loop
+      n := n + public.text_stop_number(nums[i], 'reply', 'Replied: ' || left(w, 200));
+    end loop;
     update public.text_log set error = 'STOP: ' || n || ' stopped' where id = lid;
     return jsonb_build_object('ok', true, 'stop', true, 'stopped', n);
   end if;
-  return jsonb_build_object('ok', true, 'stop', false, 'tell_tim', true, 'log_id', lid, 'tim_email', (select nullif(x.email, '') from public.site_profile x where x.id), 'from', fr, 'words', w,
+  return jsonb_build_object('ok', true, 'stop', stop_, 'tell_tim', true, 'log_id', lid, 'tim_email', (select nullif(x.email, '') from public.site_profile x where x.id), 'from', coalesce(fr, ''), 'words', w,
     'who', (select coalesce(jsonb_agg(jsonb_build_object('name', s.first_name || ' ' || s.last_name, 'lead_id', s.lead_id) order by s.created_at), '[]'::jsonb)
-              from public.report_texts r join public.report_signups s on s.id = r.signup_id where r.mobile_e164 = fr));
+              from public.report_texts r join public.report_signups s on s.id = r.signup_id where r.mobile_e164 = fr or (o.ref_kind = 'report_texts' and r.id = o.ref_id)));
 end $$;
 
 -- the door's mark once Tim's email about a reply has gone (so a reply read again after his email failed is told again, and only then)
@@ -508,27 +606,45 @@ create function public.report_texts_secret() returns text language sql stable se
 $$;
 
 -- the shared sender's log (fn/texts.ts): a row for a text sent from elsewhere, and the answer for any row. A report text that went
--- moves its request on (seen_to, last_text_at); one that failed lets go of its library mark, so the next run tries again.
+-- moves its request on (seen_to, last_text_at); one that failed lets go of its library mark, so the next run tries again. (review) A
+-- number that asked us to stop is refused here too (the sender sends nothing without its row). p_unknown: no answer from MessageMedia
+-- in time (a timeout): the row says unknown, never failed, so nothing sends it again by itself; a report text's request moves on as if
+-- it went.
 create function public.text_log_queue(p jsonb) returns uuid language plpgsql security definer set search_path = public as $$
 declare lid uuid;
 begin
+  if public.text_stopped(p->>'to') then raise exception 'That number has asked us to stop texting it'; end if;
   insert into public.text_log (to_norm, body, purpose, ref_kind, ref_id) values (p->>'to', p->>'body', p->>'purpose', nullif(p->>'ref_kind', ''), nullif(p->>'ref_id', '')::uuid)
   returning id into lid;
   return lid;
 end $$;
-create function public.text_log_result(p_id uuid, p_provider text, p_error text) returns void language plpgsql security definer set search_path = public as $$
+create function public.text_log_result(p_id uuid, p_provider text, p_error text, p_unknown boolean default false) returns void language plpgsql security definer set search_path = public as $$
 declare g public.text_log;
 begin
-  update public.text_log set status = case when p_error is null then 'sent' else 'failed' end, provider_id = left(p_provider, 100), error = left(p_error, 300),
-    sent_at = case when p_error is null then now() end
+  update public.text_log set status = case when coalesce(p_unknown, false) then 'unknown' when p_error is null then 'sent' else 'failed' end, provider_id = left(p_provider, 100), error = left(p_error, 300),
+    sent_at = case when p_error is null and not coalesce(p_unknown, false) then now() end
    where id = p_id and status = 'queued' returning * into g;
   if g.id is not null and g.ref_kind = 'report_texts' then
-    if p_error is null then
+    if g.status in ('sent', 'unknown') then
       update public.report_texts set last_text_at = now(), seen_to = greatest(seen_to, coalesce(pending_to, seen_to)), pending_to = null where id = g.ref_id;
     else
       update public.report_texts set pending_to = null where id = g.ref_id;
     end if;
   end if;
+end $$;
+
+-- (review) Tim's "Stop texts to this number" on the lead's texts: the number of that sign-up's request stopped for good, from every
+-- sign-up (text_stop_number, noted in the texts log with who tapped it). Only Tim (is_agent). Lifted only by a database note (see
+-- text_stopped).
+create function public.agent_report_text_stop(p_signup uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.report_texts; n int;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into r from public.report_texts where signup_id = p_signup;
+  if r.id is null then raise exception 'No texts for them to stop'; end if;
+  if public.text_stopped(r.mobile_e164) then return jsonb_build_object('ok', true, 'again', true, 'stopped', 0); end if;
+  n := public.text_stop_number(r.mobile_e164, 'tim', 'Tim stopped texts to this number on the lead (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')');
+  return jsonb_build_object('ok', true, 'stopped', n);
 end $$;
 
 -- ═══════════════ replaced from their live bodies (lines marked 071) ═══════════════
@@ -650,6 +766,7 @@ begin
       -- 071: the sold-near-me texts: the request (suburb, state, mobile, checked, stopped and how) and the 5 newest texts, newest first
       || jsonb_build_object('texts', (select jsonb_build_object('suburb', t.suburb, 'status', t.status, 'mobile', t.mobile, 'asked_at', t.asked_at, 'checked_at', t.checked_at,   -- 071
            'stopped_at', t.stopped_at, 'stop_how', t.stop_how, 'consent_at', t.consent_at, 'consent_words', t.consent_words,   -- 071
+           'number_stopped', public.text_stopped(t.mobile_e164), 'call_words', t.call_words, 'call_words_at', t.call_words_at,   -- 071 (review): the number asked to stop; the call's words
            'sent', (select coalesce(jsonb_agg(jsonb_build_object('at', g.created_at, 'status', g.status, 'purpose', g.purpose, 'body', g.body, 'error', g.error) order by g.created_at desc), '[]'::jsonb)   -- 071
                       from (select * from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = t.id order by g.created_at desc limit 5) g))   -- 071
            from public.report_texts t where t.signup_id = s.id)) order by s.created_at), '[]'::jsonb)   -- 071
@@ -676,11 +793,14 @@ select cron.schedule('report-texts-replies', '*/15 * * * *', $cron$select net.ht
 -- ═══════════════ privileges ═══════════════
 revoke all on function public.report_text_e164(text), public.report_text_gsm(text), public.report_text_code(), public.report_text_link(text), public.report_texts_ask(),
   public.report_text_entries(jsonb), public.report_text_subs(text), public.report_text_sold(text, jsonb, text, boolean),
-  public.report_text_queue(uuid, text, text, text, text, timestamptz), public.report_text_cap(), public.report_texts_state(uuid), public.report_text_proven(uuid)
+  public.report_text_queue(uuid, text, text, text, text, timestamptz), public.report_text_cap(), public.report_texts_state(uuid), public.report_text_proven(uuid),
+  public.text_stopped(text), public.text_stop_number(text, text, text), public.report_signups_names_full()
   from public, anon, authenticated;
 revoke all on function public.report_public_texts(text, text, jsonb), public.report_public_text_open(text, text), public.report_texts_run(),
-  public.report_texts_reply(text, text, text), public.report_texts_reply_told(uuid), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text)
+  public.report_texts_reply(text, text, text, text, text), public.report_texts_reply_told(uuid), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text, boolean)
   from public, anon, authenticated;
 grant execute on function public.report_public_texts(text, text, jsonb), public.report_public_text_open(text, text), public.report_texts_run(),
-  public.report_texts_reply(text, text, text), public.report_texts_reply_told(uuid), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text)
+  public.report_texts_reply(text, text, text, text, text), public.report_texts_reply_told(uuid), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text, boolean)
   to service_role;
+revoke all on function public.agent_report_text_stop(uuid) from public, anon;
+grant execute on function public.agent_report_text_stop(uuid) to authenticated;

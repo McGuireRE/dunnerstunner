@@ -9,23 +9,32 @@
 // A caller that has already queued its row (the sales report's functions, which keep the link code's SHA-256 there) passes log_id.
 // Only GSM characters go (so a text is never sent as Unicode, which halves its length), at most two SMS parts (306 characters).
 // The network call is injectable (client.fetch), so tests use a fake: no test reaches MessageMedia.
+// (review) No answer within 15 seconds: the row says unknown, never failed (MessageMedia may still deliver it), so nothing sends it again
+// by itself. A text whose row can't be made (the database down, or the number asked us to stop) is not sent. Replies: only those to a
+// text of ours are taken (the caller checks each one's original message id, message_id, or our reference in its metadata, ref): Tim's
+// own web-to-text and LockedOn replies on the same account are never read as ours, and never confirmed here.
 
 export type TextDb = {
   queue: (row: { to: string; body: string; purpose: string; ref_kind?: string | null; ref_id?: string | null }) => Promise<string | null>;   // text_log_queue: the new row's id
-  result: (id: string, providerId: string | null, error: string | null) => Promise<void>;                                                    // text_log_result
+  result: (id: string, providerId: string | null, error: string | null, unknown?: boolean) => Promise<void>;                               // text_log_result
 };
 export type TextClient = {
   env: (name: string) => string | undefined;
   db: TextDb;
   fetch?: typeof fetch;
+  timeoutMs?: number;   // tests only: a shorter wait than 15 seconds
 };
 export type TextMsg = { to: string; body: string; purpose: string; ref_kind?: string | null; ref_id?: string | null; log_id?: string | null };
-export type Reply = { id: string; from: string; words: string; at: string | null };
+export type Reply = { id: string; from: string; words: string; at: string | null; message_id: string | null; ref: string | null };
+export type SendResult = { ok: boolean; provider_id?: string; error?: string; log_id?: string | null; unknown?: boolean };
 
 export const DEFAULT_BASE = "https://api.messagemedia.com";
 export const MAX_LEN = 306;   // two SMS parts of GSM characters
 export const NOT_SET_UP = "Texting is not set up (MESSAGENET_API_KEY or MESSAGENET_API_SECRET missing)";
-const TIMEOUT_MS = 15000;
+export const TIMED_OUT = "No answer from MessageMedia within 15 seconds: the text may still arrive";
+export const NOT_LOGGED = "Not sent: its log row could not be made";
+export const TIMEOUT_MS = 15000;
+class TimedOut extends Error {}
 
 // a NZ mobile in E.164 (+6421...): 02x with 7 to 9 more digits, or +642...; else null (the database's report_text_e164 is the same rule)
 export function nzMobile(t: unknown): string | null {
@@ -58,19 +67,24 @@ const why = (e: unknown, env: (name: string) => string | undefined) => {
   return m;
 };
 async function call(c: TextClient, path: string, init: RequestInit): Promise<Response> {
-  const f = c.fetch || fetch, ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), TIMEOUT_MS);
+  const f = c.fetch || fetch, ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), c.timeoutMs || TIMEOUT_MS);
   try {
     return await f(base(c.env) + path, Object.assign({}, init, { signal: ctl.signal, headers: Object.assign({ Authorization: auth(c.env), Accept: "application/json", "Content-Type": "application/json" }, init.headers || {}) }));
+  } catch (e) {
+    if (ctl.signal.aborted) throw new TimedOut("timed out");
+    throw e;
   } finally { clearTimeout(tm); }
 }
 
-// one text. Logged (queued, then sent or failed) whatever happens; answers {ok, provider_id} or {ok: false, error}. Never throws.
-export async function sendText(c: TextClient, m: TextMsg): Promise<{ ok: boolean; provider_id?: string; error?: string; log_id?: string | null }> {
+// one text. Logged (queued, then sent, failed or unknown) whatever happens; answers {ok, provider_id}, {ok: false, error} or (a timeout)
+// {ok: false, unknown: true, error}. Never throws. No log row, no text.
+export async function sendText(c: TextClient, m: TextMsg): Promise<SendResult> {
   const to = /^\+[1-9][0-9]{7,14}$/.test(String(m.to || "")) ? String(m.to) : null;
   const body = gsm(m.body);
   let id: string | null = m.log_id || null;
   if (!id) { try { id = await c.db.queue({ to: to || String(m.to || "").slice(0, 20), body: body.slice(0, 1600), purpose: m.purpose, ref_kind: m.ref_kind || null, ref_id: m.ref_id || null }); } catch (_) { id = null; } }
-  const done = async (pid: string | null, err: string | null) => { if (id) { try { await c.db.result(id, pid, err); } catch (_) { /* the answer stands */ } } };
+  if (!id) return { ok: false, error: NOT_LOGGED, log_id: null };
+  const done = async (pid: string | null, err: string | null, unknown?: boolean) => { if (id) { try { await c.db.result(id, pid, err, unknown === true); } catch (_) { /* the answer stands */ } } };
   if (!textsReady(c.env)) { await done(null, NOT_SET_UP); return { ok: false, error: NOT_SET_UP, log_id: id }; }
   if (!to) { await done(null, "Not a mobile number"); return { ok: false, error: "Not a mobile number", log_id: id }; }
   if (!body || body.length > MAX_LEN) { await done(null, "The words are empty or longer than two texts"); return { ok: false, error: "The words are empty or longer than two texts", log_id: id }; }
@@ -83,6 +97,7 @@ export async function sendText(c: TextClient, m: TextMsg): Promise<{ ok: boolean
     await done(pid, null);
     return { ok: true, provider_id: pid || undefined, log_id: id };
   } catch (e) {
+    if (e instanceof TimedOut) { await done(null, TIMED_OUT, true); return { ok: false, unknown: true, error: TIMED_OUT, log_id: id }; }
     const err = why(e, c.env); await done(null, err); return { ok: false, error: err, log_id: id };
   }
 }
@@ -95,8 +110,12 @@ export async function readReplies(c: TextClient): Promise<Reply[]> {
     if (!r.ok) return [];
     const j: any = await r.json();
     const list = j && Array.isArray(j.replies) ? j.replies : [];
-    return list.filter((x: any) => x && typeof x.reply_id === "string" && /^[A-Za-z0-9._:-]{1,100}$/.test(x.reply_id))
-      .slice(0, 100).map((x: any) => ({ id: x.reply_id, from: String(x.source_number || "").slice(0, 20), words: String(x.content ?? "").slice(0, 1600), at: typeof x.date_received === "string" ? x.date_received : null }));
+    const ID = /^[A-Za-z0-9._:-]{1,100}$/, UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+    return list.filter((x: any) => x && typeof x.reply_id === "string" && ID.test(x.reply_id))
+      .slice(0, 100).map((x: any) => ({ id: x.reply_id, from: String(x.source_number ?? "").slice(0, 20), words: String(x.content ?? "").slice(0, 1600), at: typeof x.date_received === "string" ? x.date_received : null,
+        // the text it answers: MessageMedia's id of our message, and the reference we put in its metadata (our log row's id)
+        message_id: typeof x.message_id === "string" && ID.test(x.message_id) ? x.message_id : null,
+        ref: x.metadata && typeof x.metadata.ref === "string" && UUID.test(x.metadata.ref) ? x.metadata.ref : null }));
   } catch (_) { return []; }
 }
 // replies handled: confirmed, so MessageMedia never gives them again
