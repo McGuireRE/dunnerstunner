@@ -20,8 +20,10 @@
 //            or the texting secrets missing): only a stop is taken.
 //   text_open: a code from a text (?s=): the person's own link (the token), and the number is checked.
 //   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
-//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts;
-//            texts_replies reads replies: a STOP stops that number at once, any other reply is emailed to Tim once.
+//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts
+//            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
+//            run sends them); texts_replies reads replies, page after page: a STOP stops that number at once, and a stop with more
+//            words than the bare one, and any other reply, is emailed to Tim once.
 // The caller's network is read as offer-public reads it (netOf), then an IPv6 address is cut to its /64 (reportNet), so one home or
 // phone network can't dodge the per-network limits by changing the end of its address; a sign-up from IPv6 also carries its /48
 // (reportWide), a second daily key (20 a /48 a day) so a caller given a whole /48 can't step from /64 to /64. The email is checked
@@ -103,9 +105,17 @@ export type Deps = {
   texts?: {
     ready: () => boolean;
     send: (m: TextMsg) => Promise<SendResult>;                        // sendText: logs the answer in text_log, never throws (unknown: a timeout)
+    sendMany?: (ms: TextMsg[]) => Promise<SendResult[]>;               // (second review) sendTexts: up to 100 in one POST, one answer each
     replies: () => Promise<Reply[]>;                                   // readReplies
+    replyPage?: () => Promise<{ replies: Reply[]; full: boolean }>;    // (second review) readReplyPage: full when 100 came (more may wait)
     confirm: (ids: string[]) => Promise<boolean>;                      // confirmReplies
   };
+  // (second review) the daily run's clock: it starts a batch only when the batch's longest wait (sendWaitMs, the engine's 15 seconds)
+  // still ends inside runBudgetMs (100 seconds, well inside the function's limit); the rest are let go for the next run. Tests: smaller.
+  runBudgetMs?: number;
+  sendWaitMs?: number;
+  batchSize?: number;
+  now?: () => number;
 };
 
 // (071) each name at least 2 letters (letters counted, not characters: "Jo", "Ng", "O'Neill" pass; "J", "J." fail), as the page and
@@ -217,7 +227,7 @@ export function replyEmail(r: any): { subject: string; html: string } {
 <tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">From</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${from ? `<a href="tel:${esc(from.replace(/[^0-9+]/g, ""))}">${esc(from)}</a>` : "Unknown number"}</td></tr>
 ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Who</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${named}</td></tr>` : ""}
 <tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Said</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA;white-space:pre-wrap">${esc(String(r.words || "")) || "(nothing)"}</td></tr></table>
-<p>${r.stop === true ? "It reads as a stop, but it came with no number we could match, so nothing could be stopped. Look at your MessageNet account for who sent it." : "Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer."}</p>
+<p>${r.stop === true && r.matched === true ? "It was read as a stop, so texts to this number have stopped. Their words are here in case they need an answer." : r.stop === true ? "It reads as a stop, but it came with no number we could match, so nothing could be stopped. Look at your MessageNet account for who sent it." : "Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer."}</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
@@ -227,6 +237,9 @@ ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA
 const REASONS = ["busy_network", "busy_site", "busy", "closed", "too_many"];
 const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed"];   // 071
 export const TEXT_FAILED = "We couldn't send the text just now. Please try again in a few minutes.";   // 071
+// (second review) a daily text the run had no time left to send: let go (its row says so), so the next run picks its sales up again
+export const RUN_LATER = "Not sent: the day's run ran out of time, so the next run sends it";
+export const REPLY_PAGES = 10;   // (second review) at most 10 pages of 100 replies a run
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
 const plain = (m: string) => /^(Please|That address is too long)/.test(m) ? m.slice(0, 200) : SORRY;
@@ -273,42 +286,74 @@ export function makeHandler(d: Deps) {
     const m = textsCapEmail();
     try { await d.mail("sales_report_texts_cap", { to, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender */ }
   };
-  // the day's run: the database picks the texts (and the checks it owes), this sends them
+  // the day's run: the database picks the texts (and the checks it owes), this sends them. (second review) In batches (sendMany: up to
+  // 100 in one POST; without it, one at a time), each batch started only while its longest wait still ends inside the run's time; the
+  // rest are let go (their rows say why, and their library marks are not moved), so the next run picks their sales up again, never
+  // marked unknown.
   const runTexts = async () => {
+    const now = d.now || (() => Date.now()), t0 = now();
+    const budget = d.runBudgetMs ?? 100000, wait = d.sendWaitMs ?? 15000, size = Math.max(1, Math.min(100, d.batchSize ?? 100));
     const { data, error } = await rpc("report_texts_run", {});
     if (error || !data) return { ok: false, reason: "error" };
     if (data.on !== true) return { ok: true, on: false, sent: 0, failed: 0 };
-    let sent = 0, failed = 0, unknown = 0;
-    for (const q of Array.isArray(data.texts) ? data.texts : []) { const r = await sendQueued(q, "report_sold"); if (r === "sent") sent++; else if (r === "unknown") unknown++; else failed++; }
-    if (data.tell_tim === true) await tellTextsCap(data.tim_email);
-    return { ok: true, on: true, sent, failed, unknown, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
-  };
-  // replies: each logged once; a stop is done in the database; any other reply is emailed to Tim, then marked told. Only replies
-  // fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told then). (review) Only replies to a
-  // text of ours: one with neither its original message id nor our reference is never sent to the database, and one the database
-  // doesn't know as ours (ours: false) is left as it is, unconfirmed (Tim's own web-to-text and LockedOn use the same account)
-  const readTextReplies = async () => {
-    const list = await d.texts!.replies();
-    const done: string[] = [];
-    let stops = 0, told = 0, waiting = 0, others = 0;
-    for (const r of list) {
-      if (!r.message_id && !r.ref) { others++; continue; }
-      const { data, error } = await rpc("report_texts_reply", { p_reply: r.id, p_from: r.from, p_words: r.words, p_message: r.message_id || null, p_ref: r.ref || null });
-      if (error || !data || data.ok !== true) { waiting++; continue; }
-      if (data.ours === false) { others++; continue; }
-      if (data.again === true) { done.push(r.id); continue; }
-      if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
-      if (data.tell_tim === true && typeof data.tim_email === "string" && data.tim_email && typeof data.log_id === "string") {
-        const m = replyEmail(data);
-        try {
-          await d.mail("sales_report_reply", { to: data.tim_email, subject: m.subject, html: m.html });
-          await rpc("report_texts_reply_told", { p_id: data.log_id });
-          told++; done.push(r.id);
-        } catch (_) { waiting++; }
-      } else waiting++;
+    const list = (Array.isArray(data.texts) ? data.texts : []).filter((q: any) => q && typeof q === "object" && typeof q.log_id === "string");
+    let sent = 0, failed = 0, unknown = 0, k = 0;
+    for (; k < list.length; k += size) {
+      if (now() - t0 + wait > budget) break;
+      const part = list.slice(k, k + size);
+      let rs: ("sent" | "failed" | "unknown" | null)[];
+      if (d.texts && d.texts.sendMany) {
+        let res: SendResult[] = [];
+        try { res = await d.texts.sendMany(part.map((q: any) => ({ to: String(q.to || ""), body: String(q.body || ""), purpose: "report_sold", ref_kind: "report_texts", log_id: q.log_id }))); } catch (_) { res = []; }
+        rs = part.map((_: any, n: number) => { const r = res[n]; return r && r.ok === true ? "sent" : r && r.unknown === true ? "unknown" : "failed"; });
+      } else {
+        rs = [];
+        for (const q of part) rs.push(await sendQueued(q, "report_sold"));
+      }
+      for (const r of rs) { if (r === "sent") sent++; else if (r === "unknown") unknown++; else failed++; }
     }
-    const confirmed = done.length ? await d.texts!.confirm(done) : false;
-    return { ok: true, read: list.length, stops, told, waiting, others, confirmed };
+    const later = list.slice(k);
+    await Promise.all(later.map((q: any) => rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: RUN_LATER })));
+    if (data.tell_tim === true) await tellTextsCap(data.tim_email);
+    return { ok: true, on: true, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
+  };
+  // replies: each logged once; a stop is done in the database; a stop with more than the bare word, and any other reply, is emailed to
+  // Tim, then marked told. Only replies fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told
+  // then). (review) Only replies to a text of ours: one with neither its original message id nor our reference is never sent to the
+  // database, and one the database doesn't know as ours (ours: false) is left as it is, unconfirmed (Tim's own web-to-text and LockedOn
+  // use the same account). (second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a time, so after ours are
+  // confirmed a full page is read again (at most REPLY_PAGES). A full page with none of ours handled would come back the same: the run
+  // stops there and says starved (on a shared account, replies that are not ours can hide ours: SALES-TEXTS-PLAN.md section 4).
+  const readTextReplies = async () => {
+    let read = 0, stops = 0, told = 0, waiting = 0, others = 0, pages = 0, starved = false, confirmed = 0;
+    while (pages < REPLY_PAGES) {
+      pages++;
+      const pg = d.texts!.replyPage ? await d.texts!.replyPage() : await d.texts!.replies().then((r) => ({ replies: r, full: r.length >= 100 }));
+      const list = Array.isArray(pg.replies) ? pg.replies : [];
+      read += list.length;
+      const done: string[] = [];
+      for (const r of list) {
+        if (!r.message_id && !r.ref) { others++; continue; }
+        const { data, error } = await rpc("report_texts_reply", { p_reply: r.id, p_from: r.from, p_words: r.words, p_message: r.message_id || null, p_ref: r.ref || null });
+        if (error || !data || data.ok !== true) { waiting++; continue; }
+        if (data.ours === false) { others++; continue; }
+        if (data.again === true) { done.push(r.id); continue; }
+        if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
+        if (data.stop === true && data.matched === true) stops++;
+        if (data.tell_tim === true && typeof data.tim_email === "string" && data.tim_email && typeof data.log_id === "string") {
+          const m = replyEmail(data);
+          try {
+            await d.mail("sales_report_reply", { to: data.tim_email, subject: m.subject, html: m.html });
+            await rpc("report_texts_reply_told", { p_id: data.log_id });
+            told++; done.push(r.id);
+          } catch (_) { waiting++; }
+        } else waiting++;
+      }
+      const ok = done.length ? await d.texts!.confirm(done) : false;
+      if (ok) confirmed += done.length;
+      if (pg.full !== true || !ok) { if (pg.full === true && !done.length) starved = true; break; }
+    }
+    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved };
   };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });
@@ -410,8 +455,9 @@ export function makeHandler(d: Deps) {
       }
       const sent = await sendQueued(data.send, "report_first");   // unknown (a timeout): shown as texted, never sent again by itself
       const texts = textsOut(data.texts);
-      if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts });
-      return json({ ok: true, texts });
+      if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts: Object.assign(texts, { texted: false }) });   // (second review) as a reload says it
+      // (second review) a number this request has texted before: no second text; the page asks them to tap the link in that text
+      return json(data.already_texted === true ? { ok: true, texts, already_texted: true } : { ok: true, texts });
     }
 
     if (action === "photos") {

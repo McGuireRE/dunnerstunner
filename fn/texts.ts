@@ -13,6 +13,10 @@
 // by itself. A text whose row can't be made (the database down, or the number asked us to stop) is not sent. Replies: only those to a
 // text of ours are taken (the caller checks each one's original message id, message_id, or our reference in its metadata, ref): Tim's
 // own web-to-text and LockedOn replies on the same account are never read as ours, and never confirmed here.
+// (second review) sendTexts sends many at once: up to 100 in one POST (MessageMedia's limit), each row with its own answer; a batch that
+// times out leaves every text in it unknown. readReplyPage says when MessageMedia gave a full page (100): there may be more waiting.
+// The key and secret are read from MESSAGENET_API_KEY and MESSAGENET_API_SECRET only, so a MessageNet sub-account just for the portal
+// (recommended: SALES-TEXTS-PLAN.md section 4) needs nothing more than those two secrets changed.
 
 export type TextDb = {
   queue: (row: { to: string; body: string; purpose: string; ref_kind?: string | null; ref_id?: string | null }) => Promise<string | null>;   // text_log_queue: the new row's id
@@ -34,6 +38,7 @@ export const NOT_SET_UP = "Texting is not set up (MESSAGENET_API_KEY or MESSAGEN
 export const TIMED_OUT = "No answer from MessageMedia within 15 seconds: the text may still arrive";
 export const NOT_LOGGED = "Not sent: its log row could not be made";
 export const TIMEOUT_MS = 15000;
+export const BATCH = 100;   // MessageMedia takes at most 100 messages in one POST /v1/messages, and gives at most 100 replies a GET
 class TimedOut extends Error {}
 
 // a NZ mobile in E.164 (+6421...): 02x with 7 to 9 more digits, or +642...; else null (the database's report_text_e164 is the same rule)
@@ -79,45 +84,73 @@ async function call(c: TextClient, path: string, init: RequestInit): Promise<Res
 // one text. Logged (queued, then sent, failed or unknown) whatever happens; answers {ok, provider_id}, {ok: false, error} or (a timeout)
 // {ok: false, unknown: true, error}. Never throws. No log row, no text.
 export async function sendText(c: TextClient, m: TextMsg): Promise<SendResult> {
-  const to = /^\+[1-9][0-9]{7,14}$/.test(String(m.to || "")) ? String(m.to) : null;
-  const body = gsm(m.body);
-  let id: string | null = m.log_id || null;
-  if (!id) { try { id = await c.db.queue({ to: to || String(m.to || "").slice(0, 20), body: body.slice(0, 1600), purpose: m.purpose, ref_kind: m.ref_kind || null, ref_id: m.ref_id || null }); } catch (_) { id = null; } }
-  if (!id) return { ok: false, error: NOT_LOGGED, log_id: null };
-  const done = async (pid: string | null, err: string | null, unknown?: boolean) => { if (id) { try { await c.db.result(id, pid, err, unknown === true); } catch (_) { /* the answer stands */ } } };
-  if (!textsReady(c.env)) { await done(null, NOT_SET_UP); return { ok: false, error: NOT_SET_UP, log_id: id }; }
-  if (!to) { await done(null, "Not a mobile number"); return { ok: false, error: "Not a mobile number", log_id: id }; }
-  if (!body || body.length > MAX_LEN) { await done(null, "The words are empty or longer than two texts"); return { ok: false, error: "The words are empty or longer than two texts", log_id: id }; }
-  try {
-    const r = await call(c, "/v1/messages", { method: "POST", body: JSON.stringify({ messages: [{ content: body, destination_number: to, format: "SMS", delivery_report: true,
-      metadata: { purpose: String(m.purpose || "").slice(0, 40), ref: String(id || m.ref_id || "").slice(0, 40) } }] }) });
-    let j: any = null; try { j = await r.json(); } catch (_) { j = null; }
-    if (!r.ok) { const e = "MessageMedia said " + r.status + (j && (j.message || j.details) ? ": " + String(j.message || JSON.stringify(j.details)).slice(0, 200) : ""); await done(null, why(e, c.env)); return { ok: false, error: why(e, c.env), log_id: id }; }
-    const pid = j && Array.isArray(j.messages) && j.messages[0] && typeof j.messages[0].message_id === "string" ? j.messages[0].message_id.slice(0, 100) : null;
-    await done(pid, null);
-    return { ok: true, provider_id: pid || undefined, log_id: id };
-  } catch (e) {
-    if (e instanceof TimedOut) { await done(null, TIMED_OUT, true); return { ok: false, unknown: true, error: TIMED_OUT, log_id: id }; }
-    const err = why(e, c.env); await done(null, err); return { ok: false, error: err, log_id: id };
-  }
+  return (await sendTexts(c, [m]))[0];
 }
 
-// the replies waiting at MessageMedia (not yet confirmed). Not set up, or a fault: none (the next run asks again).
-export async function readReplies(c: TextClient): Promise<Reply[]> {
-  if (!textsReady(c.env)) return [];
+// (second review) several texts: each logged (its row queued first when it has none), then sent together, up to 100 in one POST. Each
+// message carries its log row's id as its reference (metadata.ref), and each answer is matched back by it (else by its place). Answers
+// one result for each message, in order. Never throws. A batch MessageMedia refuses: each text in it failed, with why; a batch with no
+// answer within 15 seconds: each unknown (it may still arrive), never failed.
+export async function sendTexts(c: TextClient, ms: TextMsg[]): Promise<SendResult[]> {
+  const out: SendResult[] = new Array(ms.length);
+  const done = async (id: string, pid: string | null, err: string | null, unknown?: boolean) => { try { await c.db.result(id, pid, err, unknown === true); } catch (_) { /* the answer stands */ } };
+  const go: { i: number; id: string; to: string; body: string; purpose: string }[] = [];
+  for (let i = 0; i < ms.length; i++) {
+    const m = ms[i] || ({} as TextMsg);
+    const to = /^\+[1-9][0-9]{7,14}$/.test(String(m.to || "")) ? String(m.to) : null;
+    const body = gsm(m.body);
+    let id: string | null = m.log_id || null;
+    if (!id) { try { id = await c.db.queue({ to: to || String(m.to || "").slice(0, 20), body: body.slice(0, 1600), purpose: m.purpose, ref_kind: m.ref_kind || null, ref_id: m.ref_id || null }); } catch (_) { id = null; } }
+    if (!id) { out[i] = { ok: false, error: NOT_LOGGED, log_id: null }; continue; }
+    const bad = !textsReady(c.env) ? NOT_SET_UP : !to ? "Not a mobile number" : !body || body.length > MAX_LEN ? "The words are empty or longer than two texts" : null;
+    if (bad) { await done(id, null, bad); out[i] = { ok: false, error: bad, log_id: id }; continue; }
+    go.push({ i, id, to: to!, body, purpose: String(m.purpose || "").slice(0, 40) });
+  }
+  for (let k = 0; k < go.length; k += BATCH) {
+    const part = go.slice(k, k + BATCH);
+    try {
+      const r = await call(c, "/v1/messages", { method: "POST", body: JSON.stringify({ messages: part.map((p) => ({ content: p.body, destination_number: p.to, format: "SMS", delivery_report: true,
+        metadata: { purpose: p.purpose, ref: p.id.slice(0, 40) } })) }) });
+      let j: any = null; try { j = await r.json(); } catch (_) { j = null; }
+      if (!r.ok) {
+        const e = why("MessageMedia said " + r.status + (j && (j.message || j.details) ? ": " + String(j.message || JSON.stringify(j.details)).slice(0, 200) : ""), c.env);
+        for (const p of part) { await done(p.id, null, e); out[p.i] = { ok: false, error: e, log_id: p.id }; }
+        continue;
+      }
+      const back: any[] = j && Array.isArray(j.messages) ? j.messages : [];
+      for (let n = 0; n < part.length; n++) {
+        const p = part[n];
+        const x = back.find((b) => b && b.metadata && b.metadata.ref === p.id) || (back.length === part.length ? back[n] : null);
+        const pid = x && typeof x.message_id === "string" ? x.message_id.slice(0, 100) : null;
+        await done(p.id, pid, null);
+        out[p.i] = { ok: true, provider_id: pid || undefined, log_id: p.id };
+      }
+    } catch (e) {
+      const unknown = e instanceof TimedOut, err = unknown ? TIMED_OUT : why(e, c.env);
+      for (const p of part) { await done(p.id, null, err, unknown); out[p.i] = unknown ? { ok: false, unknown: true, error: TIMED_OUT, log_id: p.id } : { ok: false, error: err, log_id: p.id }; }
+    }
+  }
+  return out;
+}
+
+// the replies waiting at MessageMedia (not yet confirmed), one page (MessageMedia gives at most 100 a GET). full: a whole page came, so
+// more may be waiting once these are confirmed. Not set up, or a fault: none (the next run asks again).
+export async function readReplyPage(c: TextClient): Promise<{ replies: Reply[]; full: boolean }> {
+  if (!textsReady(c.env)) return { replies: [], full: false };
   try {
     const r = await call(c, "/v1/replies", { method: "GET" });
-    if (!r.ok) return [];
+    if (!r.ok) return { replies: [], full: false };
     const j: any = await r.json();
     const list = j && Array.isArray(j.replies) ? j.replies : [];
     const ID = /^[A-Za-z0-9._:-]{1,100}$/, UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-    return list.filter((x: any) => x && typeof x.reply_id === "string" && ID.test(x.reply_id))
-      .slice(0, 100).map((x: any) => ({ id: x.reply_id, from: String(x.source_number ?? "").slice(0, 20), words: String(x.content ?? "").slice(0, 1600), at: typeof x.date_received === "string" ? x.date_received : null,
+    return { full: list.length >= BATCH, replies: list.filter((x: any) => x && typeof x.reply_id === "string" && ID.test(x.reply_id))
+      .slice(0, BATCH).map((x: any) => ({ id: x.reply_id, from: String(x.source_number ?? "").slice(0, 20), words: String(x.content ?? "").slice(0, 1600), at: typeof x.date_received === "string" ? x.date_received : null,
         // the text it answers: MessageMedia's id of our message, and the reference we put in its metadata (our log row's id)
         message_id: typeof x.message_id === "string" && ID.test(x.message_id) ? x.message_id : null,
-        ref: x.metadata && typeof x.metadata.ref === "string" && UUID.test(x.metadata.ref) ? x.metadata.ref : null }));
-  } catch (_) { return []; }
+        ref: x.metadata && typeof x.metadata.ref === "string" && UUID.test(x.metadata.ref) ? x.metadata.ref : null })) };
+  } catch (_) { return { replies: [], full: false }; }
 }
+export async function readReplies(c: TextClient): Promise<Reply[]> { return (await readReplyPage(c)).replies; }
 // replies handled: confirmed, so MessageMedia never gives them again
 export async function confirmReplies(c: TextClient, ids: string[]): Promise<boolean> {
   const list = ids.filter((x) => /^[A-Za-z0-9._:-]{1,100}$/.test(x));

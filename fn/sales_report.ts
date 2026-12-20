@@ -9,7 +9,7 @@
 // Tim in Supabase. Every text is logged in text_log through text_log_queue and text_log_result.
 import { admin, corsFor, sendMail } from "./shared.ts";
 import { makeHandler } from "./sales_report_handler.ts";
-import { confirmReplies, readReplies, sendText, textsReady, type TextClient } from "./texts.ts";
+import { confirmReplies, readReplies, readReplyPage, sendText, sendTexts, textsReady, type TextClient } from "./texts.ts";
 
 const textClient: TextClient = {
   env: (name) => Deno.env.get(name),
@@ -33,7 +33,9 @@ Deno.serve(makeHandler({
   texts: {
     ready: () => textsReady(textClient.env),
     send: (m) => sendText(textClient, m),
+    sendMany: (ms) => sendTexts(textClient, ms),   // (second review) the daily run: up to 100 in one POST
     replies: () => readReplies(textClient),
+    replyPage: () => readReplyPage(textClient),   // (second review) page after page
     confirm: (ids) => confirmReplies(textClient, ids),
   },
 }));

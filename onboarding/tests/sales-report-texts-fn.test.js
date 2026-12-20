@@ -98,6 +98,36 @@ const path = require('path'), fs = require('fs');
   expect(await T.confirmReplies(client(), ['rb-r1', 'bad id!']) === true && api[0].url.endsWith('/v1/replies/confirmed') && JSON.stringify(api[0].body) === JSON.stringify({ reply_ids: ['rb-r1'] }), 'confirmReplies: only proper ids confirmed');
   apiMode = 'throw'; expect((await T.readReplies(client())).length === 0 && (await T.confirmReplies(client(), ['rb-r1'])) === false, 'a network fault: no replies, nothing confirmed'); apiMode = 'ok';
 
+  // (second review) many texts at once: up to 100 in one POST, each row its own answer (matched by our reference), a timeout: all unknown
+  {
+    const keepF = fakeFetch;
+    let posts = [];
+    const batchFetch = async (url, init) => {
+      const body = JSON.parse(init.body); posts.push(body.messages.length);
+      if (apiMode === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(Object.assign(new Error('aborted'), { name: 'AbortError' }))));
+      // answered in the reverse order, each with our reference: matched back by it, never by place
+      return new Response(JSON.stringify({ messages: body.messages.map((m, n) => ({ message_id: 'rb-bm-' + m.metadata.ref, metadata: m.metadata })).reverse() }), { status: 202 });
+    };
+    const bc = { env: goodEnv, db: tdb, fetch: batchFetch, timeoutMs: 50 };
+    const ms = Array.from({ length: 150 }, (_, i) => ({ to: i === 7 ? '029 not' : '+6429999' + String(10000 + i).slice(-5), body: 'Rb ' + i, purpose: 'report_sold', ref_kind: 'report_texts', log_id: 'rb-b-' + i }));
+    logs = []; posts = [];
+    const rs = await T.sendTexts(bc, ms);
+    expect(JSON.stringify(posts) === JSON.stringify([100, 49]) && rs.length === 150 && rs.filter(r => r.ok).length === 149 && rs[7].ok === false && rs[7].error === 'Not a mobile number'
+      && rs[0].provider_id === 'rb-bm-rb-b-0' && rs[149].provider_id === 'rb-bm-rb-b-149' && logs.filter(l => l[0] === 'result').length === 150
+      && logs.every(l => l[0] !== 'result' || l[2] === 'rb-bm-' + l[1] || l[1] === 'rb-b-7'),
+      '(second review) sendTexts: 149 good texts in two POSTs (100 and 49), each row answered with its own id (matched by our reference), the bad one failed alone: ' + JSON.stringify(posts));
+    apiMode = 'hang'; logs = []; posts = [];
+    const rh = await T.sendTexts(bc, ms.slice(0, 3));
+    apiMode = 'ok';
+    expect(rh.every(r => r.unknown === true && r.ok === false) && logs.length === 3 && logs.every(l => l[3] === T.TIMED_OUT && l[4] === true), '(second review) sendTexts: a batch with no answer: every text in it unknown, never failed');
+    // a full page of replies says so (more may be waiting)
+    const pageFetch = async () => new Response(JSON.stringify({ replies: Array.from({ length: 100 }, (_, i) => ({ reply_id: 'rb-p' + i, content: 'x', source_number: '+642999999901' })) }), { status: 200 });
+    const pg = await T.readReplyPage({ env: goodEnv, db: tdb, fetch: pageFetch, timeoutMs: 50 });
+    const pg2 = await T.readReplyPage(client());
+    expect(pg.full === true && pg.replies.length === 100 && pg2.full === false, '(second review) readReplyPage: a page of 100 is full (more may wait), a shorter one is not');
+    void keepF;
+  }
+
   // ---- the door
   const TOK = 'Zq3_kX9-aB4cD7eF0gH2iJ5kL8mN1oP6qR9sT3uV7wX', SID = '33333333-3333-4333-8333-333333333333', CRON = 'a'.repeat(32) + 'b'.repeat(32);
   let calls = [], mails = [], answer = {}, mailFail = false, ready = true, sent = [], sendOk = true, confirmed = [], inbox = [];
@@ -307,6 +337,57 @@ const path = require('path'), fs = require('fs');
   expect(j.texts.on === false, 'no texting engine: the card is off');
   reset(); r = await h0(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }) })); j = await r.json();
   expect(j.ok && calls.some(c => c[0] === 'text_log_result' && c[1].p_id === 'rb-log-call' && /not set up/.test(c[1].p_error)), 'no texting engine: the call is saved and its text row says "not set up"');
+
+  // (second review) the card: a number this request texted before (no second text): said so; a failed first text says no text went
+  answer.report_public_texts = { data: { ok: true, texts: state('waiting', { texted: true }), send: null, already_texted: true }, error: null };
+  reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); delete answer.report_public_texts;
+  expect(j.ok === true && j.already_texted === true && !sent.length, '(second review) texts: already texted that number: no text, the page told');
+  reset(); sendOk = false; r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); sendOk = true;
+  expect(j.ok === false && j.texts.texted === false && !('already_texted' in j), '(second review) texts: a failed first text: the state says no text went (as a reload says)');
+
+  // (second review) the daily run in batches, against the clock: a slow sender; the batches that would end past the run's time are let
+  // go (their rows say so), never marked unknown
+  {
+    const slow = { ready: () => true, send: async () => { throw new Error('one at a time is not used'); }, replies: async () => [], confirm: async () => true,
+      sendMany: async (ms) => { sent.push(...ms); await new Promise(ok => setTimeout(ok, 100)); return ms.map(() => ({ ok: true, provider_id: 'rb-mm' })); } };
+    const five = Array.from({ length: 5 }, (_, i) => ({ log_id: 'rb-run-' + i, to: '+64299999990' + i, body: 'Just sold in Rbvale ' + i }));
+    answer.report_texts_run = { data: { on: true, texts: five, unchecked: 0, proven: 0 }, error: null };
+    const hs = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { }, texts: slow, batchSize: 2, runBudgetMs: 150, sendWaitMs: 80 });
+    reset(); r = await hs(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_run' }) })); j = await r.json();
+    const lat = calls.filter(c => c[0] === 'text_log_result');
+    expect(j.ok === true && j.sent === 2 && j.later === 3 && j.unknown === 0 && j.failed === 0 && sent.length === 2 && sent.every(m => m.purpose === 'report_sold' && /^rb-run-[01]$/.test(m.log_id))
+      && lat.length === 3 && lat.every(c => c[1].p_error === H.RUN_LATER && !c[1].p_unknown && /^rb-run-[234]$/.test(c[1].p_id)),
+      '(second review) texts_run: one batch of 2 in time, the other 3 let go for the next run (not unknown): ' + JSON.stringify(j));
+    const fast = Object.assign({}, slow, { sendMany: async (ms) => { sent.push(...ms); return ms.map((_, n) => n === 0 ? { ok: false, unknown: true } : { ok: true }); } });
+    const hf = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { }, texts: fast, batchSize: 100 });
+    reset(); r = await hf(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_run' }) })); j = await r.json();
+    expect(j.sent === 4 && j.unknown === 1 && j.later === 0 && sent.length === 5 && !calls.some(c => c[0] === 'text_log_result'), '(second review) texts_run: all five in one POST, one unknown');
+    delete answer.report_texts_run;
+  }
+
+  // (second review) replies page after page; a full page with none of ours handled stops the run (starved); a stop with words: done, and
+  // Tim emailed the words too
+  {
+    const mk = (n, pre, mine) => Array.from({ length: n }, (_, i) => ({ id: pre + i, from: '+642999999901', words: 'Thanks', at: null, message_id: mine ? 'rb-mm-ours' : 'tims-own', ref: null }));
+    let pagesQ = [mk(100, 'rb-pa', true), mk(2, 'rb-pb', true)];
+    const paged = { ready: () => true, send: async () => ({ ok: true }), replies: async () => [], confirm: async (ids) => { confirmed.push(...ids); return true; },
+      replyPage: async () => { const p = pagesQ.shift() || []; return { replies: p, full: p.length >= 100 }; } };
+    answer.report_texts_reply = (a) => ({ data: { ok: true, again: true }, error: null });
+    const hp = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { }, texts: paged });
+    reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    expect(j.pages === 2 && j.read === 102 && confirmed.length === 102 && j.starved === false, '(second review) texts_replies: a full page confirmed, then the next page read: ' + JSON.stringify(j));
+    pagesQ = [mk(100, 'rb-pc', false), mk(2, 'rb-pd', true)];
+    delete answer.report_texts_reply;
+    reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    expect(j.pages === 1 && j.starved === true && j.others === 100 && !confirmed.length, '(second review) texts_replies: a full page of replies that are not ours: stops, says starved (ours may be behind them)');
+  }
+  answer.report_texts_reply = (a) => ({ data: { ok: true, stop: true, matched: true, stopped: 1, tell_tim: true, log_id: 'rb-log-w', tim_email: 'rb-agent@example.com', from: a.p_from, words: a.p_words, who: [{ name: 'Jo Rbtest', lead_id: SID }] }, error: null });
+  inbox = [{ id: 'rb-w1', from: '+642999999901', words: 'Please stop texting me thanks', at: null, ...ours }];
+  reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json(); delete answer.report_texts_reply;
+  { const em = mails.find(m => m[0] === 'sales_report_reply');
+    expect(j.stops === 1 && j.told === 1 && JSON.stringify(confirmed) === '["rb-w1"]' && em && em[1].html.includes('Please stop texting me thanks') && /read as a stop, so texts to this number have stopped/.test(em[1].html)
+      && calls.some(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-w'), '(second review) texts_replies: a stop with words: stopped, Tim emailed the words, marked told, confirmed'); }
+  inbox = [];
 
   // the email words
   const ce = H.textsCapEmail(), rpe = H.replyEmail({ from: '+642999999903', words: 'Hello', who: [] });
