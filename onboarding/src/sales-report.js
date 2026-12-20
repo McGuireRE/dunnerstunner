@@ -445,5 +445,8 @@
     if (!j || j.ok !== true) { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; return; }
     D = j; stampAt = Date.now(); look(j.look); teaser(note); route(true);
   }
+  // the pinned bar: shown only once the header has scrolled out of view
+  (function () { const pin = $('pin'), hd = document.querySelector('header.top'); if (!pin || !hd || !('IntersectionObserver' in window)) return;
+    new IntersectionObserver(es => { pin.hidden = es[es.length - 1].isIntersecting; }).observe(hd); })();
   start();
 })();
