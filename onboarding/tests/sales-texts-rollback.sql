@@ -21,6 +21,7 @@ declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; good t
   so_ uuid := gen_random_uuid(); tko text; sf uuid; tkf text; v_code3 text; v_l1 uuid;
   sg uuid; tkg text; sh uuid; tkh text; si uuid; tki text; v_req uuid;
   sj uuid; tkj text; sk uuid; tkk text; sl uuid; tkl text; sm uuid; tkm text; v_n2 int;   -- (third review)
+  sn uuid; tkn text; v_said text;   -- (fourth review)
 begin
   -- the signing guard must be exactly the one expected before anything else runs: stop at once if not
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
@@ -61,10 +62,12 @@ begin
   out := out || case when v_x = contacts_before then 'no person changed; ' else 'A PERSON CHANGED; ' end;
   select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into v_x from public.crm_contact_methods q;
   out := out || case when v_x = methods_before then 'no way to reach anyone changed; ' else 'A CONTACT METHOD CHANGED; ' end;
-  select md5(coalesce(string_agg((to_jsonb(q) - 'texts_on' - 'texts_replies_starved_at' - 'texts_starved_told_at')::text, '|'), '')) into v_x from public.offer_settings q;
+  select md5(coalesce(string_agg((to_jsonb(q) - 'texts_on' - 'texts_replies_starved_at' - 'texts_starved_told_at' - 'texts_replies_clean_at' - 'texts_stale_told_at')::text, '|'), '')) into v_x from public.offer_settings q;
   out := out || case when v_x = settings_before then 'the settings as they were, ' else 'THE SETTINGS CHANGED, ' end
     || 'with the off switch off: ' || (select not texts_on from public.offer_settings limit 1)
-    || ', (third review) and texts not held, Tim not yet told: ' || (select texts_replies_starved_at is null and texts_starved_told_at is null from public.offer_settings limit 1) || '; ';
+    || ', (third review) and texts not held, Tim not yet told: ' || (select texts_replies_starved_at is null and texts_starved_told_at is null from public.offer_settings limit 1)
+    || ', (fourth review) no clean read of the replies yet, Tim not told of one: ' || (select texts_replies_clean_at is null and texts_stale_told_at is null from public.offer_settings limit 1)
+    || ', and not held while the switch is off: ' || (not public.report_texts_held()) || '; ';
   select md5(coalesce(string_agg(name || ':' || md5(value), ',' order by name), '')) into v_x from public.app_secrets where name <> 'report_texts_cron';
   out := out || case when v_x = secrets_before then 'the other secrets unchanged, ' else 'ANOTHER SECRET CHANGED, ' end
     || 'the cron secret made here by the database (64 hex): ' || (select value ~ '^[0-9a-f]{64}$' from public.app_secrets where name = 'report_texts_cron') || '; ';
@@ -74,13 +77,14 @@ begin
     (select count(*) from cron.job where jobname = 'report-texts-daily' and schedule = '0 21 * * *' and command like '%/functions/v1/sales-report%' and command like '%''texts_run''%'
        and command like '%''x-texts-secret'', public.report_texts_secret()%') = 1
     and (select count(*) from cron.job where jobname = 'report-texts-replies' and schedule = '*/15 * * * *' and command like '%''texts_replies''%'
-       and command like '%''x-texts-secret'', public.report_texts_secret()%' and command like '%where exists (select 1 from public.text_log where status in (''sent'', ''unknown''))%') = 1
+       and command like '%''x-texts-secret'', public.report_texts_secret()%' and command like '%where exists (select 1 from public.text_log where status in (''sent'', ''unknown'')) or coalesce((select texts_on from public.offer_settings limit 1), false)%') = 1
     and not exists (select 1 from cron.job j, public.app_secrets a where a.name = 'report_texts_cron' and position(a.value in j.command) > 0)) || '; ';
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname not in ('report_public_signup', 'report_public_report', 'agent_report_signups', 'report_text_e164', 'report_text_gsm', 'report_text_code', 'report_text_link',
        'report_texts_ask', 'report_text_entries', 'report_text_subs', 'report_text_sold', 'report_text_queue', 'report_text_cap', 'report_texts_state', 'report_text_proven',
        'report_public_texts', 'report_public_text_open', 'report_texts_run', 'report_texts_reply', 'report_texts_reply_told', 'report_texts_secret', 'text_log_queue', 'text_log_result',
-       'text_stopped', 'text_stop_number', 'agent_report_text_stop', 'report_signups_names_full', 'report_texts_held', 'report_texts_replies_state', 'report_text_proven_by');
+       'text_stopped', 'text_stop_number', 'agent_report_text_stop', 'report_signups_names_full', 'report_texts_held', 'report_texts_replies_state', 'report_text_proven_by',
+       'report_texts_hold', 'report_texts_stale_tell', 'report_text_stop_words');
   out := out || case when v_x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
   out := out || case when md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before then 'signing guard unchanged; ' else 'THE SIGNING GUARD CHANGED; ' end;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into v_x from pg_trigger
@@ -120,7 +124,9 @@ begin
     and not has_function_privilege('authenticated', 'public.report_text_queue(uuid, text, text, text, text, timestamptz)', 'execute')
     and not has_function_privilege('authenticated', 'public.report_texts_state(uuid)', 'execute') and not has_function_privilege('anon', 'public.report_text_cap()', 'execute')
     and not has_function_privilege('authenticated', 'public.report_text_e164(text)', 'execute') and not has_function_privilege('authenticated', 'public.report_text_gsm(text)', 'execute')
-    and not has_function_privilege('authenticated', 'public.report_text_sold(text, jsonb, text, boolean)', 'execute') and not has_function_privilege('anon', 'public.report_text_code()', 'execute')) || E';\n';
+    and not has_function_privilege('authenticated', 'public.report_text_sold(text, jsonb, text, boolean)', 'execute') and not has_function_privilege('anon', 'public.report_text_code()', 'execute')
+    and not has_function_privilege('authenticated', 'public.report_texts_hold()', 'execute') and not has_function_privilege('anon', 'public.report_texts_stale_tell()', 'execute')   -- (fourth review)
+    and not has_function_privilege('authenticated', 'public.report_texts_stale_tell()', 'execute') and not has_function_privilege('authenticated', 'public.report_text_stop_words(text)', 'execute')) || E';\n';
 
   -- ── the helpers ──
   out := out || 'NZ mobiles only, in E.164: ' || (public.report_text_e164('021 123 4567') = '+64211234567' and public.report_text_e164('+64 27 1234 5678') = '+642712345678'
@@ -191,6 +197,17 @@ begin
 
   -- ── 3. on: the card, the first text and its link ──
   update public.offer_settings set texts_on = true;
+  -- (fourth review) a fresh switch-on is held until the replies are read once, cleanly: the card off, the run sends nothing; the first
+  -- clean read lifts it
+  j := public.report_public_report(tka, 'rb-tx-net-a');
+  j2 := public.report_texts_run();
+  out := out || '(fourth review) switched on with no clean read of the replies yet: held as stale (the card off, the run sends nothing): ' || coalesce((public.report_texts_hold() = 'stale'
+    and j->'texts'->>'on' = 'false' and j2->>'held' = 'true' and j2->>'hold' = 'stale' and j2->'texts' = '[]'::jsonb), false) || '; ';
+  j := public.report_texts_replies_state('clean');
+  out := out || 'the first clean read lifts it (and keeps when): ' || coalesce((j->>'held' = 'false' and not public.report_texts_held()
+    and (select texts_replies_clean_at = now() from public.offer_settings limit 1) and public.report_public_report(tka, 'rb-tx-net-a')->'texts'->>'on' = 'true'), false) || '; ';
+  -- the switch-on's stale email (handed over once by the run above) let go, so the stale checks in 5c start from nothing
+  update public.offer_settings set texts_stale_told_at = null;
   -- invented sales, in the Sales library three hours ago (so a run below counts only the ones it adds later)
   insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values
     ('Rbvale', (now() at time zone 'Pacific/Auckland')::date - 3, 612000, 'other', '21 Rbexample Street', 24, now() - interval '3 hours'),
@@ -392,6 +409,22 @@ begin
     (select (length(said) - length(replace(said, 'Earlier mobile on the form: 029 9999 9771.', ''))) / length('Earlier mobile on the form: 029 9999 9771.') = 1
        from public.leads where id = (select lead_id from public.report_signups where id = si))
     and (select mobile = '029 9999 9772' and mobile_norm = '02999999772' from public.report_signups where id = si)) || E';\n';
+
+  -- ── 3f2. (fourth review) the "Earlier mobile" line would not fit whole in the lead's words (4000 characters): not written cut short;
+  -- the sign-up keeps the old form's mobile, the checked one stays on the request ──
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Fullwords', 'email', 'rb-tx-o@example.com', 'mobile', '029 9999 9711', 'stamp', good), 'rb-tx-net-u');
+  tkn := j->>'token'; sn := (j->>'id')::uuid;
+  perform public.report_public_report(tkn, 'rb-tx-net-u');
+  update public.leads set said = rpad('Rbtest notes.', 3985, ' Rbtest notes.') where id = (select lead_id from public.report_signups where id = sn);
+  j := public.report_public_texts(tkn, 'rb-tx-net-u', '{"suburb": "Rbvale", "mobile": "029 9999 9712"}');
+  v_code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
+  perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-n1', null);
+  j := public.report_public_text_open(v_code, 'rb-tx-net-u');
+  select said into v_said from public.leads where id = (select lead_id from public.report_signups where id = sn);
+  out := out || '(fourth review) the "Earlier mobile" line that would not fit whole: not written, the sign-up keeps the old form''s mobile, the checked one on the request: ' || coalesce((
+    j->>'token' = tkn and length(v_said) <= 4000 and position('Earlier mobile' in v_said) = 0 and position('029 9999 9711' in v_said) = 0
+    and (select mobile = '029 9999 9711' and mobile_norm = '02999999711' from public.report_signups where id = sn)
+    and (select status = 'checked' and proven_at is not null and mobile = '029 9999 9712' from public.report_texts where signup_id = sn and kind = 'sold')), false) || E';\n';
 
   -- ── 3g. (third review) a first text whose link has expired (over 30 days) and was never opened, even one that timed out (unknown) and
   -- may never have arrived: one new first text may go. Within 30 days A, B, A is still held back. A number this sign-up has proven (any of
@@ -624,6 +657,47 @@ begin
     perform public.text_log_result(((v_r.e)->>'log_id')::uuid, 'rb-mm-5b', null);
   end loop;
 
+  -- ── 5c. (fourth review) no clean read of the replies in the last 2 hours (a read that keeps failing): held as stale, as when starved;
+  -- Tim's email handed over once a day (when the replies were last read cleanly); a clean read lifts it ──
+  update public.offer_settings set texts_replies_clean_at = now() - interval '3 hours';
+  v_n2 := (select count(*) from public.text_log where status not in ('reply', 'note'));
+  j := public.report_texts_replies_state('unread');
+  j2 := public.report_texts_replies_state('unread');
+  out := out || 'no clean read in 2 hours: held as stale; a failed read hands over Tim''s email once a day, with when the replies were last read: ' || coalesce((
+    public.report_texts_hold() = 'stale' and public.report_texts_held() and j->>'held' = 'true' and j->>'hold' = 'stale' and j->'stale'->>'tell_tim' = 'true' and j->'stale' ? 'tim_email'
+    and j->'stale'->>'since' ~ '^[0-9]{1,2}:[0-9]{2}(am|pm) on [0-9]{1,2} [A-Z][a-z]{2}$'
+    and j->'stale'->>'since' = to_char((now() - interval '3 hours') at time zone 'Pacific/Auckland', 'FMHH12:MI') || lower(to_char((now() - interval '3 hours') at time zone 'Pacific/Auckland', 'AM'))
+      || ' on ' || to_char((now() - interval '3 hours') at time zone 'Pacific/Auckland', 'FMDD Mon')
+    and j2->>'held' = 'true' and j2->'stale'->>'tell_tim' = 'false'), false) || '; ';
+  j := public.report_texts_run();
+  ok := true;
+  begin perform public.text_log_queue('{"to": "+642999999749", "body": "Rb", "purpose": "rb_test"}'); ok := false; exception when others then ok := ok and sqlerrm = 'Texts are paused: replies to texts may be missed'; end;
+  perform set_config('request.jwt.claims', agent, true);
+  j2 := public.agent_report_signups(la);
+  perform set_config('request.jwt.claims', '', true);
+  out := out || 'while stale: the daily run sends nothing (held, why, Tim already told today), the card off, the shared sender refuses, the lead says held: ' || coalesce((j->>'held' = 'true'
+    and j->>'hold' = 'stale' and j->'texts' = '[]'::jsonb and j->'stale'->>'tell_tim' = 'false' and public.report_public_report(tka, 'rb-tx-net-a')->'texts'->>'on' = 'false' and ok
+    and j2->0->'texts'->>'held' = 'true' and (select count(*) from public.text_log where status not in ('reply', 'note')) = v_n2), false) || '; ';
+  j := public.report_texts_replies_state('stale_unsent');
+  j2 := public.report_texts_replies_state('unread');
+  update public.offer_settings set texts_stale_told_at = texts_stale_told_at - interval '25 hours';
+  out := out || 'Tim''s email did not go: handed over on the next failed read; and again the next day: ' || coalesce((j->>'held' = 'true' and j2->'stale'->>'tell_tim' = 'true'
+    and public.report_texts_replies_state('unread')->'stale'->>'tell_tim' = 'true' and public.report_texts_replies_state('unread')->'stale'->>'tell_tim' = 'false'), false) || '; ';
+  perform public.report_texts_replies_state('starved');
+  j := public.report_texts_replies_state('unread');
+  out := out || 'starved as well: held as starved (its own email), no stale email: ' || coalesce((j->>'hold' = 'starved' and not (j ? 'stale')), false) || '; ';
+  update public.offer_settings set texts_on = false;
+  update public.offer_settings set texts_replies_starved_at = null;
+  out := out || 'switched off: never held as stale: ' || coalesce((public.report_texts_hold() is null and public.report_texts_stale_tell() is null), false) || '; ';
+  update public.offer_settings set texts_on = true;
+  j := public.report_texts_replies_state('clean');
+  perform set_config('request.jwt.claims', agent, true);
+  j2 := public.agent_report_signups(la);
+  perform set_config('request.jwt.claims', '', true);
+  out := out || 'a clean read lifts it: not held, the card on again, the lead no longer says held: ' || coalesce((j->>'held' = 'false' and public.report_texts_hold() is null
+    and public.report_public_report(tka, 'rb-tx-net-a')->'texts'->>'on' = 'true'
+    and j2->0->'texts'->>'held' = 'false' and (select texts_replies_clean_at = now() from public.offer_settings limit 1)), false) || E';\n';
+
   -- ── 6. replies ──
   -- (review) only a reply to a text of ours is taken: by its original message id (MessageMedia's message_id) or our reference
   j := public.report_texts_reply('rb-reply-tim', '+642999999701', 'STOP', 'rb-tims-own-message', null);
@@ -631,6 +705,23 @@ begin
   out := out || 'a reply to a text that isn''t ours (Tim''s own web-to-text or LockedOn): left untouched, nothing logged or stopped: ' || (j->>'ours' = 'false' and j2->>'ours' = 'false'
     and not exists (select 1 from public.text_log where provider_id in ('rb-reply-tim', 'rb-reply-tim2'))
     and (select status <> 'stopped' from public.report_texts where signup_id = sa and kind = 'sold') and not public.text_stopped('+642999999701')) || '; ';
+  -- (fourth review) a stop with neither MessageMedia's id of our message nor our reference: ours when its sender is a number we texted in
+  -- the last 30 days (a text sent, or unknown); any other reply with neither is left alone
+  insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999713', 'Rb text', 'rb_test', 'sent', now() - interval '5 days', now() - interval '5 days')
+    returning id into v_lid;
+  insert into public.text_log (to_norm, body, purpose, status, created_at) values ('+642999999714', 'Rb text', 'rb_test', 'unknown', now() - interval '40 days');
+  insert into public.text_log (to_norm, body, purpose, status, error, created_at) values ('+642999999715', 'Rb text', 'rb_test', 'failed', 'Rb failed', now() - interval '1 day');
+  j := public.report_texts_reply('rb-reply-noid-1', '+642999999713', 'Hello, is this Tim?', null, null);
+  j2 := public.report_texts_reply('rb-reply-noid-2', '+642999999714', 'STOP', null, null);
+  v_x := public.report_texts_reply('rb-reply-noid-3', '+642999999715', 'STOP', null, null)->>'ours';
+  ok := public.report_texts_reply('rb-reply-noid-4', '+642999999716', 'STOP', '', '')->>'ours' = 'false';
+  out := out || '(fourth review) a reply with neither id that is not a stop, or a stop from a number last texted 40 days ago, whose text failed, or never texted: left alone: ' || coalesce((
+    j->>'ours' = 'false' and j2->>'ours' = 'false' and v_x = 'false' and ok and not exists (select 1 from public.text_log where provider_id like 'rb-reply-noid-%')
+    and not public.text_stopped('+642999999713') and not public.text_stopped('+642999999714') and not public.text_stopped('+642999999715')), false) || '; ';
+  j := public.report_texts_reply('rb-reply-noid-5', '+642999999713', ' Stop. ', null, null);
+  out := out || 'a stop with neither id from a number we texted 5 days ago: ours, the number stopped for good, logged with the text it answers: ' || coalesce((j->>'ok' = 'true'
+    and j->>'stop' = 'true' and public.text_stopped('+642999999713')
+    and (select reply_to = v_lid from public.text_log where provider_id = 'rb-reply-noid-5' and status = 'reply')), false) || '; ';
   j := public.report_texts_reply('rb-reply-1', '+642999999701', '  Stop ', 'rb-mm-1');
   j2 := public.report_texts_reply('rb-reply-1', '+642999999701', '  Stop ', 'rb-mm-1');
   out := out || 'a reply of only stop (any case, spaces trimmed): every request with that number stopped at once, logged once, with the text it answers: ' || (j->>'stop' = 'true' and j2->>'again' = 'true'
