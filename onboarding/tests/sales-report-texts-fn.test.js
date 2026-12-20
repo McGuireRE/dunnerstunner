@@ -624,7 +624,7 @@ const path = require('path'), fs = require('fs');
   { const ems = mails.filter(m => m[0] === 'sales_report_reply'), em = ems[0];
     expect(j.stops === 1 && j.told === 1 && j.waiting === 0 && JSON.stringify(confirmed) === '["rb-n1"]' && ems.length === 1 && em[1].to === 'rb-agent@example.com'
       && /may be for your own texts too/.test(em[1].subject) && em[1].html.includes('STOP') && /may have been meant for your own texts too/.test(em[1].html)
-      && /please stop texting this number there as well/.test(em[1].html) && !/\u2014|\u2013/.test(em[1].html + em[1].subject)
+      && /Check their words, and if they meant it, stop texting this number there as well/.test(em[1].html) && /couldn.t tell which text it answered/.test(em[1].html) && !/from your phone/.test(em[1].html) && !/\u2014|\u2013/.test(em[1].html + em[1].subject)
       && calls.filter(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-n').length === 1
       && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_message === 'rb-not-ours'),
       '(sixth review) texts_replies: a stop matched only by its number: Tim emailed once that it may be for his own texts too, marked told, confirmed: ' + JSON.stringify(j)); }
