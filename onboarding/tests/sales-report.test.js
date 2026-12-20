@@ -417,6 +417,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       const bl = await p.evaluate(() => ['.mg-a', 'a.wmk', '.pw-a'].map(q => { const a = document.querySelector(q), b = a.getBoundingClientRect(); return [getComputedStyle(a).display, a.getAttribute('href'), a.target, a.rel, a.getAttribute('aria-label'), b.width > 0].join('|'); }));
       expect(bl[0].split('|')[0] === 'none' && bl[1] === 'block|https://dunnerstunner.co.nz/?look=fun|_blank|noopener|dunnerstunner (opens in a new tab)|true' && bl[2] === 'block|https://mcguire.co.nz/|_blank|noopener|Powered by McGuire Real Estate (opens in a new tab)|true' && !!(await p.$('.pw-a > svg.pw')), 'badge links in fun: the name opens dunnerstunner.co.nz, Powered by McGuire opens mcguire.co.nz: ' + bl.join(' / '));
       // the pinned bar (Tim, 20 Dec 2026, "Slim bar at the top"): hidden at the top, shown once the header has scrolled away
+      expect(await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'light only', 'fun: phones that darken pages are asked to leave the poster colours alone');
       const pin0 = await p.evaluate(() => document.getElementById('pin').hidden);
       await p.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight / 2)); await p.waitForFunction(() => !document.getElementById('pin').hidden);
       const pin1 = await p.evaluate(() => { const pin = document.getElementById('pin'), r = pin.getBoundingClientRect(), w = pin.querySelector('a.wmk'), m = pin.querySelector('.pin-mg'), lt = pin.querySelector('.pin-svg'), cur = pin.querySelector('.pin-svg path[fill="currentColor"]');
@@ -501,7 +502,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       const { ctx, p, perr } = await open({ at: nzAt(15), scheme: 'dark', url: URL0 + '?look=fun' });
       await p.waitForSelector('#subList');
       const r = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { bg: g('body', 'backgroundColor'), ink: g('body', 'color'), hero: g('#hero', 'backgroundColor'), inp: [g('#wallForm input.t', 'backgroundColor'), g('#wallForm input.t', 'color')], sub: [g('#subList a', 'backgroundColor'), g('#subList a', 'color')], foot: g('footer.band', 'backgroundColor'), scheme: g('html', 'colorScheme'), muted: g('.fg .k', 'color') }; });
-      expect(r.bg === 'rgb(255, 246, 224)' && r.ink === 'rgb(11, 42, 58)' && r.hero === 'rgb(138, 219, 230)' && r.inp.join() === 'rgb(255, 255, 255),rgb(11, 42, 58)' && r.sub.join() === 'rgb(255, 255, 255),rgb(11, 42, 58)' && r.foot === 'rgb(11, 42, 58)' && r.scheme === 'light', 'fun in dark mode: the same poster, inputs and cards readable: ' + JSON.stringify(r));
+      expect(r.bg === 'rgb(255, 246, 224)' && r.ink === 'rgb(11, 42, 58)' && r.hero === 'rgb(138, 219, 230)' && r.inp.join() === 'rgb(255, 255, 255),rgb(11, 42, 58)' && r.sub.join() === 'rgb(255, 255, 255),rgb(11, 42, 58)' && r.foot === 'rgb(11, 42, 58)' && r.scheme === 'light only', 'fun in dark mode: the same poster, inputs and cards readable: ' + JSON.stringify(r));
       await ctx.close();
       const d = await open({ at: nzAt(15), scheme: 'dark', url: URL0 + '?look=elegant' });
       await d.p.waitForSelector('#subList');
