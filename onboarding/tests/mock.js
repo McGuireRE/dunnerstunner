@@ -935,6 +935,9 @@ function leadRpc(name,a,me){
       return {suburb:t.suburb||null,status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
         texts_on:(()=>{ const os=Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings; return !!(os&&os.texts_on); })(),   // 071 (third review): the off switch (offer_settings.texts_on, default off)
+        // 071 (fourth review) report_texts_held: the replies read last were starved, or texting is on and no clean read of the replies in 2 hours (or none yet)
+        held:(()=>{ const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}; return !!os.texts_replies_starved_at
+          || (!!os.texts_on && (!os.texts_replies_clean_at || Date.now()-new Date(os.texts_replies_clean_at).getTime() > 2*3600e3)); })(),
         call:c?{mobile:c.mobile,status:c.status,asked_at:c.asked_at||null,checked_at:c.checked_at||null,stopped_at:c.stopped_at||null,stop_how:c.stop_how||null,number_stopped:textStopped(c.mobile_e164),call_words:c.call_words||null,call_words_at:c.call_words_at||null}:null,
         sent:(DB.text_log||[]).filter(g=>g.ref_kind==='report_texts'&&(g.ref_id===t.id||(c&&g.ref_id===c.id))).sort((x,y)=>x.created_at<y.created_at?1:-1).slice(0,5).map(g=>({at:g.created_at,status:g.status,purpose:g.purpose,body:g.body,error:g.error||null}))}; })()})));
   // 071 (review) agent_report_text_stop: Tim's "Stop texts to this number" (text_stop_number: a 'stop' note once, every request with the number stopped)

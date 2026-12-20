@@ -22524,7 +22524,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const rsDayShort = t => t ? new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' }) : '';
   // (second review) the call's mobile is its own row (t.call): its text and check never turn the sold texts on
   // (third review) the sold texts while texting is switched off (texts_on false): "on (texting is switched off)", never "on since"
-  const rsTxSt = (t, call, off) => t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)' : 'on since ' + rsDayShort(t.checked_at))
+  // (fourth review) while texts are held (replies starved, or not read cleanly for 2 hours): "on (texting is paused: replies to texts could not be read)"
+  const rsTxSt = (t, call, off, held) => t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
+      : held ? 'on (texting is paused: replies to texts could not be read)' : 'on since ' + rsDayShort(t.checked_at))
     : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)')
     : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
     : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
@@ -22537,7 +22539,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const allStopped = [sold ? t.number_stopped : null, c ? c.number_stopped : null].filter(x => x !== null).every(Boolean);
     const stopN = allStopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
       : t.sid ? ` <button class="btn link" type="button" data-rstxstop="${esc(t.sid)}">Stop texts to this number</button>` : '';
-    return (sold ? `<b translate="no">${esc(t.suburb)}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN;
+    return (sold ? `<b translate="no">${esc(t.suburb)}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN;
   };
   const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text' };
   const rsSentV = t => {
