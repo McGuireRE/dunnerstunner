@@ -70,7 +70,7 @@ begin
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname not in ('report_public_signup', 'report_public_report', 'agent_report_signups', 'report_text_e164', 'report_text_gsm', 'report_text_code', 'report_text_link',
        'report_texts_ask', 'report_text_entries', 'report_text_subs', 'report_text_sold', 'report_text_queue', 'report_text_cap', 'report_texts_state', 'report_text_proven',
-       'report_public_texts', 'report_public_text_open', 'report_texts_run', 'report_texts_reply', 'report_texts_secret', 'text_log_queue', 'text_log_result');
+       'report_public_texts', 'report_public_text_open', 'report_texts_run', 'report_texts_reply', 'report_texts_reply_told', 'report_texts_secret', 'text_log_queue', 'text_log_result');
   out := out || case when v_x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
   out := out || case when md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before then 'signing guard unchanged; ' else 'THE SIGNING GUARD CHANGED; ' end;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into v_x from pg_trigger
@@ -278,6 +278,10 @@ begin
   j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
   perform public.text_log_result((j->'send'->>'log_id')::uuid, null, 'Texting is not set up');
   out := out || 'a failed send: the log says why: ' || ((select status = 'failed' and error = 'Texting is not set up' from public.text_log where id = (j->'send'->>'log_id')::uuid)) || '; ';
+  j2 := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
+  j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
+  out := out || 'asked again after the first text failed: it goes again; once it has gone, not again: ' || (j2->'send'->>'body' like 'Just sold in Rbvale:%' and j->>'ok' = 'true' and j->'send' = 'null'::jsonb) || '; ';
+  perform public.text_log_result((j2->'send'->>'log_id')::uuid, 'rb-mm-4', null);
   update public.report_texts set asked_at = now() - interval '8 days' where signup_id = se;
   update public.report_texts set proven_at = null where signup_id = sc;   -- as if Tim's rows were busy at the check: the run writes it
   -- the checked request on sa (Rbhill): new sales reached the library since its last text
@@ -307,6 +311,7 @@ begin
   -- the site's cap: 50 texts a day (Tim told once)
   insert into public.text_log (to_norm, body, purpose, status) select '+64290000000', 'rb', 'rb_test', 'queued' from generate_series(1, greatest(0, 50 - (select count(*) from public.text_log
     where created_at > now() - interval '1 day' and status in ('queued', 'sent'))));
+  update public.offer_hits set at = at - interval '2 days' where kind = 'report_texts' and net = 'sig:' || se::text;   -- se asked 3 times today above
   update public.report_texts set status = 'checked', checked_at = now() where signup_id = se;
   update public.report_texts set mobile = '029 9999 9706', mobile_e164 = '+642999999706' where signup_id = se;
   j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9707"}');
@@ -337,6 +342,11 @@ begin
   j := public.report_texts_reply('rb-reply-3', '+642999999703', 'Please stop texting me after Friday');
   out := out || 'any other reply: Tim told (his email, the number, the words, who has it), nothing stopped: ' || (j->>'stop' = 'false' and j->>'tell_tim' = 'true'
     and j->>'from' = '+642999999703' and j->>'words' = 'Please stop texting me after Friday' and jsonb_array_length(j->'who') = 1) || '; ';
+  j2 := public.report_texts_reply('rb-reply-3', '+642999999703', 'Please stop texting me after Friday');
+  perform public.report_texts_reply_told((j2->>'log_id')::uuid);
+  out := out || 'read again before his email went: told again (his email failed); once told, never again: ' || (j2->>'tell_tim' = 'true' and j2->>'log_id' = j->>'log_id'
+    and public.report_texts_reply('rb-reply-3', '+642999999703', 'x')->>'again' = 'true'
+    and (select count(*) from public.text_log where status = 'reply' and provider_id = 'rb-reply-3') = 1) || '; ';
   ok := true;
   begin perform public.report_texts_reply('rb reply; drop', '+642999999703', 'x'); ok := false; exception when others then ok := ok and sqlerrm = 'Not a reply id'; end;
   out := out || 'a reply id that isn''t one refused: ' || ok || '; ';

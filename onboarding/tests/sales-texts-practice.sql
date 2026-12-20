@@ -279,7 +279,8 @@ begin
   ent := btrim(coalesce(p->>'suburb', ''));
   if ent = '' or not (ent = any (public.report_text_entries(rows_))) then raise exception 'Please choose a suburb from the list'; end if;
   newnum := r.id is null or r.mobile_e164 <> e164;
-  first_ := newnum or r.suburb is null or r.status in ('stopped', 'unchecked');
+  first_ := newnum or r.suburb is null or r.status in ('stopped', 'unchecked')
+    or (r.status = 'waiting' and not exists (select 1 from public.text_log x where x.ref_kind = 'report_texts' and x.ref_id = r.id and x.to_norm = e164 and x.status <> 'failed'));
   if first_ then
     if exists (select 1 from public.text_log x where x.to_norm = e164 and x.purpose in ('report_first', 'report_call') and x.status <> 'failed' and x.created_at > now() - interval '1 day') then
       return jsonb_build_object('ok', false, 'reason', 'texted_today');
@@ -379,13 +380,17 @@ begin
 end $$;
 
 create function public.report_texts_reply(p_reply text, p_from text, p_words text) returns jsonb language plpgsql security definer set search_path = public as $$
-declare fr text := coalesce(public.report_text_e164(p_from), case when coalesce(p_from, '') ~ '^\+?[0-9]{3,20}$' then p_from end, '0');
+declare g public.text_log; fr text := coalesce(public.report_text_e164(p_from), case when coalesce(p_from, '') ~ '^\+?[0-9]{3,20}$' then p_from end, '0');
   w text := left(coalesce(p_words, ''), 1600); lid uuid; stop_ boolean; n int := 0;
 begin
   if coalesce(p_reply, '') !~ '^[A-Za-z0-9._:-]{1,100}$' then raise exception 'Not a reply id'; end if;
   insert into public.text_log (to_norm, body, purpose, provider_id, status) values (fr, w, 'reply', p_reply, 'reply')
   on conflict (provider_id) where status = 'reply' do nothing returning id into lid;
-  if lid is null then return jsonb_build_object('ok', true, 'again', true); end if;
+  if lid is null then
+    select * into g from public.text_log where provider_id = p_reply and status = 'reply';
+    if g.error is not null then return jsonb_build_object('ok', true, 'again', true); end if;
+    lid := g.id; w := g.body; fr := g.to_norm;
+  end if;
   stop_ := regexp_replace(upper(btrim(w)), '\s+', ' ', 'g') ~ '^(STOP|STOP ALL|UNSUBSCRIBE|END|CANCEL|QUIT)[.!]?$';
   if stop_ then
     update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'reply', pending_to = null where mobile_e164 = fr and status <> 'stopped';
@@ -393,10 +398,14 @@ begin
     update public.text_log set error = 'STOP: ' || n || ' stopped' where id = lid;
     return jsonb_build_object('ok', true, 'stop', true, 'stopped', n);
   end if;
-  return jsonb_build_object('ok', true, 'stop', false, 'tell_tim', true, 'tim_email', (select nullif(x.email, '') from public.site_profile x where x.id), 'from', fr, 'words', w,
+  return jsonb_build_object('ok', true, 'stop', false, 'tell_tim', true, 'log_id', lid, 'tim_email', (select nullif(x.email, '') from public.site_profile x where x.id), 'from', fr, 'words', w,
     'who', (select coalesce(jsonb_agg(jsonb_build_object('name', s.first_name || ' ' || s.last_name, 'lead_id', s.lead_id) order by s.created_at), '[]'::jsonb)
               from public.report_texts r join public.report_signups s on s.id = r.signup_id where r.mobile_e164 = fr));
 end $$;
+
+create function public.report_texts_reply_told(p_id uuid) returns void language sql security definer set search_path = public as $$
+  update public.text_log set error = 'Tim told by email' where id = p_id and status = 'reply' and error is null
+$$;
 
 insert into public.app_secrets (name, value)
   values ('report_texts_cron', replace(gen_random_uuid()::text, '-', '') || replace(gen_random_uuid()::text, '-', ''))
@@ -554,10 +563,10 @@ revoke all on function public.report_text_e164(text), public.report_text_gsm(tex
   public.report_text_queue(uuid, text, text, text, text, timestamptz), public.report_text_cap(), public.report_texts_state(uuid), public.report_text_proven(uuid)
   from public, anon, authenticated;
 revoke all on function public.report_public_texts(text, text, jsonb), public.report_public_text_open(text, text), public.report_texts_run(),
-  public.report_texts_reply(text, text, text), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text)
+  public.report_texts_reply(text, text, text), public.report_texts_reply_told(uuid), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text)
   from public, anon, authenticated;
 grant execute on function public.report_public_texts(text, text, jsonb), public.report_public_text_open(text, text), public.report_texts_run(),
-  public.report_texts_reply(text, text, text), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text)
+  public.report_texts_reply(text, text, text), public.report_texts_reply_told(uuid), public.report_texts_secret(), public.text_log_queue(jsonb), public.text_log_result(uuid, text, text)
   to service_role;
 
   -- ── applying 071 changes nothing stored, and no other function, trigger or policy ──
@@ -586,7 +595,7 @@ grant execute on function public.report_public_texts(text, text, jsonb), public.
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname not in ('report_public_signup', 'report_public_report', 'agent_report_signups', 'report_text_e164', 'report_text_gsm', 'report_text_code', 'report_text_link',
        'report_texts_ask', 'report_text_entries', 'report_text_subs', 'report_text_sold', 'report_text_queue', 'report_text_cap', 'report_texts_state', 'report_text_proven',
-       'report_public_texts', 'report_public_text_open', 'report_texts_run', 'report_texts_reply', 'report_texts_secret', 'text_log_queue', 'text_log_result');
+       'report_public_texts', 'report_public_text_open', 'report_texts_run', 'report_texts_reply', 'report_texts_reply_told', 'report_texts_secret', 'text_log_queue', 'text_log_result');
   out := out || case when v_x = others_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
   out := out || case when md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before then 'signing guard unchanged; ' else 'THE SIGNING GUARD CHANGED; ' end;
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into v_x from pg_trigger
@@ -794,6 +803,10 @@ grant execute on function public.report_public_texts(text, text, jsonb), public.
   j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
   perform public.text_log_result((j->'send'->>'log_id')::uuid, null, 'Texting is not set up');
   out := out || 'a failed send: the log says why: ' || ((select status = 'failed' and error = 'Texting is not set up' from public.text_log where id = (j->'send'->>'log_id')::uuid)) || '; ';
+  j2 := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
+  j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
+  out := out || 'asked again after the first text failed: it goes again; once it has gone, not again: ' || (j2->'send'->>'body' like 'Just sold in Rbvale:%' and j->>'ok' = 'true' and j->'send' = 'null'::jsonb) || '; ';
+  perform public.text_log_result((j2->'send'->>'log_id')::uuid, 'rb-mm-4', null);
   update public.report_texts set asked_at = now() - interval '8 days' where signup_id = se;
   update public.report_texts set proven_at = null where signup_id = sc;   -- as if Tim's rows were busy at the check: the run writes it
   -- the checked request on sa (Rbhill): new sales reached the library since its last text
@@ -823,6 +836,7 @@ grant execute on function public.report_public_texts(text, text, jsonb), public.
   -- the site's cap: 50 texts a day (Tim told once)
   insert into public.text_log (to_norm, body, purpose, status) select '+64290000000', 'rb', 'rb_test', 'queued' from generate_series(1, greatest(0, 50 - (select count(*) from public.text_log
     where created_at > now() - interval '1 day' and status in ('queued', 'sent'))));
+  update public.offer_hits set at = at - interval '2 days' where kind = 'report_texts' and net = 'sig:' || se::text;   -- se asked 3 times today above
   update public.report_texts set status = 'checked', checked_at = now() where signup_id = se;
   update public.report_texts set mobile = '029 9999 9706', mobile_e164 = '+642999999706' where signup_id = se;
   j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9707"}');
@@ -853,6 +867,11 @@ grant execute on function public.report_public_texts(text, text, jsonb), public.
   j := public.report_texts_reply('rb-reply-3', '+642999999703', 'Please stop texting me after Friday');
   out := out || 'any other reply: Tim told (his email, the number, the words, who has it), nothing stopped: ' || (j->>'stop' = 'false' and j->>'tell_tim' = 'true'
     and j->>'from' = '+642999999703' and j->>'words' = 'Please stop texting me after Friday' and jsonb_array_length(j->'who') = 1) || '; ';
+  j2 := public.report_texts_reply('rb-reply-3', '+642999999703', 'Please stop texting me after Friday');
+  perform public.report_texts_reply_told((j2->>'log_id')::uuid);
+  out := out || 'read again before his email went: told again (his email failed); once told, never again: ' || (j2->>'tell_tim' = 'true' and j2->>'log_id' = j->>'log_id'
+    and public.report_texts_reply('rb-reply-3', '+642999999703', 'x')->>'again' = 'true'
+    and (select count(*) from public.text_log where status = 'reply' and provider_id = 'rb-reply-3') = 1) || '; ';
   ok := true;
   begin perform public.report_texts_reply('rb reply; drop', '+642999999703', 'x'); ok := false; exception when others then ok := ok and sqlerrm = 'Not a reply id'; end;
   out := out || 'a reply id that isn''t one refused: ' || ok || '; ';
