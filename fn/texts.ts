@@ -37,6 +37,8 @@ export const MAX_LEN = 306;   // two SMS parts of GSM characters
 export const NOT_SET_UP = "Texting is not set up (MESSAGENET_API_KEY or MESSAGENET_API_SECRET missing)";
 export const TIMED_OUT = "No answer from MessageMedia within 15 seconds: the text may still arrive";
 export const NOT_LOGGED = "Not sent: its log row could not be made";
+// (third review) MessageMedia took the batch but its answer had no message with this text's reference: never matched by place
+export const UNMATCHED = "MessageMedia took the batch but gave no answer for this text: it may still arrive";
 export const TIMEOUT_MS = 15000;
 export const BATCH = 100;   // MessageMedia takes at most 100 messages in one POST /v1/messages, and gives at most 100 replies a GET
 class TimedOut extends Error {}
@@ -88,9 +90,10 @@ export async function sendText(c: TextClient, m: TextMsg): Promise<SendResult> {
 }
 
 // (second review) several texts: each logged (its row queued first when it has none), then sent together, up to 100 in one POST. Each
-// message carries its log row's id as its reference (metadata.ref), and each answer is matched back by it (else by its place). Answers
-// one result for each message, in order. Never throws. A batch MessageMedia refuses: each text in it failed, with why; a batch with no
-// answer within 15 seconds: each unknown (it may still arrive), never failed.
+// message carries its log row's id as its reference (metadata.ref), and each answer is matched back by it only (third review: never by its
+// place; a text with no answer of its own is unknown, with no message id). Answers one result for each message, in order. Never throws. A
+// batch MessageMedia refuses: each text in it failed, with why; a batch with no answer within 15 seconds: each unknown (it may still
+// arrive), never failed.
 export async function sendTexts(c: TextClient, ms: TextMsg[]): Promise<SendResult[]> {
   const out: SendResult[] = new Array(ms.length);
   const done = async (id: string, pid: string | null, err: string | null, unknown?: boolean) => { try { await c.db.result(id, pid, err, unknown === true); } catch (_) { /* the answer stands */ } };
@@ -118,10 +121,10 @@ export async function sendTexts(c: TextClient, ms: TextMsg[]): Promise<SendResul
         continue;
       }
       const back: any[] = j && Array.isArray(j.messages) ? j.messages : [];
-      for (let n = 0; n < part.length; n++) {
-        const p = part[n];
-        const x = back.find((b) => b && b.metadata && b.metadata.ref === p.id) || (back.length === part.length ? back[n] : null);
-        const pid = x && typeof x.message_id === "string" ? x.message_id.slice(0, 100) : null;
+      for (const p of part) {
+        const x = back.find((b) => b && b.metadata && b.metadata.ref === p.id.slice(0, 40));   // (third review) by our reference only
+        if (!x) { await done(p.id, null, UNMATCHED, true); out[p.i] = { ok: false, unknown: true, error: UNMATCHED, log_id: p.id }; continue; }
+        const pid = typeof x.message_id === "string" ? x.message_id.slice(0, 100) : null;
         await done(p.id, pid, null);
         out[p.i] = { ok: true, provider_id: pid || undefined, log_id: p.id };
       }
@@ -134,21 +137,23 @@ export async function sendTexts(c: TextClient, ms: TextMsg[]): Promise<SendResul
 }
 
 // the replies waiting at MessageMedia (not yet confirmed), one page (MessageMedia gives at most 100 a GET). full: a whole page came, so
-// more may be waiting once these are confirmed. Not set up, or a fault: none (the next run asks again).
-export async function readReplyPage(c: TextClient): Promise<{ replies: Reply[]; full: boolean }> {
-  if (!textsReady(c.env)) return { replies: [], full: false };
+// more may be waiting once these are confirmed. Not set up, or a fault: none (the next run asks again), and (third review) ok false, so
+// the door never takes a fault for a clean read.
+export async function readReplyPage(c: TextClient): Promise<{ replies: Reply[]; full: boolean; ok: boolean }> {
+  if (!textsReady(c.env)) return { replies: [], full: false, ok: false };
   try {
     const r = await call(c, "/v1/replies", { method: "GET" });
-    if (!r.ok) return { replies: [], full: false };
+    if (!r.ok) return { replies: [], full: false, ok: false };
     const j: any = await r.json();
-    const list = j && Array.isArray(j.replies) ? j.replies : [];
+    if (!j || !Array.isArray(j.replies)) return { replies: [], full: false, ok: false };
+    const list = j.replies;
     const ID = /^[A-Za-z0-9._:-]{1,100}$/, UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-    return { full: list.length >= BATCH, replies: list.filter((x: any) => x && typeof x.reply_id === "string" && ID.test(x.reply_id))
+    return { ok: true, full: list.length >= BATCH, replies: list.filter((x: any) => x && typeof x.reply_id === "string" && ID.test(x.reply_id))
       .slice(0, BATCH).map((x: any) => ({ id: x.reply_id, from: String(x.source_number ?? "").slice(0, 20), words: String(x.content ?? "").slice(0, 1600), at: typeof x.date_received === "string" ? x.date_received : null,
         // the text it answers: MessageMedia's id of our message, and the reference we put in its metadata (our log row's id)
         message_id: typeof x.message_id === "string" && ID.test(x.message_id) ? x.message_id : null,
         ref: x.metadata && typeof x.metadata.ref === "string" && UUID.test(x.metadata.ref) ? x.metadata.ref : null })) };
-  } catch (_) { return { replies: [], full: false }; }
+  } catch (_) { return { replies: [], full: false, ok: false }; }
 }
 export async function readReplies(c: TextClient): Promise<Reply[]> { return (await readReplyPage(c)).replies; }
 // replies handled: confirmed, so MessageMedia never gives them again

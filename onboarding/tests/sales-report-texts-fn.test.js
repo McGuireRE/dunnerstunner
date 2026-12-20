@@ -27,7 +27,8 @@ const path = require('path'), fs = require('fs');
     if (apiMode === 'throw') throw new Error('network down ' + KEY);
     if (apiMode === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))));
     if (apiMode === 'bad') return new Response(JSON.stringify({ message: 'Invalid destination ' + SEC }), { status: 400 });
-    if (u.pathname === '/v1/messages' && init.method === 'POST') return new Response(JSON.stringify({ messages: [{ message_id: 'rb-mm-' + api.length, status: 'queued' }] }), { status: 202 });
+    // MessageMedia answers each message with the metadata it was given (our reference)
+    if (u.pathname === '/v1/messages' && init.method === 'POST') return new Response(JSON.stringify({ messages: body.messages.map(m => ({ message_id: 'rb-mm-' + api.length, status: 'queued', metadata: m.metadata })) }), { status: 202 });
     if (u.pathname === '/v1/replies' && init.method === 'GET') return new Response(JSON.stringify({ replies }), { status: 200 });
     if (u.pathname === '/v1/replies/confirmed' && init.method === 'POST') return new Response('{}', { status: 200 });
     return new Response('{}', { status: 404 });
@@ -125,6 +126,27 @@ const path = require('path'), fs = require('fs');
     const pg = await T.readReplyPage({ env: goodEnv, db: tdb, fetch: pageFetch, timeoutMs: 50 });
     const pg2 = await T.readReplyPage(client());
     expect(pg.full === true && pg.replies.length === 100 && pg2.full === false, '(second review) readReplyPage: a page of 100 is full (more may wait), a shorter one is not');
+    // (third review) answers matched by our reference only, never by place: answers that carry no reference leave each text unknown, with
+    // no message id; one with the right reference is matched even among others
+    const noRef = async (url, init) => { const body = JSON.parse(init.body); return new Response(JSON.stringify({ messages: body.messages.map((m, n) => ({ message_id: 'rb-pos-' + n })) }), { status: 202 }); };
+    logs = [];
+    const ru = await T.sendTexts({ env: goodEnv, db: tdb, fetch: noRef, timeoutMs: 50 }, ms.slice(0, 3));
+    expect(ru.every(r => r.ok === false && r.unknown === true && r.error === T.UNMATCHED && !r.provider_id) && logs.length === 3 && logs.every(l => l[2] === null && l[3] === T.UNMATCHED && l[4] === true),
+      '(third review) sendTexts: answers with no reference are never matched by place: each text unknown, no message id: ' + JSON.stringify(logs));
+    const oneRef = async (url, init) => { const body = JSON.parse(init.body); return new Response(JSON.stringify({ messages: [{ message_id: 'rb-one', metadata: body.messages[1].metadata }, { message_id: 'rb-stray' }] }), { status: 202 }); };
+    logs = [];
+    const r1 = await T.sendTexts({ env: goodEnv, db: tdb, fetch: oneRef, timeoutMs: 50 }, ms.slice(0, 3));
+    expect(r1[1].ok === true && r1[1].provider_id === 'rb-one' && r1[0].unknown === true && r1[2].unknown === true && !logs.some(l => l[2] === 'rb-stray'),
+      '(third review) sendTexts: the one answer with its reference matched; the others unknown, the stray answer never given to anyone');
+    // (third review) a reply page that could not be read says so (ok false), never taken for a clean read
+    apiMode = 'throw';
+    const pf = await T.readReplyPage(client());
+    apiMode = 'bad';
+    const pb = await T.readReplyPage(client());
+    apiMode = 'ok';
+    const pn = await T.readReplyPage(client(envOf({})));
+    const pk = await T.readReplyPage(client());
+    expect(pf.ok === false && pb.ok === false && pn.ok === false && pk.ok === true && pk.full === false, '(third review) readReplyPage: a fault, a refusal or no secrets: ok false; a page read: ok true');
     void keepF;
   }
 
@@ -140,7 +162,7 @@ const path = require('path'), fs = require('fs');
     if (fn === 'report_public_report') return { data: { ok: true, first_name: 'Jo', rows: [], groups: [], look: {}, more: {}, texts: state('none') }, error: null };
     if (fn === 'report_public_texts') {
       if (args.p.stop) return { data: { ok: true, texts: state('stopped'), send: null }, error: null };
-      if (args.p.call) return { data: { ok: true, mobile: args.p.mobile || null, checked: false, send: args.p.mobile ? { log_id: 'rb-log-call', to: '+642999999902', body: 'Thanks Jo. Tim McGuire will call you on this number soon.' } : null }, error: null };
+      if (args.p.call) return { data: { ok: true, mobile: args.p.mobile || null, checked: false, send: args.p.mobile && args.p.ready !== 'false' ? { log_id: 'rb-log-call', to: '+642999999902', body: 'Thanks Jo. Tim McGuire will call you on this number soon.' } : null }, error: null };
       return { data: { ok: true, texts: state('waiting'), send: { log_id: 'rb-log-1', to: '+642999999901', body: 'Just sold in Rbvale: 9 Rbsample Road, $655,000.' } }, error: null };
     }
     if (fn === 'report_public_text_open') return args.p_code === 'Rb_code-0001' ? { data: { ok: true, token: TOK }, error: null } : { data: { ok: false, reason: 'closed' }, error: null };
@@ -307,7 +329,7 @@ const path = require('path'), fs = require('fs');
   // "Ask Tim to call me" with a mobile
   reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json();
   const ci = calls.findIndex(c => c[0] === 'report_public_texts'), mi = calls.findIndex(c => c[0] === 'report_public_more');
-  expect(ci >= 0 && mi > ci && JSON.stringify(calls[ci][1].p) === JSON.stringify({ call: 'true', mobile: '029 9999 9902' }) && !('mobile' in calls[mi][1].p), 'more: the mobile kept first (report_public_texts, call), never passed to report_public_more');
+  expect(ci >= 0 && mi > ci && JSON.stringify(calls[ci][1].p) === JSON.stringify({ call: 'true', mobile: '029 9999 9902', ready: 'true' }) && !('mobile' in calls[mi][1].p), 'more: the mobile kept first (report_public_texts, call), never passed to report_public_more');
   expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && j.mobile.checked === false && sent.length === 1 && sent[0].purpose === 'report_call' && sent[0].log_id === 'rb-log-call', 'more: the call saved, then its one text sent');
   const cm = mails.find(m => m[0] === 'sales_report_call');
   expect(cm && cm[1].html.includes('tel:02999999902') && cm[1].html.includes('(not checked yet)'), 'more: Tim\'s email gives the number, "not checked yet"');
@@ -336,7 +358,12 @@ const path = require('path'), fs = require('fs');
   reset(); r = await h0(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'report', token: TOK }) })); j = await r.json();
   expect(j.texts.on === false, 'no texting engine: the card is off');
   reset(); r = await h0(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }) })); j = await r.json();
-  expect(j.ok && calls.some(c => c[0] === 'text_log_result' && c[1].p_id === 'rb-log-call' && /not set up/.test(c[1].p_error)), 'no texting engine: the call is saved and its text row says "not set up"');
+  expect(j.ok && calls.some(c => c[0] === 'report_public_texts' && c[1].p.ready === 'false') && !calls.some(c => c[0] === 'text_log_result') && calls.some(c => c[0] === 'report_public_more'),
+    '(third review) no texting engine: the call is saved, the database told texting is not ready (so no text is queued and no words are kept with the call)');
+  // (third review) the secrets missing (ready false): the same, the call goes on with no text
+  reset(); ready = false; r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json(); ready = true;
+  expect(j.ok && calls.some(c => c[0] === 'report_public_texts' && c[1].p.ready === 'false') && !sent.length && !calls.some(c => c[0] === 'text_log_result') && j.mobile.mobile === '029 9999 9902',
+    '(third review) more: texting secrets missing: the database is told not ready, no text, the call still goes to Tim');
 
   // (second review) the card: a number this request texted before (no second text): said so; a failed first text says no text went
   answer.report_public_texts = { data: { ok: true, texts: state('waiting', { texted: true }), send: null, already_texted: true }, error: null };
@@ -373,13 +400,51 @@ const path = require('path'), fs = require('fs');
     const paged = { ready: () => true, send: async () => ({ ok: true }), replies: async () => [], confirm: async (ids) => { confirmed.push(...ids); return true; },
       replyPage: async () => { const p = pagesQ.shift() || []; return { replies: p, full: p.length >= 100 }; } };
     answer.report_texts_reply = (a) => ({ data: { ok: true, again: true }, error: null });
-    const hp = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { }, texts: paged });
+    const hp = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); }, texts: paged });
     reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
     expect(j.pages === 2 && j.read === 102 && confirmed.length === 102 && j.starved === false, '(second review) texts_replies: a full page confirmed, then the next page read: ' + JSON.stringify(j));
     pagesQ = [mk(100, 'rb-pc', false), mk(2, 'rb-pd', true)];
     delete answer.report_texts_reply;
     reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
     expect(j.pages === 1 && j.starved === true && j.others === 100 && !confirmed.length, '(second review) texts_replies: a full page of replies that are not ours: stops, says starved (ours may be behind them)');
+
+    // (third review) starved reaches Tim: the state kept in the database (texts held), his email once a day through the one sender; a clean
+    // read lifts it; 10 full pages are starved too; a page that could not be read says nothing
+    let told = true, stateCalls = [];
+    answer.report_texts_replies_state = (a) => { stateCalls.push(a.p_state); return { data: a.p_state === 'starved' ? Object.assign({ ok: true, held: true, tell_tim: told }, told ? { tim_email: 'rb-agent@example.com' } : {}) : { ok: true, held: false }, error: null }; };
+    pagesQ = [mk(100, 'rb-pe', false)];
+    reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    { const em = mails.find(m => m[0] === 'sales_report_texts_starved');
+      expect(j.starved === true && j.held === true && j.told_starved === true && JSON.stringify(stateCalls) === '["starved"]' && mails.length === 1 && em && em[1].to === 'rb-agent@example.com'
+        && /buried among the other replies on your MessageNet account/.test(em[1].html) && /a STOP from someone may be missed/.test(em[1].html) && /sub-account just for the portal/.test(em[1].html)
+        && /sends no new texts until/.test(em[1].html) && /once a day at most/.test(em[1].html) && !/\u2014|\u2013/.test(em[1].html + em[1].subject),
+        '(third review) texts_replies: starved: held in the database and Tim emailed in plain words (buried replies, a STOP may be missed, the sub-account fixes it): ' + JSON.stringify(j)); }
+    told = false; stateCalls = []; pagesQ = [mk(100, 'rb-pf', false)];
+    reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    expect(j.starved === true && j.held === true && j.told_starved === false && !mails.length && JSON.stringify(stateCalls) === '["starved"]', '(third review) texts_replies: starved again the same day: held, no second email');
+    told = true; stateCalls = []; pagesQ = [mk(100, 'rb-pg', false)];
+    const hm = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); throw new Error('SMTP down'); }, texts: paged });
+    reset(); r = await hm(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    expect(j.starved === true && j.told_starved === false && JSON.stringify(stateCalls) === '["starved","unsent"]', '(third review) texts_replies: Tim\'s email failed: the day\'s mark let go, so the next starved read tells him: ' + JSON.stringify(stateCalls));
+    stateCalls = []; pagesQ = Array.from({ length: 12 }, (_, k) => mk(100, 'rb-ten' + k + '-', true));
+    answer.report_texts_reply = (a) => ({ data: { ok: true, again: true }, error: null });
+    reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    delete answer.report_texts_reply;
+    expect(j.pages === 10 && j.confirmed === 1000 && j.starved === true && JSON.stringify(stateCalls) === '["starved"]' && mails.some(m => m[0] === 'sales_report_texts_starved'),
+      '(third review) texts_replies: ten full pages in one run: starved too (more wait behind them): ' + JSON.stringify(j));
+    stateCalls = []; pagesQ = [mk(3, 'rb-ph', false)];
+    reset(); r = await hp(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    expect(j.clean === true && j.starved === false && j.held === false && JSON.stringify(stateCalls) === '["clean"]' && !mails.length, '(third review) texts_replies: a read that reaches the end of the list is clean: the hold lifted');
+    stateCalls = [];
+    const broken = Object.assign({}, paged, { replyPage: async () => ({ replies: [], full: false, ok: false }) });
+    const hb = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { }, texts: broken });
+    reset(); r = await hb(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json();
+    expect(j.clean === false && j.starved === false && !stateCalls.length, '(third review) texts_replies: a page that could not be read is neither clean nor starved (the hold stays as it is)');
+    delete answer.report_texts_replies_state;
+    // the daily run while held: nothing sent, even if texts came back
+    answer.report_texts_run = { data: { on: true, held: true, texts: [{ log_id: 'rb-run-h', to: '+642999999901', body: 'Just sold in Rbvale' }], unchecked: 0, proven: 0 }, error: null };
+    reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json(); delete answer.report_texts_run;
+    expect(j.ok === true && j.held === true && j.sent === 0 && !sent.length, '(third review) texts_run: held (replies starved): nothing sent');
   }
   answer.report_texts_reply = (a) => ({ data: { ok: true, stop: true, matched: true, stopped: 1, tell_tim: true, log_id: 'rb-log-w', tim_email: 'rb-agent@example.com', from: a.p_from, words: a.p_words, who: [{ name: 'Jo Rbtest', lead_id: SID }] }, error: null });
   inbox = [{ id: 'rb-w1', from: '+642999999901', words: 'Please stop texting me thanks', at: null, ...ours }];

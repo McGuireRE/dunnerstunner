@@ -23,7 +23,9 @@
 //            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts
 //            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
 //            run sends them); texts_replies reads replies, page after page: a STOP stops that number at once, and a stop with more
-//            words than the bare one, and any other reply, is emailed to Tim once.
+//            words than the bare one, and any other reply, is emailed to Tim once. (third review) A read that is starved (a full page of
+//            replies that are not ours, or 10 full pages in one run: ours may be buried, so a STOP may be missed) holds every new text in
+//            the database (report_texts_replies_state) and emails Tim once a day at most; the first read that comes back clean lifts it.
 // The caller's network is read as offer-public reads it (netOf), then an IPv6 address is cut to its /64 (reportNet), so one home or
 // phone network can't dodge the per-network limits by changing the end of its address; a sign-up from IPv6 also carries its /48
 // (reportWide), a second daily key (20 a /48 a day) so a caller given a whole /48 can't step from /64 to /64. The email is checked
@@ -107,7 +109,7 @@ export type Deps = {
     send: (m: TextMsg) => Promise<SendResult>;                        // sendText: logs the answer in text_log, never throws (unknown: a timeout)
     sendMany?: (ms: TextMsg[]) => Promise<SendResult[]>;               // (second review) sendTexts: up to 100 in one POST, one answer each
     replies: () => Promise<Reply[]>;                                   // readReplies
-    replyPage?: () => Promise<{ replies: Reply[]; full: boolean }>;    // (second review) readReplyPage: full when 100 came (more may wait)
+    replyPage?: () => Promise<{ replies: Reply[]; full: boolean; ok?: boolean }>;   // (second review) readReplyPage: full when 100 came (more may wait); (third review) ok false: a fault
     confirm: (ids: string[]) => Promise<boolean>;                      // confirmReplies
   };
   // (second review) the daily run's clock: it starts a batch only when the batch's longest wait (sendWaitMs, the engine's 15 seconds)
@@ -214,6 +216,18 @@ export function textsCapEmail(): { subject: string; html: string } {
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
+// (third review) Tim's one email of a day when the replies to the portal's texts may be buried among other replies on the MessageNet
+// account (starved): a STOP may be missed, so no new text goes until the replies read cleanly again; a sub-account just for the portal fixes it
+export function starvedEmail(): { subject: string; html: string } {
+  return {
+    subject: "Sales report: replies to texts may be missed",
+    html: box(`<p>The Dunedin Sales Report reads the replies to its texts every 15 minutes. Just now it couldn't get to them all: replies to the portal's texts may be buried among the other replies on your MessageNet account (your own web-to-text and LockedOn replies), so a STOP from someone may be missed.</p>
+<p>To be safe, the report sends no new texts until it can read its replies cleanly again. It keeps reading them, and starts texting again by itself once it can.</p>
+<p>The fix is a MessageNet sub-account just for the portal, with its own API key. Once you have made it in MessageNet, ask for the portal's texting key to be changed to the new one. Nothing else changes.</p>
+<p>This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
 // (071) a reply to a text that is not a stop: Tim's one email with the number, the words and who has that number
 export function replyEmail(r: any): { subject: string; html: string } {
   r = r && typeof r === "object" ? r : {};
@@ -296,7 +310,8 @@ export function makeHandler(d: Deps) {
     const { data, error } = await rpc("report_texts_run", {});
     if (error || !data) return { ok: false, reason: "error" };
     if (data.on !== true) return { ok: true, on: false, sent: 0, failed: 0 };
-    const list = (Array.isArray(data.texts) ? data.texts : []).filter((q: any) => q && typeof q === "object" && typeof q.log_id === "string");
+    const held = data.held === true;   // (third review) the replies read last were starved: nothing is sent
+    const list = (held || !Array.isArray(data.texts) ? [] : data.texts).filter((q: any) => q && typeof q === "object" && typeof q.log_id === "string");
     let sent = 0, failed = 0, unknown = 0, k = 0;
     for (; k < list.length; k += size) {
       if (now() - t0 + wait > budget) break;
@@ -315,7 +330,7 @@ export function makeHandler(d: Deps) {
     const later = list.slice(k);
     await Promise.all(later.map((q: any) => rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: RUN_LATER })));
     if (data.tell_tim === true) await tellTextsCap(data.tim_email);
-    return { ok: true, on: true, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
+    return { ok: true, on: true, held, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
   };
   // replies: each logged once; a stop is done in the database; a stop with more than the bare word, and any other reply, is emailed to
   // Tim, then marked told. Only replies fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told
@@ -324,19 +339,26 @@ export function makeHandler(d: Deps) {
   // use the same account). (second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a time, so after ours are
   // confirmed a full page is read again (at most REPLY_PAGES). A full page with none of ours handled would come back the same: the run
   // stops there and says starved (on a shared account, replies that are not ours can hide ours: SALES-TEXTS-PLAN.md section 4).
+  // (third review) Starved also after 10 full pages in one run. The state goes to the database (report_texts_replies_state): starved holds
+  // every new text and hands over Tim's email once a day (sent here through the one sender; when it can't go, the mark is let go so the
+  // next starved read tells him); a read that reaches the end of the list (a page that is not full) is clean and lifts the hold. A page
+  // that could not be read (a fault) says neither.
   const readTextReplies = async () => {
-    let read = 0, stops = 0, told = 0, waiting = 0, others = 0, pages = 0, starved = false, confirmed = 0;
+    let read = 0, stops = 0, told = 0, waiting = 0, others = 0, pages = 0, starved = false, clean = false, confirmed = 0;
     while (pages < REPLY_PAGES) {
       pages++;
-      const pg = d.texts!.replyPage ? await d.texts!.replyPage() : await d.texts!.replies().then((r) => ({ replies: r, full: r.length >= 100 }));
+      const pg = d.texts!.replyPage ? await d.texts!.replyPage() : await d.texts!.replies().then((r) => ({ replies: r, full: r.length >= 100, ok: true }));
+      if (pg.ok === false) break;   // (third review) a fault: nothing known about what waits
       const list = Array.isArray(pg.replies) ? pg.replies : [];
       read += list.length;
       const done: string[] = [];
+      let mine = 0;   // (third review) replies on this page that are ours (handled or not)
       for (const r of list) {
         if (!r.message_id && !r.ref) { others++; continue; }
         const { data, error } = await rpc("report_texts_reply", { p_reply: r.id, p_from: r.from, p_words: r.words, p_message: r.message_id || null, p_ref: r.ref || null });
-        if (error || !data || data.ok !== true) { waiting++; continue; }
+        if (error || !data || data.ok !== true) { waiting++; mine++; continue; }
         if (data.ours === false) { others++; continue; }
+        mine++;
         if (data.again === true) { done.push(r.id); continue; }
         if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
         if (data.stop === true && data.matched === true) stops++;
@@ -351,9 +373,25 @@ export function makeHandler(d: Deps) {
       }
       const ok = done.length ? await d.texts!.confirm(done) : false;
       if (ok) confirmed += done.length;
-      if (pg.full !== true || !ok) { if (pg.full === true && !done.length) starved = true; break; }
+      if (pg.full !== true) { clean = true; break; }   // (third review) the end of the list reached: nothing is hidden
+      if (!ok) { if (!mine) starved = true; break; }   // a full page of replies that are not ours: the same page would come again
+      if (pages >= REPLY_PAGES) starved = true;   // (third review) ten full pages: more wait behind them
     }
-    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved };
+    // (third review) the state kept in the database, and Tim told once a day when starved
+    let held: boolean | null = null, toldStarved = false;
+    if (starved || clean) {
+      const st = await rpc("report_texts_replies_state", { p_state: starved ? "starved" : "clean" });
+      held = st.data && typeof st.data === "object" ? st.data.held === true : null;
+      if (starved && st.data && st.data.tell_tim === true) {
+        const to = typeof st.data.tim_email === "string" ? st.data.tim_email : "";
+        if (to) {
+          const m = starvedEmail();
+          try { await d.mail("sales_report_texts_starved", { to, subject: m.subject, html: m.html }); toldStarved = true; } catch (_) { /* logged by the sender */ }
+        }
+        if (!toldStarved) await rpc("report_texts_replies_state", { p_state: "unsent" });
+      }
+    }
+    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved, clean, held, told_starved: toldStarved };
   };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });
@@ -485,7 +523,8 @@ export function makeHandler(d: Deps) {
       // (071) a call: the mobile first (kept, and texted once with their code link when it isn't checked yet); none at all, refused
       let call: any = null;
       if (p.call) {
-        const c = await rpc("report_public_texts", { p_token: token, p_net: net, p: { call: "true", mobile: str(body.mobile, 40) } });
+        // (third review) ready: the door's texting secrets, so no call text (and no words kept with it) when they are missing
+        const c = await rpc("report_public_texts", { p_token: token, p_net: net, p: { call: "true", mobile: str(body.mobile, 40), ready: textsReady() ? "true" : "false" } });
         if (c.error) return json({ ok: false, error: plain(c.error.message || "") }, 400);
         if (!c.data) return json({ ok: false, reason: "error" });
         if (c.data.ok !== true) return json({ ok: false, reason: REASONS.includes(c.data.reason) ? c.data.reason : "closed" });
