@@ -5,8 +5,19 @@
 // Deployed like the others: a tiny index.ts imports this file's raw GitHub URL pinned to a commit, as `sales-report`.
 // Email: the one sender (shared.ts sendMail, logged in email_log): the person's link, and Tim's one email when someone asks him to call
 // (to the email on his profile, read from site_profile at run time).
+// Texts (071): the Texting engine (texts.ts), with the secrets MESSAGENET_API_KEY, MESSAGENET_API_SECRET and MESSAGENET_BASE set by
+// Tim in Supabase. Every text is logged in text_log through text_log_queue and text_log_result.
 import { admin, corsFor, sendMail } from "./shared.ts";
 import { makeHandler } from "./sales_report_handler.ts";
+import { confirmReplies, readReplies, sendText, textsReady, type TextClient } from "./texts.ts";
+
+const textClient: TextClient = {
+  env: (name) => Deno.env.get(name),
+  db: {
+    queue: async (row) => { const { data, error } = await admin().rpc("text_log_queue", { p: row }); if (error) throw new Error(error.message); return data as string; },
+    result: async (id, providerId, err) => { const { error } = await admin().rpc("text_log_result", { p_id: id, p_provider: providerId, p_error: err }); if (error) throw new Error(error.message); },
+  },
+};
 
 Deno.serve(makeHandler({
   cors: corsFor,   // only the onboarding site (packages.dunnerstunner.co.nz) and the portal (portal.dunnerstunner.co.nz) call this
@@ -19,4 +30,10 @@ Deno.serve(makeHandler({
     return out;
   },
   mail: async (kind, msg) => { await sendMail(admin(), null, kind, msg); },
+  texts: {
+    ready: () => textsReady(textClient.env),
+    send: (m) => sendText(textClient, m),
+    replies: () => readReplies(textClient),
+    confirm: (ids) => confirmReplies(textClient, ids),
+  },
 }));

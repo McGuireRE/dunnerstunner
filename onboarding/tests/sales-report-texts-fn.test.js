@@ -1,0 +1,285 @@
+// Tests of the sold-near-me texts at the door (migration 071, onboarding/SALES-TEXTS-PLAN.md): the Texting engine (fn/texts.ts) against
+// a fake MessageMedia API (no network: every call goes to the fake below), and the sales-report door's new actions with fakes for the
+// database and email (nothing is ever sent). Covers: the sign-up's 2-letter rule and the mobile no longer needed; the card (off without
+// the texting secrets, a stop always taken, only the card's fields passed, the first text sent with its log row, a failed send said
+// plainly, the limits passed on, the day's cap emailing Tim once); text_open (codes that aren't codes never reach the database, the
+// token back); the cron actions (no secret, a wrong or short secret, the run's texts sent, replies: a STOP confirmed, any other reply
+// emailed to Tim then marked told, a failed email left for the next run); "Ask Tim to call me" with a mobile (kept first, texted after
+// the call is saved, the text let go when it isn't, Tim's email says checked or not); and the practice block is the builder's output.
+const path = require('path'), fs = require('fs');
+(async () => {
+  const errs = [], out = {};
+  const expect = (ok, msg) => { if (!ok) errs.push(msg); };
+  const T = await import(path.join(__dirname, '..', '..', 'fn', 'texts.ts'));
+  const H = await import(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'));
+  const KEY = 'rbkey-not-real-0001', SEC = 'rbsecret-not-real-0002';
+  const envOf = (o) => (n) => o[n];
+  const goodEnv = envOf({ MESSAGENET_API_KEY: KEY, MESSAGENET_API_SECRET: SEC });
+
+  // ---- a fake MessageMedia: records each call, answers as the API does
+  let api = [], apiMode = 'ok', replies = [];
+  const fakeFetch = async (url, init) => {
+    const u = new URL(url), body = init && init.body ? JSON.parse(init.body) : null;
+    api.push({ url: String(url), method: init.method, auth: init.headers.Authorization, body });
+    if (apiMode === 'throw') throw new Error('network down ' + KEY);
+    if (apiMode === 'bad') return new Response(JSON.stringify({ message: 'Invalid destination ' + SEC }), { status: 400 });
+    if (u.pathname === '/v1/messages' && init.method === 'POST') return new Response(JSON.stringify({ messages: [{ message_id: 'rb-mm-' + api.length, status: 'queued' }] }), { status: 202 });
+    if (u.pathname === '/v1/replies' && init.method === 'GET') return new Response(JSON.stringify({ replies }), { status: 200 });
+    if (u.pathname === '/v1/replies/confirmed' && init.method === 'POST') return new Response('{}', { status: 200 });
+    return new Response('{}', { status: 404 });
+  };
+  let logs = [];
+  const tdb = {
+    queue: async (row) => { logs.push(['queue', row]); return 'rb-log-' + logs.length; },
+    result: async (id, pid, err) => { logs.push(['result', id, pid, err]); },
+  };
+  const client = (env) => ({ env: env || goodEnv, db: tdb, fetch: fakeFetch });
+
+  // ---- the engine on its own
+  expect(T.nzMobile('029 9999 9901') === '+642999999901' && T.nzMobile('+64 29 9999 9901') === '+642999999901' && T.nzMobile('(029) 9999-990') === '+64299999990'
+    && T.nzMobile('0299999') === null && T.nzMobile('09 999 9999') === null && T.nzMobile('+61 412 345 678') === null && T.nzMobile('029 9999 9901 x') === null && T.nzMobile(5) === null,
+    'nzMobile: NZ mobiles only (02x with 7 to 9 more digits, or +642), as the database reads them');
+  expect(T.gsm('Ōtepoti \u2018quoted\u2019 \u2014 dash\u00a0end \u{1F600}') === "Otepoti 'quoted' - dash end", 'gsm: macrons and curly quotes plain, a dash plain, anything else out');
+  expect(T.textsReady(goodEnv) && !T.textsReady(envOf({ MESSAGENET_API_KEY: KEY })) && !T.textsReady(envOf({ MESSAGENET_API_KEY: ' ', MESSAGENET_API_SECRET: SEC })) && !T.textsReady(envOf({})),
+    'textsReady: both secrets, or not set up');
+  api = []; logs = [];
+  let s = await T.sendText(client(), { to: '+642999999901', body: 'Just sold in Rbvale: 9 Rbsample Road, $655,000. Reply STOP to end.', purpose: 'report_first', ref_kind: 'report_texts', log_id: 'rb-log-a' });
+  expect(s.ok === true && s.provider_id === 'rb-mm-1' && api.length === 1 && api[0].url === 'https://api.messagemedia.com/v1/messages' && api[0].method === 'POST'
+    && api[0].auth === 'Basic ' + Buffer.from(KEY + ':' + SEC).toString('base64'), 'sendText: one POST to MessageMedia\'s messages, Basic auth with the key and secret');
+  const m0 = api[0].body.messages[0];
+  expect(api[0].body.messages.length === 1 && m0.destination_number === '+642999999901' && m0.format === 'SMS' && m0.delivery_report === true && /^Just sold in Rbvale/.test(m0.content)
+    && m0.metadata.purpose === 'report_first' && m0.metadata.ref === 'rb-log-a', 'sendText: the message as MessageMedia takes it (E.164, SMS, a delivery report, its purpose)');
+  expect(logs.length === 1 && logs[0][0] === 'result' && logs[0][1] === 'rb-log-a' && logs[0][2] === 'rb-mm-1' && logs[0][3] === null, 'sendText: an already queued row gets its answer (no second row)');
+  api = []; logs = [];
+  s = await T.sendText(client(envOf({ MESSAGENET_API_KEY: KEY, MESSAGENET_API_SECRET: SEC, MESSAGENET_BASE: 'https://au.app.api.sinch.com/' })), { to: '+642999999901', body: 'Rb', purpose: 'rb' });
+  expect(s.ok && api[0].url === 'https://au.app.api.sinch.com/v1/messages' && logs[0][0] === 'queue' && logs[0][1].to === '+642999999901' && logs[1][1] === 'rb-log-1', 'sendText: MESSAGENET_BASE used; a row queued first when none was');
+  api = []; logs = [];
+  await T.sendText(client(envOf({ MESSAGENET_API_KEY: KEY, MESSAGENET_API_SECRET: SEC, MESSAGENET_BASE: 'http://evil.example.com' })), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'x' });
+  expect(api[0].url.startsWith('https://api.messagemedia.com/'), 'sendText: a base that is not https is not used');
+  api = []; logs = [];
+  s = await T.sendText(client(envOf({})), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'rb-log-b' });
+  expect(s.ok === false && s.error === T.NOT_SET_UP && !api.length && logs[0][3] === T.NOT_SET_UP && /not set up/.test(T.NOT_SET_UP), 'sendText: secrets missing: nothing sent, logged "not set up"');
+  api = []; logs = [];
+  s = await T.sendText(client(), { to: '029 9999 9901', body: 'Rb', purpose: 'rb', log_id: 'c' });
+  const s2 = await T.sendText(client(), { to: '+642999999901', body: 'x'.repeat(307), purpose: 'rb', log_id: 'd' });
+  const s3 = await T.sendText(client(), { to: '+642999999901', body: '\u{1F600}', purpose: 'rb', log_id: 'e' });
+  expect(!s.ok && !s2.ok && !s3.ok && !api.length && logs.length === 3 && logs.every(l => l[3]), 'sendText: not E.164, over two texts, or nothing left: refused and logged, nothing sent');
+  api = []; logs = []; apiMode = 'bad';
+  s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'f' });
+  expect(!s.ok && /MessageMedia said 400/.test(s.error) && !s.error.includes(SEC) && s.error.includes('[hidden]') && logs[0][3] === s.error, 'sendText: MessageMedia\'s refusal logged, the secret never in it');
+  apiMode = 'throw'; logs = [];
+  s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'g' });
+  expect(!s.ok && /network down/.test(s.error) && !s.error.includes(KEY) && logs[0][3] === s.error, 'sendText: a network fault logged (never throws), the key never in it');
+  apiMode = 'ok'; api = [];
+  replies = [{ reply_id: 'rb-r1', content: 'Stop', source_number: '+642999999901', date_received: '2026-12-21T01:00:00Z' }, { reply_id: 'bad id!', content: 'x', source_number: '+64' }, { content: 'no id' }];
+  let rr = await T.readReplies(client());
+  expect(rr.length === 1 && rr[0].id === 'rb-r1' && rr[0].from === '+642999999901' && rr[0].words === 'Stop' && api[0].method === 'GET' && api[0].url.endsWith('/v1/replies'), 'readReplies: the replies waiting, only those with a proper id');
+  expect((await T.readReplies(client(envOf({})))).length === 0, 'readReplies: not set up: none (MessageMedia keeps them)');
+  api = [];
+  expect(await T.confirmReplies(client(), ['rb-r1', 'bad id!']) === true && api[0].url.endsWith('/v1/replies/confirmed') && JSON.stringify(api[0].body) === JSON.stringify({ reply_ids: ['rb-r1'] }), 'confirmReplies: only proper ids confirmed');
+  apiMode = 'throw'; expect((await T.readReplies(client())).length === 0 && (await T.confirmReplies(client(), ['rb-r1'])) === false, 'a network fault: no replies, nothing confirmed'); apiMode = 'ok';
+
+  // ---- the door
+  const TOK = 'Zq3_kX9-aB4cD7eF0gH2iJ5kL8mN1oP6qR9sT3uV7wX', SID = '33333333-3333-4333-8333-333333333333', CRON = 'a'.repeat(32) + 'b'.repeat(32);
+  let calls = [], mails = [], answer = {}, mailFail = false, ready = true, sent = [], sendOk = true, confirmed = [], inbox = [];
+  const state = (st, extra) => Object.assign({ on: true, ask: { heading: 'Know the moment a home sells near you' }, state: st, unchecked: false, suburb: st === 'none' ? null : 'Rbvale', mobile: '029 9999 9901', checked: st === 'on' }, extra || {});
+  const db = async (fn, args) => {
+    calls.push([fn, args]);
+    if (answer[fn]) return typeof answer[fn] === 'function' ? answer[fn](args) : answer[fn];
+    if (fn === 'report_public_signup') return { data: { ok: true, send: true, id: SID, token: TOK, first_name: 'Jo', email: 'rb-jo@example.com', contact: null }, error: null };
+    if (fn === 'report_public_mailed' || fn === 'text_log_result' || fn === 'report_texts_reply_told') return { data: null, error: null };
+    if (fn === 'report_public_report') return { data: { ok: true, first_name: 'Jo', rows: [], groups: [], look: {}, more: {}, texts: state('none') }, error: null };
+    if (fn === 'report_public_texts') {
+      if (args.p.stop) return { data: { ok: true, texts: state('stopped'), send: null }, error: null };
+      if (args.p.call) return { data: { ok: true, mobile: args.p.mobile || null, checked: false, send: args.p.mobile ? { log_id: 'rb-log-call', to: '+642999999902', body: 'Thanks Jo. Tim McGuire will call you on this number soon.' } : null }, error: null };
+      return { data: { ok: true, texts: state('waiting'), send: { log_id: 'rb-log-1', to: '+642999999901', body: 'Just sold in Rbvale: 9 Rbsample Road, $655,000.' } }, error: null };
+    }
+    if (fn === 'report_public_text_open') return args.p_code === 'Rb_code-0001' ? { data: { ok: true, token: TOK }, error: null } : { data: { ok: false, reason: 'closed' }, error: null };
+    if (fn === 'report_texts_secret') return { data: CRON, error: null };
+    if (fn === 'report_texts_run') return { data: { on: true, texts: [{ log_id: 'rb-run-1', to: '+642999999901', body: 'Just sold in Rbvale' }, { log_id: 'rb-run-2', to: '+642999999903', body: '2 more sales in Rbhill' }], unchecked: 1, proven: 0 }, error: null };
+    if (fn === 'report_texts_reply') {
+      if (/stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
+      if (args.p_reply === 'rb-again') return { data: { ok: true, again: true }, error: null };
+      if (args.p_reply === 'rb-dberr') return { data: null, error: { message: 'timeout' } };
+      return { data: { ok: true, stop: false, tell_tim: true, log_id: 'rb-log-r-' + args.p_reply, tim_email: 'rb-agent@example.com', from: args.p_from, words: args.p_words, who: [{ name: 'Jo Rbtest', lead_id: SID }] }, error: null };
+    }
+    if (fn === 'report_public_more') return { data: { ok: true, more: { call: true }, call_new: true, id: SID, tim_email: 'rb-agent@example.com', person: { name: 'Jo Rbtest', email: 'rb-jo@example.com', mobile: null, step: true } }, error: null };
+    return { data: null, error: { message: 'unknown' } };
+  };
+  const texts = {
+    ready: () => ready,
+    send: async (m) => { sent.push(m); return sendOk ? { ok: true, provider_id: 'rb-mm' } : { ok: false, error: 'MessageMedia said 500' }; },
+    replies: async () => inbox,
+    confirm: async (ids) => { confirmed.push(...ids); return true; },
+  };
+  const h = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (kind, msg) => { mails.push([kind, msg]); if (mailFail) throw new Error('SMTP down'); }, texts });
+  const post = (body, headers) => h(new Request('https://x.supabase.co/functions/v1/sales-report', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', 'x-forwarded-for': '203.0.113.7' }, headers || {}), body: JSON.stringify(body) }));
+  const reset = () => { calls = []; mails = []; sent = []; confirmed = []; };
+  let r, j;
+
+  // the sign-up: each name 2 letters at least; no mobile needed
+  const form = { action: 'signup', first_name: 'Jo', last_name: 'Ng', email: 'rb-jo@example.com', mainly: 'buying', wants: false, via: 'online', stamp: 'st', website: '' };
+  for (const [f, l] of [['J', 'Rbtest'], ['J.', 'Rbtest'], ['Jo', 'N'], ['Jo', 'N.'], ['  ', 'Rbtest'], ['1', 'Rbtest'], ['Jo', "'-"]]) {
+    reset(); r = await post(Object.assign({}, form, { first_name: f, last_name: l })); j = await r.json();
+    expect(r.status === 400 && j.error === 'Please write your first and last name in full' && !calls.length, 'signup: refused at the door: ' + JSON.stringify([f, l]));
+  }
+  for (const [f, l] of [['Jo', 'Ng'], ["O'Neill", 'Rbtest'], ['Ōma', 'Rb'], ['T J', 'Rbtest']]) {
+    reset(); r = await post(Object.assign({}, form, { first_name: f, last_name: l })); j = await r.json();
+    expect(j.ok === true && calls.some(c => c[0] === 'report_public_signup' && c[1].p.mobile === ''), 'signup: names with 2 letters pass, with no mobile: ' + JSON.stringify([f, l]));
+  }
+  reset(); r = await post(Object.assign({}, form, { first_name: 'J', website: 'http://spam' })); j = await r.json();
+  expect(j.ok === true && calls.some(c => c[0] === 'report_public_signup' && c[1].p_spam === true), 'signup: a robot (the hidden field) still reaches the database to be counted');
+  expect(H.nameFull('Jo') && H.nameFull("O'N") && !H.nameFull('J.') && !H.nameFull('') && !H.nameFull(null), 'nameFull: letters counted, not characters');
+
+  // the report: the card on only when the switch is on AND texting is set up
+  reset(); r = await post({ action: 'report', token: TOK }); j = await r.json();
+  expect(j.ok && j.texts.on === true && j.texts.state === 'none' && j.texts.ask.heading === 'Know the moment a home sells near you', 'report: the card\'s state and words');
+  ready = false; r = await post({ action: 'report', token: TOK }); j = await r.json(); ready = true;
+  expect(j.ok && j.texts.on === false, 'report: texting secrets missing: the card is off');
+  answer.report_public_report = { data: { ok: true, rows: [], look: {}, texts: state('none', { on: false }) }, error: null };
+  r = await post({ action: 'report', token: TOK }); j = await r.json(); delete answer.report_public_report;
+  expect(j.texts.on === false, 'report: the switch off: the card is off');
+
+  // the card
+  reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901', extra: 'x', call: true, stop: 'true' }); j = await r.json();
+  const tc = calls.find(c => c[0] === 'report_public_texts');
+  expect(tc && JSON.stringify(tc[1].p) === JSON.stringify({ suburb: 'Rbvale', mobile: '029 9999 9901' }) && tc[1].p_token === TOK && tc[1].p_net === '203.0.113.7', 'texts: only the suburb and mobile passed (a stop that is not exactly true is not a stop)');
+  expect(j.ok === true && j.texts.state === 'waiting' && !('send' in j) && sent.length === 1 && sent[0].log_id === 'rb-log-1' && sent[0].to === '+642999999901' && sent[0].purpose === 'report_first' && sent[0].ref_kind === 'report_texts',
+    'texts: the first text sent at once with its log row; the answer never carries the text or its code');
+  reset(); sendOk = false; r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); sendOk = true;
+  expect(j.ok === false && j.error === H.TEXT_FAILED && j.texts.state === 'waiting', 'texts: a send that failed is said plainly (they can try again)');
+  reset(); ready = false; r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
+  expect(j.ok === false && j.reason === 'off' && !calls.length && !sent.length, 'texts: texting not set up: refused before the database');
+  r = await post({ action: 'texts', token: TOK, stop: true }); j = await r.json(); ready = true;
+  const st = calls.find(c => c[0] === 'report_public_texts');
+  expect(j.ok === true && j.texts.state === 'stopped' && st && JSON.stringify(st[1].p) === JSON.stringify({ stop: 'true' }) && !sent.length, 'texts: a stop is always taken, set up or not');
+  for (const reason of ['off', 'too_many_texts', 'texted_today', 'busy_texts', 'closed']) {
+    answer.report_public_texts = { data: { ok: false, reason }, error: null };
+    reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
+    expect(j.ok === false && j.reason === reason && !sent.length && !mails.length, 'texts: refused: ' + reason);
+  }
+  answer.report_public_texts = { data: { ok: false, reason: 'busy_texts', tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  reset(); r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
+  expect(j.reason === 'busy_texts' && !('tim_email' in j) && mails.length === 1 && mails[0][0] === 'sales_report_texts_cap' && mails[0][1].to === 'rb-agent@example.com' && /50 texts/.test(mails[0][1].html), 'texts: the day\'s cap: Tim emailed once');
+  answer.report_public_texts = { data: null, error: { message: 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)' } };
+  r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '9' }); j = await r.json();
+  expect(r.status === 400 && /^Please check your mobile number/.test(j.error), 'texts: a refusal shown plainly');
+  answer.report_public_texts = { data: null, error: { message: 'relation text_log does not exist' } };
+  r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json();
+  expect(!JSON.stringify(j).includes('relation'), 'texts: anything else hidden');
+  delete answer.report_public_texts;
+  reset(); r = await post({ action: 'texts', token: 'short', suburb: 'Rbvale' }); j = await r.json();
+  expect(j.reason === 'closed' && !calls.length, 'texts: not a token: closed, never asked');
+
+  // text_open
+  reset();
+  for (const c of ['', 'short', 'Rb_code-00011', 'Rb code 0001', 5, null, TOK]) { r = await post({ action: 'text_open', code: c }); j = await r.json(); expect(j.ok === false && j.reason === 'closed', 'text_open: not a code: ' + c); }
+  expect(!calls.length, 'text_open: codes that aren\'t codes never reach the database');
+  r = await post({ action: 'text_open', code: 'Rb_code-0001' }); j = await r.json();
+  expect(j.ok === true && j.token === TOK && calls[0][1].p_net === '203.0.113.7', 'text_open: the person\'s own link back');
+  r = await post({ action: 'text_open', code: 'Rb_code-0002' }); j = await r.json(); expect(j.ok === false && j.reason === 'closed', 'text_open: a code that isn\'t live: closed (the page shows the teaser)');
+  answer.report_public_text_open = { data: { ok: false, reason: 'busy_network' }, error: null };
+  r = await post({ action: 'text_open', code: 'Rb_code-0001' }); j = await r.json(); expect(j.reason === 'busy_network', 'text_open: busy');
+  answer.report_public_text_open = { data: { ok: true, token: 'not a token' }, error: null };
+  r = await post({ action: 'text_open', code: 'Rb_code-0001' }); j = await r.json(); expect(j.ok === false && j.reason === 'closed', 'text_open: an answer that is not a token is never passed on');
+  answer.report_public_text_open = { data: null, error: { message: 'x' } };
+  r = await post({ action: 'text_open', code: 'Rb_code-0001' }); j = await r.json(); expect(j.ok === false && j.reason === 'error', 'text_open: a database error is "error"');
+  delete answer.report_public_text_open;
+
+  // the cron actions: the secret header
+  for (const [hd, why] of [[{}, 'no header'], [{ 'x-texts-secret': 'wrong' }, 'a wrong secret'], [{ 'x-texts-secret': CRON.slice(0, 63) }, 'one character short'], [{ 'x-texts-secret': CRON + 'x' }, 'one too many']]) {
+    for (const action of ['texts_run', 'texts_replies']) {
+      reset(); r = await post({ action }, hd); j = await r.json();
+      expect(r.status === 401 && !calls.some(c => c[0] === 'report_texts_run' || c[0] === 'report_texts_reply') && !sent.length, action + ': ' + why + ': not allowed');
+    }
+  }
+  answer.report_texts_secret = { data: null, error: null };
+  reset(); r = await post({ action: 'texts_run' }, { 'x-texts-secret': '' }); expect(r.status === 401, 'texts_run: an empty header with no secret kept: not allowed');
+  r = await post({ action: 'texts_run' }, { 'x-texts-secret': 'null' }); expect(r.status === 401, 'texts_run: no secret in the database: not allowed');
+  answer.report_texts_secret = { data: 'short', error: null };
+  r = await post({ action: 'texts_run' }, { 'x-texts-secret': 'short' }); expect(r.status === 401, 'texts_run: a short secret is never enough');
+  delete answer.report_texts_secret;
+  expect(H.sameSecret(CRON, CRON) && !H.sameSecret(CRON, CRON.toUpperCase()) && !H.sameSecret('', '') && !H.sameSecret('x'.repeat(31), 'x'.repeat(31)), 'sameSecret: equal and 32 characters at least');
+  const cron = { 'x-texts-secret': CRON };
+  reset(); ready = false; r = await post({ action: 'texts_run' }, cron); j = await r.json(); ready = true;
+  expect(j.ok === true && j.ready === false && !calls.some(c => c[0] === 'report_texts_run'), 'texts_run: texting not set up: the run is not started');
+  reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
+  expect(j.ok === true && j.sent === 2 && j.failed === 0 && j.unchecked === 1 && sent.length === 2 && sent.every(m => m.purpose === 'report_sold') && sent[0].log_id === 'rb-run-1' && sent[1].to === '+642999999903', 'texts_run: the day\'s texts sent, each with its log row');
+  let n = 0; texts.send = async (m) => { sent.push(m); return { ok: ++n === 1 }; };
+  reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
+  expect(j.sent === 1 && j.failed === 1, 'texts_run: a failed send is counted (its row says why; the next run tries again)');
+  texts.send = async (m) => { sent.push(m); return sendOk ? { ok: true } : { ok: false, error: 'x' }; };
+  answer.report_texts_run = { data: { on: false, texts: [] }, error: null };
+  reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
+  expect(j.ok === true && j.on === false && !sent.length, 'texts_run: the switch off: nothing sent');
+  answer.report_texts_run = { data: { on: true, texts: [], unchecked: 0, proven: 0, tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  reset(); r = await post({ action: 'texts_run' }, cron); j = await r.json();
+  expect(mails.length === 1 && mails[0][0] === 'sales_report_texts_cap', 'texts_run: the day\'s cap reached: Tim emailed once');
+  delete answer.report_texts_run;
+
+  // replies
+  inbox = [{ id: 'rb-1', from: '+642999999901', words: 'STOP', at: null }, { id: 'rb-2', from: '+642999999903', words: 'Can <b>Tim</b> call me?', at: null }, { id: 'rb-again', from: '+642999999901', words: 'hi', at: null }, { id: 'rb-dberr', from: '+642999999901', words: 'hi', at: null }];
+  reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+  expect(j.ok === true && j.read === 4 && j.stops === 1 && j.told === 1 && j.waiting === 1, 'texts_replies: a stop, a reply told, one read before, one the database could not take: ' + JSON.stringify(j));
+  expect(JSON.stringify(confirmed) === JSON.stringify(['rb-1', 'rb-2', 'rb-again']), 'texts_replies: only replies fully handled are confirmed (the database error comes again)');
+  expect(calls.filter(c => c[0] === 'report_texts_reply').every(c => typeof c[1].p_reply === 'string' && 'p_from' in c[1] && 'p_words' in c[1]) && calls.some(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-r-rb-2'), 'texts_replies: each reply logged; the told one marked told');
+  const re = mails.find(m => m[0] === 'sales_report_reply');
+  expect(mails.length === 1 && re && re[1].to === 'rb-agent@example.com' && /Jo Rbtest/.test(re[1].subject) && re[1].html.includes('tel:+642999999903') && re[1].html.includes('Can &lt;b&gt;Tim&lt;/b&gt; call me?') && !re[1].html.includes('<b>Tim') && !/\u2014|\u2013/.test(re[1].html),
+    'texts_replies: Tim\'s one email: the number, who, and the words (escaped), no dashes');
+  inbox = [{ id: 'rb-3', from: '+642999999903', words: 'Thanks', at: null }];
+  reset(); mailFail = true; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); mailFail = false;
+  expect(j.told === 0 && j.waiting === 1 && !confirmed.length && !calls.some(c => c[0] === 'report_texts_reply_told'), 'texts_replies: Tim\'s email failed: not marked told, not confirmed (told on the next run)');
+  answer.report_texts_reply = { data: { ok: true, stop: false, tell_tim: true, log_id: 'rb-x', tim_email: null, from: '+642999999903', words: 'x', who: [] }, error: null };
+  reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json(); delete answer.report_texts_reply;
+  expect(j.waiting === 1 && !confirmed.length && !mails.length, 'texts_replies: no email on Tim\'s profile: kept for later');
+  reset(); ready = false; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); ready = true;
+  expect(j.ready === false && !calls.some(c => c[0] === 'report_texts_reply'), 'texts_replies: texting not set up: nothing read');
+  inbox = [];
+
+  // "Ask Tim to call me" with a mobile
+  reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json();
+  const ci = calls.findIndex(c => c[0] === 'report_public_texts'), mi = calls.findIndex(c => c[0] === 'report_public_more');
+  expect(ci >= 0 && mi > ci && JSON.stringify(calls[ci][1].p) === JSON.stringify({ call: 'true', mobile: '029 9999 9902' }) && !('mobile' in calls[mi][1].p), 'more: the mobile kept first (report_public_texts, call), never passed to report_public_more');
+  expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && j.mobile.checked === false && sent.length === 1 && sent[0].purpose === 'report_call' && sent[0].log_id === 'rb-log-call', 'more: the call saved, then its one text sent');
+  const cm = mails.find(m => m[0] === 'sales_report_call');
+  expect(cm && cm[1].html.includes('tel:02999999902') && cm[1].html.includes('(not checked yet)'), 'more: Tim\'s email gives the number, "not checked yet"');
+  answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9901', checked: true, send: null }, error: null };
+  reset(); r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
+  expect(j.ok && !sent.length && mails.find(m => m[0] === 'sales_report_call')[1].html.includes('(checked by text)'), 'more: a checked mobile: no text, Tim\'s email says "checked by text"');
+  answer.report_public_texts = { data: { ok: true, mobile: null, checked: false, send: null }, error: null };
+  reset(); r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
+  expect(r.status === 400 && /mobile/.test(j.error) && !calls.some(c => c[0] === 'report_public_more') && !mails.length, 'more: no mobile anywhere: asked for, nothing saved');
+  delete answer.report_public_texts;
+  answer.report_public_more = { data: { ok: false, reason: 'busy' }, error: null };
+  reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json(); delete answer.report_public_more;
+  expect(j.reason === 'busy' && !sent.length && calls.some(c => c[0] === 'text_log_result' && c[1].p_id === 'rb-log-call' && /not saved/.test(c[1].p_error)), 'more: the call not saved (busy): its text not sent, its row let go');
+  answer.report_public_texts = { data: null, error: { message: 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)' } };
+  reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '12' }); j = await r.json(); delete answer.report_public_texts;
+  expect(r.status === 400 && /^Please check your mobile number/.test(j.error) && !calls.some(c => c[0] === 'report_public_more'), 'more: a mobile that isn\'t one: said plainly, nothing saved');
+  reset(); r = await post({ action: 'more', token: TOK, timing: 'soon' }); j = await r.json();
+  expect(j.ok && !calls.some(c => c[0] === 'report_public_texts') && !('mobile' in j), 'more: no call: the mobile is not asked about');
+  // no engine at all (an older deploy): the card is off, a queued text is let go
+  const h0 = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async () => { } });
+  reset(); r = await h0(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'report', token: TOK }) })); j = await r.json();
+  expect(j.texts.on === false, 'no texting engine: the card is off');
+  reset(); r = await h0(new Request('https://x/f', { method: 'POST', body: JSON.stringify({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }) })); j = await r.json();
+  expect(j.ok && calls.some(c => c[0] === 'text_log_result' && c[1].p_id === 'rb-log-call' && /not set up/.test(c[1].p_error)), 'no texting engine: the call is saved and its text row says "not set up"');
+
+  // the email words
+  const ce = H.textsCapEmail(), rpe = H.replyEmail({ from: '+642999999903', words: 'Hello', who: [] });
+  expect(!/\u2014|\u2013/.test(ce.html + ce.subject + rpe.html + rpe.subject) && /a text reply from \+642999999903/.test(rpe.subject), 'the cap and reply emails: plain, no dashes');
+
+  // the files: no secret anywhere; the practice block is exactly what the builder makes
+  const src = ['fn/texts.ts', 'fn/sales_report_handler.ts', 'fn/sales_report.ts'].map(f => fs.readFileSync(path.join(__dirname, '..', '..', f), 'utf8')).join('\n');
+  const mig = fs.readFileSync(path.join(__dirname, '..', 'migrations', '071_sales_texts.sql'), 'utf8');
+  expect(!/Basic [A-Za-z0-9+/=]{12,}/.test(src) && /env\("MESSAGENET_API_KEY"\)/.test(src) && /Deno\.env\.get\(name\)/.test(src), 'the texting secrets are read from the environment only');
+  expect(/'report_texts_cron', replace\(gen_random_uuid\(\)::text, '-', ''\) \|\| replace\(gen_random_uuid\(\)::text, '-', ''\)/.test(mig) && /'x-texts-secret', public\.report_texts_secret\(\)/.test(mig) && !/x-texts-secret', '[^']/.test(mig),
+    '071: the cron secret is made by the database and read at run time, never written in the file');
+  expect(require('child_process').execFileSync(process.execPath, [path.join(__dirname, 'sales-texts-rollback.js')], { encoding: 'utf8' }) === fs.readFileSync(path.join(__dirname, 'sales-texts-practice.sql'), 'utf8'),
+    'tests/sales-texts-practice.sql is the block built from the final 071 and its rollback test (rebuild: node onboarding/tests/sales-texts-rollback.js > onboarding/tests/sales-texts-practice.sql)');
+  const prac = fs.readFileSync(path.join(__dirname, 'sales-texts-practice.sql'), 'utf8');
+  expect(/if md5\(pg_get_functiondef\('public\.guard_signed_agreement'::regproc\)\) is distinct from '760e3d102c39745128881f89f0bf8534' then/.test(prac) && /raise exception 'ROLLBACK %', out;|raise exception 'ROLLBACK/.test(prac), 'the practice block checks the signing guard first and always rolls back');
+  expect(!/\u2014/.test(mig + src + prac), 'no em dashes in 071, the door, the engine or the practice block');
+
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})().catch(e => console.log(JSON.stringify({ errs: ['crashed: ' + e.stack] })));
