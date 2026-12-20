@@ -11439,11 +11439,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small">Tap a line to see who. Where sign-ups live against the suburbs they open, for you only. "Unknown" until Relab or their own address says where they live.</p>`
       : '<p class="small">No suburbs looked at in the last 90 days yet.</p>'}</section>`;
   }
+  // 071: the sold-near-me texts on the lead: "Mornington, on since 21 Dec", "waiting", "unchecked", "stopped (replied STOP 3 Jan)";
+  // a request with no suburb is only the call's text. And the texts sent, newest first (5 at most).
+  const rsDayShort = t => t ? new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' }) : '';
+  const rsTextsV = t => {
+    if (!t) return '';
+    const sub = t.suburb ? `<b translate="no">${esc(t.suburb)}</b>, ` : '';
+    const st = t.status === 'checked' ? (t.suburb ? 'on since ' + rsDayShort(t.checked_at) : 'mobile checked ' + rsDayShort(t.checked_at))
+      : t.status === 'waiting' ? 'waiting' + (t.suburb ? ' (texted, not tapped yet)' : ' (the call text, not tapped yet)')
+      : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
+      : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
+    const said = t.suburb && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
+    return (t.suburb ? '' : '<span class="small">No sold texts asked for.</span> ') + sub + esc(st) + said;
+  };
+  const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text' };
+  const rsSentV = t => {
+    const list = t && Array.isArray(t.sent) ? t.sent.slice(0, 5) : [];
+    if (!list.length) return '';
+    return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
+  };
   function reportSignupHTML(s) {
     const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
     // 069: Lives in, Relab's finds (to tick once) and the note when Relab's home differs from the one they typed
     const lv = s.lives || {}, finds = Array.isArray(s.relab_finds) ? s.relab_finds : [], fa = x => x ? [x.address, x.suburb].filter(Boolean).join(', ') : '';
     const top = rsLivesHTML(lv, s.suburbs_viewed);
+    // 071: their sold-near-me texts (the mobile they gave for them, or for a call, is the one shown: checked or not yet)
+    const t = s.texts && typeof s.texts === 'object' ? s.texts : null, mob = (t && t.mobile) || s.mobile;
     const livesV = lv.source === 'typed' ? esc(lv.address) + ' <span class="small">(the address they gave)</span>' : lv.source === 'relab' ? esc(lv.address) + ' <span class="small">(from Relab, you ticked it)</span>'
       : lv.source === 'none' ? 'Not an owner on Relab' : lv.source === 'tick' ? 'Tick their home from Relab\'s finds below' : lv.source === 'wait' ? 'Waiting for Relab: looked up once, by your Relab run' : '';
     const relabV = s.relab_pick != null && s.relab_pick >= 0 ? esc('You ticked ' + fa(finds[s.relab_pick]) + ', ' + rsDay(s.relab_ticked_at))
@@ -11458,7 +11479,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Came in', esc((s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : '')))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
       + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : '', true)
-      + f('Mobile', s.mobile ? `<a href="tel:${esc(String(s.mobile).replace(/[^0-9+]/g, ''))}">${esc(s.mobile)}</a>` : '')
+      + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${t && t.mobile ? ` <span class="small">(${t.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
+      + f('Texts', rsTextsV(t), true)
+      + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
       + f('Opened the report', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
       + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
