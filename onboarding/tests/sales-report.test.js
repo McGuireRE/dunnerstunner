@@ -334,7 +334,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     expect(await p.inputValue('#txMo') === '029 9999 9901', '071 card: waiting, "Use a different number" shows the form with the number they gave');
     txReply = { ok: false, reason: 'texted_today' }; await p.click('#txGo');
     await p.waitForFunction(() => document.querySelector('#txErr') && !document.querySelector('#txErr').hidden);
-    expect(/already texted that number today/.test(await p.textContent('#txErr')) && !(await p.isDisabled('#txGo')), '071 card: a limit said plainly, the button again');
+    // (third review) only the limit, nothing about a link or another sign-up having texted it
+    expect(await p.textContent('#txErr') === 'We can only text a number once a day. Please try again tomorrow.' && !(await p.isDisabled('#txGo')), '071 card: a limit said plainly, the button again: ' + await p.textContent('#txErr'));
     txReply = { ok: false, reason: 'number_stopped' }; await p.click('#txGo');
     await p.waitForFunction(() => /asked us to stop/.test(document.querySelector('#txErr').textContent));
     expect(await p.textContent('#txErr') === 'That number has asked us to stop texting it.', '(review) card: a number that asked to stop, said simply');

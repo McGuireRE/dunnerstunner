@@ -61,7 +61,7 @@
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
     off: 'Texts are not available just now.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
-    texted_today: 'We have already texted that number today. Tap the link in that text, or try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+    texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
   // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
   // The door also turns away a form sent under 3 seconds after its stamp was given out (a robot's speed), and a phone's autofill can

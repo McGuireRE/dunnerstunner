@@ -934,6 +934,7 @@ function leadRpc(name,a,me){
     texts:(()=>{ const rs=(DB.report_texts||[]).filter(x=>x.signup_id===s.id), t=rs.find(x=>(x.kind||'sold')==='sold')||{}, c=rs.find(x=>x.kind==='call'); if(!t.id&&!c) return null;
       return {suburb:t.suburb||null,status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
+        texts_on:(()=>{ const os=Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings; return !!(os&&os.texts_on); })(),   // 071 (third review): the off switch (offer_settings.texts_on, default off)
         call:c?{mobile:c.mobile,status:c.status,asked_at:c.asked_at||null,checked_at:c.checked_at||null,stopped_at:c.stopped_at||null,stop_how:c.stop_how||null,number_stopped:textStopped(c.mobile_e164),call_words:c.call_words||null,call_words_at:c.call_words_at||null}:null,
         sent:(DB.text_log||[]).filter(g=>g.ref_kind==='report_texts'&&(g.ref_id===t.id||(c&&g.ref_id===c.id))).sort((x,y)=>x.created_at<y.created_at?1:-1).slice(0,5).map(g=>({at:g.created_at,status:g.status,purpose:g.purpose,body:g.body,error:g.error||null}))}; })()})));
   // 071 (review) agent_report_text_stop: Tim's "Stop texts to this number" (text_stop_number: a 'stop' note once, every request with the number stopped)

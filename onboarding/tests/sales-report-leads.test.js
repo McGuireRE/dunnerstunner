@@ -52,6 +52,8 @@ const seed = () => ({
     ref_kind: 'report_texts', ref_id: 'RT1', status: i === 5 ? 'failed' : i === 4 ? 'unknown' : 'sent', error: i === 5 ? 'MessageMedia said 500' : null, created_at: ago(100 - i * 10) }))
     // (review) S2's number asked to stop (its STOP reply noted for the number, for good)
     .concat([{ id: 'TLS', to_norm: '+642999999903', body: 'Replied: STOP', purpose: 'stop', status: 'note', ref_kind: null, ref_id: null, error: null, created_at: ago(50) }]),
+  // (third review) the off switch (offer_settings.texts_on): on here; turned off below to see the line say so
+  offer_settings: [{ id: true, texts_on: true }],
 });
 (async () => {
   const b = await chromium.launch();
@@ -150,6 +152,13 @@ const seed = () => ({
             && /Call text · sent/.test(fx), '(second review) the fold: the sold texts, the call\'s own mobile and its text, the checked mobile shown: ' + fx); }
         expect(!(await side(p)), '071: the texts lines, no sideways scroll at 390');
         await p.screenshot({ path: 'sales_report_lead_texts_light.png', fullPage: true });
+        // (third review) texting switched off: the sold texts say "on (texting is switched off)", never "on since"
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.offer_settings[0].texts_on = false; localStorage.setItem('mockdb', JSON.stringify(d)); });
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
+        { const fx = await txt(p, '#ldReport');
+          expect(fx.includes('Rbvale, on (texting is switched off)') && !fx.includes('on since') && fx.includes("The call's mobile 029 9999 9911: waiting"), '(third review) texting switched off: the sold texts say so: ' + fx); }
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.offer_settings[0].texts_on = true; localStorage.setItem('mockdb', JSON.stringify(d)); });
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
         // (review) Tim's "Stop texts to this number": asked once on the button, then stopped for good (agent_report_text_stop);
         // (second review) every number of the sign-up (the sold texts' and the call's)
         await p.click('#ldReport [data-rstxstop]');
