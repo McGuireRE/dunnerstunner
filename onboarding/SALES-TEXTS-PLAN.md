@@ -50,12 +50,24 @@ text). Name-check pictures: project files real-names/5 to 7.
 - Checked: the mobile is now proven. Apply 068's own rule for a mobile, now proven: written to report_signups
   (mobile, mobile_norm), to a NEW person made by this sign-up, and otherwise only as a line in the lead's words
   ("Gave and checked the mobile ... by text."), with lead_possible_same as 061 does. Never written onto someone else's
-  record. Reuse 068/069's functions; do not write a second matcher.
+  record. Reuse 068/069's functions; do not write a second matcher. (Second review) When the sign-up still holds a different
+  mobile from the old form, it is kept first as a line in the lead's words ("Earlier mobile on the form: ..."), unless the
+  lead's words already have it, before the checked one replaces it on the sign-up.
 - Ongoing texts go ONLY to "checked" requests. A "waiting" request that is not checked within 7 days becomes
   "unchecked" and gets nothing more (a wrong number is texted once only).
 - Card states on the report: not asked; waiting ("We've texted you. Tap the link in the text to turn it on.");
   on ("Texts on for Mornington." with "Change suburb" and "Stop texts"); stopped ("Texts are off." and the button
-  again). One request per sign-up: changing the suburb updates it (no new first text unless the number changes).
+  again; "That number has asked us to stop texting it." when the number replied STOP or Tim stopped it). One request per
+  sign-up: changing the suburb updates it (no new first text unless the number changes).
+- (Second review) A request never sends a second first text to a number it has already texted (a text that did not fail),
+  on any day and whatever happened between (A, then B, then A again; or stopped and asked again). It takes the number back
+  with no text and the card says "We've already texted that number. Tap the link in that text to turn it on." (that text's
+  link works again while it is under 30 days old). The same number already checked: on at once, no text.
+- (Second review) The card's state says whether a first text that did not fail (queued, sent or unknown) has gone to the
+  request's number ("texted"). After a failed first text, a reload shows the form again with "We couldn't send the text.
+  Please try again." and their number, never "We've texted you".
+- (Second review) While the off switch is on (or texting is not set up), someone whose texts are on or waiting still sees
+  the card's heading and "Stop texts" only, and it works ("Texts are off."); nobody else sees the card.
 - Limits: 3 requests a sign-up a day, 1 first text per number per day, 50 texts a day across the site (the first
   refusal of a day emails Tim once, like the sign-up cap), and the off switch (below).
 
@@ -68,15 +80,27 @@ text). Name-check pictures: project files real-names/5 to 7.
   library row's created time, not the sale date) and fall in the report's rows. None: nothing sent. One: the one-sale
   wording. Two or more: "3 more sales in Mornington: 4 Sample Lane $520,000; 8 Sample Road $645,000 and 1 more.
   Details: <link> ... Reply STOP to end." At most one text per request per day, and one daily text per number per day.
-- Replies: every 15 minutes (pg_cron), action "texts_replies": read MessageMedia's replies, confirm them. Only replies to
-  a text of ours (its original message_id is one we sent, or the ref in its metadata is our log row): Tim's own web-to-text
-  and LockedOn replies on the same account are left alone and unconfirmed. A reply that, trimmed and lower-cased, starts
-  with stop, unsubscribe, end, cancel, quit or opt out, or holds "stop texting", "stop sending" or "no more texts", stops
-  that number for good: a 'stop' note in text_log, every request with it stopped, and no first, call or daily text to it
-  again from any sign-up (the card says "That number has asked us to stop texting it."). Tim's "Stop texts to this number"
-  on the lead does the same. Only Tim lifts it, by a database note ('stop_lifted'). A reply with no usable sender is
-  logged with the number we texted. Any other reply is emailed to Tim once (from the one email sender), with the
-  number and the words, and logged. A STOP is always honoured even when the off switch is on.
+  Only sold requests (kind 'sold'): a call's mobile is never sent a sold text.
+- (Second review) The door sends the day's texts in batches (up to 100 in one POST /v1/messages, MessageMedia's limit),
+  and starts a batch only while its longest wait (15 seconds) still ends inside the run's 100 seconds (well inside the
+  function's limit). Texts it has no time for are let go, never marked unknown: their rows say "Not sent: the day's run
+  ran out of time, so the next run sends it", and their library marks are not moved, so the next run picks those sales up.
+- Replies: every 15 minutes (pg_cron), action "texts_replies", once a text has status sent or unknown (a timed-out text
+  may have gone): read MessageMedia's replies, confirm them. Only replies to a text of ours (its original message_id is
+  one we sent, or the ref in its metadata is our log row): Tim's own web-to-text and LockedOn replies on the same account
+  are left alone and unconfirmed. (Second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a
+  GET, so once ours are confirmed a full page is read again (at most 10 pages a run). A full page with none of ours
+  handled would come back the same, so the run stops there and says "starved" (see section 4 on a sub-account).
+- (Second review) A stop: the reply, trimmed, lower-cased and with any punctuation at its end taken off, is exactly stop,
+  stop all, unsubscribe, end, cancel, quit or opt out (also optout, opt-out); or it holds the whole word "stop" or
+  "unsubscribe" and is at most 40 characters ("pls stop"); or it holds "stop texting", "stop sending" or "no more texts".
+  "End of Jan suits for an appraisal" is not a stop. A stop stops that number for good: a 'stop' note in text_log, every
+  request with it stopped, and no first, call or daily text to it again from any sign-up (the card says "That number has
+  asked us to stop texting it."). Tim's "Stop texts to this number" on the lead does the same, for every number of that
+  sign-up. Only Tim lifts it, by a database note ('stop_lifted'). A stop that holds anything more than the bare word
+  ("Please stop texting me thanks") is also emailed to Tim with the words, once. A reply with no usable sender is logged
+  with the number we texted. Any other reply is emailed to Tim once (from the one email sender), with the number and the
+  words, and logged. A STOP is always honoured even when the off switch is on.
 - Off switch: offer_settings gains texts_on boolean default false (071). While false: the card is not shown, nothing
   is sent, the run does nothing but read replies. Tim's "put it live" turns it on as a separate, recorded step.
 
@@ -87,8 +111,18 @@ text). Name-check pictures: project files real-names/5 to 7.
   delivery_report:true, metadata:{purpose, ref}}]}, HTTP Basic auth with the API key and secret; GET
   {base}/v1/replies then POST {base}/v1/replies/confirmed {reply_ids:[...]}. base from secret MESSAGENET_BASE,
   default https://api.messagemedia.com (Tim's account page says it also answers at https://au.app.api.sinch.com/).
-  Secrets: MESSAGENET_API_KEY, MESSAGENET_API_SECRET. Never in code, tests or logs. Missing secrets: nothing is sent,
-  the card is not shown, and the log says "not set up".
+  Secrets: MESSAGENET_API_KEY, MESSAGENET_API_SECRET (the engine reads its key and secret from these two only). Never in
+  code, tests or logs. Missing secrets: nothing is sent, the card is not shown, and the log says "not set up".
+- (Second review) sendTexts(client, messages): many at once, up to 100 in one POST, each log row answered by its own
+  reference (metadata.ref); a batch with no answer in 15 seconds leaves each of its texts unknown. readReplyPage(client):
+  one page of replies and whether it was full (100).
+- (Second review) A MessageNet sub-account just for the portal is the recommended set-up (Tim is deciding). On the shared
+  account, Tim's own web-to-text and LockedOn replies sit in the same unconfirmed list as ours: the door never confirms
+  theirs, so when 100 or more of theirs are waiting, MessageMedia keeps giving the same full page and a STOP to us behind
+  them is starved (not read until those are confirmed elsewhere); and LockedOn, if it reads and confirms replies on the
+  account, can take ours (and a STOP) before the door sees them. With a sub-account only the portal's texts and replies
+  are there. Moving to one needs nothing built: Tim makes the sub-account and its API key in MessageNet, and the two
+  secrets above are set to the new key and secret (MESSAGENET_BASE stays). No webhook is used.
 - One log table, text_log (071): id, to_norm, body, purpose, ref_kind, ref_id, provider_id, status
   (queued/sent/failed/unknown/reply/note), error, created_at, sent_at; replies logged as rows with status 'reply' and the
   words (reply_to: our text). The words of a report text are kept with the link's code masked (?s=…). No answer within 15
@@ -98,6 +132,12 @@ text). Name-check pictures: project files real-names/5 to 7.
 
 ## 5. "Ask Tim to call me"
 
+- (Second review) The call is kept entirely apart from the sold texts: its own row in report_texts (kind 'call'), its own
+  text, code and check. It never makes, revives, moves or turns on a sold request, and opening its link checks the mobile
+  for Tim only (a stopped sold request stays stopped; the daily run never texts a call's number). A number of theirs that
+  is already checked (by any of their text links) needs no field and no text. A sign-up never sends a call text to a
+  number it has already texted (a first or call text). The card may still send its own first text to a number a call
+  texted (once their tap on the card gives the consent), because the call's link never turns sold texts on.
 - If the sign-up has no checked mobile, the button first shows a mobile field ("Your mobile, so Tim can call you").
   Under the field: "We'll text you to confirm. Reply STOP to end." (kept with the call as its words). Saving it sends one
   text: "Thanks <first name>. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: <link>
@@ -109,6 +149,8 @@ text). Name-check pictures: project files real-names/5 to 7.
 
 - The lead (agent_lead_get and the Leads card's "From the sales report" part): "Texts: Mornington, on since 21 Dec"
   or "waiting", "unchecked", "stopped (replied STOP 3 Jan)", and the texts sent (from text_log, newest first, 5).
+  (Second review) The call's mobile shows apart ("The call's mobile 029 ...: waiting (the call text, not tapped yet)"),
+  the Mobile line shows a checked number first, and "Stop texts to this number" stops every number of that sign-up.
 - Nothing in Needs you for texts.
 
 ## 7. Rules carried
