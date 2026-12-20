@@ -39,6 +39,7 @@ export const TIMED_OUT = "No answer from MessageMedia within 15 seconds: the tex
 export const NOT_LOGGED = "Not sent: its log row could not be made";
 // (third review) MessageMedia took the batch but its answer had no message with this text's reference: never matched by place
 export const UNMATCHED = "MessageMedia took the batch but gave no answer for this text: it may still arrive";
+export const MAY_ARRIVE = "the texts may still arrive";   // (fourth review) a 5xx, or an answer with no JSON: unknown
 export const TIMEOUT_MS = 15000;
 export const BATCH = 100;   // MessageMedia takes at most 100 messages in one POST /v1/messages, and gives at most 100 replies a GET
 class TimedOut extends Error {}
@@ -93,7 +94,7 @@ export async function sendText(c: TextClient, m: TextMsg): Promise<SendResult> {
 // message carries its log row's id as its reference (metadata.ref), and each answer is matched back by it only (third review: never by its
 // place; a text with no answer of its own is unknown, with no message id). Answers one result for each message, in order. Never throws. A
 // batch MessageMedia refuses: each text in it failed, with why; a batch with no answer within 15 seconds: each unknown (it may still
-// arrive), never failed.
+// arrive), never failed. (fourth review) Only a 4xx that says why in JSON is failed; a 5xx, or an answer with no JSON body, is unknown.
 export async function sendTexts(c: TextClient, ms: TextMsg[]): Promise<SendResult[]> {
   const out: SendResult[] = new Array(ms.length);
   const done = async (id: string, pid: string | null, err: string | null, unknown?: boolean) => { try { await c.db.result(id, pid, err, unknown === true); } catch (_) { /* the answer stands */ } };
@@ -115,9 +116,15 @@ export async function sendTexts(c: TextClient, ms: TextMsg[]): Promise<SendResul
       const r = await call(c, "/v1/messages", { method: "POST", body: JSON.stringify({ messages: part.map((p) => ({ content: p.body, destination_number: p.to, format: "SMS", delivery_report: true,
         metadata: { purpose: p.purpose, ref: p.id.slice(0, 40) } })) }) });
       let j: any = null; try { j = await r.json(); } catch (_) { j = null; }
-      if (!r.ok) {
-        const e = why("MessageMedia said " + r.status + (j && (j.message || j.details) ? ": " + String(j.message || JSON.stringify(j.details)).slice(0, 200) : ""), c.env);
-        for (const p of part) { await done(p.id, null, e); out[p.i] = { ok: false, error: e, log_id: p.id }; }
+      if (!j || typeof j !== "object") j = null;
+      // (fourth review) only a refusal (4xx) that says why in JSON is failed: MessageMedia read the batch and took none of it. A fault on
+      // its side (5xx), or an answer with no JSON body (a proxy's page, a cut-off answer), may have come after it took the texts: each is
+      // unknown (it may still arrive), never sent again by itself.
+      if (!r.ok || !j) {
+        const said = "MessageMedia said " + r.status + (j && (j.message || j.details) ? ": " + String(j.message || JSON.stringify(j.details)).slice(0, 200) : "");
+        const unknown = r.status >= 500 || !j || r.ok;
+        const e = why(unknown ? said + (j ? "" : " with no answer we could read") + ": " + MAY_ARRIVE : said, c.env);
+        for (const p of part) { await done(p.id, null, e, unknown); out[p.i] = unknown ? { ok: false, unknown: true, error: e, log_id: p.id } : { ok: false, error: e, log_id: p.id }; }
         continue;
       }
       const back: any[] = j && Array.isArray(j.messages) ? j.messages : [];

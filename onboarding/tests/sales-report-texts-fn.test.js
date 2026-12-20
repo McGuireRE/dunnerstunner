@@ -27,6 +27,11 @@ const path = require('path'), fs = require('fs');
     if (apiMode === 'throw') throw new Error('network down ' + KEY);
     if (apiMode === 'hang') return new Promise((_, no) => init.signal.addEventListener('abort', () => no(Object.assign(new Error('The operation was aborted'), { name: 'AbortError' }))));
     if (apiMode === 'bad') return new Response(JSON.stringify({ message: 'Invalid destination ' + SEC }), { status: 400 });
+    // (fourth review) a fault on MessageMedia's side, or an answer with no JSON body
+    if (apiMode === 'e500') return new Response(JSON.stringify({ message: 'Internal error' }), { status: 500 });
+    if (apiMode === 'e502') return new Response('<html>Bad gateway</html>', { status: 502 });
+    if (apiMode === 'e400html') return new Response('<html>Bad request</html>', { status: 400 });
+    if (apiMode === 'empty202' && u.pathname === '/v1/messages') return new Response('', { status: 202 });
     // MessageMedia answers each message with the metadata it was given (our reference)
     if (u.pathname === '/v1/messages' && init.method === 'POST') return new Response(JSON.stringify({ messages: body.messages.map(m => ({ message_id: 'rb-mm-' + api.length, status: 'queued', metadata: m.metadata })) }), { status: 202 });
     if (u.pathname === '/v1/replies' && init.method === 'GET') return new Response(JSON.stringify({ replies }), { status: 200 });
@@ -73,6 +78,16 @@ const path = require('path'), fs = require('fs');
   api = []; logs = []; apiMode = 'bad';
   s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'f' });
   expect(!s.ok && /MessageMedia said 400/.test(s.error) && !s.error.includes(SEC) && s.error.includes('[hidden]') && logs[0][3] === s.error, 'sendText: MessageMedia\'s refusal logged, the secret never in it');
+  // (fourth review) only a 4xx with a JSON error is failed; a 5xx, or an answer with no JSON body, is unknown (never sent again by itself)
+  for (const [mode, st] of [['e500', 500], ['e502', 502], ['e400html', 400], ['empty202', 202]]) {
+    apiMode = mode; logs = [];
+    s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'u-' + mode });
+    expect(!s.ok && s.unknown === true && new RegExp('MessageMedia said ' + st).test(s.error) && s.error.includes(T.MAY_ARRIVE) && logs.length === 1 && logs[0][3] === s.error && logs[0][4] === true,
+      '(fourth review) sendText: ' + mode + ' is unknown (it may still arrive), never failed: ' + JSON.stringify(s));
+  }
+  apiMode = 'bad'; logs = [];
+  s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'f2' });
+  expect(!s.ok && !s.unknown && logs[0][4] === false, '(fourth review) sendText: a 4xx with a JSON error is failed');
   apiMode = 'throw'; logs = [];
   s = await T.sendText(client(), { to: '+642999999901', body: 'Rb', purpose: 'rb', log_id: 'g' });
   expect(!s.ok && /network down/.test(s.error) && !s.error.includes(KEY) && logs[0][3] === s.error, 'sendText: a network fault logged (never throws), the key never in it');
