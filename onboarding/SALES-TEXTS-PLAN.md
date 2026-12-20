@@ -19,7 +19,8 @@ text). Name-check pictures: project files real-names/5 to 7.
   database still accept a mobile if an old cached page sends one (same checks as 068), but never ask for it.
 - Each name: at least 2 letters (letters counted, not characters: "Jo", "Ng", "O'Neill" pass; "J", "J." fail).
   Page message: "Please write your first and last name in full". The door and report_public_signup refuse the same.
-  071 adds the rule to report_signups as a NOT VALID check (existing rows keep whatever they have).
+  071 adds the rule to report_signups as a trigger on a new sign-up and on an update that changes a name only (review: a NOT
+  VALID check would still fire on every later update of an old row, and live has an opened sign-up with a one-letter name).
 - Looks like initials (page only, a soft check, once per submit): either name is two or three capital letters with no
   lower case ("TJ", "AJB"), or holds a full stop ("T.J."). Nothing else (nicknames are not guessed). Then, above the button, a card with only the bold question
   **Just checking: is "TJ M" your full name?** and two buttons: "Fix my name" (focus goes to the first name) and
@@ -44,8 +45,8 @@ text). Name-check pictures: project files real-names/5 to 7.
 - The link: `https://packages.dunnerstunner.co.nz/sales-report/?s=<code>` where code is 12 random URL-safe characters
   made per text, stored only as its SHA-256 (like the report token). Opening it: the page calls the door
   ("text_open") with the code; the door returns the person's report token, the page keeps it as the emailed link does
-  (kept.set), and the request becomes "checked" (checked_at). A code works for 30 days, then the page falls back to
-  the teaser. The link is never the report token itself.
+  (kept.set), and the request becomes "checked" (checked_at). A code works for 30 days, and only while its number is the
+  request's number and the request is not stopped; otherwise the page falls back to the teaser. The link is never the report token itself.
 - Checked: the mobile is now proven. Apply 068's own rule for a mobile, now proven: written to report_signups
   (mobile, mobile_norm), to a NEW person made by this sign-up, and otherwise only as a line in the lead's words
   ("Gave and checked the mobile ... by text."), with lead_possible_same as 061 does. Never written onto someone else's
@@ -66,10 +67,15 @@ text). Name-check pictures: project files real-names/5 to 7.
 - For each checked request, the sales in its suburb that reached the Sales library since its last text (by the
   library row's created time, not the sale date) and fall in the report's rows. None: nothing sent. One: the one-sale
   wording. Two or more: "3 more sales in Mornington: 4 Sample Lane $520,000; 8 Sample Road $645,000 and 1 more.
-  Details: <link> ... Reply STOP to end." At most one text per request per day.
-- Replies: every 15 minutes (pg_cron), action "texts_replies": read MessageMedia's replies, confirm them. A reply that
-  is only STOP, STOP ALL, UNSUBSCRIBE, END, CANCEL or QUIT (any case, spaces trimmed) stops every request with that
-  number at once and records the time. Any other reply is emailed to Tim once (from the one email sender), with the
+  Details: <link> ... Reply STOP to end." At most one text per request per day, and one daily text per number per day.
+- Replies: every 15 minutes (pg_cron), action "texts_replies": read MessageMedia's replies, confirm them. Only replies to
+  a text of ours (its original message_id is one we sent, or the ref in its metadata is our log row): Tim's own web-to-text
+  and LockedOn replies on the same account are left alone and unconfirmed. A reply that, trimmed and lower-cased, starts
+  with stop, unsubscribe, end, cancel, quit or opt out, or holds "stop texting", "stop sending" or "no more texts", stops
+  that number for good: a 'stop' note in text_log, every request with it stopped, and no first, call or daily text to it
+  again from any sign-up (the card says "That number has asked us to stop texting it."). Tim's "Stop texts to this number"
+  on the lead does the same. Only Tim lifts it, by a database note ('stop_lifted'). A reply with no usable sender is
+  logged with the number we texted. Any other reply is emailed to Tim once (from the one email sender), with the
   number and the words, and logged. A STOP is always honoured even when the off switch is on.
 - Off switch: offer_settings gains texts_on boolean default false (071). While false: the card is not shown, nothing
   is sent, the run does nothing but read replies. Tim's "put it live" turns it on as a separate, recorded step.
@@ -84,16 +90,20 @@ text). Name-check pictures: project files real-names/5 to 7.
   Secrets: MESSAGENET_API_KEY, MESSAGENET_API_SECRET. Never in code, tests or logs. Missing secrets: nothing is sent,
   the card is not shown, and the log says "not set up".
 - One log table, text_log (071): id, to_norm, body, purpose, ref_kind, ref_id, provider_id, status
-  (queued/sent/failed/reply), error, created_at, sent_at; replies logged as rows with status 'reply' and the words.
+  (queued/sent/failed/unknown/reply/note), error, created_at, sent_at; replies logged as rows with status 'reply' and the
+  words (reply_to: our text). The words of a report text are kept with the link's code masked (?s=…). No answer within 15
+  seconds is 'unknown' (MessageMedia may still deliver it): never sent again by itself, and a daily text's request moves on.
   Row Level Security on; agents read; only security-definer functions and the service role write.
 - Nothing else in the portal may send a text except through this file.
 
 ## 5. "Ask Tim to call me"
 
 - If the sign-up has no checked mobile, the button first shows a mobile field ("Your mobile, so Tim can call you").
-  Saving it sends one text: "Thanks <first name>. Tim McGuire will call you on this number soon. Your report: <link>
-  Reply STOP to end." (same code link; opening it checks the number). Tim's email (as now) gives the number and says
-  "checked" or "not checked yet". If the mobile is already checked, it behaves as today.
+  Under the field: "We'll text you to confirm. Reply STOP to end." (kept with the call as its words). Saving it sends one
+  text: "Thanks <first name>. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: <link>
+  Reply STOP to end." (same code link; opening it checks the number). A call with a mobile counts toward the 3 a day, and
+  a number is never sent a second text for the same request while it is unchecked. Tim's email (as now) gives the number and says
+  "checked" or "not checked yet" (nothing about checking for a mobile given on the old form). If the mobile is already checked, it behaves as today.
 
 ## 6. Tim's side
 
