@@ -11442,18 +11442,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // 071: the sold-near-me texts on the lead: "Mornington, on since 21 Dec", "waiting", "unchecked", "stopped (replied STOP 3 Jan)";
   // a request with no suburb is only the call's text. And the texts sent, newest first (5 at most).
   const rsDayShort = t => t ? new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' }) : '';
+  // (second review) the call's mobile is its own row (t.call): its text and check never turn the sold texts on
+  const rsTxSt = (t, call) => t.status === 'checked' ? (call ? 'mobile checked ' : 'on since ') + rsDayShort(t.checked_at)
+    : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)')
+    : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
+    : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
   const rsTextsV = t => {
     if (!t) return '';
-    const sub = t.suburb ? `<b translate="no">${esc(t.suburb)}</b>, ` : '';
-    const st = t.status === 'checked' ? (t.suburb ? 'on since ' + rsDayShort(t.checked_at) : 'mobile checked ' + rsDayShort(t.checked_at))
-      : t.status === 'waiting' ? 'waiting' + (t.suburb ? ' (texted, not tapped yet)' : ' (the call text, not tapped yet)')
-      : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
-      : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
-    const said = t.suburb && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
+    const c = t.call && typeof t.call === 'object' ? t.call : null, sold = !!(t.suburb && t.status);
+    const said = sold && t.consent_at ? ` <span class="small">Said yes ${esc(rsDayShort(t.consent_at))}: "${esc(t.consent_words || '')}"</span>` : '';
+    const callV = c ? (sold ? ` <span class="small">The call's mobile <span translate="no">${esc(c.mobile || '')}</span>: ${esc(rsTxSt(c, true))}</span>` : esc(rsTxSt(c, true))) : '';
     // 071 (review): a number that asked to stop is never texted again, from any sign-up; else Tim can stop it here (lifted only on his say-so, in the database)
-    const stopN = t.number_stopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
+    const allStopped = [sold ? t.number_stopped : null, c ? c.number_stopped : null].filter(x => x !== null).every(Boolean);
+    const stopN = allStopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
       : t.sid ? ` <button class="btn link" type="button" data-rstxstop="${esc(t.sid)}">Stop texts to this number</button>` : '';
-    return (t.suburb ? '' : '<span class="small">No sold texts asked for.</span> ') + sub + esc(st) + said + stopN;
+    return (sold ? `<b translate="no">${esc(t.suburb)}</b>, ` + esc(rsTxSt(t, false)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN;
   };
   const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text' };
   const rsSentV = t => {
@@ -11467,7 +11470,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const lv = s.lives || {}, finds = Array.isArray(s.relab_finds) ? s.relab_finds : [], fa = x => x ? [x.address, x.suburb].filter(Boolean).join(', ') : '';
     const top = rsLivesHTML(lv, s.suburbs_viewed);
     // 071: their sold-near-me texts (the mobile they gave for them, or for a call, is the one shown: checked or not yet)
-    const t = s.texts && typeof s.texts === 'object' ? s.texts : null, mob = (t && t.mobile) || s.mobile;
+    // (second review) the mobile shown: a checked one first (the call's, then the sold texts'), else the call's, the sold texts', the form's
+    const t = s.texts && typeof s.texts === 'object' ? s.texts : null, tc = t && t.call && typeof t.call === 'object' ? t.call : null;
+    const mx = [tc, t].find(x => x && x.mobile && x.checked_at) || [tc, t].find(x => x && x.mobile) || null, mob = (mx && mx.mobile) || s.mobile;
     const livesV = lv.source === 'typed' ? esc(lv.address) + ' <span class="small">(the address they gave)</span>' : lv.source === 'relab' ? esc(lv.address) + ' <span class="small">(from Relab, you ticked it)</span>'
       : lv.source === 'none' ? 'Not an owner on Relab' : lv.source === 'tick' ? 'Tick their home from Relab\'s finds below' : lv.source === 'wait' ? 'Waiting for Relab: looked up once, by your Relab run' : '';
     const relabV = s.relab_pick != null && s.relab_pick >= 0 ? esc('You ticked ' + fa(finds[s.relab_pick]) + ', ' + rsDay(s.relab_ticked_at))
@@ -11482,7 +11487,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Came in', esc((s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : '')))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
       + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : '', true)
-      + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${t && t.mobile ? ` <span class="small">(${t.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
+      + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
       + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))

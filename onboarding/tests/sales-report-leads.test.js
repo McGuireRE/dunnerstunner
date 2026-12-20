@@ -130,22 +130,35 @@ const seed = () => ({
       // 071: waiting, unchecked, and a call's text only (no suburb)
       if (scheme === 'light') {
         for (const [chg, want] of [[{ status: 'waiting', checked_at: null }, 'Rbvale, waiting (texted, not tapped yet)'], [{ status: 'unchecked', checked_at: null }, 'Rbvale, unchecked (the text was not tapped within 7 days; nothing more goes)'],
-          [{ status: 'stopped', stop_how: 'page', stopped_at: ago(2) }, 'Rbvale, stopped (stopped on their report ' + dayShort(ago(2)) + ')'], [{ status: 'waiting', suburb: null, checked_at: null }, 'No sold texts asked for. waiting (the call text, not tapped yet)']]) {
+          [{ status: 'stopped', stop_how: 'page', stopped_at: ago(2) }, 'Rbvale, stopped (stopped on their report ' + dayShort(ago(2)) + ')'], [{ kind: 'call', status: 'waiting', suburb: null, consent_at: null, consent_words: null, checked_at: null }, 'No sold texts asked for. waiting (the call text, not tapped yet)']]) {
           await p.evaluate(c => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), c); localStorage.setItem('mockdb', JSON.stringify(d)); }, chg);
           await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
           const fx = await txt(p, '#ldReport');
           expect(fx.includes(want), '071 the fold: ' + want + ': ' + fx);
           if (chg.status !== 'stopped') expect(fx.includes('029 9999 9901 (not checked yet)'), '071 the fold: not checked yet: ' + want);
         }
+        // (second review) the sold texts and the call's own mobile, both shown; the checked one is the Mobile shown
+        await p.evaluate(a => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), { kind: 'sold', status: 'checked', suburb: 'Rbvale', consent_at: a, consent_words: 'Rb words', checked_at: a, stopped_at: null, stop_how: null });
+          d.report_texts.push({ id: 'RT1C', signup_id: 'S1', kind: 'call', suburb: null, mobile: '029 9999 9911', mobile_e164: '+642999999911', status: 'waiting', asked_at: a, checked_at: null, stopped_at: null, stop_how: null,
+            call_words: "We'll text you to confirm. Reply STOP to end.", call_words_at: a });
+          d.text_log.push({ id: 'TLC', to_norm: '+642999999911', body: 'Thanks Rb. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: https://packages.dunnerstunner.co.nz/sales-report/?s=\u2026 Reply STOP to end.',
+            purpose: 'report_call', ref_kind: 'report_texts', ref_id: 'RT1C', status: 'sent', error: null, created_at: new Date().toISOString() });
+          localStorage.setItem('mockdb', JSON.stringify(d)); }, ago(3));
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
+        { const fx = await txt(p, '#ldReport');
+          expect(fx.includes('Rbvale, on since ' + dayShort(ago(3))) && fx.includes("The call's mobile 029 9999 9911: waiting (the call text, not tapped yet)") && fx.includes('029 9999 9901 (checked by text)')
+            && /Call text · sent/.test(fx), '(second review) the fold: the sold texts, the call\'s own mobile and its text, the checked mobile shown: ' + fx); }
         expect(!(await side(p)), '071: the texts lines, no sideways scroll at 390');
         await p.screenshot({ path: 'sales_report_lead_texts_light.png', fullPage: true });
-        // (review) Tim's "Stop texts to this number": asked once on the button, then stopped for good (agent_report_text_stop)
+        // (review) Tim's "Stop texts to this number": asked once on the button, then stopped for good (agent_report_text_stop);
+        // (second review) every number of the sign-up (the sold texts' and the call's)
         await p.click('#ldReport [data-rstxstop]');
         expect(await p.textContent('#ldReport [data-rstxstop]') === 'Tap again to stop all texts to this number', '(review) Tim\'s stop: asked once on the button');
         await p.click('#ldReport [data-rstxstop]'); await p.waitForFunction(() => /asked us to stop texting it/.test(document.querySelector('#ldReport').innerText));
         const db = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb'))), fs2 = await txt(p, '#ldReport');
         expect(db.text_log.filter(g => g.to_norm === '+642999999901' && g.purpose === 'stop' && g.status === 'note').length === 1 && db.report_texts.find(x => x.id === 'RT1').stop_how === 'tim'
-          && fs2.includes('stopped (you stopped texts to this number ') && !(await p.$('#ldReport [data-rstxstop]')), '(review) Tim\'s stop: noted for the number, the request stopped, the fold says so: ' + fs2);
+          && db.text_log.filter(g => g.to_norm === '+642999999911' && g.purpose === 'stop' && g.status === 'note').length === 1 && db.report_texts.find(x => x.id === 'RT1C').stop_how === 'tim'
+          && fs2.includes('stopped (you stopped texts to this number ') && !(await p.$('#ldReport [data-rstxstop]')), '(review) Tim\'s stop: noted for each number, the requests stopped, the fold says so: ' + fs2);
         await p.screenshot({ path: 'sales_report_lead_texts_stopped_light.png', fullPage: true });
       }
       // nobody but Tim reads the sign-ups

@@ -930,15 +930,18 @@ function leadRpc(name,a,me){
     // 069: Relab's finds and Tim's tick, and Lives in
     relab_state:s.relab_state||null,relab_finds:s.relab_finds||[],relab_looked_at:s.relab_looked_at||null,relab_pick:s.relab_pick??null,relab_ticked_at:s.relab_ticked_at||null,lives:reportLivesIn(s),
     // 071 (mirrors migrations/071_sales_texts.sql): the sold-near-me request (report_texts, one a sign-up) and its 5 newest texts (text_log), newest first
-    texts:(()=>{ const t=(DB.report_texts||[]).find(x=>x.signup_id===s.id); if(!t) return null;
-      return {suburb:t.suburb||null,status:t.status,mobile:t.mobile,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
-        number_stopped:textStopped(t.mobile_e164),call_words:t.call_words||null,call_words_at:t.call_words_at||null,   // 071 (review)
-        sent:(DB.text_log||[]).filter(g=>g.ref_kind==='report_texts'&&g.ref_id===t.id).sort((x,y)=>x.created_at<y.created_at?1:-1).slice(0,5).map(g=>({at:g.created_at,status:g.status,purpose:g.purpose,body:g.body,error:g.error||null}))}; })()})));
+    // (second review) two kinds a sign-up: the sold request (kind 'sold', the default here) and the call's mobile (kind 'call', under call); the 5 newest texts of both
+    texts:(()=>{ const rs=(DB.report_texts||[]).filter(x=>x.signup_id===s.id), t=rs.find(x=>(x.kind||'sold')==='sold')||{}, c=rs.find(x=>x.kind==='call'); if(!t.id&&!c) return null;
+      return {suburb:t.suburb||null,status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
+        number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
+        call:c?{mobile:c.mobile,status:c.status,asked_at:c.asked_at||null,checked_at:c.checked_at||null,stopped_at:c.stopped_at||null,stop_how:c.stop_how||null,number_stopped:textStopped(c.mobile_e164),call_words:c.call_words||null,call_words_at:c.call_words_at||null}:null,
+        sent:(DB.text_log||[]).filter(g=>g.ref_kind==='report_texts'&&(g.ref_id===t.id||(c&&g.ref_id===c.id))).sort((x,y)=>x.created_at<y.created_at?1:-1).slice(0,5).map(g=>({at:g.created_at,status:g.status,purpose:g.purpose,body:g.body,error:g.error||null}))}; })()})));
   // 071 (review) agent_report_text_stop: Tim's "Stop texts to this number" (text_stop_number: a 'stop' note once, every request with the number stopped)
-  if(name==='agent_report_text_stop'){ const t=(DB.report_texts||[]).find(x=>x.signup_id===a.p_signup); if(!t) return bad('No texts for them to stop');
-    if(textStopped(t.mobile_e164)) return ok({ok:true,again:true,stopped:0});
-    (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
-    let n=0; (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===t.mobile_e164&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } });
+  // (second review) every number of the sign-up: its sold request's and its call's
+  if(name==='agent_report_text_stop'){ const ts=(DB.report_texts||[]).filter(x=>x.signup_id===a.p_signup); if(!ts.length) return bad('No texts for them to stop');
+    const nums=[...new Set(ts.map(t=>t.mobile_e164))].filter(v=>!textStopped(v)); if(!nums.length) return ok({ok:true,again:true,stopped:0});
+    let n=0; nums.forEach(v=>{ (DB.text_log||=[]).push({id:uid(),to_norm:v,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
+      (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===v&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } }); });
     save(); return ok({ok:true,stopped:n}); }
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
