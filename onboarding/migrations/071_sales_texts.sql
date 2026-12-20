@@ -71,7 +71,8 @@
 --                                  once; STOP and its kin stop that number for good
 --   report_texts_reply_told(id)    the door's mark once Tim's email about a reply has gone
 --   report_texts_secret()          the cron jobs' secret, for the door to check (service role only)
---   text_log_queue(p)              the shared sender's own log row, for a text sent from elsewhere (service role only)
+--   text_log_queue(p)              the shared sender's own log row, for a text sent from elsewhere (service role only); (fifth
+--                                  review) refused while texting is switched off, as while held
 --   text_log_result(id, ...)       the shared sender's answer for a row: sent (with the provider's id), failed (with why), or unknown (a
 --                                  timeout: it may still arrive, so it is never sent again by itself)
 --   report_texts_held()            (third review) the replies read last were starved and no read since has come back clean: no new text;
@@ -568,18 +569,22 @@ begin
     if on_ and coalesce(p->>'ready', '') <> 'false' and c.status in ('waiting', 'unchecked') and nhits < 3 and not public.text_stopped(e164)   -- 071 (third review): ready
        and not exists (select 1 from public.text_log x join public.report_texts o on o.id = x.ref_id where x.ref_kind = 'report_texts' and o.signup_id = s.id and x.to_norm = e164
                          and x.purpose in ('report_first', 'report_call') and x.status <> 'failed')
-       and not exists (select 1 from public.text_log x where x.to_norm = e164 and x.purpose in ('report_first', 'report_call') and x.status <> 'failed' and x.created_at > now() - interval '1 day')
-       and public.report_text_cap() is null then
-      code := public.report_text_code();
-      fname := public.report_text_gsm(s.first_name);
-      fname := case when fname = '' or fname ~ '\.[A-Za-z]' or length(fname) > 20 then '' else ' ' || fname end;
-      snd := public.report_text_queue(c.id, e164, 'Thanks' || fname || '. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: ' || public.report_text_link(code) || ' Reply STOP to end.',
-        'report_call', code, null);
-      -- (review) the words under the mobile field, kept with the call; (third review) only when its text is queued (a failed text lets
-      -- them go again: text_log_result)
-      update public.report_texts set call_words = w->>'call_words', call_words_at = now() where id = c.id returning * into c;
+       and not exists (select 1 from public.text_log x where x.to_norm = e164 and x.purpose in ('report_first', 'report_call') and x.status <> 'failed' and x.created_at > now() - interval '1 day') then
+      -- (fifth review) the site's cap: its answer kept, so the day's first refusal hands the door Tim's email (tell_tim, tim_email)
+      cap := public.report_text_cap();
+      if cap is null then
+        code := public.report_text_code();
+        fname := public.report_text_gsm(s.first_name);
+        fname := case when fname = '' or fname ~ '\.[A-Za-z]' or length(fname) > 20 then '' else ' ' || fname end;
+        snd := public.report_text_queue(c.id, e164, 'Thanks' || fname || '. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: ' || public.report_text_link(code) || ' Reply STOP to end.',
+          'report_call', code, null);
+        -- (review) the words under the mobile field, kept with the call; (third review) only when its text is queued (a failed text lets
+        -- them go again: text_log_result)
+        update public.report_texts set call_words = w->>'call_words', call_words_at = now() where id = c.id returning * into c;
+      end if;
     end if;
-    return jsonb_build_object('ok', true, 'mobile', c.mobile, 'checked', false, 'send', snd);
+    -- (fifth review) the cap's answer goes with it: the call is still kept for Tim, with no text
+    return jsonb_build_object('ok', true, 'mobile', c.mobile, 'checked', false, 'send', snd) || coalesce(cap, '{}'::jsonb);
   end if;
   -- the card: ask, change the suburb or the number (the sold request)
   if not on_ then return jsonb_build_object('ok', false, 'reason', 'off'); end if;
@@ -785,10 +790,10 @@ begin
        or (coalesce(p_ref, '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and x.id = p_ref::uuid))
    order by x.created_at desc limit 1;
   select * into g from public.text_log where provider_id = p_reply and status = 'reply';
-  -- (fourth review) a stop that came with neither MessageMedia's id of our message nor our reference (some replies carry neither): ours
-  -- when its sender is a number we texted in the last 30 days (a text that went, or may have: sent or unknown). Any other reply with
-  -- neither is left alone, as before.
-  if o.id is null and g.id is null and coalesce(p_message, '') = '' and coalesce(p_ref, '') = '' and public.report_text_e164(p_from) is not null then
+  -- (fourth review) a stop that matched none of our texts (some replies carry neither MessageMedia's id of our message nor our reference;
+  -- (fifth review) or carry an id or reference we don't hold): ours when its sender is a number we texted in the last 30 days (a text
+  -- that went, or may have: sent or unknown). Any other reply that matched none of ours is left alone, as before.
+  if o.id is null and g.id is null and public.report_text_e164(p_from) is not null then
     if public.report_text_stop_words(w) is not null then
       select * into o from public.text_log x where x.to_norm = public.report_text_e164(p_from) and x.status in ('sent', 'unknown') and x.created_at > now() - interval '30 days'
        order by x.created_at desc limit 1;
@@ -845,11 +850,14 @@ $$;
 -- moves its request on (seen_to, last_text_at); one that failed lets go of its library mark, so the next run tries again. (review) A
 -- number that asked us to stop is refused here too (the sender sends nothing without its row). p_unknown: no answer from MessageMedia
 -- in time (a timeout): the row says unknown, never failed, so nothing sends it again by itself; a report text's request moves on as if
--- it went. (third review) Nothing is queued while texts are held; a failed call text lets go of the words kept with its call.
+-- it went. (third review) Nothing is queued while texts are held; a failed call text lets go of the words kept with its call. (fifth
+-- review) Nothing is queued while texting is switched off (texts_on false) either.
 create function public.text_log_queue(p jsonb) returns uuid language plpgsql security definer set search_path = public as $$
 declare lid uuid;
 begin
   if public.text_stopped(p->>'to') then raise exception 'That number has asked us to stop texting it'; end if;
+  -- (fifth review) no text of any kind while texting is switched off (a STOP never sends, so it never comes here)
+  if not coalesce((select texts_on from public.offer_settings limit 1), false) then raise exception 'Texts are switched off'; end if;
   if public.report_texts_held() then raise exception 'Texts are paused: replies to texts may be missed'; end if;   -- (third review) no text of any kind while held
   insert into public.text_log (to_norm, body, purpose, ref_kind, ref_id) values (p->>'to', p->>'body', p->>'purpose', nullif(p->>'ref_kind', ''), nullif(p->>'ref_id', '')::uuid)
   returning id into lid;

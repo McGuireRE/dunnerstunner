@@ -617,6 +617,15 @@ begin
   j2 := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9708"}');
   out := out || 'the site''s 50 a day: refused, Tim''s email handed over the first time only: ' || (j->>'reason' = 'busy_texts' and j->>'tell_tim' = 'true' and j2->>'reason' = 'busy_texts'
     and j2->>'tell_tim' = 'false') || '; ';
+  -- (fifth review) a call's text refused by the cap: the call kept (no text), and the day's first refusal hands over Tim's email too
+  delete from public.offer_hits where kind = 'report_text_cap';   -- as on a new day: no refusal yet
+  j := public.report_public_texts(tke, 'rb-tx-net-f', '{"call": "true", "mobile": "029 9999 9721"}');
+  j2 := public.report_public_texts(tke, 'rb-tx-net-f', '{"call": "true", "mobile": "029 9999 9722"}');
+  out := out || '(fifth review) a call''s text refused by the cap: the call kept with no text, Tim''s email handed over the first time only: ' || coalesce((j->>'ok' = 'true' and j->'send' = 'null'::jsonb
+    and j->>'mobile' = '029 9999 9721' and j->>'tell_tim' = 'true' and j ? 'tim_email' and j2->>'ok' = 'true' and j2->'send' = 'null'::jsonb and j2->>'tell_tim' = 'false'
+    and (select mobile_e164 = '+642999999722' and status = 'waiting' and call_words is null from public.report_texts where signup_id = se and kind = 'call')
+    and not exists (select 1 from public.text_log where to_norm in ('+642999999721', '+642999999722'))), false) || '; ';
+  delete from public.report_texts where signup_id = se and kind = 'call';
   delete from public.text_log where purpose = 'rb_test';
   -- their own stop on the card
   j := public.report_public_texts(tkc, 'rb-tx-net-d', '{"stop": "true"}');
@@ -689,8 +698,19 @@ begin
   update public.offer_settings set texts_on = false;
   update public.offer_settings set texts_replies_starved_at = null;
   out := out || 'switched off: never held as stale: ' || coalesce((public.report_texts_hold() is null and public.report_texts_stale_tell() is null), false) || '; ';
+  -- (fifth review) switched off: the shared sender refuses too (not held, yet nothing is queued); a STOP is still honoured (it never sends)
+  ok := true;
+  begin perform public.text_log_queue('{"to": "+642999999749", "body": "Rb", "purpose": "rb_test"}'); ok := false; exception when others then ok := ok and sqlerrm = 'Texts are switched off'; end;
+  insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at, provider_id) values ('+642999999719', 'Rb text', 'rb_test', 'sent', now() - interval '1 day', now() - interval '1 day', 'rb-mm-719');
+  j2 := public.report_texts_reply('rb-reply-off-1', '+642999999719', 'STOP', 'rb-mm-719', null);
+  out := out || '(fifth review) switched off: the shared sender refuses ("Texts are switched off"), nothing queued; a stop is still honoured: ' || coalesce((ok
+    and not exists (select 1 from public.text_log where to_norm = '+642999999749' and purpose = 'rb_test')
+    and j2->>'stop' = 'true' and public.text_stopped('+642999999719')), false) || '; ';
   update public.offer_settings set texts_on = true;
   j := public.report_texts_replies_state('clean');
+  ok := public.text_log_queue('{"to": "+642999999749", "body": "Rb", "purpose": "rb_test"}') is not null;
+  delete from public.text_log where to_norm = '+642999999749' and purpose = 'rb_test';
+  out := out || '(fifth review) switched on and not held: the shared sender queues: ' || ok || '; ';
   perform set_config('request.jwt.claims', agent, true);
   j2 := public.agent_report_signups(la);
   perform set_config('request.jwt.claims', '', true);
@@ -700,11 +720,26 @@ begin
 
   -- ── 6. replies ──
   -- (review) only a reply to a text of ours is taken: by its original message id (MessageMedia's message_id) or our reference
-  j := public.report_texts_reply('rb-reply-tim', '+642999999701', 'STOP', 'rb-tims-own-message', null);
+  -- (fifth review) a reply to Tim's own text from a number we texted lately: left alone unless it is a stop (below)
+  j := public.report_texts_reply('rb-reply-tim', '+642999999701', 'Hello', 'rb-tims-own-message', null);
   j2 := public.report_texts_reply('rb-reply-tim2', '+642999999701', 'Hello', null, null);
-  out := out || 'a reply to a text that isn''t ours (Tim''s own web-to-text or LockedOn): left untouched, nothing logged or stopped: ' || (j->>'ours' = 'false' and j2->>'ours' = 'false'
-    and not exists (select 1 from public.text_log where provider_id in ('rb-reply-tim', 'rb-reply-tim2'))
-    and (select status <> 'stopped' from public.report_texts where signup_id = sa and kind = 'sold') and not public.text_stopped('+642999999701')) || '; ';
+  ok := public.report_texts_reply('rb-reply-tim3', '+642999999716', 'STOP', 'rb-tims-own-message', null)->>'ours' = 'false';
+  out := out || 'a reply to a text that isn''t ours (Tim''s own web-to-text or LockedOn): left untouched, nothing logged or stopped; a stop to one from a number we never texted too: ' || (j->>'ours' = 'false' and j2->>'ours' = 'false' and ok
+    and not exists (select 1 from public.text_log where provider_id in ('rb-reply-tim', 'rb-reply-tim2', 'rb-reply-tim3'))
+    and (select status <> 'stopped' from public.report_texts where signup_id = sa and kind = 'sold') and not public.text_stopped('+642999999701') and not public.text_stopped('+642999999716')) || '; ';
+  -- (fifth review) a stop whose message id or reference matches none of our texts, from a number we texted in the last 30 days: ours
+  -- (the fallback applies whenever the reply matched none of our texts, not only when it carried no ids)
+  insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999717', 'Rb text', 'rb_test', 'sent', now() - interval '3 days', now() - interval '3 days')
+    returning id into v_lid;
+  insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999718', 'Rb text', 'rb_test', 'unknown', null, now() - interval '2 days');
+  j := public.report_texts_reply('rb-reply-unk-1', '+642999999717', 'STOP', 'rb-mm-not-held', null);
+  j2 := public.report_texts_reply('rb-reply-unk-2', '+642999999718', 'Stop texting me', null, gen_random_uuid()::text);
+  v_x := public.report_texts_reply('rb-reply-unk-3', '+642999999717', 'Who is this?', 'rb-mm-not-held', null)->>'ours';
+  out := out || '(fifth review) a stop carrying a message id or reference we don''t hold, from a number we texted lately: ours, the number stopped, logged with the text it answers; not a stop: left alone: ' || coalesce((
+    j->>'ok' = 'true' and j->>'stop' = 'true' and not (j ? 'ours') and public.text_stopped('+642999999717')
+    and (select reply_to = v_lid from public.text_log where provider_id = 'rb-reply-unk-1' and status = 'reply')
+    and j2->>'stop' = 'true' and j2->>'matched' = 'true' and public.text_stopped('+642999999718')
+    and v_x = 'false' and not exists (select 1 from public.text_log where provider_id = 'rb-reply-unk-3')), false) || '; ';
   -- (fourth review) a stop with neither MessageMedia's id of our message nor our reference: ours when its sender is a number we texted in
   -- the last 30 days (a text sent, or unknown); any other reply with neither is left alone
   insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999713', 'Rb text', 'rb_test', 'sent', now() - interval '5 days', now() - interval '5 days')
