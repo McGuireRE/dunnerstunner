@@ -12536,7 +12536,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (h) h.scrollIntoView({ block: 'start' }); if (f && f.focus) f.focus({ preventScroll: true }); }));
     const FEE_OK = ['apsCloseBlurb', 'apsPriPre'];
     const fieldName = el => { const lab = $(`label[for="${el.id}"]`), t = lab ? [...lab.childNodes].filter(n => !(n.classList && n.classList.contains('opt'))).map(n => n.textContent).join('').replace(/\s+/g, ' ').trim() : 'this field';
-      const card = [...document.querySelectorAll('#apsPage > .card')].find(c => c.contains(el)), h = card && card.previousElementSibling && /^H2$/.test(card.previousElementSibling.tagName) ? card.previousElementSibling.textContent.trim() : '';
+      const card = [...document.querySelectorAll('#apsPage > .card, #apsPage > .aps-cols > .aps-grp > .card')].find(c => c.contains(el)), h = card && card.previousElementSibling && /^H2$/.test(card.previousElementSibling.tagName) ? card.previousElementSibling.textContent.trim() : '';
       const q = el.closest('[data-pri-i]'), d = el.closest('[data-doc-i]'), pr = el.closest('[data-prep]');
       const sub = q ? 'question ' + (+q.dataset.priI + 1) + ', ' : d ? 'document ' + (+d.dataset.docI + 1) + ', ' : pr ? 'recommendation ' + (+pr.dataset.prep + 1) + ', ' : '';
       return (h ? h + ': ' : '') + sub + t.charAt(0).toLowerCase() + t.slice(1); };
