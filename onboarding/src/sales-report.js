@@ -61,7 +61,7 @@
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
     off: 'Texts are not available just now.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
-    texted_today: 'We have already texted that number today. Tap the link in that text, or try again tomorrow.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+    texted_today: 'We have already texted that number today. Tap the link in that text, or try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
   // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
   // The door also turns away a form sent under 3 seconds after its stamp was given out (a robot's speed), and a phone's autofill can
@@ -228,10 +228,9 @@
     // (071) the name question: asked once a send, when a name looks like initials. "Yes" sends the names as typed.
     let nameOk = '';
     $('nameFix').addEventListener('click', () => { $('nameAsk').hidden = true; $('fn').focus(); });
-    $('nameYes').addEventListener('click', () => { const f = $('wallForm'); nameOk = cleanName(f.elements.first_name.value) + '\n' + cleanName(f.elements.last_name.value); $('nameAsk').hidden = true; f.requestSubmit(); });
-    $('wallForm').addEventListener('submit', async ev => {
-      ev.preventDefault();
-      const f = ev.target, err = $('wallErr'), go = $('wallGo');
+    // (review) the send itself, so "Yes, that's my name" works where requestSubmit() is missing (iOS Safari before 16)
+    const send = async () => {
+      const f = $('wallForm'), err = $('wallErr'), go = $('wallGo');
       const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(),
         mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: f.elements.wants.checked, via, tag, stamp: '', website: f.elements.website.value };
       const miss = !v.first_name || !v.last_name ? 'Please add your first and last name' : !NAME_OK.test(v.first_name) || !NAME_OK.test(v.last_name) ? 'Please check your name: letters only'
@@ -252,7 +251,9 @@
       go.disabled = false; go.textContent = 'Email me the report';
       if (!j || j.ok !== true) { err.textContent = sorry(j); err.hidden = false; return; }
       lastForm = v; sent(v);
-    });
+    };
+    $('wallForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
+    $('nameYes').addEventListener('click', () => { const f = $('wallForm'); nameOk = cleanName(f.elements.first_name.value) + '\n' + cleanName(f.elements.last_name.value); $('nameAsk').hidden = true; send(); });
     if (focus) { $('wallBand').scrollIntoView({ block: 'start' }); }
   }
   function sent(v) {
@@ -406,7 +407,8 @@
       if (btn) btn.disabled = true;
       const j = await call(Object.assign({ action: 'texts', token }, body));
       if (j && j.texts) D.texts = j.texts;
-      if (!j || j.ok !== true) { if (btn) btn.disabled = false; textsCard(sorry(j)); return; }
+      // (review) a first text that didn't go: only the failure, with the form to try again (never "We've texted you" above it)
+      if (!j || j.ok !== true) { if (btn) btn.disabled = false; if (D.texts && D.texts.state === 'waiting') txEdit = true; textsCard(sorry(j)); return; }
       txEdit = false; textsCard();
       const h = $('txBox'); if (h) h.querySelector('[role="status"]')?.setAttribute('tabindex', '-1');
     };
@@ -473,6 +475,7 @@
       if (T.checked === true) return callGo();
       $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${esc(privacyName.split(' ')[0])} can call you</label>
         <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.mobile || '')}">
+        ${T.on === true && T.ask && T.ask.call_words ? `<p class="fine" id="callWords">${esc(T.ask.call_words)}</p>` : ''}
         <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${esc(privacyName.split(' ')[0])} to call me</button>`;
       $('callMo').focus();
       $('callGo').addEventListener('click', () => {

@@ -39,7 +39,7 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
 const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text each time a home in your suburb sells, with the price.', button: 'Text me when a home sells',
-  words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.' };
+  words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null;
 const txOut = () => Object.assign({ ask: ASK_T }, tx);
 const ASK = { button: "Yes, send me Tim's monthly Dunedin market update", note: 'By email, once a month. Unsubscribe any time.' };
@@ -210,6 +210,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     calls = []; busyN = 1;
     await p.click('#callMe'); await p.waitForSelector('#callMo');
     expect(await p.textContent('label[for="callMo"]') === 'Your mobile, so Rb can call you' && !calls.length, '(071) optional: no checked mobile: the call button asks for one first');
+    expect(!(await p.$('#callWords')), '(review) call: texts off: no "We\'ll text you" line (no text goes)');
     await p.fill('#callMo', '029 9999 9904'); await p.click('#callGo');
     await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
     expect(calls.some(c => c.action === 'more' && c.call === true && c.token === TOK && c.mobile === '029 9999 9904'), 'optional: Ask Tim to call me, with the mobile');
@@ -262,6 +263,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     await p.screenshot({ path: 'sales_report_name_check_390.png' });
     await p.click('#nameFix');
     expect(await p.isHidden('#nameAsk') && await p.evaluate(() => document.activeElement.id) === 'fn' && !calls.some(c => c.action === 'signup'), '071 wall: "Fix my name": the question goes, the first name has the focus');
+    // (review) iOS Safari before 16 has no requestSubmit(): "Yes, that's my name" still sends
+    await p.evaluate(() => { delete HTMLFormElement.prototype.requestSubmit; });
     await p.fill('#fn', 'TJ'); await p.fill('#ln', 'Rbtest'); await p.click('#wallGo'); await p.waitForSelector('#nameAsk:not([hidden])');
     await p.click('#nameYes'); await p.waitForSelector('#sentH', { timeout: 15000 });
     { const su6 = calls.filter(c => c.action === 'signup');
@@ -303,6 +306,22 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     txReply = { ok: false, reason: 'texted_today' }; await p.click('#txGo');
     await p.waitForFunction(() => document.querySelector('#txErr') && !document.querySelector('#txErr').hidden);
     expect(/already texted that number today/.test(await p.textContent('#txErr')) && !(await p.isDisabled('#txGo')), '071 card: a limit said plainly, the button again');
+    txReply = { ok: false, reason: 'number_stopped' }; await p.click('#txGo');
+    await p.waitForFunction(() => /asked us to stop/.test(document.querySelector('#txErr').textContent));
+    expect(await p.textContent('#txErr') === 'That number has asked us to stop texting it.', '(review) card: a number that asked to stop, said simply');
+    expect(!perr.length, '071 card: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // (review) the first text didn't go: only the failure, with the form to try again (never "We've texted you" above it)
+    tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txGo');
+    txReply = { ok: false, error: "We couldn't send the text just now. Please try again in a few minutes.", texts: Object.assign({ ask: ASK_T }, tx, { state: 'waiting', suburb: 'Rbvale', mobile: '029 9999 9901' }) };
+    await p.selectOption('#txSub', 'Rbvale'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
+    await p.waitForFunction(() => /couldn't send/.test(document.querySelector('#txBox').innerText));
+    expect(!/We've texted you/.test(await p.textContent('#txBox')) && await p.textContent('#txErr') === "We couldn't send the text just now. Please try again in a few minutes."
+      && !(await p.isDisabled('#txGo')) && await p.inputValue('#txMo') === '029 9999 9901', '(review) card: a failed first text shows only the failure, the form again with their number: ' + await p.textContent('#txBox'));
+    await p.click('#txGo'); await p.waitForFunction(() => /We've texted you/.test(document.querySelector('#txBox').innerText));
+    expect(calls.filter(c => c.action === 'texts').length === 2, '(review) card: they can try again at once');
     expect(!perr.length, '071 card: no page errors: ' + perr.join(' | '));
     await ctx.close();
     // on: "Change suburb" and "Stop texts"; stopped: the button again
@@ -335,6 +354,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.waitForSelector('#callMe'); calls = [];
       await p.click('#callMe'); await p.waitForSelector('#callMo');
       expect(await p.inputValue('#callMo') === '029 9999 9905', '071 call: the mobile they gave before is filled in (not checked yet)');
+      expect(await p.textContent('#callWords') === "We'll text you to confirm. Reply STOP to end." && await p.evaluate(() => { const w = document.querySelector('#callWords'), b = document.querySelector('#callGo'), m = document.querySelector('#callMo');
+        return !!(m.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(w.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), '(review) call: "We\'ll text you to confirm. Reply STOP to end." under the mobile field, as the database keeps it');
       await p.fill('#callMo', '12'); await p.click('#callGo');
       expect(/^Please check your mobile number/.test(await p.textContent('#callErr')) && !calls.length, '071 call: not a NZ mobile, checked on the page');
       expect(!(await side(p)), '071 call: the mobile field, no sideways scroll at 390');
