@@ -186,7 +186,9 @@ const path = require('path'), fs = require('fs');
     if (fn === 'report_texts_reply') {
       // (fourth review) a stop with neither id from a number we texted lately: ours (the database decides, by the number); (fifth review)
       // also one whose id matches none of our texts
-      if (args.p_message !== 'rb-mm-ours' && !args.p_ref && args.p_from === '+642999999931' && /stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
+      // (sixth review) with an id or reference given, only the bare word; matched this way, Tim's email is handed over too (by_number)
+      if (args.p_message !== 'rb-mm-ours' && !args.p_ref && args.p_from === '+642999999931' && (args.p_message ? /^\s*stop\W*$/i : /stop/i).test(args.p_words))
+        return { data: { ok: true, stop: true, matched: true, by_number: true, stopped: 1, tell_tim: true, log_id: 'rb-log-bn-' + args.p_reply, tim_email: 'rb-agent@example.com', from: args.p_from, words: args.p_words, who: [] }, error: null };
       if (args.p_message !== 'rb-mm-ours' && !args.p_ref) return { data: { ok: true, ours: false }, error: null };   // (review) not a text of ours
       if (args.p_reply === 'rb-stop-nonum') return { data: { ok: true, stop: true, tell_tim: true, log_id: 'rb-log-nonum', tim_email: 'rb-agent@example.com', from: '', words: 'STOP', who: [] }, error: null };
       if (/stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
@@ -343,11 +345,13 @@ const path = require('path'), fs = require('fs');
     expect(j.told === 1 && JSON.stringify(confirmed) === '["rb-stop-nonum"]' && em && /Unknown number/.test(em[1].html) && /no number we could match/.test(em[1].html), 'texts_replies: a stop with no number: Tim emailed once, confirmed'); }
   // (fourth review) a STOP with neither its original message id nor our reference, from a number we texted lately: the database takes it
   inbox = [{ id: 'rb-noid-stop', from: '+642999999931', words: 'STOP', at: null, message_id: null, ref: null }, { id: 'rb-noid-hi', from: '+642999999931', words: 'Hi there', at: null, message_id: null, ref: null },
-    { id: 'rb-unk-stop', from: '+642999999931', words: 'Stop', at: null, message_id: 'rb-mm-not-held', ref: null }];   // (fifth review) an id we don't hold
+    { id: 'rb-unk-stop', from: '+642999999931', words: 'Stop', at: null, message_id: 'rb-mm-not-held', ref: null },   // (fifth review) an id we don't hold
+    { id: 'rb-unk-by', from: '+642999999931', words: 'Can you stop by at 5?', at: null, message_id: 'rb-mm-not-held', ref: null }];   // (sixth review) not bare: left alone
   reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
-  expect(j.stops === 2 && j.others === 1 && JSON.stringify(confirmed) === '["rb-noid-stop","rb-unk-stop"]' && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-noid-stop' && c[1].p_message === null && c[1].p_ref === null)
+  expect(j.stops === 2 && j.others === 2 && j.told === 2 && JSON.stringify(confirmed) === '["rb-noid-stop","rb-unk-stop"]' && mails.filter(m => m[0] === 'sales_report_reply').length === 2
+    && ['rb-log-bn-rb-noid-stop', 'rb-log-bn-rb-unk-stop'].every(id => calls.some(c => c[0] === 'report_texts_reply_told' && c[1].p_id === id)) && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-noid-stop' && c[1].p_message === null && c[1].p_ref === null)
     && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-unk-stop' && c[1].p_message === 'rb-mm-not-held'),
-    '(fourth review) texts_replies: a STOP with no ids from a number we texted: stopped and confirmed; any other reply with no ids left alone: ' + JSON.stringify(j));
+    '(fourth review) texts_replies: a STOP with no ids from a number we texted: stopped and confirmed, (sixth review) Tim emailed and each marked told; any other reply with no ids, or more than the bare word with an id we don\'t hold, left alone: ' + JSON.stringify(j));
   reset(); ready = false; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); ready = true;
   expect(j.ready === false && !calls.some(c => c[0] === 'report_texts_reply'), 'texts_replies: texting not set up: nothing read');
   inbox = [];
@@ -613,6 +617,22 @@ const path = require('path'), fs = require('fs');
   { const em = mails.find(m => m[0] === 'sales_report_reply');
     expect(j.stops === 1 && j.told === 1 && JSON.stringify(confirmed) === '["rb-w1"]' && em && em[1].html.includes('Please stop texting me thanks') && /read as a stop, so texts to this number have stopped/.test(em[1].html)
       && calls.some(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-w'), '(second review) texts_replies: a stop with words: stopped, Tim emailed the words, marked told, confirmed'); }
+  // (sixth review) a stop matched only by its number (no id of ours): Tim emailed once that it may be for his own texts too, marked told, confirmed
+  answer.report_texts_reply = (a) => ({ data: { ok: true, stop: true, matched: true, by_number: true, stopped: 1, tell_tim: true, log_id: 'rb-log-n', tim_email: 'rb-agent@example.com', from: a.p_from, words: a.p_words, who: [] }, error: null });
+  inbox = [{ id: 'rb-n1', from: '+642999999902', words: 'STOP', at: null, message_id: 'rb-not-ours' }];
+  reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
+  { const ems = mails.filter(m => m[0] === 'sales_report_reply'), em = ems[0];
+    expect(j.stops === 1 && j.told === 1 && j.waiting === 0 && JSON.stringify(confirmed) === '["rb-n1"]' && ems.length === 1 && em[1].to === 'rb-agent@example.com'
+      && /may be for your own texts too/.test(em[1].subject) && em[1].html.includes('STOP') && /may have been meant for your own texts too/.test(em[1].html)
+      && /please stop texting this number there as well/.test(em[1].html) && !/\u2014|\u2013/.test(em[1].html + em[1].subject)
+      && calls.filter(c => c[0] === 'report_texts_reply_told' && c[1].p_id === 'rb-log-n').length === 1
+      && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_message === 'rb-not-ours'),
+      '(sixth review) texts_replies: a stop matched only by its number: Tim emailed once that it may be for his own texts too, marked told, confirmed: ' + JSON.stringify(j)); }
+  // its email failing: not confirmed, not marked told, it comes again
+  const hFail = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k) => { if (k === 'sales_report_reply') throw new Error('rb mail down'); }, texts });
+  reset(); r = await hFail(new Request('https://x/f', { method: 'POST', headers: cron, body: JSON.stringify({ action: 'texts_replies' }) })); j = await r.json(); delete answer.report_texts_reply;
+  expect(j.told === 0 && j.waiting === 1 && !confirmed.length && !calls.some(c => c[0] === 'report_texts_reply_told'),
+    '(sixth review) texts_replies: Tim\'s email about a stop matched by number failed: not confirmed, not marked told, it comes again: ' + JSON.stringify(j));
   inbox = [];
 
   // the email words

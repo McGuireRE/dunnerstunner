@@ -248,20 +248,24 @@ export function staleEmail(since: unknown): { subject: string; html: string } {
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
-// (071) a reply to a text that is not a stop: Tim's one email with the number, the words and who has that number
+// (071) a reply to a text that is not a stop: Tim's one email with the number, the words and who has that number. (sixth review) A stop
+// matched only by its number (it answered none of our texts directly) may have been meant for Tim's own texts too: the email says so,
+// since reading it here takes it off his MessageNet account's list.
 export function replyEmail(r: any): { subject: string; html: string } {
   r = r && typeof r === "object" ? r : {};
   const who = Array.isArray(r.who) ? r.who.filter((x: any) => x && typeof x.name === "string").slice(0, 5) : [];
   const from = String(r.from || "");
   const named = who.length ? who.map((x: any) => esc(x.name)).join(", ") : "";
+  const byNumber = r.stop === true && r.matched === true && r.by_number === true;
+  const sender = named ? who[0].name + (who.length > 1 ? " and others" : "") : from || "someone";
   return {
-    subject: `Sales report: a text reply from ${named ? who[0].name + (who.length > 1 ? " and others" : "") : from || "someone"}`,
-    html: box(`<p>A reply came to a sales report text.</p>
+    subject: byNumber ? `Sales report: a stop from ${sender} that may be for your own texts too` : `Sales report: a text reply from ${sender}`,
+    html: box(`<p>${byNumber ? "A stop came from a number the portal has texted lately, but not as a reply to one of the portal's texts." : "A reply came to a sales report text."}</p>
 <table style="border-collapse:collapse;width:100%">
 <tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">From</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${from ? `<a href="tel:${esc(from.replace(/[^0-9+]/g, ""))}">${esc(from)}</a>` : "Unknown number"}</td></tr>
 ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Who</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${named}</td></tr>` : ""}
 <tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Said</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA;white-space:pre-wrap">${esc(String(r.words || "")) || "(nothing)"}</td></tr></table>
-<p>${r.stop === true && r.matched === true ? "It was read as a stop, so texts to this number have stopped. Their words are here in case they need an answer." : r.stop === true ? "It reads as a stop, but it came with no number we could match, so nothing could be stopped. Look at your MessageNet account for who sent it." : "Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer."}</p>
+<p>${byNumber ? "Portal texts to this number have stopped. It may have been meant for your own texts too (from your phone or LockedOn), and it will not show in your MessageNet replies, so please stop texting this number there as well." : r.stop === true && r.matched === true ? "It was read as a stop, so texts to this number have stopped. Their words are here in case they need an answer." : r.stop === true ? "It reads as a stop, but it came with no number we could match, so nothing could be stopped. Look at your MessageNet account for who sent it." : "Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer."}</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
@@ -368,8 +372,8 @@ export function makeHandler(d: Deps) {
     if (data.tell_tim === true) await tellTextsCap(data.tim_email);
     return { ok: true, on: true, held, hold: held ? data.hold ?? null : null, told_stale: toldStale, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
   };
-  // replies: each logged once; a stop is done in the database; a stop with more than the bare word, and any other reply, is emailed to
-  // Tim, then marked told. Only replies fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told
+  // replies: each logged once; a stop is done in the database; a stop with more than the bare word, (sixth review) a stop matched only by
+  // its number (it may be for Tim's own texts too), and any other reply, is emailed to Tim, then marked told. Only replies fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told
   // then). (review) Only replies to a text of ours: one the database doesn't know as ours (ours: false) is left as it is, unconfirmed
   // (Tim's own web-to-text and LockedOn use the same account). (fourth review) Every reply goes to the database, also one with neither its
   // original message id nor our reference (fifth review: or with ones that match none of our texts): the database takes such a one as
