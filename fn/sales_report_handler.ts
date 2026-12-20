@@ -372,12 +372,13 @@ export function makeHandler(d: Deps) {
   // Tim, then marked told. Only replies fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told
   // then). (review) Only replies to a text of ours: one the database doesn't know as ours (ours: false) is left as it is, unconfirmed
   // (Tim's own web-to-text and LockedOn use the same account). (fourth review) Every reply goes to the database, also one with neither its
-  // original message id nor our reference: the database takes such a one as ours only when it is a stop from a number we texted in the
-  // last 30 days. (second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a time, so after ours are confirmed
+  // original message id nor our reference (fifth review: or with ones that match none of our texts): the database takes such a one as
+  // ours only when it is a stop from a number we texted in the last 30 days. (second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a time, so after ours are confirmed
   // a full page is read again (at most REPLY_PAGES).
   // (fourth review) Starved: a full page on which nothing could be confirmed (replies not ours, and ours that could not be handled: Tim's
   // email failed or the database call errored), because the next read would give the same full page back; or 10 full pages in one run.
-  // Clean: a page that is not full (the end of the list reached), with the whole read inside its time. Neither: a page that could not be
+  // Clean: a page that is not full (the end of the list reached), with the whole read inside its time and (fifth review) every reply
+  // of ours on the way handled (none waiting). Neither: a page that could not be
   // read, a confirm that failed, or a read cut short by its time (it stops before repliesBudgetMs, 50 seconds, so the cron's 60 second
   // wait never cuts it off); what was handled so far is confirmed. The state goes to the database (report_texts_replies_state): starved
   // holds every new text and hands over Tim's email once a day; clean keeps when (texts_replies_clean_at) and lifts the hold; neither
@@ -415,7 +416,9 @@ export function makeHandler(d: Deps) {
       if (!ok) { fault = true; break; }   // (fourth review) the confirm failed: a fault, neither clean nor starved
       confirmed += done.length;
       if (partial) break;
-      if (pg.full !== true) { clean = true; break; }   // (third review) the end of the list reached: nothing is hidden
+      // (third review) the end of the list reached: nothing is hidden. (fifth review) Clean only when every reply of ours on the way was
+      // handled (none waiting: a database error or a failed email leaves one to come again), else unread.
+      if (pg.full !== true) { clean = waiting === 0; break; }
       if (!done.length) { starved = true; break; }   // (fourth review) nothing on a full page could be confirmed: the same page would come again
       if (pages >= REPLY_PAGES) starved = true;   // (third review) ten full pages: more wait behind them
     }
@@ -570,6 +573,8 @@ export function makeHandler(d: Deps) {
         if (!c.data) return json({ ok: false, reason: "error" });
         if (c.data.ok !== true) return json({ ok: false, reason: REASONS.includes(c.data.reason) ? c.data.reason : "closed" });
         call = c.data;
+        // (fifth review) the site's texts cap reached by this call's text: the day's first refusal tells Tim (the database marks it once)
+        if (call.tell_tim === true) await tellTextsCap(call.tim_email);
         if (!call.mobile) return json({ ok: false, error: "Please add your mobile number, so Tim can call you" }, 400);
       }
       const { data, error } = await rpc("report_public_more", { p_token: token, p_net: net, p });

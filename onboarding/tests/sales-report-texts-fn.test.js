@@ -184,8 +184,9 @@ const path = require('path'), fs = require('fs');
     if (fn === 'report_texts_secret') return { data: CRON, error: null };
     if (fn === 'report_texts_run') return { data: { on: true, texts: [{ log_id: 'rb-run-1', to: '+642999999901', body: 'Just sold in Rbvale' }, { log_id: 'rb-run-2', to: '+642999999903', body: '2 more sales in Rbhill' }], unchecked: 1, proven: 0 }, error: null };
     if (fn === 'report_texts_reply') {
-      // (fourth review) a stop with neither id from a number we texted lately: ours (the database decides, by the number)
-      if (!args.p_message && !args.p_ref && args.p_from === '+642999999931' && /stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
+      // (fourth review) a stop with neither id from a number we texted lately: ours (the database decides, by the number); (fifth review)
+      // also one whose id matches none of our texts
+      if (args.p_message !== 'rb-mm-ours' && !args.p_ref && args.p_from === '+642999999931' && /stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
       if (args.p_message !== 'rb-mm-ours' && !args.p_ref) return { data: { ok: true, ours: false }, error: null };   // (review) not a text of ours
       if (args.p_reply === 'rb-stop-nonum') return { data: { ok: true, stop: true, tell_tim: true, log_id: 'rb-log-nonum', tim_email: 'rb-agent@example.com', from: '', words: 'STOP', who: [] }, error: null };
       if (/stop/i.test(args.p_words)) return { data: { ok: true, stop: true, stopped: 1 }, error: null };
@@ -341,9 +342,11 @@ const path = require('path'), fs = require('fs');
   { const em = mails.find(m => m[0] === 'sales_report_reply');
     expect(j.told === 1 && JSON.stringify(confirmed) === '["rb-stop-nonum"]' && em && /Unknown number/.test(em[1].html) && /no number we could match/.test(em[1].html), 'texts_replies: a stop with no number: Tim emailed once, confirmed'); }
   // (fourth review) a STOP with neither its original message id nor our reference, from a number we texted lately: the database takes it
-  inbox = [{ id: 'rb-noid-stop', from: '+642999999931', words: 'STOP', at: null, message_id: null, ref: null }, { id: 'rb-noid-hi', from: '+642999999931', words: 'Hi there', at: null, message_id: null, ref: null }];
+  inbox = [{ id: 'rb-noid-stop', from: '+642999999931', words: 'STOP', at: null, message_id: null, ref: null }, { id: 'rb-noid-hi', from: '+642999999931', words: 'Hi there', at: null, message_id: null, ref: null },
+    { id: 'rb-unk-stop', from: '+642999999931', words: 'Stop', at: null, message_id: 'rb-mm-not-held', ref: null }];   // (fifth review) an id we don't hold
   reset(); r = await post({ action: 'texts_replies' }, cron); j = await r.json();
-  expect(j.stops === 1 && j.others === 1 && JSON.stringify(confirmed) === '["rb-noid-stop"]' && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-noid-stop' && c[1].p_message === null && c[1].p_ref === null),
+  expect(j.stops === 2 && j.others === 1 && JSON.stringify(confirmed) === '["rb-noid-stop","rb-unk-stop"]' && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-noid-stop' && c[1].p_message === null && c[1].p_ref === null)
+    && calls.some(c => c[0] === 'report_texts_reply' && c[1].p_reply === 'rb-unk-stop' && c[1].p_message === 'rb-mm-not-held'),
     '(fourth review) texts_replies: a STOP with no ids from a number we texted: stopped and confirmed; any other reply with no ids left alone: ' + JSON.stringify(j));
   reset(); ready = false; r = await post({ action: 'texts_replies' }, cron); j = await r.json(); ready = true;
   expect(j.ready === false && !calls.some(c => c[0] === 'report_texts_reply'), 'texts_replies: texting not set up: nothing read');
@@ -356,6 +359,16 @@ const path = require('path'), fs = require('fs');
   expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && j.mobile.checked === false && sent.length === 1 && sent[0].purpose === 'report_call' && sent[0].log_id === 'rb-log-call', 'more: the call saved, then its one text sent');
   const cm = mails.find(m => m[0] === 'sales_report_call');
   expect(cm && cm[1].html.includes('tel:02999999902') && cm[1].html.includes('(not checked yet)'), 'more: Tim\'s email gives the number, "not checked yet"');
+  // (fifth review) the call's text refused by the site's cap: the call still goes to Tim, and the day's first refusal emails him the cap
+  answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9902', checked: false, send: null, tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null };
+  reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json();
+  { const cap = mails.filter(m => m[0] === 'sales_report_texts_cap');
+    expect(j.ok === true && j.mobile.mobile === '029 9999 9902' && !sent.length && cap.length === 1 && cap[0][1].to === 'rb-agent@example.com' && /50 texts/.test(cap[0][1].html)
+      && mails.some(m => m[0] === 'sales_report_call') && !('tell_tim' in j) && !('tim_email' in j),
+      '(fifth review) more: the call\'s text refused by the cap: the call kept and Tim emailed, the cap email sent once: ' + JSON.stringify(mails.map(m => m[0]))); }
+  answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9902', checked: false, send: null, tell_tim: false }, error: null };
+  reset(); r = await post({ action: 'more', token: TOK, call: true, mobile: '029 9999 9902' }); j = await r.json();
+  expect(j.ok === true && !mails.some(m => m[0] === 'sales_report_texts_cap') && mails.some(m => m[0] === 'sales_report_call'), '(fifth review) more: the cap refused again the same day: no second cap email');
   answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9901', checked: true, send: null }, error: null };
   reset(); r = await post({ action: 'more', token: TOK, call: true }); j = await r.json();
   expect(j.ok && !sent.length && mails.find(m => m[0] === 'sales_report_call')[1].html.includes('(checked by text)'), 'more: a checked mobile: no text, Tim\'s email says "checked by text"');
@@ -516,6 +529,24 @@ const path = require('path'), fs = require('fs');
       const hf2 = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); }, texts: pf2 });
       reset(); r = await cronPost(hf2); j = await r.json(); delete answer.report_texts_reply;
       expect(j.starved === false && j.clean === false && j.fault === true && j.confirmed === 0 && JSON.stringify(S.calls) === '["unread"]', '(fourth review) texts_replies: a confirm that failed is a fault: unread: ' + JSON.stringify(j));
+      // (fifth review) the end of the list reached, but one of ours the database could not take (it comes again): not clean, unread;
+      // the same when Tim's email about one of ours failed; with none waiting, clean
+      S.calls = [];
+      const endPg = (first) => Object.assign({}, paged, { replyPage: async () => ({ replies: [Object.assign({ from: '+642999999903', words: 'Can Tim call me?', at: null, message_id: 'rb-mm-ours', ref: null }, { id: first }), { id: 'rb-m4-ok', from: '+642999999903', words: 'STOP', at: null, message_id: 'rb-mm-ours', ref: null }].concat(mk(2, 'rb-m4-not', false)), full: false, ok: true }) });
+      const hw = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); }, texts: endPg('rb-dberr') });
+      reset(); r = await cronPost(hw); j = await r.json();
+      expect(j.clean === false && j.starved === false && j.fault === false && j.partial === false && j.waiting === 1 && j.stops === 1 && JSON.stringify(confirmed) === '["rb-m4-ok"]' && JSON.stringify(S.calls) === '["unread"]',
+        '(fifth review) texts_replies: a page that is not full with one of ours the database could not take: not clean (unread), the rest confirmed: ' + JSON.stringify(j));
+      S.calls = [];
+      const hwm = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); if (k === 'sales_report_reply') throw new Error('SMTP down'); }, texts: endPg('rb-m4-call') });
+      reset(); r = await cronPost(hwm); j = await r.json();
+      expect(j.clean === false && j.waiting === 1 && j.told === 0 && JSON.stringify(confirmed) === '["rb-m4-ok"]' && JSON.stringify(S.calls) === '["unread"]',
+        '(fifth review) texts_replies: a page that is not full with one of ours whose email to Tim failed: not clean (unread): ' + JSON.stringify(j));
+      S.calls = [];
+      const hwc = H.makeHandler({ cors: {}, rpc: db, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); }, texts: endPg('rb-m4-call') });
+      reset(); r = await cronPost(hwc); j = await r.json();
+      expect(j.clean === true && j.waiting === 0 && j.told === 1 && JSON.stringify(confirmed) === '["rb-m4-call","rb-m4-ok"]' && JSON.stringify(S.calls) === '["clean"]',
+        '(fifth review) texts_replies: every reply of ours handled: clean: ' + JSON.stringify(j));
     }
 
     // (fourth review) SHOULD: a replies read that always faults holds texts (stale) and Tim is emailed once a day that they are paused;
