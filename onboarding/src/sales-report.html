@@ -140,6 +140,14 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
+/* (071) the texts card and the name question */
+.txt { margin: 22px 0 0; max-width: 40em; }
+.txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.txt .ok { margin: 0 0 4px; }
+.ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
+.ask p { margin: 0; }
+[data-look="fun"] .ask { border: 2px solid var(--ink); }
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
 .me-pic { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
 footer { font-size: 14.5px; color: var(--muted); }
