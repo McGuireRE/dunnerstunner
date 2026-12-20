@@ -107,7 +107,7 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   await go('leads/' + g1.id, 1500);
   out.people = await txt('#ldGoalPeople');
   expect(/People on this goal/.test(out.people) && /Owner, selling together · Connect first · Lead/.test(out.people) && /Neighbour, selling together · Lead/.test(out.people) && /Developer, wants to buy/.test(out.people) && /Connecting with one person does not connect the others\./.test(out.people), 'People on this goal: each person, their part, Connect first: ' + out.people);
-  expect((await p.$eval('#ldWork', e => e.nextElementSibling && e.nextElementSibling.id)) === 'ldGoalPeople' && !(await p.$('#ldWork [data-pconnect], #ldWork #ldConnect')), 'the card sits directly under the work card, and the work card has no "I\'ve connected" of its own');
+  expect((await p.$eval('#ldWork', e => { const n = e.nextElementSibling || (e.parentElement.classList.contains('ld-l') && e.parentElement.nextElementSibling && e.parentElement.nextElementSibling.firstElementChild); return n && n.id; })) === 'ldGoalPeople' && !(await p.$('#ldWork [data-pconnect], #ldWork #ldConnect')), 'the card sits directly under the work card (in the wide layout, in the right column, straight after the left one), and the work card has no "I\'ve connected" of its own');
   expect(/3 people working together/.test(await txt('.ld-sub')) && !!(await p.$('#ldTouchWho')), 'a shared goal: "3 people working together", and touches offer "With"');
   // a touch with Ned shows on this goal and on Ned, not on Mary's other goals
   await p.selectOption('#ldTouchWho', ned); await p.click('[data-touch="door_knock"]'); await wait(900);

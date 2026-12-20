@@ -955,6 +955,9 @@ h1 .qm { margin-left: 6px; }
 .pf-jump::-webkit-scrollbar { display: none; }
 .pfolds { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 8px 0 14px; }
 .pfolds > .toolbar { margin: 2px 0; }
+/* the folds in three blocks (the work, the facts, the rest) that stack exactly as one list did: 8 px between, 14 px at the foot */
+.pf-two > .pfolds { margin: 8px 0 0; }
+.pf-two > .pf-l2 { margin-bottom: 14px; }
 .pfold { background: var(--surface); border: 1px solid var(--line); border-radius: 10px; min-width: 0; }
 .pfold, .pfold > .card, .pfold > .repo { scroll-margin-top: 118px; }   /* clear of the header when a chip or a link jumps here */
 .pfold > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 4px 14px; cursor: pointer; font-weight: 600; }
@@ -2320,5 +2323,55 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
   body.pnav-on #pHome { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); column-gap: 40px; align-items: start; }
   body.pnav-on #pHome > :not(.ph-col) { grid-column: 1 / -1; }
   body.pnav-on #pHome .ph-col > h2:first-child { margin-top: 0; }
+}
+/* Wide layout, steps 2 and 3 (Tim, 20 December 2026): the files, the lists and the appraisal working screens. Same rules as step 1: Tim's portal
+   pages only (body.pnav-on), screen only, 900 px and up. Under that, and on every vendor, buyer, signing, sealed and print page, nothing changes:
+   the wrapper divs in the markup are plain stacked blocks. */
+@media screen and (min-width: 900px) {
+  body.pnav-on main:has(> .pf-page > .pf-two), body.pnav-on main:has(> #ldPage), body.pnav-on main:has(> #ppPage), body.pnav-on main:has(> #pPropList),
+  body.pnav-on main:has(> #pPeople), body.pnav-on main:has(> #apvList), body.pnav-on main:has(> #slPage),
+  body.pnav-on main:has(> #apsPage), body.pnav-on main:has(> #absPage), body.pnav-on main:has(> #cmpPage) { max-width: 1180px; }
+  body:has(main > .pf-page > .pf-two) :is(.p-up-row, .off-bar), body:has(main > #ldPage) :is(.p-up-row, .off-bar), body:has(main > #ppPage) :is(.p-up-row, .off-bar),
+  body:has(main > #pPropList) :is(.p-up-row, .off-bar), body:has(main > #pPeople) :is(.p-up-row, .off-bar), body:has(main > #apvList) :is(.p-up-row, .off-bar),
+  body:has(main > #slPage) :is(.p-up-row, .off-bar), body:has(main > #apsPage) :is(.p-up-row, .off-bar), body:has(main > #absPage) :is(.p-up-row, .off-bar),
+  body:has(main > #cmpPage) :is(.p-up-row, .off-bar) { max-width: 1180px; }
+  /* a property file: the next step and the work on the left, the property and its owners (open from the start) on the right */
+  body.pnav-on .pf-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; column-gap: 28px; align-items: start; }
+  body.pnav-on .pf-two > * { min-width: 0; }
+  body.pnav-on .pf-two > .pf-top { grid-column: 1; grid-row: 1; }
+  body.pnav-on .pf-two > .pf-l1 { grid-column: 1; grid-row: 2; }
+  body.pnav-on .pf-two > .pf-l2 { grid-column: 1; grid-row: 3; }
+  body.pnav-on .pf-two > .pf-side { grid-column: 2; grid-row: 1 / span 3; margin-top: 0; }
+  body.pnav-on .pf-two .pf-next { margin-top: 0; }
+  @media (min-height: 700px) { body.pnav-on .pf-two > .pf-side { position: sticky; top: 112px; max-height: calc(100vh - 128px); overflow-y: auto; padding: 2px; margin-left: -2px; margin-right: -2px; } }
+  /* a lead, and a person: the work on the left, the who-and-what facts on the right */
+  body.pnav-on .ld-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  body.pnav-on .ld-two > * { min-width: 0; }
+  body.pnav-on .ld-two > .ld-r > :first-child, body.pnav-on .ld-two > .ld-l > :first-child { margin-top: 0; }
+  body.pnav-on .pp-two { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: auto 1fr; column-gap: 28px; align-items: start; }
+  body.pnav-on .pp-two > * { min-width: 0; }
+  body.pnav-on .pp-two > .pp-l1 { grid-column: 1; grid-row: 1; }
+  body.pnav-on .pp-two > .pp-l2 { grid-column: 1; grid-row: 2; }
+  body.pnav-on .pp-two > .pp-side { grid-column: 2; grid-row: 1 / span 2; }
+  body.pnav-on .pp-two > :first-child > :first-child, body.pnav-on .pp-two > .pp-side > :first-child { margin-top: 0; }
+  /* the lists: one line a row */
+  body.pnav-on #pPropList .tbl td:nth-child(n+3) { white-space: nowrap; }
+  body.pnav-on #pPropList .tbl td:nth-child(4) { padding-left: 18px; }
+  body.pnav-on #pPeople .needs li { display: grid; grid-template-columns: 320px minmax(0, 1fr); column-gap: 24px; align-items: center; }
+  body.pnav-on #pPeople .needs .needbtns { justify-content: flex-start; }
+  body.pnav-on .sl-row { align-items: center; }
+  body.pnav-on .sl-what { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1.2fr); column-gap: 20px; align-items: center; flex: 1 1 auto; }
+  body.pnav-on .sl-what > .small:not(.sl-facts) { grid-column: 2; }
+  body.pnav-on .sl-what > .sl-facts { grid-column: 3; }
+  body.pnav-on .sl-what > .sl-pills { grid-column: 4; margin-top: 0; justify-content: flex-end; }
+  body.pnav-on .sl-what > strong { grid-column: 1; }
+  /* the appraisal working screens: the sections in two newspaper columns, the heading, the closing buttons and the rule card full width */
+  body.pnav-on .aps-cols, body.pnav-on .abs-cols { columns: 2; column-gap: 32px; }
+  body.pnav-on .aps-grp, body.pnav-on .abs-grp { break-inside: avoid; display: flow-root; }
+  body.pnav-on .aps-grp > h2:first-child, body.pnav-on .abs-grp > h2:first-child { margin-top: 8px; }
+  body.pnav-on #apsPage > .lede, body.pnav-on #absPage > .lede, body.pnav-on #absPage > .lede + p.small { max-width: 760px; }
+  body.pnav-on #cmpList { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  body.pnav-on #cmpList > li { margin: 0; min-width: 0; }
+  body.pnav-on #cmpList > .cmp-grp-h { grid-column: 1 / -1; }
 }
 </style>
