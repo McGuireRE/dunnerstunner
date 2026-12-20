@@ -69,6 +69,8 @@ text). Name-check pictures: project files real-names/5 to 7.
   holds again for 30 days from it. A number this sign-up has already proven (the link of any of its texts to that number
   opened, a sold or a call text: kept for good on the text as text_log.opened_at) is on at once with no text, whatever
   happened between. The tap on the card is the yes to sold texts.
+- (Fourth review) The "Earlier mobile on the form" line goes into the lead's words only whole: if it would not fit in the lead's
+  words (4000 characters), it is not written cut short, and the sign-up keeps the old form's mobile (the checked one stays on the request).
 - (Second review) The card's state says whether a first text that did not fail (queued, sent or unknown) has gone to the
   request's number ("texted"). After a failed first text, a reload shows the form again with "We couldn't send the text.
   Please try again." and their number, never "We've texted you".
@@ -98,8 +100,9 @@ text). Name-check pictures: project files real-names/5 to 7.
   are left alone and unconfirmed. (Second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a
   GET, so once ours are confirmed a full page is read again (at most 10 pages a run). A full page with none of ours
   handled would come back the same, so the run stops there and says "starved" (see section 4 on a sub-account).
-- (Third review) Starved reaches Tim and holds the texts. A run is starved when a full page holds no reply of ours, or after
-  10 full pages. Then the door tells the database (report_texts_replies_state 'starved': offer_settings.texts_replies_starved_at)
+- (Third review) Starved reaches Tim and holds the texts. (Fourth review) A run is starved when nothing on a full page could be
+  confirmed (so the next read would give the same full page back): replies that are not ours, and replies of ours that could not be
+  handled (Tim's email about it failed, or the database call errored), are not confirmable. Also after 10 full pages. Then the door tells the database (report_texts_replies_state 'starved': offer_settings.texts_replies_starved_at)
   and, at most once a day (offer_settings.texts_starved_told_at, taken under the settings row's lock), emails Tim through the
   one email sender: replies to portal texts may be buried among other MessageNet replies, so a STOP may be missed; no new
   texts go until the replies read cleanly; a MessageNet sub-account just for the portal fixes it. If the email can't go, the
@@ -107,11 +110,23 @@ text). Name-check pictures: project files real-names/5 to 7.
   off (as with the switch off: only "Stop texts" for someone on or waiting), no call text, the daily run sends nothing (it
   still marks unchecked and writes checked mobiles), and the shared sender (text_log_queue) refuses. Replies keep being read
   every 15 minutes, and the first run that reaches the end of the list (a page that is not full) is clean and lifts the
-  hold ('clean'). A page that could not be read (a fault) says neither.
+  hold ('clean'). A page that could not be read (a fault) says neither. (Fourth review) A confirm that failed is a fault too.
+- (Fourth review) Stale replies hold the texts as well. Every clean read keeps its time (offer_settings.texts_replies_clean_at).
+  Whenever texts_on is on and the last clean read is missing or over 2 hours old (the job reads every 15 minutes), every new text is
+  held exactly as when starved (report_texts_hold says 'stale'), so a replies read that keeps failing never lets texts go. A read that
+  is not clean and not starved ('unread': a fault, or a read cut short by its time) hands over Tim's email once a day while held
+  this way (offer_settings.texts_stale_told_at; the daily run hands it over too): "Portal texts are paused because replies to them
+  could not be read since <time>" ("since texting was switched on" when there has been no clean read). If it can't go, the day's
+  mark is let go ('stale_unsent'). The first clean read lifts it, including the very first read after texts_on is switched on: the
+  replies job posts whenever texts_on is on (as well as once a text has gone), so a fresh switch-on reads replies before any text goes.
+- (Fourth review) The replies read has its own clock: it stops before 50 seconds (the cron waits 60), confirms what it handled, and
+  counts as neither clean nor starved (a read cut short counts toward nothing).
 - (Second review) A stop: the reply, trimmed, lower-cased and with any punctuation at its end taken off, is exactly stop,
   stop all, unsubscribe, end, cancel, quit or opt out (also optout, opt-out); or it holds the whole word "stop" or
   "unsubscribe" and is at most 40 characters ("pls stop"); or it holds "stop texting", "stop sending" or "no more texts".
-  "End of Jan suits for an appraisal" is not a stop. A stop stops that number for good: a 'stop' note in text_log, every
+  "End of Jan suits for an appraisal" is not a stop (the rule is one database function, report_text_stop_words). (Fourth review) A
+  reply that carries neither MessageMedia's id of our message nor our reference is ours only when it is a stop and its sender is a
+  number we texted in the last 30 days (a text sent or unknown); any other such reply is left alone. A stop stops that number for good: a 'stop' note in text_log, every
   request with it stopped, and no first, call or daily text to it again from any sign-up (the card says "That number has
   asked us to stop texting it."). Tim's "Stop texts to this number" on the lead does the same, for every number of that
   sign-up. Only Tim lifts it, by a database note ('stop_lifted'). A stop that holds anything more than the bare word
@@ -135,6 +150,8 @@ text). Name-check pictures: project files real-names/5 to 7.
   one page of replies and whether it was full (100).
 - (Third review) Answers are matched by metadata.ref only, never by their place: a text with no answer of its own is logged
   unknown with no message id. readReplyPage also says ok false when the page could not be read.
+- (Fourth review) Only a refusal (4xx) that says why in JSON is 'failed'. A fault on MessageMedia's side (5xx), or an answer with no
+  JSON body, may have come after it took the texts: each text is 'unknown' (it may still arrive) and never sent again by itself.
 - (Third review) Before texts_on is turned on: a MessageNet sub-account just for the portal, its key in the function's
   secrets (MESSAGENET_API_KEY and MESSAGENET_API_SECRET).
 - (Second review) A MessageNet sub-account just for the portal is the recommended set-up. On the shared
@@ -173,14 +190,46 @@ text). Name-check pictures: project files real-names/5 to 7.
 - The lead (agent_lead_get and the Leads card's "From the sales report" part): "Texts: Mornington, on since 21 Dec"
   or "waiting", "unchecked", "stopped (replied STOP 3 Jan)", and the texts sent (from text_log, newest first, 5).
   (Third review) While texts_on is off: "Mornington, on (texting is switched off)" (agent_report_signups gives texts_on).
+  (Fourth review) While texts are held (starved, or no clean read of the replies in 2 hours): "Mornington, on (texting is paused:
+  replies to texts could not be read)" (agent_report_signups gives held).
   (Second review) The call's mobile shows apart ("The call's mobile 029 ...: waiting (the call text, not tapped yet)"),
   the Mobile line shows a checked number first, and "Stop texts to this number" stops every number of that sign-up.
 - Nothing in Needs you for texts.
 
-## 7. Rules carried
+## 7. Lock order (fourth review)
+
+One order for every function in 071 (written at the top of the migration), so two of them never wait on each other:
+
+1. the sign-up row (report_signups, for update);
+2. the sign-up's advisory lock (report-texts:<sign-up id>);
+3. the request rows (report_texts);
+4. the log rows (text_log).
+
+A function may skip a step but never go back. The card (report_public_texts) and an opened link (report_public_text_open) take the
+sign-up row first (a new request row takes a key-share lock on the sign-up row). text_log_result takes the request row before the
+text's log row. report_text_proven takes the sign-up and request rows (and Tim's rows) without waiting: a busy one raises
+lock_not_available, and its caller tries again (an opened link a few times, the daily run on its next run). The daily run never
+waits for a row: its updates take only rows nobody holds (skip locked; the rest are done next run) and each proven write is its own
+step, skipped when busy. Outside the order, and never waiting on anything in it: the site's texts cap (an advisory lock taken last,
+only to count) and a number's stop (its own advisory lock, then the request rows with that number). tests/sales-texts-race.js shows
+the reviewer's two deadlocks (the card against an opened link; the daily run against an opened link) and a third (the door's answer for
+a text against an opened link) no longer happen, and that the old order deadlocks.
+
+## 8. Go-live steps (texting)
+
+1. The MessageNet sub-account just for the portal, its key and secret in the function's secrets (MESSAGENET_API_KEY,
+   MESSAGENET_API_SECRET).
+2. 071 applied (after the practice run), the door deployed.
+3. Turn texts_on on (Tim's say-so, a recorded step). Texts stay held at first: there has been no clean read of the replies yet.
+4. Wait for one clean read (the replies job runs every 15 minutes once texts_on is on): offer_settings.texts_replies_clean_at is set
+   and the card appears on reports. Then texts flow. If it is not set within the hour, the replies cannot be read: look at the
+   function's log (Tim is emailed that texts are paused).
+5. Copy the sales-report page to McGuireRE/portal (section 9).
+
+## 9. Rules carried
 
 - NZ English, no em dashes, "Saint Clair". Phone first, no sideways scroll at 390 px, light and dark.
-- The sales-report page also lives in McGuireRE/portal (sales-report/index.html): copied there at go-live.
+- The sales-report page also lives in McGuireRE/portal (sales-report/index.html): copied there at go-live (section 8).
 - Unsolicited Electronic Messages Act 2007: consent kept with its words and time, the sender named in every text,
   STOP free and honoured at once.
 - Invented people and addresses only in tests (the repository is public).
