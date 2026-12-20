@@ -110,8 +110,11 @@ main[data-scene="2"] .top { color: #FFF6E0; }
   .side { flex-direction: row-reverse; align-items: stretch; gap: 10px; }
   .side .card { flex: 1; min-width: 0; }
   .side .another { width: 112px; padding: 0 10px; line-height: 1.15; }
-  .cn { font-size: 17px; font-stretch: 100%; white-space: nowrap; }
+  .cn { font-size: 17px; font-stretch: 100%; overflow-wrap: anywhere; }
   .card { padding-right: 10px; }
+}
+@container (max-width: 700px) and (max-height: 700px) {
+  [data-look="fun"] #tick { display: none; }
 }
 @container (max-width: 700px) and (max-height: 760px) {
   .scene { height: calc(100% - 196px); }
@@ -130,6 +133,17 @@ main[data-scene="2"] .top { color: #FFF6E0; }
 /* Dunedin Sound music (front/music.js; Tim, 20 Dec 2026): the speaker, fast forward and pause in one row at the top right, level with the look switch */
 .wxbar { position: absolute; z-index: 20; top: 10px; right: 12px; display: flex; gap: 8px; }
 .wxbar .wxpause { position: static; }
+/* Show me another as a round button in that row (Tim, 20 Dec 2026: "just in the same style as the other buttons. Just round.") */
+.anotherIc { position: absolute; z-index: 20; top: 10px; right: 12px; width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0;
+  background: rgba(11, 42, 58, 0.55); color: #FFF6E0; cursor: pointer; display: grid; place-items: center; }
+.wxbar .anotherIc { position: static; }
+.anotherIc svg { width: 20px; height: 20px; }
+[data-look="fun"] .side .another { display: none; }
+[data-look="elegant"] .anotherIc { display: none !important; }
+/* narrow phones (380 px and under; buttons shrink under 360 px): four round buttons and the look switch share the top row without touching */
+@media (max-width: 380px) { .wxbar { gap: 6px; right: 8px; } .mood { left: 8px; } }
+@media (max-width: 359px) { .wxbar { gap: 5px; } .wxbar .wxsnd, .wxbar .wxpause, .wxbar .anotherIc { width: 38px; height: 38px; }
+  [data-look="fun"] .mood-btn { padding: 0 10px; font-size: 14px; min-height: 38px; } }
 .wxsnd { width: 44px; height: 44px; border-radius: 50%; border: 0; padding: 0; background: rgba(11, 42, 58, 0.55); color: #FFF6E0; cursor: pointer; display: grid; place-items: center; }
 .wxsnd svg { width: 18px; height: 18px; }
 .wxsnd[aria-pressed="true"] { background: #FFF6E0; color: #0B2A3A; box-shadow: inset 0 0 0 2px #0B2A3A; }
@@ -300,6 +314,7 @@ html[data-look="elegant"] { --s-bg: #F7F5F2; --s-surface: #FFFFFF; --s-ink: #2B2
 <div class="cap" id="stunners">
 <div aria-live="polite"><p class="lead" id="tick"><span class="tk"><span class="tkr"><span class="tk1">Every home is somebody’s stunner.</span><span class="tk2"> · dunnerstunner <i>noun</i> a beautiful Dunedin thing, especially in reference to a gorgeous property or day. Or wave. Or view. Or pretty much anything from Dunedin. · </span></span><span class="tkr tkcopy" aria-hidden="true"></span></span></p>
 <p class="say" id="who">Someone who wants the harbour with breakfast.</p></div>
+<button type="button" class="anotherIc" id="anotherIc" aria-label="Show me another" title="Show me another"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h3.5c2 0 3 1 4.2 2.6L12 11.6c1.1 1.5 2.1 2.4 4 2.4H18M2 14h3.5c1.6 0 2.5-.6 3.4-1.7M11.6 7.7C12.5 6.6 13.4 6 15 6h3" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M15.5 3.5L18 6l-2.5 2.5M15.5 11.5L18 14l-2.5 2.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
 <div class="side"><button type="button" class="another" id="another">Show me another</button>
 <div class="card" id="card" hidden><img class="me" id="cardPic" alt="" width="56" height="56" hidden><div><p class="cn" id="cardName"></p><p class="cp" id="cardReach"></p></div></div></div>
 </div>
@@ -344,6 +359,8 @@ window.FRONT_CONF = { sb: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co', key: 'sb_p
   var tick = $('tick'); tick.querySelector('.tkcopy').innerHTML = tick.querySelector('.tkr').innerHTML;
   tick.addEventListener('click', function () { tick.classList.toggle('held'); });
   $('another').addEventListener('click', function () { picked = (current() + 1) % 3; show(picked); });
+  $('anotherIc').addEventListener('click', function () { $('another').click(); });
+  document.addEventListener('DOMContentLoaded', function () { var bar = document.querySelector('.wxbar'); if (bar) bar.insertBefore($('anotherIc'), bar.firstChild); });
 
   // Tim's About and contact, as the public may see it (site_profile_public: off means off). Nothing about him is typed into the page.
   var S = null, loading = null;
