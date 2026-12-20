@@ -78,7 +78,8 @@ text). Name-check pictures: project files real-names/5 to 7.
   the card's heading and "Stop texts" only, and it works ("Texts are off."); nobody else sees the card.
 - (Third review) The "once a day" refusal says only "We can only text a number once a day. Please try again tomorrow."
 - Limits: 3 requests a sign-up a day, 1 first text per number per day, 50 texts a day across the site (the first
-  refusal of a day emails Tim once, like the sign-up cap), and the off switch (below).
+  refusal of a day emails Tim once, like the sign-up cap; (fifth review) also when that first refusal is a call's text: the
+  call is kept for Tim with no text, and he is emailed), and the off switch (below).
 
 ## 3. The daily run and replies
 
@@ -111,6 +112,8 @@ text). Name-check pictures: project files real-names/5 to 7.
   still marks unchecked and writes checked mobiles), and the shared sender (text_log_queue) refuses. Replies keep being read
   every 15 minutes, and the first run that reaches the end of the list (a page that is not full) is clean and lifts the
   hold ('clean'). A page that could not be read (a fault) says neither. (Fourth review) A confirm that failed is a fault too.
+  (Fifth review) A read that reaches the end of the list is clean only when every reply of ours on the way was handled: one the
+  database could not take, or whose email to Tim failed, comes again, so that read says neither ('unread').
 - (Fourth review) Stale replies hold the texts as well. Every clean read keeps its time (offer_settings.texts_replies_clean_at).
   Whenever texts_on is on and the last clean read is missing or over 2 hours old (the job reads every 15 minutes), every new text is
   held exactly as when starved (report_texts_hold says 'stale'), so a replies read that keeps failing never lets texts go. A read that
@@ -126,7 +129,9 @@ text). Name-check pictures: project files real-names/5 to 7.
   "unsubscribe" and is at most 40 characters ("pls stop"); or it holds "stop texting", "stop sending" or "no more texts".
   "End of Jan suits for an appraisal" is not a stop (the rule is one database function, report_text_stop_words). (Fourth review) A
   reply that carries neither MessageMedia's id of our message nor our reference is ours only when it is a stop and its sender is a
-  number we texted in the last 30 days (a text sent or unknown); any other such reply is left alone. A stop stops that number for good: a 'stop' note in text_log, every
+  number we texted in the last 30 days (a text sent or unknown); any other such reply is left alone. (Fifth review) The same for a
+  reply whose id or reference matches none of our texts (a STOP to Tim's own web-to-text from a number we texted lately stops our
+  texts to it too); a reply that is not a stop is still left alone. A stop stops that number for good: a 'stop' note in text_log, every
   request with it stopped, and no first, call or daily text to it again from any sign-up (the card says "That number has
   asked us to stop texting it."). Tim's "Stop texts to this number" on the lead does the same, for every number of that
   sign-up. Only Tim lifts it, by a database note ('stop_lifted'). A stop that holds anything more than the bare word
@@ -134,7 +139,8 @@ text). Name-check pictures: project files real-names/5 to 7.
   with the number we texted. Any other reply is emailed to Tim once (from the one email sender), with the number and the
   words, and logged. A STOP is always honoured even when the off switch is on.
 - Off switch: offer_settings gains texts_on boolean default false (071). While false: the card is not shown, nothing
-  is sent, the run does nothing but read replies. Tim's "put it live" turns it on as a separate, recorded step.
+  is sent, the run does nothing but read replies. (Fifth review) The shared sender (text_log_queue) refuses too ("Texts are
+  switched off"), as while held; a STOP never sends, so it is still honoured. Tim's "put it live" turns it on as a separate, recorded step.
 
 ## 4. The Texting engine (shared)
 
