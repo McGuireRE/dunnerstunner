@@ -61,7 +61,7 @@ function fake(b) {
   if (b.action === 'text_open') return b.code === 'Rb_code-0001' ? { ok: true, token: TOK } : { ok: false, reason: 'closed' };
   if (b.action === 'photos') { const p = {}; (b.ids || []).forEach(id => { p[id] = [SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/a.jpg?token=t', SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/b.jpg?token=t']; }); return { ok: true, photos: p }; }
   if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; if (b.consent === true) more.consent = true;
-    return Object.assign({ ok: true, more }, b.call ? { mobile: { mobile: b.mobile || tx.mobile, checked: tx.checked === true } } : {}); }
+    return Object.assign({ ok: true, more }, b.call ? { mobile: { mobile: b.mobile || tx.call_mobile || tx.mobile, checked: !b.mobile && tx.call_checked === true } } : {}); }
   return { error: 'Bad request' };
 }
 
@@ -128,6 +128,35 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     return { ctx, p, perr, reqs };
   }
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  // (second review) readable contrast: every visible piece of text under sel (words, a field's value, a button) against the colour it
+  // sits on (the backgrounds behind it blended), at least 4.5 to 1 (3 to 1 for large text, WCAG AA). Answers the ones that fall short.
+  const lowContrast = (p, sel) => p.evaluate(sel => {
+    const parse = c => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; const a = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number); return { r: a[0], g: a[1], b: a[2], a: a.length > 3 ? a[3] : 1 }; };
+    const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+    const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+    const bgOf = el => {
+      const layers = [];
+      for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; } }
+      let out = { r: 255, g: 255, b: 255, a: 1 };
+      for (let i = layers.length - 1; i >= 0; i--) out = over(layers[i], out);
+      return out;
+    };
+    const ratio = (x, y) => { const a = lum(x), b = lum(y); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+    const root = document.querySelector(sel), bad = [];
+    if (!root) return ['nothing at ' + sel];
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      const cs = getComputedStyle(el);
+      if (!el.getClientRects().length || cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const field = /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName);
+      const words = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+      if (!field && !words) continue;
+      if (el.tagName === 'INPUT' && !el.value) continue;
+      const bg = bgOf(el), fg = over(parse(cs.color) || { r: 0, g: 0, b: 0, a: 1 }, bg), r = ratio(fg, bg);
+      const big = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && +cs.fontWeight >= 700);
+      if (r < (big ? 3 : 4.5)) bad.push((el.id || el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ')[0] : '')) + ' ' + r.toFixed(2) + ': ' + (el.value || el.textContent).trim().slice(0, 40));
+    }
+    return bad;
+  }, sel);
   try {
     // ── the teaser and the wall ──
     calls = [];
@@ -325,7 +354,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     expect(!perr.length, '071 card: no page errors: ' + perr.join(' | '));
     await ctx.close();
     // on: "Change suburb" and "Stop texts"; stopped: the button again
-    tx = { on: true, state: 'on', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: true }; calls = [];
+    tx = { on: true, state: 'on', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: true, call_mobile: '029 9999 9901', call_checked: true }; calls = [];
     const keepOn = more; more = { address: false, timing: null, call: false };
     ({ ctx, p, perr } = await open({ token: TOK }));
     await p.waitForSelector('#txBox');
@@ -362,11 +391,55 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.screenshot({ path: 'sales_report_call_mobile_390.png' });
       expect(!perr.length, '071 call: no page errors: ' + perr.join(' | '));
       await ctx.close(); more = keepM; }
-    // the card is not shown when texts are off
-    tx = { on: false, state: 'on', suburb: 'Rbvale', mobile: '029 9999 9901', checked: true };
+    // texts off: no card, except (second review) someone whose texts are on or waiting sees only "Stop texts", and it works
+    for (const st of ['none', 'stopped']) {
+      tx = { on: false, state: st, suburb: st === 'none' ? null : 'Rbvale', mobile: '029 9999 9901', checked: false };
+      ({ ctx, p, perr } = await open({ token: TOK }));
+      await p.waitForSelector('#subList');
+      expect(!(await p.$('#txBox')), '071 card: texts off, ' + st + ': no card');
+      await ctx.close();
+    }
+    for (const st of ['on', 'waiting']) {
+      tx = { on: false, state: st, suburb: 'Rbvale', mobile: '029 9999 9901', checked: st === 'on' }; calls = [];
+      ({ ctx, p, perr } = await open({ token: TOK }));
+      await p.waitForSelector('#txBox');
+      const bt = await p.$$eval('#txBox button', bs => bs.map(x => x.textContent));
+      expect(JSON.stringify(bt) === '["Stop texts"]' && await p.textContent('#txBox h3') === ASK_T.heading && !(await p.$('#txBox p')) && !(await p.$('#txSub')) && !(await p.$('#txMo')),
+        '(second review) card: texts off, ' + st + ': only "Stop texts" (nothing else): ' + JSON.stringify(bt) + ' ' + await p.textContent('#txBox'));
+      await p.click('#txStop'); await p.waitForFunction(() => /Texts are off\./.test(document.querySelector('#txBox').innerText));
+      expect(calls.some(c => c.action === 'texts' && c.stop === true) && !(await p.$('#txStop')), '(second review) card: texts off, ' + st + ': the stop is sent, and said');
+      expect(!(await side(p)) && !perr.length, '(second review) card: texts off, ' + st + ': no sideways scroll, no page errors: ' + perr.join(' | '));
+      if (st === 'on') await p.locator('#txCard').screenshot({ path: 'sales_report_texts_off_stopped_390.png' });
+      await ctx.close();
+    }
+    // (second review) a reload after a failed first text: the form again with "We couldn't send the text. Please try again.", their number in it
+    tx = { on: true, state: 'waiting', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: false, texted: false }; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK }));
-    await p.waitForSelector('#subList');
-    expect(!(await p.$('#txBox')), '071 card: texts off: no card');
+    await p.waitForSelector('#txBox');
+    expect(!/We've texted you/.test(await p.textContent('#txBox')) && await p.textContent('#txErr') === "We couldn't send the text. Please try again." && !(await p.$eval('#txErr', e => e.hidden))
+      && await p.inputValue('#txMo') === '029 9999 9901' && await p.inputValue('#txSub') === 'Rbvale' && !!(await p.$('#txGo')), '(second review) card: a reload after a failed text offers the form again: ' + await p.textContent('#txBox'));
+    // a number this request texted before: no second text, "We've already texted that number. Tap the link in that text to turn it on."
+    txReply = { ok: true, already_texted: true, texts: Object.assign({ ask: ASK_T }, tx, { state: 'waiting', texted: true, mobile: '029 9999 9901' }) };
+    await p.click('#txGo'); await p.waitForFunction(() => /already texted/.test(document.querySelector('#txBox').innerText));
+    expect(await p.textContent('#txBox [role="status"]') === "We've already texted that number. Tap the link in that text to turn it on." && !(await p.$('#txGo')) && !!(await p.$('#txAgain')),
+      '(second review) card: a number already texted is said plainly, with "Use a different number"');
+    expect(!(await side(p)), '(second review) card: already texted, no sideways scroll at 390');
+    await p.locator('#txCard').screenshot({ path: 'sales_report_texts_already_390.png' });
+    expect(!perr.length, '(second review) card: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // a number that asked us to stop: said on the card itself
+    tx = { on: true, state: 'stopped', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: false, number_stopped: true };
+    { const keepM = more; more = { address: false, timing: null, call: false };
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txBox');
+    expect(await p.textContent('#txBox [role="status"]') === 'That number has asked us to stop texting it.' && !!(await p.$('#txGo')), '(second review) card: a number that asked us to stop says so on the card, with the form for another number');
+    // (second review) a call with a new number never changes the card: still stopped, and the call's own number is the one kept for the call
+      calls = [];
+      await p.click('#callMe'); await p.waitForSelector('#callMo');
+      await p.fill('#callMo', '029 9999 9952'); await p.click('#callGo'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
+      expect(await p.textContent('#txBox [role="status"]') === 'That number has asked us to stop texting it.' && !calls.some(c => c.action === 'texts')
+        && await p.evaluate(() => document.querySelector('#txMo').value) === '029 9999 9901', '(second review) a call with a new number leaves the card as it was (no texts call, its number unchanged)');
+      more = keepM; }
     await ctx.close();
     // a text's link (?s=<code>): their own link kept, the code out of the address bar, the report opened; an expired code: the teaser
     tx = { on: true, state: 'on', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: true }; calls = [];
@@ -392,15 +465,34 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     await p.waitForSelector('#subList');
     expect(calls.some(c => c.action === 'report' && c.token === TOK), '071 code link: expired, with a link already kept here: their report');
     await ctx.close();
-    // both looks, light and dark, at 390: the card in each state, and the name question
+    // both looks, light and dark, at 390: the card in each state, the name question and the call's mobile field: on screen, no sideways
+    // scroll, (second review) readable contrast for every piece of text, and a picture of each
+    const STATES = { none: {}, waiting: { suburb: 'Saint Rbclair', mobile: '029 9999 9901' }, on: { suburb: 'Saint Rbclair', mobile: '029 9999 9901', checked: true },
+      stopped: { suburb: 'Saint Rbclair', mobile: '029 9999 9901' }, failed: { state: 'waiting', suburb: 'Saint Rbclair', mobile: '029 9999 9901', texted: false },
+      number_stopped: { state: 'stopped', suburb: 'Saint Rbclair', mobile: '029 9999 9901', number_stopped: true }, off_stop_only: { on: false, state: 'on', suburb: 'Saint Rbclair', mobile: '029 9999 9901', checked: true } };
+    const keepLoop = more;
     for (const lk of ['elegant', 'fun']) for (const scheme of ['light', 'dark']) {
-      for (const st of ['none', 'waiting', 'on', 'stopped']) {
-        tx = { on: true, state: st, unchecked: false, suburb: st === 'none' ? null : 'Saint Rbclair', mobile: st === 'none' ? null : '029 9999 9901', checked: st === 'on' };
+      for (const st of Object.keys(STATES)) {
+        more = { address: false, timing: null, call: false };
+        tx = Object.assign({ on: true, state: st, unchecked: false, suburb: null, mobile: null, checked: false }, STATES[st]);
         const { ctx, p, perr } = await open({ at: nzAt(22), scheme, url: URL0 + '?look=' + lk + '#saint-rbclair', token: TOK });
         await p.waitForSelector('#txBox'); await p.evaluate(() => document.fonts.ready);
+        if (st === 'waiting') { txReply = { ok: true, already_texted: true, texts: Object.assign({ ask: ASK_T }, tx) }; await p.click('#txAgain'); await p.click('#txGo'); await p.waitForFunction(() => /already texted/.test(document.querySelector('#txBox').innerText)); }
         const r = await p.evaluate(() => { const b = document.querySelector('#txBox').getBoundingClientRect(), cs = getComputedStyle(document.querySelector('#txBox')); return { in: b.left >= 0 && b.right <= innerWidth, bg: cs.backgroundColor, ink: cs.color }; });
         expect(!(await side(p)) && r.in && r.bg !== r.ink, `071 card ${st}, ${lk} ${scheme} 390: on screen, no sideways scroll`);
-        if (st === 'none' || st === 'on') await p.locator('#txCard').screenshot({ path: `sales_report_texts_${st}_${lk}_${scheme}_390.png` });
+        const low = await lowContrast(p, '#txBox');
+        expect(!low.length, `(second review) card ${st}, ${lk} ${scheme}: every piece of text readable (contrast): ` + low.join(' | '));
+        await p.locator('#txCard').screenshot({ path: `sales_report_texts_${st}_${lk}_${scheme}_390.png` });
+        if (st === 'stopped') {
+          // the call's mobile field (no checked mobile), under the card
+          await p.click('#callMe'); await p.waitForSelector('#callMo'); await p.fill('#callMo', '12'); await p.click('#callGo');
+          await p.locator('#callMo').scrollIntoViewIfNeeded();
+          const card = '#moreSteps .card:has(#callMo)';
+          const lowC = await lowContrast(p, card);
+          expect(!(await side(p)) && !lowC.length && await p.evaluate(() => { const b = document.querySelector('#callMo').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }),
+            `(second review) call mobile field, ${lk} ${scheme} 390: on screen, no sideways scroll, readable: ` + lowC.join(' | '));
+          await p.locator(card).screenshot({ path: `sales_report_call_mobile_${lk}_${scheme}_390.png` });
+        }
         expect(!perr.length, `071 card ${st}, ${lk} ${scheme}: no page errors: ` + perr.join(' | '));
         await ctx.close();
       }
@@ -408,11 +500,13 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.waitForSelector('#wallForm');
       await p.fill('#fn', 'TJ'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.click('#wallGo'); await p.waitForSelector('#nameAsk:not([hidden])');
       expect(!(await side(p)) && await p.evaluate(() => { const b = document.querySelector('#nameAsk').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), `071 name question, ${lk} ${scheme} 390: on screen, no sideways scroll`);
+      const lowN = await lowContrast(p, '#nameAsk');
+      expect(!lowN.length, `(second review) name question, ${lk} ${scheme}: every piece of text readable (contrast): ` + lowN.join(' | '));
       await p.locator('#nameAsk').screenshot({ path: `sales_report_name_check_${lk}_${scheme}_390.png` });
       expect(!perr.length, `071 name question, ${lk} ${scheme}: no page errors: ` + perr.join(' | '));
       await ctx.close();
     }
-    tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false };
+    tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; more = keepLoop;
 
     // a wide screen
     ({ ctx, p, perr } = await open({ token: TOK, w: 1280, url: URL0 + '#rbvale' }));

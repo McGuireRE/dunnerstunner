@@ -377,12 +377,33 @@
   // The card under the headline figures: not asked (a suburb, their mobile, the button and the consent words the database keeps),
   // waiting (texted, the link in the text turns it on), on (with "Change suburb" and "Stop texts"), stopped (the button again).
   // Shown only when the door says texts are on (the switch, and texting set up). Nothing here is ever sent without their tap.
-  let txEdit = false;
+  // (second review) While texts are off, someone whose texts are on or waiting still sees the card's "Stop texts" (only that). A first
+  // text that didn't go (texted false): the form again, with "We couldn't send the text. Please try again." A number this request
+  // texted before (already texted): no second text, "We've already texted that number. Tap the link in that text to turn it on." A number
+  // that asked us to stop says so on the card.
+  const TX_RETRY = 'We couldn\'t send the text. Please try again.', TX_AGAIN = 'We\'ve already texted that number. Tap the link in that text to turn it on.';
+  let txEdit = false, txAlready = false, txStoppedNow = false;
   function textsCard(msg) {
     const box = $('txCard'), T = D.texts || {};
     if (!box) return;
-    if (T.on !== true || !T.ask || !T.ask.button) { box.innerHTML = ''; return; }
-    const A = T.ask, st = T.state, pickFor = T.suburb || (cur && cur.name) || '';
+    const st = T.state;
+    if (T.on !== true) {
+      const h = T.ask && T.ask.heading ? `<h3>${esc(T.ask.heading)}</h3>` : '';
+      if (h && (st === 'on' || st === 'waiting')) {
+        box.innerHTML = `<div class="card txt" id="txBox">${h}${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}<div class="row"><button class="btn ghost" type="button" id="txStop">Stop texts</button></div></div>`;
+        $('txStop').addEventListener('click', async () => {
+          $('txStop').disabled = true;
+          const j = await call({ action: 'texts', token, stop: true });
+          if (j && j.texts) D.texts = j.texts;
+          if (!j || j.ok !== true) return textsCard(sorry(j));
+          txStoppedNow = true; textsCard();
+        });
+      } else box.innerHTML = h && txStoppedNow && st === 'stopped' ? `<div class="card txt" id="txBox">${h}<p class="ok" role="status">Texts are off.</p></div>` : '';
+      return;
+    }
+    if (!T.ask || !T.ask.button) { box.innerHTML = ''; return; }
+    const A = T.ask, failed = st === 'waiting' && T.texted === false, pickFor = T.suburb || (cur && cur.name) || '';
+    if (failed && !msg) msg = TX_RETRY;
     const select = `<label class="f" for="txSub">Your suburb</label><select class="t" id="txSub">${E.map(e => `<option value="${esc(e.name)}"${e.name === pickFor ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select>`;
     const ask = (more) => `${select}
       <label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.mobile || '')}">
@@ -396,17 +417,18 @@
     } else if (st === 'on') {
       inner = `${select}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
         <div class="row"><button class="btn" type="button" id="txSave">Save</button><button class="btn ghost" type="button" id="txCancel">Cancel</button></div>`;
-    } else if (st === 'waiting' && !txEdit) {
-      inner = `<p class="ok" role="status">We've texted you. Tap the link in the text to turn it on.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+    } else if (st === 'waiting' && !txEdit && !failed) {
+      inner = `<p class="ok" role="status">${txAlready ? esc(TX_AGAIN) : 'We\'ve texted you. Tap the link in the text to turn it on.'}</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
         <p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>`;
     } else {
-      inner = (st === 'stopped' ? '<p class="small" role="status">Texts are off.</p>' : `<p>${esc(A.line)}</p>`) + ask();
+      inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
     }
     box.innerHTML = `<div class="card txt" id="txBox"><h3>${esc(A.heading)}</h3>${inner}</div>`;
     const go = async (body, btn) => {
       if (btn) btn.disabled = true;
       const j = await call(Object.assign({ action: 'texts', token }, body));
       if (j && j.texts) D.texts = j.texts;
+      txAlready = !!(j && j.ok === true && j.already_texted === true);
       // (review) a first text that didn't go: only the failure, with the form to try again (never "We've texted you" above it)
       if (!j || j.ok !== true) { if (btn) btn.disabled = false; if (D.texts && D.texts.state === 'waiting') txEdit = true; textsCard(sorry(j)); return; }
       txEdit = false; textsCard();
@@ -467,14 +489,15 @@
       const btn = $('callGo') || $('callMe'); btn.disabled = true;
       const j = await more(mobile === undefined ? { call: true } : { call: true, mobile });
       if (!j.ok) { btn.disabled = false; $('callErr').textContent = sorry(j); $('callErr').hidden = false; return; }
-      if (j.mobile && D.texts) { D.texts.mobile = j.mobile.mobile; D.texts.checked = j.mobile.checked === true; }
+      // (second review) the call's own number: never the sold texts' (the card is not changed by a call)
+      if (j.mobile && D.texts) { D.texts.call_mobile = j.mobile.mobile; D.texts.call_checked = j.mobile.checked === true; }
       D.more = j.more || D.more; moreSteps();
     };
     if ($('callMe')) $('callMe').addEventListener('click', () => {
       const T = D.texts || {};
-      if (T.checked === true) return callGo();
+      if (T.call_checked === true) return callGo();
       $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${esc(privacyName.split(' ')[0])} can call you</label>
-        <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.mobile || '')}">
+        <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.call_mobile || T.mobile || '')}">
         ${T.on === true && T.ask && T.ask.call_words ? `<p class="fine" id="callWords">${esc(T.ask.call_words)}</p>` : ''}
         <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${esc(privacyName.split(' ')[0])} to call me</button>`;
       $('callMo').focus();
