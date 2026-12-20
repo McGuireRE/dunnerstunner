@@ -297,6 +297,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await p.getAttribute('.doors a', 'href') === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'look: before any choice the report link carries no look');
       expect(!(await p.evaluate(() => localStorage.getItem('ds-look'))), 'look: nothing is stored until they choose');
       expect(await gone(p, '.s-logo'), 'look: the McGuire logo is not shown in fun');
+      expect(await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'light only', 'look: fun asks phones that darken pages to leave the poster colours alone');
       // phones (Tim, 19 Dec 2026, 2:00pm): not over the sun; one line that scrolls after the tagline, a tap holds it
       const t = await p.evaluate(() => { const e = document.getElementById('tick'), k = e.querySelector('.tk'), c = getComputedStyle(k), r = e.getBoundingClientRect();
         return { def: getComputedStyle(document.getElementById('def')).display, txt: e.querySelector('.tkr').innerText.replace(/\s+/g, ' ').trim(), copy: e.querySelector('.tkcopy').getAttribute('aria-hidden'),

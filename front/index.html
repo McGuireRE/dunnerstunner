@@ -41,8 +41,9 @@
 @font-face { font-family: 'Hanken Grotesk'; font-style: normal; font-display: swap; font-weight: 100 900;
   src: url('fonts/hanken-grotesk-latin-ext-wght-normal.woff2') format('woff2');
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
-/* a poster in flat colour: the same in light and dark mode, as a printed poster would be */
-html { color-scheme: light; background: #0B2A3A; }
+/* a poster in flat colour: the same in light and dark mode, as a printed poster would be. "only light" also asks phones that darken
+   pages themselves to leave it be (Tim, 20 Dec 2026: "Keep the cream poster colours", and "Yes" to the front page too). */
+html { color-scheme: only light; background: #0B2A3A; }
 body { margin: 0; }
 a { color: #0B2A3A; }
 a:focus-visible, button:focus-visible { outline: 4px solid #1C8C92; outline-offset: -6px; }
