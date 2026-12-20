@@ -530,8 +530,9 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const s = await open({ at: nz(7), w, h }), p = s.page;
       await p.waitForFunction(() => !document.getElementById('card').hidden);
       const r = await p.evaluate(() => { const n = document.getElementById('cardName'), m = document.querySelector('.mood-btn').getBoundingClientRect(), bar = document.querySelector('.wxbar').getBoundingClientRect();
-        return { cut: n.scrollWidth > n.clientWidth + 1, gap: bar.left - m.right, tick: getComputedStyle(document.getElementById('tick')).display, who: getComputedStyle(document.getElementById('who')).display }; });
-      expect(!r.cut && r.gap >= 4 && r.who !== 'none' && (h <= 700 ? r.tick === 'none' : r.tick !== 'none'), `small phones ${w}x${h}: name whole, top row clear, scrolling line only when there is room: ` + JSON.stringify(r));
+        const wm = document.querySelector('.wm').getBoundingClientRect(), sun = [...document.querySelectorAll('.scene.on circle, .scene.on use')].map(e => e.getBoundingClientRect()).filter(x => x.width > 60).sort((a, b) => b.width - a.width)[0];
+        return { clear: !sun || wm.bottom <= sun.top + 2, cut: n.scrollWidth > n.clientWidth + 1, gap: bar.left - m.right, tick: getComputedStyle(document.getElementById('tick')).display, who: getComputedStyle(document.getElementById('who')).display }; });
+      expect(r.clear && !r.cut && r.gap >= 4 && r.who === 'none' && (h <= 700 ? r.tick === 'none' : r.tick !== 'none'), `small phones ${w}x${h}: name whole, top row clear, no Who-do line on phones (Tim 7:13pm), scrolling line only when there is room: ` + JSON.stringify(r));
       expect(await noScroll(p), `small phones ${w}x${h}: no sideways scroll`);
       await s.ctx.close();
     }

@@ -101,7 +101,8 @@ main[data-scene="2"] .top { color: #FFF6E0; }
   .ways { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .ways a, .ways button { padding: 0 8px; }
   .foot { flex-direction: column; text-align: center; padding: 12px 20px; }
-  .wm { font-size: min(15cqw, 6.9cqh); margin-top: 1.6cqh; }
+  .wm { font-size: min(11cqw, 5cqh); margin-top: 1.6cqh; }
+  [data-look="fun"] #who { display: none; }
   .wm span { display: block; }
   .doors { grid-template-columns: minmax(0, 1fr); }
   .doors a, .doors button { min-height: 56px; }
@@ -118,7 +119,8 @@ main[data-scene="2"] .top { color: #FFF6E0; }
 }
 @container (max-width: 700px) and (max-height: 760px) {
   .scene { height: calc(100% - 196px); }
-  .wm { font-size: min(13cqw, 5.8cqh); margin-top: 1.2cqh; }
+  [data-look="fun"] .scene { height: calc(100% - 150px); }
+  .wm { font-size: min(9cqw, 4cqh); margin-top: 1.2cqh; }
   .doors a, .doors button { min-height: 50px; }
 }
 /* Riviera weather layer */
