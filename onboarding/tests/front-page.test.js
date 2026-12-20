@@ -124,6 +124,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const card = await p.evaluate(() => ({ src: document.getElementById('cardPic').getAttribute('src'), alt: document.getElementById('cardPic').alt, shown: !document.getElementById('cardPic').hidden, round: getComputedStyle(document.getElementById('cardPic')).borderRadius, name: document.getElementById('cardName').textContent, tel: document.querySelector('#cardReach a') && document.querySelector('#cardReach a').getAttribute('href'), phone: document.getElementById('cardReach').textContent }));
       expect(card.src === SB + '/storage/v1/object/public/site-public/profile/rb.jpg' && card.alt === 'Rb Agent' && card.shown && card.round === '50%' && card.name === 'Rb Agent' && card.tel === 'tel:+64210000000' && card.phone === '021 000 0000', 'his card: face in a circle, name and phone, from About and contact: ' + JSON.stringify(card));
       expect((await p.textContent('.cap:not([hidden]) .tk1')) === 'Every home is somebody’s stunner.', 'the tagline above the Who-do line');
+      expect(/^This home is for someone /.test(await p.textContent('#who')), 'the Who-do line reads "This home is for someone ..." (Tim, 20 Dec 2026): ' + await p.textContent('#who'));
       const rep = await p.getAttribute('.doors a', 'href');
       expect(rep === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'the report button, tagged as from the front page: ' + rep);
       expect((await p.$$('.doors a, .doors button')).length === 2, 'two buttons');
@@ -138,10 +139,15 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await noScroll(p), 'phone, morning: no sideways scroll');
       out.shot = SHOTS; await p.screenshot({ path: 'front_phone_morning.png' });
       // Show me another: round all three, then back
+      // a round button in the top row (Tim, 20 Dec 2026), the side button hidden in fun, so the card has the row
+      const ic = await p.evaluate(() => { const b = document.getElementById('anotherIc'), r = b.getBoundingClientRect();
+        return { inBar: b.parentElement.classList.contains('wxbar') && b.parentElement.firstElementChild === b, label: b.getAttribute('aria-label'), round: getComputedStyle(b).borderRadius, w: r.width, h: r.height,
+          side: getComputedStyle(document.getElementById('another')).display }; });
+      expect(ic.inBar && ic.label === 'Show me another' && ic.round === '50%' && ic.w >= 38 && ic.h >= 38 && ic.side === 'none', 'Show me another: a round button first in the top row: ' + JSON.stringify(ic));
       const seen = [];
-      for (let i = 0; i < 3; i++) { await p.click('#another'); seen.push((await scene(p)).n); }
+      for (let i = 0; i < 3; i++) { await p.click('#anotherIc'); seen.push((await scene(p)).n); }
       expect(seen.join() === '1,2,0', 'Show me another goes round all three: ' + seen);
-      await p.click('#another');
+      await p.click('#anotherIc');
       await p.clock.setFixedTime(nz(22)); await p.clock.runFor(61000);
       expect((await scene(p)).n === '1', 'once they have picked one, the clock leaves it alone');
       // Ask Tim
@@ -297,6 +303,7 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await p.getAttribute('.doors a', 'href') === 'https://portal.dunnerstunner.co.nz/sales-report/?from=front', 'look: before any choice the report link carries no look');
       expect(!(await p.evaluate(() => localStorage.getItem('ds-look'))), 'look: nothing is stored until they choose');
       expect(await gone(p, '.s-logo'), 'look: the McGuire logo is not shown in fun');
+      expect(await p.evaluate(() => getComputedStyle(document.documentElement).colorScheme) === 'light only', 'look: fun asks phones that darken pages to leave the poster colours alone');
       // phones (Tim, 19 Dec 2026, 2:00pm): not over the sun; one line that scrolls after the tagline, a tap holds it
       const t = await p.evaluate(() => { const e = document.getElementById('tick'), k = e.querySelector('.tk'), c = getComputedStyle(k), r = e.getBoundingClientRect();
         return { def: getComputedStyle(document.getElementById('def')).display, txt: e.querySelector('.tkr').innerText.replace(/\s+/g, ' ').trim(), copy: e.querySelector('.tkcopy').getAttribute('aria-hidden'),
@@ -411,9 +418,9 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       expect(await p.getAttribute('.wxsnd', 'aria-pressed') === 'false' && await p.getAttribute('.wxsnd', 'aria-label') === 'Play some music', label + ': the speaker reads Play some music');
       const row = await p.evaluate(() => { const b = e => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
         return { mood: b(document.querySelector('.mood-btn')), kids: [...document.querySelector('.wxbar').children].map(e => e.className), btns: [...document.querySelectorAll('.wxbar > button')].map(b), wm: b(document.querySelector('.wm')) }; });
-      expect(row.kids.join() === 'wxsnd,wxpause wxff,wxpause', label + ': one row: music, fast forward, pause: ' + row.kids);
+      expect(row.kids.join() === 'anotherIc,wxsnd,wxpause wxff,wxpause', label + ': one row: show me another, music, fast forward, pause: ' + row.kids);
       const mid = x => (x.top + x.bottom) / 2;
-      expect(row.btns.every(x => x.width >= 44 && x.height >= 44 && x.right <= w && x.left > row.mood.right && Math.abs(mid(x) - mid(row.mood)) <= 4), label + ': all three on screen, 44px, to the right of the switch and level with it: ' + JSON.stringify(row));
+      expect(row.btns.every(x => x.width >= 44 && x.height >= 44 && x.right <= w && x.left > row.mood.right && Math.abs(mid(x) - mid(row.mood)) <= 4), label + ': all four on screen, 44px, to the right of the switch and level with it: ' + JSON.stringify(row));
       expect(row.btns.every(x => !overlap(x, row.wm)), label + ': the row does not cover the name');
       await p.click('.wxsnd'); await p.waitForTimeout(300);
       const st1 = await p.evaluate(() => DSOUND.state());
@@ -515,6 +522,18 @@ const nz = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));
       const st = await p.evaluate(() => WX.state());
       expect(st.scene === 2 && st.look === 'fun' && st.running && !st.lessMotion, 'look: a scene picked in elegant is the scene in fun, and the weather runs: ' + JSON.stringify(st));
       expect(!s.perr.length, 'no page errors: ' + s.perr.join(' | '));
+      await s.ctx.close();
+    }
+    // small phones (Tim, 20 Dec 2026: a friend's phone cut his name): the name fits, the top row's buttons never touch the look switch,
+    // and on short screens the scrolling line gives way to the Who-do line
+    for (const [w, h] of [[320, 568], [360, 640], [390, 844]]) {
+      const s = await open({ at: nz(7), w, h }), p = s.page;
+      await p.waitForFunction(() => !document.getElementById('card').hidden);
+      const r = await p.evaluate(() => { const n = document.getElementById('cardName'), m = document.querySelector('.mood-btn').getBoundingClientRect(), bar = document.querySelector('.wxbar').getBoundingClientRect();
+        const wm = document.querySelector('.wm').getBoundingClientRect(), sun = [...document.querySelectorAll('.scene.on circle, .scene.on use')].map(e => e.getBoundingClientRect()).filter(x => x.width > 60).sort((a, b) => b.width - a.width)[0];
+        return { clear: !sun || wm.bottom <= sun.top + 2, cut: n.scrollWidth > n.clientWidth + 1, gap: bar.left - m.right, tick: getComputedStyle(document.getElementById('tick')).display, who: getComputedStyle(document.getElementById('who')).display }; });
+      expect(r.clear && !r.cut && r.gap >= 4 && r.who === 'none' && (h <= 700 ? r.tick === 'none' : r.tick !== 'none'), `small phones ${w}x${h}: name whole, top row clear, no Who-do line on phones (Tim 7:13pm), scrolling line only when there is room: ` + JSON.stringify(r));
+      expect(await noScroll(p), `small phones ${w}x${h}: no sideways scroll`);
       await s.ctx.close();
     }
     // layout: no sideways scroll at 360, 390 and 1440, both looks, light and dark, open and closed; the button never covers the name or the weather buttons

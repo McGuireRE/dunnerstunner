@@ -260,10 +260,16 @@ assert "getElementById('poster')" in wx_js and "querySelector('.grow')" in wx_js
 pw = re.search(r'<footer class="foot"><a class="pw-a"[^>]*>(<svg aria-label="Powered by McGuire Real Estate".*?</svg>)</a>', front_html, re.S)
 assert pw, 'sales report: no Powered by McGuire mark in front/index.html'
 powered = pw.group(1).replace('<svg ', '<svg class="pw" ', 1)
+# the pinned bar's McGuire logo: the same mark, without "Powered by", its words in the page's ink (currentColor), so it reads on light,
+# dark, and on phones that darken pages themselves (Tim, 20 Dec 2026: "Not enough contrast on the mcguire logo here").
+pin_g = re.search(r'<g transform="translate\(35\.94 -1\.60\)">.*?</g>', powered, re.S)
+assert pin_g and pin_g.group(0).count('fill="#FFF6E0"') == 1, 'sales report: the McGuire mark in the Powered by svg changed'
+pin_logo = ('<svg class="pin-svg" viewBox="35.94 0 70.73 19.66" role="img" aria-hidden="true" focusable="false">'
+            + pin_g.group(0).replace('fill="#FFF6E0"', 'fill="currentColor"') + '</svg>')
 assert 'look.js' in look_js or 'ds-look' in look_js
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
-             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
+             ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
