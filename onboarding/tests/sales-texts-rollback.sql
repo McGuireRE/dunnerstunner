@@ -732,14 +732,40 @@ begin
   insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999717', 'Rb text', 'rb_test', 'sent', now() - interval '3 days', now() - interval '3 days')
     returning id into v_lid;
   insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999718', 'Rb text', 'rb_test', 'unknown', null, now() - interval '2 days');
+  -- (sixth review) on that path (an id or reference given, none of ours) only the bare word is taken: anything more answers someone else's text
+  v_c1 := gen_random_uuid();
+  j := public.report_texts_reply('rb-reply-unk-4', '+642999999718', 'Can you stop by at 5?', 'rb-mm-not-held', null);
+  j2 := public.report_texts_reply('rb-reply-unk-5', '+642999999718', 'Stop texting me', null, v_c1::text);
+  out := out || '(sixth review) more than the bare word with an id or reference we don''t hold, from a number we texted lately ("Can you stop by at 5?", "Stop texting me"): not ours, nothing logged or stopped: ' || coalesce((
+    j->>'ours' = 'false' and j2->>'ours' = 'false' and not public.text_stopped('+642999999718')
+    and not exists (select 1 from public.text_log where provider_id in ('rb-reply-unk-4', 'rb-reply-unk-5'))), false) || '; ';
   j := public.report_texts_reply('rb-reply-unk-1', '+642999999717', 'STOP', 'rb-mm-not-held', null);
-  j2 := public.report_texts_reply('rb-reply-unk-2', '+642999999718', 'Stop texting me', null, gen_random_uuid()::text);
+  j2 := public.report_texts_reply('rb-reply-unk-2', '+642999999718', 'Opt out.', null, v_c1::text);
   v_x := public.report_texts_reply('rb-reply-unk-3', '+642999999717', 'Who is this?', 'rb-mm-not-held', null)->>'ours';
-  out := out || '(fifth review) a stop carrying a message id or reference we don''t hold, from a number we texted lately: ours, the number stopped, logged with the text it answers; not a stop: left alone: ' || coalesce((
+  out := out || '(fifth review) a bare stop carrying a message id or reference we don''t hold, from a number we texted lately: ours, the number stopped, logged with the text it answers; not a stop: left alone: ' || coalesce((
     j->>'ok' = 'true' and j->>'stop' = 'true' and not (j ? 'ours') and public.text_stopped('+642999999717')
     and (select reply_to = v_lid from public.text_log where provider_id = 'rb-reply-unk-1' and status = 'reply')
     and j2->>'stop' = 'true' and j2->>'matched' = 'true' and public.text_stopped('+642999999718')
     and v_x = 'false' and not exists (select 1 from public.text_log where provider_id = 'rb-reply-unk-3')), false) || '; ';
+  -- (sixth review) matched only by its number: Tim's email handed over too (the words, by_number), marked to be told until the door has told him
+  out := out || '(sixth review) a stop matched only by its number hands Tim''s email over (his email, the words, by number), its row waits to be told: ' || coalesce((
+    j->>'tell_tim' = 'true' and j->>'by_number' = 'true' and j->>'matched' = 'true' and j->>'words' = 'STOP' and j->>'from' = '+642999999717'
+    and j->>'log_id' = (select id::text from public.text_log where provider_id = 'rb-reply-unk-1' and status = 'reply')
+    and coalesce(j->>'tim_email', '') = coalesce((select nullif(x.email, '') from public.site_profile x where x.id limit 1), '')
+    and j2->>'tell_tim' = 'true' and j2->>'by_number' = 'true'
+    and (select error like 'STOP: % stopped; matched by number only; Tim to be told' from public.text_log where provider_id = 'rb-reply-unk-1' and status = 'reply')), false) || '; ';
+  j2 := public.report_texts_reply('rb-reply-unk-1', '+642999999717', 'STOP', 'rb-mm-not-held', null);
+  perform public.report_texts_reply_told((j->>'log_id')::uuid);
+  out := out || '(sixth review) read again before Tim was told (his email failed): handed over again, still by number, and once told, read again: done: ' || coalesce((
+    j2->>'tell_tim' = 'true' and j2->>'by_number' = 'true' and j2->>'log_id' = j->>'log_id'
+    and public.report_texts_reply('rb-reply-unk-1', '+642999999717', 'STOP', 'rb-mm-not-held', null)->>'again' = 'true'
+    and (select error like 'STOP: % stopped; matched by number only; Tim told by email' from public.text_log where provider_id = 'rb-reply-unk-1' and status = 'reply')
+    and (select count(*) from public.text_log where provider_id = 'rb-reply-unk-1' and status = 'reply') = 1), false) || '; ';
+  -- (sixth review) the 30 days hold on that path too: a bare stop with an id we don't hold, from a number last texted 40 days ago
+  insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999720', 'Rb text', 'rb_test', 'sent', now() - interval '40 days', now() - interval '40 days');
+  j := public.report_texts_reply('rb-reply-unk-6', '+642999999720', 'STOP', 'rb-mm-not-held', null);
+  out := out || '(sixth review) a bare stop with an id we don''t hold, from a number last texted 40 days ago: not ours, nothing logged or stopped: ' || coalesce((
+    j->>'ours' = 'false' and not public.text_stopped('+642999999720') and not exists (select 1 from public.text_log where provider_id = 'rb-reply-unk-6')), false) || '; ';
   -- (fourth review) a stop with neither MessageMedia's id of our message nor our reference: ours when its sender is a number we texted in
   -- the last 30 days (a text sent, or unknown); any other reply with neither is left alone
   insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999713', 'Rb text', 'rb_test', 'sent', now() - interval '5 days', now() - interval '5 days')
@@ -754,12 +780,18 @@ begin
     j->>'ours' = 'false' and j2->>'ours' = 'false' and v_x = 'false' and ok and not exists (select 1 from public.text_log where provider_id like 'rb-reply-noid-%')
     and not public.text_stopped('+642999999713') and not public.text_stopped('+642999999714') and not public.text_stopped('+642999999715')), false) || '; ';
   j := public.report_texts_reply('rb-reply-noid-5', '+642999999713', ' Stop. ', null, null);
-  out := out || 'a stop with neither id from a number we texted 5 days ago: ours, the number stopped for good, logged with the text it answers: ' || coalesce((j->>'ok' = 'true'
-    and j->>'stop' = 'true' and public.text_stopped('+642999999713')
+  out := out || 'a stop with neither id from a number we texted 5 days ago: ours, the number stopped for good, logged with the text it answers, (sixth review) Tim''s email handed over: ' || coalesce((j->>'ok' = 'true'
+    and j->>'stop' = 'true' and public.text_stopped('+642999999713') and j->>'tell_tim' = 'true' and j->>'by_number' = 'true'
     and (select reply_to = v_lid from public.text_log where provider_id = 'rb-reply-noid-5' and status = 'reply')), false) || '; ';
+  -- (sixth review) with no ids at all the whole stop rule still applies, as before
+  insert into public.text_log (to_norm, body, purpose, status, sent_at, created_at) values ('+642999999723', 'Rb text', 'rb_test', 'sent', now() - interval '2 days', now() - interval '2 days');
+  j := public.report_texts_reply('rb-reply-noid-6', '+642999999723', 'Can you stop by at 5?', null, null);
+  out := out || '(sixth review) with neither id, a stop by the whole rule from a number we texted lately ("Can you stop by at 5?"): ours, stopped, Tim''s email handed over by number: ' || coalesce((
+    j->>'stop' = 'true' and j->>'tell_tim' = 'true' and j->>'by_number' = 'true' and public.text_stopped('+642999999723')), false) || '; ';
   j := public.report_texts_reply('rb-reply-1', '+642999999701', '  Stop ', 'rb-mm-1');
   j2 := public.report_texts_reply('rb-reply-1', '+642999999701', '  Stop ', 'rb-mm-1');
-  out := out || 'a reply of only stop (any case, spaces trimmed): every request with that number stopped at once, logged once, with the text it answers: ' || (j->>'stop' = 'true' and j2->>'again' = 'true'
+  out := out || 'a reply of only stop (any case, spaces trimmed): every request with that number stopped at once, logged once, with the text it answers, (sixth review) matched by its id: no email: ' || (j->>'stop' = 'true' and j2->>'again' = 'true'
+    and not (j ? 'tell_tim')
     and (select status = 'stopped' and stop_how = 'reply' from public.report_texts where signup_id = sa and kind = 'sold')
     and (select count(*) from public.text_log where status = 'reply' and provider_id = 'rb-reply-1') = 1
     and (select reply_to = (select id from public.text_log where provider_id = 'rb-mm-1' and status <> 'reply') from public.text_log where provider_id = 'rb-reply-1' and status = 'reply')) || '; ';

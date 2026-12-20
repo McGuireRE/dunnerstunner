@@ -783,6 +783,8 @@ end $$;
 -- matched says the stop was done).
 create function public.report_texts_reply(p_reply text, p_from text, p_words text, p_message text default null, p_ref text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare g public.text_log; o public.text_log; fr text; w text := left(coalesce(p_words, ''), 1600); lid uuid; stop_ boolean; bare boolean; n int := 0; nums text[];
+  via_ boolean := false;   -- (sixth review) matched only by its number (the fallback below)
+  ids_ boolean := btrim(coalesce(p_message, '')) <> '' or btrim(coalesce(p_ref, '')) <> '';   -- (sixth review) it carried an id or reference
 begin
   if coalesce(p_reply, '') !~ '^[A-Za-z0-9._:-]{1,100}$' then raise exception 'Not a reply id'; end if;
   select * into o from public.text_log x where x.status not in ('reply', 'note')
@@ -792,11 +794,15 @@ begin
   select * into g from public.text_log where provider_id = p_reply and status = 'reply';
   -- (fourth review) a stop that matched none of our texts (some replies carry neither MessageMedia's id of our message nor our reference;
   -- (fifth review) or carry an id or reference we don't hold): ours when its sender is a number we texted in the last 30 days (a text
-  -- that went, or may have: sent or unknown). Any other reply that matched none of ours is left alone, as before.
+  -- that went, or may have: sent or unknown). Any other reply that matched none of ours is left alone, as before. (sixth review) One that
+  -- carried an id or reference we don't hold answers someone else's text (Tim's own, LockedOn): taken only when it is the bare word
+  -- ("Can you stop by Saturday?" is left alone). A reply matched this way hands Tim's email over too (tell_tim, by_number): the stop
+  -- may have been meant for his own texts as well, and the door's confirm takes it off his account's list.
   if o.id is null and g.id is null and public.report_text_e164(p_from) is not null then
-    if public.report_text_stop_words(w) is not null then
+    if (ids_ and public.report_text_stop_words(w) is not distinct from 'bare') or (not ids_ and public.report_text_stop_words(w) is not null) then
       select * into o from public.text_log x where x.to_norm = public.report_text_e164(p_from) and x.status in ('sent', 'unknown') and x.created_at > now() - interval '30 days'
        order by x.created_at desc limit 1;
+      via_ := o.id is not null;
     end if;
   end if;
   if o.id is null and g.id is null then return jsonb_build_object('ok', true, 'ours', false); end if;   -- not ours: untouched
@@ -809,6 +815,7 @@ begin
     if g.error is not null and g.error not like '%; Tim to be told' then return jsonb_build_object('ok', true, 'again', true); end if;
     lid := g.id; w := g.body; fr := g.to_norm;
     if o.id is null and g.reply_to is not null then select * into o from public.text_log where id = g.reply_to; end if;
+    via_ := coalesce(g.error like '%; matched by number only;%', false);   -- (sixth review) kept in its row for a retold email
   end if;
   bare := public.report_text_stop_words(w) is not distinct from 'bare';   -- (fourth review) the stop rule in one place
   stop_ := public.report_text_stop_words(w) is not null;
@@ -818,14 +825,16 @@ begin
     for i in 1 .. cardinality(nums) loop
       n := n + public.text_stop_number(nums[i], 'reply', 'Replied: ' || left(w, 200));
     end loop;
-    if bare then
+    if bare and not via_ then
       update public.text_log set error = 'STOP: ' || n || ' stopped' where id = lid;
       return jsonb_build_object('ok', true, 'stop', true, 'stopped', n);
     end if;
-    -- (second review) more than the bare word: stopped, and Tim is emailed the words too (marked told by the door once he is)
-    update public.text_log set error = 'STOP: ' || n || ' stopped; Tim to be told' where id = lid and error is null;
+    -- (second review) more than the bare word: stopped, and Tim is emailed the words too (marked told by the door once he is).
+    -- (sixth review) So is any stop matched only by its number, bare or not (it may have been meant for his own texts too).
+    update public.text_log set error = 'STOP: ' || n || ' stopped' || case when via_ then '; matched by number only' else '' end || '; Tim to be told'
+     where id = lid and error is null;
   end if;
-  return jsonb_build_object('ok', true, 'stop', stop_, 'matched', stop_ and cardinality(nums) > 0, 'stopped', n, 'tell_tim', true, 'log_id', lid,
+  return jsonb_build_object('ok', true, 'stop', stop_, 'matched', stop_ and cardinality(nums) > 0, 'by_number', via_, 'stopped', n, 'tell_tim', true, 'log_id', lid,
     'tim_email', (select nullif(x.email, '') from public.site_profile x where x.id), 'from', coalesce(fr, ''), 'words', w,
     'who', (select coalesce(jsonb_agg(jsonb_build_object('name', s.first_name || ' ' || s.last_name, 'lead_id', s.lead_id) order by s.created_at), '[]'::jsonb)
               from public.report_signups s where exists (select 1 from public.report_texts r where r.signup_id = s.id
