@@ -1,6 +1,6 @@
 // Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Against the mock database with invented people only.
 // At 900 px and up on Tim's portal pages: the menu sits in the top bar between the logo and his picture (underline on the current page),
-// Leads cards are one line (person left, goals right), Home is two columns (Needs you, Start), and every other portal page keeps its
+// Leads cards are one line (person left, goals right), Home is two columns (Needs you, Start), and (from step 2) the lists and files use the frame too; the pages not yet done keep their
 // 640 px column. Under 900 px (phone, upright tablet) everything is as before: menu at the foot, one column. A vendor page is untouched.
 // Set SHOTS_DIR to also write the pictures for a by-eye check.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
@@ -122,10 +122,10 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   await go(p, '');
   await frameChecks(p, 1440, '1440 Home'); await homeChecks(p, '1440 Home'); await snap(p, 'home-1440-light');
   await go(p, 'properties');
-  { const m = await r(p, 'main'); expect(m.w <= 640.5 && m.w > 400, `1440 Properties: main stays at 640 (${m.w})`); await frameChecks(p, 1440, '1440 Properties'); await snap(p, 'properties-1440-light');
+  { const m = await r(p, 'main'); expect(m.w > 1100, `1440 Properties: main uses the frame since step 2 (${m.w})`); await frameChecks(p, 1440, '1440 Properties'); await snap(p, 'properties-1440-light');
     const st = await p.evaluate(() => ({ pb: getComputedStyle(document.querySelector('main')).paddingBottom })); expect(st.pb === '140px', `1440 Properties: main bottom space back to normal (${st.pb})`); }
-  await go(p, 'people'); { const m = await r(p, 'main'); expect(m.w <= 640.5, `1440 People: main at 640 (${m.w})`); }
-  await go(p, 'appraisals'); { const m = await r(p, 'main'); expect(m.w <= 940, `1440 Appraisals: main not widened by this step (${m.w})`); }
+  await go(p, 'people'); { const m = await r(p, 'main'); expect(m.w > 1100, `1440 People: main uses the frame since step 2 (${m.w})`); }
+  await go(p, 'appraisals'); { const m = await r(p, 'main'); expect(m.w > 1100, `1440 Appraisals: main uses the frame since step 2 (${m.w})`); }
   // a page with the step bar (a lead's own page does not; the new-lead form hides the menu or not, either way nothing overlaps): the toast and bar sit at the foot
   await go(p, 'leads');
   const act = await p.evaluate(() => { document.body.classList.add('x'); const a = document.querySelector('#actions'); return getComputedStyle(a).bottom; }); expect(act === '0px', `1440: the step bar sits at the bottom, not lifted (${act})`);
