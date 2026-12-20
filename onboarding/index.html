@@ -22524,10 +22524,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const rsDayShort = t => t ? new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' }) : '';
   // (second review) the call's mobile is its own row (t.call): its text and check never turn the sold texts on
   // (third review) the sold texts while texting is switched off (texts_on false): "on (texting is switched off)", never "on since"
-  // (fourth review) while texts are held (replies starved, or not read cleanly for 2 hours): "on (texting is paused: replies to texts could not be read)"
+  // (fourth review) while texts are held (replies starved, or not read cleanly for 2 hours): "on (texting is paused: replies to texts could not be read)";
+  // (fifth review) a waiting request says so too
   const rsTxSt = (t, call, off, held) => t.status === 'checked' ? (call ? 'mobile checked ' + rsDayShort(t.checked_at) : off ? 'on (texting is switched off)'
       : held ? 'on (texting is paused: replies to texts could not be read)' : 'on since ' + rsDayShort(t.checked_at))
-    : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)')
+    : t.status === 'waiting' ? 'waiting' + (call ? ' (the call text, not tapped yet)' : ' (texted, not tapped yet)' + (held && !off ? ' (texting is paused: replies to texts could not be read)' : ''))   // (fifth review) held: said on waiting too
     : t.status === 'unchecked' ? 'unchecked (the text was not tapped within 7 days; nothing more goes)'
     : t.status === 'stopped' ? 'stopped (' + (t.stop_how === 'reply' ? 'replied STOP ' : t.stop_how === 'tim' ? 'you stopped texts to this number ' : 'stopped on their report ') + rsDayShort(t.stopped_at) + ')' : '';
   const rsTextsV = t => {

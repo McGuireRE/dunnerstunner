@@ -166,6 +166,14 @@ const seed = () => ({
           expect(fx.includes('Rbvale, on (texting is paused: replies to texts could not be read)') && !fx.includes('on since') && !fx.includes('switched off'), '(fourth review) texts held: the sold texts say texting is paused: ' + JSON.stringify(held) + ' ' + fx);
           expect(!(await side(p)), '(fourth review) the paused line, no sideways scroll at 390');
         }
+        // (fifth review) a waiting request says texting is paused too (still held: starved from the loop above)
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), { status: 'waiting', checked_at: null }); localStorage.setItem('mockdb', JSON.stringify(d)); });
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
+        { const fx = await txt(p, '#ldReport');
+          expect(fx.includes('Rbvale, waiting (texted, not tapped yet) (texting is paused: replies to texts could not be read)') && fx.includes("The call's mobile 029 9999 9911: waiting (the call text, not tapped yet)")
+            && !fx.includes("not tapped yet) (texting is paused", fx.indexOf("The call's mobile")), '(fifth review) texts held: a waiting request says texting is paused too (the call\'s line does not): ' + fx);
+          expect(!(await side(p)), '(fifth review) the waiting paused line, no sideways scroll at 390'); }
+        await p.evaluate(a => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), { status: 'checked', checked_at: a }); localStorage.setItem('mockdb', JSON.stringify(d)); }, ago(3));
         await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.offer_settings[0], { texts_on: true, texts_replies_clean_at: new Date().toISOString(), texts_replies_starved_at: null }); localStorage.setItem('mockdb', JSON.stringify(d)); });
         await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
         expect((await txt(p, '#ldReport')).includes('Rbvale, on since '), '(fourth review) a clean read: on since again');
