@@ -19,6 +19,7 @@ declare out text := ''; v_x text; j jsonb; j2 jsonb; ok boolean; v_n int; good t
   tka text; tkb text; tkc text; tkd text; tke text; sa uuid; sb uuid; sc uuid; sd uuid; se uuid; la uuid; lb uuid; lc uuid; ca uuid; cb uuid; cc uuid; v_c1 uuid; v_c2 uuid;
   v_r record; v_q record; v_lid uuid;
   so_ uuid := gen_random_uuid(); tko text; sf uuid; tkf text; v_code3 text; v_l1 uuid;
+  sg uuid; tkg text; sh uuid; tkh text; si uuid; tki text; v_req uuid;
 begin
   -- the signing guard must be exactly the one expected before anything else runs: stop at once if not
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
@@ -71,7 +72,7 @@ begin
     (select count(*) from cron.job where jobname = 'report-texts-daily' and schedule = '0 21 * * *' and command like '%/functions/v1/sales-report%' and command like '%''texts_run''%'
        and command like '%''x-texts-secret'', public.report_texts_secret()%') = 1
     and (select count(*) from cron.job where jobname = 'report-texts-replies' and schedule = '*/15 * * * *' and command like '%''texts_replies''%'
-       and command like '%''x-texts-secret'', public.report_texts_secret()%' and command like '%where exists (select 1 from public.text_log where status = ''sent'')%') = 1
+       and command like '%''x-texts-secret'', public.report_texts_secret()%' and command like '%where exists (select 1 from public.text_log where status in (''sent'', ''unknown''))%') = 1
     and not exists (select 1 from cron.job j, public.app_secrets a where a.name = 'report_texts_cron' and position(a.value in j.command) > 0)) || '; ';
   select string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into v_x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname not in ('report_public_signup', 'report_public_report', 'agent_report_signups', 'report_text_e164', 'report_text_gsm', 'report_text_code', 'report_text_link',
@@ -180,7 +181,8 @@ begin
     and not exists (select 1 from public.text_log where to_norm = '+642999999701')) || '; ';
   j := public.report_public_texts(tka, 'rb-tx-net-a', '{"call": "true", "mobile": "029 9999 9701"}');
   out := out || 'off: "Ask Tim to call me" keeps the mobile for Tim (not checked), and no text: ' || (j->>'ok' = 'true' and j->>'mobile' = '029 9999 9701' and j->>'checked' = 'false'
-    and j->'send' = 'null'::jsonb and (select suburb is null and status = 'waiting' from public.report_texts where signup_id = sa)
+    and j->'send' = 'null'::jsonb and (select suburb is null and status = 'waiting' from public.report_texts where signup_id = sa and kind = 'call')
+    and not exists (select 1 from public.report_texts where signup_id = sa and kind = 'sold')
     and not exists (select 1 from public.text_log where to_norm = '+642999999701')) || '; ';
   j := public.report_texts_run();
   out := out || 'off: the daily run does nothing: ' || (j->>'on' = 'false' and j->'texts' = '[]'::jsonb) || E';\n';
@@ -203,7 +205,7 @@ begin
   out := out || 'a suburb not in the report, a landline and a link that isn''t live refused: ' || (ok and j->>'reason' = 'closed') || '; ';
   j := public.report_public_texts(tka, 'rb-tx-net-a', '{"suburb": "Rbvale", "mobile": "029 9999 9701"}');
   v_body := j->'send'->>'body'; v_code := substring(v_body from '\?s=([A-Za-z0-9_-]{12}) ');
-  select * into v_q from public.report_texts where signup_id = sa;
+  select * into v_q from public.report_texts where signup_id = sa and kind = 'sold';
   out := out || 'asked: waiting, the consent''s exact words and time kept, the first text queued at once with the latest sale: ' || (j->>'ok' = 'true' and j->'texts'->>'state' = 'waiting'
     and v_q.status = 'waiting' and v_q.suburb = 'Rbvale' and v_q.mobile_e164 = '+642999999701' and v_q.consent_at is not null
     and v_q.consent_words = 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.'
@@ -253,7 +255,7 @@ begin
     v_code3 := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
     perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-old', null);
     j := public.report_public_text_open(v_code3, 'rb-tx-net-o');
-    ok := ok and j->>'token' = tko and (select proven_at is not null and status = 'checked' from public.report_texts where signup_id = so_)
+    ok := ok and j->>'token' = tko and (select proven_at is not null and status = 'checked' from public.report_texts where signup_id = so_ and kind = 'sold')
       and (select mobile = '029 9999 9791' and first_name = 'J' from public.report_signups where id = so_);
     perform set_config('request.jwt.claims', agent, true);
     j := public.agent_report_relab_fill(so_, '[]');   -- Tim's own update of the row
@@ -278,7 +280,8 @@ begin
   out := out || 'the call text names Tim McGuire, McGuire Real Estate, and the words under the field are kept with the call: ' || (
     j->'send'->>'body' like 'Thanks Rbtest. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: https://packages.dunnerstunner.co.nz/sales-report/?s=% Reply STOP to end.'
     and length(j->'send'->>'body') <= 306
-    and (select call_words = 'We''ll text you to confirm. Reply STOP to end.' and call_words_at is not null from public.report_texts where signup_id = sf)
+    and (select call_words = 'We''ll text you to confirm. Reply STOP to end.' and call_words_at is not null from public.report_texts where signup_id = sf and kind = 'call')
+    and not exists (select 1 from public.report_texts where signup_id = sf and kind = 'sold')
     and public.report_texts_ask()->>'call_words' = 'We''ll text you to confirm. Reply STOP to end.') || '; ';
   perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-c1', null);
   update public.text_log set created_at = now() - interval '2 days' where provider_id = 'rb-mm-c1';   -- as if two days ago
@@ -294,7 +297,7 @@ begin
     and public.report_public_texts(tkf, 'rb-tx-net-g', '{"suburb": "Rbvale", "mobile": "029 9999 9783"}')->>'reason' = 'too_many_texts') || '; ';
   j := public.report_public_text_open(v_code3, 'rb-tx-net-g');
   out := out || 'a code whose number is no longer the request''s: like an expired code, no token, nothing checked: ' || (j->>'ok' = 'false' and j->>'reason' = 'closed' and not (j ? 'token')
-    and (select status = 'waiting' and checked_at is null from public.report_texts where signup_id = sf)) || '; ';
+    and (select status = 'waiting' and checked_at is null from public.report_texts where signup_id = sf and kind = 'call')) || '; ';
   update public.offer_hits set at = at - interval '2 days' where kind = 'report_texts' and net = 'sig:' || sf::text;   -- a new day for this sign-up
   j := public.report_public_texts(tkf, 'rb-tx-net-g', '{"suburb": "Rbvale", "mobile": "029 9999 9784"}');
   v_code3 := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
@@ -303,12 +306,90 @@ begin
   j2 := public.report_public_texts(tkf, 'rb-tx-net-g', '{"suburb": "Rbvale", "mobile": "029 9999 9784"}');
   out := out || 'a timeout is unknown, not failed, and the first text is not sent again: ' || (v_r.status = 'unknown' and v_r.sent_at is null
     and j2->>'ok' = 'true' and j2->'send' = 'null'::jsonb and (select count(*) from public.text_log where to_norm = '+642999999784') = 1) || '; ';
-  update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'page' where signup_id = sf;
+  update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'page' where signup_id = sf and kind = 'sold';
   j := public.report_public_text_open(v_code3, 'rb-tx-net-g');
-  update public.report_texts set status = 'waiting', stopped_at = null, stop_how = null where signup_id = sf;
+  update public.report_texts set status = 'waiting', stopped_at = null, stop_how = null where signup_id = sf and kind = 'sold';
   j2 := public.report_public_text_open(v_code3, 'rb-tx-net-g');
   out := out || 'a code on a stopped request is like an expired one; once not stopped, the unknown text''s code opens and checks: ' || (j->>'reason' = 'closed' and j2->>'token' = tkf
-    and (select status = 'checked' from public.report_texts where signup_id = sf)) || E';\n';
+    and (select status = 'checked' from public.report_texts where signup_id = sf and kind = 'sold')) || E';\n';
+
+  -- ── 3d. (second review) "Ask Tim to call me" is kept apart from the sold texts: A checked, stopped on the card, a call with B, and
+  -- B's link opened: the card stays stopped (still A), B is checked for Tim only, and the daily run (section 5) sends nothing to B ──
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Apart', 'email', 'rb-tx-h@example.com', 'stamp', good), 'rb-tx-net-n');
+  tkh := j->>'token'; sh := (j->>'id')::uuid;
+  perform public.report_public_report(tkh, 'rb-tx-net-n');
+  j := public.report_public_texts(tkh, 'rb-tx-net-n', '{"suburb": "Rbvale", "mobile": "029 9999 9751"}');
+  v_code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
+  perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-h1', null);
+  perform public.report_public_text_open(v_code, 'rb-tx-net-n');
+  j := public.report_public_texts(tkh, 'rb-tx-net-n', '{"stop": "true"}');
+  ok := j->'texts'->>'state' = 'stopped';
+  j := public.report_public_texts(tkh, 'rb-tx-net-n', '{"call": "true", "mobile": "029 9999 9752"}');
+  v_code2 := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
+  ok := ok and j->'send'->>'to' = '+642999999752' and j->>'checked' = 'false'
+    and (select ref_id from public.text_log where id = (j->'send'->>'log_id')::uuid) = (select id from public.report_texts where signup_id = sh and kind = 'call')
+    and (select status = 'stopped' and mobile_e164 = '+642999999751' from public.report_texts where signup_id = sh and kind = 'sold');
+  perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-h2', null);
+  j2 := public.report_public_text_open(v_code2, 'rb-tx-net-n');
+  j := public.report_public_report(tkh, 'rb-tx-net-n');
+  out := out || 'a call with a new number never touches the sold request: its own row and text; B''s link checks B for Tim only, the card still stopped on A: ' || (ok
+    and j2->>'token' = tkh
+    and (select status = 'stopped' and stop_how = 'page' and mobile_e164 = '+642999999751' and checked_at is not null and pending_to is null from public.report_texts where signup_id = sh and kind = 'sold')
+    and (select status = 'checked' and mobile_e164 = '+642999999752' and checked_at is not null from public.report_texts where signup_id = sh and kind = 'call')
+    and j->'texts'->>'state' = 'stopped' and j->'texts'->>'mobile' = '029 9999 9751' and j->'texts'->>'checked' = 'false'
+    and j->'texts'->>'call_checked' = 'true' and j->'texts'->>'call_mobile' = '029 9999 9752') || '; ';
+  j := public.report_public_texts(tkh, 'rb-tx-net-n', '{"call": "true"}');
+  j2 := public.report_public_texts(tkh, 'rb-tx-net-n', '{"call": "true", "mobile": "029 9999 9752"}');
+  out := out || 'then the call says checked for Tim''s email, with no text: ' || (j->>'checked' = 'true' and j->>'mobile' = '029 9999 9752' and j->'send' = 'null'::jsonb
+    and j2->>'checked' = 'true' and j2->'send' = 'null'::jsonb and (select count(*) from public.text_log where to_norm = '+642999999752') = 1) || E';\n';
+
+  -- ── 3e. (second review) a request never sends a second first text to a number it has already texted: A, B, then A again on later
+  -- days (and B, A once more): one text to A, one to B; "already texted"; A's first link works again; a stop and the same checked number:
+  -- on at once, no text ──
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Backagain', 'email', 'rb-tx-i@example.com', 'stamp', good), 'rb-tx-net-m');
+  tkg := j->>'token'; sg := (j->>'id')::uuid;
+  perform public.report_public_report(tkg, 'rb-tx-net-m');
+  j := public.report_public_texts(tkg, 'rb-tx-net-m', '{"suburb": "Rbvale", "mobile": "029 9999 9761"}');
+  v_code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
+  perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-g1', null);
+  select id into v_req from public.report_texts where signup_id = sg and kind = 'sold';
+  update public.text_log set created_at = created_at - interval '1 day' where ref_id = v_req;   -- a day later
+  update public.offer_hits set at = at - interval '2 days' where kind = 'report_texts' and net = 'sig:' || sg::text;
+  j := public.report_public_texts(tkg, 'rb-tx-net-m', '{"suburb": "Rbvale", "mobile": "029 9999 9762"}');
+  ok := j->'send'->>'to' = '+642999999762';
+  perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-g2', null);
+  update public.text_log set created_at = created_at - interval '1 day' where ref_id = v_req;   -- another day later
+  update public.offer_hits set at = at - interval '2 days' where kind = 'report_texts' and net = 'sig:' || sg::text;
+  j := public.report_public_texts(tkg, 'rb-tx-net-m', '{"suburb": "Rbvale", "mobile": "029 9999 9761"}');
+  out := out || 'A, B, then A again days later: no second text to A; A taken back, waiting, "already texted", with no "texted today" refusal: ' || (ok and j->>'ok' = 'true'
+    and j->'send' = 'null'::jsonb and j->>'already_texted' = 'true' and j->'texts'->>'state' = 'waiting' and j->'texts'->>'texted' = 'true' and j->'texts'->>'mobile' = '029 9999 9761'
+    and (select mobile_e164 = '+642999999761' and status = 'waiting' and checked_at is null from public.report_texts where id = v_req)) || '; ';
+  j := public.report_public_texts(tkg, 'rb-tx-net-m', '{"suburb": "Rbvale", "mobile": "029 9999 9762"}');
+  j2 := public.report_public_texts(tkg, 'rb-tx-net-m', '{"suburb": "Rbvale", "mobile": "029 9999 9761"}');
+  out := out || 'and B and A once more: still exactly one text to each: ' || (j->'send' = 'null'::jsonb and j->>'already_texted' = 'true' and j2->'send' = 'null'::jsonb
+    and (select count(*) from public.text_log where to_norm = '+642999999761') = 1 and (select count(*) from public.text_log where to_norm = '+642999999762') = 1) || '; ';
+  j := public.report_public_text_open(v_code, 'rb-tx-net-m');
+  out := out || 'the link in A''s one text turns it on: ' || (j->>'token' = tkg and (select status = 'checked' and mobile_e164 = '+642999999761' from public.report_texts where id = v_req)) || '; ';
+  update public.offer_hits set at = at - interval '2 days' where kind = 'report_texts' and net = 'sig:' || sg::text;
+  perform public.report_public_texts(tkg, 'rb-tx-net-m', '{"stop": "true"}');
+  j := public.report_public_texts(tkg, 'rb-tx-net-m', '{"suburb": "Rbhill", "mobile": "029 9999 9761"}');
+  out := out || 'stopped, then asked again with the same checked number: on at once, no second text: ' || (j->>'ok' = 'true' and j->'send' = 'null'::jsonb
+    and j->>'already_texted' = 'false' and j->'texts'->>'state' = 'on' and j->'texts'->>'suburb' = 'Rbhill'
+    and (select count(*) from public.text_log where to_norm = '+642999999761') = 1) || E';\n';
+
+  -- ── 3f. (second review) a checked mobile that differs from the old form's: the old one kept as a line in the lead's words ──
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Oldform', 'email', 'rb-tx-j@example.com', 'mobile', '029 9999 9771', 'stamp', good), 'rb-tx-net-p');
+  tki := j->>'token'; si := (j->>'id')::uuid;
+  perform public.report_public_report(tki, 'rb-tx-net-p');
+  j := public.report_public_texts(tki, 'rb-tx-net-p', '{"suburb": "Rbvale", "mobile": "029 9999 9772"}');
+  v_code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
+  perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-i1', null);
+  perform public.report_public_text_open(v_code, 'rb-tx-net-p');
+  perform public.report_text_proven((select id from public.report_texts where signup_id = si and kind = 'sold'));   -- a second try writes nothing more
+  out := out || 'the old form''s different mobile kept once as "Earlier mobile on the form" in the lead''s words, then the checked one on the sign-up: ' || (
+    (select (length(said) - length(replace(said, 'Earlier mobile on the form: 029 9999 9771.', ''))) / length('Earlier mobile on the form: 029 9999 9771.') = 1
+       from public.leads where id = (select lead_id from public.report_signups where id = si))
+    and (select mobile = '029 9999 9772' and mobile_norm = '02999999772' from public.report_signups where id = si)) || E';\n';
 
   -- ── 4. the proven mobile never goes onto someone else's record ──
   -- someone already on record with this email (joined by the proven email): a line in the lead's words, nothing on their record
@@ -339,7 +420,7 @@ begin
   v_code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
   out := out || '"Ask Tim to call me" with a mobile: one text, "Thanks <first name>. Tim McGuire will call you on this number soon.", with the link: ' || (j->>'checked' = 'false'
     and j->'send'->>'body' like 'Thanks Rbtest. Tim McGuire, McGuire Real Estate, will call you on this number soon. Your report: https://packages.dunnerstunner.co.nz/sales-report/?s=% Reply STOP to end.'
-    and (select suburb is null from public.report_texts where signup_id = sd)) || '; ';
+    and (select suburb is null from public.report_texts where signup_id = sd and kind = 'call') and not exists (select 1 from public.report_texts where signup_id = sd and kind = 'sold')) || '; ';
   perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-mm-3', null);
   j := public.report_public_texts(tkd, 'rb-tx-net-e', '{"call": "true", "mobile": "029 9999 9704"}');
   out := out || 'asked again before it is checked: no second text that day: ' || (j->'send' = 'null'::jsonb and (select count(*) from public.text_log where to_norm = '+642999999704') = 1) || '; ';
@@ -359,14 +440,17 @@ begin
   j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
   perform public.text_log_result((j->'send'->>'log_id')::uuid, null, 'Texting is not set up');
   out := out || 'a failed send: the log says why: ' || ((select status = 'failed' and error = 'Texting is not set up' from public.text_log where id = (j->'send'->>'log_id')::uuid)) || '; ';
+  j := public.report_public_report(tke, 'rb-tx-net-f');
+  out := out || '(second review) and the card''s state says no text has gone to that number (the page offers the form again): ' || (j->'texts'->>'state' = 'waiting' and j->'texts'->>'texted' = 'false') || '; ';
   j2 := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
   j := public.report_public_texts(tke, 'rb-tx-net-f', '{"suburb": "Rbvale", "mobile": "029 9999 9705"}');
-  out := out || 'asked again after the first text failed: it goes again; once it has gone, not again: ' || (j2->'send'->>'body' like 'Just sold in Rbvale:%' and j->>'ok' = 'true' and j->'send' = 'null'::jsonb) || '; ';
+  out := out || 'asked again after the first text failed: it goes again; once it has gone, not again: ' || (j2->'send'->>'body' like 'Just sold in Rbvale:%' and j->>'ok' = 'true' and j->'send' = 'null'::jsonb
+    and j2->'texts'->>'texted' = 'true' and j->>'already_texted' = 'false') || '; ';
   perform public.text_log_result((j2->'send'->>'log_id')::uuid, 'rb-mm-4', null);
   update public.report_texts set asked_at = now() - interval '8 days' where signup_id = se;
   update public.report_texts set proven_at = null where signup_id = sc;   -- as if Tim's rows were busy at the check: the run writes it
   -- the checked request on sa (Rbhill): new sales reached the library since its last text
-  update public.report_texts set seen_to = now() - interval '2 hours', last_text_at = now() - interval '1 day' where signup_id = sa;
+  update public.report_texts set seen_to = now() - interval '2 hours', last_text_at = now() - interval '1 day' where signup_id = sa and kind = 'sold';
   insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values
     ('Rbhill', (now() at time zone 'Pacific/Auckland')::date - 1, 640000, 'other', '4 Rbsample Lane', 12, now() - interval '30 minutes'),
     ('Rbhill', (now() at time zone 'Pacific/Auckland')::date - 2, 645000, 'other', '8 Rbsample Road', 9, now() - interval '30 minutes'),
@@ -378,7 +462,10 @@ begin
   j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Twin', 'email', 'rb-tx-g@example.com', 'stamp', good), 'rb-tx-net-h');
   insert into public.report_texts (signup_id, suburb, mobile, mobile_e164, status, consent_words, consent_at, checked_at, proven_at, seen_to, last_text_at)
   values ((j->>'id')::uuid, 'Rbvale', '029 9999 9703', '+642999999703', 'checked', 'Rb words', now(), now(), now(), now() - interval '2 hours', now() - interval '1 day') returning id into v_l1;
+  update public.report_texts set seen_to = now() - interval '2 hours', last_text_at = now() - interval '1 day' where signup_id = sh;   -- (second review) due, if it weren't stopped
   j := public.report_texts_run();
+  out := out || '(second review) nothing to the stopped request''s A or the call''s checked B: ' || (not exists (select 1 from jsonb_array_elements(j->'texts') e where e->>'to' in ('+642999999751', '+642999999752'))
+    and (select status = 'stopped' from public.report_texts where signup_id = sh and kind = 'sold')) || '; ';
   out := out || 'the run: on, the waiting one over 7 days now unchecked: ' || (j->>'on' = 'true' and (select status = 'unchecked' from public.report_texts where signup_id = se)) || '; ';
   out := out || 'a checked number whose writes were busy: written by the run, the line in the lead''s words once only: ' || ((j->>'proven')::int = 1
     and (select proven_at is not null from public.report_texts where signup_id = sc)
@@ -399,19 +486,19 @@ begin
   out := out || 'then both requests with that number moved on: ' || ((select count(*) from public.report_texts where mobile_e164 = '+642999999703' and pending_to is null and seen_to > now() - interval '2 hours') = 2) || '; ';
   j2 := public.report_texts_run();
   out := out || 'at most one text a request a day: the second run sends nothing: ' || (j2->'texts' = '[]'::jsonb) || '; ';
-  out := out || 'a daily text that timed out is unknown, and its library mark moved on as if it went: ' || ((select seen_to > now() - interval '2 hours' and pending_to is null and last_text_at is not null from public.report_texts where signup_id = sa)
+  out := out || 'a daily text that timed out is unknown, and its library mark moved on as if it went: ' || ((select seen_to > now() - interval '2 hours' and pending_to is null and last_text_at is not null from public.report_texts where signup_id = sa and kind = 'sold')
     and exists (select 1 from public.text_log where to_norm = '+642999999701' and purpose = 'report_sold' and status = 'unknown' and sent_at is null)) || '; ';
   -- the next day: the unknown text is not sent again; a text still queued after an hour (no answer came) is unknown, its mark moved on
-  update public.report_texts set last_text_at = now() - interval '1 day' where signup_id = sa;
+  update public.report_texts set last_text_at = now() - interval '1 day' where signup_id = sa and kind = 'sold';
   update public.text_log set created_at = created_at - interval '1 day' where to_norm = '+642999999701' and purpose = 'report_sold';
   insert into public.text_log (to_norm, body, purpose, ref_kind, ref_id, status, created_at)
-  values ('+642999999784', 'Rb lost', 'report_sold', 'report_texts', (select id from public.report_texts where signup_id = sf), 'queued', now() - interval '2 hours') returning id into v_lid;
-  update public.report_texts set pending_to = now() - interval '90 minutes' where signup_id = sf;
+  values ('+642999999784', 'Rb lost', 'report_sold', 'report_texts', (select id from public.report_texts where signup_id = sf and kind = 'sold'), 'queued', now() - interval '2 hours') returning id into v_lid;
+  update public.report_texts set pending_to = now() - interval '90 minutes' where signup_id = sf and kind = 'sold';
   j2 := public.report_texts_run();
   out := out || 'the next day: the unknown text is not sent again; one left queued over an hour is unknown, never sent again, its mark moved on: ' || (
     not exists (select 1 from jsonb_array_elements(j2->'texts') e where e->>'to' in ('+642999999701', '+642999999784'))
     and (select status = 'unknown' from public.text_log where id = v_lid)
-    and (select pending_to is null and seen_to >= now() - interval '90 minutes' from public.report_texts where signup_id = sf)) || '; ';
+    and (select pending_to is null and seen_to >= now() - interval '90 minutes' from public.report_texts where signup_id = sf and kind = 'sold')) || '; ';
   -- the site's cap: 50 texts a day (Tim told once)
   insert into public.text_log (to_norm, body, purpose, status) select '+64290000000', 'rb', 'rb_test', 'queued' from generate_series(1, greatest(0, 50 - (select count(*) from public.text_log
     where created_at > now() - interval '1 day' and status in ('queued', 'sent'))));
@@ -434,11 +521,11 @@ begin
   j2 := public.report_texts_reply('rb-reply-tim2', '+642999999701', 'Hello', null, null);
   out := out || 'a reply to a text that isn''t ours (Tim''s own web-to-text or LockedOn): left untouched, nothing logged or stopped: ' || (j->>'ours' = 'false' and j2->>'ours' = 'false'
     and not exists (select 1 from public.text_log where provider_id in ('rb-reply-tim', 'rb-reply-tim2'))
-    and (select status <> 'stopped' from public.report_texts where signup_id = sa) and not public.text_stopped('+642999999701')) || '; ';
+    and (select status <> 'stopped' from public.report_texts where signup_id = sa and kind = 'sold') and not public.text_stopped('+642999999701')) || '; ';
   j := public.report_texts_reply('rb-reply-1', '+642999999701', '  Stop ', 'rb-mm-1');
   j2 := public.report_texts_reply('rb-reply-1', '+642999999701', '  Stop ', 'rb-mm-1');
   out := out || 'a reply of only stop (any case, spaces trimmed): every request with that number stopped at once, logged once, with the text it answers: ' || (j->>'stop' = 'true' and j2->>'again' = 'true'
-    and (select status = 'stopped' and stop_how = 'reply' from public.report_texts where signup_id = sa)
+    and (select status = 'stopped' and stop_how = 'reply' from public.report_texts where signup_id = sa and kind = 'sold')
     and (select count(*) from public.text_log where status = 'reply' and provider_id = 'rb-reply-1') = 1
     and (select reply_to = (select id from public.text_log where provider_id = 'rb-mm-1' and status <> 'reply') from public.text_log where provider_id = 'rb-reply-1' and status = 'reply')) || '; ';
   -- (review) the number is stopped for good, from any sign-up
@@ -460,13 +547,28 @@ begin
   out := out || 'a reply with an empty or non-numeric sender: logged, its number the one we texted, Tim told: ' || (j->>'ok' = 'true' and j->>'tell_tim' = 'true' and j->>'from' = '+642999999709'
     and j2->>'tell_tim' = 'true' and (select count(*) from public.text_log where status = 'reply' and provider_id in ('rb-reply-empty', 'rb-reply-words') and to_norm = '+642999999709') = 2) || '; ';
   ok := true;
-  for v_x in select unnest(array['STOP ALL', 'unsubscribe', 'End', 'cancel', 'QUIT', 'stop.', 'Stop!', 'Opt out', 'optout', 'Stop please', 'Please stop texting me', 'can you stop sending these', 'No more texts thanks']) loop
+  for v_x in select unnest(array['STOP ALL', 'unsubscribe', 'End', 'cancel', 'QUIT', 'stop.', 'Stop!', 'Opt out', 'optout', 'Stop please', 'Please stop texting me', 'can you stop sending these', 'No more texts thanks',
+      'pls stop', 'Unsubscribe me', 'End.']) loop
     ok := ok and (public.report_texts_reply('rb-reply-w-' || md5(v_x), '+642999999709', v_x, 'rb-mm-709')->>'stop') = 'true';
   end loop;
-  for v_x in select unnest(array['Ending soon?', 'Unstoppable', 'Can Tim call me?', 'Thanks']) loop
+  for v_x in select unnest(array['Ending soon?', 'Unstoppable', 'Can Tim call me?', 'Thanks', 'End of Jan suits for an appraisal', 'Cancel my Tuesday, can we do Friday?', 'Quite keen to talk',
+      'I would like you to stop by on Friday afternoon to see the house please']) loop
     ok := ok and (public.report_texts_reply('rb-reply-n-' || md5(v_x), '+642999999709', v_x, 'rb-mm-709')->>'stop') = 'false';
   end loop;
-  out := out || 'and its kin: a reply starting with stop, unsubscribe, end, cancel, quit or opt out, or holding "stop texting", "stop sending" or "no more texts"; not "Ending soon?": ' || ok || '; ';
+  out := out || '(second review) and its kin: exactly stop, stop all, unsubscribe, end, cancel, quit or opt out (end punctuation taken off), the word stop or unsubscribe in 40 characters or fewer, or "stop texting", "stop sending" or "no more texts"; not "End of Jan suits for an appraisal": ' || ok || '; ';
+  j := public.report_texts_reply('rb-reply-eoj', '+642999999709', 'End of Jan suits for an appraisal', 'rb-mm-709');
+  j2 := public.report_texts_reply('rb-reply-bare', '+642999999709', 'STOP.', 'rb-mm-709');
+  out := out || '"End of Jan suits for an appraisal" is not a stop and Tim is emailed it; a bare "Stop." is a stop with no email: ' || (j->>'stop' = 'false' and j->>'tell_tim' = 'true'
+    and j->>'words' = 'End of Jan suits for an appraisal' and j2->>'stop' = 'true' and not (j2 ? 'tell_tim')) || '; ';
+  j := public.report_texts_reply('rb-reply-pls', '+642999999709', 'pls stop', 'rb-mm-709');
+  j2 := public.report_texts_reply('rb-reply-ptx', '+642999999709', 'Please stop texting me thanks', 'rb-mm-709');
+  out := out || '"pls stop" and "Please stop texting me thanks": stops, done, and Tim is emailed the words too: ' || (j->>'stop' = 'true' and j->>'matched' = 'true' and j->>'tell_tim' = 'true' and j->>'words' = 'pls stop'
+    and j2->>'stop' = 'true' and j2->>'matched' = 'true' and j2->>'tell_tim' = 'true' and j2->>'words' = 'Please stop texting me thanks' and public.text_stopped('+642999999709')) || '; ';
+  j := public.report_texts_reply('rb-reply-pls', '+642999999709', 'pls stop', 'rb-mm-709');
+  perform public.report_texts_reply_told((j->>'log_id')::uuid);
+  out := out || 'a worded stop read again before Tim''s email went: told again; once told, never again: ' || (j->>'tell_tim' = 'true'
+    and public.report_texts_reply('rb-reply-pls', '+642999999709', 'pls stop', 'rb-mm-709')->>'again' = 'true'
+    and (select error like 'STOP: % stopped; Tim told by email' from public.text_log where provider_id = 'rb-reply-pls' and status = 'reply')) || '; ';
   update public.offer_settings set texts_on = false;
   j := public.report_texts_reply('rb-reply-2', '+642999999704', 'stop', 'rb-mm-3');
   out := out || 'a stop is honoured with the off switch on: ' || (j->>'stop' = 'true' and (select status = 'stopped' from public.report_texts where signup_id = sd)) || '; ';
@@ -495,7 +597,8 @@ begin
   out := out || 'the lead''s sign-up carries its texts: the suburb, stopped by reply, the texts newest first (at most 5): ' || (
     j->0->'texts'->>'suburb' = 'Rbhill' and j->0->'texts'->>'status' = 'stopped' and j->0->'texts'->>'stop_how' = 'reply' and j->0->'texts'->>'checked_at' is not null
     and jsonb_array_length(j->0->'texts'->'sent') between 1 and 5 and j->0->'texts'->'sent'->0->>'body' like '2 more sales in Rbhill%'
-    and j->0->>'relab_state' is null and j->0 ? 'lives') || '; ';
+    and j->0->>'relab_state' is null and j->0 ? 'lives'
+    and j->0->'texts'->'call'->>'mobile' = '029 9999 9701' and j->0->'texts'->'call'->>'status' = 'stopped') || '; ';
   out := out || '(review) the texts shown with their link''s code masked, and the number marked as having asked to stop: ' || (
     not exists (select 1 from jsonb_array_elements(j->0->'texts'->'sent') e where e->>'body' ~ '\?s=[A-Za-z0-9_-]{12}')
     and exists (select 1 from jsonb_array_elements(j->0->'texts'->'sent') e where e->>'body' like '%/sales-report/?s=… Tim McGuire%')
@@ -509,6 +612,10 @@ begin
     and (select status = 'stopped' and stop_how = 'tim' from public.report_texts where id = v_l1)
     and (select status = 'stopped' and stop_how = 'page' from public.report_texts where signup_id = sc)
     and public.agent_report_signups(lc)->0->'texts'->>'number_stopped' = 'true') || '; ';
+  j := public.agent_report_text_stop(sh);
+  out := out || '(second review) Tim''s stop on a sign-up whose call and sold numbers differ: both numbers stopped: ' || (j->>'ok' = 'true'
+    and public.text_stopped('+642999999751') and public.text_stopped('+642999999752')
+    and (select count(*) from public.report_texts where signup_id = sh and status = 'stopped') = 2) || '; ';
   ok := true;
   begin perform set_config('request.jwt.claims', '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
     perform public.agent_report_text_stop(sd); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
