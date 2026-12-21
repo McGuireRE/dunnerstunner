@@ -7,7 +7,9 @@
 // with Undo (copies put back, the sign-in confirm again) and its refusal, the lead page's line to their page, no sideways scroll, and
 // signed paperwork and signature pads untouched. Review round 2: an email on someone else's record refused for an add and for the Undo of
 // a removal (each with the link to them), the Undo of taking off someone archived since refused, and an email copy leaving a row whose
-// link waits on "The same email belongs to more than one person" (the question says so). Screenshots: tests/out/contact_profiles_*.
+// link waits on "The same email belongs to more than one person" (the question says so). Review round 3: emptying the legal name of
+// someone on a property file refused in place; no Undo shown for an email change or removal whose old email is on someone else's record
+// (shown again once they are archived), and an Undo offered before that happened refused with the link. Screenshots: tests/out/contact_profiles_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -108,6 +110,11 @@ const seed = () => ({
       expect((await p.$$('#ppEd')).length === 1 && await p.evaluate(() => document.getElementById('ppEd').previousElementSibling.dataset.fact === 'names'), S + 'one editor open at a time');
       await p.fill('#ppNLegal', 'Sam and Jo Ritchie'); await p.click('#ppNSave'); await p.waitForTimeout(300);
       expect(/One person's name only/.test(await txt('#ppEd')) && (await db()).crm_contacts.find(x => x.id === 'C1').legal_name === 'Samuel Ritchie', S + 'names: a joint legal name is refused, nothing changes: ' + await txt('#ppEd'));
+      // (review 3) an emptied legal name would be filled again from the property file: refused in place, nothing changes
+      await p.fill('#ppNLegal', ''); await p.click('#ppNSave'); await p.waitForTimeout(300);
+      expect((await txt('#ppEd')).includes('Their legal name is on the property file for ' + PA + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C1').legal_name === 'Samuel Ritchie'
+        && !(await db()).crm_contact_changes, S + 'review 3: emptying the legal name of someone on a property file is refused in place, nothing changes: ' + await txt('#ppEd'));
+      expect(!(await side()), S + 'review 3: the refusal, no sideways scroll');
       await p.fill('#ppNLegal', 'Samuel James Ritchie'); await p.fill('#ppNPref', 'Sammy'); await p.fill('#ppNFirm', '');
       await p.click('#ppNSave');
       const copyMsg = 'Saved. Also changed on the property file for ' + PA + '.';
@@ -276,6 +283,9 @@ const seed = () => ({
       expect((await txt('#ppEd')).includes('Mere Tane has an agreement in progress for ' + PC + '. Change their email on the agreement first.') && (await db()).crm_contact_methods.find(x => x.id === 'M7').value === 'mere@example.nz', S + 'an agreement in progress: refused, nothing changed: ' + await txt('#ppEd'));
 
       // ── (review) answers to your questions: an email that reads them is marked, and changing it asks first ──
+      // (review 3) Pat also has Kiri's email on his record (as the lead screens can do), so the Undo of this change would be refused
+      const setDb = f => p.evaluate(fs => { const d = JSON.parse(localStorage.getItem('mockdb')); (0, eval)('(' + fs + ')')(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, f.toString());
+      await setDb(d => { d.crm_contact_methods.push({ id: 'M8', contact_id: 'C5', kind: 'email', label: null, value: 'kiri@example.nz', value_norm: 'kiri@example.nz', is_primary: false, opted_out_at: null, got: 'given', source: 'lead', created_at: new Date().toISOString() }); });
       await go('people/C3');
       await pen('Change email kiri@example.nz');
       expect((await txt('#ppEd .pp-signin')) === 'Kiri Walker signs in with this email. It opens their answers to your questions.', S + 'answers: the note says the email opens their answers: ' + await txt('#ppEd .pp-signin'));
@@ -283,6 +293,13 @@ const seed = () => ({
       expect((await txt('#ppMEAsk')).includes('Change the email Kiri Walker uses to see their answers to your questions? From now on they open with the new address, not the old one. Nothing is sent to them.') && (await db()).crm_contact_methods.find(x => x.id === 'M5').value === 'kiri@example.nz', S + 'answers: changing it asks first, nothing changed yet: ' + await txt('#ppMEAsk'));
       await p.click('#ppMEYes');
       expect(await noteAt('m:M5', 'Saved.') && (await db()).crm_contact_methods.find(x => x.id === 'M5').value === 'kiri.w@example.nz', S + 'answers: Yes, saved');
+      await go('people/C3'); await p.click('#ppChanges > summary');
+      const kiRow = 'Email: kiri@example.nz to kiri.w@example.nz';
+      expect((await txt('#ppChanges')).includes(kiRow) && !(await p.$(`#ppChanges li:has-text("${kiRow}") [data-undo]`)), S + 'review 3: Pat has the old email, so the change shows no Undo: ' + await txt('#ppChanges > ul > li'));
+      await setDb(d => { d.crm_contacts.find(x => x.id === 'C5').archived_at = new Date().toISOString(); });
+      await go('people/C3'); await p.click('#ppChanges > summary');
+      expect(!!(await p.$(`#ppChanges li:has-text("${kiRow}") [data-undo]`)), S + 'review 3: Pat archived, the Undo shows');
+      await setDb(d => { d.crm_contacts.find(x => x.id === 'C5').archived_at = null; d.crm_contact_methods = d.crm_contact_methods.filter(x => x.id !== 'M8'); }); await go('people/C3');
 
       // ── (review) Lee: the main one removed hands main on, its Undo never leaves two; an undo can't be undone; an email the file took up
       // since can't be undone here ──
@@ -312,7 +329,6 @@ const seed = () => ({
 
       // ── (review 2) an email on someone else's record: the add is refused with a link to them; so is the Undo of a removal; the Undo of
       // taking off someone archived since is refused ──
-      const setDb = f => p.evaluate(fs => { const d = JSON.parse(localStorage.getItem('mockdb')); (0, eval)('(' + fs + ')')(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, f.toString());
       const chNote = () => p.evaluate(() => [...document.querySelectorAll('#ppChanges .btn-note')].filter(n => !n.hidden).map(n => n.textContent).join('|'));
       await go('people/C4');
       await p.click('#ppAddM > summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'Pat@Example.nz'); await p.click('#ppMSave'); await p.waitForTimeout(400);
@@ -321,15 +337,18 @@ const seed = () => ({
       expect(!(await side()), S + 'review 2: the add refused, no sideways scroll');
       r1 = await rpc('agent_contact_method', { p_contact: 'C4', p: { kind: 'email', value: 'lee.three@example.nz', got: 'given' } }); const le3 = r1.data.id;
       await rpc('agent_contact_method', { p_contact: 'C4', p: { remove: true, id: le3 } });
-      r1 = await rpc('agent_contact_method', { p_contact: 'C3', p: { kind: 'email', value: 'lee.three@example.nz', got: 'given' } });
-      expect(!r1.error, S + 'review 2: once Lee no longer has it, Kiri may be given it');
       await go('people/C4'); await p.click('#ppChanges > summary');
       const l3Row = await p.$('#ppChanges li:has-text("Removed email lee.three@example.nz") [data-undo]');
       expect(!!l3Row, S + 'review 2: the removal shows Undo');
+      // (review 3) Kiri is given it while the page is open (the Undo was offered when it was drawn)
+      r1 = await rpc('agent_contact_method', { p_contact: 'C3', p: { kind: 'email', value: 'lee.three@example.nz', got: 'given' } });
+      expect(!r1.error, S + 'review 2: once Lee no longer has it, Kiri may be given it');
       if (l3Row) { await l3Row.click(); await p.waitForTimeout(400);
         expect((await chNote()).includes("That email is on Kiri Walker's record") && await p.$eval('#ppChanges .pp-chwho a', a => a.getAttribute('data-plink')).catch(() => '') === 'people/C3'
           && !(await db()).crm_contact_methods.some(x => x.contact_id === 'C4' && x.value_norm === 'lee.three@example.nz'), S + 'review 2: its Undo is refused, with a link to Kiri, nothing put back: ' + await chNote());
         expect(!(await side()), S + 'review 2: the Undo refused, no sideways scroll'); }
+      await go('people/C4'); await p.click('#ppChanges > summary');
+      expect((await txt('#ppChanges')).includes('Removed email lee.three@example.nz') && !(await p.$('#ppChanges li:has-text("Removed email lee.three@example.nz") [data-undo]')), S + 'review 3: drawn again, the removal shows no Undo while Kiri has the email');
       await rpc('agent_person_around', { p_contact: 'C4', p: { as: 'neighbour', contact_id: 'C5' } });
       d = await db(); const patRel = d.crm_relationships.find(x => x.from_contact_id === 'C4' && x.to_contact_id === 'C5' && x.relationship === 'neighbour');
       await rpc('agent_person_around', { p_contact: 'C4', p: { remove: true, id: patRel.id } });

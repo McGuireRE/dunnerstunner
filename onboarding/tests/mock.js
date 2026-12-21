@@ -730,9 +730,20 @@ function ccSignin(cid,email){ const em=String(email||'').trim().toLowerCase(); i
     answers:ccAnswers(cid),pp_doubt:dpp.map(r=>r.id),pl_doubt:dpl.map(r=>r.id),skipped}; }   // (review) contact_has_answers: any email of theirs not marked found reads their answers (qa_mine)
 const CC_SAME_EMAIL='The same email belongs to more than one person. Check this is the right one.';
 // (review 2) contact_email_other: an email on another person's record (not archived) is refused, with their id, wherever Tim gives it
-const ccEmailOther=(cid,em)=>{ em=String(em||'').trim().toLowerCase(); if(!em) return;
-  const o=CT().filter(o=>o.id!==cid&&!o.archived_at&&CM().some(y=>y.contact_id===o.id&&y.kind==='email'&&y.value_norm===em)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:(x.created_at||'')>(y.created_at||'')?1:(x.id<y.id?-1:1))[0];
-  if(o) throw ccErr("That email is on "+ccWho(o)+"'s record",'person:'+o.id); };
+// (review 3) contact_email_holder: who that is (none: null), so Undo is not offered where it would be refused
+const ccEmailHolder=(cid,em)=>{ em=String(em||'').trim().toLowerCase(); if(!em) return null;
+  return CT().filter(o=>o.id!==cid&&!o.archived_at&&CM().some(y=>y.contact_id===o.id&&y.kind==='email'&&y.value_norm===em)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:(x.created_at||'')>(y.created_at||'')?1:(x.id<y.id?-1:1))[0]||null; };
+const ccEmailOther=(cid,em)=>{ const o=ccEmailHolder(cid,em); if(o) throw ccErr("That email is on "+ccWho(o)+"'s record",'person:'+o.id); };
+// (review 3) contact_legal_on_file: the place of a current property file row of theirs (a doubted one too), whose next save would fill an
+// emptied legal name again (person_link); refill (an Undo): only a row that would, a name of one person not from an appraisal, as it
+// will be once copies go back. Null when none.
+function ccLegalOnFile(cid,refill,copies){ const cp=copies||[], hit=(r,f,eq)=>cp.find(e=>e.table==='property_people'&&e.id===r.id&&e.field===f&&eq(e));
+  const rows=PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid).map(x=>PP().find(r=>r.id===x.source_id)).filter(r=>r&&(r.role||'owner')!=='former'&&!propRemoved(r.property_id))
+    .map(r=>{ const l=hit(r,'legal_name',e=>e.new===r.legal_name), n=hit(r,'name_from',e=>(e.new??null)===(r.name_from??null));
+      return {r,address:ccAddr(r.property_id)||'their property',nm:l?(l.old??''):r.legal_name,nf:n?(n.old??null):(r.name_from??null)}; })
+    .filter(o=>!refill||(String(o.nm||'').trim()&&!joint(o.nm)&&(o.nf||o.r.source||'')!=='appraisal'))
+    .sort((a,b)=>a.address<b.address?-1:a.address>b.address?1:(a.r.position||0)-(b.r.position||0));
+  return rows.length?rows[0].address:null; }
 const ccAnswers=cid=>(DB.qa_answers||[]).some(x=>x.contact_id===cid);
 // (review) contact_bool: a yes or no that isn't one is a plain refusal
 const ccBool=(p,k)=>{ const v=(p&&typeof p==='object'&&!Array.isArray(p))?p[k]:undefined; if(v==null) return null; if(typeof v==='boolean') return v;
@@ -761,6 +772,8 @@ function ccNamesApply(cid,nm,copies,display,undo){ if(!nm||typeof nm!=='object'|
   if(!dn&&!undo) throw new Error('Add their name'); if(lg&&joint(lg)) throw new Error("One person's name only");
   const b=ccNames(c), a={first:f||null,last:l||null,preferred:pr||null,legal:lg||null,firm:fm||null,display_name:dn};
   if(same(a,b)) return {changed:false,before:b,after:a,copies:[],places:[]};
+  // (review 3) an emptied legal name would be filled again from their property file: refused (an Undo, copies back: where a row would)
+  if(b.legal!=null&&a.legal==null){ const wh=ccLegalOnFile(cid,!!undo); if(wh) throw new Error('Their legal name is on the property file for '+wh+'. Change it to the right name instead of clearing it.'); }
   const cps=[], places=[], pins=[];
   if(copies&&(a.legal!==b.legal||a.preferred!==b.preferred)){ ccPPRows(cid).forEach(({r,link,address})=>{
       const nl=a.legal!==b.legal&&a.legal!=null&&r.legal_name!==a.legal?a.legal:null, np=a.preferred!==b.preferred&&(r.pref_name??null)!==(a.preferred||'')?(a.preferred||''):null;
@@ -834,8 +847,15 @@ function ccFits(ch){ const s=ccState(ch.contact_id,ch.what,ch.target)||{}, a=ch.
   switch(ch.what){ case 'method_add': return has&&s.kind===a.kind&&s.value_norm===a.value_norm; case 'method_edit': return has&&s.kind===a.kind&&s.value===a.value&&(s.label??null)===(a.label??null);
     case 'method_main': return has&&!!s.is_primary; case 'method_opt_out': return has&&(s.opted_out_at??null)===(a.opted_out_at??null); case 'method_given': return has&&(s.got??null)===(a.got??null);
     case 'method_remove': case 'owns_remove': case 'around_remove': return !has; case 'owns_add': return has&&same(s,a); case 'around_add': return has; default: return same(s,a); } }
-function ccCanUndo(id){ const ch=CCH().find(x=>x.id===id); if(!ch||ch.undo_of) return false; if(CCH().some(u=>u.undo_of===ch.id)) return false;
+// contact_change_open: the newest change of its thing, still as it made it (else "This was changed again since")
+function ccOpen(id){ const ch=CCH().find(x=>x.id===id); if(!ch||ch.undo_of) return false; if(CCH().some(u=>u.undo_of===ch.id)) return false;
   const g=ccGroup(ch); if(CCH().some(x=>x.contact_id===ch.contact_id&&x.at>ch.at&&x.id!==ch.id&&ccGroup(x)===g)) return false; return ccFits(ch); }
+// contact_change_can_undo: open, and (review 3) not one its Undo would refuse: an email it gives back on someone else's record now, or a
+// legal name it empties that a property file row would fill again once its copies are back
+function ccCanUndo(id){ if(!ccOpen(id)) return false; const ch=CCH().find(x=>x.id===id), b=ch.before||{}, a=ch.after||{};
+  if(['method_edit','method_remove'].includes(ch.what)&&b.kind==='email'&&String(b.value||'').trim().toLowerCase()!==String(a.value||'').trim().toLowerCase()&&ccEmailHolder(ch.contact_id,b.value)) return false;
+  if(ch.what==='names'&&b.legal==null&&a.legal!=null&&ccLegalOnFile(ch.contact_id,true,ch.copies)) return false;
+  return true; }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
 function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let p=a.p;
   if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('Nothing to save'); p=Object.assign({},p);
@@ -933,7 +953,7 @@ function ccPersonAround(a,me){ const c=CT().find(x=>x.id===a.p_contact); if(!c||
 // agent_person_change_undo: the newest change of its thing only, through the same checks; recorded copies put back where they still hold
 function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) throw new Error('Not found'); if(ch.undo_of) throw new Error("An undo can't be undone. Change it again instead.");   // (review)
   const c=CT().find(x=>x.id===ch.contact_id); if(!c||c.archived_at) throw new Error('Person not found');
-  if(!ccCanUndo(ch.id)) throw new Error('This was changed again since. Undo the newer change first.');
+  if(!ccOpen(ch.id)) throw new Error('This was changed again since. Undo the newer change first.');   // (review 3) other refusals say their own words
   const b=ch.before||{}, s0=ccState(c.id,ch.what,ch.target); let back=[];
   const grpOf=m=>y=>y.contact_id===c.id&&(y.kind===m.kind||(['mobile','phone'].includes(m.kind)&&['mobile','phone'].includes(y.kind)));
   if(ch.what==='names'){ back=ccCopiesBack(c.id,ch.copies); ccNamesApply(c.id,{first:b.first,last:b.last,preferred:b.preferred,legal:b.legal,firm:b.firm},false,b.display_name??'',true); }
