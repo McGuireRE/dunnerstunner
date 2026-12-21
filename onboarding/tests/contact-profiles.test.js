@@ -371,12 +371,32 @@ const seed = () => ({
         d.lawyer_links.push({ id: 'LL1', agreement_id: 'AG1', lawyer_name: 'Lana Lawyer', firm: 'Rbfirm Law', email: 'lana@example.nz', phone: '021 000 0071', sent_at: new Date().toISOString(), open_count: 0 });
         d.person_links.push({ id: 'PL8', source: 'lawyer_link', source_id: 'LL1', contact_id: 'C8', property_id: 'P1', role: 'solicitor', matched_by: 'email', created_at: new Date().toISOString() }); });
       await clearLegal('C8');
-      expect((await txt('#ppEd')).includes('Their legal name is on their lawyer details for ' + PA + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C8').legal_name === 'Lana Lawyer',
+      expect((await txt('#ppEd')).includes('Their legal name is on the lawyer details on the agreement for ' + PA + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C8').legal_name === 'Lana Lawyer',
         S + 'review 4: someone from a lawyer link: emptying the legal name is refused, naming their lawyer details: ' + await txt('#ppEd'));
       expect(!(await side()), S + 'review 4: the refusal, no sideways scroll');
       await clearLegal('C6');
       expect((await txt('#ppEd')).includes('Their legal name is on the agreement for ' + PC + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C6').legal_name === 'Mere Tane',
         S + 'review 4: someone on an agreement in progress: refused, naming the agreement: ' + await txt('#ppEd'));
+      // (review 5) any agreement row linked to them counts, signed or not, whatever the agreement's status ("Save adjustments" and
+      // aml_on_lock write signed rows, and person_link fills an empty legal name on an ended agreement too); matched on person_links only.
+      // (The page reads the mock database as it opens, so each change is followed by opening the person's page.)
+      const keepLegal = async (who, first, last, place, label) => {
+        await go('people/' + who);
+        const r = await rpc('agent_contact_save', { p_contact: who, p: { names: { first, last, legal: '' } } });
+        expect(r.error && r.error.message === 'Their legal name is on the agreement for ' + place + '. Change it to the right name instead of clearing it.' && (await db()).crm_contacts.find(x => x.id === who).legal_name,
+          S + 'review 5: ' + label + ': ' + JSON.stringify(r.error)); };
+      await setDb(d => { d.agreements.find(x => x.id === 'AG3').status = 'ended'; });
+      await keepLegal('C6', 'Mere', 'Tane', PC, 'Mere, unsigned on an ended agreement, is refused');
+      await setDb(d => { d.agreements.find(x => x.id === 'AG3').status = 'draft'; d.property_people.find(x => x.id === 'PP1').role = 'former'; });
+      expect((await db()).person_links.some(x => x.source === 'agreement_people' && x.source_id === 'AP1' && x.contact_id === 'C1'), S + 'review 5 set-up: Sam\'s signed row is linked to him');
+      await keepLegal('C1', 'Sam', 'Ritchie', PA, 'Sam, signed on a countersigned agreement with his file row former, is refused');
+      await setDb(d => { d.property_people.find(x => x.id === 'PP1').role = 'owner'; });
+      // Mere's row with its link moved to someone else (its contact_id still hers) no longer counts: her legal name can be cleared
+      await setDb(d => { d.agreement_people.find(x => x.id === 'AP3').contact_id = 'C6'; d.person_links.find(x => x.source === 'agreement_people' && x.source_id === 'AP3').contact_id = 'C4'; });
+      await go('people/C6');
+      r1 = await rpc('agent_contact_save', { p_contact: 'C6', p: { names: { first: 'Mere', last: 'Tane', legal: '' } } });
+      expect(!r1.error && (await db()).crm_contacts.find(x => x.id === 'C6').legal_name == null, S + 'review 5: a row linked to someone else doesn\'t count, whatever its contact_id: ' + JSON.stringify(r1.error));
+      await setDb(d => { d.person_links.find(x => x.source === 'agreement_people' && x.source_id === 'AP3').contact_id = 'C6'; d.crm_contacts.find(x => x.id === 'C6').legal_name = 'Mere Tane'; });
       await setDb(d => { d.crm_contacts.find(x => x.id === 'C3').legal_name = 'Kiri Walker';
         d.property_people.push({ id: 'PP11', property_id: 'P2', position: 3, legal_name: '', pref_name: '', email: '', phone: '', role: 'owner', source: 'appraisal', name_from: 'appraisal', user_id: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
         d.person_links.push({ id: 'PL11', source: 'property_people', source_id: 'PP11', contact_id: 'C3', property_id: 'P2', role: 'owner', matched_by: 'email', created_at: new Date().toISOString() }); });

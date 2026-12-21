@@ -689,8 +689,10 @@ const leadPersonJson=cid=>{ const c=CT().find(x=>x.id===cid); if(!c) return null
     return {id:m.id,kind:m.kind,label:m.label||null,value:m.value,got:m.got||null,found_where:m.found_where||null,found_on:m.found_on||null,source:m.source||null,opted_out:!!m.opted_out_at,is_primary:!!m.is_primary,signin:!!si&&(si.pp.length+si.pl.length>0||(si.answers&&m.got!=='found')),places:si?si.places:null,answers:!!si&&si.answers&&m.got!=='found'}; }),   // (review) answers
   // 072: the full profile, and on_files (the places of the property file rows a name copy goes to)
   first_name:c.first_name??null,last_name:c.last_name??null,organisation_name:c.organisation_name??null,how_met:c.how_met??null,met_on:c.met_on??null,how_met_note:c.how_met_note??null,
-  consent_source:c.consent_source??null,consent_at:c.consent_at??null,lead_source:c.lead_source??null,display_name:c.display_name??null,on_files:[...new Set(ccPPRows(c.id).map(o=>o.address))].sort()}; };
+  consent_source:c.consent_source??null,consent_at:c.consent_at??null,lead_source:c.lead_source??null,display_name:c.display_name??null,on_files:[...new Set(ccPPRows(c.id).map(o=>o.address))].sort(ccColl)}; };
 // ── 072: Contact profiles (mirrors migrations/072_contact_profiles.sql) ──
+// (review 5) addresses in order as live's database orders them (its collation is ICU en-US), not by code point
+function ccColl(a,b){ return String(a??'').localeCompare(String(b??''),'en-US'); }
 // crm_contact_changes: one row per change Tim makes to a person. Tim reads it (LEAD_TABLES); only these functions write it; rows never
 // change. Each of the five functions runs as one transaction (ccTx): a refusal part way leaves nothing behind, as on the database.
 const CCH=()=>(DB.crm_contact_changes||=[]);
@@ -721,11 +723,11 @@ function ccSignin(cid,email){ const em=String(email||'').trim().toLowerCase(); i
   const pp=PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid).map(x=>PP().find(r=>r.id===x.source_id)).filter(r=>r&&(r.role||'owner')!=='former'&&!propRemoved(r.property_id)&&String(r.email||'').trim().toLowerCase()===em);
   const pl=PLK().filter(x=>x.source==='prelisting'&&x.contact_id===cid).map(x=>(DB.prelistings||[]).find(r=>r.id===x.source_id)).filter(r=>r&&r.status!=='closed'&&String(r.contact_email||'').trim().toLowerCase()===em);
   const props=pp.map(r=>r.property_id).concat(pl.map(r=>r.property_id).filter(Boolean));
-  const places=[...new Set(pp.map(r=>ccAddr(r.property_id)).concat(pl.map(r=>ccAddr(r.property_id)||String(r.address||'').trim())).filter(Boolean))].sort();
+  const places=[...new Set(pp.map(r=>ccAddr(r.property_id)).concat(pl.map(r=>ccAddr(r.property_id)||String(r.address||'').trim())).filter(Boolean))].sort(ccColl);
   // (review 2) the rows whose link waits on person_find's "The same email belongs to more than one person." (its words exactly): an email
   // copy leaves them as they are; skipped is their places
   const dbt=src=>r=>PLK().some(l=>l.source===src&&l.source_id===r.id&&l.doubt===CC_SAME_EMAIL&&!l.resolved_at), dpp=pp.filter(dbt('property_people')), dpl=pl.filter(dbt('prelisting'));
-  const skipped=[...new Set(dpp.map(r=>ccAddr(r.property_id)||'their property').concat(dpl.map(r=>ccAddr(r.property_id)||String(r.address||'').trim()||'their property')))].sort();
+  const skipped=[...new Set(dpp.map(r=>ccAddr(r.property_id)||'their property').concat(dpl.map(r=>ccAddr(r.property_id)||String(r.address||'').trim()||'their property')))].sort(ccColl);
   return {pp:pp.map(r=>r.id),pl:pl.map(r=>r.id),places,sent_appraisal:(DB.appraisal_snapshots||[]).some(s=>props.includes(s.property_id)&&(s.recipients||[]).some(r=>String((r||{}).email||'').trim().toLowerCase()===em)),
     answers:ccAnswers(cid),pp_doubt:dpp.map(r=>r.id),pl_doubt:dpl.map(r=>r.id),skipped}; }   // (review) contact_has_answers: any email of theirs not marked found reads their answers (qa_mine)
 const CC_SAME_EMAIL='The same email belongs to more than one person. Check this is the right one.';
@@ -736,23 +738,24 @@ const ccEmailHolder=(cid,em)=>{ em=String(em||'').trim().toLowerCase(); if(!em) 
 const ccEmailOther=(cid,em)=>{ const o=ccEmailHolder(cid,em); if(o) throw ccErr("That email is on "+ccWho(o)+"'s record",'person:'+o.id); };
 // (review 3) contact_legal_on_file: the place of a row linked to them whose next save would fill an emptied legal name again (person_link).
 // (review 4) Exactly those rows: a current property file row (a doubted one too) not from an appraisal (coalesce(name_from, source, ''):
-// only null falls through, as in SQL), their lawyer details (a lawyer link linked to them, the file not removed), and an unsigned row of
-// an agreement in progress (not countersigned, ended or cancelled) linked to them; each with a name of one person (an empty legal name
+// only null falls through, as in SQL), their lawyer details (a lawyer link linked to them, the file not removed), and (review 5) every
+// agreement row linked to them through person_links (signed or not, whatever the agreement's status: person_link_ap and
+// agreement_person_after run on those too; agreement_people.contact_id is not read); each with a name of one person (an empty legal name
 // never counts). copies (an Undo's): the file rows as they will be once those go back. Answers "the property file for <address>",
-// "their lawyer details for <address>" or "the agreement for <address>"; null when none.
+// "the lawyer details on the agreement for <address>" or "the agreement for <address>"; null when none.
 function ccLegalOnFile(cid,copies){ const cp=copies||[], hit=(r,f,eq)=>cp.find(e=>e.table==='property_people'&&e.id===r.id&&e.field===f&&eq(e));
   const agAddr=g=>ccAddr(g&&g.property_id)||String((g&&g.address)||'').trim()||'their property', AG=id=>(DB.agreements||[]).find(g=>g.id===id);
   const pp=PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid).map(x=>PP().find(r=>r.id===x.source_id)).filter(r=>r&&(r.role||'owner')!=='former'&&!propRemoved(r.property_id))
     .map(r=>{ const l=hit(r,'legal_name',e=>e.new===r.legal_name), n=hit(r,'name_from',e=>(e.new??null)===(r.name_from??null)), nf=n?(n.old??null):(r.name_from??null), address=ccAddr(r.property_id)||'their property';
       return {k:1,address,place:'the property file for '+address,pos:r.position||0,id:r.id,nm:l?(l.old??''):r.legal_name,informal:(nf??r.source??'')==='appraisal'}; });
   const ll=PLK().filter(x=>x.source==='lawyer_link'&&x.contact_id===cid).map(x=>(DB.lawyer_links||[]).find(r=>r.id===x.source_id)).filter(r=>r&&AG(r.agreement_id)&&!propRemoved(AG(r.agreement_id).property_id))
-    .map(r=>{ const address=agAddr(AG(r.agreement_id)); return {k:2,address,place:'their lawyer details for '+address,pos:0,id:r.id,nm:r.lawyer_name,informal:false}; });
-  const ap=(DB.agreement_people||[]).filter(x=>!x.signed_at&&(x.contact_id===cid||PLK().some(l=>l.source==='agreement_people'&&l.source_id===x.id&&l.contact_id===cid)))
-    .filter(x=>{ const g=AG(x.agreement_id); return g&&!['countersigned','ended','cancelled'].includes(g.status||'draft'); })
+    .map(r=>{ const address=agAddr(AG(r.agreement_id)); return {k:2,address,place:'the lawyer details on the agreement for '+address,pos:0,id:r.id,nm:r.lawyer_name,informal:false}; });
+  const ap=PLK().filter(l=>l.source==='agreement_people'&&l.contact_id===cid).map(l=>(DB.agreement_people||[]).find(x=>x.id===l.source_id))
+    .filter(x=>x&&AG(x.agreement_id))
     .map(x=>{ const address=agAddr(AG(x.agreement_id)); return {k:3,address,place:'the agreement for '+address,pos:x.position||0,id:x.id,nm:x.legal_name,informal:false}; });
   const nm=o=>String(o.nm??'').replace(/\s+/g,' ').trim();
   const rows=pp.concat(ll,ap).filter(o=>nm(o)&&!joint(nm(o))&&!o.informal)
-    .sort((a,b)=>a.k-b.k||(a.address<b.address?-1:a.address>b.address?1:0)||a.pos-b.pos||(a.id<b.id?-1:a.id>b.id?1:0));
+    .sort((a,b)=>a.k-b.k||ccColl(a.address,b.address)||a.pos-b.pos||(a.id<b.id?-1:a.id>b.id?1:0));
   return rows.length?rows[0].place:null; }
 const ccAnswers=cid=>(DB.qa_answers||[]).some(x=>x.contact_id===cid);
 // (review) contact_bool: a yes or no that isn't one is a plain refusal
@@ -771,7 +774,7 @@ function ccApOpen(cid,email){ const em=String(email||'').trim().toLowerCase(); i
 // contact_pp_rows: the property file rows a copy may go to (linked to them, role not former, the file not removed, and (review) the link
 // not waiting on a "Same person?" doubt)
 const ccPPRows=cid=>PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid&&!(x.doubt&&!x.resolved_at)).map(x=>({link:x,r:PP().find(r=>r.id===x.source_id)})).filter(o=>o.r&&(o.r.role||'owner')!=='former'&&!propRemoved(o.r.property_id))
-  .map(o=>Object.assign(o,{address:ccAddr(o.r.property_id)||'their property'})).sort((a,b)=>a.address<b.address?-1:a.address>b.address?1:(a.r.position||0)-(b.r.position||0));
+  .map(o=>Object.assign(o,{address:ccAddr(o.r.property_id)||'their property'})).sort((a,b)=>ccColl(a.address,b.address)||(a.r.position||0)-(b.r.position||0));
 const ccTim=lk=>{ if(lk&&lk.matched_by!=='tim'){ lk.matched_by='tim'; lk.updated_at=now(); } };
 // a copy runs the row's trigger (person_link, sharedSync here), which may fill the person's names from the file: put back as they were
 function ccKeepNames(cid,n){ sharedSync(); const c=CT().find(x=>x.id===cid); if(!c) return; c.legal_name=n.legal; c.preferred_name=n.preferred; if(n.display_name!=null) c.display_name=n.display_name; }
@@ -794,7 +797,7 @@ function ccNamesApply(cid,nm,copies,display,undo){ if(!nm||typeof nm!=='object'|
       r.updated_at=now(); places.push(address); });
     if(pins.length) ccUnpin(pins,cid); }   // the file rows' triggers run before the person is written, as on the database; then each link's own match back
   Object.assign(c,{first_name:a.first,last_name:a.last,preferred_name:a.preferred,legal_name:a.legal,organisation_name:a.firm,display_name:dn,updated_at:now()});
-  return {changed:true,before:b,after:a,copies:cps,places:[...new Set(places)].sort()}; }
+  return {changed:true,before:b,after:a,copies:cps,places:[...new Set(places)].sort(ccColl)}; }
 function ccNamesLabel(b,a){ const p=[], j=(x,y)=>[x,y].filter(v=>v!=null).join(' / ');
   if(a.display_name!==b.display_name) p.push('Name: '+ccLbl(b.display_name)+' to '+ccLbl(a.display_name));
   else if(a.first!==b.first||a.last!==b.last) p.push('First and last name: '+ccLbl(j(b.first,b.last))+' to '+ccLbl(j(a.first,a.last)));
@@ -825,7 +828,7 @@ function ccMethodEdit(cid,id,value,label,confirm,copies){ const c=CT().find(x=>x
   if(copies&&['mobile','phone'].includes(b.kind)&&vn!==b.value_norm) ccPPRows(cid).filter(o=>String(o.r.phone||'').trim()&&ccVn('phone',o.r.phone)===b.value_norm).forEach(({r,link,address})=>{ pins.push(ccPin(link));
     cps.push({table:'property_people',id:r.id,field:'phone',old:r.phone,new:v,address}); r.phone=v; r.updated_at=now(); places.push(address); });
   if(cps.length) ccKeepNames(cid,n0); if(pins.length) ccUnpin(pins,cid);
-  return {changed:true,before:b,after:a,copies:cps,places:[...new Set(places)].sort()}; }
+  return {changed:true,before:b,after:a,copies:cps,places:[...new Set(places)].sort(ccColl)}; }
 // contact_method_remove: any source, except a sign-in email or one on an agreement in progress; a number comes off the file too
 function ccMethodRemove(cid,id,copies){ const c=CT().find(x=>x.id===cid), m=CM().find(x=>x.id===id&&x.contact_id===cid); if(!m) throw new Error('Not found');
   if(m.kind==='email'){ const ag=ccApOpen(cid,m.value_norm); if(ag) throw new Error(ccWho(c)+' has an agreement in progress for '+ag+'. Change their email on the agreement first.');
@@ -837,7 +840,7 @@ function ccMethodRemove(cid,id,copies){ const c=CT().find(x=>x.id===cid), m=CM()
   if(copies&&['mobile','phone'].includes(m.kind)) ccPPRows(cid).filter(o=>String(o.r.phone||'').trim()&&ccVn('phone',o.r.phone)===m.value_norm).forEach(({r,link,address})=>{ pins.push(ccPin(link));
     cps.push({table:'property_people',id:r.id,field:'phone',old:r.phone,new:'',address}); r.phone=''; r.updated_at=now(); places.push(address); });
   if(cps.length) ccKeepNames(cid,n0); if(pins.length) ccUnpin(pins,cid);
-  return {before:b,copies:cps,places:[...new Set(places)].sort(),promoted:nx}; }
+  return {before:b,copies:cps,places:[...new Set(places)].sort(ccColl),promoted:nx}; }
 // contact_copies_back: each recorded copy that still holds what the change wrote, on a row still linked to them, goes back
 function ccCopiesBack(cid,copies){ const n0=ccNames(CT().find(x=>x.id===cid)), done=[], pins=[];
   (copies||[]).forEach(e=>{ let n=0;
@@ -899,7 +902,7 @@ function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archiv
     const d=v!=='unknown'&&String(hx.on??'')?ccDate(hx.on):ccToday(), wb={state:c.marketing_consent||'unknown',how:c.consent_source??null,at:c.consent_at??null};
     Object.assign(c,{marketing_consent:v,consent_source:v==='unknown'?null:lTxt(hx,'how',200),consent_at:v==='unknown'?null:ccNoonNZ(d)}); const wa={state:v,how:c.consent_source,at:c.consent_at};
     if(!same(wa,wb)) ccPut(c.id,'consent',null,'Emails from you: '+CC_YES[wb.state]+' to '+CC_YES[v]+(v!=='unknown'?(c.consent_source?', '+c.consent_source:'')+', '+ccDay(d):''),wb,wa,[],null,by); }
-  c.updated_at=now(); const out=Object.assign({},c,{copied_to:[...new Set(copied)].sort()}); delete out.custom; delete out.external_ids; return out; }
+  c.updated_at=now(); const out=Object.assign({},c,{copied_to:[...new Set(copied)].sort(ccColl)}); delete out.custom; delete out.external_ids; return out; }
 // agent_contact_method: add, given_now and remove (now any source); edit, main and opt_out new; each change kept with the whole row
 function ccMain(c,m,by){ const grp=x=>x.contact_id===c.id&&(x.kind===m.kind||(['mobile','phone'].includes(m.kind)&&['mobile','phone'].includes(x.kind)));   // contact_method_main
   const prev=CM().filter(x=>x.is_primary&&x.id!==m.id&&grp(x)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:1)[0];
