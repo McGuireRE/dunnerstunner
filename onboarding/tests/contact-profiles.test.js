@@ -17,6 +17,7 @@ const out = {}; const errs = [];
 const ago = h => new Date(Date.now() - h * 3600e3).toISOString();
 const AGENT = 'agent-test@example.com';
 const PA = '7 Rbcalm Street, Rbvale', PB2 = '9 Rbquiet Road, Rbhill', PC = '3 Rbbusy Lane, Rbtown';
+const HOST = 'Ana <b>"Rb" & \'Co\'</b>', HOST2 = 'Ana <u>Rb</u> "Co"';   // HOST2 has no "&": a new name with one reads as two people
 const prop = (id, address) => ({ id, address, stage: 'agreement', stage_at: ago(500), title_ref: null, owners_on_title: null, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, created_at: ago(500), updated_at: ago(500) });
 const person = (id, name, x) => Object.assign({ id, kind: 'person', display_name: name, legal_name: null, preferred_name: null, relationship: 'contact', temperature: 'dormant', marketing_consent: 'unknown', lead_source: 'lead', status: 'active', aml_status: 'none', created_at: ago(600), updated_at: ago(600) }, x || {});
 const meth = (id, cid, kind, value, x) => Object.assign({ id, contact_id: cid, kind, label: null, value, value_norm: kind === 'email' ? value : value.replace(/[^0-9]/g, ''), is_primary: true, opted_out_at: null, got: 'given', source: 'lead', created_at: ago(600) }, x || {});
@@ -32,7 +33,9 @@ const seed = () => ({
   signatures: [{ id: 'SG1', agreement_id: 'AG1', person_id: 'AP1', role: 'vendor', signed_at: ago(440), image: 'data:image/png;base64,AAAA', fingerprint: 'rbfp-0001' }],
   agreement_events: [], lawyer_links: [], aml_files: [], aml_events: [], email_log: [], cancellation_requests: [], prior_agency_notices: [], prelistings: [], agreement_variations: [], property_forms: [], property_offers: [], appraisal_views: [], record_shelf: [],
   crm_contacts: [person('C1', 'Sam Ritchie', { legal_name: 'Samuel Ritchie', lead_source: 'property_people' }), person('C2', 'Aroha Bennett', { legal_name: 'Aroha Bennett', relationship: 'lead', lead_source: 'property_people' }),
-    person('C3', 'Kiri Walker'), person('C4', 'Lee Morgan'), person('C5', 'Pat Doubt'), person('C6', 'Mere Tane', { legal_name: 'Mere Tane', lead_source: 'agreement_people' })],
+    person('C3', 'Kiri Walker'), person('C4', 'Lee Morgan'), person('C5', 'Pat Doubt'), person('C6', 'Mere Tane', { legal_name: 'Mere Tane', lead_source: 'agreement_people' }),
+    // (review) a name made of the characters a page could mistake for its own markup: it must show as text everywhere
+    person('C7', HOST)],
   crm_contact_methods: [meth('M1', 'C1', 'email', 'sam.ritchie@example.nz', { source: 'property_people' }), meth('M2', 'C1', 'mobile', '021 000 0001', { source: 'property_people' }),
     meth('M3', 'C1', 'email', 'sam.other@example.nz', { is_primary: false, created_at: ago(300) }), meth('M4', 'C2', 'email', 'aroha@example.nz', { source: 'property_people' }),
     meth('M5', 'C3', 'email', 'kiri@example.nz'), meth('M6', 'C5', 'email', 'pat@example.nz'), meth('M7', 'C6', 'email', 'mere@example.nz', { source: 'agreement_people' })],
@@ -43,7 +46,10 @@ const seed = () => ({
   // the appraisal Tim sent Sam (sealed, to his email); none for Aroha
   appraisal_snapshots: [{ id: 'AS1', property_id: 'P1', chain_id: '11111111-1111-4111-8111-111111111111', version: 1, recipients: [{ email: 'sam.ritchie@example.nz', name: 'Sam' }], sealed_at: ago(48), created_at: ago(48) }],
   // what Sam typed on the sales report (it stays as typed)
-  report_signups: [{ id: 'S1', first_name: 'Sammy', last_name: 'Ritchie', email: 'sam.ritchie@example.nz', mobile: '', contact_id: 'C1', lead_id: null, consent: false, created_at: ago(30) }],
+  report_signups: [{ id: 'S1', first_name: 'Sammy', last_name: 'Ritchie', email: 'sam.ritchie@example.nz', mobile: '', contact_id: 'C1', lead_id: null, consent: false, created_at: ago(30) },
+    { id: 'S2', first_name: '<i>Ana</i>', last_name: '"Rb" & Co', email: 'ana@example.nz', mobile: '', contact_id: 'C7', lead_id: null, consent: false, created_at: ago(20) }],
+  // (review) Kiri has answered Tim's questions: any email of hers not marked found reads them
+  qa_answers: [{ id: 'QA1', question_key: 'motivation', property_id: null, contact_id: 'C3', value: 'Rbtest answer', source: 'tim', source_ref: null, by_vendor: false, answered_at: ago(10), recorded_by: AGENT }],
 });
 (async () => {
   const b = await chromium.launch();
@@ -106,7 +112,7 @@ const seed = () => ({
       expect(await noteAt('names', copyMsg), S + 'names: the toast at the Name tile says the copy went on the property file: ' + await said('#ppCard'));
       let d = await db(); const c1 = d.crm_contacts.find(x => x.id === 'C1'), pp1 = d.property_people.find(x => x.id === 'PP1');
       expect(c1.first_name === 'Sam' && c1.last_name === 'Ritchie' && c1.legal_name === 'Samuel James Ritchie' && c1.preferred_name === 'Sammy' && c1.display_name === 'Sam Ritchie', S + 'names: the person has them: ' + JSON.stringify(c1));
-      expect(pp1.legal_name === 'Samuel James Ritchie' && pp1.name_from === 'tim' && pp1.pref_name === 'Sammy' && d.person_links.find(x => x.id === 'PL1').matched_by === 'tim', S + 'names: copied onto the property file row (as Tim\'s, its link marked his): ' + JSON.stringify(pp1));
+      expect(pp1.legal_name === 'Samuel James Ritchie' && pp1.name_from === 'tim' && pp1.pref_name === 'Sammy' && d.person_links.find(x => x.id === 'PL1').matched_by === 'email' && pp1.contact_id === 'C1', S + 'names: copied onto the property file row (as Tim\'s), still Sam\'s, its link\'s match as it was (review): ' + JSON.stringify([pp1, d.person_links.find(x => x.id === 'PL1')]));
       const chN = d.crm_contact_changes.find(x => x.contact_id === 'C1' && x.what === 'names');
       expect(chN && chN.label === 'First and last name: none to Sam / Ritchie; Likes to be called: Sam to Sammy; Legal name: Samuel Ritchie to Samuel James Ritchie' && chN.copies.length === 3, S + 'names: one change kept, with its copies: ' + JSON.stringify(chN && [chN.label, chN.copies]));
       expect((await txt('#ppCard [data-fact="names"]')).includes('Sam Ritchie') && (await txt('#ppCard')).includes('Samuel James Ritchie') && (await txt('#ppCard')).includes('Sammy'), S + 'names: the tiles show them');
@@ -152,7 +158,7 @@ const seed = () => ({
       expect(/That email is on Kiri Walker's record/.test(await txt('#ppEd')) && await p.$eval('#ppMEWho a', a => a.getAttribute('data-plink')) === 'people/C3', S + 'sign-in: another person\'s email is refused, with a link to them: ' + await txt('#ppEd'));
       await p.fill('#ppMEVal', 'sam.new@example.nz'); await p.click('#ppMESave'); await p.waitForSelector('#ppMEYes');
       const ask = await txt('#ppMEAsk');
-      expect(ask.includes('Change the email Sam Ritchie signs in with? From now on their sign-in and emails use the new one. Nothing is sent to them.') && ask.includes("An appraisal you sent to the old email won't open after this. Send it again if they still need it."), S + 'sign-in: the confirm, with the sent appraisal line: ' + ask);
+      expect(ask.includes("Change the email Sam Ritchie uses for their property pages? Emails and new sign-in links will go to the new address. If they've already signed in with the old one, that sign-in still works. Nothing is sent to them.") && ask.includes("An appraisal you sent to the old email won't open after this. Send it again if they still need it."), S + 'sign-in: the confirm says what is true, with the sent appraisal line: ' + ask);
       expect((await db()).crm_contact_methods.find(x => x.id === 'M1').value === 'sam.ritchie@example.nz', S + 'sign-in: nothing changes before Yes');
       await p.screenshot({ path: 'contact_profiles_signin_' + scheme + '.png', fullPage: true });
       expect(!(await side()), S + 'sign-in: the confirm, no sideways scroll');
@@ -162,6 +168,7 @@ const seed = () => ({
       expect(await noteAt('m:M1', copyMsg), S + 'sign-in: Yes, saved with the copy: ' + await said('#ppCard'));
       d = await db();
       expect(d.crm_contact_methods.find(x => x.id === 'M1').value === 'sam.new@example.nz' && d.property_people.find(x => x.id === 'PP1').email === 'sam.new@example.nz', S + 'sign-in: the person and the property file row both have the new email');
+      expect(d.person_links.find(x => x.id === 'PL1').matched_by === 'email' && d.person_links.find(x => x.id === 'PL1').contact_id === 'C1', S + 'sign-in: after the email copy, the link\'s match is what it was (review)');
       expect(JSON.stringify([d.agreement_people.find(x => x.id === 'AP1'), d.signatures, d.appraisal_snapshots]) === signed0, S + 'sign-in: the signed agreement, its signature and the sent appraisal are untouched');
       await pen('Change email sam.new@example.nz'); await p.click('#ppMERm'); expect((await txt('#ppMERm')) === 'Tap again to remove', S + 'Remove asks twice'); await p.click('#ppMERm'); await p.waitForTimeout(300);
       expect((await txt('#ppEd')).includes('Sam Ritchie uses this email for their property pages. Change it to their new email instead, or take them off the property file.'), S + 'sign-in: its removal is refused: ' + await txt('#ppEd'));
@@ -170,10 +177,16 @@ const seed = () => ({
       // ── Main and Opted out, then Remove ──
       await pen('Change email sam.other@example.nz');
       expect(!(await p.$eval('#ppMEMain', e => e.checked)), S + 'main: the other email is not main');
-      await p.click('#ppEd label.chip:has(#ppMEMain)'); await p.click('#ppEd label.chip:has(#ppMEOut)'); await p.click('#ppMESave');
+      await p.click('#ppEd label.chip:has(#ppMEMain)'); await p.click('#ppEd label.chip:has(#ppMEOut)');
+      await p.evaluate(() => { localStorage.setItem('mockRpcLog', '1'); localStorage.setItem('mockRpcCalls', '[]'); });
+      await p.click('#ppMESave');
       expect(await noteAt('m:M3', 'Saved.') && /Main/.test(await txt('#ppCard [data-fact="m:M3"] .k')) && /Opted out/.test(await txt('#ppCard [data-fact="m:M3"] .k')) && !/Main/.test(await txt('#ppCard [data-fact="m:M1"] .k')), S + 'main and opted out: tagged on the tile, the old main no longer');
+      const calls = await p.evaluate(() => { const l = JSON.parse(localStorage.getItem('mockRpcCalls') || '[]'); localStorage.removeItem('mockRpcLog'); return l; });
+      d = await db(); const m3ch = d.crm_contact_changes.filter(x => x.target === 'M3').map(x => x.what);
+      expect(calls.filter(n => n === 'agent_contact_method').length === 1 && m3ch.includes('method_main') && m3ch.includes('method_opt_out'), S + 'main and opted out: one Save is one call, each change kept (review): ' + calls.join(',') + ' / ' + m3ch.join(','));
       await pen('Change email sam.other@example.nz'); await p.click('#ppMERm'); await p.click('#ppMERm'); await p.waitForTimeout(900);
       expect(!(await p.$('#ppCard [data-fact="m:M3"]')) && !(await db()).crm_contact_methods.some(x => x.id === 'M3'), S + 'remove: gone after the second tap');
+      expect(/Main/.test(await txt('#ppCard [data-fact="m:M1"] .k')) && (await db()).crm_contact_methods.filter(x => x.contact_id === 'C1' && x.kind === 'email' && x.is_primary).map(x => x.id).join() === 'M1', S + 'remove: the main one gone, the one left is main again (review)');
 
       // ── notes and what they want: the pens open their editor ──
       await pen('Change notes');
@@ -183,10 +196,15 @@ const seed = () => ({
       expect(!!(await p.$('#ppAddWant')), S + 'wants: "+ Add what they want" when there is none');
 
       // ── people around them: from People, someone new, a doubt refused with the person offered, Remove ──
-      await p.click('#ppArGo'); await p.waitForTimeout(500);
-      expect(/Lee Morgan/.test(await txt('#ppArList')) && !/Sam Ritchie/.test(await txt('#ppArList')), S + 'around: the People list, without them');
-      await p.selectOption('#ppArAs', 'partner'); await p.fill('#ppArQ', 'lee');
-      expect((await p.$$('#ppArList [data-arpick]')).length === 1, S + 'around: the search filters the list');
+      await p.click('#ppArGo'); await p.waitForTimeout(300);
+      expect((await txt('#ppArList')) === 'Type part of their name.', S + 'around: the search asks for part of a name first: ' + await txt('#ppArList'));
+      await p.fill('#ppArQ', 'aroha'); await p.waitForSelector('#ppArList [data-arpick="C2"]');
+      expect(/Lead/.test(await txt('#ppArList')), S + 'around: a lead is found too (review): ' + await txt('#ppArList'));
+      await p.fill('#ppArQ', 'mere'); await p.waitForSelector('#ppArList [data-arpick="C6"]');
+      await p.fill('#ppArQ', 'ritchie'); await p.waitForFunction(() => /Nobody in People by that name/.test(document.getElementById('ppArList').innerText));
+      expect(!(await p.$('#ppArList [data-arpick="C1"]')), S + 'around: never them');
+      await p.selectOption('#ppArAs', 'partner'); await p.fill('#ppArQ', 'lee'); await p.waitForSelector('#ppArList [data-arpick="C4"]');
+      expect((await p.$$('#ppArList [data-arpick]')).length === 1, S + 'around: the search finds them by part of a name');
       await p.click('#ppArList [data-arpick="C4"]'); await p.waitForTimeout(900);
       expect(/Lee Morgan/.test(await txt('#ppAround')) && /Partner/.test(await txt('#ppAround')) && /Added to people around them\./.test(await said('.pp-argo')), S + 'around: Lee added as partner: ' + await txt('#ppAround'));
       await p.click('#ppArGo'); await p.click('#ppArBox label.chip:has(input[value="new"])'); await p.selectOption('#ppArAs', 'friend');
@@ -198,6 +216,13 @@ const seed = () => ({
       await p.fill('#ppArName', 'Tama Ngata'); await p.fill('#ppArMob', '021 000 0077'); await p.click('#ppArAdd'); await p.waitForTimeout(900);
       d = await db(); const tama = d.crm_contacts.find(x => x.display_name === 'Tama Ngata');
       expect(tama && tama.relationship === 'lead' && tama.lead_source === 'tim' && d.crm_contact_methods.some(m => m.contact_id === tama.id && m.kind === 'mobile' && m.got === 'given') && /Tama Ngata/.test(await txt('#ppAround')), S + 'around: someone new is made (a lead, their mobile given) and added');
+      await p.click('#ppArGo'); await p.click('#ppArBox label.chip:has(input[value="new"])'); await p.selectOption('#ppArAs', 'friend');
+      await p.fill('#ppArName', 'kiri  walker'); await p.click('#ppArAdd'); await p.waitForSelector('#ppArAnyway');
+      expect((await txt('#ppArBox')).includes("There's already someone called Kiri Walker. Choose them, or add a new person anyway.") && !!(await p.$('#ppArThem [data-arpick="C3"]')) && (await db()).crm_contacts.filter(x => /^kiri\s+walker$/i.test(x.display_name)).length === 1, S + 'around: someone new by the very name of someone in People is asked about, nobody made (review): ' + await txt('#ppArBox'));
+      expect(!(await side()), S + 'around: the same-name question, no sideways scroll');
+      await p.screenshot({ path: 'contact_profiles_samename_' + scheme + '.png', fullPage: true });
+      await p.click('#ppArAnyway'); await p.waitForTimeout(900);
+      expect((await db()).crm_contacts.filter(x => /^kiri\s+walker$/i.test(x.display_name)).length === 2 && /kiri\s+walker/i.test(await txt('#ppAround')), S + 'around: "Add a new person anyway" makes them');
       expect(!(await side()), S + 'around: no sideways scroll');
       const lee = await p.$('#ppAround li:has-text("Lee Morgan") [data-arrm]'); await lee.click(); await lee.click(); await p.waitForTimeout(900);
       expect(!/Lee Morgan/.test(await txt('#ppAround')) && /Taken off people around them\./.test(await said('.pp-argo')), S + 'around: Lee taken off after the second tap');
@@ -215,23 +240,24 @@ const seed = () => ({
       expect(/Lee Morgan/.test(await txt('#ppAround')) && await p.$eval('#ppChanges', e => e.open) && /^Undid: Taken off people around them: Lee Morgan/.test((await txt('#ppChanges > ul > li')).split('\n').slice(1).join(' ')), S + 'changes: Undo puts Lee back, the fold stays open, an "Undid:" line: ' + await txt('#ppChanges > ul > li'));
       expect(/Undone/.test(await txt('#ppChanges > ul > li:nth-child(2)')), S + 'changes: the undone line says Undone');
       // the email change: Undo asks again (the sign-in email), then the file's copy goes back too
+      await p.evaluate(() => { const m = document.getElementById('ppChMore'); if (m) m.open = true; });
       const emRow = await p.$('#ppChanges li:has-text("Email: sam.ritchie@example.nz to sam.new@example.nz") [data-undo]');
       expect(!!emRow, S + 'changes: the email change can be undone');
       if (emRow) { await emRow.click(); await p.waitForSelector('#ppChanges [data-undoyes]');
-        expect((await txt('.pp-chask')).includes('Change the email Sam Ritchie signs in with?') && (await db()).crm_contact_methods.find(x => x.id === 'M1').value === 'sam.new@example.nz', S + 'changes: Undo of the sign-in email asks first, nothing changed yet');
+        expect((await txt('.pp-chask')).includes('Change the email Sam Ritchie uses for their property pages?') && (await db()).crm_contact_methods.find(x => x.id === 'M1').value === 'sam.new@example.nz', S + 'changes: Undo of the sign-in email asks first, nothing changed yet');
         await p.click('#ppChanges [data-undoyes]');
         await p.waitForFunction(() => { const s = document.getElementById('ppChSaid'); return s && !s.hidden && /Undone/.test(s.textContent); });
         expect((await txt('#ppChSaid')) === 'Undone. Also put back on the property file for ' + PA + '.', S + 'changes: the email Undo says the file has it back: ' + await txt('#ppChSaid'));
         d = await db(); expect(d.crm_contact_methods.find(x => x.id === 'M1').value === 'sam.ritchie@example.nz' && d.property_people.find(x => x.id === 'PP1').email === 'sam.ritchie@example.nz', S + 'changes: the email is back on the person and the file'); }
       // the names change, undone: the copies go back to what the file had
-      await p.click('#ppChMore > summary').catch(() => {});
+      await p.evaluate(() => { const m = document.getElementById('ppChMore'); if (m) m.open = true; });
       const nmRow = await p.$('#ppChanges li:has-text("Legal name: Samuel Ritchie to Samuel James Ritchie") [data-undo]');
       expect(!!nmRow, S + 'changes: the names change can be undone');
       if (nmRow) { await nmRow.click(); await p.waitForFunction(() => { const s = document.getElementById('ppChSaid'); return s && !s.hidden && /Undone/.test(s.textContent); });
         d = await db(); const pp = d.property_people.find(x => x.id === 'PP1'), c = d.crm_contacts.find(x => x.id === 'C1');
         expect(pp.legal_name === 'Samuel Ritchie' && pp.name_from === 'agreement' && pp.pref_name === 'Sam' && c.legal_name === 'Samuel Ritchie' && c.preferred_name === 'Sam' && c.first_name == null, S + 'changes: the names Undo puts the file\'s names back: ' + JSON.stringify([pp.legal_name, pp.name_from, pp.pref_name, c.legal_name, c.preferred_name])); }
       // a stale Undo: the temperature changed again since the page was drawn
-      await p.click('#ppChMore > summary').catch(() => {});
+      await p.evaluate(() => { const m = document.getElementById('ppChMore'); if (m) m.open = true; });
       const tRow = await p.$('#ppChanges li:has-text("Temperature: Dormant to Warming") [data-undo]');
       expect(!!tRow, S + 'changes: the temperature change shows Undo');
       if (tRow) { await rpc('agent_contact_save', { p_contact: 'C1', p: { temperature: 'timeframe' } }); await tRow.click(); await p.waitForTimeout(400);
@@ -247,11 +273,65 @@ const seed = () => ({
       await pen('Change email mere@example.nz'); await p.fill('#ppMEVal', 'mere.new@example.nz'); await p.click('#ppMESave'); await p.waitForTimeout(300);
       expect((await txt('#ppEd')).includes('Mere Tane has an agreement in progress for ' + PC + '. Change their email on the agreement first.') && (await db()).crm_contact_methods.find(x => x.id === 'M7').value === 'mere@example.nz', S + 'an agreement in progress: refused, nothing changed: ' + await txt('#ppEd'));
 
+      // ── (review) answers to your questions: an email that reads them is marked, and changing it asks first ──
+      await go('people/C3');
+      await pen('Change email kiri@example.nz');
+      expect((await txt('#ppEd .pp-signin')) === 'Kiri Walker signs in with this email. It opens their answers to your questions.', S + 'answers: the note says the email opens their answers: ' + await txt('#ppEd .pp-signin'));
+      await p.fill('#ppMEVal', 'kiri.w@example.nz'); await p.click('#ppMESave'); await p.waitForSelector('#ppMEYes');
+      expect((await txt('#ppMEAsk')).includes('Change the email Kiri Walker uses to see their answers to your questions? From now on they open with the new address, not the old one. Nothing is sent to them.') && (await db()).crm_contact_methods.find(x => x.id === 'M5').value === 'kiri@example.nz', S + 'answers: changing it asks first, nothing changed yet: ' + await txt('#ppMEAsk'));
+      await p.click('#ppMEYes');
+      expect(await noteAt('m:M5', 'Saved.') && (await db()).crm_contact_methods.find(x => x.id === 'M5').value === 'kiri.w@example.nz', S + 'answers: Yes, saved');
+
+      // ── (review) Lee: the main one removed hands main on, its Undo never leaves two; an undo can't be undone; an email the file took up
+      // since can't be undone here ──
+      let r1 = await rpc('agent_contact_method', { p_contact: 'C4', p: { kind: 'email', value: 'lee@example.nz', got: 'given' } }); const le1 = r1.data.id;
+      r1 = await rpc('agent_contact_method', { p_contact: 'C4', p: { kind: 'email', value: 'lee.two@example.nz', got: 'given' } }); const le2 = r1.data.id;
+      await rpc('agent_contact_method', { p_contact: 'C4', p: { remove: true, id: le1 } });
+      const mains = async () => (await db()).crm_contact_methods.filter(x => x.contact_id === 'C4' && x.kind === 'email' && x.is_primary).map(x => x.id).join();
+      expect(await mains() === le2, S + 'main: the main one removed, the one left is main');
+      d = await db(); const rmCh = d.crm_contact_changes.find(x => x.contact_id === 'C4' && x.what === 'method_remove' && x.target === le1);
+      await rpc('agent_person_change_undo', { p_change: rmCh.id, p_confirm: false });
+      expect(await mains() === le1, S + 'main: its Undo gives main back, one main only');
+      d = await db(); const unCh = d.crm_contact_changes.find(x => x.undo_of === rmCh.id);
+      r1 = await rpc('agent_person_change_undo', { p_change: unCh.id, p_confirm: false });
+      expect(r1.error && r1.error.message === "An undo can't be undone. Change it again instead.", S + 'undoing an undo: plain words: ' + JSON.stringify(r1.error));
+      r1 = await rpc('agent_contact_method', { p_contact: 'C4', p: { remove: 'perhaps', id: le1 } });
+      expect(r1.error && r1.error.message === "Something in that request wasn't right", S + 'a yes or no that isn\'t one: plain words: ' + JSON.stringify(r1.error));
+      await rpc('agent_contact_method', { p_contact: 'C4', p: { edit: { id: le2, value: 'lee.new@example.nz' } } });
+      const ins = await p.evaluate(() => window.supabase.createClient('x', 'y').from('property_people').insert({ id: 'PP9', property_id: 'P3', position: 2, legal_name: 'Lee Morgan', pref_name: '', email: 'lee.new@example.nz', phone: '', role: 'owner', source: 'agent', name_from: 'agent' }));
+      d = await db();
+      expect(!(ins && ins.error) && d.person_links.some(x => x.source === 'property_people' && x.source_id === 'PP9' && x.contact_id === 'C4'), S + 'the property file takes up Lee\'s new email: ' + JSON.stringify(ins && ins.error));
+      await go('people/C4'); await p.click('#ppChanges > summary');
+      const leRow = await p.$('#ppChanges li:has-text("Email: lee.two@example.nz to lee.new@example.nz") [data-undo]');
+      expect(!!leRow, S + 'the email change shows Undo');
+      if (leRow) { await leRow.click(); await p.waitForTimeout(400);
+        expect((await p.evaluate(() => [...document.querySelectorAll('#ppChanges .btn-note')].map(n => n.textContent).join('|'))).includes('This email is now used for their property pages. Change it there, or edit it here instead of undoing.')
+          && (await db()).crm_contact_methods.find(x => x.id === le2).value === 'lee.new@example.nz' && !(await p.$('.pp-chask')), S + 'its Undo is refused in place, no question asked, nothing changed (review)'); }
+
+      // ── (review) a name made of markup characters shows as text everywhere: the tile, the typed-name note, Changes, the around list ──
+      const noTags = sel => p.evaluate(s => !document.querySelector(s + ' b, ' + s + ' i, ' + s + ' u, ' + s + ' img'), sel);
+      await go('people/C7');
+      expect((await txt('#ppCard [data-fact="names"]')).includes(HOST) && await noTags('#ppCard .pf-facts'), S + 'hostile name: the tile shows it as text: ' + await txt('#ppCard [data-fact="names"]'));
+      await pen('Change name');
+      expect((await txt('#ppEd .pp-typed')).includes('they typed "<i>Ana</i> "Rb" & Co".') && await noTags('#ppEd'), S + 'hostile name: the typed-name note shows it as text: ' + await txt('#ppEd .pp-typed'));
+      await p.fill('#ppNFirst', 'Ana <u>Rb</u>'); await p.fill('#ppNLast', '"Co"'); await p.click('#ppNSave'); await p.waitForTimeout(900);
+      await p.click('#ppChanges > summary');
+      expect((await txt('#ppChanges')).includes('Name: ' + HOST + ' to ' + HOST2) && await noTags('#ppChanges') && await noTags('#ppCard .pf-facts'), S + 'hostile name: the Changes label shows it as text: ' + await txt('#ppChanges > ul > li'));
+      await rpc('agent_person_around', { p_contact: 'C4', p: { as: 'friend', contact_id: 'C7' } });
+      await go('people/C4');
+      expect((await txt('#ppAround')).includes(HOST2) && await noTags('#ppAround'), S + 'hostile name: the around list shows it as text: ' + await txt('#ppAround'));
+      await p.click('#ppArGo'); await p.click('#ppArBox label.chip:has(input[value="new"])');
+      await p.fill('#ppArName', HOST2); await p.click('#ppArAdd'); await p.waitForSelector('#ppArAnyway');
+      expect((await txt('#ppArBox')).includes("There's already someone called " + HOST2 + '. Choose them, or add a new person anyway.') && await noTags('#ppArBox'), S + 'hostile name: the same-name question shows it as text: ' + await txt('#ppArBox'));
+      await p.click('#ppArBox label.chip:has(input[value="people"])'); await p.fill('#ppArQ', 'ana <u'); await p.waitForFunction(() => /Nobody in People by that name/.test(document.getElementById('ppArList').innerText));
+      expect(await noTags('#ppArList') && !(await p.$('#ppArList [data-arpick="C7"]')), S + 'hostile name: already around them, so not offered; nothing drawn as markup');
+      expect(!(await side()), S + 'hostile name: no sideways scroll');
+
       // ── the lead page: the same pens; a sign-in email with no appraisal sent; the line to their page ──
       await go('leads/L2', 1300);
       expect(await p.$eval('#ppKept a', a => a.getAttribute('data-plink')) === 'people/C2' && (await txt('#ppKept')) === 'Every change is kept on their page' && !(await p.$('#ppChanges')), S + 'lead page: "Every change is kept on their page" links to them; no Changes fold here');
       await pen('Change email aroha@example.nz'); await p.fill('#ppMEVal', 'aroha.b@example.nz'); await p.click('#ppMESave'); await p.waitForSelector('#ppMEYes');
-      expect(!(await txt('#ppMEAsk')).includes('appraisal') && (await txt('#ppMEAsk')).includes('Change the email Aroha Bennett signs in with?'), S + 'lead page: the confirm with no appraisal line: ' + await txt('#ppMEAsk'));
+      expect(!(await txt('#ppMEAsk')).includes('appraisal') && (await txt('#ppMEAsk')).includes('Change the email Aroha Bennett uses for their property pages?'), S + 'lead page: the confirm with no appraisal line: ' + await txt('#ppMEAsk'));
       await p.click('#ppMEYes');
       expect(await noteAt('m:M4', 'Saved. Also changed on the property file for ' + PB2 + '.') && (await db()).property_people.find(x => x.id === 'PP2').email === 'aroha.b@example.nz', S + 'lead page: saved with its copy');
       expect(!(await side()), S + 'lead page: no sideways scroll');

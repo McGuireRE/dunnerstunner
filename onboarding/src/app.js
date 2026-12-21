@@ -11457,7 +11457,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const bar = (id, extra) => `<div class="toolbar"><button class="btn primary" type="button" id="${id}">Save</button>${extra || ''}<button class="btn link" type="button" data-edcancel>Cancel</button></div>`;
     const chips = (name, list, cur, label) => `<div class="chip-row" role="radiogroup" aria-label="${esc(label)}">${list.map(([k, t]) => `<label class="chip"><input type="radio" name="${name}" value="${k}"${cur === k ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>`;
     const picked = (box, name) => (box.querySelector(`input[name="${name}"]:checked`) || {}).value || '';
-    const askHTML = (r, yes) => `<div class="card note tight pp-ask"><p class="small" style="margin:0 0 6px">Change the email ${who ? `<span translate="no">${esc(who)}</span> signs` : 'they sign'} in with? From now on their sign-in and emails use the new one. Nothing is sent to them.</p>${r.sent_appraisal ? '<p class="small" style="margin:0 0 6px">An appraisal you sent to the old email won\'t open after this. Send it again if they still need it.</p>' : ''}<div class="toolbar" style="margin:0"><button class="btn primary" type="button" ${yes}>Yes, change it</button><button class="btn link" type="button" data-askno="1">Cancel</button></div></div>`;
+    // (review) what is true: emails and new sign-in links go to the new address; a sign-in they already have with the old one keeps
+    // working (the property file keeps their account); their answers to Tim's questions open with the new address, not the old one
+    const whoUses = who ? `<span translate="no">${esc(who)}</span> uses` : 'they use';
+    const askHTML = (r, yes) => { const files = (r.places || []).length > 0;
+      const q = files ? `Change the email ${whoUses} for their property pages? Emails and new sign-in links will go to the new address. If they've already signed in with the old one, that sign-in still works.${r.answers ? ' Their answers to your questions will open with the new address, not the old one.' : ''} Nothing is sent to them.`
+        : `Change the email ${whoUses} to see their answers to your questions? From now on they open with the new address, not the old one. Nothing is sent to them.`;
+      return `<div class="card note tight pp-ask"><p class="small" style="margin:0 0 6px">${q}</p>${r.sent_appraisal ? '<p class="small" style="margin:0 0 6px">An appraisal you sent to the old email won\'t open after this. Send it again if they still need it.</p>' : ''}<div class="toolbar" style="margin:0"><button class="btn primary" type="button" ${yes}>Yes, change it</button><button class="btn link" type="button" data-askno="1">Cancel</button></div></div>`; };
     let open = null;
     const shut = () => { if (!open) return null; const p = open.pen; open.box.remove(); p.setAttribute('aria-expanded', 'false'); open = null; return p; };
     const edit = (pen, html, wire) => {
@@ -11507,7 +11513,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           if (await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { consent: st === 'unknown' ? { state: st } : { state: st, how: $('#ppConHow', box).value.trim(), on: $('#ppConOn', box).value } } })) said('consent', 'Saved.'); }); }); });
     // a way to reach them: its value (and platform), Main, Opted out, Remove. A sign-in email says so first, and asks before it changes.
     (c.methods || []).forEach(m => { const pen = pen1('m:' + m.id); if (!pen) return;
-      pen.addEventListener('click', () => edit(pen, `${m.signin ? `<div class="card okc tight pp-signin"><p class="small" style="margin:0">${who ? `<span translate="no">${esc(who)}</span> signs` : 'They sign'} in with this email. It opens their pages for <span translate="no">${esc(andList(m.places || []))}</span>.</p></div>` : ''}
+      // (review) the note says what this email opens: their pages for the places, and their answers to Tim's questions
+      const opens = (m.places || []).length ? `It opens their pages for <span translate="no">${esc(andList(m.places))}</span>${m.answers ? ', and their answers to your questions' : ''}.` : 'It opens their answers to your questions.';
+      pen.addEventListener('click', () => edit(pen, `${m.signin ? `<div class="card okc tight pp-signin"><p class="small" style="margin:0">${who ? `<span translate="no">${esc(who)}</span> signs` : 'They sign'} in with this email. ${opens}</p></div>` : ''}
         ${m.kind === 'social' ? `<div class="row2 stack"><div><label class="f" for="ppMEVal">Details</label><input type="text" id="ppMEVal" maxlength="300" autocomplete="off" value="${esc(m.value)}"></div><div><label class="f" for="ppMEPlat">Platform</label><input type="text" id="ppMEPlat" maxlength="60" list="ppSocial" value="${esc(m.label || '')}"></div></div>`
           : `<label class="f" for="ppMEVal">${esc(mkind(m))}</label><input type="${m.kind === 'email' ? 'email' : ['mobile', 'phone'].includes(m.kind) ? 'tel' : 'text'}" id="ppMEVal" maxlength="300" autocomplete="off" value="${esc(m.value)}">`}
         <div class="chip-row"><label class="chip"><input type="checkbox" id="ppMEMain"${m.is_primary ? ' checked disabled' : ''}>Main</label><label class="chip"><input type="checkbox" id="ppMEOut"${m.opted_out ? ' checked' : ''}>Opted out</label></div>
@@ -11519,16 +11527,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           const val = $('#ppMEVal', box).value.trim(), plat = m.kind === 'social' ? $('#ppMEPlat', box).value.trim() : null, main = $('#ppMEMain', box).checked && !m.is_primary, out = $('#ppMEOut', box).checked;
           const ed = val !== m.value || (plat != null && plat !== (m.label || ''));
           if (!ed && !main && out === !!m.opted_out) return close();
-          let copied = [];
-          if (ed) {
-            const r = await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { edit: Object.assign({ id: m.id, value: val }, plat != null ? { label: plat } : {}, confirm ? { confirm: true } : {}) } });
-            if (!r) return whoLink($('#ppMEWho', box));
-            if (r.needs_confirm) { ask.hidden = false; ask.innerHTML = askHTML(r, 'id="ppMEYes"');
-              const y = $('#ppMEYes', box); y.addEventListener('click', () => go(y, true)); $('[data-askno]', ask).addEventListener('click', () => { ask.hidden = true; ask.innerHTML = ''; sv.focus(); }); y.focus(); return; }
-            copied = r.copied_to || []; }
-          if (main && !(await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { main: { id: m.id } } }))) return;
-          if (out !== !!m.opted_out && !(await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { opt_out: { id: m.id, on: out } } }))) return;
-          said('m:' + m.id, copiedMsg(copied, 'Saved')); };
+          // (review) one Save, one call: the value, Main and Opted out go together, so a refusal leaves nothing half saved
+          const r = await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { edit: Object.assign({ id: m.id, value: val }, plat != null ? { label: plat } : {}, main ? { main: true } : {}, out !== !!m.opted_out ? { opt_out: out } : {}, confirm ? { confirm: true } : {}) } });
+          if (!r) return whoLink($('#ppMEWho', box));
+          if (r.needs_confirm) { atBtn(btn, ''); ask.hidden = false; ask.innerHTML = askHTML(r, 'id="ppMEYes"');
+            const y = $('#ppMEYes', box); y.addEventListener('click', () => go(y, true)); $('[data-askno]', ask).addEventListener('click', () => { ask.hidden = true; ask.innerHTML = ''; sv.focus(); }); y.focus(); return; }
+          said('m:' + m.id, copiedMsg(r.copied_to, 'Saved')); };
         sv.addEventListener('click', () => { $('#ppMEWho', box).hidden = true; go(sv, false); });
         rm.addEventListener('click', async () => { if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; return; }
           const r = await leadCall(rm, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: m.id } });
@@ -11539,27 +11543,42 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-pen="notes"],[data-pen^="want:"]', card).forEach(b => b.addEventListener('click', () => notesOpen(b.dataset.pen.split(':')[1])));
     const aw = $('#ppAddWant'); if (aw) aw.addEventListener('click', () => notesOpen('seller'));
     if (ed) ed.addEventListener('toggle', () => $$('.pp-pen[aria-controls="ppEdit"]', card).forEach(b => b.setAttribute('aria-expanded', String(ed.open))));
-    // people around them (people/<id>): someone in People (the list People already loads) or someone new; Remove asks twice
+    // people around them (people/<id>): someone in People (review: everyone in People, leads, vendors, lawyers and offer signers too, found
+    // by part of any of their names with agent_person_pick) or someone new; Remove asks twice. Someone new with the very name of someone
+    // already there is asked about first: choose them, or add a new person anyway.
     const ag = $('#ppArGo'), abox = $('#ppArBox');
     if (ag && abox) {
-      let people = null, list = null, q = null; const taken = new Set([c.id].concat((c.around || []).map(r => r.other_id)));
-      const draw = () => { if (!people) { list.innerHTML = '<li class="small">Loading...</li>'; return; }
-        const t = q.value.trim().toLowerCase(), hits = people.filter(x => okId(x.id) && !taken.has(x.id) && (!t || String(x.name || '').toLowerCase().includes(t))).slice(0, 8);
-        list.innerHTML = hits.length ? hits.map(x => `<li><button class="btn link pp-arpick" type="button" data-arpick="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button></li>`).join('') : `<li class="small">${t ? 'Nobody in People by that name. Try Someone new.' : 'Nobody else in People yet.'}</li>`; };
+      let list = null, q = null, seq = 0, tmr = 0; const taken = new Set([c.id].concat((c.around || []).map(r => r.other_id)));
+      const hitHTML = x => { const alsoN = [x.legal_name, x.preferred_name].filter(n => n && n !== x.name).join(', ');
+        return `<li><button class="btn link pp-arpick" type="button" data-arpick="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button><span class="small">${esc(LEAD_REL[x.relationship] || 'Contact')}${alsoN ? ` · <span translate="no">${esc(alsoN)}</span>` : ''}</span></li>`; };
+      const look = async () => { const t = q.value.trim(), my = ++seq;
+        if (!t) { list.innerHTML = '<li class="small">Type part of their name.</li>'; return; }
+        list.innerHTML = '<li class="small">Looking...</li>';
+        let rows = null; try { const { data, error } = await sb.rpc('agent_person_pick', { p_q: t }); rows = !error && Array.isArray(data) ? data : null; } catch (_) { rows = null; }
+        if (my !== seq || !list.isConnected) return;   // a newer search has started
+        if (!rows) { list.innerHTML = '<li class="small">Couldn\'t look just now. Try again.</li>'; return; }
+        const hits = rows.filter(x => okId(x.id) && !taken.has(x.id)).slice(0, 8);
+        list.innerHTML = hits.length ? hits.map(hitHTML).join('') : '<li class="small">Nobody in People by that name. Try Someone new.</li>'; };
       const shutAr = () => { abox.hidden = true; ag.setAttribute('aria-expanded', 'false'); ag.focus(); };
       const add = async (btn, p) => { const r = await leadCall(btn, 'agent_person_around', { p_contact: c.id, p: Object.assign({ as: $('#ppArAs').value }, p) }); if (!r) return false;
         Promise.resolve(redraw()).then(() => { const b = $('#ppArGo'); if (b) atBtn(b, 'Added to people around them.', 'ok'); }); return true; };
+      // a refusal's "people:<id>,<id>": the people already called that
+      const peopleOf = e => { const m = e && /^people:([A-Za-z0-9_,-]{1,400})$/.exec(String(e.details || '')); return m ? m[1].split(',').filter(okId) : []; };
       const fill = () => { abox.innerHTML = ppArFormHTML(); list = $('#ppArList'); q = $('#ppArQ');
         $('#ppArCancel').addEventListener('click', shutAr);
         $$('input[name="ppArWho"]', abox).forEach(r => r.addEventListener('change', () => { const nw = picked(abox, 'ppArWho') === 'new'; $('#ppArNew').hidden = !nw; $('#ppArPeople').hidden = nw; }));
-        q.addEventListener('input', draw);
+        q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
         const ad = $('#ppArAdd'), them = $('#ppArThem');
-        ad.addEventListener('click', async () => { them.hidden = true; them.innerHTML = '';
-          if (await add(ad, { name: $('#ppArName').value.trim(), mobile: $('#ppArMob').value.trim(), email: $('#ppArEm').value.trim() })) return;
-          const mm = personOf(leadCall.last) && [0, personOf(leadCall.last)];   // someone like this already: offer them
-          if (mm) { them.hidden = false; them.innerHTML = `<button class="btn link" type="button" data-arpick="${esc(mm[1])}">Add them from People instead</button> · ${plink('people/' + mm[1], 'Open their page')}`; } }); };
-      ag.addEventListener('click', async () => { if (!abox.hidden) return shutAr(); shut(); if (!list) fill(); abox.hidden = false; ag.setAttribute('aria-expanded', 'true'); $('#ppArAs').focus();
-        if (!people) { draw(); try { const { data, error } = await sb.rpc('agent_people'); people = !error && Array.isArray(data) ? data : []; } catch (_) { people = []; } draw(); } });
+        const addNew = async (btn, anyway) => { them.hidden = true; them.innerHTML = '';
+          if (await add(btn, Object.assign({ name: $('#ppArName').value.trim(), mobile: $('#ppArMob').value.trim(), email: $('#ppArEm').value.trim() }, anyway ? { new_anyway: true } : {}))) return;
+          const mm = personOf(leadCall.last), same = peopleOf(leadCall.last);   // someone like this already: offer them
+          if (mm) { them.hidden = false; them.innerHTML = `<button class="btn link" type="button" data-arpick="${esc(mm)}">Add them from People instead</button> · ${plink('people/' + mm, 'Open their page')}`; }
+          else if (same.length) { them.hidden = false;
+            them.innerHTML = same.map((id, i) => `<span class="pp-arsame"><button class="btn link" type="button" data-arpick="${esc(id)}">${same.length > 1 ? 'Choose this one (' + (i + 1) + ')' : 'Choose them'}</button> · ${plink('people/' + id, 'Open their page')}</span>`).join('<br>')
+              + '<br><button class="btn link" type="button" id="ppArAnyway">Add a new person anyway</button>';
+            const an = $('#ppArAnyway', them); an.addEventListener('click', () => addNew(an, true)); } };
+        ad.addEventListener('click', () => addNew(ad, false)); };
+      ag.addEventListener('click', () => { if (!abox.hidden) return shutAr(); shut(); if (!list) { fill(); look(); } abox.hidden = false; ag.setAttribute('aria-expanded', 'true'); $('#ppArAs').focus(); });
       abox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); shutAr(); } });
       abox.addEventListener('click', e => { const b = e.target.closest('[data-arpick]'); if (b && !b.disabled) add(b, { contact_id: b.dataset.arpick }); });
     }
@@ -11568,7 +11587,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // the Changes fold: Undo (a sign-in email asks again first); the fold stays open after, with what was done
     const undo = async (b, confirm) => { const id = b.dataset.undo;
       const r = await leadCall(b, 'agent_person_change_undo', { p_change: id, p_confirm: !!confirm }, 'Undoing...'); if (!r) return;
-      if (r.needs_confirm) { const li = b.closest('li'); let a = li.nextElementSibling;
+      if (r.needs_confirm) { atBtn(b, ''); const li = b.closest('li'); let a = li.nextElementSibling;
         if (!a || !a.classList.contains('pp-chask')) { a = document.createElement('li'); a.className = 'pp-chask'; li.insertAdjacentElement('afterend', a); }
         a.innerHTML = askHTML(r, `data-undo="${esc(id)}" data-undoyes="1"`);
         const y = $('[data-undoyes]', a); y.addEventListener('click', () => undo(y, true)); $('[data-askno]', a).addEventListener('click', () => { a.remove(); b.focus(); }); y.focus(); return; }
