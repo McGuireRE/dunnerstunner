@@ -1587,7 +1587,10 @@ Additive. Plan: onboarding/CONTACT-PROFILES-PLAN.md (its "As built" section list
   `agent_contact_method` (edit with the sign-in confirm and copies, and main and opt_out in the same call; main, opt_out; remove for any
   source except a sign-in email or an agreement in progress, a main one handing main to the oldest left; a person with qa_answers
   rows asks the same confirm for an email not marked found), `agent_contact_owns` (logged), `lead_person_json` and `agent_person_get`
-  (full profile, is_primary, signin, answers and places per method, on_files, typed_name, changes, changes_total).
+  (full profile, is_primary, signin, answers and places per method, on_files, typed_name, changes, changes_total; can_undo is false
+  where the Undo would be refused for an email now on someone else's record or a legal name a file row would fill again).
+- Emptying the legal name of someone on a current property file row (a doubted one too) is refused; an email added or edited (and an
+  Undo giving one back) holds person_find's lock for that email ('lw0-person:' || email) with the person's rows, without waiting.
 - New, Tim's: `agent_person_around(p_contact, p)` (a new person with the very name of someone in People is asked about unless
   p.new_anyway), `agent_person_change_undo(p_change, p_confirm default false)`, `agent_person_pick(p_q)` (read only: up to 20 people
   in People of every kind by part of any name). Internal helpers (named in tests/contact-profiles-rollback.sql's newfns; live already has

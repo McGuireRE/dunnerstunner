@@ -303,3 +303,29 @@ Review round 2 fixes (21 December 2026; 072 still NOT applied). Each has a rollb
   md5 equals live's for all five (read 21 December 2026): only marked lines differ.
 - The Undo of "Taken off people around them" is refused when the other person is archived now: "They're archived now. Bring them back
   from People's Archived fold first." Brought back, it goes through.
+
+Review round 3 fixes (21 December 2026; 072 still NOT applied). Each has a rollback check on the stand-in (a control run with the round 2
+072 fails each new check), a mock rule, and where the page shows it, a browser check. Marked "(review 3)" in 072.
+- Should-fix 1, an emptied legal name: the next save of a property file row runs person_link, which fills an empty legal name from the
+  file (and with a new first and last name can move the row to someone else). contact_names_apply now refuses emptying the legal name
+  while the person has a current property file row (role not former, the file not removed, a row waiting on a doubt included, since
+  person_link runs on it all the same): "Their legal name is on the property file for <address>. Change it to the right name instead of
+  clearing it." (contact_legal_on_file). With no file it can still be emptied. An Undo that empties a legal name is refused only where a
+  file row would fill it again once the Undo's copies are back (a name of one person, not from an appraisal), so the Undo of a legal name
+  added to someone known only from an appraisal still lands. Checked: a changed first, last and legal name, then the file row's phone
+  saved: the person keeps Tim's legal name and the row stays theirs, its match as it was.
+- Known edge, not fixed: a row waiting on a doubt is skipped by the copy, so it keeps the old name; its next save with that name no longer
+  fits the person and person_link moves it to a new person with a doubt for Tim (the person's own names stay). The email then sits on both
+  people until Tim answers the doubt. The rollback test shows this as it is.
+- Should-fix 2, Undo offered then refused: contact_change_can_undo (and so can_undo in agent_person_get) is false where the Undo would be
+  refused for "That email is on <name>'s record" (an email edit or removal whose old email someone else, not archived, has now:
+  contact_email_holder, the check contact_email_other uses) or for the legal name above. agent_person_change_undo checks only
+  contact_change_open (the newest of its thing, still as it made it) before its own checks, so an Undo sent from a page drawn earlier says
+  the real reason, with the link to that person, not "changed again since". Checked with the reviewer's case: another person shares the
+  old email, Tim changes it (confirmed): no Undo; once the other person is archived, Undo is offered again.
+- Small: agent_contact_method's add and edit of an email, and agent_person_change_undo for an email's removal or edit, pass person_find's
+  own lock key ('lw0-person:' || the lower email) to contact_take, which takes it without waiting with the person's rows (no new lock
+  order). Race test case "email": one new email added to two people at once: the first lands, the second is refused as on the first's
+  record; its control (no key) lets both pass.
+- Not changed: the other Undo refusals (an email the file took up since, "They already have this", someone archived since, a property in
+  Removed) can still be offered and then refused in their own words.
