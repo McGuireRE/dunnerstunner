@@ -11297,8 +11297,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     })();
   }
 
-  // the person half: who they are (relationship and temperature, read only), every contact avenue marked given or found, their notes,
-  // what they want, and everything they own now or before. o: { lead } on a lead's page (the found email hint), { page } on people/<id>
+  // the person half (072; Tim, 21 December 2026: "all contacts need the upgrade so that they are fully editable and have a full
+  // profile"): who they are, each fact with a small pen that opens its own editor in place under it (one at a time); every way to reach
+  // them, marked given or found, main and opted out; their notes, what they want, and everything they own now or before. Every change is
+  // kept on their page (people/<id>), with Undo. Lead or contact still changes only by "I've connected". o: { lead, leadId } on a lead's
+  // page (the found email hint), { page } on people/<id>
+  const PP_PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
+  const PP_HOW = [['door_knocking', 'Door knocking'], ['open_home', 'Open home'], ['event', 'Event'], ['referral', 'Referral'], ['sales_report', 'Sales report'], ['online', 'Online'], ['letter', 'Letter'], ['phone', 'Phone call'], ['other', 'Other']];
+  const PP_YES = [['opted_in', 'Yes'], ['opted_out', 'No'], ['unknown', 'Not asked']];
+  const ppPen = (key, what, ctl) => `<button class="pp-pen" type="button" data-pen="${esc(key)}" aria-label="${esc('Change ' + what)}" aria-expanded="false" aria-controls="${ctl || 'ppEd'}">${PP_PEN}</button>`;
+  const ppConsentTxt = c => c.marketing_consent === 'opted_in' || c.marketing_consent === 'opted_out'
+    ? [c.marketing_consent === 'opted_in' ? 'Yes' : 'No', c.consent_source, c.consent_at ? dayText(nzDayOf(c.consent_at)) : ''].filter(Boolean).join(', ') : 'Not asked';
+  const ppHowTxt = c => c.how_met ? [lbl(PP_HOW, c.how_met), c.met_on ? dayText(String(c.met_on).slice(0, 10)) : '', c.how_met_note || ''].filter(Boolean).join(', ') : 'Not noted';
+  const ppWhen = t => { const s = shortDay(t); return (s === 'today' ? 'Today' : s) + ', ' + apTime(t); };
   function profPersonHTML(c, o) {
     if (!c) return '';
     o = o || {};
@@ -11306,22 +11317,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const how = m => m.got === 'found' ? `Found${m.found_where ? ' on ' + esc(m.found_where) : ''}${m.found_on ? ', ' + esc(shortDay(m.found_on + 'T12:00:00')) : ''}` : m.got === 'given' ? 'Given' : '';
     const wants = c.wants || [], want = t => wants.find(w => w.type === t) || {};
     const ws = want('seller'), wb = want('buyer');
-    const wantFacts = [ws.motivation && ['Motivation', ws.motivation], ws.timeframe && ['Timeframe', ws.timeframe], ws.price_expectation != null && ['Price hopes', money(+ws.price_expectation)], ws.note && ['Seller note', ws.note],
-      (wb.price_min != null || wb.price_max != null) && ['Price range', [wb.price_min, wb.price_max].map(v => v == null ? '' : money(+v)).join(' to ')], (wb.suburbs || []).length && ['Areas', wb.suburbs.join(', ')], wb.bedrooms_min != null && ['Bedrooms', wb.bedrooms_min + ' or more'], wb.note && ['Wish-list', wb.note]].filter(Boolean);
-    const owns = c.owns || [];
+    const wantFacts = [ws.motivation && ['Motivation', ws.motivation, 'seller'], ws.timeframe && ['Timeframe', ws.timeframe, 'seller'], ws.price_expectation != null && ['Price hopes', money(+ws.price_expectation), 'seller'], ws.note && ['Seller note', ws.note, 'seller'],
+      (wb.price_min != null || wb.price_max != null) && ['Price range', [wb.price_min, wb.price_max].map(v => v == null ? '' : money(+v)).join(' to '), 'buyer'], (wb.suburbs || []).length && ['Areas', wb.suburbs.join(', '), 'buyer'], wb.bedrooms_min != null && ['Bedrooms', wb.bedrooms_min + ' or more', 'buyer'], wb.note && ['Wish-list', wb.note, 'buyer']].filter(Boolean);
+    const owns = c.owns || [], nm = `<span translate="no">${esc(c.name || 'Name not known')}</span>`;
+    const fact = (key, k, v, pen, wide, vid) => `<div class="pf-fact pp-f${wide ? ' w' : ''}" data-fact="${esc(key)}"><span class="k">${esc(k)}</span><span class="v"${vid ? ` id="${vid}"` : ''}>${v}</span>${pen}</div>`;
     return `<section class="card tight ld-person" id="ppCard" data-contact="${esc(c.id)}">
-      <h2>${o.page ? 'Contact' : 'Person to connect with'} ${qm('One person record, shared by Leads and People. Every way to reach them is marked given or found. Nothing here sends anything.')}</h2>
+      <h2>${o.page ? 'Contact' : 'Person to connect with'} ${qm('One person record, shared by Leads and People. Tap a pen to change that fact; every change is kept on their page, with Undo. Every way to reach them is marked given or found. Nothing here sends anything.')}</h2>
       <div class="pf-facts">
-        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)} <button class="btn link" type="button" id="ppNameBtn" aria-expanded="false" aria-controls="ppNameBox">${c.name ? 'Change name' : 'Add name'}</button></span></div>
-        <div class="pf-fact"><span class="k">Relationship</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
-        <div class="pf-fact"><span class="k">Temperature</span><span class="v" id="ppTemp">${esc(LEAD_TEMP[c.temperature] || 'Dormant')}</span></div>
-        ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${['lead', 'tim'].includes(m.source) ? ` <button class="btn link ld-rm" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}</div>`).join('')}
-        ${c.notes ? `<div class="pf-fact w"><span class="k">Notes</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(c.notes)}</span></div>` : ''}
-        ${wantFacts.map(([k, v]) => `<div class="pf-fact"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
+        ${fact('names', 'Name', o.page ? nm : plink('people/' + c.id, nm), ppPen('names', 'name'), true)}
+        ${fact('names', 'Likes to be called', `<span translate="no">${esc(c.preferred_name || 'Not noted')}</span>`, ppPen('names', 'what they like to be called'))}
+        ${fact('names', 'Legal name', `<span translate="no">${esc(c.legal_name || 'Not noted')}</span>`, ppPen('names', 'legal name'))}
+        ${c.organisation_name ? fact('names', 'Firm', `<span translate="no">${esc(c.organisation_name)}</span>`, ppPen('names', 'firm'), true) : ''}
+        <div class="pf-fact"><span class="k">Lead or contact</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
+        ${fact('temp', 'Temperature', esc(LEAD_TEMP[c.temperature] || 'Dormant'), ppPen('temp', 'temperature'), false, 'ppTemp')}
+        ${fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), true, 'ppHow')}
+        ${fact('consent', 'Emails from you', esc(ppConsentTxt(c)), ppPen('consent', 'emails from you'), true, 'ppConsent')}
+        ${(c.methods || []).map(m => `<div class="pf-fact w pp-f" data-method="${esc(m.id)}" data-fact="m:${esc(m.id)}"><span class="k">${esc(mkind(m))}${m.is_primary ? ' <span class="ld-tag pp-tag">Main</span>' : ''}${m.opted_out ? ' <span class="ld-tag pp-tag">Opted out</span>' : ''}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}</span></span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}${ppPen('m:' + m.id, mkind(m).toLowerCase() + ' ' + m.value)}</div>`).join('')}
+        ${fact('notes', 'Notes', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit'), true, 'ppNotesV')}
+        ${wantFacts.map(([k, v, t]) => fact('want:' + t, k, esc(v), ppPen('want:' + t, 'what they want', 'ppEdit'))).join('')}
       </div>
-      <div id="ppNameBox" class="pf-edit" hidden><label class="f" for="ppName">Their name</label><input type="text" id="ppName" maxlength="200" autocomplete="off" value="${esc(c.name || '')}">
-        <p class="small">Only changes the name on your record. What they typed themselves stays as they typed it.</p>
-        <div class="toolbar"><button class="btn primary" type="button" id="ppNameSave">Save name</button><button class="btn link" type="button" id="ppNameCancel">Cancel</button></div></div>
+      ${wantFacts.length ? '' : '<p class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></p>'}
       <details class="pf-edit" id="ppAddM"><summary>Add a way to reach them</summary>
         <div class="row2 stack"><div><label class="f" for="ppMKind">What</label><select id="ppMKind">${LEAD_MKIND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
           <div><label class="f" for="ppMLabel">Platform <span class="opt">(for social)</span></label><input type="text" id="ppMLabel" maxlength="60" list="ppSocial"><datalist id="ppSocial">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
@@ -11346,14 +11361,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="ppONote">Anything else</label><input type="text" id="ppONote" maxlength="1000">
         <div class="toolbar"><button class="btn primary" type="button" id="ppOSave">Add</button></div></details>
       ${o.page ? profPersonMoreHTML(c) : ''}
+      ${o.lead ? `<p class="small pp-kept" id="ppKept">${plink('people/' + c.id, 'Every change is kept on their page')}</p>` : ''}
     </section>`;
   }
-  // on people/<id> only: who is around them, the touches with them, and their leads
+  // on people/<id> only: who is around them (072: added and taken off here too), the touches with them, their leads, and every change
+  // kept (072), with Undo
   function profPersonMoreHTML(c) {
-    return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs">${c.around.map(r => `<li><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div></li>`).join('')}</ul>` : '<p class="small">None recorded. Add people around them from their lead.</p>'}
+    return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
+      <p class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></p>
+      <div class="pf-edit pp-ar" id="ppArBox" hidden>
+        <label class="f" for="ppArAs">Who are they</label><select id="ppArAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        <div class="chip-row" role="radiogroup" aria-label="Someone in People or someone new"><label class="chip"><input type="radio" name="ppArWho" value="people" checked>Someone in People</label><label class="chip"><input type="radio" name="ppArWho" value="new">Someone new</label></div>
+        <div id="ppArPeople"><label class="f" for="ppArQ">Find them in People</label><input type="search" id="ppArQ" maxlength="100" autocomplete="off" placeholder="Type part of their name"><ul class="needs pp-arlist" id="ppArList"></ul></div>
+        <div id="ppArNew" hidden><label class="f" for="ppArName">Name</label><input type="text" id="ppArName" maxlength="200" autocomplete="off">
+          <div class="row2 stack"><div><label class="f" for="ppArMob">Mobile <span class="opt">(optional)</span></label><input type="tel" id="ppArMob" maxlength="40" autocomplete="off"></div><div><label class="f" for="ppArEm">Email <span class="opt">(optional)</span></label><input type="email" id="ppArEm" maxlength="200" autocomplete="off"></div></div>
+          <div class="toolbar"><button class="btn primary" type="button" id="ppArAdd">Add</button></div><p class="small" id="ppArThem" hidden></p></div>
+        <div class="toolbar"><button class="btn link" type="button" id="ppArCancel">Cancel</button></div>
+      </div>
       <h3>Touches${(c.apVisits || []).length ? ' and appraisal visits' : ''}</h3>${leadTouchesHTML(c.touches || [], c.apVisits || [], { addr: true })}
       ${(c.goals || []).length > 1 && (c.touches || []).length ? `<p class="small pp-goalnote">Each touch is logged once and shows on all ${c.goals.length} goals.</p>` : ''}
-      ${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}`;
+      ${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}
+      ${ppChangesHTML(c)}`;
+  }
+  // 072: every change Tim made to them, newest first: the newest 10, then "Show the other <n>"; Undo on the newest change of each thing
+  function ppChangesHTML(c) {
+    const ch = c.changes || [], n = c.changes_total != null ? +c.changes_total : ch.length;
+    const row = x => `<li data-change="${esc(x.id)}"><div class="what"><span class="small">${esc(ppWhen(x.at))}</span><span>${esc(x.label)}</span></div><span class="needbtns">${x.can_undo ? `<button class="btn link" type="button" data-undo="${esc(x.id)}">Undo</button>` : x.undone ? '<span class="pill">Undone</span>' : ''}</span></li>`;
+    const top = ch.slice(0, 10), rest = ch.slice(10);
+    return `<details class="pf-edit" id="ppChanges"><summary>Changes ${n}</summary>
+      ${ch.length ? `<ul class="needs pp-changes">${top.map(row).join('')}</ul>${rest.length ? `<details class="pf-edit ld-fold" id="ppChMore"><summary>Show the other ${rest.length}</summary><ul class="needs pp-changes">${rest.map(row).join('')}</ul></details>` : ''}${n > ch.length ? `<p class="small">The newest ${ch.length} are shown here.</p>` : ''}`
+      : '<p class="small">No changes yet. Each change you make to them is kept here, with Undo.</p>'}
+      <p class="btn-note" id="ppChSaid" data-kind="ok" role="status" hidden></p></details>`;
   }
   // one line a touch: how, when, the line about it. 070: with the person's visits to an appraisal Tim sent, by date among them, marked as
   // theirs (o.who: their name, always on a lead page, so a co-owner's or a former owner's visit never reads as the lead's own person;
@@ -11386,25 +11424,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
-    // Tim changes the name on the person record only (agent_contact_save {name}); what they typed on the report stays as typed
-    const nb = $('#ppNameBtn'), nbox = $('#ppNameBox'), nin = $('#ppName'), nsv = $('#ppNameSave');
-    const nameShut = () => { if (!nbox) return; atBtn(nsv, ''); nbox.hidden = true; nb.setAttribute('aria-expanded', 'false'); nb.hidden = false; };
-    if (nb && nbox) {
-      nb.addEventListener('click', () => { atBtn(nsv, ''); atBtn(nb, ''); nbox.hidden = false; nb.hidden = true; nb.setAttribute('aria-expanded', 'true'); nin.focus(); nin.select(); });
-      $('#ppNameCancel').addEventListener('click', () => { nin.value = c.name || ''; nameShut(); });
-      nsv.addEventListener('click', async () => {
-        const nm = nin.value.replace(/\s+/g, ' ').trim();
-        if (!nm) return atBtn(nsv, 'Add their name first.', 'err');
-        if (nm === (c.name || '')) return nameShut();
-        if (await leadCall(nsv, 'agent_contact_save', { p_contact: c.id, p: { name: nm } })) Promise.resolve(redraw()).then(() => atBtn($('#ppNameBtn'), 'Name saved.', 'ok')); });   // shown at the redrawn Change name button (the shut field is gone after the redraw)
-    }
+    ppEditWire(c, redraw);   // 072: the pens and their editors, people around them, the Changes fold
     const ms = $('#ppMSave'); if (ms) ms.addEventListener('click', async () => {
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
       const r = await leadCall(ms, 'agent_contact_method', { p_contact: c.id, p: { kind: $('#ppMKind').value, label: $('#ppMLabel').value.trim(), value: $('#ppMValue').value.trim(), got, where: got === 'found' ? $('#ppMWhere').value.trim() : '' } });
       if (r) redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.'); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
-    $$('[data-mrm]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: b.dataset.mrm } })) redraw('Removed.'); }));
     const sv = $('#ppSave'); if (sv) sv.addEventListener('click', async () => {
       const seller = { type: 'seller', motivation: $('#ppMot').value.trim(), timeframe: $('#ppTime').value.trim(), price_expectation: num($('#ppHope').value) };
       const buyer = { type: 'buyer', price_min: num($('#ppMin').value), price_max: num($('#ppMax').value), suburbs: $('#ppAreas').value.split(',').map(s => s.trim()).filter(Boolean), bedrooms_min: num($('#ppBeds').value), note: $('#ppWish').value.trim() };
@@ -11417,6 +11443,137 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const r = await leadCall(os, 'agent_contact_owns', { p_contact: c.id, p: { address: $('#ppOAddr').value, current: $('#ppONow').checked, started_on: $('#ppOFrom').value, ended_on: $('#ppOTo').value, notes: $('#ppONote').value.trim() } });
       if (r) redraw('Added.'); });
     $$('[data-ownrm]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } if (await leadCall(b, 'agent_contact_owns', { p_contact: c.id, p: { remove: true, id: b.dataset.ownrm } })) redraw('Removed.'); }));
+  }
+  // 072: the pens. One editor open at a time, in place under its fact; Cancel, Escape or the same pen again close it. Saved: the panel is
+  // drawn again and "Saved." shows at that fact. Refusals show in place in the database's own words; one naming another person's record
+  // links there. Notes and what they want keep their editor (the pens open it). On people/<id>: people around them and the Changes fold.
+  function ppEditWire(c, redraw) {
+    const card = $('#ppCard'); if (!card) return;
+    const who = c.name || '', pen1 = key => $(`[data-pen="${key}"]`, card);
+    const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
+    const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
+    const copiedMsg = (list, verb) => (list || []).length ? `${verb}. Also changed on the property file for ${andList(list)}.` : verb + '.';
+    const whoLink = el => { const e = leadCall.last, m = e && /^person:([0-9a-f-]{36})$/i.exec(String(e.details || '')); if (!el) return; el.hidden = !m; el.innerHTML = m ? plink('people/' + m[1], 'Open their page') : ''; };
+    const bar = (id, extra) => `<div class="toolbar"><button class="btn primary" type="button" id="${id}">Save</button>${extra || ''}<button class="btn link" type="button" data-edcancel>Cancel</button></div>`;
+    const chips = (name, list, cur, label) => `<div class="chip-row" role="radiogroup" aria-label="${esc(label)}">${list.map(([k, t]) => `<label class="chip"><input type="radio" name="${name}" value="${k}"${cur === k ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>`;
+    const picked = (box, name) => (box.querySelector(`input[name="${name}"]:checked`) || {}).value || '';
+    const askHTML = (r, yes) => `<div class="card note tight pp-ask"><p class="small" style="margin:0 0 6px">Change the email ${who ? `<span translate="no">${esc(who)}</span> signs` : 'they sign'} in with? From now on their sign-in and emails use the new one. Nothing is sent to them.</p>${r.sent_appraisal ? '<p class="small" style="margin:0 0 6px">An appraisal you sent to the old email won\'t open after this. Send it again if they still need it.</p>' : ''}<div class="toolbar" style="margin:0"><button class="btn primary" type="button" ${yes}>Yes, change it</button><button class="btn link" type="button" data-askno="1">Cancel</button></div></div>`;
+    let open = null;
+    const shut = () => { if (!open) return null; const p = open.pen; open.box.remove(); p.setAttribute('aria-expanded', 'false'); open = null; return p; };
+    const edit = (pen, html, wire) => {
+      const was = shut(); if (was === pen) return pen.focus();   // the same pen again closes it
+      const box = document.createElement('div'); box.className = 'pf-fact w pp-ed'; box.id = 'ppEd'; box.setAttribute('role', 'group'); box.setAttribute('aria-label', pen.getAttribute('aria-label'));
+      box.innerHTML = html; pen.closest('.pf-fact').insertAdjacentElement('afterend', box); pen.setAttribute('aria-expanded', 'true'); open = { box, pen };
+      const close = () => { shut(); pen.focus(); };
+      box.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); close(); } });
+      $$('[data-edcancel]', box).forEach(b => b.addEventListener('click', close));
+      wire(box, close);
+      const f = box.querySelector('input[type="radio"]:checked') || box.querySelector('input,textarea,select,button'); if (f) f.focus();
+    };
+    // names: with no first and last name stored, the shown name split (the last word is the last name)
+    const split = () => { if (c.first_name || c.last_name) return [c.first_name || '', c.last_name || ''];
+      const w = String(c.name || '').trim().split(/\s+/).filter(Boolean); return w.length > 1 ? [w.slice(0, -1).join(' '), w[w.length - 1]] : [w[0] || '', '']; };
+    const namesHTML = () => { const [f, l] = split(), files = c.on_files || [], inp = (id, v) => `<input type="text" id="${id}" maxlength="200" autocomplete="off" value="${esc(v || '')}">`;
+      return `${c.typed_name ? `<div class="card note tight pp-typed"><p class="small" style="margin:0">From the sales report: they typed "<span translate="no">${esc(c.typed_name)}</span>". That stays on their report.</p></div>` : ''}
+        <div class="row2 stack"><div><label class="f" for="ppNFirst">First name</label>${inp('ppNFirst', f)}</div><div><label class="f" for="ppNLast">Last name</label>${inp('ppNLast', l)}</div></div>
+        <label class="f" for="ppNPref">Likes to be called</label>${inp('ppNPref', c.preferred_name)}
+        <label class="f" for="ppNLegal">Legal name <span class="opt">(as on their ID, for paperwork)</span></label>${inp('ppNLegal', c.legal_name)}
+        <label class="f" for="ppNFirm">Firm <span class="opt">(for lawyers and agents)</span></label>${inp('ppNFirm', c.organisation_name)}
+        ${files.length ? `<p class="small pp-files">A legal name or a name to call them by also goes on the property file for <span translate="no">${esc(andList(files))}</span>. Signed paperwork keeps what was signed.</p>` : ''}
+        ${bar('ppNSave')}`; };
+    $$('[data-pen="names"]', card).forEach(pen => pen.addEventListener('click', () => edit(pen, namesHTML(), box => {
+      const sv = $('#ppNSave', box); sv.addEventListener('click', async () => {
+        const v = id => $('#' + id, box).value.replace(/\s+/g, ' ').trim();
+        const r = await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { names: { first: v('ppNFirst'), last: v('ppNLast'), preferred: v('ppNPref'), legal: v('ppNLegal'), firm: v('ppNFirm') } } });
+        if (r) said('names', copiedMsg(r.copied_to, 'Saved')); }); })));
+    // temperature: Tim's to set
+    const tp = pen1('temp'); if (tp) tp.addEventListener('click', () => edit(tp, chips('ppTempV', Object.entries(LEAD_TEMP), c.temperature || 'dormant', 'Temperature') + bar('ppTSave'), box => {
+      const sv = $('#ppTSave', box); sv.addEventListener('click', async () => { if (await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { temperature: picked(box, 'ppTempV') } })) said('temp', 'Saved.'); }); }));
+    // how you met: a chip, an optional date and note; Clear takes it off
+    const hp = pen1('how'); if (hp) hp.addEventListener('click', () => edit(hp, chips('ppHowV', PP_HOW, c.how_met || '', 'How you met')
+      + `<div class="row2 stack"><div><label class="f" for="ppHowOn">When <span class="opt">(optional)</span></label><input type="date" id="ppHowOn" value="${esc(c.met_on ? String(c.met_on).slice(0, 10) : '')}"></div><div><label class="f" for="ppHowNote">A note <span class="opt">(optional)</span></label><input type="text" id="ppHowNote" maxlength="200" autocomplete="off" value="${esc(c.how_met_note || '')}"></div></div>`
+      + bar('ppHSave', c.how_met ? '<button class="btn ghost" type="button" id="ppHClear">Clear</button>' : ''), box => {
+      const sv = $('#ppHSave', box), cl = $('#ppHClear', box);
+      sv.addEventListener('click', async () => { const h = picked(box, 'ppHowV'); if (!h) return atBtn(sv, 'Choose how you met.', 'err');
+        if (await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { how_met: { how: h, on: $('#ppHowOn', box).value, note: $('#ppHowNote', box).value.trim() } } })) said('how', 'Saved.'); });
+      if (cl) cl.addEventListener('click', async () => { if (await leadCall(cl, 'agent_contact_save', { p_contact: c.id, p: { how_met: { how: null } } })) said('how', 'Cleared.'); }); }));
+    // emails from you: Yes, No or Not asked, with how they told you and when (today by default). Nothing is sent anywhere.
+    const cp = pen1('consent'); if (cp) cp.addEventListener('click', () => { const cs = c.marketing_consent || 'unknown';
+      edit(cp, chips('ppConV', PP_YES, cs, 'Emails from you')
+        + `<div id="ppConMore"${cs === 'unknown' ? ' hidden' : ''}><div class="row2 stack"><div><label class="f" for="ppConHow">How they told you</label><input type="text" id="ppConHow" maxlength="200" autocomplete="off" value="${esc(cs === 'unknown' ? '' : c.consent_source || '')}"></div><div><label class="f" for="ppConOn">When</label><input type="date" id="ppConOn" value="${esc(c.consent_at && cs !== 'unknown' ? nzDayOf(c.consent_at) : nzDayOf(Date.now()))}"></div></div></div>
+          <p class="small">Nothing is sent, and nothing goes to ActivePipe or LockedOn by itself.</p>` + bar('ppCSave'), box => {
+        $$('input[name="ppConV"]', box).forEach(r => r.addEventListener('change', () => { $('#ppConMore', box).hidden = picked(box, 'ppConV') === 'unknown'; }));
+        const sv = $('#ppCSave', box); sv.addEventListener('click', async () => { const st = picked(box, 'ppConV');
+          if (await leadCall(sv, 'agent_contact_save', { p_contact: c.id, p: { consent: st === 'unknown' ? { state: st } : { state: st, how: $('#ppConHow', box).value.trim(), on: $('#ppConOn', box).value } } })) said('consent', 'Saved.'); }); }); });
+    // a way to reach them: its value (and platform), Main, Opted out, Remove. A sign-in email says so first, and asks before it changes.
+    (c.methods || []).forEach(m => { const pen = pen1('m:' + m.id); if (!pen) return;
+      pen.addEventListener('click', () => edit(pen, `${m.signin ? `<div class="card okc tight pp-signin"><p class="small" style="margin:0">${who ? `<span translate="no">${esc(who)}</span> signs` : 'They sign'} in with this email. It opens their pages for <span translate="no">${esc(andList(m.places || []))}</span>.</p></div>` : ''}
+        ${m.kind === 'social' ? `<div class="row2 stack"><div><label class="f" for="ppMEVal">Details</label><input type="text" id="ppMEVal" maxlength="300" autocomplete="off" value="${esc(m.value)}"></div><div><label class="f" for="ppMEPlat">Platform</label><input type="text" id="ppMEPlat" maxlength="60" list="ppSocial" value="${esc(m.label || '')}"></div></div>`
+          : `<label class="f" for="ppMEVal">${esc(mkind(m))}</label><input type="${m.kind === 'email' ? 'email' : ['mobile', 'phone'].includes(m.kind) ? 'tel' : 'text'}" id="ppMEVal" maxlength="300" autocomplete="off" value="${esc(m.value)}">`}
+        <div class="chip-row"><label class="chip"><input type="checkbox" id="ppMEMain"${m.is_primary ? ' checked disabled' : ''}>Main</label><label class="chip"><input type="checkbox" id="ppMEOut"${m.opted_out ? ' checked' : ''}>Opted out</label></div>
+        ${m.is_primary ? '<p class="small">This is the main one. It stays main until you make another one main.</p>' : ''}
+        ${bar('ppMESave', `<button class="btn link ld-rm" type="button" id="ppMERm" data-mrm="${esc(m.id)}">Remove</button>`)}
+        <div id="ppMEAsk" hidden></div><p class="small" id="ppMEWho" hidden></p>`, (box, close) => {
+        const sv = $('#ppMESave', box), rm = $('#ppMERm', box), ask = $('#ppMEAsk', box);
+        const go = async (btn, confirm) => {
+          const val = $('#ppMEVal', box).value.trim(), plat = m.kind === 'social' ? $('#ppMEPlat', box).value.trim() : null, main = $('#ppMEMain', box).checked && !m.is_primary, out = $('#ppMEOut', box).checked;
+          const ed = val !== m.value || (plat != null && plat !== (m.label || ''));
+          if (!ed && !main && out === !!m.opted_out) return close();
+          let copied = [];
+          if (ed) {
+            const r = await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { edit: Object.assign({ id: m.id, value: val }, plat != null ? { label: plat } : {}, confirm ? { confirm: true } : {}) } });
+            if (!r) return whoLink($('#ppMEWho', box));
+            if (r.needs_confirm) { ask.hidden = false; ask.innerHTML = askHTML(r, 'id="ppMEYes"');
+              const y = $('#ppMEYes', box); y.addEventListener('click', () => go(y, true)); $('[data-askno]', ask).addEventListener('click', () => { ask.hidden = true; ask.innerHTML = ''; sv.focus(); }); y.focus(); return; }
+            copied = r.copied_to || []; }
+          if (main && !(await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { main: { id: m.id } } }))) return;
+          if (out !== !!m.opted_out && !(await leadCall(btn, 'agent_contact_method', { p_contact: c.id, p: { opt_out: { id: m.id, on: out } } }))) return;
+          said('m:' + m.id, copiedMsg(copied, 'Saved')); };
+        sv.addEventListener('click', () => { $('#ppMEWho', box).hidden = true; go(sv, false); });
+        rm.addEventListener('click', async () => { if (rm.dataset.sure !== '1') { rm.dataset.sure = '1'; rm.textContent = 'Tap again to remove'; return; }
+          const r = await leadCall(rm, 'agent_contact_method', { p_contact: c.id, p: { remove: true, id: m.id } });
+          if (r) redraw((r.copied_to || []).length ? `Removed. Also taken off the property file for ${andList(r.copied_to)}.` : 'Removed.'); }); })); });
+    // notes and what they want: their editor as before, opened by the pens (or "+ Add what they want")
+    const ed = $('#ppEdit');
+    const notesOpen = t => { if (!ed) return; shut(); ed.open = true; const f = t === 'seller' ? $('#ppMot') : t === 'buyer' ? $('#ppMin') : $('#ppNotes'); ed.scrollIntoView({ block: 'nearest' }); if (f) f.focus(); };
+    $$('[data-pen="notes"],[data-pen^="want:"]', card).forEach(b => b.addEventListener('click', () => notesOpen(b.dataset.pen.split(':')[1])));
+    const aw = $('#ppAddWant'); if (aw) aw.addEventListener('click', () => notesOpen('seller'));
+    if (ed) ed.addEventListener('toggle', () => $$('.pp-pen[aria-controls="ppEdit"]', card).forEach(b => b.setAttribute('aria-expanded', String(ed.open))));
+    // people around them (people/<id>): someone in People (the list People already loads) or someone new; Remove asks twice
+    const ag = $('#ppArGo'), abox = $('#ppArBox');
+    if (ag && abox) {
+      let people = null; const list = $('#ppArList'), q = $('#ppArQ'), taken = new Set([c.id].concat((c.around || []).map(r => r.other_id)));
+      const draw = () => { if (!people) { list.innerHTML = '<li class="small">Loading...</li>'; return; }
+        const t = q.value.trim().toLowerCase(), hits = people.filter(x => okId(x.id) && !taken.has(x.id) && (!t || String(x.name || '').toLowerCase().includes(t))).slice(0, 8);
+        list.innerHTML = hits.length ? hits.map(x => `<li><button class="btn link pp-arpick" type="button" data-arpick="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button></li>`).join('') : `<li class="small">${t ? 'Nobody in People by that name. Try Someone new.' : 'Nobody else in People yet.'}</li>`; };
+      const shutAr = () => { abox.hidden = true; ag.setAttribute('aria-expanded', 'false'); ag.focus(); };
+      const add = async (btn, p) => { const r = await leadCall(btn, 'agent_person_around', { p_contact: c.id, p: Object.assign({ as: $('#ppArAs').value }, p) }); if (!r) return false;
+        Promise.resolve(redraw()).then(() => { const b = $('#ppArGo'); if (b) atBtn(b, 'Added to people around them.', 'ok'); }); return true; };
+      ag.addEventListener('click', async () => { if (!abox.hidden) return shutAr(); shut(); abox.hidden = false; ag.setAttribute('aria-expanded', 'true'); $('#ppArAs').focus();
+        if (!people) { draw(); try { const { data, error } = await sb.rpc('agent_people'); people = !error && Array.isArray(data) ? data : []; } catch (_) { people = []; } draw(); } });
+      $('#ppArCancel').addEventListener('click', shutAr);
+      abox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); shutAr(); } });
+      $$('input[name="ppArWho"]', abox).forEach(r => r.addEventListener('change', () => { const nw = picked(abox, 'ppArWho') === 'new'; $('#ppArNew').hidden = !nw; $('#ppArPeople').hidden = nw; }));
+      q.addEventListener('input', draw);
+      abox.addEventListener('click', e => { const b = e.target.closest('[data-arpick]'); if (b && !b.disabled) add(b, { contact_id: b.dataset.arpick }); });
+      const ad = $('#ppArAdd'), them = $('#ppArThem');
+      ad.addEventListener('click', async () => { them.hidden = true; them.innerHTML = '';
+        if (await add(ad, { name: $('#ppArName').value.trim(), mobile: $('#ppArMob').value.trim(), email: $('#ppArEm').value.trim() })) return;
+        const e = leadCall.last, mm = e && /^person:([0-9a-f-]{36})$/i.exec(String(e.details || ''));   // someone like this already: offer them
+        if (mm) { them.hidden = false; them.innerHTML = `<button class="btn link" type="button" data-arpick="${esc(mm[1])}">Add them from People instead</button> · ${plink('people/' + mm[1], 'Open their page')}`; } });
+    }
+    $$('[data-arrm]', card).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+      if (await leadCall(b, 'agent_person_around', { p_contact: c.id, p: { remove: true, id: b.dataset.arrm } })) Promise.resolve(redraw()).then(() => { const g = $('#ppArGo'); if (g) atBtn(g, 'Taken off people around them.', 'ok'); }); }));
+    // the Changes fold: Undo (a sign-in email asks again first); the fold stays open after, with what was done
+    const undo = async (b, confirm) => { const id = b.dataset.undo;
+      const r = await leadCall(b, 'agent_person_change_undo', { p_change: id, p_confirm: !!confirm }, 'Undoing...'); if (!r) return;
+      if (r.needs_confirm) { const li = b.closest('li'); let a = li.nextElementSibling;
+        if (!a || !a.classList.contains('pp-chask')) { a = document.createElement('li'); a.className = 'pp-chask'; li.insertAdjacentElement('afterend', a); }
+        a.innerHTML = askHTML(r, `data-undo="${esc(id)}" data-undoyes="1"`);
+        const y = $('[data-undoyes]', a); y.addEventListener('click', () => undo(y, true)); $('[data-askno]', a).addEventListener('click', () => { a.remove(); b.focus(); }); y.focus(); return; }
+      Promise.resolve(redraw()).then(() => { const f = $('#ppChanges'); if (f) f.open = true; const s = $('#ppChSaid'), msg = (r.copied_back || []).length ? `Undone. Also put back on the property file for ${andList(r.copied_back)}.` : 'Undone.';
+        if (s) { s.hidden = false; s.textContent = msg; } else toast(msg); }); };
+    $$('[data-undo]', card).forEach(b => b.addEventListener('click', () => undo(b, false)));
   }
 
   // 061: "Same person?" (Tim: a possible match always waits for his tap; nothing joins two people by itself). One compact row: the
