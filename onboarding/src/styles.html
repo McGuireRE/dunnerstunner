@@ -2198,6 +2198,23 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-touches li { padding: 3px 0; overflow-wrap: anywhere; }
 .ld-rm { padding: 0 !important; min-height: 0 !important; font-size: 14px; }
 .ld-how { font-weight: 400; }
+/* 072: the person panel's pens. One small pen at the right of each fact it can change; its editor opens in place under the fact */
+.pp-f { position: relative; padding-right: 44px; }
+.pp-pen { position: absolute; right: -8px; top: 50%; transform: translateY(-50%); display: inline-grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--accent); cursor: pointer; }
+.pp-pen:hover, .pp-pen[aria-expanded="true"] { background: var(--accent-soft); }
+.pp-pen:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.pp-f .btn-note { margin: 4px 0 0; }
+.pp-ed { padding: 8px 0 12px; }
+.pp-ed .card { margin: 0 0 8px; }
+.pp-ed input[type="text"], .pp-ed input[type="email"], .pp-ed input[type="tel"], .pp-ed input[type="date"] { width: 100%; min-width: 0; box-sizing: border-box; }
+.pp-tag { margin: 0 0 0 4px; }
+.pp-argo, .pp-kept { margin: 8px 0 0; }
+.pp-addwant { align-self: flex-start; margin: 0; }
+.pp-addwant .btn.link { text-align: left; }
+.pp-arlist { max-height: 280px; overflow-y: auto; }
+.pp-arlist .btn.link, .pp-argo .btn.link, .pp-addwant .btn.link { min-height: 44px; }
+.pp-changes .what > .small { display: block; }
+.pp-chask { display: block !important; }
 #ldTouches h2 { font-size: 17px; margin: 8px 0 0; }
 /* 060: works with no signal. The one line at the top while the portal is open with no signal; quick captures kept on this phone */
 .off-bar { max-width: 640px; margin: 8px auto 0; padding: 6px max(16px, env(safe-area-inset-right, 0px)) 6px max(16px, env(safe-area-inset-left, 0px)); font-size: 14px; font-weight: 600; color: var(--warn); background: var(--warn-soft); box-sizing: border-box; overflow-wrap: anywhere; }

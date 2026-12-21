@@ -188,35 +188,39 @@ const seed = () => ({
           && fs2.includes('stopped (you stopped texts to this number ') && !(await p.$('#ldReport [data-rstxstop]')), '(review) Tim\'s stop: noted for each number, the requests stopped, the fold says so: ' + fs2);
         await p.screenshot({ path: 'sales_report_lead_texts_stopped_light.png', fullPage: true });
       }
-      // Tim changes the person's name from the panel: the person record takes it, the report's own words stay as typed
+      // Tim changes the person's name from the panel (072: the pen on Name opens the name editor in place): the person record takes it,
+      // the report's own words stay as typed, and the editor says so
       {
         await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
-        expect(await p.textContent('#ppNameBtn') === 'Change name' && await p.$eval('#ppNameBox', e => e.hidden), scheme + ': name: a "Change name" button, the field shut');
-        expect(await p.$('#ppAddM') && await p.$('#ppMSave') && await p.$('[data-mrm="M1"]'), scheme + ': phone and email can still be added and removed on the panel');
-        await p.click('#ppNameBtn');
-        expect(await p.inputValue('#ppName') === 'Robin Rbtest', scheme + ': name: the field is filled with the current name');
-        await p.fill('#ppName', '   '); await p.click('#ppNameSave'); await p.waitForTimeout(300);
+        expect(!!(await p.$('#ppCard [data-pen="names"][aria-label="Change name"]')) && !(await p.$('#ppEd')) && !(await p.$('#ppNameBtn')), scheme + ': name: a pen on Name, no editor open (the old Change name button is gone)');
+        expect(await p.$('#ppAddM') && await p.$('#ppMSave') && await p.$('[data-pen="m:M1"]'), scheme + ': phone and email can still be added, and each changed with its pen');
+        await p.click('#ppCard [data-pen="names"][aria-label="Change name"]');
+        expect(await p.inputValue('#ppNFirst') === 'Robin' && await p.inputValue('#ppNLast') === 'Rbtest', scheme + ': name: the shown name split into first and last: ' + await p.inputValue('#ppNFirst') + '/' + await p.inputValue('#ppNLast'));
+        expect((await txt(p, '#ppEd')).includes('From the sales report: they typed "Robin Rbtest". That stays on their report.'), scheme + ': name: the typed-name note: ' + await txt(p, '#ppEd'));
+        await p.fill('#ppNFirst', '   '); await p.fill('#ppNLast', ''); await p.click('#ppNSave'); await p.waitForTimeout(300);
         const dbE = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
-        expect(dbE.crm_contacts.find(x => x.id === 'C1').display_name === 'Robin Rbtest' && /Add their name/.test(await txt(p, '#ppNameBox')), scheme + ': name: an empty name is refused and nothing changes: ' + await txt(p, '#ppNameBox'));
-        const mockRefused = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); const r = await sb.rpc('agent_contact_save', { p_contact: 'C1', p: { name: '  ' } }); return r.error && r.error.message; });
-        expect(/Add their name/.test(mockRefused || ''), scheme + ': name: the database refuses an empty name too: ' + mockRefused);
-        await p.click('#ppNameCancel'); await p.click('#ppNameBtn');
-        expect(!/Add their name first/.test(await txt(p, '#ppNameBox')) && await p.inputValue('#ppName') === 'Robin Rbtest', scheme + ': name: Cancel then Change name again: no old error left, the current name back: ' + await txt(p, '#ppNameBox'));
-        await p.fill('#ppName', 'Robyn Rbchanged');
-        expect(!(await side(p)), scheme + ': name: field open, no sideways scroll at 390');
+        expect(dbE.crm_contacts.find(x => x.id === 'C1').display_name === 'Robin Rbtest' && /Add their name/.test(await txt(p, '#ppEd')), scheme + ': name: an empty name is refused and nothing changes: ' + await txt(p, '#ppEd'));
+        const mockRefused = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); const r = await sb.rpc('agent_contact_save', { p_contact: 'C1', p: { name: '  ' } }); const r2 = await sb.rpc('agent_contact_save', { p_contact: 'C1', p: { names: { first: ' ', last: '' } } }); return [r.error && r.error.message, r2.error && r2.error.message].join('|'); });
+        expect(/^Add their name\|Add their name$/.test(mockRefused || ''), scheme + ': name: the database refuses an empty name too: ' + mockRefused);
+        await p.click('#ppEd [data-edcancel]'); await p.click('#ppCard [data-pen="names"][aria-label="Change name"]');
+        expect(!/Add their name/.test(await txt(p, '#ppEd')) && await p.inputValue('#ppNFirst') === 'Robin', scheme + ': name: Cancel then the pen again: no old error left, the current name back: ' + await txt(p, '#ppEd'));
+        await p.fill('#ppNFirst', 'Robyn'); await p.fill('#ppNLast', 'Rbchanged');
+        expect(!(await side(p)), scheme + ': name: editor open, no sideways scroll at 390');
         await p.screenshot({ path: 'sales_report_lead_name_open_' + scheme + '.png', fullPage: true });
-        await p.click('#ppNameSave'); await p.waitForFunction(() => document.body.innerText.includes('Name saved.')); await p.waitForTimeout(500);
-        expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && await p.$eval('#ppNameBox', e => e.hidden), scheme + ': name: the panel shows the new name and "Name saved."');
-        expect(await p.evaluate(() => { const n = document.getElementById('bn-ppNameBtn'); return !!n && !n.hidden && n.textContent.includes('Name saved.'); }), scheme + ': name: "Name saved." shows at the Change name button');
+        await p.click('#ppNSave'); await p.waitForFunction(() => { const t = document.querySelector('#ppCard [data-fact="names"]'); return t && t.innerText.includes('Saved.'); }); await p.waitForTimeout(300);
+        expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && !(await p.$('#ppEd')), scheme + ': name: the panel shows the new name, the editor shut');
+        expect(await p.evaluate(() => { const n = document.querySelector('#ppCard [data-fact="names"] .btn-note'); return !!n && !n.hidden && n.textContent === 'Saved.'; }), scheme + ': name: "Saved." shows at the Name tile');
         const after = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
-        expect(after.crm_contacts.find(x => x.id === 'C1').display_name === 'Robyn Rbchanged', scheme + ': name: the person record has it');
+        const c1 = after.crm_contacts.find(x => x.id === 'C1');
+        expect(c1.display_name === 'Robyn Rbchanged' && c1.first_name === 'Robyn' && c1.last_name === 'Rbchanged', scheme + ': name: the person record has it, first and last too');
+        expect((after.crm_contact_changes || []).some(x => x.contact_id === 'C1' && x.what === 'names' && x.label === 'Name: Robin Rbtest to Robyn Rbchanged'), scheme + ': name: the change is kept');
         const su = after.report_signups.find(x => x.id === 'S1');
         expect(su.first_name === 'Robin' && su.last_name === 'Rbtest' && su.email === 'rb-robin@example.com', scheme + ': name: report_signups untouched');
         expect(/Robin Rbtest/.test(await txt(p, '#ldReport')), scheme + ': name: "From the sales report" still shows what they typed: ' + await txt(p, '#ldReport'));
         expect(!(await side(p)), scheme + ': name: saved, no sideways scroll at 390');
         await p.screenshot({ path: 'sales_report_lead_name_saved_' + scheme + '.png', fullPage: true });
         await p.goto(PB + 'people/C1'); await p.waitForTimeout(1000);
-        expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && !!(await p.$('#ppNameBtn')), scheme + ': name: the person page shows the new name and the same control');
+        expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && !!(await p.$('#ppCard [data-pen="names"]')), scheme + ': name: the person page shows the new name and the same pen');
         expect(!(await side(p)), scheme + ': name: the person page, no sideways scroll at 390');
       }
       // nobody but Tim reads the sign-ups

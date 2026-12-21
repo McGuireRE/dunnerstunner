@@ -1575,3 +1575,34 @@ the unique index is still there), tests/appraisal-visits-standin.sql (live-shape
 (local only: two reads at the same moment make one visit, for the same copy, two versions and an email in capitals; eight together make
 one; two people make two without waiting; a control without the lock makes two), tests/appraisal-visits.test.js (the screens and the
 mock), tests/appraisal-notify-fn.test.js (the wording).
+
+## 072_contact_profiles.sql (Contact profiles: every contact fully editable, every change kept with Undo, 21 December 2026; written and tested on the local stand-in chain to 071 only, NOT applied)
+Additive. Plan: onboarding/CONTACT-PROFILES-PLAN.md (its "As built" section lists the choices made where the plan was silent).
+- `crm_contacts`: new nullable `how_met` (checked list of nine), `met_on` date, `how_met_note` (200 at most).
+- New `crm_contact_changes` (id, contact_id, at, by, what, target, label, before, after, copies, undo_of): one row per change Tim
+  makes to a person. RLS on, agent select only, no writes for anon or authenticated, rows never change (no_change() trigger).
+- Replaced from their live text (md5s in the file header), lines marked 072: `agent_contact_save` (names, temperature, how_met,
+  consent; every change logged; name copies onto linked current property_people rows whose link has no open doubt; the link is held as
+  matched_by 'tim' only while the copy is written, then its own match and doubt are put back),
+  `agent_contact_method` (edit with the sign-in confirm and copies, and main and opt_out in the same call; main, opt_out; remove for any
+  source except a sign-in email or an agreement in progress, a main one handing main to the oldest left; a person with qa_answers
+  rows asks the same confirm for an email not marked found), `agent_contact_owns` (logged), `lead_person_json` and `agent_person_get`
+  (full profile, is_primary, signin, answers and places per method, on_files, typed_name, changes, changes_total; can_undo is false
+  where the Undo would be refused for an email now on someone else's record, a legal name a linked row would fill again, or someone
+  taken off people around them who is archived now).
+- Emptying a legal name is refused while a row linked to them would fill it again on its next save (contact_legal_on_file): a current
+  property file row (a doubted one too) not from an appraisal, their lawyer details, or any agreement_people row linked to them through
+  person_links (signed or not, whatever the agreement's status: person_link_ap and agreement_person_after run on those too),
+  each with a name of one person (an empty legal name never counts); the refusal names the place ("the property file for", "the
+  lawyer details on the agreement for" or "the agreement for" an address). An email added or edited (and an
+  Undo giving one back) holds person_find's lock for that email ('lw0-person:' || email) with the person's rows, without waiting.
+- New, Tim's: `agent_person_around(p_contact, p)` (a new person with the very name of someone in People is asked about unless
+  p.new_anyway), `agent_person_change_undo(p_change, p_confirm default false)`, `agent_person_pick(p_q)` (read only: up to 20 people
+  in People of every kind by part of any name). Internal helpers (named in tests/contact-profiles-rollback.sql's newfns; live already has
+  its own contact_send and contact_mark_emailed, which 072 leaves alone) closed to everyone. Writers take their rows with nowait in one block (8 tries, about 2.4 s, then "Busy, try again").
+- Never written: agreement_people, offer signers, lawyer links, report_signups. A prelisting's contact_email changes only with Tim's
+  confirmed change of a sign-in email. No guard on signed records is touched.
+Tests: tests/contact-profiles-rollback.js/.sql (the whole migration in one block, ending in a raise; the live practice run reads
+tests/contact-profiles-practice.sql, built from it), tests/contact-profiles-standin.sql (live appraisal_snapshots and its guard, which the
+chain lacks), tests/contact-profiles-race.js (two sessions against the property file page and the lead page; controls deadlock),
+tests/contact-profiles.test.js (the screens and the mock).
