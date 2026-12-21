@@ -1582,12 +1582,16 @@ Additive. Plan: onboarding/CONTACT-PROFILES-PLAN.md (its "As built" section list
 - New `crm_contact_changes` (id, contact_id, at, by, what, target, label, before, after, copies, undo_of): one row per change Tim
   makes to a person. RLS on, agent select only, no writes for anon or authenticated, rows never change (no_change() trigger).
 - Replaced from their live text (md5s in the file header), lines marked 072: `agent_contact_save` (names, temperature, how_met,
-  consent; every change logged; name copies onto linked current property_people rows, link matched_by 'tim' first),
-  `agent_contact_method` (edit with the sign-in confirm and copies, main, opt_out, remove for any source except a sign-in email or an
-  agreement in progress), `agent_contact_owns` (logged), `lead_person_json` and `agent_person_get` (full profile, is_primary, signin and
-  places per method, on_files, typed_name, changes, changes_total).
-- New, Tim's: `agent_person_around(p_contact, p)`, `agent_person_change_undo(p_change, p_confirm default false)`. Internal helpers
-  contact_* closed to everyone. Writers take their rows with nowait in one block (8 tries, about 2.4 s, then "Busy, try again").
+  consent; every change logged; name copies onto linked current property_people rows whose link has no open doubt; the link is held as
+  matched_by 'tim' only while the copy is written, then its own match and doubt are put back),
+  `agent_contact_method` (edit with the sign-in confirm and copies, and main and opt_out in the same call; main, opt_out; remove for any
+  source except a sign-in email or an agreement in progress, a main one handing main to the oldest left; a person with qa_answers
+  rows asks the same confirm for an email not marked found), `agent_contact_owns` (logged), `lead_person_json` and `agent_person_get`
+  (full profile, is_primary, signin, answers and places per method, on_files, typed_name, changes, changes_total).
+- New, Tim's: `agent_person_around(p_contact, p)` (a new person with the very name of someone in People is asked about unless
+  p.new_anyway), `agent_person_change_undo(p_change, p_confirm default false)`, `agent_person_pick(p_q)` (read only: up to 20 people
+  in People of every kind by part of any name). Internal helpers (named in tests/contact-profiles-rollback.sql's newfns; live already has
+  its own contact_send and contact_mark_emailed, which 072 leaves alone) closed to everyone. Writers take their rows with nowait in one block (8 tries, about 2.4 s, then "Busy, try again").
 - Never written: agreement_people, offer signers, lawyer links, report_signups. A prelisting's contact_email changes only with Tim's
   confirmed change of a sign-in email. No guard on signed records is touched.
 Tests: tests/contact-profiles-rollback.js/.sql (the whole migration in one block, ending in a raise; the live practice run reads

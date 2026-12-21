@@ -245,3 +245,41 @@ Page
   inside the Notes tile. Even so the lead page grows from about 3.4 to 3.7 phone screens; the leads test's limit moves to 3.8, with
   the reason written beside it.
 - The "Add someone around them" form is put in on its first opening only, so its choices are not part of the card's text before that.
+
+Review fixes (21 December 2026, after the independent review; 072 still NOT applied). Each has a rollback check on the stand-in (and a
+control run against the earlier 072 showed each check failing there) and, where it shows on the page, a browser or mock check.
+- Must-fix 1, Tim's say only for the copy: a copy onto a property file row or a prelisting holds its link as matched_by 'tim' only while
+  the row is written (contact_pin), then puts the link's own matched_by, doubt, doubt_contact_id, resolved_at and resolved_by back
+  (contact_unpin), in names, email and phone copies, removals and Undo's copies back. A file row later reused for someone else moves to
+  them (their email never lands on the old person, and qa_mine for them stays false). Checks: "a file row reused for another person after
+  a name fix moves to that person", "after the copy each link's match is what it was".
+- Must-fix 2: Undo of an email change is refused, before any question, when the email it would take back is now on a current property
+  file row or open prelisting of theirs that the change did not copy to: "This email is now used for their property pages. Change it
+  there, or edit it here instead of undoing." Where the email only reads their answers (no file row), Undo asks the same question as an
+  edit instead (nothing on a file can be left behind), so that case is not refused.
+- Should-fix 3: the question now says what is true: "Change the email <Name> uses for their property pages? Emails and new sign-in links
+  will go to the new address. If they've already signed in with the old one, that sign-in still works. Nothing is sent to them." The
+  sent-appraisal line stays. user_id is never cleared.
+- Should-fix 4: a person with any qa_answers row: each email of theirs not marked found reads their answers (qa_mine), so changing it
+  asks the same question (answers: true), with "Their answers to your questions will open with the new address, not the old one." or,
+  with no file, "Change the email <Name> uses to see their answers to your questions? ...". The tile's note says "It opens their pages
+  for <address>, and their answers to your questions." or "It opens their answers to your questions." Removal is not refused for
+  answers alone (only for a file row or open prelisting, as before).
+- Should-fix 5: contact_pp_rows leaves out a link with doubt set and resolved_at null, so names and phone copies skip it and on_files
+  does not list it. Email copies still follow contact_signin (the row's email is what signs them in; leaving it would drift as in 2).
+- Should-fix 6: "Someone in People" now asks agent_person_pick(q) (read only, Tim only): up to 20 people not archived, of every kind, whose
+  name shown, legal name or name they like to be called holds the typed words, names starting with them first; the page shows 8, leaving
+  out them and anyone already around them, with "Lead"/"Contact" and their other names. agent_person_around refuses someone new whose
+  name (spaces and case aside) equals the name shown or legal name of someone in People: "There's already someone called <name>. Choose
+  them, or add a new person anyway." (ids in the detail, "people:<id>,<id>"); the page offers "Choose them", "Open their page" and "Add a
+  new person anyway" (p.new_anyway). A name with "&" is still "One person's name only" first.
+- Small: the rollback test names every 072 function exactly (and checks none was there before), so live's contact_send and
+  contact_mark_emailed stay in "no other function changed" and out of "helpers open to no one". Control characters in an edited value
+  and platform become spaces. Removing the main one makes the oldest left in its group the main one (kept in the change's before as
+  promoted); its Undo gives main back when that one is the only other main, otherwise the one put back is not main, so never two. An
+  undo can't be undone: "An undo can't be undone. Change it again instead." One Save on a way to reach them is one call (edit with main
+  and opt_out; one change row each; a pending question changes none of them). A yes or no that isn't one (remove, given_now, confirm,
+  opt_out, current, new_anyway) answers "Something in that request wasn't right" (contact_bool). The browser test adds a name made of
+  <, >, quotes and & shown as text on the tile, the typed-name note, the Changes label, the around list and the same-name question.
+- Also: the "Saving..." note under Save no longer stays up while the question is asked. The race test gives each new person around them
+  their own name (the same-name question would otherwise stop the second case, as it should).
