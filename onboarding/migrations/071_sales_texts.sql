@@ -785,11 +785,13 @@ create function public.report_texts_reply(p_reply text, p_from text, p_words tex
 declare g public.text_log; o public.text_log; fr text; w text := left(coalesce(p_words, ''), 1600); lid uuid; stop_ boolean; bare boolean; n int := 0; nums text[];
   via_ boolean := false;   -- (sixth review) matched only by its number (the fallback below)
   ids_ boolean := btrim(coalesce(p_message, '')) <> '' or btrim(coalesce(p_ref, '')) <> '';   -- (sixth review) it carried an id or reference
+  ref_ uuid;   -- (practice run on live) our reference as a uuid, cast only once it is one: inside a query PostgreSQL 17 may cast it first and fail
 begin
   if coalesce(p_reply, '') !~ '^[A-Za-z0-9._:-]{1,100}$' then raise exception 'Not a reply id'; end if;
+  if coalesce(p_ref, '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then ref_ := p_ref::uuid; end if;
   select * into o from public.text_log x where x.status not in ('reply', 'note')
      and ((coalesce(p_message, '') ~ '^[A-Za-z0-9._:-]{1,100}$' and x.provider_id = p_message)
-       or (coalesce(p_ref, '') ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' and x.id = p_ref::uuid))
+       or (ref_ is not null and x.id = ref_))
    order by x.created_at desc limit 1;
   select * into g from public.text_log where provider_id = p_reply and status = 'reply';
   -- (fourth review) a stop that matched none of our texts (some replies carry neither MessageMedia's id of our message nor our reference;
