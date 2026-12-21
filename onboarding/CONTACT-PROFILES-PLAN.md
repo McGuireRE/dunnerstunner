@@ -201,3 +201,43 @@ People around them with "+ Add someone around them", Touches, Leads, and a "Chan
   copies, that signed agreement_people rows and fingerprints are unchanged, that qa_mine follows the email change, the
   no_change guard on the log, grants, and lock behaviour; plus the two-session race test. Then a practice block for live
   that leaves nothing behind (run only after Tim's "ready").
+
+## As built (21 December 2026; branch claude/project-thread-gb9x1h; 072 NOT applied)
+
+Where the plan above is silent, the safest reading was taken:
+
+Database (072_contact_profiles.sql)
+- `names` wins over `name` when both are sent. display_name = first and last joined; empty first, last, preferred, legal and firm are
+  stored as null. The single `name` key still works and is logged as a 'names' change.
+- Copies go only for the field that changed: a legal name only when one is given (an emptied legal name leaves the file's), a name to
+  call them by whenever it changed (an emptied one writes '' on the file). The copies are written before the person, and the person's
+  names are put back after any copy (contact_keep_names), because the file row's trigger (person_link) refills an empty legal or
+  preferred name from the file.
+- A mobile or phone being edited takes its kind from the new number, both ways (a landline makes it a phone, an 02 number a mobile).
+- method_add is logged only when a new row is made (sending one they already have logs nothing). owns_add is logged when the link is
+  made or changed. A new person around them is a lead with lead_source 'tim'; the given mobile and email are added through lead_method
+  as given (to a matched person too, as agent_lead_person does). "Already there" is checked in both directions. A joint name is refused
+  ("One person's name only"). The doubt refusal carries "person:<id>" in the error detail, and the person made in that try is not kept.
+- Undo makes no new copies: it puts back each recorded copy only where that row still holds the value the change wrote and is still
+  linked to the person. Undo of "They've given me this now" is allowed (it goes back to found). Undo of a want that was first added
+  empties its fields (the row stays). Undo of Main puts the main mark back on the one that had it.
+- agent_contact_save and agent_contact_method always take the person's rows without waiting (contact_take), so a long hold elsewhere
+  answers "Busy, try again" after about 2.4 s. agent_contact_owns writes only its own link row and keeps its plain behaviour.
+- The log's time is clock_timestamp(), so several changes in one call stay in order. lead_person_json also gives on_files (the places a
+  name copy goes to); agent_person_get gives changes_total and typed_name as one string.
+- Known edges: a person with log rows can't be deleted (the log's no_change() trigger stops the cascade; nothing deletes people);
+  an insert with on conflict can still wait on another session's uncommitted insert of the same key (as everywhere today).
+
+Page
+- Notes and what they want keep their existing editor (the "Notes and what they want" fold); the pens on Notes and on a want, and
+  "+ Add what they want", open that fold and put the cursor in the right field, rather than moving it under the tile.
+- "Main" can't be cleared from a way to reach them (there is nothing to clear it to); its chip is ticked and fixed on the main one,
+  with a line saying it stays main until another is made main. "Main" shows on the main one even when it is the only one.
+- Remove for a way to reach them moved into its editor (tap twice). "Saved." shows at the first pen of that fact after the redraw;
+  with copies it says "Saved. Also changed on the property file for <address>." (and "Removed. Also taken off ..." for a number).
+- People around them: "Someone in People" filters the agent_people list (the 8 best matches; them and anyone already around them left
+  out). A doubt shows the function's words with "Add them from People instead" and a link to their page.
+- The Changes fold loads the newest 50; "The newest 50 are shown here" when there are more. Undo of a sign-in email uses the same
+  question and words as the edit. The lead page has no Changes fold, only "Every change is kept on their page".
+- The emails-from-you tile shows the New Zealand day of consent_at; its date field starts at today.
+- The PR 22 "Change name" button and box are gone; "Add a way to reach them" and "Add a property they own or owned" stay as they were.
