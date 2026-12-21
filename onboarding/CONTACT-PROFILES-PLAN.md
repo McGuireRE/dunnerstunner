@@ -1,0 +1,203 @@
+# Contact profiles: every contact fully editable (migration 072)
+
+Technical notes only. The one plan is Tim's central build plan (see CLAUDE.md): its In progress entry of 21 Dec 2026
+("Contact profiles: every contact fully editable"), and Tim's decisions of 21 Dec 8:25pm. Thread "Contact profiles 21Dec".
+
+Tim's words (21 Dec 2026, NZDT): 3:27pm "it looks like all contacts need the upgrade so that they are fully editable and
+have a full profile"; 8:25pm "All as recommended.  Build it" (to the nine storyboard questions); 8:34pm card "Start now, on
+its own branch". Storyboard: https://claude.ai/artifact/12AWosEQLDnVbt9r4Q9L3Q (project files contact-profiles/).
+
+His nine answers, as built here:
+1. Everyone in People gets it: leads, contacts, vendors, buyers, lawyers, offer signers. (Quiet List members are not in
+   People yet; not this job.)
+2. A pen beside each fact (the 3 Dec screen audit), not one big form.
+3. New facts as drawn: first and last name, what they like to be called, legal name, firm, temperature, how you met,
+   email permission (with how and when), a main phone and email, opted out. Plus today's notes, wants, what they own, and
+   people around them, now addable from the person page too.
+4. Details that came from a vendor's form, agreement, offer or lawyer link can be fixed on the person. Signed and sent
+   copies never change.
+5. Changing an email a vendor signs in with asks Tim to confirm first, and sends nothing.
+6. Lead or contact still changes only by "I've connected". Temperature is Tim's to set.
+7. Every change is kept, with Undo.
+8. Sales report readers keep seeing what they typed. Vendors see Tim's fixes on anything not yet signed.
+9. (Timing: superseded by his card, built now on its own branch.)
+
+## Checked against the code and the live database (read only, 21 Dec 2026, about 9pm)
+
+- 51 people (36 lead, 15 contact), all kind 'person'. agent_contact_save saves only display_name, notes and the two wants.
+- agent_contact_method removes only methods whose source is lead or tim; 19 methods come from agreement_people,
+  property_people, offer_signer or lawyer_link and can't be fixed or removed today.
+- temperature: all 'dormant', shown read only. Its four values (check constraint): dormant, warming, timeframe,
+  in_transaction; page labels LEAD_TEMP: Dormant, Warming, Has a timeframe, In a transaction. Use these four; the
+  storyboard's Hot/Warm/Cool were drawn before this check.
+- marketing_consent: all 'unknown' (values unknown, opted_in, opted_out), with consent_source and consent_at; never shown.
+  068 reads it: a report "yes" never overrides an earlier opted_out, and sets opted_in with source 'Dunedin sales report'.
+- first_name/last_name (7 set), preferred_name (2), legal_name (9), organisation_name (5), lead_source (51: the system
+  origin: lead, property_people, agreement_people, offer_signer, lawyer_link, sales_report). crm_contact_tags is empty.
+- People around them (crm_relationships) can only be added from a lead (agent_lead_person with an "as" part).
+- No draft agreement exists today (2 countersigned, 1 ended).
+- Vendor access reads property_people.email and user_id (is_property_party, repo_party, appraisal_vendor_ok,
+  qa_priorities_mine), open prelistings.contact_email (pl_mine, is_property_party), agreement_people.user_id, and the
+  person record's emails (qa_mine: any email on the person not marked found reads that person's own answers).
+- property_people is written by the property file page directly (legal_name, pref_name, email, phone, name_from 'agent').
+  Its trigger person_link_pp runs person_link on every change of names, email, phone, role or name_from. person_link keeps
+  the row on its person when the link's matched_by is 'tim', or when the email is already on that person and the name fits;
+  otherwise it re-matches (and may move the row to another person or flag a doubt).
+- appraisal_vendor_ok needs the signed-in email in the sealed snapshot's recipients AND on property_people (or an open
+  prelisting). So after a vendor's email changes, an appraisal already sent to the old email opens for neither address.
+- There is no history for a person. property_events (the shared property history) needs a property_id and is immutable;
+  shared_record_log is an error log. So 072 adds one small log for changes to a person (Records map row added first,
+  21 Dec 2026).
+
+## A. Database (072_contact_profiles.sql, additive; NOT applied)
+
+1. crm_contacts gains three nullable columns: `how_met text` (check: door_knocking, open_home, event, referral,
+   sales_report, online, letter, phone, other), `met_on date`, `how_met_note text` (check length <= 200).
+2. New table `crm_contact_changes` (one row per change Tim makes to a person): id uuid pk default gen_random_uuid(),
+   contact_id uuid not null references crm_contacts on delete cascade, at timestamptz not null default now(),
+   by text not null default '' (auth email, <= 254), what text not null (check: names, temperature, how_met, consent,
+   notes, want, method_add, method_edit, method_remove, method_main, method_opt_out, method_given, owns_add, owns_remove,
+   around_add, around_remove), target uuid (the method, link or relationship row, when there is one), label text not null
+   (<= 400; the plain line the page shows, e.g. "Name: S Ritchie to Sam Ritchie"), before jsonb not null default '{}',
+   after jsonb not null default '{}', copies jsonb not null default '[]' (each property_people or prelistings row this
+   change also wrote: table, id, field, old, new, address), undo_of uuid references crm_contact_changes (set on a row that
+   undid another). Index (contact_id, at desc). RLS on; agent select only; no insert, update, delete or truncate for anon or
+   authenticated; immutable (the existing no_change() trigger before update or delete, as property_events). Only the
+   security-definer functions below write it.
+3. `agent_contact_save(p_contact, p)` keeps its signature and every key it takes today (name, notes, want: quick capture
+   and the lead screens send these). New keys, each optional, each logged as its own change row when it changes something:
+   - `names`: {first, last, preferred, legal, firm}. display_name = trim(first || ' ' || last); refuse "Add their name"
+     if that is empty. Each field trimmed, control characters removed, <= 200. Saves first_name, last_name, preferred_name
+     (null when empty), legal_name (null when empty; refuse a joint name "A and B" / "A & B" with "One person's name
+     only", using person_joint), organisation_name. One change row 'names' with before/after objects of all five plus
+     display_name. Copies (answer 8): when legal or preferred changed, for each property_people row linked to this person
+     (person_links source property_people, contact_id = this person) whose role <> 'former' and whose property is not
+     removed: first set that link's matched_by = 'tim' (Tim's own say that the row is this person, so person_link keeps
+     it), then set legal_name = the new legal name with name_from = 'tim' (only when a legal name is given; an emptied
+     legal name leaves the file's name as it is) and pref_name = the new preferred name. Each copy recorded in the change
+     row's copies with the property's address. agreement_people, prelistings, offer signers and lawyer links are never
+     written (signed and sent copies stay; a prelisting's name is what the vendor typed). The sales report's typed name
+     (report_signups) is never written.
+   - `temperature`: one of the four values. Logged.
+   - `how_met`: {how, on, note}; how null clears all three. Logged.
+   - `consent`: {state: opted_in | opted_out | unknown, how, on}. unknown clears consent_source and consent_at. opted_in
+     or opted_out: consent_source = how (<= 200, may be empty), consent_at = on (a date, default today) as noon NZ time.
+     Logged. Nothing is sent and nothing goes to ActivePipe or LockedOn.
+   - Existing `name` (one field): still works (sets display_name only), now logged as 'names'.
+   - Existing `notes` and `want`: unchanged behaviour, now logged ('notes' with before/after text; 'want' with the want's
+     before/after fields).
+   - Nothing changes relationship (answer 6): lead to contact stays with agent_lead_connect.
+4. `agent_contact_method(p_contact, p)` keeps every existing key (add, given_now, remove) and adds:
+   - `edit`: {id, value, label}. Same checks as lead_method (kind kept; email lower-cased and checked; mobile/phone kind
+     follows the number as lead_method does). Refuse "They already have this" if the person already holds that value
+     under that kind. For an email: refuse "That email is on <name>'s record" (with that person's id in the error detail
+     or the returned json, so the page can link there) if a non-archived other person holds it. The method keeps its
+     source and got.
+   - `main`: {id} sets is_primary on it and clears it on the others of its group (email; mobile and phone together; else
+     its own kind).
+   - `opt_out`: {id, on: true|false} sets or clears opted_out_at.
+   - `remove` is now allowed for any source, except a sign-in email (below), which is refused: "<Name> uses this email
+     for their property pages. Change it to their new email instead, or take them off the property file."
+   - Sign-in email: an email whose value equals (lower) the email of a property_people row linked to this person with
+     role <> 'former' on a property that is not removed, or the contact_email of a prelisting linked to this person with
+     status <> 'closed'. Editing one needs `confirm: true`. Without it the function changes nothing and returns
+     {needs_confirm: 'signin', places: [addresses], sent_appraisal: true|false} (sent_appraisal: a sealed appraisal
+     snapshot of one of those properties lists the old email among its recipients). With confirm: the method's value
+     changes, then (after setting each link's matched_by = 'tim') each of those property_people.email and open
+     prelistings.contact_email values equal to the old email becomes the new one. Each copy recorded.
+   - An email on an agreement_people row of an agreement whose status is not countersigned, ended or cancelled, and that
+     row unsigned: refuse the edit and the removal with "<Name> has an agreement in progress for <address>. Change their
+     email on the agreement first." (None exist today; nothing here writes agreement_people.)
+   - Phone copies (answer 8): editing or removing a mobile or phone whose normalised value equals a linked current
+     property_people.phone (same rows as above) writes the new value (or '' on removal) there too, matched_by 'tim' first.
+   - Every call that changes something writes one change row (method_add, method_edit, method_remove, method_main,
+     method_opt_out, method_given), with the whole method row in before/after.
+5. `agent_contact_owns`: unchanged behaviour; add and remove are logged (owns_add, owns_remove, the link row in after or
+   before).
+6. New `agent_person_around(p_contact, p)`: p.as one of LEAD_AROUND's keys (partner, family, referred_by, lawyer,
+   neighbour, friend, other); either p.contact_id (someone already in People, not archived, not this person) or new
+   details {name, mobile, email} matched with person_find exactly as agent_lead_person does: a match by email with a name
+   that fits is that person; a doubt or a name that doesn't fit is refused with "There's already someone like this:
+   <name>. Choose them from People instead." (their id returned so the page can offer them). A new person is made as
+   agent_lead_person makes one (relationship 'lead', marketing 'unknown', lead_source 'tim'), with the given details
+   marked given. Inserts crm_relationships (from this person to them); a duplicate is "Already there". p.remove with
+   p.id removes a relationship row this person is on. Logged (around_add, around_remove).
+7. New `agent_person_change_undo(p_change uuid, p_confirm boolean default false)`: Undo for the newest change of its
+   thing only. A change can be undone when: it is not itself an undo, nothing has undone it yet, no later change on the
+   same person has the same what-group and target (names, temperature, how_met, consent and notes are each one thing;
+   a want is its type; methods, owns and around by target), and the current values still equal its after. Otherwise
+   refuse "This was changed again since. Undo the newer change first." It re-applies before through the same code paths
+   (so every check above applies, including the sign-in confirm, returned as needs_confirm when p_confirm is false), puts
+   each recorded copy back where the copy still holds the value this change wrote, and writes its own change row with
+   undo_of set and the label "Undid: <original label>". method_add undo removes the method; method_remove undo puts the
+   row back with its kind, value, label, source, got and found marks; around and owns likewise.
+8. `agent_person_get` and `lead_person_json` add: first_name, last_name, organisation_name, how_met, met_on, how_met_note,
+   consent_source, consent_at, lead_source, and per method is_primary and signin (true when it is a sign-in email, with
+   places). agent_person_get also adds `typed_name` (the newest report_signups row for this person: first and last name
+   as typed) and `changes`: the newest 50 change rows (id, at, by, what, label, undo_of, undone: an undo row exists for
+   it, can_undo as in 7). Around rows gain their relationship id.
+9. Locking (onboarding project memory, portal-db-locking): Tim's own taps lock leads, people and person links in opposite
+   orders. Every function above that writes more than the one person row (names with copies, method edit with copies,
+   around, undo) takes all its rows inside one begin ... exception when lock_not_available block with nowait, retries
+   with short jittered pauses (8 tries, about 2.4 s) and then raises "Busy, try again" (068's report_public_more is the
+   pattern). Recheck anything chosen by an unlocked read after locking. Prove it with a two-session race test on the local
+   stand-in with a control that does deadlock (onboarding/tests/sales-report-race.js is the template).
+10. Grants: each new or replaced function security definer, search_path public, is_agent() first, execute revoked from
+    public and anon, granted to authenticated as today's functions are. The guard trigger functions on signed records are
+    not touched. agreement_people is never written.
+
+## B. The person panel (profPersonHTML / profPersonWire; lead page and people/<id>)
+
+Phone first (390 px, no sideways scroll), light and dark, NZ English, no em dashes, plain warm words. Reuse the panel's
+pf-facts tiles; add one small pen button (aria-label "Change <fact>") at the right of each editable tile's value. Tapping
+a pen opens that fact's editor in place under the tile (one open at a time; Cancel and Escape close it; Save shows
+"Saved" at the tile after the redraw, as the name tweak does today). The current single "Change name" button and box
+(PR 22) are replaced by the name editor.
+
+Tiles, in order: Name; Likes to be called; Legal name; Firm (shown only when set; all four open the name editor);
+Lead or contact (no pen); Temperature; How you met ("Not noted" when empty); Emails from you ("Not asked", or "Yes, <how>,
+<date>" / "No, <how>, <date>"); each contact detail (as today, with "Main" as a small tag on the main one, "Opted out",
+and its given/found mark); Notes; what they want (as today). Then Everything they own (as today). On people/<id> only:
+People around them with "+ Add someone around them", Touches, Leads, and a "Changes" fold.
+
+- Name editor: First name, Last name, Likes to be called, Legal name ("as on their ID, for paperwork"), Firm ("for
+  lawyers and agents"). Prefilled from the record; with no first and last name stored, split the shown name: the last
+  word is the last name, the rest the first name (one word: first name only). When typed_name exists: a note card
+  "From the sales report: they typed "<typed>". That stays on their report." When the person is on a property file
+  (copies possible): one small line under the editor: "A legal name or a name to call them by also goes on the property
+  file for <address>. Signed paperwork keeps what was signed." After saving with copies, the toast says "Saved. Also
+  changed on the property file for <address>."
+- Temperature: four chips (Dormant, Warming, Has a timeframe, In a transaction); tap one, Save.
+- How you met: chips (Door knocking, Open home, Event, Referral, Sales report, Online, Letter, Phone call, Other),
+  optional date (date input, default empty), optional note; Save; "Clear" removes it.
+- Emails from you: chips Yes / No / Not asked; with Yes or No, "How they told you" (text) and "When" (date, today by
+  default); small line "Nothing is sent, and nothing goes to ActivePipe or LockedOn by itself."
+- A contact detail: the value (and platform for social), chips "Main" and "Opted out", Save, and "Remove" (tap twice, as
+  today). "They've given me this now" stays on a found one. A sign-in email shows a note first, in the ok card style:
+  "<Name> signs in with this email. It opens their pages for <address>." On Save the function answers needs_confirm:
+  the box shows "Change the email <Name> signs in with? From now on their sign-in and emails use the new one. Nothing is
+  sent to them." and, when sent_appraisal, "An appraisal you sent to the old email won't open after this. Send it again
+  if they still need it." with "Yes, change it" and "Cancel". Refusals show in place with the function's words; the
+  "That email is on <name>'s record" refusal links to that person.
+- Notes and what they want: the existing editor, opened by the pen on Notes or on a want tile (or "+ Add what they
+  want" when there is none). Same fields as today.
+- People around them (people/<id>): "+ Add someone around them" opens: Who are they (LEAD_AROUND), then either "Someone
+  in People" (a search box filtering the People list the page already loads with agent_people, tap one) or "Someone new"
+  (name, mobile, email; at least a name). Each listed person gets a small "Remove" (tap twice).
+- Changes (people/<id>, a fold "Changes <n>", closed by default, newest first, 10 then "Show the other <n>"): each line
+  "<day>, <time>" (NZ) and the label; "Undo" on the rows that can be undone; an undone row shows "Undone"; an undo row
+  reads "Undid: ...". Undo of a sign-in email change goes through the same confirm. On the lead page, under the panel:
+  "Every change is kept on their page" linking to people/<id>.
+
+## C. Tests (every change adds or extends a test; all pass before anything is pushed)
+
+- mock.js: the new keys, functions, columns and the change log behave as the database does (including copies onto
+  property_people, the sign-in confirm, refusals, Undo rules).
+- New contact-profiles.test.js at 390 px, light and dark: every pen and editor, the name split, typed-name note,
+  copies toast, sign-in confirm (with and without a sent appraisal), refusals, Main and Opted out, adding and removing
+  someone around them (existing and new), the Changes fold with Undo and its refusal, no sideways scroll, signature pads
+  untouched. Update sales-report-leads.test.js's Change name steps to the new editor.
+- Database: a rollback test of 072 on the local stand-in (as sales-texts-rollback.js/.sql): every function path above,
+  copies, that signed agreement_people rows and fingerprints are unchanged, that qa_mine follows the email change, the
+  no_change guard on the log, grants, and lock behaviour; plus the two-session race test. Then a practice block for live
+  that leaves nothing behind (run only after Tim's "ready").
