@@ -29,6 +29,7 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; n int; n2 int; x text; d 
   ch uuid; ch2 uuid; ch3 uuid; rid uuid; nid uuid; lk uuid; c_n int; ap1_row text; sig_n int;
   tia uuid; jay uuid; vic uuid; wes uuid; xan uuid; pp6 uuid; pp7 uuid; pp8 uuid; pl6 uuid; em_t uuid; k0 text; addr6 text := 'RB 6 Rbtest Street, Rbvale'; addr7 text := 'RB 7 Rbtest Street, Rbvale'; addr8 text := 'RB 8 Rbtest Street, Rbvale';
   bea uuid; dee uuid; eli uuid; fay uuid; yan uuid; pp9 uuid; pp10 uuid; pp11 uuid; pp12 uuid; pp13 uuid; mb10 text;
+  ll1 uuid; lana uuid; a3 uuid; ap3 uuid; hal uuid; gus uuid; pp14 uuid; zed uuid;   -- review 4
   pp1_mb text; pl1_mb text; tom uuid; pp3 uuid; una uuid; pp4 uuid; tom_link text; e1 uuid; e2 uuid; e3 uuid; soc uuid; zara uuid;
   addr1 text := 'RB 1 Rbtest Street, Rbvale'; addr2 text := 'RB 2 Rbtest Street, Rbvale';
 begin
@@ -676,6 +677,101 @@ begin
   -- 3. an email given to someone holds person_find's own lock for it (two sessions: tests/contact-profiles-race.js)
   out := out || 'review 3: the add, the edit and the Undo of an email hold its lock: ' || ((select prosrc ~ '''lw0-person:'' \|\| ky' from pg_proc where proname = 'agent_contact_method')
     and (select prosrc ~ 'ky := ''lw0-person:''' from pg_proc where proname = 'agent_person_change_undo')) || '; ';
+
+  -- ── review round 4 (21 December 2026) ──
+  d := null;
+  -- 1. the reviewer's case: someone known from a lawyer link (its trigger, never informal, filled their legal name). Emptying it is
+  -- refused, as the link's next save (the lawyer's name, email, firm or phone) would fill it again. Shown first in a block undone at once.
+  insert into public.lawyer_links (agreement_id, lawyer_name, firm, email, phone) values (a1, 'Lana Rblawyer', 'Rbfirm Law', 'rb-cp-lana@example.com', '021 000 0071') returning id into ll1;
+  select contact_id into lana from public.person_links where source = 'lawyer_link' and source_id = ll1;
+  out := out || 'review 4 set-up: Lana from a lawyer link, her legal name from it, on no property file: ' || coalesce((select legal_name = 'Lana Rblawyer' from public.crm_contacts where id = lana)
+    and not exists (select 1 from public.person_links where contact_id = lana and source = 'property_people'), false) || '; ';
+  ok := false;
+  begin
+    update public.crm_contacts set legal_name = null where id = lana;
+    update public.lawyer_links set phone = '021 000 0072' where id = ll1;   -- the lawyer's phone saved
+    ok := (select legal_name = 'Lana Rblawyer' from public.crm_contacts where id = lana);
+    raise exception 'rb-undo';
+  exception when others then if sqlerrm <> 'rb-undo' then ok := false; end if; end;
+  out := out || 'review 4: (the danger, undone at once) emptied, the lawyer link''s next save fills it again: ' || (ok) || '; ';
+  c_n := (select count(*) from public.crm_contact_changes);
+  ok := true; begin perform public.agent_contact_save(lana, '{"names":{"first":"Lana","last":"Rblawyer","legal":""}}'); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on their lawyer details for ' || addr1 || '. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 4: so emptying it is refused, naming their lawyer details, nothing changed: ' || (ok and (select legal_name = 'Lana Rblawyer' from public.crm_contacts where id = lana)
+    and (select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  -- an agreement in progress: Ann, unsigned on a sent agreement (its trigger filled her legal name)
+  ok := false;
+  begin
+    update public.crm_contacts set legal_name = null where id = ann;
+    update public.agreement_people set phone = '021 000 0008' where id = ap2;   -- the agreement's phone saved
+    ok := (select legal_name = 'Ann Rbagree' from public.crm_contacts where id = ann);
+    raise exception 'rb-undo';
+  exception when others then if sqlerrm <> 'rb-undo' then ok := false; end if; end;
+  out := out || 'review 4: (the danger, undone at once) an agreement in progress fills an emptied legal name again: ' || (ok) || '; ';
+  -- (the agreement also put her on the property file, which would be named first: that row taken off the file, role former, so only the
+  -- agreement is left)
+  update public.property_people set role = 'former' where id in (select source_id from public.person_links where source = 'property_people' and contact_id = ann);
+  out := out || 'review 4 set-up: Ann on no current property file row: ' || (not exists (select 1 from public.person_links x join public.property_people r on r.id = x.source_id
+    where x.source = 'property_people' and x.contact_id = ann and r.role <> 'former')) || '; ';
+  ok := true; begin perform public.agent_contact_save(ann, '{"names":{"first":"Ann","last":"Rbagree","legal":""}}'); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on the agreement for ' || addr2 || '. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 4: so emptying it is refused, naming the agreement: ' || (ok and (select legal_name = 'Ann Rbagree' from public.crm_contacts where id = ann)) || '; ';
+  -- an agreement that has ended is not saved with a new name: its row doesn't count
+  insert into public.properties (address) values ('RB 15 Rbtest Street, Rbvale') returning id into x;
+  insert into public.agreements (property_id, address, status) values (x::uuid, 'RB 15 Rbtest Street, Rbvale', 'ended') returning id into a3;
+  insert into public.agreement_people (agreement_id, position, legal_name, email, phone) values (a3, 1, 'Hal Rbended', 'rb-cp-hal@example.com', '') returning id into ap3;
+  select contact_id into hal from public.person_links where source = 'agreement_people' and source_id = ap3;
+  out := out || 'review 4 set-up: Hal unsigned on an ended agreement, his legal name from it, on no property file: ' || coalesce((select legal_name = 'Hal Rbended' from public.crm_contacts where id = hal)
+    and not exists (select 1 from public.person_links where contact_id = hal and source = 'property_people'), false) || '; ';
+  ok := true; begin perform public.agent_contact_save(hal, '{"names":{"first":"Hal","last":"Rbended","legal":""}}'); exception when others then ok := false; d := sqlerrm; end;
+  out := out || 'review 4: so it can be emptied: ' || (ok and (select legal_name is null from public.crm_contacts where id = hal)) || coalesce(' (' || d || ')', '') || '; ';
+  d := null;
+  -- 2. a current file row with an EMPTY legal name (from an appraisal) doesn't count: Tim can clear a legal name he typed
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Gus Rbfourteen', 'lead', 'unknown', 'lead') returning id into gus;
+  perform public.agent_contact_method(gus, '{"kind":"email","value":"rb-cp-gus@example.com","got":"given"}');
+  perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":"Augustus Rbfourteen"}}');
+  insert into public.properties (address) values ('RB 14 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, phone, role, name_from, source) values (x::uuid, 1, '', 'Gus', 'rb-cp-gus@example.com', '', 'owner', 'appraisal', 'appraisal') returning id into pp14;
+  out := out || 'review 4 set-up: Gus on a file row from an appraisal with no legal name: ' || coalesce((select contact_id = gus from public.person_links where source = 'property_people' and source_id = pp14)
+    and (select legal_name = '' from public.property_people where id = pp14), false) || '; ';
+  ok := true; begin perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":""}}'); exception when others then ok := false; d := sqlerrm; end;
+  out := out || 'review 4: the legal name Tim typed can be cleared: ' || (ok and (select legal_name is null from public.crm_contacts where id = gus)) || coalesce(' (' || d || ')', '') || '; ';
+  d := null;
+  update public.property_people set phone = '021 000 0081' where id = pp14;   -- the file row saved again
+  out := out || 'review 4: and stays clear through the file row''s next save: ' || ((select legal_name is null from public.crm_contacts where id = gus)
+    and (select contact_id = gus from public.person_links where source = 'property_people' and source_id = pp14)) || '; ';
+  -- the same with spaces only, and a name of two people: neither would fill it (person_link trims spaces, and never stores two people)
+  -- (the row held on Gus while it is set up, as a name of two people would otherwise be matched afresh; his legal name set directly, so no copy)
+  update public.person_links set matched_by = 'tim' where source = 'property_people' and source_id = pp14;
+  update public.property_people set legal_name = '   ', name_from = 'agent' where id = pp14;
+  update public.crm_contacts set legal_name = 'Augustus Rbfourteen' where id = gus;
+  ok := true; begin perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":""}}'); exception when others then ok := false; d := sqlerrm; end;
+  out := out || 'review 4: a file row whose legal name is only spaces doesn''t count: ' || (ok and (select legal_name is null from public.crm_contacts where id = gus)) || coalesce(' (' || d || ')', '') || '; ';
+  d := null;
+  update public.property_people set legal_name = 'Gus and Rbella Rbfourteen' where id = pp14;
+  update public.crm_contacts set legal_name = 'Augustus Rbfourteen' where id = gus;
+  ok := true; begin perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":""}}'); exception when others then ok := false; d := sqlerrm; end;
+  out := out || 'review 4: nor one naming two people: ' || (ok and (select legal_name is null from public.crm_contacts where id = gus)) || coalesce(' (' || d || ')', '') || '; ';
+  d := null;
+  update public.property_people set legal_name = 'Augustus Rbfourteen' where id = pp14;   -- a name of one person, not from an appraisal: counts
+  ok := true; begin perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":"Augustus Rbfourteen"}}');
+    perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":""}}'); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on the property file for RB 14 Rbtest Street, Rbvale. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 4: with a name of one person there, refused again: ' || (ok) || '; ';
+  -- 3. taking someone off people around them, then they are archived: no Undo offered (its Undo would refuse); brought back, offered
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Zed Rbsixteen', 'lead', 'unknown', 'lead') returning id into zed;
+  j := public.agent_person_around(wes, jsonb_build_object('as', 'neighbour', 'contact_id', zed));
+  rid := (j->>'id')::uuid;
+  perform public.agent_person_around(wes, jsonb_build_object('remove', true, 'id', rid));
+  select id into ch from public.crm_contact_changes where contact_id = wes and what = 'around_remove' and target = rid;
+  ok := public.contact_change_can_undo(ch);
+  update public.crm_contacts set archived_at = now() where id = zed;
+  out := out || 'review 4: taken off people around them, then archived: Undo no longer offered (it was before): ' || (ok and public.contact_change_open(ch) and not public.contact_change_can_undo(ch)
+    and not (select (cg->>'can_undo')::boolean from jsonb_array_elements(public.agent_person_get(wes)->'changes') cg where cg->>'id' = ch::text)) || '; ';
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := sqlerrm = 'They''re archived now. Bring them back from People''s Archived fold first.'; end;
+  out := out || 'review 4: an Undo sent anyway still says why: ' || (ok and not exists (select 1 from public.crm_relationships where id = rid)) || '; ';
+  update public.crm_contacts set archived_at = null where id = zed;
+  out := out || 'review 4: brought back, offered again: ' || (public.contact_change_can_undo(ch)) || '; ';
 
   -- ── the log never changes ──
   ok := true; begin update public.crm_contact_changes set label = 'x' where contact_id = s_; ok := false; exception when others then ok := sqlerrm = 'Records in crm_contact_changes cannot be changed or deleted'; end;

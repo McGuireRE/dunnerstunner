@@ -2,7 +2,7 @@
 -- (onboarding/CONTACT-PROFILES-PLAN.md). Tim, 21 December 2026: 3:27pm "it looks like all contacts need the upgrade so that they are fully
 -- editable and have a full profile"; 8:25pm "All as recommended.  Build it"; 8:34pm card "Start now, on its own branch". Written and
 -- tested on the local stand-in only (tests/contact-profiles-rollback.js, tests/contact-profiles-race.js); NOT applied. Review fixes of
--- 21 December 2026 marked "(review)", the second round's "(review 2)", the third's "(review 3)".
+-- 21 December 2026 marked "(review)", the second round's "(review 2)", the third's "(review 3)", the fourth's "(review 4)".
 --
 -- Additive. Nothing is dropped and no stored row changes:
 --   crm_contacts            three new nullable columns: how_met (checked list), met_on, how_met_note (200 at most).
@@ -249,25 +249,47 @@ language sql stable security definer set search_path = public as $$
    order by pr.address, r.position, r.id
 $$;
 
--- (review 3) A legal name emptied on a person on a property file doesn't stay empty: the next save of the file row runs its trigger
--- (person_link), which fills an empty legal name from the file, and with a new first and last name may move the row to someone else.
--- The place of the first such row, or null. Any current row linked to them counts (role not former, the file not removed), a doubted
--- one too (person_link runs on it all the same). p_refill (an Undo, whose copies are put back first): only a row that would fill it
--- again, a name of one person not from an appraisal (person_link's informal name), as it will be once p_copies go back.
-create function public.contact_legal_on_file(p_contact uuid, p_refill boolean, p_copies jsonb default '[]'::jsonb) returns text
+-- (review 3) A legal name emptied on a person doesn't stay empty while a row linked to them would fill it again: person_link (the rows'
+-- triggers) fills an empty legal name from the row's name when that name is not informal and is one person's, and with a new first and
+-- last name may move the row to someone else.
+-- (review 4) Exactly the rows whose next save would fill it, matching live's triggers (read 21 December 2026):
+--   property file rows (person_link_pp; on a change of names, email, phone, role or name_from): linked to them, role not former, the
+--     file not removed, a doubted one too (person_link runs on it all the same); informal when the name came from an appraisal
+--     (coalesce(name_from, source, '') = 'appraisal'), so such a row never fills it;
+--   their lawyer details (lawyer_links, person_link_after; never informal; on a change of the lawyer's name, email, firm or phone):
+--     linked to them, the file not removed;
+--   an agreement (agreement_people, person_link_ap; never informal; on a change of legal name, name to call them, email or phone):
+--     linked to them, unsigned, on an agreement not countersigned, ended or cancelled (as contact_ap_open);
+-- each with a non-empty name of one person, spaces taken as person_link takes them. A row with an empty legal name never counts, so a
+-- legal name Tim typed can be cleared. p_copies (an Undo's recorded copies): the property file rows as they will be once those copies
+-- go back. Answers the place ("the property file for <address>", "their lawyer details for <address>", "the agreement for <address>"),
+-- or null.
+create function public.contact_legal_on_file(p_contact uuid, p_copies jsonb default '[]'::jsonb) returns text
 language sql stable security definer set search_path = public as $$
-  select q.address from (
-    select coalesce(nullif(btrim(pr.address), ''), 'their property') as address, r.position, r.id, r.source,
+  select q.place from (
+    select 1 as k, coalesce(nullif(btrim(pr.address), ''), 'their property') as address, 'the property file for ' || coalesce(nullif(btrim(pr.address), ''), 'their property') as place,
+      r.position::int as pos, r.id,
       case when exists (select 1 from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'legal_name' and e->>'new' = r.legal_name)
         then (select coalesce(e->>'old', '') from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'legal_name' and e->>'new' = r.legal_name limit 1)
         else r.legal_name end as nm,
-      case when exists (select 1 from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'name_from' and e->>'new' is not distinct from r.name_from)
+      coalesce(case when exists (select 1 from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'name_from' and e->>'new' is not distinct from r.name_from)
         then (select e->>'old' from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'name_from' and e->>'new' is not distinct from r.name_from limit 1)
-        else r.name_from end as nf
+        else r.name_from end, r.source, '') = 'appraisal' as informal
       from public.person_links x join public.property_people r on r.id = x.source_id join public.properties pr on pr.id = r.property_id
-     where x.source = 'property_people' and x.contact_id = p_contact and r.role <> 'former' and not public.property_is_removed(r.property_id)) q
-   where not p_refill or (btrim(coalesce(q.nm, '')) <> '' and not public.person_joint(q.nm) and coalesce(q.nf, q.source, '') <> 'appraisal')
-   order by q.address, q.position, q.id limit 1
+     where x.source = 'property_people' and x.contact_id = p_contact and r.role <> 'former' and not public.property_is_removed(r.property_id)
+    union all
+    select 2, coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'), 'their lawyer details for ' || coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'),
+      0, ll.id, ll.lawyer_name, false
+      from public.person_links x join public.lawyer_links ll on ll.id = x.source_id join public.agreements a on a.id = ll.agreement_id left join public.properties pr on pr.id = a.property_id
+     where x.source = 'lawyer_link' and x.contact_id = p_contact and not public.property_is_removed(a.property_id)
+    union all
+    select 3, coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'), 'the agreement for ' || coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'),
+      ap.position::int, ap.id, ap.legal_name, false
+      from public.agreement_people ap join public.agreements a on a.id = ap.agreement_id left join public.properties pr on pr.id = a.property_id
+     where ap.signed_at is null and coalesce(a.status, 'draft') not in ('countersigned', 'ended', 'cancelled')
+       and (ap.contact_id = p_contact or exists (select 1 from public.person_links x where x.source = 'agreement_people' and x.source_id = ap.id and x.contact_id = p_contact))) q
+   where btrim(regexp_replace(coalesce(q.nm, ''), '\s+', ' ', 'g')) <> '' and not public.person_joint(btrim(regexp_replace(coalesce(q.nm, ''), '\s+', ' ', 'g'))) and not q.informal
+   order by q.k, q.address, q.pos, q.id limit 1
 $$;
 
 -- A copy onto a property file row runs that row's trigger (person_link), which fills an empty legal or preferred name on the person
@@ -282,7 +304,7 @@ end $$;
 -- p_undo: an empty name shown is allowed (Undo of a person whose name was not known). p_copies: a changed legal or preferred name also
 -- goes on the property file rows linked to them (each field only when it changed; an emptied legal name leaves the file's name). The
 -- copies are written before the person, so person_link (the file row's trigger) never fills the person from the old file values.
--- (review 3) Emptying the legal name of someone on a current property file is refused (it would be filled again from the file).
+-- (review 3) Emptying the legal name is refused while a row linked to them would fill it again (review 4: contact_legal_on_file).
 create function public.contact_names_apply(p_contact uuid, p_names jsonb, p_copies boolean, p_display text default null, p_undo boolean default false)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare c public.crm_contacts; f text; l text; pr text; lg text; fm text; dn text; b jsonb; a jsonb; cps jsonb := '[]'::jsonb; r record; nl text; np text; places text[] := '{}'; sv jsonb;
@@ -298,11 +320,12 @@ begin
   b := public.contact_names_json(c);
   a := jsonb_build_object('first', nullif(f, ''), 'last', nullif(l, ''), 'preferred', nullif(pr, ''), 'legal', nullif(lg, ''), 'firm', nullif(fm, ''), 'display_name', dn);
   if a = b then return jsonb_build_object('changed', false, 'before', b, 'after', a, 'copies', cps, 'places', '[]'::jsonb); end if;
-  -- (review 3) an emptied legal name would not stay empty on a person on a property file (contact_legal_on_file): refused. An Undo (its
-  -- copies already put back) only where a file row would fill it again.
+  -- (review 3) an emptied legal name would not stay empty while a row linked to them would fill it again (contact_legal_on_file): refused.
+  -- (review 4) the same rows for an edit and an Undo (whose copies are already put back): a property file row, their lawyer details or an
+  -- agreement in progress, each with a name of one person; never a row with an empty legal name
   if (b->>'legal') is not null and (a->>'legal') is null then
-    wh := public.contact_legal_on_file(p_contact, p_undo);
-    if wh is not null then raise exception 'Their legal name is on the property file for %. Change it to the right name instead of clearing it.', wh; end if;
+    wh := public.contact_legal_on_file(p_contact);
+    if wh is not null then raise exception 'Their legal name is on %. Change it to the right name instead of clearing it.', wh; end if;
   end if;
   if p_copies and ((a->>'legal') is distinct from (b->>'legal') or (a->>'preferred') is distinct from (b->>'preferred')) then
     for r in select * from public.contact_pp_rows(p_contact) loop
@@ -535,8 +558,9 @@ begin
   return public.contact_change_fits(ch);
 end $$;
 -- Undo is offered for an open change (contact_change_open) that its Undo would not refuse for (review 3): an email it gives back that is
--- on someone else's record now (contact_email_other's check, for an edit and a removal), or a legal name it empties that a property file
--- row would fill again once its copies are back (contact_names_apply's check)
+-- on someone else's record now (contact_email_other's check, for an edit and a removal), or a legal name it empties that a row linked to
+-- them would fill again once its copies are back (contact_names_apply's check); (review 4) nor for taking off people around them someone
+-- archived since (agent_person_change_undo's check)
 create function public.contact_change_can_undo(p_change uuid) returns boolean language plpgsql stable security definer set search_path = public as $$
 declare ch public.crm_contact_changes;
 begin
@@ -546,7 +570,10 @@ begin
      and lower(btrim(coalesce(ch.before->>'value', ''))) is distinct from lower(btrim(coalesce(ch.after->>'value', '')))
      and public.contact_email_holder(ch.contact_id, ch.before->>'value') is not null then return false; end if;
   if ch.what = 'names' and (ch.before->>'legal') is null and (ch.after->>'legal') is not null
-     and public.contact_legal_on_file(ch.contact_id, true, ch.copies) is not null then return false; end if;
+     and public.contact_legal_on_file(ch.contact_id, ch.copies) is not null then return false; end if;
+  -- (review 4) the other person archived since
+  if ch.what = 'around_remove' and exists (select 1 from public.crm_contacts o where o.archived_at is not null and o.id <> ch.contact_id
+       and o.id::text in (ch.before->>'from_contact_id', ch.before->>'to_contact_id')) then return false; end if;
   return true;
 end $$;
 -- The main one of its group (email; mobile and phone together; else its own kind), kept as a change. Answers the row.
@@ -589,7 +616,7 @@ revoke all on function public.contact_who(public.crm_contacts), public.contact_l
   public.contact_copies_back(uuid, jsonb), public.contact_change_group(text, uuid, jsonb, jsonb), public.contact_own_state(uuid), public.contact_change_state(uuid, text, uuid),
   public.contact_change_fits(public.crm_contact_changes), public.contact_change_can_undo(uuid)
   from public, anon, authenticated;
-revoke all on function public.contact_email_holder(uuid, text), public.contact_legal_on_file(uuid, boolean, jsonb), public.contact_change_open(uuid) from public, anon, authenticated;   -- (review 3)
+revoke all on function public.contact_email_holder(uuid, text), public.contact_legal_on_file(uuid, jsonb), public.contact_change_open(uuid) from public, anon, authenticated;   -- (review 3)
 
 -- ── 4. agent_contact_save (live text, md5 28fd711d1a43c0c0127918aff43ef9ba; lines marked 072) ────────────────────────────────────────
 -- Keeps every key it takes (name, notes, want). New, each optional and each logged as its own change when it changes something: names
@@ -1036,10 +1063,21 @@ end $$;
 
 -- ── 10. agent_person_change_undo: Undo the newest change of its thing ──────────────────────────────────────────────────────────────
 -- Only when it is the newest of its thing and still as it made it (contact_change_open, checked again once its rows are held); else "This
--- was changed again since. Undo the newer change first." Its other refusals say their own words (review 3: the page offers Undo only
--- where none of them applies, contact_change_can_undo). (review) An undo itself: "An undo can't be undone. Change it again instead." It puts back the before through the same checks (a sign-in email change asks to confirm again: the answer is
--- needs_confirm and nothing changes until p_confirm), puts back each recorded copy that still holds the value the change wrote (no new
--- copies are made), and keeps its own change row, undo_of set, "Undid: <the change>".
+-- was changed again since. Undo the newer change first." (review) An undo itself: "An undo can't be undone. Change it again instead." It
+-- puts back the before through the same checks (a sign-in email change asks to confirm again: the answer is needs_confirm and nothing
+-- changes until p_confirm), puts back each recorded copy that still holds the value the change wrote (no new copies are made), and keeps
+-- its own change row, undo_of set, "Undid: <the change>".
+-- (review 4) Which refusals the page knows before Undo is tapped. contact_change_can_undo (the Changes fold's can_undo) is false, so no
+-- Undo shows, for: an undo itself, a change already undone, one not the newest of its thing or no longer as it made it (all
+-- contact_change_open); an email edit or removal whose old email someone else, not archived, has now ("That email is on <name>'s
+-- record"); a names change whose Undo empties a legal name a row linked to them would fill again ("Their legal name is on ..."); taking
+-- someone off people around them who is archived now ("They're archived now ..."). Only this function itself refuses, in its own words,
+-- once Undo is tapped (an Undo drawn earlier can also meet any of the above): the person archived ("Person not found"); "Busy, try
+-- again"; Undo of an added email that signs them in or is on an agreement in progress (contact_method_remove's words); of a removal:
+-- "They already have this"; of an email edit: "This email is now used for their property pages ...", "They already have this", an
+-- agreement in progress (and the sign-in question, which is a question, not a refusal); of an owner link added: "This link came from a
+-- property file or a lead, so it stays"; of one taken off: "They already have this", "That address is a property file in Removed"; of
+-- taking someone off people around them: "Already there".
 create function public.agent_person_change_undo(p_change uuid, p_confirm boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
 declare ch public.crm_contact_changes; c public.crm_contacts; b jsonb; s0 jsonb; s1 jsonb; r jsonb; back jsonb := '[]'::jsonb; pp uuid[] := '{}'; pl uuid[] := '{}'; e jsonb; x uuid;
   oth uuid[] := '{}'; rels uuid[] := '{}'; m public.crm_contact_methods; prev uuid; nid uuid; rr public.crm_relationships; lk public.crm_property_links; si jsonb;
