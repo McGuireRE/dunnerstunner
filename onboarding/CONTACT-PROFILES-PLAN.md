@@ -283,3 +283,23 @@ control run against the earlier 072 showed each check failing there) and, where 
   <, >, quotes and & shown as text on the tile, the typed-name note, the Changes label, the around list and the same-name question.
 - Also: the "Saving..." note under Save no longer stays up while the question is asked. The race test gives each new person around them
   their own name (the same-name question would otherwise stop the second case, as it should).
+
+Review round 2 fixes (21 December 2026; 072 still NOT applied). Each has a rollback check on the stand-in (a control run with the round 1
+072 fails each), a mock rule, and where the page shows it, a browser check. Marked "(review 2)" in 072.
+- Must-fix: an email on someone else's record (not archived) is refused the same way wherever Tim gives a person an email, through one
+  helper, contact_email_other: an edit (as before), the Undo of a removed email (before it is put back), and agent_contact_method's plain
+  add of an email they don't already have. "That email is on <name>'s record", with "person:<id>" in the detail. lead_method and the lead
+  screens' functions (agent_lead_person and the rest) are unchanged and keep their matching. The page shows the refusal with "Open their
+  page" under the Add form (#ppMWho) and under a refused Undo in Changes (.pp-chwho). Checks: Tia's email removed and given to Jay (through
+  lead_method's path, as the lead screens do), the Undo refused with Jay's id and Jay reading none of Tia's answers; with Jay archived it
+  goes through; an add of an email someone else has refused (any case, spaces); one they already have, sent again, not refused.
+- Should-fix: contact_signin also answers pp_doubt, pl_doubt and skipped: the rows whose link waits (resolved_at null) on person_find's
+  doubt "The same email belongs to more than one person. Check this is the right one." (its words exactly, read from live), and their
+  places. An email copy leaves those rows and prelistings as they are; the question lists each: "<address>: we're not sure that's them, so
+  it stays as it is." Other doubt kinds keep today's behaviour (names and phone copies skip any open doubt; email copies go). An answered
+  doubt is not skipped.
+- Every changed line in the five replaced functions now carries "-- 072" (lead_person_json's 'found_on' line, agent_person_get's
+  'joined_to' line, the two comment lines in agent_contact_method). Re-diffed against the stand-in's definitions, whose pg_get_functiondef
+  md5 equals live's for all five (read 21 December 2026): only marked lines differ.
+- The Undo of "Taken off people around them" is refused when the other person is archived now: "They're archived now. Bring them back
+  from People's Archived fold first." Brought back, it goes through.
