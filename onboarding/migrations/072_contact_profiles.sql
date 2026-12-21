@@ -258,12 +258,18 @@ $$;
 --     (coalesce(name_from, source, '') = 'appraisal'), so such a row never fills it;
 --   their lawyer details (lawyer_links, person_link_after; never informal; on a change of the lawyer's name, email, firm or phone):
 --     linked to them, the file not removed;
---   an agreement (agreement_people, person_link_ap; never informal; on a change of legal name, name to call them, email or phone):
---     linked to them, unsigned, on an agreement not countersigned, ended or cancelled (as contact_ap_open);
+--   an agreement (agreement_people, person_link_ap; never informal; on any update naming legal name, name to call them, email or phone):
+--     (review 5) every row linked to them (person_links), signed or not, whatever the agreement's status: person_link_ap runs on a
+--     signed row too ("Save adjustments" writes the name to call them and phone on every row of the agreement) and on an ended or
+--     cancelled agreement, and person_link fills an empty legal name whatever p_current says; and agreement_person_after (any update of
+--     a row on an agreement with a property, not ended or cancelled: id_verified_at from aml_on_lock, user_id from claim_my_agreements)
+--     runs merge_property_person, which can make a new property file row (when theirs is former) or update one, and that row's trigger
+--     fills it. Matched on person_links only: person_link fills the contact it leaves the row linked to (kept, or found afresh and the
+--     link moved), never agreement_people.contact_id as such (on live, 21 Dec 2026, every agreement_people row has a link);
 -- each with a non-empty name of one person, spaces taken as person_link takes them. A row with an empty legal name never counts, so a
 -- legal name Tim typed can be cleared. p_copies (an Undo's recorded copies): the property file rows as they will be once those copies
--- go back. Answers the place ("the property file for <address>", "their lawyer details for <address>", "the agreement for <address>"),
--- or null.
+-- go back. Answers the place ("the property file for <address>", "the lawyer details on the agreement for <address>", "the agreement
+-- for <address>"), or null.
 create function public.contact_legal_on_file(p_contact uuid, p_copies jsonb default '[]'::jsonb) returns text
 language sql stable security definer set search_path = public as $$
   select q.place from (
@@ -278,16 +284,15 @@ language sql stable security definer set search_path = public as $$
       from public.person_links x join public.property_people r on r.id = x.source_id join public.properties pr on pr.id = r.property_id
      where x.source = 'property_people' and x.contact_id = p_contact and r.role <> 'former' and not public.property_is_removed(r.property_id)
     union all
-    select 2, coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'), 'their lawyer details for ' || coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'),
+    select 2, coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'), 'the lawyer details on the agreement for ' || coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'),   -- (review 5) wording
       0, ll.id, ll.lawyer_name, false
       from public.person_links x join public.lawyer_links ll on ll.id = x.source_id join public.agreements a on a.id = ll.agreement_id left join public.properties pr on pr.id = a.property_id
      where x.source = 'lawyer_link' and x.contact_id = p_contact and not public.property_is_removed(a.property_id)
     union all
     select 3, coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'), 'the agreement for ' || coalesce(nullif(btrim(pr.address), ''), nullif(btrim(a.address), ''), 'their property'),
       ap.position::int, ap.id, ap.legal_name, false
-      from public.agreement_people ap join public.agreements a on a.id = ap.agreement_id left join public.properties pr on pr.id = a.property_id
-     where ap.signed_at is null and coalesce(a.status, 'draft') not in ('countersigned', 'ended', 'cancelled')
-       and (ap.contact_id = p_contact or exists (select 1 from public.person_links x where x.source = 'agreement_people' and x.source_id = ap.id and x.contact_id = p_contact))) q
+      from public.person_links x join public.agreement_people ap on ap.id = x.source_id join public.agreements a on a.id = ap.agreement_id left join public.properties pr on pr.id = a.property_id
+     where x.source = 'agreement_people' and x.contact_id = p_contact) q   -- (review 5) every row linked to them, signed or not, any status
    where btrim(regexp_replace(coalesce(q.nm, ''), '\s+', ' ', 'g')) <> '' and not public.person_joint(btrim(regexp_replace(coalesce(q.nm, ''), '\s+', ' ', 'g'))) and not q.informal
    order by q.k, q.address, q.pos, q.id limit 1
 $$;
@@ -322,7 +327,8 @@ begin
   if a = b then return jsonb_build_object('changed', false, 'before', b, 'after', a, 'copies', cps, 'places', '[]'::jsonb); end if;
   -- (review 3) an emptied legal name would not stay empty while a row linked to them would fill it again (contact_legal_on_file): refused.
   -- (review 4) the same rows for an edit and an Undo (whose copies are already put back): a property file row, their lawyer details or an
-  -- agreement in progress, each with a name of one person; never a row with an empty legal name
+  -- agreement in progress, each with a name of one person; never a row with an empty legal name. (review 5) Any agreement linked to them,
+  -- signed or not, whatever its status.
   if (b->>'legal') is not null and (a->>'legal') is null then
     wh := public.contact_legal_on_file(p_contact);
     if wh is not null then raise exception 'Their legal name is on %. Change it to the right name instead of clearing it.', wh; end if;
