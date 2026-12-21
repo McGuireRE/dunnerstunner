@@ -119,7 +119,9 @@ begin
   insert into public.property_people (property_id, position, legal_name, pref_name, email, phone, role) values (p1, 1, 'Samuel Rbritchie', 'Sam', 'rb-cp-sam@example.com', '021 000 0001', 'owner') returning id into pp1;
   select contact_id into s_ from public.person_links where source = 'property_people' and source_id = pp1;
   insert into public.prelistings (address, contact_name, contact_email, property_id) values (addr1, 'Sam Rbritchie', 'rb-cp-sam@example.com', p1) returning id into pl1;
+  perform set_config('app.appraisal_send', 'on', true);   -- live's guard marks an appraisal sent only by sending it (as the other rollback tests do)
   insert into public.appraisal_views (property_id, title, address, status) values (p1, 'Market appraisal', addr1, 'sent') returning id into av;
+  perform set_config('app.appraisal_send', '', true);
   insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, recipients, sent_by, seal_sha256)
   values (av, av, p1, 1, '{}', '[{"email":"rb-cp-sam@example.com","name":"Sam"}]', 'rb-cp', repeat('a', 64));
   insert into public.agreements (property_id, address, status) values (p1, addr1, 'countersigned') returning id into a1;
