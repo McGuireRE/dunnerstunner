@@ -22463,7 +22463,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // kept (072), with Undo
   function profPersonMoreHTML(c) {
     return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
-      <p class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></p>
+      <div class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></div>
       <div class="pf-edit pp-ar" id="ppArBox" hidden>
         <label class="f" for="ppArAs">Who are they</label><select id="ppArAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
         <div class="chip-row" role="radiogroup" aria-label="Someone in People or someone new"><label class="chip"><input type="radio" name="ppArWho" value="people" checked>Someone in People</label><label class="chip"><input type="radio" name="ppArWho" value="new">Someone new</label></div>
@@ -22548,7 +22548,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
     const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
     const copiedMsg = (list, verb) => (list || []).length ? `${verb}. Also changed on the property file for ${andList(list)}.` : verb + '.';
-    const whoLink = el => { const e = leadCall.last, m = e && /^person:([0-9a-f-]{36})$/i.exec(String(e.details || '')); if (!el) return; el.hidden = !m; el.innerHTML = m ? plink('people/' + m[1], 'Open their page') : ''; };
+    const personOf = e => { const m = e && /^person:([A-Za-z0-9_-]{1,64})$/.exec(String(e.details || '')); return m ? m[1] : null; };   // a refusal's "person:<id>"
+    const whoLink = el => { const e = leadCall.last, m = personOf(e) && [0, personOf(e)]; if (!el) return; el.hidden = !m; el.innerHTML = m ? plink('people/' + m[1], 'Open their page') : ''; };
     const bar = (id, extra) => `<div class="toolbar"><button class="btn primary" type="button" id="${id}">Save</button>${extra || ''}<button class="btn link" type="button" data-edcancel>Cancel</button></div>`;
     const chips = (name, list, cur, label) => `<div class="chip-row" role="radiogroup" aria-label="${esc(label)}">${list.map(([k, t]) => `<label class="chip"><input type="radio" name="${name}" value="${k}"${cur === k ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>`;
     const picked = (box, name) => (box.querySelector(`input[name="${name}"]:checked`) || {}).value || '';
@@ -22654,7 +22655,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const ad = $('#ppArAdd'), them = $('#ppArThem');
       ad.addEventListener('click', async () => { them.hidden = true; them.innerHTML = '';
         if (await add(ad, { name: $('#ppArName').value.trim(), mobile: $('#ppArMob').value.trim(), email: $('#ppArEm').value.trim() })) return;
-        const e = leadCall.last, mm = e && /^person:([0-9a-f-]{36})$/i.exec(String(e.details || ''));   // someone like this already: offer them
+        const mm = personOf(leadCall.last) && [0, personOf(leadCall.last)];   // someone like this already: offer them
         if (mm) { them.hidden = false; them.innerHTML = `<button class="btn link" type="button" data-arpick="${esc(mm[1])}">Add them from People instead</button> · ${plink('people/' + mm[1], 'Open their page')}`; } });
     }
     $$('[data-arrm]', card).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
