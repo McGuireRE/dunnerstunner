@@ -22,11 +22,13 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; n int; n2 int; x text; d 
   newfns text[] := array['contact_who', 'contact_lbl', 'contact_day', 'contact_temp_word', 'contact_how_word', 'contact_kind_word', 'contact_names_json', 'contact_want_state',
     'contact_change_put', 'contact_bool', 'contact_pin', 'contact_unpin', 'contact_has_answers', 'contact_email_other', 'contact_take', 'contact_signin', 'contact_ap_open', 'contact_pp_rows',
     'contact_keep_names', 'contact_names_apply', 'contact_names_label', 'contact_method_edit', 'contact_method_remove', 'contact_copies_back', 'contact_change_group',
-    'contact_own_state', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'contact_method_main', 'contact_method_optout'];
+    'contact_own_state', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'contact_method_main', 'contact_method_optout',
+    'contact_email_holder', 'contact_legal_on_file', 'contact_change_open'];
   tims text[] := array['agent_person_around', 'agent_person_change_undo', 'agent_person_pick'];
   p1 uuid; p2 uuid; pp1 uuid; pl1 uuid; av uuid; a1 uuid; a2 uuid; ap1 uuid; ap2 uuid; s_ uuid; ann uuid; olive uuid; lee uuid; mid uuid; mob uuid; em2 uuid; web uuid;
   ch uuid; ch2 uuid; ch3 uuid; rid uuid; nid uuid; lk uuid; c_n int; ap1_row text; sig_n int;
   tia uuid; jay uuid; vic uuid; wes uuid; xan uuid; pp6 uuid; pp7 uuid; pp8 uuid; pl6 uuid; em_t uuid; k0 text; addr6 text := 'RB 6 Rbtest Street, Rbvale'; addr7 text := 'RB 7 Rbtest Street, Rbvale'; addr8 text := 'RB 8 Rbtest Street, Rbvale';
+  bea uuid; dee uuid; eli uuid; fay uuid; yan uuid; pp9 uuid; pp10 uuid; pp11 uuid; pp12 uuid; pp13 uuid; mb10 text;
   pp1_mb text; pl1_mb text; tom uuid; pp3 uuid; una uuid; pp4 uuid; tom_link text; e1 uuid; e2 uuid; e3 uuid; soc uuid; zara uuid;
   addr1 text := 'RB 1 Rbtest Street, Rbvale'; addr2 text := 'RB 2 Rbtest Street, Rbvale';
 begin
@@ -149,14 +151,18 @@ end $$;
 create function public.contact_has_answers(p_contact uuid) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.qa_answers a where a.contact_id = p_contact)
 $$;
+create function public.contact_email_holder(p_contact uuid, p_em text) returns uuid language sql stable security definer set search_path = public as $$
+  select o.id from public.crm_contacts o
+   where lower(btrim(coalesce(p_em, ''))) <> '' and o.id <> p_contact and o.archived_at is null
+     and exists (select 1 from public.crm_contact_methods y where y.contact_id = o.id and y.kind = 'email' and y.value_norm = lower(btrim(coalesce(p_em, ''))))
+   order by o.created_at, o.id limit 1
+$$;
 create function public.contact_email_other(p_contact uuid, p_em text) returns void language plpgsql stable security definer set search_path = public as $$
-declare oid uuid; onm text; em text := lower(btrim(coalesce(p_em, '')));
+declare oid uuid := public.contact_email_holder(p_contact, p_em); onm text;
 begin
-  if em = '' then return; end if;
-  select o.id, public.contact_who(o) into oid, onm from public.crm_contacts o
-   where o.id <> p_contact and o.archived_at is null and exists (select 1 from public.crm_contact_methods y where y.contact_id = o.id and y.kind = 'email' and y.value_norm = em)
-   order by o.created_at, o.id limit 1;
-  if oid is not null then raise exception using message = format('That email is on %s''s record', onm), detail = 'person:' || oid::text; end if;
+  if oid is null then return; end if;
+  select public.contact_who(o) into onm from public.crm_contacts o where o.id = oid;
+  raise exception using message = format('That email is on %s''s record', onm), detail = 'person:' || oid::text;
 end $$;
 
 create function public.contact_take(p_contact uuid, p_files boolean, p_others uuid[] default '{}'::uuid[], p_rels uuid[] default '{}'::uuid[],
@@ -243,6 +249,22 @@ language sql stable security definer set search_path = public as $$
    order by pr.address, r.position, r.id
 $$;
 
+create function public.contact_legal_on_file(p_contact uuid, p_refill boolean, p_copies jsonb default '[]'::jsonb) returns text
+language sql stable security definer set search_path = public as $$
+  select q.address from (
+    select coalesce(nullif(btrim(pr.address), ''), 'their property') as address, r.position, r.id, r.source,
+      case when exists (select 1 from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'legal_name' and e->>'new' = r.legal_name)
+        then (select coalesce(e->>'old', '') from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'legal_name' and e->>'new' = r.legal_name limit 1)
+        else r.legal_name end as nm,
+      case when exists (select 1 from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'name_from' and e->>'new' is not distinct from r.name_from)
+        then (select e->>'old' from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) e where e->>'table' = 'property_people' and e->>'id' = r.id::text and e->>'field' = 'name_from' and e->>'new' is not distinct from r.name_from limit 1)
+        else r.name_from end as nf
+      from public.person_links x join public.property_people r on r.id = x.source_id join public.properties pr on pr.id = r.property_id
+     where x.source = 'property_people' and x.contact_id = p_contact and r.role <> 'former' and not public.property_is_removed(r.property_id)) q
+   where not p_refill or (btrim(coalesce(q.nm, '')) <> '' and not public.person_joint(q.nm) and coalesce(q.nf, q.source, '') <> 'appraisal')
+   order by q.address, q.position, q.id limit 1
+$$;
+
 create function public.contact_keep_names(p_contact uuid, p_names jsonb) returns void language plpgsql security definer set search_path = public as $$
 begin
   update public.crm_contacts set legal_name = p_names->>'legal', preferred_name = p_names->>'preferred', display_name = coalesce(p_names->>'display_name', display_name)
@@ -252,6 +274,7 @@ end $$;
 create function public.contact_names_apply(p_contact uuid, p_names jsonb, p_copies boolean, p_display text default null, p_undo boolean default false)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare c public.crm_contacts; f text; l text; pr text; lg text; fm text; dn text; b jsonb; a jsonb; cps jsonb := '[]'::jsonb; r record; nl text; np text; places text[] := '{}'; sv jsonb;
+  wh text;
 begin
   if jsonb_typeof(p_names) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   select * into c from public.crm_contacts where id = p_contact;
@@ -263,6 +286,10 @@ begin
   b := public.contact_names_json(c);
   a := jsonb_build_object('first', nullif(f, ''), 'last', nullif(l, ''), 'preferred', nullif(pr, ''), 'legal', nullif(lg, ''), 'firm', nullif(fm, ''), 'display_name', dn);
   if a = b then return jsonb_build_object('changed', false, 'before', b, 'after', a, 'copies', cps, 'places', '[]'::jsonb); end if;
+  if (b->>'legal') is not null and (a->>'legal') is null then
+    wh := public.contact_legal_on_file(p_contact, p_undo);
+    if wh is not null then raise exception 'Their legal name is on the property file for %. Change it to the right name instead of clearing it.', wh; end if;
+  end if;
   if p_copies and ((a->>'legal') is distinct from (b->>'legal') or (a->>'preferred') is distinct from (b->>'preferred')) then
     for r in select * from public.contact_pp_rows(p_contact) loop
       nl := case when (a->>'legal') is distinct from (b->>'legal') and a->>'legal' is not null and r.legal_name is distinct from a->>'legal' then a->>'legal' end;
@@ -458,7 +485,7 @@ begin
     when 'around_remove' then s = '{}'::jsonb
     else s = a end;
 end $$;
-create function public.contact_change_can_undo(p_change uuid) returns boolean language plpgsql stable security definer set search_path = public as $$
+create function public.contact_change_open(p_change uuid) returns boolean language plpgsql stable security definer set search_path = public as $$
 declare ch public.crm_contact_changes; g text;
 begin
   select * into ch from public.crm_contact_changes where id = p_change;
@@ -468,6 +495,18 @@ begin
   if exists (select 1 from public.crm_contact_changes x where x.contact_id = ch.contact_id and x.at > ch.at and x.id <> ch.id
              and public.contact_change_group(x.what, x.target, x.before, x.after) = g) then return false; end if;
   return public.contact_change_fits(ch);
+end $$;
+create function public.contact_change_can_undo(p_change uuid) returns boolean language plpgsql stable security definer set search_path = public as $$
+declare ch public.crm_contact_changes;
+begin
+  if not public.contact_change_open(p_change) then return false; end if;
+  select * into ch from public.crm_contact_changes where id = p_change;
+  if ch.what in ('method_edit', 'method_remove') and ch.before->>'kind' = 'email'
+     and lower(btrim(coalesce(ch.before->>'value', ''))) is distinct from lower(btrim(coalesce(ch.after->>'value', '')))
+     and public.contact_email_holder(ch.contact_id, ch.before->>'value') is not null then return false; end if;
+  if ch.what = 'names' and (ch.before->>'legal') is null and (ch.after->>'legal') is not null
+     and public.contact_legal_on_file(ch.contact_id, true, ch.copies) is not null then return false; end if;
+  return true;
 end $$;
 create function public.contact_method_main(p_contact uuid, p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
 declare m public.crm_contact_methods; m2 public.crm_contact_methods; prev uuid;
@@ -507,6 +546,7 @@ revoke all on function public.contact_who(public.crm_contacts), public.contact_l
   public.contact_copies_back(uuid, jsonb), public.contact_change_group(text, uuid, jsonb, jsonb), public.contact_own_state(uuid), public.contact_change_state(uuid, text, uuid),
   public.contact_change_fits(public.crm_contact_changes), public.contact_change_can_undo(uuid)
   from public, anon, authenticated;
+revoke all on function public.contact_email_holder(uuid, text), public.contact_legal_on_file(uuid, boolean, jsonb), public.contact_change_open(uuid) from public, anon, authenticated;   -- (review 3)
 
 CREATE OR REPLACE FUNCTION public.agent_contact_save(p_contact uuid, p jsonb)
  RETURNS jsonb
@@ -634,12 +674,19 @@ CREATE OR REPLACE FUNCTION public.agent_contact_method(p_contact uuid, p jsonb)
  SET search_path TO 'public'
 AS $function$
 declare mid uuid; m public.crm_contact_methods; kf boolean; fnd uuid[];
-  c public.crm_contacts; m2 public.crm_contact_methods; r jsonb; isnew boolean; onv boolean; al uuid[]; rm boolean; ed jsonb;   -- 072
+  c public.crm_contacts; m2 public.crm_contact_methods; r jsonb; isnew boolean; onv boolean; al uuid[]; rm boolean; ed jsonb; ky text;   -- 072
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
   rm := coalesce(public.contact_bool(p, 'remove'), false);   -- 072 (review): a yes or no that isn't one is a plain refusal
-  perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm);   -- 072
+  if jsonb_typeof(p->'edit') = 'object' then   -- 072
+    if exists (select 1 from public.crm_contact_methods y where y.id::text = p->'edit'->>'id' and y.contact_id = p_contact and y.kind = 'email') then   -- 072
+      ky := lower(btrim(regexp_replace(coalesce(p->'edit'->>'value', ''), '[[:cntrl:]]', ' ', 'g')));   -- 072
+    end if;   -- 072
+  elsif coalesce(p->>'kind', '') = 'email' and not rm then   -- 072
+    ky := lower(btrim(coalesce(p->>'value', '')));   -- 072
+  end if;   -- 072
+  perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm, '{}'::uuid[], '{}'::uuid[], case when ky <> '' then 'lw0-person:' || ky end);   -- 072
   select * into c from public.crm_contacts where id = p_contact;   -- 072
   if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;   -- 072
   if coalesce(public.contact_bool(p, 'given_now'), false) then   -- 072 (review): contact_bool
@@ -897,6 +944,7 @@ end $$;
 create function public.agent_person_change_undo(p_change uuid, p_confirm boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
 declare ch public.crm_contact_changes; c public.crm_contacts; b jsonb; s0 jsonb; s1 jsonb; r jsonb; back jsonb := '[]'::jsonb; pp uuid[] := '{}'; pl uuid[] := '{}'; e jsonb; x uuid;
   oth uuid[] := '{}'; rels uuid[] := '{}'; m public.crm_contact_methods; prev uuid; nid uuid; rr public.crm_relationships; lk public.crm_property_links; si jsonb;
+  ky text;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into ch from public.crm_contact_changes where id = p_change;
@@ -913,8 +961,9 @@ begin
     rels := array[ch.target];
     oth := array(select y from (select (coalesce(b, '{}'::jsonb) || ch.after)->>'from_contact_id' y union select (coalesce(b, '{}'::jsonb) || ch.after)->>'to_contact_id') q where y is not null and y <> c.id::text)::uuid[];
   end if;
-  perform public.contact_take(c.id, true, oth, rels, null, pp, pl);
-  if not public.contact_change_can_undo(ch.id) then raise exception 'This was changed again since. Undo the newer change first.'; end if;
+  if ch.what in ('method_remove', 'method_edit') and coalesce(b->>'kind', '') = 'email' and btrim(coalesce(b->>'value', '')) <> '' then ky := 'lw0-person:' || lower(btrim(b->>'value')); end if;
+  perform public.contact_take(c.id, true, oth, rels, ky, pp, pl);
+  if not public.contact_change_open(ch.id) then raise exception 'This was changed again since. Undo the newer change first.'; end if;
   s0 := public.contact_change_state(c.id, ch.what, ch.target);
   if ch.what = 'names' then
     back := public.contact_copies_back(c.id, ch.copies);
@@ -1127,10 +1176,15 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   out := out || 'a legal name of two people refused: ' || (ok) || '; ';
   ok := true; begin perform public.agent_contact_save(s_, '{"names":{"first":" ","last":"","legal":"Samuel James Rbritchie"}}'); ok := false; exception when others then ok := sqlerrm = 'Add their name'; end;
   out := out || 'no first or last name refused: ' || (ok) || '; ';
-  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"","firm":"Rbfirm Law"}}');
-  out := out || 'an emptied legal name leaves the file''s name: ' || ((select legal_name is null and organisation_name = 'Rbfirm Law' from public.crm_contacts where id = s_)
-    and (select legal_name = 'Samuel James Rbritchie' from public.property_people where id = pp1) and j->'copied_to' = '[]'::jsonb) || '; ';
-  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"","firm":"Rbfirm Law"}}');
+  -- (review 3) emptying the legal name of someone on a property file is refused (the file's next save would fill it again)
+  c_n := (select count(*) from public.crm_contact_changes);
+  ok := true; begin perform public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"","firm":"Rbfirm Law"}}'); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on the property file for ' || addr1 || '. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 3: an emptied legal name refused while they are on a property file, nothing changed: ' || (ok and (select legal_name = 'Samuel James Rbritchie' and organisation_name is null from public.crm_contacts where id = s_)
+    and (select legal_name = 'Samuel James Rbritchie' from public.property_people where id = pp1) and (select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"Samuel James Rbritchie","firm":"Rbfirm Law"}}');
+  out := out || 'a firm alone: no copies: ' || ((select organisation_name = 'Rbfirm Law' from public.crm_contacts where id = s_) and j->'copied_to' = '[]'::jsonb) || '; ';
+  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"Samuel James Rbritchie","firm":"Rbfirm Law"}}');
   out := out || 'the same names again keep no change: ' || (((select count(*) from public.crm_contact_changes where contact_id = s_ and what = 'names') = 2)) || '; ';
   j := public.agent_contact_save(lee, '{"name":"Lee Rblead-Smith"}');
   out := out || 'the single name still works, kept as a names change: ' || ((select display_name = 'Lee Rblead-Smith' from public.crm_contacts where id = lee)
@@ -1195,6 +1249,7 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   perform set_config('request.jwt.claims', '{"email":"rb-cp-sam@example.com","sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
   ok := public.qa_mine('first_visit', null, s_);
   perform set_config('request.jwt.claims', agent, true);
+  update public.crm_contacts set legal_name = null where id = s_;   -- (review 3) as someone whose legal name isn't known yet; put back below
   j := public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'RB-CP-Sam.New@Example.com', 'confirm', true)));
   out := out || 'confirmed: the email changes (lower case), on the file and the open prelisting; after the copy each link''s match is what it was: ' || ((select value = 'rb-cp-sam.new@example.com' and source = 'property_people' from public.crm_contact_methods where id = mid)
     and (select email = 'rb-cp-sam.new@example.com' and contact_id = s_ from public.property_people where id = pp1)
@@ -1203,7 +1258,8 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
     and (select matched_by = pp1_mb and contact_id = s_ from public.person_links where source = 'property_people' and source_id = pp1)
     and ((select count(*) from public.crm_contact_methods where contact_id = s_ and kind = 'email') = 1)
     and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_edit' and target = mid and jsonb_array_length(copies) = 2)) || '; ';
-  out := out || 'the copies onto the file never refilled the legal name Tim emptied (the file''s trigger fills an empty one): ' || (select legal_name is null and display_name = 'Samuel Rbritchie' and preferred_name = 'Sammy' from public.crm_contacts where id = s_) || '; ';
+  out := out || 'the copies onto the file never filled an empty legal name (the file''s trigger fills an empty one): ' || (select legal_name is null and display_name = 'Samuel Rbritchie' and preferred_name = 'Sammy' from public.crm_contacts where id = s_) || '; ';
+  update public.crm_contacts set legal_name = 'Samuel James Rbritchie' where id = s_;
   out := out || 'the signed agreement person and the sealed appraisal unchanged: ' || (((select to_jsonb(q)::text from public.agreement_people q where q.id = ap1) = ap1_row
     and exists (select 1 from public.appraisal_snapshots where appraisal_id = av and recipients->0->>'email' = 'rb-cp-sam@example.com'))) || '; ';
   perform set_config('request.jwt.claims', '{"email":"rb-cp-sam.new@example.com","sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
@@ -1497,10 +1553,13 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   perform set_config('request.jwt.claims', '{"email":"rb-cp-tia@example.com","sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', true);
   ok := ok and not public.qa_mine('first_visit', null, tia);
   perform set_config('request.jwt.claims', agent, true);
+  out := out || 'review 3: so its Undo is not offered: ' || (not public.contact_change_can_undo(ch) and public.contact_change_open(ch)
+    and not (select (cg->>'can_undo')::boolean from jsonb_array_elements(public.agent_person_get(tia)->'changes') cg where cg->>'id' = ch::text)) || '; ';
   out := out || 'review 2: the Undo of Tia''s removal is refused with Jay''s id, nothing changed, and Jay reads none of Tia''s answers: ' || (ok and (select count(*) from public.crm_contact_methods) = n
     and (select count(*) from public.crm_contact_changes) = c_n and not exists (select 1 from public.crm_contact_methods where contact_id = tia and kind = 'email')) || '; ';
   -- Jay archived: his record no longer counts, so the Undo goes through; then the add to someone else is refused while Tia has it
   update public.crm_contacts set archived_at = now() where id = jay;
+  out := out || 'review 3: with Jay archived the Undo is offered again: ' || (public.contact_change_can_undo(ch)) || '; ';
   ok := true; begin perform public.agent_person_change_undo(ch); exception when others then ok := false; end;
   out := out || 'review 2: with Jay archived, the Undo puts Tia''s email back: ' || (ok and exists (select 1 from public.crm_contact_methods where id = em_t and contact_id = tia)) || '; ';
   update public.crm_contacts set archived_at = null where id = jay;
@@ -1554,6 +1613,78 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   update public.crm_contacts set archived_at = null where id = xan;
   ok := true; begin perform public.agent_person_change_undo(ch); exception when others then ok := false; end;
   out := out || 'review 2: brought back, the Undo puts them back around them: ' || (ok and exists (select 1 from public.crm_relationships where id = rid)) || '; ';
+
+  -- ── review round 3 (21 December 2026) ──
+  -- 1. an emptied legal name: refused on a doubted file row too; allowed with no file; a changed one stays through the file's next save
+  insert into public.properties (address) values ('RB 9 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role) values (x::uuid, 1, 'Yan Rbnine', 'rb-cp-yan@example.com', '021 000 0051', 'owner') returning id into pp9;
+  select contact_id into yan from public.person_links where source = 'property_people' and source_id = pp9;
+  update public.person_links set doubt = 'Rbtest doubt', resolved_at = null where source = 'property_people' and source_id = pp9;
+  ok := true; begin perform public.agent_contact_save(yan, '{"names":{"first":"Yan","last":"Rbnine","legal":""}}'); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on the property file for RB 9 Rbtest Street, Rbvale. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 3: refused on a row waiting on a doubt too (the file''s trigger fills from it all the same): ' || (ok and (select legal_name = 'Yan Rbnine' from public.crm_contacts where id = yan)) || '; ';
+  perform public.agent_contact_save(lee, '{"names":{"first":"Lee","last":"Rblead-Smith","legal":"Lee Rblead-Smith"}}');
+  perform public.agent_contact_save(lee, '{"names":{"first":"Lee","last":"Rblead-Smith","legal":""}}');
+  out := out || 'review 3: with no property file it can be emptied: ' || ((select legal_name is null from public.crm_contacts where id = lee)) || '; ';
+  insert into public.properties (address) values ('RB 10 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, phone, role) values (x::uuid, 1, 'Bea Rbten', '', 'rb-cp-bea@example.com', '021 000 0061', 'owner') returning id into pp10;
+  select contact_id into bea from public.person_links where source = 'property_people' and source_id = pp10;
+  insert into public.properties (address) values ('RB 11 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, phone, role) values (x::uuid, 1, 'Bea Rbten', '', 'rb-cp-bea@example.com', '021 000 0061', 'owner') returning id into pp11;
+  update public.person_links set doubt = 'Rbtest doubt', resolved_at = null where source = 'property_people' and source_id = pp11;
+  select matched_by || '|' || coalesce(doubt, '') into mb10 from public.person_links where source = 'property_people' and source_id = pp10;
+  out := out || 'review 3 set-up: Bea on two files, the second waiting on a doubt: ' || ((select count(*) = 2 and bool_and(contact_id = bea) from public.person_links where source_id in (pp10, pp11))) || '; ';
+  j := public.agent_contact_save(bea, '{"names":{"first":"Beatrice","last":"Rbtenley","legal":"Beatrice Rbtenley"}}');
+  n := (select count(*) from public.crm_contacts);
+  update public.property_people set phone = '021 000 0062' where id = pp10;   -- the property file page saves the row's phone
+  out := out || 'review 3: a new first, last and legal name, then the file row''s phone saved: she keeps Tim''s legal name and the row is still hers: ' || ((select legal_name = 'Beatrice Rbtenley' and display_name = 'Beatrice Rbtenley' from public.crm_contacts where id = bea)
+    and (select legal_name = 'Beatrice Rbtenley' from public.property_people where id = pp10) and (select contact_id = bea and matched_by || '|' || coalesce(doubt, '') = mb10 from public.person_links where source = 'property_people' and source_id = pp10)
+    and (select count(*) from public.crm_contacts) = n and j->'copied_to' = '["RB 10 Rbtest Street, Rbvale"]'::jsonb) || '; ';
+  update public.property_people set phone = '021 000 0063' where id = pp11;   -- the doubted row the copy skipped, saved with its own (old) name
+  out := out || 'review 3, a known edge (reported): the doubted row the copy skipped, saved again with the old name, moves to a new person with a doubt for Tim (her names stay): '
+    || ((select contact_id <> bea and doubt is not null from public.person_links where source = 'property_people' and source_id = pp11) and (select count(*) from public.crm_contacts) = n + 1
+    and (select legal_name = 'Beatrice Rbtenley' from public.crm_contacts where id = bea)) || '; ';
+  -- 2. the reviewer's case: another person shares the old email; Tim changes it (confirmed): no Undo offered, and the Undo itself says why
+  insert into public.properties (address) values ('RB 12 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role) values (x::uuid, 1, 'Dee Rbtwelve', 'rb-cp-dee@example.com', '', 'owner') returning id into pp12;
+  select contact_id into dee from public.person_links where source = 'property_people' and source_id = pp12;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Eli Rbthirteen', 'lead', 'unknown', 'lead') returning id into eli;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (eli, 'email', 'rb-cp-dee@example.com', true, 'lead', 'given');   -- as the lead screens can
+  select id into mid from public.crm_contact_methods where contact_id = dee and kind = 'email';
+  j := public.agent_contact_method(dee, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'rb-cp-dee.new@example.com', 'confirm', true)));
+  select id into ch from public.crm_contact_changes where contact_id = dee and what = 'method_edit' and target = mid;
+  out := out || 'review 3: the email changed (confirmed, with its copy), its Undo not offered (Eli has the old email): ' || ((select value = 'rb-cp-dee.new@example.com' from public.crm_contact_methods where id = mid)
+    and (select email = 'rb-cp-dee.new@example.com' from public.property_people where id = pp12) and public.contact_change_open(ch) and not public.contact_change_can_undo(ch)
+    and not (select (cg->>'can_undo')::boolean from jsonb_array_elements(public.agent_person_get(dee)->'changes') cg where cg->>'id' = ch::text)) || '; ';
+  ok := true; begin perform public.agent_person_change_undo(ch, true); ok := false;
+    exception when others then get stacked diagnostics d = pg_exception_detail; ok := sqlerrm = 'That email is on Eli Rbthirteen''s record' and d = 'person:' || eli::text; end;
+  out := out || 'review 3: an Undo sent anyway says why (not "changed again since"), nothing changed: ' || (ok and (select value = 'rb-cp-dee.new@example.com' from public.crm_contact_methods where id = mid)
+    and (select email = 'rb-cp-dee.new@example.com' from public.property_people where id = pp12)) || '; ';
+  update public.crm_contacts set archived_at = now() where id = eli;
+  out := out || 'review 3: Eli archived: offered: ' || (public.contact_change_can_undo(ch)) || '; ';
+  update public.crm_contacts set archived_at = null where id = eli;
+  -- a legal name added to someone known only from an appraisal: its Undo is offered and lands (the file's own name back, from the
+  -- appraisal, which never fills a legal name); once the file row is Tim's own, the Undo would leave it to fill the name again: not offered
+  insert into public.properties (address) values ('RB 13 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role, name_from) values (x::uuid, 1, 'Fay Rbeleven', 'rb-cp-fay@example.com', '', 'owner', 'appraisal') returning id into pp13;
+  select contact_id into fay from public.person_links where source = 'property_people' and source_id = pp13;
+  out := out || 'review 3 set-up: Fay from an appraisal, no legal name: ' || ((select legal_name is null from public.crm_contacts where id = fay)) || '; ';
+  perform public.agent_contact_save(fay, '{"names":{"first":"Fay","last":"Rbeleven","legal":"Fay Mary Rbeleven"}}');
+  select id into ch from public.crm_contact_changes where contact_id = fay and what = 'names' order by at desc limit 1;
+  ok := public.contact_change_can_undo(ch);
+  j := public.agent_person_change_undo(ch);
+  out := out || 'review 3: offered, and the Undo lands: no legal name, the file''s name and its appraisal mark back: ' || (ok and (select legal_name is null from public.crm_contacts where id = fay)
+    and (select legal_name = 'Fay Rbeleven' and name_from = 'appraisal' from public.property_people where id = pp13)) || '; ';
+  perform public.agent_contact_save(fay, '{"names":{"first":"Fay","last":"Rbeleven","legal":"Fay Mary Rbeleven"}}');
+  select id into ch from public.crm_contact_changes where contact_id = fay and what = 'names' order by at desc limit 1;
+  update public.property_people set name_from = 'agent' where id = pp13;   -- the property file page saves the row as Tim's own
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on the property file for RB 13 Rbtest Street, Rbvale. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 3: then not offered, an Undo sent anyway refused in those words, nothing changed: ' || (ok and public.contact_change_open(ch) and not public.contact_change_can_undo(ch)
+    and (select legal_name = 'Fay Mary Rbeleven' from public.crm_contacts where id = fay) and (select legal_name = 'Fay Mary Rbeleven' and name_from = 'agent' from public.property_people where id = pp13)) || '; ';
+  -- 3. an email given to someone holds person_find's own lock for it (two sessions: tests/contact-profiles-race.js)
+  out := out || 'review 3: the add, the edit and the Undo of an email hold its lock: ' || ((select prosrc ~ '''lw0-person:'' \|\| ky' from pg_proc where proname = 'agent_contact_method')
+    and (select prosrc ~ 'ky := ''lw0-person:''' from pg_proc where proname = 'agent_person_change_undo')) || '; ';
 
   -- ── the log never changes ──
   ok := true; begin update public.crm_contact_changes set label = 'x' where contact_id = s_; ok := false; exception when others then ok := sqlerrm = 'Records in crm_contact_changes cannot be changed or deleted'; end;

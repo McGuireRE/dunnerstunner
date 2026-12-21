@@ -15,9 +15,13 @@
 //           saving only a phone (the Undo lands and puts the copy back).
 //   around  agent_person_around (someone new by email) against "lead" with the same email, each way round: one person, both links.
 //   busy    the file holds the row 3.5 s (longer than the tries): the names answer "Busy, try again" with nothing kept; then they land.
+//   email   (review 3) agent_contact_method adding one new email to two people at once (the first a copy that pauses 0.8 s once it has
+//           added it): the second waits for the first's hold on person_find's lock for that email, then is refused as "That email is on
+//           <name>'s record"; one person holds it.
 // Each must finish with no deadlock and no other error, and both sides' changes there afterwards. Controls (to show the test sees a
 // deadlock when there is one): copies of the 072 functions with contact_take (or the around block) put back to plain waiting locks
-// ("for update" on the person, then each row as it comes), run the file (or lead) first: each must deadlock.
+// ("for update" on the person, then each row as it comes), run the file (or lead) first: each must deadlock. The email control takes
+// round 2's contact_take (no lock for the email): both adds pass and two people hold the email.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default cp071: the chain to 071 plus tests/contact-profiles-standin.sql),
 // applies 072, then invented rows (Rbrace names, example.com emails, 021 000 0xxx numbers). Nothing is emailed or texted.
 // Run: TZ=Pacific/Auckland node onboarding/tests/contact-profiles-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
@@ -54,9 +58,15 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
     const TAKE_SAVE = "perform public.contact_take(c.id, p ? 'names');";
     await copyFn('public.agent_contact_save(uuid,jsonb)', 'rbrace_save_slow', [[TAKE_SAVE, TAKE_SAVE + ' perform pg_sleep(0.8);']]);
     await copyFn('public.agent_contact_save(uuid,jsonb)', 'rbrace_save_ctl', [[TAKE_SAVE, 'perform 1 from public.crm_contacts where id = c.id for update;']]);
-    const TAKE_M = "perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm);";
+    const TAKE_M = "perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm, '{}'::uuid[], '{}'::uuid[], case when ky <> '' then 'lw0-person:' || ky end);";
     await copyFn('public.agent_contact_method(uuid,jsonb)', 'rbrace_method_ctl', [[TAKE_M, 'perform 1 from public.crm_contacts where id = p_contact for update;']]);
-    const TAKE_U = 'perform public.contact_take(c.id, true, oth, rels, null, pp, pl);';
+    // (review 3) one new email onto two people: the add pauses once its rows and the email's lock are held; the control takes no lock for
+    // the email (round 2's take), so both pass the check on someone else's record
+    const ADD_RET = "  return (select to_jsonb(x) || jsonb_build_object('kept_found', coalesce(kf, false)) from public.crm_contact_methods x where x.id = mid);";
+    await copyFn('public.agent_contact_method(uuid,jsonb)', 'rbrace_method_slow', [[ADD_RET, '  perform pg_sleep(0.8);\n' + ADD_RET]]);
+    await copyFn('public.agent_contact_method(uuid,jsonb)', 'rbrace_method_nokey', [[TAKE_M, "perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm);"]]);
+    await copyFn('public.agent_contact_method(uuid,jsonb)', 'rbrace_method_nokey_slow', [[TAKE_M, "perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm);"], [ADD_RET, '  perform pg_sleep(0.8);\n' + ADD_RET]]);
+    const TAKE_U = 'perform public.contact_take(c.id, true, oth, rels, ky, pp, pl);';
     await copyFn('public.agent_person_change_undo(uuid,boolean)', 'rbrace_undo_ctl', [[TAKE_U, 'perform 1 from public.crm_contacts where id = c.id for update;']]);
     // around: the slow copy pauses once its block has taken everything; the control takes the person and the email's lock waiting
     const AR_EXIT = "        exit;\n      exception when lock_not_available then";
@@ -69,7 +79,8 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
     await copyFn('public.agent_lead_person(uuid,jsonb)', 'rbrace_lead_person_slow', [[LP_FOUND, LP_FOUND + ' perform pg_sleep(0.8);']]);
 
     // one person a case: on a property file (their owner row linked to them as Tim's), with a mobile; legal name empty on the person
-    const CASES = ['names_file_first', 'names_mine_first', 'phone', 'undo', 'undo_quiet', 'busy', 'around_lead_first', 'around_mine_first', 'ctl_names', 'ctl_phone', 'ctl_undo', 'ctl_around'];
+    const CASES = ['names_file_first', 'names_mine_first', 'phone', 'undo', 'undo_quiet', 'busy', 'around_lead_first', 'around_mine_first', 'ctl_names', 'ctl_phone', 'ctl_undo', 'ctl_around',
+      'email_a', 'email_b', 'ctl_email_a', 'ctl_email_b'];
     const setup = await psql(`${AGENT}
       create table public.rc (k text primary key, v text);
       do $s$ declare k text; i int := 0; pid uuid; ppid uuid; cid uuid; lid uuid; mid uuid;
@@ -81,7 +92,8 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
           values (pid, 1, 'Rbrace Owner' || chr(64 + i), '', 'rb-cprace-' || i || '@example.com', '021 000 0' || lpad(i::text, 3, '0'), 'owner') returning id into ppid;
           select contact_id into cid from public.person_links where source = 'property_people' and source_id = ppid;
           update public.person_links set matched_by = 'tim' where source = 'property_people' and source_id = ppid;
-          update public.crm_contacts set legal_name = null where id = cid;
+          -- (review 3) the Undo cases keep the legal name the file gave them: an Undo that empties a legal name a file row would fill again is refused
+          if k not in ('undo', 'undo_quiet', 'ctl_undo') then update public.crm_contacts set legal_name = null where id = cid; end if;
           select id into mid from public.crm_contact_methods where contact_id = cid and kind = 'mobile';
           -- a lead with them as the person to connect with first (the around cases)
           insert into public.leads (kind, place, contact_id, created_by) values ('buyer', 'Rbrace', cid, 'rb') returning id into lid;
@@ -131,7 +143,7 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
     rs = await race(fileSave(rc[k + ':pp'], "phone = '03 000 0997'"), `${AGENT} select (public.agent_person_change_undo('${chq}')->>'ok');`);
     rec = { case: k, file: res(rs[0]), mine: res(rs[1]) };
     rec.after = await q1(`select (select legal_name || '/' || phone from public.property_people where id = '${rc[k + ':pp']}') || '|' || (select coalesce(legal_name, '-') || '/' || display_name from public.crm_contacts where id = '${rc[k + ':c']}')`);
-    ok(!dl(rs) && rs[0].c === 0 && rs[1].c === 0 && res(rs[1]).o === 'true' && rec.after === 'Rbrace OwnerE/03 000 0997|-/Rbrace OwnerE', 'undo, the file first (names untouched): no deadlock, the copy put back and the file\'s own save kept: ' + JSON.stringify(rec));
+    ok(!dl(rs) && rs[0].c === 0 && rs[1].c === 0 && res(rs[1]).o === 'true' && rec.after === 'Rbrace OwnerE/03 000 0997|Rbrace OwnerE/Rbrace OwnerE', 'undo, the file first (names untouched): no deadlock, the copy put back and the file\'s own save kept: ' + JSON.stringify(rec));
     out.cases.push(rec);
     // ── busy: the file holds the row longer than the tries ──
     k = 'busy'; rs = await race(fileSave(rc[k + ':pp'], "phone = phone", 3.5), names(rc[k + ':c'], 'agent_contact_save', 'Rbrace Busy Legal'));
@@ -152,6 +164,18 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
       ok(!dl(rs) && rs[0].c === 0 && rs[1].c === 0 && res(rs[0]).o === res(rs[1]).o && rec.after === '1|2', k2 + ': no deadlock, one person, both links: ' + JSON.stringify(rec));
       out.cases.push(rec);
     }
+
+    // ── (review 3) one new email onto two people at once: the second waits for the first's lock on that email, then is refused ──
+    const addEm = (k, fn, em) => `${AGENT} select (public.${fn}('${rc[k + ':c']}', '{"kind":"email","value":"${em}","got":"given"}')->>'contact_id');`;
+    const holders = async em => q1(`select count(distinct contact_id) from public.crm_contact_methods where value_norm = '${em}'`);
+    rs = await race(addEm('email_a', 'rbrace_method_slow', 'rb-cprace-shared@example.com'), addEm('email_b', 'agent_contact_method', 'rb-cprace-shared@example.com'));
+    rec = { case: 'email', first: res(rs[0]), second: res(rs[1]) }; rec.after = await holders('rb-cprace-shared@example.com');
+    ok(!dl(rs) && rs[0].c === 0 && rs[1].c !== 0 && /That email is on Rbrace OwnerM's record/.test(rs[1].e) && rec.after === '1', 'email, two people at once: the first lands, the second refused as on someone else\'s record, one holder: ' + JSON.stringify(rec));
+    out.cases.push(rec);
+    // control: without the email's lock both pass
+    rs = await race(addEm('ctl_email_a', 'rbrace_method_nokey_slow', 'rb-cprace-shared2@example.com'), addEm('ctl_email_b', 'rbrace_method_nokey', 'rb-cprace-shared2@example.com'));
+    rec = { case: 'ctl_email', first: res(rs[0]), second: res(rs[1]) }; rec.after = await holders('rb-cprace-shared2@example.com');
+    ok(rs[0].c === 0 && rs[1].c === 0 && rec.after === '2', 'control email: without the lock both pass, two holders: ' + JSON.stringify(rec)); out.controls.push(rec);
 
     // ── controls: plain waiting locks deadlock ──
     k = 'ctl_names'; rs = await race(fileSave(rc[k + ':pp'], "legal_name = 'Rbrace Theirs', name_from = 'agent'"), names(rc[k + ':c'], 'rbrace_save_ctl', 'Rbrace Ours Legal'));
