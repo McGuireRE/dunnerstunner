@@ -11312,13 +11312,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<section class="card tight ld-person" id="ppCard" data-contact="${esc(c.id)}">
       <h2>${o.page ? 'Contact' : 'Person to connect with'} ${qm('One person record, shared by Leads and People. Every way to reach them is marked given or found. Nothing here sends anything.')}</h2>
       <div class="pf-facts">
-        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)}</span></div>
+        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)} <button class="btn link" type="button" id="ppNameBtn" aria-expanded="false" aria-controls="ppNameBox">Change name</button></span></div>
         <div class="pf-fact"><span class="k">Relationship</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
         <div class="pf-fact"><span class="k">Temperature</span><span class="v" id="ppTemp">${esc(LEAD_TEMP[c.temperature] || 'Dormant')}</span></div>
         ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${['lead', 'tim'].includes(m.source) ? ` <button class="btn link ld-rm" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}</div>`).join('')}
         ${c.notes ? `<div class="pf-fact w"><span class="k">Notes</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(c.notes)}</span></div>` : ''}
         ${wantFacts.map(([k, v]) => `<div class="pf-fact"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join('')}
       </div>
+      <div id="ppNameBox" class="pf-edit" hidden><label class="f" for="ppName">Their name</label><input type="text" id="ppName" maxlength="200" autocomplete="off" value="${esc(c.name || '')}">
+        <p class="small">Only changes the name on your record. What they typed themselves stays as they typed it.</p>
+        <div class="toolbar"><button class="btn primary" type="button" id="ppNameSave">Save name</button><button class="btn link" type="button" id="ppNameCancel">Cancel</button></div></div>
       <details class="pf-edit" id="ppAddM"><summary>Add a way to reach them</summary>
         <div class="row2 stack"><div><label class="f" for="ppMKind">What</label><select id="ppMKind">${LEAD_MKIND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
           <div><label class="f" for="ppMLabel">Platform <span class="opt">(for social)</span></label><input type="text" id="ppMLabel" maxlength="60" list="ppSocial"><datalist id="ppSocial">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
@@ -11383,6 +11386,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
+    // Tim changes the name on the person record only (agent_contact_save {name}); what they typed on the report stays as typed
+    const nb = $('#ppNameBtn'), nbox = $('#ppNameBox'), nin = $('#ppName'), nsv = $('#ppNameSave');
+    const nameShut = () => { if (!nbox) return; nbox.hidden = true; nb.setAttribute('aria-expanded', 'false'); nb.hidden = false; };
+    if (nb && nbox) {
+      nb.addEventListener('click', () => { nbox.hidden = false; nb.hidden = true; nb.setAttribute('aria-expanded', 'true'); nin.focus(); nin.select(); });
+      $('#ppNameCancel').addEventListener('click', () => { nin.value = c.name || ''; nameShut(); });
+      nsv.addEventListener('click', async () => {
+        const nm = nin.value.replace(/\s+/g, ' ').trim();
+        if (!nm) return atBtn(nsv, 'Add their name first.', 'err');
+        if (nm === (c.name || '')) return nameShut();
+        if (await leadCall(nsv, 'agent_contact_save', { p_contact: c.id, p: { name: nm } })) Promise.resolve(redraw()).then(() => toastOnly('Name saved.')); });   // shown as a note, not on the button: the shut field is gone after the redraw
+    }
     const ms = $('#ppMSave'); if (ms) ms.addEventListener('click', async () => {
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
       const r = await leadCall(ms, 'agent_contact_method', { p_contact: c.id, p: { kind: $('#ppMKind').value, label: $('#ppMLabel').value.trim(), value: $('#ppMValue').value.trim(), got, where: got === 'found' ? $('#ppMWhere').value.trim() : '' } });

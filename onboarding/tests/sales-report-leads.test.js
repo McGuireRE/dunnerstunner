@@ -188,6 +188,34 @@ const seed = () => ({
           && fs2.includes('stopped (you stopped texts to this number ') && !(await p.$('#ldReport [data-rstxstop]')), '(review) Tim\'s stop: noted for each number, the requests stopped, the fold says so: ' + fs2);
         await p.screenshot({ path: 'sales_report_lead_texts_stopped_light.png', fullPage: true });
       }
+      // Tim changes the person's name from the panel: the person record takes it, the report's own words stay as typed
+      {
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
+        expect(await p.textContent('#ppNameBtn') === 'Change name' && await p.$eval('#ppNameBox', e => e.hidden), scheme + ': name: a "Change name" button, the field shut');
+        expect(await p.$('#ppAddM') && await p.$('#ppMSave') && await p.$('[data-mrm="M1"]'), scheme + ': phone and email can still be added and removed on the panel');
+        await p.click('#ppNameBtn');
+        expect(await p.inputValue('#ppName') === 'Robin Rbtest', scheme + ': name: the field is filled with the current name');
+        await p.fill('#ppName', '   '); await p.click('#ppNameSave'); await p.waitForTimeout(300);
+        const dbE = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+        expect(dbE.crm_contacts.find(x => x.id === 'C1').display_name === 'Robin Rbtest' && /Add their name/.test(await txt(p, '#ppNameBox')), scheme + ': name: an empty name is refused and nothing changes: ' + await txt(p, '#ppNameBox'));
+        const mockRefused = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); const r = await sb.rpc('agent_contact_save', { p_contact: 'C1', p: { name: '  ' } }); return r.error && r.error.message; });
+        expect(/Add their name/.test(mockRefused || ''), scheme + ': name: the database refuses an empty name too: ' + mockRefused);
+        await p.fill('#ppName', 'Robyn Rbchanged');
+        expect(!(await side(p)), scheme + ': name: field open, no sideways scroll at 390');
+        await p.screenshot({ path: 'sales_report_lead_name_open_' + scheme + '.png', fullPage: true });
+        await p.click('#ppNameSave'); await p.waitForFunction(() => document.body.innerText.includes('Name saved.')); await p.waitForTimeout(500);
+        expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && await p.$eval('#ppNameBox', e => e.hidden), scheme + ': name: the panel shows the new name and "Name saved."');
+        const after = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+        expect(after.crm_contacts.find(x => x.id === 'C1').display_name === 'Robyn Rbchanged', scheme + ': name: the person record has it');
+        const su = after.report_signups.find(x => x.id === 'S1');
+        expect(su.first_name === 'Robin' && su.last_name === 'Rbtest' && su.email === 'rb-robin@example.com', scheme + ': name: report_signups untouched');
+        expect(/Robin Rbtest/.test(await txt(p, '#ldReport')) || /Robin/.test(await txt(p, '#ldReport')), scheme + ': name: "From the sales report" still shows what they typed: ' + await txt(p, '#ldReport'));
+        expect(!(await side(p)), scheme + ': name: saved, no sideways scroll at 390');
+        await p.screenshot({ path: 'sales_report_lead_name_saved_' + scheme + '.png', fullPage: true });
+        await p.goto(PB + 'people/C1'); await p.waitForTimeout(1000);
+        expect(/Robyn Rbchanged/.test(await txt(p, '#ppCard')) && !!(await p.$('#ppNameBtn')), scheme + ': name: the person page shows the new name and the same control');
+        expect(!(await side(p)), scheme + ': name: the person page, no sideways scroll at 390');
+      }
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });
