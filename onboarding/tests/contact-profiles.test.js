@@ -382,6 +382,12 @@ const seed = () => ({
         d.person_links.push({ id: 'PL11', source: 'property_people', source_id: 'PP11', contact_id: 'C3', property_id: 'P2', role: 'owner', matched_by: 'email', created_at: new Date().toISOString() }); });
       await clearLegal('C3');
       expect(await noteAt('names', 'Saved.') && (await db()).crm_contacts.find(x => x.id === 'C3').legal_name == null, S + 'review 4: a file row with no legal name doesn\'t count: Kiri\'s legal name is cleared: ' + await said('#ppCard'));
+      // (review 4) name_from '' is not "from an appraisal" (SQL's coalesce passes over null only): a name of one person there counts
+      await setDb(d => { Object.assign(d.property_people.find(x => x.id === 'PP11'), { legal_name: 'Kiri Walker', name_from: '' }); d.crm_contacts.find(x => x.id === 'C3').legal_name = 'Kiri Walker'; });
+      await go('people/C3');
+      r1 = await rpc('agent_contact_save', { p_contact: 'C3', p: { names: { first: 'Kiri', last: 'Walker', legal: '' } } });
+      expect(r1.error && r1.error.message === 'Their legal name is on the property file for ' + PB2 + '. Change it to the right name instead of clearing it.' && (await db()).crm_contacts.find(x => x.id === 'C3').legal_name === 'Kiri Walker',
+        S + 'review 4: a file row with name_from \'\' and source appraisal counts (not taken as from an appraisal): ' + JSON.stringify(r1.error));
 
       // ── (review) a name made of markup characters shows as text everywhere: the tile, the typed-name note, Changes, the around list ──
       const noTags = sel => p.evaluate(s => !document.querySelector(s + ' b, ' + s + ' i, ' + s + ' u, ' + s + ' img'), sel);

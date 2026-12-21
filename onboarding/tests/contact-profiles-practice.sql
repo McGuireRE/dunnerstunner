@@ -1781,6 +1781,10 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
     perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":""}}'); ok := false;
     exception when others then ok := sqlerrm = 'Their legal name is on the property file for RB 14 Rbtest Street, Rbvale. Change it to the right name instead of clearing it.'; end;
   out := out || 'review 4: with a name of one person there, refused again: ' || (ok) || '; ';
+  update public.property_people set name_from = '' where id = pp14;   -- source still 'appraisal': coalesce passes over null only, so not informal
+  ok := true; begin perform public.agent_contact_save(gus, '{"names":{"first":"Gus","last":"Rbfourteen","preferred":"Gus","legal":""}}'); ok := false;
+    exception when others then ok := sqlerrm = 'Their legal name is on the property file for RB 14 Rbtest Street, Rbvale. Change it to the right name instead of clearing it.'; end;
+  out := out || 'review 4: name_from empty (not null) with source appraisal still counts, as the file''s trigger takes it: ' || (ok) || '; ';
   -- 3. taking someone off people around them, then they are archived: no Undo offered (its Undo would refuse); brought back, offered
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Zed Rbsixteen', 'lead', 'unknown', 'lead') returning id into zed;
   j := public.agent_person_around(wes, jsonb_build_object('as', 'neighbour', 'contact_id', zed));
