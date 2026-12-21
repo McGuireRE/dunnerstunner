@@ -734,16 +734,26 @@ const CC_SAME_EMAIL='The same email belongs to more than one person. Check this 
 const ccEmailHolder=(cid,em)=>{ em=String(em||'').trim().toLowerCase(); if(!em) return null;
   return CT().filter(o=>o.id!==cid&&!o.archived_at&&CM().some(y=>y.contact_id===o.id&&y.kind==='email'&&y.value_norm===em)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:(x.created_at||'')>(y.created_at||'')?1:(x.id<y.id?-1:1))[0]||null; };
 const ccEmailOther=(cid,em)=>{ const o=ccEmailHolder(cid,em); if(o) throw ccErr("That email is on "+ccWho(o)+"'s record",'person:'+o.id); };
-// (review 3) contact_legal_on_file: the place of a current property file row of theirs (a doubted one too), whose next save would fill an
-// emptied legal name again (person_link); refill (an Undo): only a row that would, a name of one person not from an appraisal, as it
-// will be once copies go back. Null when none.
-function ccLegalOnFile(cid,refill,copies){ const cp=copies||[], hit=(r,f,eq)=>cp.find(e=>e.table==='property_people'&&e.id===r.id&&e.field===f&&eq(e));
-  const rows=PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid).map(x=>PP().find(r=>r.id===x.source_id)).filter(r=>r&&(r.role||'owner')!=='former'&&!propRemoved(r.property_id))
-    .map(r=>{ const l=hit(r,'legal_name',e=>e.new===r.legal_name), n=hit(r,'name_from',e=>(e.new??null)===(r.name_from??null));
-      return {r,address:ccAddr(r.property_id)||'their property',nm:l?(l.old??''):r.legal_name,nf:n?(n.old??null):(r.name_from??null)}; })
-    .filter(o=>!refill||(String(o.nm||'').trim()&&!joint(o.nm)&&(o.nf||o.r.source||'')!=='appraisal'))
-    .sort((a,b)=>a.address<b.address?-1:a.address>b.address?1:(a.r.position||0)-(b.r.position||0));
-  return rows.length?rows[0].address:null; }
+// (review 3) contact_legal_on_file: the place of a row linked to them whose next save would fill an emptied legal name again (person_link).
+// (review 4) Exactly those rows: a current property file row (a doubted one too) not from an appraisal (coalesce(name_from, source, ''):
+// only null falls through, as in SQL), their lawyer details (a lawyer link linked to them, the file not removed), and an unsigned row of
+// an agreement in progress (not countersigned, ended or cancelled) linked to them; each with a name of one person (an empty legal name
+// never counts). copies (an Undo's): the file rows as they will be once those go back. Answers "the property file for <address>",
+// "their lawyer details for <address>" or "the agreement for <address>"; null when none.
+function ccLegalOnFile(cid,copies){ const cp=copies||[], hit=(r,f,eq)=>cp.find(e=>e.table==='property_people'&&e.id===r.id&&e.field===f&&eq(e));
+  const agAddr=g=>ccAddr(g&&g.property_id)||String((g&&g.address)||'').trim()||'their property', AG=id=>(DB.agreements||[]).find(g=>g.id===id);
+  const pp=PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid).map(x=>PP().find(r=>r.id===x.source_id)).filter(r=>r&&(r.role||'owner')!=='former'&&!propRemoved(r.property_id))
+    .map(r=>{ const l=hit(r,'legal_name',e=>e.new===r.legal_name), n=hit(r,'name_from',e=>(e.new??null)===(r.name_from??null)), nf=n?(n.old??null):(r.name_from??null), address=ccAddr(r.property_id)||'their property';
+      return {k:1,address,place:'the property file for '+address,pos:r.position||0,id:r.id,nm:l?(l.old??''):r.legal_name,informal:(nf??r.source??'')==='appraisal'}; });
+  const ll=PLK().filter(x=>x.source==='lawyer_link'&&x.contact_id===cid).map(x=>(DB.lawyer_links||[]).find(r=>r.id===x.source_id)).filter(r=>r&&AG(r.agreement_id)&&!propRemoved(AG(r.agreement_id).property_id))
+    .map(r=>{ const address=agAddr(AG(r.agreement_id)); return {k:2,address,place:'their lawyer details for '+address,pos:0,id:r.id,nm:r.lawyer_name,informal:false}; });
+  const ap=(DB.agreement_people||[]).filter(x=>!x.signed_at&&(x.contact_id===cid||PLK().some(l=>l.source==='agreement_people'&&l.source_id===x.id&&l.contact_id===cid)))
+    .filter(x=>{ const g=AG(x.agreement_id); return g&&!['countersigned','ended','cancelled'].includes(g.status||'draft'); })
+    .map(x=>{ const address=agAddr(AG(x.agreement_id)); return {k:3,address,place:'the agreement for '+address,pos:x.position||0,id:x.id,nm:x.legal_name,informal:false}; });
+  const nm=o=>String(o.nm??'').replace(/\s+/g,' ').trim();
+  const rows=pp.concat(ll,ap).filter(o=>nm(o)&&!joint(nm(o))&&!o.informal)
+    .sort((a,b)=>a.k-b.k||(a.address<b.address?-1:a.address>b.address?1:0)||a.pos-b.pos||(a.id<b.id?-1:a.id>b.id?1:0));
+  return rows.length?rows[0].place:null; }
 const ccAnswers=cid=>(DB.qa_answers||[]).some(x=>x.contact_id===cid);
 // (review) contact_bool: a yes or no that isn't one is a plain refusal
 const ccBool=(p,k)=>{ const v=(p&&typeof p==='object'&&!Array.isArray(p))?p[k]:undefined; if(v==null) return null; if(typeof v==='boolean') return v;
@@ -772,8 +782,9 @@ function ccNamesApply(cid,nm,copies,display,undo){ if(!nm||typeof nm!=='object'|
   if(!dn&&!undo) throw new Error('Add their name'); if(lg&&joint(lg)) throw new Error("One person's name only");
   const b=ccNames(c), a={first:f||null,last:l||null,preferred:pr||null,legal:lg||null,firm:fm||null,display_name:dn};
   if(same(a,b)) return {changed:false,before:b,after:a,copies:[],places:[]};
-  // (review 3) an emptied legal name would be filled again from their property file: refused (an Undo, copies back: where a row would)
-  if(b.legal!=null&&a.legal==null){ const wh=ccLegalOnFile(cid,!!undo); if(wh) throw new Error('Their legal name is on the property file for '+wh+'. Change it to the right name instead of clearing it.'); }
+  // (review 3) an emptied legal name would be filled again from a row linked to them: refused (review 4: the same rows for an edit and an
+  // Undo, whose copies are already back)
+  if(b.legal!=null&&a.legal==null){ const wh=ccLegalOnFile(cid); if(wh) throw new Error('Their legal name is on '+wh+'. Change it to the right name instead of clearing it.'); }
   const cps=[], places=[], pins=[];
   if(copies&&(a.legal!==b.legal||a.preferred!==b.preferred)){ ccPPRows(cid).forEach(({r,link,address})=>{
       const nl=a.legal!==b.legal&&a.legal!=null&&r.legal_name!==a.legal?a.legal:null, np=a.preferred!==b.preferred&&(r.pref_name??null)!==(a.preferred||'')?(a.preferred||''):null;
@@ -851,10 +862,12 @@ function ccFits(ch){ const s=ccState(ch.contact_id,ch.what,ch.target)||{}, a=ch.
 function ccOpen(id){ const ch=CCH().find(x=>x.id===id); if(!ch||ch.undo_of) return false; if(CCH().some(u=>u.undo_of===ch.id)) return false;
   const g=ccGroup(ch); if(CCH().some(x=>x.contact_id===ch.contact_id&&x.at>ch.at&&x.id!==ch.id&&ccGroup(x)===g)) return false; return ccFits(ch); }
 // contact_change_can_undo: open, and (review 3) not one its Undo would refuse: an email it gives back on someone else's record now, or a
-// legal name it empties that a property file row would fill again once its copies are back
+// legal name it empties that a row linked to them would fill again once its copies are back; (review 4) nor for taking off people around
+// them someone archived since
 function ccCanUndo(id){ if(!ccOpen(id)) return false; const ch=CCH().find(x=>x.id===id), b=ch.before||{}, a=ch.after||{};
   if(['method_edit','method_remove'].includes(ch.what)&&b.kind==='email'&&String(b.value||'').trim().toLowerCase()!==String(a.value||'').trim().toLowerCase()&&ccEmailHolder(ch.contact_id,b.value)) return false;
-  if(ch.what==='names'&&b.legal==null&&a.legal!=null&&ccLegalOnFile(ch.contact_id,true,ch.copies)) return false;
+  if(ch.what==='names'&&b.legal==null&&a.legal!=null&&ccLegalOnFile(ch.contact_id,ch.copies)) return false;
+  if(ch.what==='around_remove'&&CT().some(o=>o.archived_at&&o.id!==ch.contact_id&&(o.id===b.from_contact_id||o.id===b.to_contact_id))) return false;
   return true; }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
 function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let p=a.p;

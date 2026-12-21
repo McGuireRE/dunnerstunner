@@ -354,11 +354,34 @@ const seed = () => ({
       await rpc('agent_person_around', { p_contact: 'C4', p: { remove: true, id: patRel.id } });
       await setDb(d => { d.crm_contacts.find(x => x.id === 'C5').archived_at = new Date().toISOString(); });
       await go('people/C4'); await p.click('#ppChanges > summary');
-      const patRow = await p.$('#ppChanges li:has-text("Taken off people around them: Pat Doubt (neighbour)") [data-undo]');
-      expect(!!patRow, S + 'review 2: taking Pat off shows Undo');
-      if (patRow) { await patRow.click(); await p.waitForTimeout(400);
-        expect((await chNote()).includes("They're archived now. Bring them back from People's Archived fold first.") && !(await db()).crm_relationships.some(x => x.id === patRel.id), S + 'review 2: its Undo, Pat archived since, is refused: ' + await chNote()); }
+      // (review 4) Pat archived since: no Undo shows; one sent anyway is refused in those words; brought back, it shows
+      const patLine = 'Taken off people around them: Pat Doubt (neighbour)';
+      expect((await txt('#ppChanges')).includes(patLine) && !(await p.$(`#ppChanges li:has-text("${patLine}") [data-undo]`)), S + 'review 4: taking Pat off, Pat archived since: no Undo shows');
+      const patCh = (await db()).crm_contact_changes.find(x => x.contact_id === 'C4' && x.what === 'around_remove' && x.target === patRel.id);
+      r1 = await rpc('agent_person_change_undo', { p_change: patCh.id, p_confirm: false });
+      expect(r1.error && r1.error.message === "They're archived now. Bring them back from People's Archived fold first." && !(await db()).crm_relationships.some(x => x.id === patRel.id), S + 'review 2: its Undo sent anyway, Pat archived since, is refused: ' + JSON.stringify(r1.error));
       await setDb(d => { d.crm_contacts.find(x => x.id === 'C5').archived_at = null; });
+      await go('people/C4'); await p.click('#ppChanges > summary');
+      expect(!!(await p.$(`#ppChanges li:has-text("${patLine}") [data-undo]`)), S + 'review 4: Pat brought back, the Undo shows again');
+
+      // ── (review 4) a legal name is kept only where a row's next save would fill it again: their lawyer details, an agreement in
+      // progress; a file row with no legal name doesn't count ──
+      const clearLegal = async who => { await go('people/' + who); await pen('Change legal name'); await p.fill('#ppNLegal', ''); await p.click('#ppNSave'); await p.waitForTimeout(400); };
+      await setDb(d => { d.crm_contacts.push({ id: 'C8', kind: 'person', display_name: 'Lana Lawyer', legal_name: 'Lana Lawyer', preferred_name: null, relationship: 'contact', temperature: 'dormant', marketing_consent: 'unknown', lead_source: 'lawyer_link', status: 'active', aml_status: 'none', created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        d.lawyer_links.push({ id: 'LL1', agreement_id: 'AG1', lawyer_name: 'Lana Lawyer', firm: 'Rbfirm Law', email: 'lana@example.nz', phone: '021 000 0071', sent_at: new Date().toISOString(), open_count: 0 });
+        d.person_links.push({ id: 'PL8', source: 'lawyer_link', source_id: 'LL1', contact_id: 'C8', property_id: 'P1', role: 'solicitor', matched_by: 'email', created_at: new Date().toISOString() }); });
+      await clearLegal('C8');
+      expect((await txt('#ppEd')).includes('Their legal name is on their lawyer details for ' + PA + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C8').legal_name === 'Lana Lawyer',
+        S + 'review 4: someone from a lawyer link: emptying the legal name is refused, naming their lawyer details: ' + await txt('#ppEd'));
+      expect(!(await side()), S + 'review 4: the refusal, no sideways scroll');
+      await clearLegal('C6');
+      expect((await txt('#ppEd')).includes('Their legal name is on the agreement for ' + PC + '. Change it to the right name instead of clearing it.') && (await db()).crm_contacts.find(x => x.id === 'C6').legal_name === 'Mere Tane',
+        S + 'review 4: someone on an agreement in progress: refused, naming the agreement: ' + await txt('#ppEd'));
+      await setDb(d => { d.crm_contacts.find(x => x.id === 'C3').legal_name = 'Kiri Walker';
+        d.property_people.push({ id: 'PP11', property_id: 'P2', position: 3, legal_name: '', pref_name: '', email: '', phone: '', role: 'owner', source: 'appraisal', name_from: 'appraisal', user_id: null, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        d.person_links.push({ id: 'PL11', source: 'property_people', source_id: 'PP11', contact_id: 'C3', property_id: 'P2', role: 'owner', matched_by: 'email', created_at: new Date().toISOString() }); });
+      await clearLegal('C3');
+      expect(await noteAt('names', 'Saved.') && (await db()).crm_contacts.find(x => x.id === 'C3').legal_name == null, S + 'review 4: a file row with no legal name doesn\'t count: Kiri\'s legal name is cleared: ' + await said('#ppCard'));
 
       // ── (review) a name made of markup characters shows as text everywhere: the tile, the typed-name note, Changes, the around list ──
       const noTags = sel => p.evaluate(s => !document.querySelector(s + ' b, ' + s + ' i, ' + s + ' u, ' + s + ' img'), sel);
