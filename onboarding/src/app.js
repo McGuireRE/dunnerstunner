@@ -11330,13 +11330,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${c.organisation_name ? fact('names', 'Firm', `<span translate="no">${esc(c.organisation_name)}</span>`, ppPen('names', 'firm'), true) : ''}
         <div class="pf-fact"><span class="k">Lead or contact</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
         ${fact('temp', 'Temperature', esc(LEAD_TEMP[c.temperature] || 'Dormant'), ppPen('temp', 'temperature'), false, 'ppTemp')}
-        ${fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), true, 'ppHow')}
-        ${fact('consent', 'Emails from you', esc(ppConsentTxt(c)), ppPen('consent', 'emails from you'), true, 'ppConsent')}
+        ${fact('how', 'How you met', esc(ppHowTxt(c)), ppPen('how', 'how you met'), false, 'ppHow')}
+        ${fact('consent', 'Emails from you', esc(ppConsentTxt(c)), ppPen('consent', 'emails from you'), false, 'ppConsent')}
         ${(c.methods || []).map(m => `<div class="pf-fact w pp-f" data-method="${esc(m.id)}" data-fact="m:${esc(m.id)}"><span class="k">${esc(mkind(m))}${m.is_primary ? ' <span class="ld-tag pp-tag">Main</span>' : ''}${m.opted_out ? ' <span class="ld-tag pp-tag">Opted out</span>' : ''}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}</span></span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}${ppPen('m:' + m.id, mkind(m).toLowerCase() + ' ' + m.value)}</div>`).join('')}
-        ${fact('notes', 'Notes', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit'), true, 'ppNotesV')}
+        ${fact('notes', 'Notes', esc(c.notes || 'None yet'), ppPen('notes', 'notes', 'ppEdit') + (wantFacts.length ? '' : '<span class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></span>'), true, 'ppNotesV')}
         ${wantFacts.map(([k, v, t]) => fact('want:' + t, k, esc(v), ppPen('want:' + t, 'what they want', 'ppEdit'))).join('')}
       </div>
-      ${wantFacts.length ? '' : '<p class="small pp-addwant"><button class="btn link" type="button" id="ppAddWant" aria-controls="ppEdit">+ Add what they want</button></p>'}
       <details class="pf-edit" id="ppAddM"><summary>Add a way to reach them</summary>
         <div class="row2 stack"><div><label class="f" for="ppMKind">What</label><select id="ppMKind">${LEAD_MKIND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select></div>
           <div><label class="f" for="ppMLabel">Platform <span class="opt">(for social)</span></label><input type="text" id="ppMLabel" maxlength="60" list="ppSocial"><datalist id="ppSocial">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
@@ -11369,20 +11368,20 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function profPersonMoreHTML(c) {
     return `<h3>People around them</h3>${(c.around || []).length ? `<ul class="needs" id="ppAround">${c.around.map(r => `<li data-around="${esc(r.id)}"><div class="what">${plink('people/' + r.other_id, `<strong translate="no">${esc(r.other_name || 'Someone')}</strong>`)}<span class="small">${esc(lbl(LEAD_AROUND, r.as))}${r.from_me ? '' : ' (of theirs)'}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-arrm="${esc(r.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="ppAroundNone">None recorded yet.</p>'}
       <div class="small pp-argo"><button class="btn link" type="button" id="ppArGo" aria-expanded="false" aria-controls="ppArBox">+ Add someone around them</button></div>
-      <div class="pf-edit pp-ar" id="ppArBox" hidden>
-        <label class="f" for="ppArAs">Who are they</label><select id="ppArAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
-        <div class="chip-row" role="radiogroup" aria-label="Someone in People or someone new"><label class="chip"><input type="radio" name="ppArWho" value="people" checked>Someone in People</label><label class="chip"><input type="radio" name="ppArWho" value="new">Someone new</label></div>
-        <div id="ppArPeople"><label class="f" for="ppArQ">Find them in People</label><input type="search" id="ppArQ" maxlength="100" autocomplete="off" placeholder="Type part of their name"><ul class="needs pp-arlist" id="ppArList"></ul></div>
-        <div id="ppArNew" hidden><label class="f" for="ppArName">Name</label><input type="text" id="ppArName" maxlength="200" autocomplete="off">
-          <div class="row2 stack"><div><label class="f" for="ppArMob">Mobile <span class="opt">(optional)</span></label><input type="tel" id="ppArMob" maxlength="40" autocomplete="off"></div><div><label class="f" for="ppArEm">Email <span class="opt">(optional)</span></label><input type="email" id="ppArEm" maxlength="200" autocomplete="off"></div></div>
-          <div class="toolbar"><button class="btn primary" type="button" id="ppArAdd">Add</button></div><p class="small" id="ppArThem" hidden></p></div>
-        <div class="toolbar"><button class="btn link" type="button" id="ppArCancel">Cancel</button></div>
-      </div>
+      <div class="pf-edit pp-ar" id="ppArBox" hidden></div>
       <h3>Touches${(c.apVisits || []).length ? ' and appraisal visits' : ''}</h3>${leadTouchesHTML(c.touches || [], c.apVisits || [], { addr: true })}
       ${(c.goals || []).length > 1 && (c.touches || []).length ? `<p class="small pp-goalnote">Each touch is logged once and shows on all ${c.goals.length} goals.</p>` : ''}
       ${!('goals' in c) && (c.leads || []).length ? `<h3>Leads</h3><ul class="needs">${c.leads.map(l => `<li><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(l.place || (l.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`)}<span class="small">${l.became_file_at ? 'Now a property file' : l.status === 'closed' ? 'Closed' : l.connected_at ? 'Connected' : 'Open'}</span></div></li>`).join('')}</ul>` : ''}
       ${ppChangesHTML(c)}`;
   }
+  // 072: the "Add someone around them" form, put in on first open only (so its choices are not part of the card until then)
+  const ppArFormHTML = () => `<label class="f" for="ppArAs">Who are they</label><select id="ppArAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}</select>
+        <div class="chip-row" role="radiogroup" aria-label="Someone in People or someone new"><label class="chip"><input type="radio" name="ppArWho" value="people" checked>Someone in People</label><label class="chip"><input type="radio" name="ppArWho" value="new">Someone new</label></div>
+        <div id="ppArPeople"><label class="f" for="ppArQ">Find them in People</label><input type="search" id="ppArQ" maxlength="100" autocomplete="off" placeholder="Type part of their name"><ul class="needs pp-arlist" id="ppArList"></ul></div>
+        <div id="ppArNew" hidden><label class="f" for="ppArName">Name</label><input type="text" id="ppArName" maxlength="200" autocomplete="off">
+          <div class="row2 stack"><div><label class="f" for="ppArMob">Mobile <span class="opt">(optional)</span></label><input type="tel" id="ppArMob" maxlength="40" autocomplete="off"></div><div><label class="f" for="ppArEm">Email <span class="opt">(optional)</span></label><input type="email" id="ppArEm" maxlength="200" autocomplete="off"></div></div>
+          <div class="toolbar"><button class="btn primary" type="button" id="ppArAdd">Add</button></div><p class="small" id="ppArThem" hidden></p></div>
+        <div class="toolbar"><button class="btn link" type="button" id="ppArCancel">Cancel</button></div>`;
   // 072: every change Tim made to them, newest first: the newest 10, then "Show the other <n>"; Undo on the newest change of each thing
   function ppChangesHTML(c) {
     const ch = c.changes || [], n = c.changes_total != null ? +c.changes_total : ch.length;
@@ -11543,25 +11542,26 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // people around them (people/<id>): someone in People (the list People already loads) or someone new; Remove asks twice
     const ag = $('#ppArGo'), abox = $('#ppArBox');
     if (ag && abox) {
-      let people = null; const list = $('#ppArList'), q = $('#ppArQ'), taken = new Set([c.id].concat((c.around || []).map(r => r.other_id)));
+      let people = null, list = null, q = null; const taken = new Set([c.id].concat((c.around || []).map(r => r.other_id)));
       const draw = () => { if (!people) { list.innerHTML = '<li class="small">Loading...</li>'; return; }
         const t = q.value.trim().toLowerCase(), hits = people.filter(x => okId(x.id) && !taken.has(x.id) && (!t || String(x.name || '').toLowerCase().includes(t))).slice(0, 8);
         list.innerHTML = hits.length ? hits.map(x => `<li><button class="btn link pp-arpick" type="button" data-arpick="${esc(x.id)}"><span translate="no">${esc(x.name || 'Name not known')}</span></button></li>`).join('') : `<li class="small">${t ? 'Nobody in People by that name. Try Someone new.' : 'Nobody else in People yet.'}</li>`; };
       const shutAr = () => { abox.hidden = true; ag.setAttribute('aria-expanded', 'false'); ag.focus(); };
       const add = async (btn, p) => { const r = await leadCall(btn, 'agent_person_around', { p_contact: c.id, p: Object.assign({ as: $('#ppArAs').value }, p) }); if (!r) return false;
         Promise.resolve(redraw()).then(() => { const b = $('#ppArGo'); if (b) atBtn(b, 'Added to people around them.', 'ok'); }); return true; };
-      ag.addEventListener('click', async () => { if (!abox.hidden) return shutAr(); shut(); abox.hidden = false; ag.setAttribute('aria-expanded', 'true'); $('#ppArAs').focus();
+      const fill = () => { abox.innerHTML = ppArFormHTML(); list = $('#ppArList'); q = $('#ppArQ');
+        $('#ppArCancel').addEventListener('click', shutAr);
+        $$('input[name="ppArWho"]', abox).forEach(r => r.addEventListener('change', () => { const nw = picked(abox, 'ppArWho') === 'new'; $('#ppArNew').hidden = !nw; $('#ppArPeople').hidden = nw; }));
+        q.addEventListener('input', draw);
+        const ad = $('#ppArAdd'), them = $('#ppArThem');
+        ad.addEventListener('click', async () => { them.hidden = true; them.innerHTML = '';
+          if (await add(ad, { name: $('#ppArName').value.trim(), mobile: $('#ppArMob').value.trim(), email: $('#ppArEm').value.trim() })) return;
+          const mm = personOf(leadCall.last) && [0, personOf(leadCall.last)];   // someone like this already: offer them
+          if (mm) { them.hidden = false; them.innerHTML = `<button class="btn link" type="button" data-arpick="${esc(mm[1])}">Add them from People instead</button> · ${plink('people/' + mm[1], 'Open their page')}`; } }); };
+      ag.addEventListener('click', async () => { if (!abox.hidden) return shutAr(); shut(); if (!list) fill(); abox.hidden = false; ag.setAttribute('aria-expanded', 'true'); $('#ppArAs').focus();
         if (!people) { draw(); try { const { data, error } = await sb.rpc('agent_people'); people = !error && Array.isArray(data) ? data : []; } catch (_) { people = []; } draw(); } });
-      $('#ppArCancel').addEventListener('click', shutAr);
       abox.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); shutAr(); } });
-      $$('input[name="ppArWho"]', abox).forEach(r => r.addEventListener('change', () => { const nw = picked(abox, 'ppArWho') === 'new'; $('#ppArNew').hidden = !nw; $('#ppArPeople').hidden = nw; }));
-      q.addEventListener('input', draw);
       abox.addEventListener('click', e => { const b = e.target.closest('[data-arpick]'); if (b && !b.disabled) add(b, { contact_id: b.dataset.arpick }); });
-      const ad = $('#ppArAdd'), them = $('#ppArThem');
-      ad.addEventListener('click', async () => { them.hidden = true; them.innerHTML = '';
-        if (await add(ad, { name: $('#ppArName').value.trim(), mobile: $('#ppArMob').value.trim(), email: $('#ppArEm').value.trim() })) return;
-        const mm = personOf(leadCall.last) && [0, personOf(leadCall.last)];   // someone like this already: offer them
-        if (mm) { them.hidden = false; them.innerHTML = `<button class="btn link" type="button" data-arpick="${esc(mm[1])}">Add them from People instead</button> · ${plink('people/' + mm[1], 'Open their page')}`; } });
     }
     $$('[data-arrm]', card).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
       if (await leadCall(b, 'agent_person_around', { p_contact: c.id, p: { remove: true, id: b.dataset.arrm } })) Promise.resolve(redraw()).then(() => { const g = $('#ppArGo'); if (g) atBtn(g, 'Taken off people around them.', 'ok'); }); }));

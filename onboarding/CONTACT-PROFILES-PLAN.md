@@ -241,3 +241,7 @@ Page
   question and words as the edit. The lead page has no Changes fold, only "Every change is kept on their page".
 - The emails-from-you tile shows the New Zealand day of consent_at; its date field starts at today.
 - The PR 22 "Change name" button and box are gone; "Add a way to reach them" and "Add a property they own or owned" stay as they were.
+- How you met and Emails from you sit side by side (half tiles), as Lead or contact and Temperature do; "+ Add what they want" sits
+  inside the Notes tile. Even so the lead page grows from about 3.4 to 3.7 phone screens; the leads test's limit moves to 3.8, with
+  the reason written beside it.
+- The "Add someone around them" form is put in on its first opening only, so its choices are not part of the card's text before that.
