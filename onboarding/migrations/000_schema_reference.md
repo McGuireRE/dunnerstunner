@@ -1591,8 +1591,10 @@ Additive. Plan: onboarding/CONTACT-PROFILES-PLAN.md (its "As built" section list
   where the Undo would be refused for an email now on someone else's record, a legal name a linked row would fill again, or someone
   taken off people around them who is archived now).
 - Emptying a legal name is refused while a row linked to them would fill it again on its next save (contact_legal_on_file): a current
-  property file row (a doubted one too) not from an appraisal, their lawyer details, or an unsigned row of an agreement in progress,
-  each with a name of one person (an empty legal name never counts); the refusal names the place. An email added or edited (and an
+  property file row (a doubted one too) not from an appraisal, their lawyer details, or any agreement_people row linked to them through
+  person_links (signed or not, whatever the agreement's status: person_link_ap and agreement_person_after run on those too),
+  each with a name of one person (an empty legal name never counts); the refusal names the place ("the property file for", "the
+  lawyer details on the agreement for" or "the agreement for" an address). An email added or edited (and an
   Undo giving one back) holds person_find's lock for that email ('lw0-person:' || email) with the person's rows, without waiting.
 - New, Tim's: `agent_person_around(p_contact, p)` (a new person with the very name of someone in People is asked about unless
   p.new_anyway), `agent_person_change_undo(p_change, p_confirm default false)`, `agent_person_pick(p_q)` (read only: up to 20 people

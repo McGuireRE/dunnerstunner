@@ -351,7 +351,34 @@ browser check. Marked "(review 4)" in 072.
   which only Undo itself does.
 - 4: the mock's contact_legal_on_file, and its person_link_pp mirror in sharedSync, take name_from '' as SQL's coalesce does (only null
   falls through to source).
-- Known edges, not changed: a SIGNED agreement_people row still runs person_link_ap on a change of its name to call them or phone (the
-  signing guard allows those), which would fill an emptied legal name; it is not counted, as the review asked (agreements in progress
-  only); whether anything saves those on a signed row today was not checked. Nothing in the portal or the edge functions changes a lawyer
-  link's name, email, firm or phone after it is made (only emailed_at and email_error), though Tim's own access could.
+- Known edges, not changed: nothing in the portal or the edge functions changes a lawyer link's name, email, firm or phone after it is
+  made (only emailed_at and email_error), though Tim's own access could. (The signed agreement row edge first noted here was real and is
+  fixed in round 5 below.)
+
+Review round 5 fixes (21 December 2026; 072 still NOT applied). Rollback checks on a fresh cp071 stand-in (a control run with the round 4
+072 fails 5 of the new or changed checks; the two "danger" proofs are true either way), a mock rule and browser checks. Marked "(review 5)"
+in 072.
+- Must-fix 1: the agreement part of contact_legal_on_file now counts every agreement_people row linked to the person, signed or not,
+  whatever the agreement's status. Read on live (21 December 2026, SELECTs only): person_link_ap runs before any update naming legal
+  name, name to call them, email or phone (so "Save adjustments", which writes the name to call them and phone on every row of the
+  agreement, runs it on signed rows), and person_link fills an empty legal name whatever p_current says (ended and cancelled included);
+  agreement_person_after runs on any update of a row whose agreement has a property and is not ended or cancelled (id_verified_at from
+  aml_on_lock, user_id from claim_my_agreements) and its merge_property_person can make a new property file row (when theirs is former)
+  or update one, whose own trigger fills it. Checks: Hal, unsigned on an ended agreement, is now refused ("the agreement for <address>"),
+  with the refill after a Save adjustments style update shown in a block undone at once; Ike, signed on a countersigned agreement with
+  his property file row former, is refused, with the refill after id_verified_at is set shown the same way (the signed row itself is
+  never written outside that undone block). Browser: Mere on an ended agreement and Sam (signed, his file row former) are refused.
+  So a person known only from a signed or finished agreement keeps a legal name; Tim changes it to the right name instead.
+- Should-fix 2: matched on person_links only, not agreement_people.contact_id. person_link fills the contact it leaves the row linked to
+  (kept, or found afresh by person_find with the link moved to them); it never reads agreement_people.contact_id, and
+  merge_property_person's new file row is matched by person_find, not by that column. On live every agreement_people row has a link (3
+  rows, all signed, contact_id null on each). Checks (stand-in and browser): a row whose link is moved to someone else no longer counts
+  though its contact_id is still the person's; moved back, it counts again.
+- Small 3: the refusal now reads "Their legal name is on the lawyer details on the agreement for <address>. ..." (also right when the
+  person is the lawyer).
+- Small 4: the mock orders addresses with localeCompare(..., 'en-US') (live's database collation is ICU en-US), in contact_legal_on_file
+  and the other 072 lists (places, skipped, on_files, copied_to, the property file rows). The local stand-in's collation is C, so the
+  stand-in still orders by code point; only which place is named first, with several, could differ.
+- Known edge, not changed: merge_property_person matches a property file row by email, so an agreement row linked to someone else that
+  carries this person's email could still rename a file row linked to them, and that row's trigger could fill an emptied legal name.
+  Not counted (it needs two people sharing an email across an agreement and a file).
