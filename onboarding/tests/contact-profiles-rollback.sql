@@ -20,12 +20,13 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; n int; n2 int; x text; d 
   fnn text; b0 text;
   -- every function 072 makes, by name (review: named exactly, so live's own contact_send and contact_mark_emailed stay in the checks)
   newfns text[] := array['contact_who', 'contact_lbl', 'contact_day', 'contact_temp_word', 'contact_how_word', 'contact_kind_word', 'contact_names_json', 'contact_want_state',
-    'contact_change_put', 'contact_bool', 'contact_pin', 'contact_unpin', 'contact_has_answers', 'contact_take', 'contact_signin', 'contact_ap_open', 'contact_pp_rows',
+    'contact_change_put', 'contact_bool', 'contact_pin', 'contact_unpin', 'contact_has_answers', 'contact_email_other', 'contact_take', 'contact_signin', 'contact_ap_open', 'contact_pp_rows',
     'contact_keep_names', 'contact_names_apply', 'contact_names_label', 'contact_method_edit', 'contact_method_remove', 'contact_copies_back', 'contact_change_group',
     'contact_own_state', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'contact_method_main', 'contact_method_optout'];
   tims text[] := array['agent_person_around', 'agent_person_change_undo', 'agent_person_pick'];
   p1 uuid; p2 uuid; pp1 uuid; pl1 uuid; av uuid; a1 uuid; a2 uuid; ap1 uuid; ap2 uuid; s_ uuid; ann uuid; olive uuid; lee uuid; mid uuid; mob uuid; em2 uuid; web uuid;
   ch uuid; ch2 uuid; ch3 uuid; rid uuid; nid uuid; lk uuid; c_n int; ap1_row text; sig_n int;
+  tia uuid; jay uuid; vic uuid; wes uuid; xan uuid; pp6 uuid; pp7 uuid; pp8 uuid; pl6 uuid; em_t uuid; k0 text; addr6 text := 'RB 6 Rbtest Street, Rbvale'; addr7 text := 'RB 7 Rbtest Street, Rbvale'; addr8 text := 'RB 8 Rbtest Street, Rbvale';
   pp1_mb text; pl1_mb text; tom uuid; pp3 uuid; una uuid; pp4 uuid; tom_link text; e1 uuid; e2 uuid; e3 uuid; soc uuid; zara uuid;
   addr1 text := 'RB 1 Rbtest Street, Rbvale'; addr2 text := 'RB 2 Rbtest Street, Rbvale';
 begin
@@ -515,6 +516,82 @@ begin
   ok := true; begin perform public.agent_person_pick('rb'); ok := false; exception when others then ok := sqlerrm = 'Agent only'; end;
   perform set_config('request.jwt.claims', agent, true);
   out := out || 'pick is Tim''s only: ' || (ok) || '; ';
+
+  -- ── review round 2 (21 December 2026) ──
+  -- 1. an email on someone else's record: the add refused as the edit is; the Undo of a removal refused the same way, with their id
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Tia Rbtwelve', 'lead', 'unknown', 'lead') returning id into tia;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Jay Rbthirteen', 'lead', 'unknown', 'lead') returning id into jay;
+  j := public.agent_contact_method(tia, '{"kind":"email","value":"rb-cp-tia@example.com","got":"given"}');
+  em_t := (j->>'id')::uuid;
+  insert into public.qa_answers (question_key, contact_id, value, source, by_vendor) values ((select key from public.qa_questions order by key limit 1), tia, '"Rbtest answer two"', 'tim', false);
+  perform public.agent_contact_method(tia, jsonb_build_object('remove', true, 'id', em_t));
+  select id into ch from public.crm_contact_changes where contact_id = tia and what = 'method_remove' and target = em_t;
+  -- (the add while Tia holds it is checked below, once the Undo has put it back)
+  ok := true; begin perform public.agent_contact_method(jay, '{"kind":"email","value":"rb-cp-tia@example.com","got":"given"}'); ok := true; exception when others then ok := false; end;
+  out := out || 'review 2: once nobody has it, Jay may be given it: ' || (ok and exists (select 1 from public.crm_contact_methods where contact_id = jay and value_norm = 'rb-cp-tia@example.com')) || '; ';
+  c_n := (select count(*) from public.crm_contact_changes); n := (select count(*) from public.crm_contact_methods);
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false;
+    exception when others then get stacked diagnostics d = pg_exception_detail; ok := sqlerrm = 'That email is on Jay Rbthirteen''s record' and d = 'person:' || jay::text; end;
+  perform set_config('request.jwt.claims', '{"email":"rb-cp-tia@example.com","sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}', true);
+  ok := ok and not public.qa_mine('first_visit', null, tia);
+  perform set_config('request.jwt.claims', agent, true);
+  out := out || 'review 2: the Undo of Tia''s removal is refused with Jay''s id, nothing changed, and Jay reads none of Tia''s answers: ' || (ok and (select count(*) from public.crm_contact_methods) = n
+    and (select count(*) from public.crm_contact_changes) = c_n and not exists (select 1 from public.crm_contact_methods where contact_id = tia and kind = 'email')) || '; ';
+  -- Jay archived: his record no longer counts, so the Undo goes through; then the add to someone else is refused while Tia has it
+  update public.crm_contacts set archived_at = now() where id = jay;
+  ok := true; begin perform public.agent_person_change_undo(ch); exception when others then ok := false; end;
+  out := out || 'review 2: with Jay archived, the Undo puts Tia''s email back: ' || (ok and exists (select 1 from public.crm_contact_methods where id = em_t and contact_id = tia)) || '; ';
+  update public.crm_contacts set archived_at = null where id = jay;
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Wes Rbfourteen', 'lead', 'unknown', 'lead') returning id into wes;
+  n := (select count(*) from public.crm_contact_methods); c_n := (select count(*) from public.crm_contact_changes);
+  -- (Tia and Jay both hold it now, made in the same moment here: the refusal names the first of them, either way with that one's id)
+  ok := true; begin perform public.agent_contact_method(wes, '{"kind":"email","value":" RB-CP-Tia@Example.com ","got":"given"}'); ok := false;
+    exception when others then get stacked diagnostics d = pg_exception_detail; ok := (sqlerrm = 'That email is on Tia Rbtwelve''s record' and d = 'person:' || tia::text)
+      or (sqlerrm = 'That email is on Jay Rbthirteen''s record' and d = 'person:' || jay::text); end;
+  out := out || 'review 2: adding an email someone else has (any case, spaces) is refused with their id, nothing kept: ' || (ok and (select count(*) from public.crm_contact_methods) = n
+    and (select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  out := out || 'review 2: an email they already have, sent again, is not refused (Jay and Tia both hold it from before): ' || ((public.agent_contact_method(jay, '{"kind":"email","value":"rb-cp-tia@example.com","got":"given"}')->>'contact_id')::uuid = jay) || '; ';
+  out := out || 'review 2: a mobile is not checked this way: ' || ((public.agent_contact_method(wes, '{"kind":"mobile","value":"021 000 0041","got":"given"}')->>'kind') = 'mobile') || '; ';
+  -- 2. an email copy leaves a row whose link waits on "The same email belongs to more than one person"; other doubts copy as before
+  insert into public.properties (address) values (addr6) returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role) values (x::uuid, 1, 'Vic Rbsix', 'rb-cp-vic@example.com', '', 'owner') returning id into pp6;
+  insert into public.prelistings (address, contact_name, contact_email, property_id) values (addr6, 'Vic Rbsix', 'rb-cp-vic@example.com', x::uuid) returning id into pl6;
+  insert into public.properties (address) values (addr7) returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role) values (x::uuid, 1, 'Vic Rbsix', 'rb-cp-vic@example.com', '', 'owner') returning id into pp7;
+  insert into public.properties (address) values (addr8) returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role) values (x::uuid, 1, 'Vic Rbsix', 'rb-cp-vic@example.com', '', 'owner') returning id into pp8;
+  select contact_id into vic from public.person_links where source = 'property_people' and source_id = pp6;
+  update public.person_links set doubt = 'The same email belongs to more than one person. Check this is the right one.', resolved_at = null where (source = 'property_people' and source_id = pp6) or (source = 'prelisting' and source_id = pl6);
+  update public.person_links set doubt = 'Same email as another person with a different name, so kept as a separate person. Check whether they are the same.', resolved_at = null where source = 'property_people' and source_id = pp8;
+  select string_agg(coalesce(doubt, '') || '|' || matched_by, ',' order by source, source_id) into k0 from public.person_links where source_id in (pp6, pl6, pp8);
+  out := out || 'review 2 set-up: one person on the three rows and the prelisting: ' || ((select count(distinct contact_id) = 1 and bool_and(contact_id = vic) from public.person_links where source_id in (pp6, pp7, pp8, pl6))) || '; ';
+  select id into mid from public.crm_contact_methods where contact_id = vic and kind = 'email';
+  j := public.agent_contact_method(vic, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'rb-cp-vic.new@example.com')));
+  out := out || 'review 2: the question lists the place a copy leaves as it is (only the same-email doubt): ' || coalesce(j->>'needs_confirm' = 'signin' and j->'skipped' = jsonb_build_array(addr6)
+    and j->'places' = jsonb_build_array(addr6, addr7, addr8), false) || '; ';
+  j := public.agent_contact_method(vic, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'rb-cp-vic.new@example.com', 'confirm', true)));
+  out := out || 'review 2: confirmed: the doubted row and prelisting keep the old email, the others take the new (another doubt kind as before): ' || ((select email = 'rb-cp-vic@example.com' from public.property_people where id = pp6)
+    and (select contact_email = 'rb-cp-vic@example.com' from public.prelistings where id = pl6) and (select email = 'rb-cp-vic.new@example.com' from public.property_people where id = pp7)
+    and (select email = 'rb-cp-vic.new@example.com' from public.property_people where id = pp8) and j->'copied_to' = jsonb_build_array(addr7, addr8)
+    and (select jsonb_array_length(copies) = 2 from public.crm_contact_changes where contact_id = vic and what = 'method_edit' and target = mid)) || '; ';
+  out := out || 'review 2: the doubts wait as they were, on Vic: ' || ((select string_agg(coalesce(doubt, '') || '|' || matched_by, ',' order by source, source_id) from public.person_links where source_id in (pp6, pl6, pp8)) = k0
+    and (select bool_and(contact_id = vic) from public.person_links where source_id in (pp6, pp7, pp8, pl6))) || '; ';
+  update public.person_links set doubt = 'The same email belongs to more than one person. Check this is the right one.', resolved_at = now(), resolved_by = 'rbtest' where source = 'property_people' and source_id = pp7;
+  j := public.agent_contact_method(vic, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'rb-cp-vic.third@example.com', 'confirm', true)));
+  out := out || 'review 2: a same-email doubt already answered is no longer skipped: ' || (j->'copied_to' = jsonb_build_array(addr7, addr8) and (select email = 'rb-cp-vic.third@example.com' from public.property_people where id = pp7)) || '; ';
+  -- 4. the Undo of "taken off people around them" when the other person is archived now
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Xan Rbfifteen', 'lead', 'unknown', 'lead') returning id into xan;
+  j := public.agent_person_around(wes, jsonb_build_object('as', 'friend', 'contact_id', xan));
+  rid := (j->>'id')::uuid;
+  perform public.agent_person_around(wes, jsonb_build_object('remove', true, 'id', rid));
+  select id into ch from public.crm_contact_changes where contact_id = wes and what = 'around_remove' and target = rid;
+  update public.crm_contacts set archived_at = now() where id = xan;
+  c_n := (select count(*) from public.crm_contact_changes);
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := sqlerrm = 'They''re archived now. Bring them back from People''s Archived fold first.'; end;
+  out := out || 'review 2: the Undo of taking off someone archived since is refused, nothing changed: ' || (ok and not exists (select 1 from public.crm_relationships where id = rid) and (select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  update public.crm_contacts set archived_at = null where id = xan;
+  ok := true; begin perform public.agent_person_change_undo(ch); exception when others then ok := false; end;
+  out := out || 'review 2: brought back, the Undo puts them back around them: ' || (ok and exists (select 1 from public.crm_relationships where id = rid)) || '; ';
 
   -- ── the log never changes ──
   ok := true; begin update public.crm_contact_changes set label = 'x' where contact_id = s_; ok := false; exception when others then ok := sqlerrm = 'Records in crm_contact_changes cannot be changed or deleted'; end;
