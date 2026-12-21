@@ -1,0 +1,412 @@
+-- Rollback test for migration 072 (Contact profiles: every contact fully editable, every change kept with Undo).
+-- Run with onboarding/tests/contact-profiles-rollback.js, which puts the whole migration inside the block, so one statement applies it,
+-- runs the checks and then raises, which undoes it all. Nothing is kept: no table, column, check, function, policy or row.
+-- Lower case reads as expected; CAPITALS or "false" mean something was wrong; the first line counts them.
+-- Needs 071 applied first (on live it is; on the local stand-in: tests/sales-texts-standin.sql's chain to 071, then
+-- tests/contact-profiles-standin.sql).
+-- Written to run as the practice run on LIVE (once Tim says "ready", by the thread, never the builder) as well as on the local stand-in.
+-- It only reads what is already there (to show nothing stored changes) and writes invented rows of its own inside the block (names
+-- Rbsomething, emails at example.com, addresses "RB n Rbtest Street, Rbvale", numbers 021 000 00xx), all undone by the final raise.
+-- Nothing is emailed or texted (no function here sends anything). It prints counts and true/false only: never a name, number, address
+-- or email from a real row. Applying 072 inside it takes crm_contacts' lock (columns added), so on live it is run at a quiet time.
+-- Lock behaviour between sessions is proved by tests/contact-profiles-race.js (two real sessions); here, only that the statements are
+-- written that way.
+do $t$
+declare out text := ''; j jsonb; j2 jsonb; ok boolean; n int; n2 int; x text; d text;
+  agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
+  stranger text := '{"email":"rb-cp-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
+  guard_before text; trg_before text; pol_before text; contacts_before text; methods_before text; pp_before text; pl_before text; ap_before text; sig_before text;
+  fns_before text; acl_before jsonb := '{}'::jsonb; was jsonb := '{"agent_contact_save":"65f2ffd74ad9e62ee612e122ae641ebb","agent_contact_method":"789ccfbccd161cc9c139d1b3ffb289f1","agent_contact_owns":"a75ad39e6541a47baae20fda58a5a86b","agent_person_get":"35e24fb9f6020a7c9a853a6c05cf1361","lead_person_json":"36f6b239e57d385d9592434f0671ea2c"}';
+  fnn text; b0 text;
+  p1 uuid; p2 uuid; pp1 uuid; pl1 uuid; av uuid; a1 uuid; a2 uuid; ap1 uuid; ap2 uuid; s_ uuid; ann uuid; olive uuid; lee uuid; mid uuid; mob uuid; em2 uuid; web uuid;
+  ch uuid; ch2 uuid; ch3 uuid; rid uuid; nid uuid; lk uuid; c_n int; ap1_row text; sig_n int;
+  addr1 text := 'RB 1 Rbtest Street, Rbvale'; addr2 text := 'RB 2 Rbtest Street, Rbvale';
+begin
+  -- the signing guard must be exactly the one expected before anything else runs: stop at once if not
+  if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
+    raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
+  end if;
+  if to_regclass('public.report_signups') is null or to_regclass('public.appraisal_snapshots') is null or to_regclass('public.lead_people') is null then
+    raise exception 'STOPPED: 061, 068 or the sent appraisals (037) are not here, so 072 was not run';
+  end if;
+  if to_regclass('public.crm_contact_changes') is not null then raise exception 'STOPPED: 072 is already applied here'; end if;
+  -- ── before 072 ──
+  for fnn in select jsonb_object_keys(was) loop
+    select p.prosrc, coalesce(p.proacl::text, '') into b0, x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = fnn;
+    acl_before := acl_before || jsonb_build_object(fnn, x);
+    if md5(b0) <> was->>fnn then out := out || upper(fnn) || ' HERE IS NOT THE LIVE BODY 072 WAS WRITTEN FROM; '; end if;
+  end loop;
+  select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+     and p.proname not in ('agent_contact_save', 'agent_contact_method', 'agent_contact_owns', 'agent_person_get', 'lead_person_json');
+  guard_before := md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
+  select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || ':' || md5(pg_get_functiondef(tgfoid)), ',' order by tgrelid::regclass::text, tgname) into trg_before from pg_trigger where not tgisinternal;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into pol_before from pg_policies q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into contacts_before from public.crm_contacts q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into methods_before from public.crm_contact_methods q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into pp_before from public.property_people q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into pl_before from public.prelistings q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into ap_before from public.agreement_people q;
+  select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into sig_before from public.signatures q;
+
+  execute $mig$__MIGRATION__$mig$;
+
+  -- ── applying 072 changes nothing stored, and no other function, trigger or policy ──
+  -- the three new columns are null on every row, so a row's json only gains them
+  select md5(coalesce(string_agg((to_jsonb(q) - 'how_met' - 'met_on' - 'how_met_note')::text, '|' order by q.id), '')) into x from public.crm_contacts q;
+  out := out || case when x = contacts_before then 'no person changed; ' else 'A PERSON CHANGED; ' end;
+  out := out || 'every person''s how they met is empty: ' || (not exists (select 1 from public.crm_contacts where how_met is not null or met_on is not null or how_met_note is not null)) || '; ';
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into x from public.crm_contact_methods q;
+  out := out || case when x = methods_before then 'no way to reach anyone changed; ' else 'A METHOD CHANGED; ' end;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into x from public.property_people q;
+  out := out || case when x = pp_before then 'no property file person changed; ' else 'A PROPERTY_PEOPLE ROW CHANGED; ' end;
+  select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
+     and p.proname not in ('agent_contact_save', 'agent_contact_method', 'agent_contact_owns', 'agent_person_get', 'lead_person_json')
+     and p.proname not like 'contact\_%' and p.proname not in ('agent_person_around', 'agent_person_change_undo');
+  out := out || case when x = fns_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
+  select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || ':' || md5(pg_get_functiondef(tgfoid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger
+   where not tgisinternal and tgrelid <> 'public.crm_contact_changes'::regclass;
+  out := out || case when x = trg_before then 'no other trigger changed (the signed-record guards among them); ' else 'A TRIGGER CHANGED; ' end;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into x from pg_policies q where q.tablename <> 'crm_contact_changes';
+  out := out || case when x = pol_before then 'no other policy changed; ' else 'A POLICY CHANGED; ' end;
+  for fnn in select jsonb_object_keys(was) loop
+    select coalesce(p.proacl::text, '') into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = fnn;
+    if x is distinct from acl_before->>fnn then out := out || upper(fnn) || ' GRANTS CHANGED; '; end if;
+    if not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = fnn and p.prosecdef and 'search_path=public' = any (p.proconfig)) then out := out || upper(fnn) || ' NOT DEFINER WITH SEARCH PATH; '; end if;
+  end loop;
+  out := out || 'the replaced functions keep their grants, security and search path; ';
+
+  -- ── the log: Tim reads it, nobody writes it directly, rows never change ──
+  out := out || 'the change log: row security on: ' || (select relrowsecurity from pg_class where oid = 'public.crm_contact_changes'::regclass)
+    || ', agent read policy: ' || exists (select 1 from pg_policies where tablename = 'crm_contact_changes' and cmd = 'SELECT' and qual like '%is_agent()%')
+    || ', no other policy: ' || ((select count(*) from pg_policies where tablename = 'crm_contact_changes') = 1)
+    || ', signed-in may read: ' || has_table_privilege('authenticated', 'public.crm_contact_changes', 'SELECT')
+    || ', may not write: ' || (not (has_table_privilege('authenticated', 'public.crm_contact_changes', 'INSERT') or has_table_privilege('authenticated', 'public.crm_contact_changes', 'UPDATE')
+         or has_table_privilege('authenticated', 'public.crm_contact_changes', 'DELETE') or has_table_privilege('authenticated', 'public.crm_contact_changes', 'TRUNCATE')))
+    || ', anon nothing: ' || (not (has_table_privilege('anon', 'public.crm_contact_changes', 'SELECT') or has_table_privilege('anon', 'public.crm_contact_changes', 'INSERT')
+         or has_table_privilege('anon', 'public.crm_contact_changes', 'UPDATE') or has_table_privilege('anon', 'public.crm_contact_changes', 'DELETE') or has_table_privilege('anon', 'public.crm_contact_changes', 'TRUNCATE'))) || '; ';
+  out := out || 'Tim''s new functions open to signed-in users only: ' || ((has_function_privilege('authenticated', 'public.agent_person_around(uuid, jsonb)', 'EXECUTE')
+    and has_function_privilege('authenticated', 'public.agent_person_change_undo(uuid, boolean)', 'EXECUTE')
+    and not has_function_privilege('anon', 'public.agent_person_around(uuid, jsonb)', 'EXECUTE') and not has_function_privilege('anon', 'public.agent_person_change_undo(uuid, boolean)', 'EXECUTE')
+    and not exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_person_around', 'agent_person_change_undo') and a.grantee = 0))) || '; ';
+  out := out || 'the helpers open to no one: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'contact\_%'
+    and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE')))) || '; ';
+  out := out || 'every new function a definer with search path public: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
+    and (p.proname like 'contact\_%' or p.proname in ('agent_person_around', 'agent_person_change_undo')) and p.prolang <> (select oid from pg_language where lanname = 'sql') and not (p.prosecdef and 'search_path=public' = any (p.proconfig)))) || '; ';
+  out := out || 'locks taken without waiting, retried, then busy (as 068): ' || ((select prosrc ~ 'nowait' and prosrc ~ 'lock_not_available' and prosrc ~ '1 \.\. 8' and prosrc ~ 'pg_sleep' and prosrc ~ 'Busy, try again'
+      and prosrc ~ 'ids2 is distinct from ids' from pg_proc where proname = 'contact_take')
+    and (select prosrc ~ 'contact_take' from pg_proc where proname = 'agent_contact_save') and (select prosrc ~ 'contact_take' from pg_proc where proname = 'agent_contact_method')
+    and (select prosrc ~ 'contact_take' and prosrc ~ 'pg_try_advisory_xact_lock' and prosrc ~ 'nowait' from pg_proc where proname = 'agent_person_around')
+    and (select prosrc ~ 'contact_take' from pg_proc where proname = 'agent_person_change_undo')) || '; ';
+
+  -- ── invented people and files ──
+  perform set_config('request.jwt.claims', agent, true);
+  insert into public.properties (address) values (addr1) returning id into p1;
+  insert into public.properties (address) values (addr2) returning id into p2;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, phone, role) values (p1, 1, 'Samuel Rbritchie', 'Sam', 'rb-cp-sam@example.com', '021 000 0001', 'owner') returning id into pp1;
+  select contact_id into s_ from public.person_links where source = 'property_people' and source_id = pp1;
+  insert into public.prelistings (address, contact_name, contact_email, property_id) values (addr1, 'Sam Rbritchie', 'rb-cp-sam@example.com', p1) returning id into pl1;
+  insert into public.appraisal_views (property_id, title, address, status) values (p1, 'Market appraisal', addr1, 'sent') returning id into av;
+  insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, recipients, sent_by, seal_sha256)
+  values (av, av, p1, 1, '{}', '[{"email":"rb-cp-sam@example.com","name":"Sam"}]', 'rb-cp', repeat('a', 64));
+  insert into public.agreements (property_id, address, status) values (p1, addr1, 'countersigned') returning id into a1;
+  insert into public.agreement_people (agreement_id, position, legal_name, email, phone, signed_at) values (a1, 1, 'Samuel Rbritchie', 'rb-cp-sam@example.com', '021 000 0001', now()) returning id into ap1;
+  insert into public.agreements (property_id, address, status) values (p2, addr2, 'sent') returning id into a2;
+  insert into public.agreement_people (agreement_id, position, legal_name, email, phone) values (a2, 1, 'Ann Rbagree', 'rb-cp-ann@example.com', '021 000 0009') returning id into ap2;
+  select contact_id into ann from public.person_links where source = 'agreement_people' and source_id = ap2;
+  insert into public.crm_contacts (kind, display_name, legal_name, lead_source, marketing_consent) values ('person', 'Olive Rbother', 'Olive Rbother', 'lead', 'unknown') returning id into olive;
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got) values (olive, 'email', 'rb-cp-olive@example.com', true, 'lead', 'given');
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Lee Rblead', 'lead', 'unknown', 'lead') returning id into lee;
+  insert into public.report_signups (token_hash, first_name, last_name, email, via, net_hash, contact_id) values (repeat('d', 64), 'Sammy', 'Rbritchie', 'rb-cp-sammy@example.com', 'online', repeat('e', 64), s_);
+  select to_jsonb(q)::text into ap1_row from public.agreement_people q where q.id = ap1;
+  select count(*) into sig_n from public.signatures;
+  out := out || 'set-up: the file''s owner is one person, on the prelisting too, Ann on an agreement in progress: ' || ((s_ is not null and ann is not null and ann <> s_
+    and (select contact_id from public.person_links where source = 'prelisting' and source_id = pl1) = s_)) || '; ';
+  select id into mob from public.crm_contact_methods where contact_id = s_ and kind = 'mobile';
+  select id into mid from public.crm_contact_methods where contact_id = s_ and kind = 'email';
+
+  -- ── reads: the full profile ──
+  j := public.agent_person_get(s_);
+  out := out || 'agent_person_get: the new facts: ' || ((j ? 'first_name' and j ? 'last_name' and j ? 'organisation_name' and j ? 'how_met' and j ? 'met_on' and j ? 'how_met_note'
+    and j ? 'consent_source' and j ? 'consent_at' and j->>'lead_source' = 'property_people' and j->>'typed_name' = 'Sammy Rbritchie' and jsonb_typeof(j->'changes') = 'array'
+    and (j->>'changes_total')::int = 0 and j->'on_files' = jsonb_build_array(addr1))) || '; ';
+  out := out || 'a sign-in email is marked with its places; the mobile is not: ' || ((select bool_and(case when m->>'kind' = 'email' then (m->>'signin')::boolean and m->'places' = jsonb_build_array(addr1) and (m->>'is_primary')::boolean
+      else not (m->>'signin')::boolean end) from jsonb_array_elements(j->'methods') m)) || '; ';
+  j := public.lead_person_json(ann);
+  out := out || 'lead_person_json carries the same: ' || ((j ? 'first_name' and j ? 'consent_at' and j ? 'on_files' and (j->'methods'->0) ? 'is_primary' and (j->'methods'->0) ? 'signin')) || '; ';
+
+  -- ── names (with copies onto the property file only) ──
+  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"Samuel James Rbritchie","firm":""}}');
+  out := out || 'names saved, the name shown is first and last: ' || ((select display_name = 'Samuel Rbritchie' and first_name = 'Samuel' and last_name = 'Rbritchie' and preferred_name = 'Sammy'
+      and legal_name = 'Samuel James Rbritchie' and organisation_name is null from public.crm_contacts where id = s_)) || '; ';
+  out := out || 'copied to the property file (legal name from tim, name to call them), link kept as Tim''s: ' || ((select legal_name = 'Samuel James Rbritchie' and name_from = 'tim' and pref_name = 'Sammy'
+      and contact_id = s_ from public.property_people where id = pp1)
+    and (select matched_by = 'tim' and contact_id = s_ from public.person_links where source = 'property_people' and source_id = pp1)
+    and j->'copied_to' = jsonb_build_array(addr1)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'names' order by at desc limit 1;
+  out := out || 'one names change with its copies and words: ' || ((select count(*) = 1 and bool_and(label like 'Name: Sam to Samuel Rbritchie;%Likes to be called: Sam to Sammy;%Legal name: Samuel Rbritchie to Samuel James Rbritchie%'
+      and jsonb_array_length(copies) = 3 and copies @> jsonb_build_array(jsonb_build_object('field', 'legal_name', 'old', 'Samuel Rbritchie', 'new', 'Samuel James Rbritchie', 'address', addr1))
+      and before->>'display_name' = 'Sam' and after->>'display_name' = 'Samuel Rbritchie' and by <> '') from public.crm_contact_changes where contact_id = s_)) || '; ';
+  out := out || 'never written: the signed agreement person, the prelisting''s name, what they typed on the report: ' || (((select to_jsonb(q)::text from public.agreement_people q where q.id = ap1) = ap1_row
+    and (select contact_name from public.prelistings where id = pl1) = 'Sam Rbritchie' and exists (select 1 from public.report_signups where contact_id = s_ and first_name = 'Sammy'))) || '; ';
+  ok := true; begin perform public.agent_contact_save(s_, '{"names":{"first":"Sam","last":"Rbritchie","legal":"Sam and Ann Rbritchie"}}'); ok := false; exception when others then ok := sqlerrm = 'One person''s name only'; end;
+  out := out || 'a legal name of two people refused: ' || (ok) || '; ';
+  ok := true; begin perform public.agent_contact_save(s_, '{"names":{"first":" ","last":"","legal":"Samuel James Rbritchie"}}'); ok := false; exception when others then ok := sqlerrm = 'Add their name'; end;
+  out := out || 'no first or last name refused: ' || (ok) || '; ';
+  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"","firm":"Rbfirm Law"}}');
+  out := out || 'an emptied legal name leaves the file''s name: ' || ((select legal_name is null and organisation_name = 'Rbfirm Law' from public.crm_contacts where id = s_)
+    and (select legal_name = 'Samuel James Rbritchie' from public.property_people where id = pp1) and j->'copied_to' = '[]'::jsonb) || '; ';
+  j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"","firm":"Rbfirm Law"}}');
+  out := out || 'the same names again keep no change: ' || (((select count(*) from public.crm_contact_changes where contact_id = s_ and what = 'names') = 2)) || '; ';
+  j := public.agent_contact_save(lee, '{"name":"Lee Rblead-Smith"}');
+  out := out || 'the single name still works, kept as a names change: ' || ((select display_name = 'Lee Rblead-Smith' from public.crm_contacts where id = lee)
+    and exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'names' and label = 'Name: Lee Rblead to Lee Rblead-Smith')) || '; ';
+
+  -- ── temperature, how they met, emails from you, notes, wants ──
+  ok := true; begin perform public.agent_contact_save(lee, '{"temperature":"hot"}'); ok := false; exception when others then ok := sqlerrm = 'Choose how warm they are'; end;
+  out := out || 'temperature only the four: ' || (ok) || '; ';
+  perform public.agent_contact_save(lee, '{"temperature":"warming"}');
+  out := out || 'temperature kept: ' || ((select temperature = 'warming' from public.crm_contacts where id = lee)
+    and exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'temperature' and label = 'Temperature: Dormant to Warming')) || '; ';
+  perform public.agent_contact_save(lee, '{"temperature":"warming"}');
+  out := out || 'unchanged temperature keeps no change: ' || (((select count(*) from public.crm_contact_changes where contact_id = lee and what = 'temperature') = 1)) || '; ';
+  perform public.agent_contact_save(lee, '{"how_met":{"how":"open_home","on":"2026-12-03","note":"Sunday open home"}}');
+  out := out || 'how they met: ' || ((select how_met = 'open_home' and met_on = '2026-12-03' and how_met_note = 'Sunday open home' from public.crm_contacts where id = lee)
+    and exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'how_met' and label = 'How you met: Not noted to Open home, 3 Dec 2026')) || '; ';
+  ok := true; begin perform public.agent_contact_save(lee, '{"how_met":{"how":"pigeon"}}'); ok := false; exception when others then ok := sqlerrm = 'Choose how you met'; end;
+  out := out || 'how they met only from the list: ' || (ok) || '; ';
+  ok := true; begin perform public.agent_contact_save(lee, jsonb_build_object('how_met', jsonb_build_object('how', 'event', 'note', repeat('x', 201)))); ok := false; exception when others then ok := sqlerrm like 'That is too long%'; end;
+  out := out || 'a long note refused: ' || (ok) || '; ';
+  ok := true; begin update public.crm_contacts set how_met = 'pigeon' where id = lee; ok := false; exception when check_violation then ok := true; end;
+  out := out || 'the column check holds: ' || (ok) || '; ';
+  perform public.agent_contact_save(lee, '{"how_met":{"how":null}}');
+  out := out || 'cleared: all three empty: ' || ((select how_met is null and met_on is null and how_met_note is null from public.crm_contacts where id = lee)) || '; ';
+  perform public.agent_contact_save(lee, '{"consent":{"state":"opted_in","how":"said yes on the phone","on":"2026-12-20"}}');
+  out := out || 'emails from you yes, at noon NZ that day: ' || ((select marketing_consent = 'opted_in' and consent_source = 'said yes on the phone' and consent_at = '2026-12-20 12:00:00+13' from public.crm_contacts where id = lee)
+    and exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'consent' and label = 'Emails from you: Not asked to Yes, said yes on the phone, 20 Dec 2026')) || '; ';
+  perform public.agent_contact_save(lee, '{"consent":{"state":"opted_out","how":""}}');
+  out := out || 'no, today by default: ' || ((select marketing_consent = 'opted_out' and consent_source = '' and (consent_at at time zone 'Pacific/Auckland')::date = (now() at time zone 'Pacific/Auckland')::date from public.crm_contacts where id = lee)) || '; ';
+  perform public.agent_contact_save(lee, '{"consent":{"state":"unknown","how":"x","on":"2026-12-01"}}');
+  out := out || 'not asked clears how and when: ' || ((select marketing_consent = 'unknown' and consent_source is null and consent_at is null from public.crm_contacts where id = lee)) || '; ';
+  perform public.agent_contact_save(lee, '{"notes":"Met at the gate"}');
+  perform public.agent_contact_save(lee, '{"notes":"Met at the gate"}');
+  out := out || 'notes kept once: ' || (((select count(*) from public.crm_contact_changes where contact_id = lee and what = 'notes' and label = 'Notes added' and after->>'notes' = 'Met at the gate') = 1)) || '; ';
+  perform public.agent_contact_save(lee, '{"want":{"type":"buyer","price_max":"650000","suburbs":["Rbvale"]}}');
+  perform public.agent_contact_save(lee, '{"want":{"type":"buyer","price_max":"650000","suburbs":["Rbvale"]}}');
+  perform public.agent_contact_save(lee, '{"want":{"type":"buyer","price_max":"700000","suburbs":["Rbvale"]}}');
+  out := out || 'wants kept, each change once: ' || (((select count(*) from public.crm_contact_changes where contact_id = lee and what = 'want') = 2)
+    and exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'want' and label = 'What they want (buying) changed' and before->>'price_max' = '650000' and after->>'price_max' = '700000')) || '; ';
+  out := out || 'nothing here changes lead or contact: ' || ((select relationship = 'lead' from public.crm_contacts where id = lee)) || '; ';
+
+  -- ── ways to reach them ──
+  j := public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mob, 'value', '021 000 0002')));
+  out := out || 'a mobile from the property file fixed on the person, and on the file: ' || ((select value = '021 000 0002' and source = 'property_people' and kind = 'mobile' from public.crm_contact_methods where id = mob)
+    and (select phone = '021 000 0002' and contact_id = s_ from public.property_people where id = pp1) and j->'copied_to' = jsonb_build_array(addr1)
+    and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_edit' and target = mob and label = 'Mobile: 021 000 0001 to 021 000 0002'
+      and copies @> jsonb_build_array(jsonb_build_object('table', 'property_people', 'field', 'phone', 'old', '021 000 0001', 'new', '021 000 0002')))) || '; ';
+  out := out || 'still one mobile on them (the file''s trigger added no other): ' || (((select count(*) from public.crm_contact_methods where contact_id = s_ and kind in ('mobile', 'phone')) = 1)) || '; ';
+  j := public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mob, 'value', '03 000 0003')));
+  out := out || 'a mobile changed to a landline becomes a phone: ' || ((select kind = 'phone' from public.crm_contact_methods where id = mob)) || '; ';
+  ok := true; begin perform public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'not-an-email'))); ok := false; exception when others then ok := sqlerrm = 'Check the email address'; end;
+  out := out || 'an email checked: ' || (ok) || '; ';
+  c_n := (select count(*) from public.crm_contact_changes);
+  j := public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'RB-CP-Sam.New@Example.com')));
+  out := out || 'a sign-in email asks first, with the place and the sent appraisal, and nothing changes: ' || ((j->>'needs_confirm' = 'signin' and j->'places' = jsonb_build_array(addr1) and (j->>'sent_appraisal')::boolean
+    and (select value = 'rb-cp-sam@example.com' from public.crm_contact_methods where id = mid) and (select email = 'rb-cp-sam@example.com' from public.property_people where id = pp1)
+    and (select count(*) from public.crm_contact_changes) = c_n)) || '; ';
+  ok := true; begin perform public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'rb-cp-olive@example.com', 'confirm', true))); ok := false;
+    exception when others then get stacked diagnostics d = pg_exception_detail; ok := sqlerrm = 'That email is on Olive Rbother''s record' and d = 'person:' || olive::text; end;
+  out := out || 'an email on another person''s record refused, with their id: ' || (ok) || '; ';
+  -- qa_mine before: the old email reads their answers
+  perform set_config('request.jwt.claims', '{"email":"rb-cp-sam@example.com","sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+  ok := public.qa_mine('first_visit', null, s_);
+  perform set_config('request.jwt.claims', agent, true);
+  j := public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'RB-CP-Sam.New@Example.com', 'confirm', true)));
+  out := out || 'confirmed: the email changes (lower case), on the file and the open prelisting: ' || ((select value = 'rb-cp-sam.new@example.com' and source = 'property_people' from public.crm_contact_methods where id = mid)
+    and (select email = 'rb-cp-sam.new@example.com' and contact_id = s_ from public.property_people where id = pp1)
+    and (select contact_email = 'rb-cp-sam.new@example.com' and contact_name = 'Sam Rbritchie' from public.prelistings where id = pl1)
+    and (select matched_by = 'tim' and contact_id = s_ from public.person_links where source = 'prelisting' and source_id = pl1)
+    and ((select count(*) from public.crm_contact_methods where contact_id = s_ and kind = 'email') = 1)
+    and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_edit' and target = mid and jsonb_array_length(copies) = 2)) || '; ';
+  out := out || 'the copies onto the file never refilled the legal name Tim emptied (the file''s trigger fills an empty one): ' || (select legal_name is null and display_name = 'Samuel Rbritchie' and preferred_name = 'Sammy' from public.crm_contacts where id = s_) || '; ';
+  out := out || 'the signed agreement person and the sealed appraisal unchanged: ' || (((select to_jsonb(q)::text from public.agreement_people q where q.id = ap1) = ap1_row
+    and exists (select 1 from public.appraisal_snapshots where appraisal_id = av and recipients->0->>'email' = 'rb-cp-sam@example.com'))) || '; ';
+  perform set_config('request.jwt.claims', '{"email":"rb-cp-sam.new@example.com","sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+  ok := ok and public.qa_mine('first_visit', null, s_);
+  perform set_config('request.jwt.claims', '{"email":"rb-cp-sam@example.com","sub":"44444444-4444-4444-4444-444444444444","role":"authenticated"}', true);
+  ok := ok and not public.qa_mine('first_visit', null, s_);
+  perform set_config('request.jwt.claims', agent, true);
+  out := out || 'qa_mine follows the email: the new one reads their answers, the old one no longer: ' || (ok) || '; ';
+  ok := true; begin perform public.agent_contact_method(s_, jsonb_build_object('remove', true, 'id', mid)); ok := false; exception when others then ok := sqlerrm = 'Samuel Rbritchie uses this email for their property pages. Change it to their new email instead, or take them off the property file.'; end;
+  out := out || 'a sign-in email can''t be removed: ' || (ok) || '; ';
+  select id into x from public.crm_contact_methods where contact_id = ann and kind = 'email';
+  ok := true; begin perform public.agent_contact_method(ann, jsonb_build_object('edit', jsonb_build_object('id', x::uuid, 'value', 'rb-cp-ann2@example.com', 'confirm', true))); ok := false; exception when others then ok := sqlerrm = 'Ann Rbagree has an agreement in progress for ' || addr2 || '. Change their email on the agreement first.'; end;
+  ok := ok and true; begin perform public.agent_contact_method(ann, jsonb_build_object('remove', true, 'id', x::uuid)); ok := false; exception when others then ok := ok and sqlerrm like 'Ann Rbagree has an agreement in progress for %'; end;
+  out := out || 'an email on an agreement in progress: change and removal refused: ' || (ok) || '; ';
+  j := public.agent_contact_method(s_, '{"kind":"email","value":"rb-cp-sam.work@example.com","got":"given"}');
+  em2 := (j->>'id')::uuid;
+  out := out || 'a new way kept as a change: ' || (exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_add' and target = em2 and label = 'Added email rb-cp-sam.work@example.com')) || '; ';
+  j := public.agent_contact_method(s_, '{"kind":"email","value":"rb-cp-sam.work@example.com","got":"given"}');
+  out := out || 'the same again keeps no change: ' || (((select count(*) from public.crm_contact_changes where contact_id = s_ and what = 'method_add') = 1)) || '; ';
+  ok := true; begin perform public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', em2, 'value', 'rb-cp-sam.new@example.com'))); ok := false; exception when others then ok := sqlerrm = 'They already have this'; end;
+  out := out || 'one they already have refused: ' || (ok) || '; ';
+  perform public.agent_contact_method(s_, jsonb_build_object('main', jsonb_build_object('id', em2)));
+  out := out || 'main moves within its group: ' || ((select is_primary from public.crm_contact_methods where id = em2) and not (select is_primary from public.crm_contact_methods where id = mid)
+    and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_main' and target = em2 and before->>'was_main' = mid::text)) || '; ';
+  perform public.agent_contact_method(s_, jsonb_build_object('opt_out', jsonb_build_object('id', em2, 'on', true)));
+  out := out || 'opted out: ' || ((select opted_out_at is not null from public.crm_contact_methods where id = em2)) || '; ';
+  perform public.agent_contact_method(s_, jsonb_build_object('opt_out', jsonb_build_object('id', em2, 'on', false)));
+  out := out || 'back in, each kept: ' || ((select opted_out_at is null from public.crm_contact_methods where id = em2) and ((select count(*) from public.crm_contact_changes where contact_id = s_ and what = 'method_opt_out') = 2)) || '; ';
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source) values (s_, 'website', 'rbtest.example.com', true, 'lawyer_link') returning id into web;
+  perform public.agent_contact_method(s_, jsonb_build_object('remove', true, 'id', web));
+  out := out || 'one from a lawyer link can be removed now: ' || (not exists (select 1 from public.crm_contact_methods where id = web)
+    and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_remove' and target = web and before->>'source' = 'lawyer_link')) || '; ';
+  j := public.agent_contact_method(s_, jsonb_build_object('remove', true, 'id', mob));
+  out := out || 'a removed phone comes off the file too: ' || ((select phone = '' and contact_id = s_ from public.property_people where id = pp1) and j->'copied_to' = jsonb_build_array(addr1)) || '; ';
+  insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, got, found_where, found_on) values (lee, 'mobile', '021 000 0011', true, 'lead', 'found', 'Rbtest page', '2026-12-01') returning id into x;
+  perform public.agent_contact_method(lee, jsonb_build_object('given_now', true, 'id', x::uuid));
+  out := out || 'given now kept: ' || (exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'method_given' and before->>'got' = 'found' and after->>'got' = 'given')) || '; ';
+
+  -- ── what they own ──
+  j := public.agent_contact_owns(lee, '{"address":"RB 3 Rbtest Street, Rbvale"}');
+  lk := (j->>'id')::uuid;
+  out := out || 'an owner link added and kept: ' || (exists (select 1 from public.crm_contact_changes where contact_id = lee and what = 'owns_add' and target = lk and before = '{}'::jsonb and label = 'Owns: RB 3 Rbtest Street, Rbvale')) || '; ';
+
+  -- ── people around them ──
+  j := public.agent_person_around(s_, jsonb_build_object('as', 'partner', 'contact_id', lee));
+  rid := (j->>'id')::uuid;
+  out := out || 'someone in People added around them: ' || (exists (select 1 from public.crm_relationships where id = rid and from_contact_id = s_ and to_contact_id = lee and relationship = 'partner')
+    and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'around_add' and target = rid and label = 'Added to people around them: Lee Rblead-Smith (partner)')) || '; ';
+  ok := true; begin perform public.agent_person_around(lee, jsonb_build_object('as', 'partner', 'contact_id', s_)); ok := false; exception when others then ok := sqlerrm = 'Already there'; end;
+  out := out || 'the same pair again (either way) is already there: ' || (ok) || '; ';
+  ok := true; begin perform public.agent_person_around(s_, jsonb_build_object('as', 'partner', 'contact_id', s_)); ok := false; exception when others then ok := sqlerrm = 'That is the same person'; end;
+  out := out || 'not themselves: ' || (ok) || '; ';
+  n := (select count(*) from public.crm_contacts);
+  j := public.agent_person_around(s_, '{"as":"family","name":"Rita Rbritchie","mobile":"021 000 0012"}');
+  out := out || 'someone new: a lead of Tim''s, details given: ' || ((select relationship = 'lead' and lead_source = 'tim' and marketing_consent = 'unknown' and display_name = 'Rita Rbritchie' from public.crm_contacts where id = (j->>'contact_id')::uuid)
+    and exists (select 1 from public.crm_contact_methods where contact_id = (j->>'contact_id')::uuid and kind = 'mobile' and got = 'given') and j->>'matched_by' = 'new') || '; ';
+  j := public.agent_person_around(lee, '{"as":"friend","name":"Olive Rbother","email":"rb-cp-olive@example.com"}');
+  out := out || 'the same email with a name that fits is that person: ' || ((j->>'contact_id' = olive::text and j->>'matched_by' = 'email')) || '; ';
+  n := (select count(*) from public.crm_contacts);
+  ok := true; begin perform public.agent_person_around(lee, '{"as":"friend","name":"Zed Rbstranger","email":"rb-cp-olive@example.com"}'); ok := false;
+    exception when others then get stacked diagnostics d = pg_exception_detail; ok := sqlerrm = 'There''s already someone like this: Olive Rbother. Choose them from People instead.' and d = 'person:' || olive::text; end;
+  out := out || 'a name that doesn''t fit is refused, with their id, and no one is made: ' || (ok and (select count(*) from public.crm_contacts) = n) || '; ';
+  ok := true; begin perform public.agent_person_around(lee, '{"as":"friend","name":"Ann and Bob Rbtwo"}'); ok := false; exception when others then ok := sqlerrm = 'One person''s name only'; end;
+  out := out || 'two people in one name refused: ' || (ok) || '; ';
+  j := public.agent_person_get(s_);
+  out := out || 'around rows carry their relationship id: ' || (exists (select 1 from jsonb_array_elements(j->'around') r where r->>'id' = rid::text and r->>'other_id' = lee::text)) || '; ';
+
+  -- ── Undo ──
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'temperature';
+  out := out || 'the newest temperature change can be undone: ' || (public.contact_change_can_undo(ch)) || '; ';
+  j := public.agent_person_change_undo(ch);
+  out := out || 'undone: back to dormant, an undo row with its words: ' || ((select temperature = 'dormant' from public.crm_contacts where id = lee)
+    and exists (select 1 from public.crm_contact_changes where id = (j->>'id')::uuid and undo_of = ch and label = 'Undid: Temperature: Dormant to Warming' and what = 'temperature')) || '; ';
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := sqlerrm = 'This was changed again since. Undo the newer change first.'; end;
+  ok := ok and not public.contact_change_can_undo((j->>'id')::uuid);
+  out := out || 'not twice, and an undo is not undone: ' || (ok) || '; ';
+  perform public.agent_contact_save(lee, '{"temperature":"timeframe"}');
+  perform public.agent_contact_save(lee, '{"temperature":"in_transaction"}');
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'temperature' and after->>'temperature' = 'timeframe';
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := sqlerrm = 'This was changed again since. Undo the newer change first.'; end;
+  out := out || 'an older change of the same thing refused: ' || (ok and not public.contact_change_can_undo(ch)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'temperature' and after->>'temperature' = 'in_transaction';
+  update public.crm_contacts set temperature = 'warming' where id = lee;
+  out := out || 'changed since by anything else: not offered: ' || (not public.contact_change_can_undo(ch)) || '; ';
+  -- names with copies
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'names' and jsonb_array_length(copies) = 3;
+  select id into ch2 from public.crm_contact_changes where contact_id = s_ and what = 'names' and jsonb_array_length(copies) = 0 and undo_of is null order by at desc limit 1;
+  out := out || 'only the newest names change is offered: ' || ((not public.contact_change_can_undo(ch) and public.contact_change_can_undo(ch2))) || '; ';
+  perform public.agent_person_change_undo(ch2);
+  out := out || 'the names put back: ' || ((select legal_name = 'Samuel James Rbritchie' and organisation_name is null from public.crm_contacts where id = s_)) || '; ';
+  -- an undo row is a later change of names: the first names change stays not offered (the newest of its thing only)
+  out := out || 'the first names change still not offered: ' || (not public.contact_change_can_undo(ch)) || '; ';
+  -- the email change: Undo asks again, then puts the file and the prelisting back
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_edit' and target = mid;
+  -- the main and opt-out changes on another email don't touch this one's thing; its after still holds
+  out := out || 'the email change can be undone: ' || (public.contact_change_can_undo(ch)) || '; ';
+  c_n := (select count(*) from public.crm_contact_changes);
+  j := public.agent_person_change_undo(ch);
+  out := out || 'its Undo asks first and changes nothing: ' || ((j->>'needs_confirm' = 'signin' and j->'places' = jsonb_build_array(addr1)
+    and (select count(*) from public.crm_contact_changes) = c_n and (select email = 'rb-cp-sam.new@example.com' from public.property_people where id = pp1))) || '; ';
+  j := public.agent_person_change_undo(ch, true);
+  out := out || 'confirmed: the email, the file and the prelisting back as they were: ' || ((select value = 'rb-cp-sam@example.com' from public.crm_contact_methods where id = mid)
+    and (select email = 'rb-cp-sam@example.com' from public.property_people where id = pp1) and (select contact_email = 'rb-cp-sam@example.com' from public.prelistings where id = pl1)
+    and exists (select 1 from public.crm_contact_changes where undo_of = ch and jsonb_array_length(copies) = 2) and j->'copied_back' = jsonb_build_array(addr1)) || '; ';
+  -- removing the phone: Undo puts the row back as it was (id, kind, source), and the file's phone
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_remove' and target = mob;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'a removal undone: the row back with its source, the file''s phone back: ' || ((select kind = 'phone' and value = '03 000 0003' and source = 'property_people' from public.crm_contact_methods where id = mob)
+    and (select phone = '03 000 0003' from public.property_people where id = pp1)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_edit' and target = mob and after->>'value' = '03 000 0003';
+  out := out || 'the edit before that removal is not offered (the removal and its undo came after): ' || (not public.contact_change_can_undo(ch)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_add' and target = em2;
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := sqlerrm = 'This was changed again since. Undo the newer change first.'; end;
+  out := out || 'adding an email whose main and opt-out came after: refused: ' || (ok) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_main' and target = em2;
+  ok := not public.contact_change_can_undo(ch);
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_opt_out' and target = em2 order by at desc limit 1;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'the newest opt-out change undone: ' || (ok and (select opted_out_at is not null from public.crm_contact_methods where id = em2)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'method_remove' and target = web;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'the lawyer link''s website back with its source: ' || (exists (select 1 from public.crm_contact_methods where id = web and source = 'lawyer_link' and value = 'rbtest.example.com')) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'method_given';
+  perform public.agent_person_change_undo(ch);
+  out := out || 'given now undone: found again, with where and when: ' || (exists (select 1 from public.crm_contact_methods where contact_id = lee and kind = 'mobile' and got = 'found' and found_where = 'Rbtest page' and found_on = '2026-12-01')) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'around_add' and target = rid;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'someone added around them, undone: ' || (not exists (select 1 from public.crm_relationships where id = rid)) || '; ';
+  j := public.agent_person_around(s_, jsonb_build_object('as', 'partner', 'contact_id', lee));
+  rid := (j->>'id')::uuid;
+  perform public.agent_person_around(s_, jsonb_build_object('remove', true, 'id', rid));
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'around_remove' and target = rid;
+  out := out || 'taken off, kept: ' || ((ch is not null and not exists (select 1 from public.crm_relationships where id = rid))) || '; ';
+  perform public.agent_person_change_undo(ch);
+  out := out || 'taken off, undone: back: ' || (exists (select 1 from public.crm_relationships where id = rid and from_contact_id = s_ and to_contact_id = lee)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'owns_add' and target = lk;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'an owner link added, undone: ' || (not exists (select 1 from public.crm_property_links where id = lk)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'want' order by at desc limit 1;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'a want undone: ' || (exists (select 1 from public.crm_profiles where contact_id = lee and lead_id is null and profile_type = 'buyer' and price_max = 650000)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'notes';
+  perform public.agent_person_change_undo(ch);
+  out := out || 'notes undone: ' || ((select notes is null from public.crm_contacts where id = lee)) || '; ';
+  -- the first names change, with copies: its copies go back only where they still hold what it wrote
+  perform public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"Samuel Rbritchie Senior","firm":""}}');
+  select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'names' order by at desc limit 1;
+  update public.property_people set pref_name = 'Sambo' where id = pp1;   -- the file changed by hand since
+  j := public.agent_person_change_undo(ch);
+  out := out || 'names undone: the person back; on the file the legal name back, the name changed since stays: ' || ((select legal_name = 'Samuel James Rbritchie' from public.crm_contacts where id = s_)
+    and (select legal_name = 'Samuel James Rbritchie' and pref_name = 'Sambo' and contact_id = s_ from public.property_people where id = pp1)) || '; ';
+  j := public.agent_person_get(s_);
+  out := out || 'agent_person_get lists the changes, newest first, undone and undo rows marked: ' || ((jsonb_array_length(j->'changes') = (j->>'changes_total')::int
+    and (j->'changes'->0->>'undo_of') is not null and exists (select 1 from jsonb_array_elements(j->'changes') c where (c->>'undone')::boolean and not (c->>'can_undo')::boolean)
+    and (select bool_and((c->>'at')::timestamptz >= (j->'changes'->(i::int)->>'at')::timestamptz) from jsonb_array_elements(j->'changes') with ordinality q(c, i) where i < jsonb_array_length(j->'changes')))) || '; ';
+
+  -- ── the log never changes ──
+  ok := true; begin update public.crm_contact_changes set label = 'x' where contact_id = s_; ok := false; exception when others then ok := sqlerrm = 'Records in crm_contact_changes cannot be changed or deleted'; end;
+  out := out || 'a change row can''t be changed: ' || (ok) || '; ';
+  ok := true; begin delete from public.crm_contact_changes where contact_id = s_; ok := false; exception when others then ok := sqlerrm = 'Records in crm_contact_changes cannot be changed or deleted'; end;
+  out := out || 'or deleted: ' || (ok) || '; ';
+
+  -- ── only Tim ──
+  perform set_config('request.jwt.claims', stranger, true);
+  ok := true;
+  begin perform public.agent_contact_save(s_, '{"temperature":"warming"}'); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  begin perform public.agent_contact_method(s_, jsonb_build_object('main', jsonb_build_object('id', mid))); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  begin perform public.agent_person_around(s_, jsonb_build_object('as', 'friend', 'contact_id', lee)); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  begin perform public.agent_person_get(s_); ok := false; exception when others then ok := ok and sqlerrm = 'Agent only'; end;
+  out := out || 'nobody else may change or read a person: ' || (ok) || '; ';
+  perform set_config('request.jwt.claims', agent, true);
+
+  -- ── signed records ──
+  out := out || 'the signed agreement person never written: ' || (((select to_jsonb(q)::text from public.agreement_people q where q.id = ap1) = ap1_row)) || '; ';
+  out := out || 'no signature changed: ' || ((select count(*)::text || ':' || md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.signatures q) = sig_before) || '; ';
+  perform set_config('request.jwt.claims', '', true);
+  out := out || 'the signing guard still unchanged: ' || ((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before)) || ';';
+
+  out := case when out ~ '[A-Z]{4,}' or out ~ 'false' then 'PROBLEMS: ' || (select count(*) from regexp_matches(out, '(false|[A-Z]{4,})', 'g')) else 'all checks passed' end || E'\n' || out;
+  raise exception 'ROLLBACK %', out;
+end $t$;
