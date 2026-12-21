@@ -54,7 +54,7 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
     const TAKE_SAVE = "perform public.contact_take(c.id, p ? 'names');";
     await copyFn('public.agent_contact_save(uuid,jsonb)', 'rbrace_save_slow', [[TAKE_SAVE, TAKE_SAVE + ' perform pg_sleep(0.8);']]);
     await copyFn('public.agent_contact_save(uuid,jsonb)', 'rbrace_save_ctl', [[TAKE_SAVE, 'perform 1 from public.crm_contacts where id = c.id for update;']]);
-    const TAKE_M = "perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or coalesce((p->>'remove')::boolean, false));";
+    const TAKE_M = "perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm);";
     await copyFn('public.agent_contact_method(uuid,jsonb)', 'rbrace_method_ctl', [[TAKE_M, 'perform 1 from public.crm_contacts where id = p_contact for update;']]);
     const TAKE_U = 'perform public.contact_take(c.id, true, oth, rels, null, pp, pl);';
     await copyFn('public.agent_person_change_undo(uuid,boolean)', 'rbrace_undo_ctl', [[TAKE_U, 'perform 1 from public.crm_contacts where id = c.id for update;']]);
@@ -142,8 +142,8 @@ const res = r => ({ c: r.c, o: r.o.split('\n').pop(), e: r.e.slice(0, 200) });
     ok(!dl(rs) && rs[0].c === 0 && rs[1].c !== 0 && /Busy, try again/.test(rs[1].e) && kept === '0' && again.c === 0, 'busy: answered "Busy, try again" with nothing kept, then it lands: ' + JSON.stringify(rec));
     out.cases.push(rec);
     // ── around: someone new by email, against adding the same email around the lead's person ──
-    const around = (k, fn) => `${AGENT} select (public.${fn}('${rc[k + ':c']}', '{"as":"friend","name":"Rbrace Pat","email":"rb-cprace-pat-${rc[k + ':i']}@example.com"}')->>'contact_id');`;
-    const leadAdd = (k, fn) => `${AGENT} select (public.${fn}('${rc[k + ':lead']}', '{"as":"partner","name":"Rbrace Pat","email":"rb-cprace-pat-${rc[k + ':i']}@example.com"}')->>'contact_id');`;
+    const around = (k, fn) => `${AGENT} select (public.${fn}('${rc[k + ':c']}', '{"as":"friend","name":"Rbrace Pat ${rc[k + ':i']}","email":"rb-cprace-pat-${rc[k + ':i']}@example.com"}')->>'contact_id');`;
+    const leadAdd = (k, fn) => `${AGENT} select (public.${fn}('${rc[k + ':lead']}', '{"as":"partner","name":"Rbrace Pat ${rc[k + ':i']}","email":"rb-cprace-pat-${rc[k + ':i']}@example.com"}')->>'contact_id');`;
     for (const [k2, first] of [['around_lead_first', 'lead'], ['around_mine_first', 'mine']]) {
       rs = first === 'lead' ? await race(leadAdd(k2, 'rbrace_lead_person_slow'), around(k2, 'agent_person_around')) : await race(around(k2, 'rbrace_around_slow'), leadAdd(k2, 'agent_lead_person'));
       rec = { case: k2, first: res(rs[0]), second: res(rs[1]) };

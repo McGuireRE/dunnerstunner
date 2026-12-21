@@ -18,8 +18,15 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; n int; n2 int; x text; d 
   guard_before text; trg_before text; pol_before text; contacts_before text; methods_before text; pp_before text; pl_before text; ap_before text; sig_before text;
   fns_before text; acl_before jsonb := '{}'::jsonb; was jsonb := '{"agent_contact_save":"65f2ffd74ad9e62ee612e122ae641ebb","agent_contact_method":"789ccfbccd161cc9c139d1b3ffb289f1","agent_contact_owns":"a75ad39e6541a47baae20fda58a5a86b","agent_person_get":"35e24fb9f6020a7c9a853a6c05cf1361","lead_person_json":"36f6b239e57d385d9592434f0671ea2c"}';
   fnn text; b0 text;
+  -- every function 072 makes, by name (review: named exactly, so live's own contact_send and contact_mark_emailed stay in the checks)
+  newfns text[] := array['contact_who', 'contact_lbl', 'contact_day', 'contact_temp_word', 'contact_how_word', 'contact_kind_word', 'contact_names_json', 'contact_want_state',
+    'contact_change_put', 'contact_bool', 'contact_pin', 'contact_unpin', 'contact_has_answers', 'contact_take', 'contact_signin', 'contact_ap_open', 'contact_pp_rows',
+    'contact_keep_names', 'contact_names_apply', 'contact_names_label', 'contact_method_edit', 'contact_method_remove', 'contact_copies_back', 'contact_change_group',
+    'contact_own_state', 'contact_change_state', 'contact_change_fits', 'contact_change_can_undo', 'contact_method_main', 'contact_method_optout'];
+  tims text[] := array['agent_person_around', 'agent_person_change_undo', 'agent_person_pick'];
   p1 uuid; p2 uuid; pp1 uuid; pl1 uuid; av uuid; a1 uuid; a2 uuid; ap1 uuid; ap2 uuid; s_ uuid; ann uuid; olive uuid; lee uuid; mid uuid; mob uuid; em2 uuid; web uuid;
   ch uuid; ch2 uuid; ch3 uuid; rid uuid; nid uuid; lk uuid; c_n int; ap1_row text; sig_n int;
+  pp1_mb text; pl1_mb text; tom uuid; pp3 uuid; una uuid; pp4 uuid; tom_link text; e1 uuid; e2 uuid; e3 uuid; soc uuid; zara uuid;
   addr1 text := 'RB 1 Rbtest Street, Rbvale'; addr2 text := 'RB 2 Rbtest Street, Rbvale';
 begin
   -- the signing guard must be exactly the one expected before anything else runs: stop at once if not
@@ -114,6 +121,33 @@ begin
   returning id into i;
   return i;
 end $$;
+create function public.contact_bool(p jsonb, k text) returns boolean language plpgsql immutable security definer set search_path = public as $$
+begin
+  if jsonb_typeof(p) is distinct from 'object' or coalesce(jsonb_typeof(p->k), 'null') = 'null' then return null; end if;
+  begin
+    return (p->>k)::boolean;
+  exception when others then
+    raise exception 'Something in that request wasn''t right';
+  end;
+end $$;
+create function public.contact_pin(p_link uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare sv jsonb;
+begin
+  select jsonb_build_object('id', x.id, 'matched_by', x.matched_by, 'doubt', x.doubt, 'doubt_contact_id', x.doubt_contact_id, 'resolved_at', x.resolved_at, 'resolved_by', x.resolved_by)
+    into sv from public.person_links x where x.id = p_link;
+  update public.person_links set matched_by = 'tim', updated_at = now() where id = p_link and matched_by <> 'tim';
+  return sv;
+end $$;
+create function public.contact_unpin(p_saved jsonb, p_contact uuid) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_saved is null or p_saved->>'id' is null then return; end if;
+  update public.person_links set matched_by = p_saved->>'matched_by', doubt = p_saved->>'doubt', doubt_contact_id = (p_saved->>'doubt_contact_id')::uuid,
+    resolved_at = (p_saved->>'resolved_at')::timestamptz, resolved_by = p_saved->>'resolved_by'
+   where id = (p_saved->>'id')::uuid and contact_id = p_contact;
+end $$;
+create function public.contact_has_answers(p_contact uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.qa_answers a where a.contact_id = p_contact)
+$$;
 
 create function public.contact_take(p_contact uuid, p_files boolean, p_others uuid[] default '{}'::uuid[], p_rels uuid[] default '{}'::uuid[],
   p_key text default null, p_pp uuid[] default '{}'::uuid[], p_pl uuid[] default '{}'::uuid[])
@@ -162,7 +196,7 @@ end $$;
 create function public.contact_signin(p_contact uuid, p_email text) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare em text := lower(btrim(coalesce(p_email, ''))); pp uuid[]; pl uuid[]; props uuid[]; places jsonb;
 begin
-  if em = '' then return jsonb_build_object('pp', '[]'::jsonb, 'pl', '[]'::jsonb, 'places', '[]'::jsonb, 'sent_appraisal', false); end if;
+  if em = '' then return jsonb_build_object('pp', '[]'::jsonb, 'pl', '[]'::jsonb, 'places', '[]'::jsonb, 'sent_appraisal', false, 'answers', false); end if;
   pp := array(select r.id from public.person_links x join public.property_people r on r.id = x.source_id
                where x.source = 'property_people' and x.contact_id = p_contact and r.role <> 'former' and not public.property_is_removed(r.property_id)
                  and lower(btrim(r.email)) = em order by r.id);
@@ -173,7 +207,8 @@ begin
       union select distinct btrim(pr.address) from public.property_people r join public.properties pr on pr.id = r.property_id where r.id = any (pp)) q where btrim(coalesce(a, '')) <> ''), '[]'::jsonb);
   return jsonb_build_object('pp', to_jsonb(pp), 'pl', to_jsonb(pl), 'places', places,
     'sent_appraisal', exists (select 1 from public.appraisal_snapshots s where s.property_id = any (props)
-                               and exists (select 1 from jsonb_array_elements(s.recipients) r where lower(btrim(r->>'email')) = em)));
+                               and exists (select 1 from jsonb_array_elements(s.recipients) r where lower(btrim(r->>'email')) = em)),
+    'answers', public.contact_has_answers(p_contact));
 end $$;
 
 create function public.contact_ap_open(p_contact uuid, p_email text) returns text language sql stable security definer set search_path = public as $$
@@ -188,6 +223,7 @@ language sql stable security definer set search_path = public as $$
   select r.id, x.id, r.legal_name, r.pref_name, r.name_from, r.email, r.phone, coalesce(nullif(btrim(pr.address), ''), 'their property')
     from public.person_links x join public.property_people r on r.id = x.source_id join public.properties pr on pr.id = r.property_id
    where x.source = 'property_people' and x.contact_id = p_contact and r.role <> 'former' and not public.property_is_removed(r.property_id)
+     and not (x.doubt is not null and x.resolved_at is null)
    order by pr.address, r.position, r.id
 $$;
 
@@ -199,7 +235,7 @@ end $$;
 
 create function public.contact_names_apply(p_contact uuid, p_names jsonb, p_copies boolean, p_display text default null, p_undo boolean default false)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; f text; l text; pr text; lg text; fm text; dn text; b jsonb; a jsonb; cps jsonb := '[]'::jsonb; r record; nl text; np text; places text[] := '{}';
+declare c public.crm_contacts; f text; l text; pr text; lg text; fm text; dn text; b jsonb; a jsonb; cps jsonb := '[]'::jsonb; r record; nl text; np text; places text[] := '{}'; sv jsonb;
 begin
   if jsonb_typeof(p_names) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   select * into c from public.crm_contacts where id = p_contact;
@@ -216,8 +252,9 @@ begin
       nl := case when (a->>'legal') is distinct from (b->>'legal') and a->>'legal' is not null and r.legal_name is distinct from a->>'legal' then a->>'legal' end;
       np := case when (a->>'preferred') is distinct from (b->>'preferred') and r.pref_name is distinct from coalesce(a->>'preferred', '') then coalesce(a->>'preferred', '') end;
       if nl is null and np is null then continue; end if;
-      update public.person_links set matched_by = 'tim', updated_at = now() where id = r.link_id and matched_by <> 'tim';
+      sv := public.contact_pin(r.link_id);
       update public.property_people set legal_name = coalesce(nl, legal_name), name_from = case when nl is not null then 'tim' else name_from end, pref_name = coalesce(np, pref_name) where id = r.id;
+      perform public.contact_unpin(sv, p_contact);
       if nl is not null then
         cps := cps || jsonb_build_object('table', 'property_people', 'id', r.id, 'field', 'legal_name', 'old', r.legal_name, 'new', nl, 'address', r.address);
         if r.name_from is distinct from 'tim' then cps := cps || jsonb_build_object('table', 'property_people', 'id', r.id, 'field', 'name_from', 'old', r.name_from, 'new', 'tim', 'address', r.address); end if;
@@ -243,8 +280,9 @@ $$;
 
 create function public.contact_method_edit(p_contact uuid, p_id uuid, p_value text, p_label text, p_confirm boolean, p_copies boolean)
 returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; m public.crm_contact_methods; m2 public.crm_contact_methods; v text := btrim(coalesce(p_value, '')); lb text := nullif(btrim(coalesce(p_label, '')), '');
-  k text; vn text; oid uuid; onm text; ag text; si jsonb; cps jsonb := '[]'::jsonb; r record; x uuid; places text[] := '{}';
+declare c public.crm_contacts; m public.crm_contact_methods; m2 public.crm_contact_methods;
+  v text := btrim(regexp_replace(coalesce(p_value, ''), '[[:cntrl:]]', ' ', 'g')); lb text := nullif(btrim(regexp_replace(coalesce(p_label, ''), '[[:cntrl:]]', ' ', 'g')), '');
+  k text; vn text; oid uuid; onm text; ag text; si jsonb; cps jsonb := '[]'::jsonb; r record; x uuid; places text[] := '{}'; sv jsonb; ans boolean := false;
 begin
   select * into c from public.crm_contacts where id = p_contact;
   select * into m from public.crm_contact_methods where id = p_id and contact_id = p_contact;
@@ -267,29 +305,33 @@ begin
     ag := public.contact_ap_open(p_contact, m.value_norm);
     if ag is not null then raise exception '% has an agreement in progress for %. Change their email on the agreement first.', public.contact_who(c), ag; end if;
     si := public.contact_signin(p_contact, m.value_norm);
-    if jsonb_array_length(si->'pp') + jsonb_array_length(si->'pl') > 0 and not coalesce(p_confirm, false) then
-      return jsonb_build_object('needs_confirm', 'signin', 'places', si->'places', 'sent_appraisal', si->'sent_appraisal');
+    ans := coalesce((si->>'answers')::boolean, false) and m.got is distinct from 'found';   -- (review) qa_mine: this email reads their answers
+    if (jsonb_array_length(si->'pp') + jsonb_array_length(si->'pl') > 0 or ans) and not coalesce(p_confirm, false) then
+      return jsonb_build_object('needs_confirm', 'signin', 'places', si->'places', 'sent_appraisal', si->'sent_appraisal', 'answers', ans);
     end if;
   end if;
   update public.crm_contact_methods set kind = k, value = v, label = lb where id = m.id returning * into m2;
   if p_copies and m.kind = 'email' and vn <> m.value_norm and si is not null then
     for x in select jsonb_array_elements_text(si->'pp')::uuid loop
       select r0.email, coalesce(nullif(btrim(pr.address), ''), 'their property') as address into r from public.property_people r0 join public.properties pr on pr.id = r0.property_id where r0.id = x;
-      update public.person_links set matched_by = 'tim', updated_at = now() where source = 'property_people' and source_id = x and matched_by <> 'tim';
+      sv := public.contact_pin((select y.id from public.person_links y where y.source = 'property_people' and y.source_id = x));
       update public.property_people set email = v where id = x and lower(btrim(email)) = m.value_norm;
       if found then cps := cps || jsonb_build_object('table', 'property_people', 'id', x, 'field', 'email', 'old', r.email, 'new', v, 'address', r.address); places := places || r.address; end if;
+      perform public.contact_unpin(sv, p_contact);
     end loop;
     for x in select jsonb_array_elements_text(si->'pl')::uuid loop
       select r0.contact_email as email, coalesce(nullif(btrim(pr.address), ''), r0.address) as address into r from public.prelistings r0 left join public.properties pr on pr.id = r0.property_id where r0.id = x;
-      update public.person_links set matched_by = 'tim', updated_at = now() where source = 'prelisting' and source_id = x and matched_by <> 'tim';
+      sv := public.contact_pin((select y.id from public.person_links y where y.source = 'prelisting' and y.source_id = x));
       update public.prelistings set contact_email = v where id = x and lower(btrim(contact_email)) = m.value_norm;
       if found then cps := cps || jsonb_build_object('table', 'prelistings', 'id', x, 'field', 'contact_email', 'old', r.email, 'new', v, 'address', r.address); places := places || r.address; end if;
+      perform public.contact_unpin(sv, p_contact);
     end loop;
   end if;
   if p_copies and m.kind in ('mobile', 'phone') and vn <> m.value_norm then
     for r in select * from public.contact_pp_rows(p_contact) q where btrim(q.phone) <> '' and public.crm_norm_value('phone', q.phone) = m.value_norm loop
-      update public.person_links set matched_by = 'tim', updated_at = now() where id = r.link_id and matched_by <> 'tim';
+      sv := public.contact_pin(r.link_id);
       update public.property_people set phone = v where id = r.id;
+      perform public.contact_unpin(sv, p_contact);
       cps := cps || jsonb_build_object('table', 'property_people', 'id', r.id, 'field', 'phone', 'old', r.phone, 'new', v, 'address', r.address); places := places || r.address;
     end loop;
   end if;
@@ -298,7 +340,7 @@ begin
 end $$;
 
 create function public.contact_method_remove(p_contact uuid, p_id uuid, p_copies boolean) returns jsonb language plpgsql security definer set search_path = public as $$
-declare c public.crm_contacts; m public.crm_contact_methods; ag text; si jsonb; cps jsonb := '[]'::jsonb; r record; places text[] := '{}';
+declare c public.crm_contacts; m public.crm_contact_methods; ag text; si jsonb; cps jsonb := '[]'::jsonb; r record; places text[] := '{}'; sv jsonb; nx uuid;
 begin
   select * into c from public.crm_contacts where id = p_contact;
   select * into m from public.crm_contact_methods where id = p_id and contact_id = p_contact;
@@ -312,25 +354,36 @@ begin
     end if;
   end if;
   delete from public.crm_contact_methods where id = m.id;
+  if m.is_primary then
+    select y.id into nx from public.crm_contact_methods y where y.contact_id = p_contact and (y.kind = m.kind or (m.kind in ('mobile', 'phone') and y.kind in ('mobile', 'phone')))
+     order by y.created_at, y.id limit 1;
+    if nx is not null and not exists (select 1 from public.crm_contact_methods y where y.contact_id = p_contact and y.is_primary
+                                       and (y.kind = m.kind or (m.kind in ('mobile', 'phone') and y.kind in ('mobile', 'phone')))) then
+      update public.crm_contact_methods set is_primary = true where id = nx;
+    else
+      nx := null;
+    end if;
+  end if;
   if p_copies and m.kind in ('mobile', 'phone') then
     for r in select * from public.contact_pp_rows(p_contact) q where btrim(q.phone) <> '' and public.crm_norm_value('phone', q.phone) = m.value_norm loop
-      update public.person_links set matched_by = 'tim', updated_at = now() where id = r.link_id and matched_by <> 'tim';
+      sv := public.contact_pin(r.link_id);
       update public.property_people set phone = '' where id = r.id;
+      perform public.contact_unpin(sv, p_contact);
       cps := cps || jsonb_build_object('table', 'property_people', 'id', r.id, 'field', 'phone', 'old', r.phone, 'new', '', 'address', r.address); places := places || r.address;
     end loop;
   end if;
   if jsonb_array_length(cps) > 0 then perform public.contact_keep_names(p_contact, public.contact_names_json(c)); end if;
-  return jsonb_build_object('before', to_jsonb(m), 'copies', cps, 'places', coalesce((select jsonb_agg(distinct y) from unnest(places) y), '[]'::jsonb));
+  return jsonb_build_object('before', to_jsonb(m), 'copies', cps, 'places', coalesce((select jsonb_agg(distinct y) from unnest(places) y), '[]'::jsonb), 'promoted', nx);
 end $$;
 
 create function public.contact_copies_back(p_contact uuid, p_copies jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare e jsonb; done jsonb := '[]'::jsonb; x uuid; n int; nm jsonb := (select public.contact_names_json(c) from public.crm_contacts c where c.id = p_contact);
+declare e jsonb; done jsonb := '[]'::jsonb; x uuid; n int; nm jsonb := (select public.contact_names_json(c) from public.crm_contacts c where c.id = p_contact); sv jsonb;
 begin
   for e in select * from jsonb_array_elements(coalesce(p_copies, '[]'::jsonb)) loop
     begin x := (e->>'id')::uuid; exception when others then continue; end;
     n := 0;
     if e->>'table' = 'property_people' and exists (select 1 from public.person_links where source = 'property_people' and source_id = x and contact_id = p_contact) then
-      update public.person_links set matched_by = 'tim', updated_at = now() where source = 'property_people' and source_id = x and matched_by <> 'tim';
+      sv := public.contact_pin((select y.id from public.person_links y where y.source = 'property_people' and y.source_id = x));
       if e->>'field' = 'legal_name' then update public.property_people set legal_name = coalesce(e->>'old', '') where id = x and legal_name = e->>'new';
       elsif e->>'field' = 'pref_name' then update public.property_people set pref_name = coalesce(e->>'old', '') where id = x and pref_name = e->>'new';
       elsif e->>'field' = 'name_from' then update public.property_people set name_from = e->>'old' where id = x and name_from is not distinct from e->>'new';
@@ -338,10 +391,12 @@ begin
       elsif e->>'field' = 'phone' then update public.property_people set phone = coalesce(e->>'old', '') where id = x and phone = e->>'new';
       end if;
       get diagnostics n = row_count;
+      perform public.contact_unpin(sv, p_contact);
     elsif e->>'table' = 'prelistings' and e->>'field' = 'contact_email' and exists (select 1 from public.person_links where source = 'prelisting' and source_id = x and contact_id = p_contact) then
-      update public.person_links set matched_by = 'tim', updated_at = now() where source = 'prelisting' and source_id = x and matched_by <> 'tim';
+      sv := public.contact_pin((select y.id from public.person_links y where y.source = 'prelisting' and y.source_id = x));
       update public.prelistings set contact_email = coalesce(e->>'old', '') where id = x and contact_email = e->>'new';
       get diagnostics n = row_count;
+      perform public.contact_unpin(sv, p_contact);
     end if;
     if n > 0 then done := done || (e || jsonb_build_object('old', e->'new', 'new', e->'old')); end if;
   end loop;
@@ -402,7 +457,36 @@ begin
              and public.contact_change_group(x.what, x.target, x.before, x.after) = g) then return false; end if;
   return public.contact_change_fits(ch);
 end $$;
+create function public.contact_method_main(p_contact uuid, p_id uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare m public.crm_contact_methods; m2 public.crm_contact_methods; prev uuid;
+begin
+  select * into m from public.crm_contact_methods where id = p_id and contact_id = p_contact;
+  if m.id is null then raise exception 'Not found'; end if;
+  select x.id into prev from public.crm_contact_methods x where x.contact_id = p_contact and x.is_primary and x.id <> m.id
+    and (x.kind = m.kind or (m.kind in ('mobile', 'phone') and x.kind in ('mobile', 'phone'))) order by x.created_at limit 1;
+  if m.is_primary and prev is null then return to_jsonb(m); end if;   -- already the main one
+  update public.crm_contact_methods x set is_primary = (x.id = m.id)
+   where x.contact_id = p_contact and (x.kind = m.kind or (m.kind in ('mobile', 'phone') and x.kind in ('mobile', 'phone')));
+  select * into m2 from public.crm_contact_methods where id = m.id;
+  perform public.contact_change_put(p_contact, 'method_main', m.id, 'Main ' || lower(public.contact_kind_word(m.kind, m.label)) || ': ' || public.contact_lbl(m.value),
+    to_jsonb(m) || jsonb_build_object('was_main', prev), to_jsonb(m2));
+  return to_jsonb(m2);
+end $$;
+create function public.contact_method_optout(p_contact uuid, p_id uuid, p_on boolean) returns jsonb language plpgsql security definer set search_path = public as $$
+declare m public.crm_contact_methods; m2 public.crm_contact_methods;
+begin
+  if p_on is null then raise exception 'Say whether they opted out'; end if;
+  select * into m from public.crm_contact_methods where id = p_id and contact_id = p_contact;
+  if m.id is null then raise exception 'Not found'; end if;
+  if (m.opted_out_at is not null) = p_on then return to_jsonb(m); end if;   -- as it is
+  update public.crm_contact_methods set opted_out_at = case when p_on then now() end where id = m.id returning * into m2;
+  perform public.contact_change_put(p_contact, 'method_opt_out', m.id, case when p_on then 'Opted out: ' else 'Opted back in: ' end || public.contact_kind_word(m.kind, m.label) || ' ' || public.contact_lbl(m.value),
+    to_jsonb(m), to_jsonb(m2));
+  return to_jsonb(m2);
+end $$;
 
+revoke all on function public.contact_bool(jsonb, text), public.contact_pin(uuid), public.contact_unpin(jsonb, uuid), public.contact_has_answers(uuid),
+  public.contact_method_main(uuid, uuid), public.contact_method_optout(uuid, uuid, boolean) from public, anon, authenticated;
 revoke all on function public.contact_who(public.crm_contacts), public.contact_lbl(text), public.contact_day(date), public.contact_temp_word(text), public.contact_how_word(text),
   public.contact_kind_word(text, text), public.contact_names_json(public.crm_contacts), public.contact_want_state(uuid),
   public.contact_change_put(uuid, text, uuid, text, jsonb, jsonb, jsonb, uuid), public.contact_take(uuid, boolean, uuid[], uuid[], text, uuid[], uuid[]),
@@ -538,14 +622,15 @@ CREATE OR REPLACE FUNCTION public.agent_contact_method(p_contact uuid, p jsonb)
  SET search_path TO 'public'
 AS $function$
 declare mid uuid; m public.crm_contact_methods; kf boolean; fnd uuid[];
-  c public.crm_contacts; m2 public.crm_contact_methods; r jsonb; prev uuid; isnew boolean; onv boolean; al uuid[];   -- 072
+  c public.crm_contacts; m2 public.crm_contact_methods; r jsonb; isnew boolean; onv boolean; al uuid[]; rm boolean; ed jsonb;   -- 072
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
-  perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or coalesce((p->>'remove')::boolean, false));   -- 072
+  rm := coalesce(public.contact_bool(p, 'remove'), false);   -- 072 (review): a yes or no that isn't one is a plain refusal
+  perform public.contact_take(p_contact, coalesce(p ? 'edit', false) or rm);   -- 072
   select * into c from public.crm_contacts where id = p_contact;   -- 072
   if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;   -- 072
-  if coalesce((p->>'given_now')::boolean, false) then
+  if coalesce(public.contact_bool(p, 'given_now'), false) then   -- 072 (review): contact_bool
     begin mid := (p->>'id')::uuid; exception when others then raise exception 'Not found'; end;
     select * into m2 from public.crm_contact_methods where id = mid and contact_id = p_contact;   -- 072: the row before, for the change
     update public.crm_contact_methods set got = 'given' where id = mid and contact_id = p_contact and got = 'found' returning * into m;
@@ -554,49 +639,37 @@ begin
     return to_jsonb(m);
   end if;
   if jsonb_typeof(p->'edit') = 'object' then   -- 072
-    begin mid := (p->'edit'->>'id')::uuid; exception when others then raise exception 'Not found'; end;   -- 072
+    ed := p->'edit';   -- 072
+    begin mid := (ed->>'id')::uuid; exception when others then raise exception 'Not found'; end;   -- 072
     select * into m from public.crm_contact_methods where id = mid and contact_id = p_contact;   -- 072
     if m.id is null then raise exception 'Not found'; end if;   -- 072
-    r := public.contact_method_edit(p_contact, mid, p->'edit'->>'value', case when p->'edit' ? 'label' then p->'edit'->>'label' else m.label end,   -- 072
-      coalesce((p->'edit'->>'confirm')::boolean, (p->>'confirm')::boolean, false), true);   -- 072
+    if ed ? 'opt_out' then onv := public.contact_bool(ed, 'opt_out'); if onv is null then raise exception 'Say whether they opted out'; end if; end if;   -- 072
+    r := public.contact_method_edit(p_contact, mid, coalesce(ed->>'value', m.value), case when ed ? 'label' then ed->>'label' else m.label end,   -- 072
+      coalesce(public.contact_bool(ed, 'confirm'), public.contact_bool(p, 'confirm'), false), true);   -- 072
     if r ? 'needs_confirm' then return r; end if;   -- 072: nothing changed
     if (r->>'changed')::boolean then   -- 072
       perform public.contact_change_put(p_contact, 'method_edit', mid, public.contact_kind_word(r->'before'->>'kind', r->'before'->>'label') || ': ' || public.contact_lbl(r->'before'->>'value')   -- 072
         || ' to ' || public.contact_lbl(r->'after'->>'value'), r->'before', r->'after', r->'copies');   -- 072
     end if;   -- 072
-    return (r->'after') || jsonb_build_object('copied_to', coalesce(r->'places', '[]'::jsonb), 'changed', (r->>'changed')::boolean);   -- 072
+    if coalesce(public.contact_bool(ed, 'main'), false) then perform public.contact_method_main(p_contact, mid); end if;   -- 072
+    if onv is not null then perform public.contact_method_optout(p_contact, mid, onv); end if;   -- 072
+    return (select to_jsonb(x) from public.crm_contact_methods x where x.id = mid) || jsonb_build_object('copied_to', coalesce(r->'places', '[]'::jsonb), 'changed', (r->>'changed')::boolean);   -- 072
   end if;   -- 072
   if jsonb_typeof(p->'main') = 'object' then   -- 072
     begin mid := (p->'main'->>'id')::uuid; exception when others then raise exception 'Not found'; end;   -- 072
-    select * into m from public.crm_contact_methods where id = mid and contact_id = p_contact;   -- 072
-    if m.id is null then raise exception 'Not found'; end if;   -- 072
-    select x.id into prev from public.crm_contact_methods x where x.contact_id = p_contact and x.is_primary and x.id <> m.id   -- 072
-      and (x.kind = m.kind or (m.kind in ('mobile', 'phone') and x.kind in ('mobile', 'phone'))) order by x.created_at limit 1;   -- 072
-    if m.is_primary and prev is null then return to_jsonb(m); end if;   -- 072: already the main one
-    update public.crm_contact_methods x set is_primary = (x.id = m.id)   -- 072
-     where x.contact_id = p_contact and (x.kind = m.kind or (m.kind in ('mobile', 'phone') and x.kind in ('mobile', 'phone')));   -- 072
-    select * into m2 from public.crm_contact_methods where id = m.id;   -- 072
-    perform public.contact_change_put(p_contact, 'method_main', m.id, 'Main ' || lower(public.contact_kind_word(m.kind, m.label)) || ': ' || public.contact_lbl(m.value),   -- 072
-      to_jsonb(m) || jsonb_build_object('was_main', prev), to_jsonb(m2));   -- 072
-    return to_jsonb(m2);   -- 072
+    return public.contact_method_main(p_contact, mid);   -- 072
   end if;   -- 072
   if jsonb_typeof(p->'opt_out') = 'object' then   -- 072
-    begin mid := (p->'opt_out'->>'id')::uuid; onv := (p->'opt_out'->>'on')::boolean; exception when others then raise exception 'Not found'; end;   -- 072
-    if onv is null then raise exception 'Say whether they opted out'; end if;   -- 072
-    select * into m from public.crm_contact_methods where id = mid and contact_id = p_contact;   -- 072
-    if m.id is null then raise exception 'Not found'; end if;   -- 072
-    if (m.opted_out_at is not null) = onv then return to_jsonb(m); end if;   -- 072: as it is
-    update public.crm_contact_methods set opted_out_at = case when onv then now() end where id = m.id returning * into m2;   -- 072
-    perform public.contact_change_put(p_contact, 'method_opt_out', m.id, case when onv then 'Opted out: ' else 'Opted back in: ' end || public.contact_kind_word(m.kind, m.label) || ' ' || public.contact_lbl(m.value),   -- 072
-      to_jsonb(m), to_jsonb(m2));   -- 072
-    return to_jsonb(m2);   -- 072
+    begin mid := (p->'opt_out'->>'id')::uuid; exception when others then raise exception 'Not found'; end;   -- 072
+    return public.contact_method_optout(p_contact, mid, public.contact_bool(p->'opt_out', 'on'));   -- 072
   end if;   -- 072
-  if coalesce((p->>'remove')::boolean, false) then
+  if rm then   -- 072 (review): contact_bool
     begin mid := (p->>'id')::uuid; exception when others then raise exception 'Not found'; end;
     select * into m from public.crm_contact_methods where id = mid and contact_id = p_contact;
     if m.id is null then raise exception 'Not found'; end if;
     r := public.contact_method_remove(p_contact, m.id, true);   -- 072
-    perform public.contact_change_put(p_contact, 'method_remove', m.id, 'Removed ' || lower(public.contact_kind_word(m.kind, m.label)) || ' ' || public.contact_lbl(m.value), to_jsonb(m), '{}'::jsonb, r->'copies');   -- 072
+    perform public.contact_change_put(p_contact, 'method_remove', m.id, 'Removed ' || lower(public.contact_kind_word(m.kind, m.label)) || ' ' || public.contact_lbl(m.value),   -- 072
+      to_jsonb(m) || jsonb_build_object('promoted', r->'promoted'), '{}'::jsonb, r->'copies');   -- 072
     return jsonb_build_object('removed', m.id, 'copied_to', coalesce(r->'places', '[]'::jsonb));   -- 072
   end if;
   fnd := array(select x.id from public.crm_contact_methods x where x.contact_id = p_contact and x.got = 'found');
@@ -619,12 +692,12 @@ CREATE OR REPLACE FUNCTION public.agent_contact_owns(p_contact uuid, p jsonb)
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-declare pid uuid; x public.crm_property_links; cur boolean := coalesce((p->>'current')::boolean, true); s date; e date; lk uuid;
+declare pid uuid; x public.crm_property_links; cur boolean := coalesce(public.contact_bool(p, 'current'), true); s date; e date; lk uuid;   -- 072 (review): contact_bool
   ob jsonb; ins boolean; ad text;   -- 072
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if not exists (select 1 from public.crm_contacts where id = p_contact and archived_at is null) then raise exception 'Person not found'; end if;
-  if coalesce((p->>'remove')::boolean, false) then
+  if coalesce(public.contact_bool(p, 'remove'), false) then   -- 072 (review): contact_bool
     begin lk := (p->>'id')::uuid; exception when others then raise exception 'Not found'; end;
     select * into x from public.crm_property_links where id = lk and contact_id = p_contact;
     if x.id is null then raise exception 'Not found'; end if;
@@ -667,7 +740,8 @@ AS $function$
     'temperature', c.temperature, 'notes', c.notes, 'last_contacted_at', c.last_contacted_at, 'marketing_consent', c.marketing_consent,
     'methods', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'kind', m.kind, 'label', m.label, 'value', m.value, 'got', m.got, 'found_where', m.found_where,
         'found_on', m.found_on, 'source', m.source, 'opted_out', m.opted_out_at is not null,
-        'is_primary', m.is_primary, 'signin', m.kind = 'email' and jsonb_array_length(si.j->'pp') + jsonb_array_length(si.j->'pl') > 0, 'places', case when m.kind = 'email' then si.j->'places' end) order by m.kind, m.created_at), '[]'::jsonb)   -- 072
+        'is_primary', m.is_primary, 'signin', m.kind = 'email' and (jsonb_array_length(si.j->'pp') + jsonb_array_length(si.j->'pl') > 0 or ((si.j->>'answers')::boolean and m.got is distinct from 'found')),   -- 072
+        'places', case when m.kind = 'email' then si.j->'places' end, 'answers', m.kind = 'email' and (si.j->>'answers')::boolean and m.got is distinct from 'found') order by m.kind, m.created_at), '[]'::jsonb)   -- 072 (review: answers)
         from public.crm_contact_methods m left join lateral (select public.contact_signin(c.id, case when m.kind = 'email' then m.value_norm end) j) si on true where m.contact_id = c.id))   -- 072
     || jsonb_build_object('first_name', c.first_name, 'last_name', c.last_name, 'organisation_name', c.organisation_name, 'how_met', c.how_met, 'met_on', c.met_on,   -- 072
       'how_met_note', c.how_met_note, 'consent_source', c.consent_source, 'consent_at', c.consent_at, 'lead_source', c.lead_source, 'display_name', c.display_name,   -- 072
@@ -722,12 +796,14 @@ end $function$;
 
 create function public.agent_person_around(p_contact uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare c public.crm_contacts; a text := coalesce(p->>'as', ''); cid uuid; mb text; dbt text; dc uuid; nm text; em text; mo text; rid uuid; rr public.crm_relationships; o public.crm_contacts; who uuid;
+  anyway boolean; dups uuid[];
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into c from public.crm_contacts where id = p_contact;
   if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
-  if coalesce((p->>'remove')::boolean, false) then
+  anyway := coalesce(public.contact_bool(p, 'new_anyway'), false);
+  if coalesce(public.contact_bool(p, 'remove'), false) then
     begin rid := (p->>'id')::uuid; exception when others then raise exception 'Not found'; end;
     select * into rr from public.crm_relationships where id = rid and p_contact in (from_contact_id, to_contact_id);
     if rr.id is null then raise exception 'Not found'; end if;
@@ -778,6 +854,14 @@ begin
       raise exception using message = format('There''s already someone like this: %s. Choose them from People instead.', public.contact_who(o)), detail = 'person:' || who::text;
     end if;
     if cid = p_contact then raise exception 'That is the same person'; end if;
+    if mb = 'new' and not anyway then
+      dups := array(select k.id from public.crm_contacts k where k.archived_at is null and k.id <> cid and k.id <> p_contact
+                     and (public.norm_name(k.display_name) = public.norm_name(nm) or public.norm_name(k.legal_name) = public.norm_name(nm)) order by k.created_at, k.id limit 5);
+      if coalesce(array_length(dups, 1), 0) > 0 then
+        select * into o from public.crm_contacts where id = dups[1];
+        raise exception using message = format('There''s already someone called %s. Choose them, or add a new person anyway.', public.contact_who(o)), detail = 'people:' || array_to_string(dups, ',');
+      end if;
+    end if;
     if mb = 'new' then update public.crm_contacts set relationship = 'lead' where id = cid; end if;
     if em <> '' then perform public.lead_method(cid, 'email', em, null, 'given', null, null); end if;
     if mo <> '' then perform public.lead_method(cid, 'phone', mo, null, 'given', null, null); end if;
@@ -797,11 +881,12 @@ end $$;
 
 create function public.agent_person_change_undo(p_change uuid, p_confirm boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
 declare ch public.crm_contact_changes; c public.crm_contacts; b jsonb; s0 jsonb; s1 jsonb; r jsonb; back jsonb := '[]'::jsonb; pp uuid[] := '{}'; pl uuid[] := '{}'; e jsonb; x uuid;
-  oth uuid[] := '{}'; rels uuid[] := '{}'; m public.crm_contact_methods; prev uuid; nid uuid; rr public.crm_relationships; lk public.crm_property_links;
+  oth uuid[] := '{}'; rels uuid[] := '{}'; m public.crm_contact_methods; prev uuid; nid uuid; rr public.crm_relationships; lk public.crm_property_links; si jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   select * into ch from public.crm_contact_changes where id = p_change;
   if ch.id is null then raise exception 'Not found'; end if;
+  if ch.undo_of is not null then raise exception 'An undo can''t be undone. Change it again instead.'; end if;   -- (review)
   select * into c from public.crm_contacts where id = ch.contact_id;
   if c.id is null or c.archived_at is not null then raise exception 'Person not found'; end if;
   b := ch.before;
@@ -840,8 +925,25 @@ begin
       raise exception 'They already have this';
     end if;
     insert into public.crm_contact_methods select * from jsonb_populate_record(null::public.crm_contact_methods, b);
+    if coalesce((b->>'is_primary')::boolean, false) and exists (select 1 from public.crm_contact_methods y where y.contact_id = c.id and y.id <> ch.target and y.is_primary
+         and (y.kind = b->>'kind' or (b->>'kind' in ('mobile', 'phone') and y.kind in ('mobile', 'phone')))) then
+      if not exists (select 1 from public.crm_contact_methods y where y.contact_id = c.id and y.id <> ch.target and y.is_primary and y.id::text is distinct from b->>'promoted'
+           and (y.kind = b->>'kind' or (b->>'kind' in ('mobile', 'phone') and y.kind in ('mobile', 'phone')))) then
+        update public.crm_contact_methods set is_primary = false where contact_id = c.id and id::text = b->>'promoted';
+      else
+        update public.crm_contact_methods set is_primary = false where id = ch.target;
+      end if;
+    end if;
     back := public.contact_copies_back(c.id, ch.copies);
   elsif ch.what = 'method_edit' then
+    select * into m from public.crm_contact_methods where id = ch.target and contact_id = c.id;
+    if m.kind = 'email' and m.value_norm is distinct from lower(btrim(coalesce(b->>'value', ''))) then
+      si := public.contact_signin(c.id, m.value_norm);
+      if exists (select 1 from jsonb_array_elements_text(si->'pp') y where not exists (select 1 from jsonb_array_elements(ch.copies) cp where cp->>'table' = 'property_people' and cp->>'field' = 'email' and cp->>'id' = y))
+         or exists (select 1 from jsonb_array_elements_text(si->'pl') y where not exists (select 1 from jsonb_array_elements(ch.copies) cp where cp->>'table' = 'prelistings' and cp->>'field' = 'contact_email' and cp->>'id' = y)) then
+        raise exception 'This email is now used for their property pages. Change it there, or edit it here instead of undoing.';
+      end if;
+    end if;
     r := public.contact_method_edit(c.id, ch.target, b->>'value', b->>'label', p_confirm, false);
     if r ? 'needs_confirm' then return r; end if;
     back := public.contact_copies_back(c.id, ch.copies);
@@ -881,8 +983,23 @@ begin
   return jsonb_build_object('ok', true, 'id', nid, 'copied_back', coalesce((select jsonb_agg(distinct y->>'address') from jsonb_array_elements(back) y), '[]'::jsonb));
 end $$;
 
-revoke all on function public.agent_person_around(uuid, jsonb), public.agent_person_change_undo(uuid, boolean) from public, anon;
-grant execute on function public.agent_person_around(uuid, jsonb), public.agent_person_change_undo(uuid, boolean) to authenticated;$mig$;
+create function public.agent_person_pick(p_q text) returns jsonb language plpgsql stable security definer set search_path = public as $$
+declare t text;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := left(lower(btrim(regexp_replace(regexp_replace(coalesce(p_q, ''), '[[:cntrl:]]', ' ', 'g'), '\s+', ' ', 'g'))), 100);
+  if t = '' then return '[]'::jsonb; end if;
+  return coalesce((select jsonb_agg(jsonb_build_object('id', q.id, 'name', q.name, 'legal_name', q.legal_name, 'preferred_name', q.preferred_name, 'relationship', q.relationship) order by q.o1, q.o2, q.id)
+    from (select k.id, public.contact_who(k) as name, k.legal_name, k.preferred_name, k.relationship,
+                 (strpos(lower(public.contact_who(k)), t) <> 1) as o1, lower(public.contact_who(k)) as o2
+            from public.crm_contacts k
+           where k.archived_at is null
+             and (strpos(lower(coalesce(k.display_name, '')), t) > 0 or strpos(lower(coalesce(k.legal_name, '')), t) > 0 or strpos(lower(coalesce(k.preferred_name, '')), t) > 0)
+           order by 6, 7, k.id limit 20) q), '[]'::jsonb);
+end $$;
+
+revoke all on function public.agent_person_around(uuid, jsonb), public.agent_person_change_undo(uuid, boolean), public.agent_person_pick(text) from public, anon;
+grant execute on function public.agent_person_around(uuid, jsonb), public.agent_person_change_undo(uuid, boolean), public.agent_person_pick(text) to authenticated;$mig$;
 
   -- ── applying 072 changes nothing stored, and no other function, trigger or policy ──
   -- the three new columns are null on every row, so a row's json only gains them
@@ -895,8 +1012,11 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   out := out || case when x = pp_before then 'no property file person changed; ' else 'A PROPERTY_PEOPLE ROW CHANGED; ' end;
   select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f'
      and p.proname not in ('agent_contact_save', 'agent_contact_method', 'agent_contact_owns', 'agent_person_get', 'lead_person_json')
-     and p.proname not like 'contact\_%' and p.proname not in ('agent_person_around', 'agent_person_change_undo');
+     and not (p.proname = any (newfns || tims));
   out := out || case when x = fns_before then 'no other function changed; ' else 'ANOTHER FUNCTION CHANGED; ' end;
+  out := out || 'the functions 072 makes are exactly the ones named, none was here before: ' || ((select array_agg(distinct p.proname::text order by p.proname::text) from pg_proc p
+      where p.pronamespace = 'public'::regnamespace and p.proname = any (newfns || tims)) = (select array_agg(fx order by fx) from unnest(newfns || tims) fx)
+    and not exists (select 1 from unnest(string_to_array(fns_before, ',')) f where split_part(f, ':', 1) = any (newfns || tims))) || '; ';
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || ':' || md5(pg_get_functiondef(tgfoid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger
    where not tgisinternal and tgrelid <> 'public.crm_contact_changes'::regclass;
   out := out || case when x = trg_before then 'no other trigger changed (the signed-record guards among them); ' else 'A TRIGGER CHANGED; ' end;
@@ -918,14 +1038,13 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
          or has_table_privilege('authenticated', 'public.crm_contact_changes', 'DELETE') or has_table_privilege('authenticated', 'public.crm_contact_changes', 'TRUNCATE')))
     || ', anon nothing: ' || (not (has_table_privilege('anon', 'public.crm_contact_changes', 'SELECT') or has_table_privilege('anon', 'public.crm_contact_changes', 'INSERT')
          or has_table_privilege('anon', 'public.crm_contact_changes', 'UPDATE') or has_table_privilege('anon', 'public.crm_contact_changes', 'DELETE') or has_table_privilege('anon', 'public.crm_contact_changes', 'TRUNCATE'))) || '; ';
-  out := out || 'Tim''s new functions open to signed-in users only: ' || ((has_function_privilege('authenticated', 'public.agent_person_around(uuid, jsonb)', 'EXECUTE')
-    and has_function_privilege('authenticated', 'public.agent_person_change_undo(uuid, boolean)', 'EXECUTE')
-    and not has_function_privilege('anon', 'public.agent_person_around(uuid, jsonb)', 'EXECUTE') and not has_function_privilege('anon', 'public.agent_person_change_undo(uuid, boolean)', 'EXECUTE')
-    and not exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_person_around', 'agent_person_change_undo') and a.grantee = 0))) || '; ';
-  out := out || 'the helpers open to no one: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'contact\_%'
+  out := out || 'Tim''s new functions open to signed-in users only: ' || ((select bool_and(has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('anon', p.oid, 'EXECUTE'))
+      from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims))
+    and not exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.pronamespace = 'public'::regnamespace and p.proname = any (tims) and a.grantee = 0)) || '; ';
+  out := out || 'the helpers open to no one: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (newfns)
     and (has_function_privilege('authenticated', p.oid, 'EXECUTE') or has_function_privilege('anon', p.oid, 'EXECUTE')))) || '; ';
   out := out || 'every new function a definer with search path public: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace
-    and (p.proname like 'contact\_%' or p.proname in ('agent_person_around', 'agent_person_change_undo')) and p.prolang <> (select oid from pg_language where lanname = 'sql') and not (p.prosecdef and 'search_path=public' = any (p.proconfig)))) || '; ';
+    and p.proname = any (newfns || tims) and p.prolang <> (select oid from pg_language where lanname = 'sql') and not (p.prosecdef and 'search_path=public' = any (p.proconfig)))) || '; ';
   out := out || 'locks taken without waiting, retried, then busy (as 068): ' || ((select prosrc ~ 'nowait' and prosrc ~ 'lock_not_available' and prosrc ~ '1 \.\. 8' and prosrc ~ 'pg_sleep' and prosrc ~ 'Busy, try again'
       and prosrc ~ 'ids2 is distinct from ids' from pg_proc where proname = 'contact_take')
     and (select prosrc ~ 'contact_take' from pg_proc where proname = 'agent_contact_save') and (select prosrc ~ 'contact_take' from pg_proc where proname = 'agent_contact_method')
@@ -955,6 +1074,9 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   select count(*) into sig_n from public.signatures;
   out := out || 'set-up: the file''s owner is one person, on the prelisting too, Ann on an agreement in progress: ' || ((s_ is not null and ann is not null and ann <> s_
     and (select contact_id from public.person_links where source = 'prelisting' and source_id = pl1) = s_)) || '; ';
+  select matched_by into pp1_mb from public.person_links where source = 'property_people' and source_id = pp1;
+  select matched_by into pl1_mb from public.person_links where source = 'prelisting' and source_id = pl1;
+  out := out || 'set-up: neither link is Tim''s own say: ' || (pp1_mb <> 'tim' and pl1_mb <> 'tim') || '; ';
   select id into mob from public.crm_contact_methods where contact_id = s_ and kind = 'mobile';
   select id into mid from public.crm_contact_methods where contact_id = s_ and kind = 'email';
 
@@ -972,9 +1094,9 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   j := public.agent_contact_save(s_, '{"names":{"first":"Samuel","last":"Rbritchie","preferred":"Sammy","legal":"Samuel James Rbritchie","firm":""}}');
   out := out || 'names saved, the name shown is first and last: ' || ((select display_name = 'Samuel Rbritchie' and first_name = 'Samuel' and last_name = 'Rbritchie' and preferred_name = 'Sammy'
       and legal_name = 'Samuel James Rbritchie' and organisation_name is null from public.crm_contacts where id = s_)) || '; ';
-  out := out || 'copied to the property file (legal name from tim, name to call them), link kept as Tim''s: ' || ((select legal_name = 'Samuel James Rbritchie' and name_from = 'tim' and pref_name = 'Sammy'
+  out := out || 'copied to the property file (legal name from tim, name to call them), the row still theirs and its link''s match as it was: ' || ((select legal_name = 'Samuel James Rbritchie' and name_from = 'tim' and pref_name = 'Sammy'
       and contact_id = s_ from public.property_people where id = pp1)
-    and (select matched_by = 'tim' and contact_id = s_ from public.person_links where source = 'property_people' and source_id = pp1)
+    and (select matched_by = pp1_mb and contact_id = s_ from public.person_links where source = 'property_people' and source_id = pp1)
     and j->'copied_to' = jsonb_build_array(addr1)) || '; ';
   select id into ch from public.crm_contact_changes where contact_id = s_ and what = 'names' order by at desc limit 1;
   out := out || 'one names change with its copies and words: ' || ((select count(*) = 1 and bool_and(label like 'Name: Sam to Samuel Rbritchie;%Likes to be called: Sam to Sammy;%Legal name: Samuel Rbritchie to Samuel James Rbritchie%'
@@ -1055,10 +1177,11 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   ok := public.qa_mine('first_visit', null, s_);
   perform set_config('request.jwt.claims', agent, true);
   j := public.agent_contact_method(s_, jsonb_build_object('edit', jsonb_build_object('id', mid, 'value', 'RB-CP-Sam.New@Example.com', 'confirm', true)));
-  out := out || 'confirmed: the email changes (lower case), on the file and the open prelisting: ' || ((select value = 'rb-cp-sam.new@example.com' and source = 'property_people' from public.crm_contact_methods where id = mid)
+  out := out || 'confirmed: the email changes (lower case), on the file and the open prelisting; after the copy each link''s match is what it was: ' || ((select value = 'rb-cp-sam.new@example.com' and source = 'property_people' from public.crm_contact_methods where id = mid)
     and (select email = 'rb-cp-sam.new@example.com' and contact_id = s_ from public.property_people where id = pp1)
     and (select contact_email = 'rb-cp-sam.new@example.com' and contact_name = 'Sam Rbritchie' from public.prelistings where id = pl1)
-    and (select matched_by = 'tim' and contact_id = s_ from public.person_links where source = 'prelisting' and source_id = pl1)
+    and (select matched_by = pl1_mb and contact_id = s_ from public.person_links where source = 'prelisting' and source_id = pl1)
+    and (select matched_by = pp1_mb and contact_id = s_ from public.person_links where source = 'property_people' and source_id = pp1)
     and ((select count(*) from public.crm_contact_methods where contact_id = s_ and kind = 'email') = 1)
     and exists (select 1 from public.crm_contact_changes where contact_id = s_ and what = 'method_edit' and target = mid and jsonb_array_length(copies) = 2)) || '; ';
   out := out || 'the copies onto the file never refilled the legal name Tim emptied (the file''s trigger fills an empty one): ' || (select legal_name is null and display_name = 'Samuel Rbritchie' and preferred_name = 'Sammy' from public.crm_contacts where id = s_) || '; ';
@@ -1217,6 +1340,125 @@ grant execute on function public.agent_person_around(uuid, jsonb), public.agent_
   out := out || 'agent_person_get lists the changes, newest first, undone and undo rows marked: ' || ((jsonb_array_length(j->'changes') = (j->>'changes_total')::int
     and (j->'changes'->0->>'undo_of') is not null and exists (select 1 from jsonb_array_elements(j->'changes') c where (c->>'undone')::boolean and not (c->>'can_undo')::boolean)
     and (select bool_and((c->>'at')::timestamptz >= (j->'changes'->(i::int)->>'at')::timestamptz) from jsonb_array_elements(j->'changes') with ordinality q(c, i) where i < jsonb_array_length(j->'changes')))) || '; ';
+
+  -- ── review fixes (21 December 2026) ──
+  -- 1. Tim's say is for the copy only: a file row reused for someone else later moves to them
+  insert into public.properties (address) values ('RB 4 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, phone, role) values (x::uuid, 1, 'Tom Rbtwo', '', 'rb-cp-tom@example.com', '021 000 0021', 'owner') returning id into pp3;
+  select contact_id, matched_by || '|' || coalesce(doubt, '') into tom, tom_link from public.person_links where source = 'property_people' and source_id = pp3;
+  j := public.agent_contact_save(tom, '{"names":{"first":"Tom","last":"Rbtwo","legal":"Thomas Rbtwo","preferred":"Tommy"}}');
+  out := out || 'a name fix copied to the file, the link''s match and doubt as they were: ' || ((select legal_name = 'Thomas Rbtwo' and pref_name = 'Tommy' from public.property_people where id = pp3)
+    and (select contact_id = tom and matched_by || '|' || coalesce(doubt, '') = tom_link and matched_by <> 'tim' from public.person_links where source = 'property_people' and source_id = pp3)) || '; ';
+  update public.property_people set legal_name = 'Zara Rbstranger', pref_name = '', email = 'rb-cp-zara@example.com', phone = '021 000 0022' where id = pp3;   -- the file page reuses the row
+  select contact_id into zara from public.person_links where source = 'property_people' and source_id = pp3;
+  perform set_config('request.jwt.claims', '{"email":"rb-cp-zara@example.com","sub":"55555555-5555-5555-5555-555555555555","role":"authenticated"}', true);
+  ok := not public.qa_mine('first_visit', null, tom);
+  perform set_config('request.jwt.claims', agent, true);
+  out := out || 'a file row reused for another person after a name fix moves to that person (the stranger''s email not on Tom, and reads nothing of his): ' || (zara is not null and zara <> tom and ok
+    and not exists (select 1 from public.crm_contact_methods where contact_id = tom and value_norm = 'rb-cp-zara@example.com')
+    and (select legal_name = 'Thomas Rbtwo' from public.crm_contacts where id = tom)) || '; ';
+  -- 5. a link waiting on "Same person?" gets no copy, and is not offered as a place a name goes to
+  insert into public.properties (address) values ('RB 5 Rbtest Street, Rbvale') returning id into x;
+  insert into public.property_people (property_id, position, legal_name, email, phone, role) values (x::uuid, 1, 'Una Rbfour', 'rb-cp-una@example.com', '021 000 0031', 'owner') returning id into pp4;
+  select contact_id into una from public.person_links where source = 'property_people' and source_id = pp4;
+  update public.person_links set doubt = 'Rbtest doubt' where source = 'property_people' and source_id = pp4;
+  j := public.agent_contact_save(una, '{"names":{"first":"Una","last":"Rbfour","legal":"Una May Rbfour"}}');
+  out := out || 'a doubted link: no copy, not in on_files: ' || ((select legal_name = 'Una Rbfour' from public.property_people where id = pp4) and j->'copied_to' = '[]'::jsonb
+    and public.lead_person_json(una)->'on_files' = '[]'::jsonb and (select legal_name = 'Una May Rbfour' from public.crm_contacts where id = una)) || '; ';
+  update public.person_links set resolved_at = now(), resolved_by = 'rbtest' where source = 'property_people' and source_id = pp4;
+  j := public.agent_contact_save(una, '{"names":{"first":"Una","last":"Rbfour","legal":"Una Maree Rbfour"}}');
+  out := out || 'once answered, the copy goes: ' || ((select legal_name = 'Una Maree Rbfour' from public.property_people where id = pp4) and j->'copied_to' = '["RB 5 Rbtest Street, Rbvale"]'::jsonb
+    and (select matched_by <> 'tim' and resolved_by = 'rbtest' and doubt = 'Rbtest doubt' from public.person_links where source = 'property_people' and source_id = pp4)) || '; ';
+  -- 2. Undo of an email change that the file has since taken up (no copy recorded) is refused
+  j := public.agent_contact_method(una, '{"kind":"email","value":"rb-cp-una.old@example.com","got":"given"}');
+  e1 := (j->>'id')::uuid;
+  j := public.agent_contact_method(una, jsonb_build_object('edit', jsonb_build_object('id', e1, 'value', 'rb-cp-una.new@example.com')));
+  select id into ch from public.crm_contact_changes where contact_id = una and what = 'method_edit' and target = e1;
+  out := out || 'an email no file uses changes without asking, no copies: ' || ((j->>'value' = 'rb-cp-una.new@example.com') and (select copies = '[]'::jsonb from public.crm_contact_changes where id = ch)) || '; ';
+  update public.property_people set email = 'rb-cp-una.new@example.com' where id = pp4;   -- the property file page takes the new email up
+  c_n := (select count(*) from public.crm_contact_changes);
+  ok := true; begin perform public.agent_person_change_undo(ch, true); ok := false; exception when others then ok := sqlerrm = 'This email is now used for their property pages. Change it there, or edit it here instead of undoing.'; end;
+  out := out || 'its Undo refused, even confirmed, nothing changed: ' || (ok and (select value = 'rb-cp-una.new@example.com' from public.crm_contact_methods where id = e1)
+    and (select email = 'rb-cp-una.new@example.com' and contact_id = una from public.property_people where id = pp4) and (select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  -- 4. answers to Tim's questions: any email of theirs not marked found reads them, so changing one asks first
+  j := public.agent_contact_method(lee, '{"kind":"email","value":"rb-cp-lee@example.com","got":"given"}');
+  e2 := (j->>'id')::uuid;
+  insert into public.qa_answers (question_key, contact_id, value, source, by_vendor) values ((select key from public.qa_questions order by key limit 1), lee, '"Rbtest answer"', 'tim', false);
+  out := out || 'an email reading their answers is marked: ' || ((select (m->>'signin')::boolean and (m->>'answers')::boolean and m->'places' = '[]'::jsonb from jsonb_array_elements(public.lead_person_json(lee)->'methods') m where m->>'id' = e2::text)) || '; ';
+  c_n := (select count(*) from public.crm_contact_changes);
+  j := public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', e2, 'value', 'rb-cp-lee.new@example.com')));
+  out := out || 'changing it asks first (answers, no places), nothing changed: ' || (j->>'needs_confirm' = 'signin' and (j->>'answers')::boolean and j->'places' = '[]'::jsonb
+    and (select value = 'rb-cp-lee@example.com' from public.crm_contact_methods where id = e2) and (select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  j := public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', e2, 'value', 'rb-cp-lee.new@example.com', 'confirm', true)));
+  out := out || 'confirmed: changed: ' || ((select value = 'rb-cp-lee.new@example.com' from public.crm_contact_methods where id = e2)) || '; ';
+  -- one Save, one call: the value, main and opted out together, one change row each; with a question pending nothing changes
+  j := public.agent_contact_method(lee, '{"kind":"email","value":"rb-cp-lee.two@example.com","got":"given"}');
+  e3 := (j->>'id')::uuid;
+  c_n := (select count(*) from public.crm_contact_changes);
+  j := public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', e3, 'value', 'rb-cp-lee.three@example.com', 'main', true, 'opt_out', true)));
+  out := out || 'one call: the question first (their answers), nothing changed: ' || (j->>'needs_confirm' = 'signin' and (select count(*) from public.crm_contact_changes) = c_n
+    and (select not is_primary and opted_out_at is null and value = 'rb-cp-lee.two@example.com' from public.crm_contact_methods where id = e3)) || '; ';
+  j := public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', e3, 'value', 'rb-cp-lee.three@example.com', 'main', true, 'opt_out', true, 'confirm', true)));
+  out := out || 'confirmed: value, main and opted out in one call, three change rows, the answer the row as it is now: ' || ((select count(*) from public.crm_contact_changes) = c_n + 3
+    and (select is_primary and opted_out_at is not null and value = 'rb-cp-lee.three@example.com' from public.crm_contact_methods where id = e3)
+    and not (select is_primary from public.crm_contact_methods where id = e2) and (j->>'is_primary')::boolean and j->>'opted_out_at' is not null
+    and (select array_agg(what order by at) from public.crm_contact_changes where contact_id = lee and target = e3 and what <> 'method_add') = array['method_edit', 'method_main', 'method_opt_out']) || '; ';
+  c_n := (select count(*) from public.crm_contact_changes);
+  j := public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', e3, 'value', 'rb-cp-lee.three@example.com', 'main', true, 'opt_out', true)));
+  out := out || 'the same again: no change rows: ' || ((select count(*) from public.crm_contact_changes) = c_n) || '; ';
+  -- control characters in an edited value and platform become spaces
+  j := public.agent_contact_method(lee, '{"kind":"social","label":"Rbgram","value":"rb.lee","got":"given"}');
+  soc := (j->>'id')::uuid;
+  j := public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', soc, 'value', E'rb.lee\u0007two', 'label', E'Rb\tgram')));
+  out := out || 'control characters stripped from the value and platform: ' || ((select value = 'rb.lee two' and label = 'Rb gram' from public.crm_contact_methods where id = soc)) || '; ';
+  -- Main: removing the main one makes the oldest left the main one; its Undo gives main back without a second main
+  update public.crm_contact_methods set opted_out_at = null where id = e3;
+  perform public.agent_contact_method(lee, jsonb_build_object('main', jsonb_build_object('id', e2)));
+  perform public.agent_contact_method(lee, jsonb_build_object('remove', true, 'id', e2));
+  out := out || 'the main one removed: the oldest left is the main one: ' || ((select count(*) = 1 and bool_and(id = e3) from public.crm_contact_methods where contact_id = lee and kind = 'email' and is_primary)) || '; ';
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'method_remove' and target = e2;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'its Undo: main back on it, one main only: ' || ((select count(*) = 1 and bool_and(id = e2) from public.crm_contact_methods where contact_id = lee and kind = 'email' and is_primary)) || '; ';
+  perform public.agent_contact_method(lee, jsonb_build_object('remove', true, 'id', e2));
+  j := public.agent_contact_method(lee, '{"kind":"email","value":"rb-cp-lee.four@example.com","got":"given"}');
+  perform public.agent_contact_method(lee, jsonb_build_object('main', jsonb_build_object('id', (j->>'id')::uuid)));
+  select id into ch from public.crm_contact_changes where contact_id = lee and what = 'method_remove' and target = e2 and undo_of is null order by at desc limit 1;
+  perform public.agent_person_change_undo(ch);
+  out := out || 'another made main since: the Undo brings it back not main, one main only: ' || ((select count(*) = 1 and bool_and(id = (j->>'id')::uuid) from public.crm_contact_methods where contact_id = lee and kind = 'email' and is_primary)
+    and exists (select 1 from public.crm_contact_methods where id = e2 and not is_primary)) || '; ';
+  -- an undo can't be undone
+  select id into ch from public.crm_contact_changes where contact_id = lee and undo_of is not null order by at desc limit 1;
+  ok := true; begin perform public.agent_person_change_undo(ch); ok := false; exception when others then ok := sqlerrm = 'An undo can''t be undone. Change it again instead.'; end;
+  out := out || 'undoing an undo: plain words: ' || (ok) || '; ';
+  -- a yes or no that isn't one: plain words
+  ok := true;
+  begin perform public.agent_contact_method(lee, jsonb_build_object('remove', 'maybe', 'id', e2)); ok := false; exception when others then ok := ok and sqlerrm = 'Something in that request wasn''t right'; end;
+  begin perform public.agent_contact_method(lee, jsonb_build_object('edit', jsonb_build_object('id', e2, 'value', 'rb-cp-lee.x@example.com', 'confirm', 'perhaps'))); ok := false; exception when others then ok := ok and sqlerrm = 'Something in that request wasn''t right'; end;
+  begin perform public.agent_contact_method(lee, jsonb_build_object('opt_out', jsonb_build_object('id', e2, 'on', 'sometimes'))); ok := false; exception when others then ok := ok and sqlerrm = 'Something in that request wasn''t right'; end;
+  begin perform public.agent_contact_owns(lee, '{"address":"RB 6 Rbtest Street, Rbvale","current":"zz"}'); ok := false; exception when others then ok := ok and sqlerrm = 'Something in that request wasn''t right'; end;
+  begin perform public.agent_person_around(lee, '{"remove":[1],"id":"x"}'); ok := false; exception when others then ok := ok and sqlerrm = 'Something in that request wasn''t right'; end;
+  out := out || 'a yes or no that isn''t one, in each function: plain words: ' || (ok) || '; ';
+  -- 6. "Someone in People": every kind, by any of their names; someone new by the very name of someone there is asked about
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, archived_at) values ('person', 'Rbarchived Person', 'lead', 'unknown', now());
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) select 'person', 'Rbmany ' || g, 'lawyer_link', 'unknown' from generate_series(1, 25) g;
+  j := public.agent_person_pick('RBRITCHIE');
+  out := out || 'pick: by part of a name, any case, a vendor and a lead alike: ' || (exists (select 1 from jsonb_array_elements(j) q where q->>'id' = s_::text)
+    and exists (select 1 from jsonb_array_elements(j) q where q->>'name' = 'Rita Rbritchie')) || '; ';
+  out := out || 'pick: by the legal name and the name they like to be called too: ' || (exists (select 1 from jsonb_array_elements(public.agent_person_pick('thomas rbtwo')) q where q->>'id' = tom::text)
+    and exists (select 1 from jsonb_array_elements(public.agent_person_pick('tommy')) q where q->>'id' = tom::text)) || '; ';
+  out := out || 'pick: an archived person left out, nothing for nothing typed, 20 at most, names starting with it first: ' || (public.agent_person_pick('rbarch') = '[]'::jsonb and public.agent_person_pick('  ') = '[]'::jsonb
+    and jsonb_array_length(public.agent_person_pick('rbmany')) = 20 and public.agent_person_pick('rbmany')->0->>'name' = 'Rbmany 1'
+    and public.agent_person_pick('Olive')->0->>'id' = olive::text) || '; ';
+  n := (select count(*) from public.crm_contacts);
+  ok := true; begin perform public.agent_person_around(lee, '{"as":"friend","name":"olive  rbother"}'); ok := false;
+    exception when others then get stacked diagnostics d = pg_exception_detail; ok := sqlerrm = 'There''s already someone called Olive Rbother. Choose them, or add a new person anyway.' and d = 'people:' || olive::text; end;
+  out := out || 'someone new by the very name of someone in People: asked, with their id, nobody made: ' || (ok and (select count(*) from public.crm_contacts) = n) || '; ';
+  j := public.agent_person_around(lee, '{"as":"friend","name":"Olive Rbother","new_anyway":true}');
+  out := out || 'a new person anyway: ' || (j->>'matched_by' = 'new' and (j->>'contact_id')::uuid <> olive and (select count(*) from public.crm_contacts) = n + 1) || '; ';
+  perform set_config('request.jwt.claims', stranger, true);
+  ok := true; begin perform public.agent_person_pick('rb'); ok := false; exception when others then ok := sqlerrm = 'Agent only'; end;
+  perform set_config('request.jwt.claims', agent, true);
+  out := out || 'pick is Tim''s only: ' || (ok) || '; ';
 
   -- ── the log never changes ──
   ok := true; begin update public.crm_contact_changes set label = 'x' where contact_id = s_; ok := false; exception when others then ok := sqlerrm = 'Records in crm_contact_changes cannot be changed or deleted'; end;
