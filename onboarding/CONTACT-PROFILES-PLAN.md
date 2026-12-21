@@ -382,3 +382,11 @@ in 072.
 - Known edge, not changed: merge_property_person matches a property file row by email, so an agreement row linked to someone else that
   carries this person's email could still rename a file row linked to them, and that row's trigger could fill an emptied legal name.
   Not counted (it needs two people sharing an email across an agreement and a file).
+  Review 6 widened it: person_link itself keeps a row's link only while that contact still holds the row's email (or matched_by is
+  'tim'); otherwise person_find moves the link to whoever now holds the email and fills their empty legal name. Tim editing or removing
+  an email still on a signed or ended agreement row, or a lawyer link (contact_ap_open refuses only unsigned rows on open agreements),
+  then the next "Save adjustments", could refill another person's emptied legal name from that real agreement. Live, 21 Dec 2026: 0
+  linked rows whose contact lacks the row's email; 0 agreement rows whose email matches a file row linked to someone else; 2 emails
+  shared by more than one person. Left as a note, not fixed in code (needs a shared email, Tim's edit and an emptied legal name).
+- Small, noted: the lawyer branch leaves out removed files, the agreement branch does not; live's person_link_after runs for removed
+  files too, but nothing in the portal edits a lawyer link after it is made.
