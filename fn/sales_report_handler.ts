@@ -1,6 +1,6 @@
 // The sales-report edge function's request handling (fn/sales_report.ts is the deployed entry). The Dunedin Sales Report's only door:
 // people with no account never reach a table or a database function themselves (the report_public_* functions of migration 068 can
-// be run by the service role only). Five actions, all POST with a small JSON body:
+// be run by the service role only). Nine actions, all POST with a small JSON body:
 //   open:    the teaser for anyone: city figures, the suburbs and their sale counts, the areas that open as one, the header (a short-lived
 //            signed link to Tim's chosen clip and its still), the review, Tim's public contact and a form stamp. No address, price or
 //            photo of any sale.
@@ -12,7 +12,23 @@
 //            to someone on record by the proven email only.
 //   photos:  short-lived signed links to the stored photos of up to 24 of the report's sales, and the suburb being looked at.
 //   more:    the optional steps (address, timing, "Ask Tim to call me") and the market update yes (consent: their own tap on the
-//            button on their report, with their token). The first call request emails Tim once.
+//            button on their report, with their token). The first call request emails Tim once. (071) A call from someone with no
+//            checked mobile carries the mobile they type: it is kept (report_public_texts, call), texted once with their report's
+//            code link (opening it checks the number), and Tim's email says "checked by text" or "not checked yet".
+//   texts:   (071, onboarding/SALES-TEXTS-PLAN.md) "Know the moment a home sells near you" on their report: ask (suburb, mobile),
+//            change the suburb, or stop. The first text goes at once through the Texting engine (fn/texts.ts). Off (texts_on false,
+//            or the texting secrets missing): only a stop is taken.
+//   text_open: a code from a text (?s=): the person's own link (the token), and the number is checked.
+//   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
+//            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts
+//            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
+//            run sends them); texts_replies reads replies, page after page: a STOP stops that number at once, and a stop with more
+//            words than the bare one, and any other reply, is emailed to Tim once. (third review) A read that is starved (a full page of
+//            replies that are not ours, or 10 full pages in one run: ours may be buried, so a STOP may be missed) holds every new text in
+//            the database (report_texts_replies_state) and emails Tim once a day at most; the first read that comes back clean lifts it.
+//            (fourth review) Starved is decided by what could be confirmed: a full page on which nothing could be (the same page would
+//            come back), or 10 full pages. Texts are also held while no read has come back clean for 2 hours (a read that keeps failing),
+//            and Tim is emailed once a day that they are paused. The read stops before 50 seconds; a read cut short counts toward nothing.
 // The caller's network is read as offer-public reads it (netOf), then an IPv6 address is cut to its /64 (reportNet), so one home or
 // phone network can't dodge the per-network limits by changing the end of its address; a sign-up from IPv6 also carries its /48
 // (reportWide), a second daily key (20 a /48 a day) so a caller given a whole /48 can't step from /64 to /64. The email is checked
@@ -24,6 +40,7 @@
 
 import { APP_ORIGINS } from "./cors_app.ts";
 import { netOf } from "./offer_public_handler.ts";   // the caller's network, read as the offer form's door reads it (one rule)
+import type { Reply, SendResult, TextMsg } from "./texts.ts";
 export { netOf };
 
 // An IPv6 address read into its eight groups; an IPv4 address written as IPv6 (::ffff:203.0.113.7) as that IPv4 address; anything
@@ -89,7 +106,39 @@ export type Deps = {
   rpc: Rpc;                                                                         // the report_public_* functions, with the service role
   sign: (bucket: string, paths: string[], seconds: number) => Promise<Record<string, string>>;   // path -> signed link ({} on failure)
   mail: (kind: string, msg: { to: string; subject: string; html: string }) => Promise<void>;     // sendMail (throws on failure)
+  // (071) the Texting engine (fn/texts.ts) as this door uses it; missing or not ready (no texting secrets): nothing is texted
+  texts?: {
+    ready: () => boolean;
+    send: (m: TextMsg) => Promise<SendResult>;                        // sendText: logs the answer in text_log, never throws (unknown: a timeout)
+    sendMany?: (ms: TextMsg[]) => Promise<SendResult[]>;               // (second review) sendTexts: up to 100 in one POST, one answer each
+    replies: () => Promise<Reply[]>;                                   // readReplies
+    replyPage?: () => Promise<{ replies: Reply[]; full: boolean; ok?: boolean }>;   // (second review) readReplyPage: full when 100 came (more may wait); (third review) ok false: a fault
+    confirm: (ids: string[]) => Promise<boolean>;                      // confirmReplies
+  };
+  // (second review) the daily run's clock: it starts a batch only when the batch's longest wait (sendWaitMs, the engine's 15 seconds)
+  // still ends inside runBudgetMs (100 seconds, well inside the function's limit); the rest are let go for the next run. Tests: smaller.
+  runBudgetMs?: number;
+  sendWaitMs?: number;
+  // (fourth review) the replies read's clock: it stops before repliesBudgetMs (50 seconds, inside the cron's 60 second wait); a read cut
+  // short is neither clean nor starved. Tests: smaller.
+  repliesBudgetMs?: number;
+  batchSize?: number;
+  now?: () => number;
 };
+
+// (071) each name at least 2 letters (letters counted, not characters: "Jo", "Ng", "O'Neill" pass; "J", "J." fail), as the page and
+// report_public_signup count them
+export const NAME_SHORT = "Please write your first and last name in full";
+export const nameFull = (n: unknown) => (String(n ?? "").match(/\p{L}/gu) || []).length >= 2;
+// (071) a code from a text: 12 URL-safe characters (report_text_code)
+export const CODE_RE = /^[A-Za-z0-9_-]{12}$/;
+// (071) two secrets compared in constant time (the cron jobs' header)
+export function sameSecret(a: string, b: string): boolean {
+  const x = new TextEncoder().encode(String(a ?? "")), y = new TextEncoder().encode(String(b ?? ""));
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] ?? 0) ^ (y[i] ?? 0);
+  return d === 0 && x.length >= 32;
+}
 
 // the person's own link: on the site they signed up from when it is one of ours, else the first
 export function linkFor(req: Request, token: string): string {
@@ -131,10 +180,12 @@ const MAINLY: Record<string, string> = { buying: "Mainly buying", selling: "Main
 const TIMING: Record<string, string> = { soon: "In the next 6 months", year: "In 6 to 12 months", watching: "Just keeping an eye on things" };
 // the one email to Tim when someone asks him to call. It says what happened (fourth review): step (a call step on Needs you, made or
 // brought forward; false on a lead he closed or made a file) and connected (he has already connected with them), from report_public_more
+// (071) mobile_checked: true, the number was checked by a text link; false, not yet; missing, not said (a mobile given on the old form)
 export function callEmail(p: any): { subject: string; html: string } {
   p = p && typeof p === "object" ? p : {};
+  const checked = p.mobile_checked === true ? " (checked by text)" : p.mobile_checked === false ? " (not checked yet)" : "";   // 071
   const rows: [string, string][] = [
-    ["Mobile", p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}">${esc(p.mobile)}</a>` : ""],
+    ["Mobile", p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}">${esc(p.mobile)}</a>${checked}` : ""],
     ["Email", p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ""],
     ["Came in", esc((VIA[p.via] || "online") + (p.tag ? ` (${p.tag})` : ""))],
     ["Says", esc(MAINLY[p.mainly] || "")],
@@ -162,9 +213,72 @@ export function capEmail(): { subject: string; html: string } {
   };
 }
 
+// (071) Tim's one email of a day when the site's 50 texts a day is reached
+export function textsCapEmail(): { subject: string; html: string } {
+  return {
+    subject: "Sales report: the day's texts limit was reached",
+    html: box(`<p>The Dunedin Sales Report has sent 50 texts in the last 24 hours, so no more texts go out for now. People asking for texts see "Texts are very busy just now. Please try again tomorrow."</p>
+<p>It opens again by itself as the day's texts age. Nothing needs doing. If it keeps happening, ask for the limit to be looked at. This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
+// (third review) Tim's one email of a day when the replies to the portal's texts may be buried among other replies on the MessageNet
+// account (starved): a STOP may be missed, so no new text goes until the replies read cleanly again; a sub-account just for the portal fixes it
+export function starvedEmail(): { subject: string; html: string } {
+  return {
+    subject: "Sales report: replies to texts may be missed",
+    html: box(`<p>The Dunedin Sales Report reads the replies to its texts every 15 minutes. Just now it couldn't get to them all: replies to the portal's texts may be buried among the other replies on your MessageNet account (your own web-to-text and LockedOn replies), so a STOP from someone may be missed.</p>
+<p>To be safe, the report sends no new texts until it can read its replies cleanly again. It keeps reading them, and starts texting again by itself once it can.</p>
+<p>The fix is a MessageNet sub-account just for the portal, with its own API key. Once you have made it in MessageNet, ask for the portal's texting key to be changed to the new one. Nothing else changes.</p>
+<p>This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
+// (fourth review) Tim's one email of a day when portal texts are paused because the replies to them could not be read for 2 hours (a
+// fault at MessageNet, or the read cut short): since, when they were last read cleanly ("9:15am on 21 Dec"), or none (never since texting
+// was switched on)
+export function staleEmail(since: unknown): { subject: string; html: string } {
+  const when = typeof since === "string" && /^[0-9]{1,2}:[0-9]{2}(am|pm) on [0-9]{1,2} [A-Z][a-z]{2}$/.test(since) ? since : "";
+  return {
+    subject: "Sales report: portal texts are paused",
+    html: box(`<p>Portal texts are paused because replies to them could not be read since ${when ? esc(when) : "texting was switched on"}.</p>
+<p>The Dunedin Sales Report reads the replies to its texts every 15 minutes, so that a STOP is always seen. Until it can read them again, it sends no new texts. It keeps trying, and starts texting again by itself once it can.</p>
+<p>If this keeps happening, ask for the portal's texting (MessageNet) to be looked at.</p>
+<p>This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
+// (071) a reply to a text that is not a stop: Tim's one email with the number, the words and who has that number. (sixth review) A stop
+// matched only by its number (it answered none of our texts directly) may have been meant for Tim's own texts too: the email says so,
+// since reading it here takes it off his MessageNet account's list.
+export function replyEmail(r: any): { subject: string; html: string } {
+  r = r && typeof r === "object" ? r : {};
+  const who = Array.isArray(r.who) ? r.who.filter((x: any) => x && typeof x.name === "string").slice(0, 5) : [];
+  const from = String(r.from || "");
+  const named = who.length ? who.map((x: any) => esc(x.name)).join(", ") : "";
+  const byNumber = r.stop === true && r.matched === true && r.by_number === true;
+  const sender = named ? who[0].name + (who.length > 1 ? " and others" : "") : from || "someone";
+  return {
+    subject: byNumber ? `Sales report: a stop from ${sender} that may be for your own texts too` : `Sales report: a text reply from ${sender}`,
+    html: box(`<p>${byNumber ? "A stop came from a number the portal has texted lately, but we couldn't tell which text it answered." : "A reply came to a sales report text."}</p>
+<table style="border-collapse:collapse;width:100%">
+<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">From</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${from ? `<a href="tel:${esc(from.replace(/[^0-9+]/g, ""))}">${esc(from)}</a>` : "Unknown number"}</td></tr>
+${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Who</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${named}</td></tr>` : ""}
+<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">Said</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA;white-space:pre-wrap">${esc(String(r.words || "")) || "(nothing)"}</td></tr></table>
+<p>${byNumber ? "Portal texts to this number have stopped. It may have been meant for your own texts too (your MessageNet web texts or LockedOn), and it won't show in your MessageNet replies. Check their words, and if they meant it, stop texting this number there as well." : r.stop === true && r.matched === true ? "It was read as a stop, so texts to this number have stopped. Their words are here in case they need an answer." : r.stop === true ? "It reads as a stop, but it came with no number we could match, so nothing could be stopped. Look at your MessageNet account for who sent it." : "Their texts have not been stopped (only a reply of STOP and the like does that). Reply to them from your phone if it needs an answer."}</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
+
 // (seventh review) "busy": report and more could not take the rows of Tim's records they change within about 2 seconds (Tim working on
 // the same lead), so nothing was kept; the page tries once more, then asks the person to try again. Never a dead link.
 const REASONS = ["busy_network", "busy_site", "busy", "closed", "too_many"];
+const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed"];   // 071
+export const TEXT_FAILED = "We couldn't send the text just now. Please try again in a few minutes.";   // 071
+// (second review) a daily text the run had no time left to send: let go (its row says so), so the next run picks its sales up again
+export const RUN_LATER = "Not sent: the day's run ran out of time, so the next run sends it";
+export const REPLY_PAGES = 10;   // (second review) at most 10 pages of 100 replies a run
+export const REPLIES_BUDGET_MS = 50000;   // (fourth review) the replies read stops before 50 seconds (the cron waits 60)
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
 const plain = (m: string) => /^(Please|That address is too long)/.test(m) ? m.slice(0, 200) : SORRY;
@@ -187,6 +301,146 @@ export function makeHandler(d: Deps) {
   };
   // a database call that throws is an error like any other (never a dead link)
   const rpc: Rpc = async (fn, args) => { try { return await d.rpc(fn, args); } catch (e: any) { return { data: null, error: { message: String(e?.message || e) } }; } };
+  // (071) texting: ready only with the engine and its secrets
+  const textsReady = () => { try { return !!d.texts && d.texts.ready() === true; } catch (_) { return false; } };
+  // the card's state as the page gets it: on only when the switch is on AND texting is set up
+  const textsOut = (t: any) => {
+    if (!t || typeof t !== "object") return { on: false, state: "none" };
+    return Object.assign({}, t, { on: t.on === true && textsReady() });
+  };
+  // a text the database queued (log_id, to, body): sent now. "sent", "failed", "unknown" (a timeout: it may still arrive, and is never
+  // sent again by itself), or null (nothing to send)
+  const sendQueued = async (q: any, purpose: string): Promise<"sent" | "failed" | "unknown" | null> => {
+    if (!q || typeof q !== "object" || typeof q.log_id !== "string" || !d.texts) {
+      if (q && typeof q.log_id === "string") await rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: "Texting is not set up" });
+      return q && typeof q.log_id === "string" ? "failed" : null;
+    }
+    try {
+      const r = await d.texts.send({ to: String(q.to || ""), body: String(q.body || ""), purpose, ref_kind: "report_texts", log_id: q.log_id });
+      return r && r.ok === true ? "sent" : r && r.unknown === true ? "unknown" : "failed";
+    } catch (_) { return "failed"; }
+  };
+  // (fourth review) texts held as stale (replies not read cleanly for 2 hours): Tim's one email of a day, handed over by the database
+  // (stale: {tell_tim, tim_email, since}); when it can't go, the day's mark is let go ('stale_unsent') so the next read tells him
+  const tellStale = async (st: any): Promise<boolean> => {
+    if (!st || typeof st !== "object" || st.tell_tim !== true) return false;
+    const to = typeof st.tim_email === "string" ? st.tim_email : "";
+    let sent = false;
+    if (to) {
+      const m = staleEmail(st.since);
+      try { await d.mail("sales_report_texts_stale", { to, subject: m.subject, html: m.html }); sent = true; } catch (_) { /* logged by the sender */ }
+    }
+    if (!sent) await rpc("report_texts_replies_state", { p_state: "stale_unsent" });
+    return sent;
+  };
+  const tellTextsCap = async (to: unknown) => {
+    if (typeof to !== "string" || !to) return;
+    const m = textsCapEmail();
+    try { await d.mail("sales_report_texts_cap", { to, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender */ }
+  };
+  // the day's run: the database picks the texts (and the checks it owes), this sends them. (second review) In batches (sendMany: up to
+  // 100 in one POST; without it, one at a time), each batch started only while its longest wait still ends inside the run's time; the
+  // rest are let go (their rows say why, and their library marks are not moved), so the next run picks their sales up again, never
+  // marked unknown.
+  const runTexts = async () => {
+    const now = d.now || (() => Date.now()), t0 = now();
+    const budget = d.runBudgetMs ?? 100000, wait = d.sendWaitMs ?? 15000, size = Math.max(1, Math.min(100, d.batchSize ?? 100));
+    const { data, error } = await rpc("report_texts_run", {});
+    if (error || !data) return { ok: false, reason: "error" };
+    if (data.on !== true) return { ok: true, on: false, sent: 0, failed: 0 };
+    const held = data.held === true;   // (third review) the replies read last were starved: nothing is sent
+    // (fourth review) or held as stale (no clean read of the replies in 2 hours): Tim told once a day
+    const toldStale = held && data.hold === "stale" ? await tellStale(data.stale) : false;
+    const list = (held || !Array.isArray(data.texts) ? [] : data.texts).filter((q: any) => q && typeof q === "object" && typeof q.log_id === "string");
+    let sent = 0, failed = 0, unknown = 0, k = 0;
+    for (; k < list.length; k += size) {
+      if (now() - t0 + wait > budget) break;
+      const part = list.slice(k, k + size);
+      let rs: ("sent" | "failed" | "unknown" | null)[];
+      if (d.texts && d.texts.sendMany) {
+        let res: SendResult[] = [];
+        try { res = await d.texts.sendMany(part.map((q: any) => ({ to: String(q.to || ""), body: String(q.body || ""), purpose: "report_sold", ref_kind: "report_texts", log_id: q.log_id }))); } catch (_) { res = []; }
+        rs = part.map((_: any, n: number) => { const r = res[n]; return r && r.ok === true ? "sent" : r && r.unknown === true ? "unknown" : "failed"; });
+      } else {
+        rs = [];
+        for (const q of part) rs.push(await sendQueued(q, "report_sold"));
+      }
+      for (const r of rs) { if (r === "sent") sent++; else if (r === "unknown") unknown++; else failed++; }
+    }
+    const later = list.slice(k);
+    await Promise.all(later.map((q: any) => rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: RUN_LATER })));
+    if (data.tell_tim === true) await tellTextsCap(data.tim_email);
+    return { ok: true, on: true, held, hold: held ? data.hold ?? null : null, told_stale: toldStale, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
+  };
+  // replies: each logged once; a stop is done in the database; a stop with more than the bare word, (sixth review) a stop matched only by
+  // its number (it may be for Tim's own texts too), and any other reply, is emailed to Tim, then marked told. Only replies fully handled are confirmed at MessageMedia (the rest come again on the next run, and Tim is told
+  // then). (review) Only replies to a text of ours: one the database doesn't know as ours (ours: false) is left as it is, unconfirmed
+  // (Tim's own web-to-text and LockedOn use the same account). (fourth review) Every reply goes to the database, also one with neither its
+  // original message id nor our reference (fifth review: or with ones that match none of our texts): the database takes such a one as
+  // ours only when it is a stop from a number we texted in the last 30 days. (second review) Page after page: MessageMedia gives at most 100 unconfirmed replies a time, so after ours are confirmed
+  // a full page is read again (at most REPLY_PAGES).
+  // (fourth review) Starved: a full page on which nothing could be confirmed (replies not ours, and ours that could not be handled: Tim's
+  // email failed or the database call errored), because the next read would give the same full page back; or 10 full pages in one run.
+  // Clean: a page that is not full (the end of the list reached), with the whole read inside its time and (fifth review) every reply
+  // of ours on the way handled (none waiting). Neither: a page that could not be
+  // read, a confirm that failed, or a read cut short by its time (it stops before repliesBudgetMs, 50 seconds, so the cron's 60 second
+  // wait never cuts it off); what was handled so far is confirmed. The state goes to the database (report_texts_replies_state): starved
+  // holds every new text and hands over Tim's email once a day; clean keeps when (texts_replies_clean_at) and lifts the hold; neither
+  // ('unread') moves nothing, and when texts are held as stale (no clean read in 2 hours) hands over Tim's "texts are paused" email once a
+  // day. Each email is sent here through the one sender; when it can't go, its day's mark is let go so the next read tells him.
+  const readTextReplies = async () => {
+    const now = d.now || (() => Date.now()), t0 = now(), budget = d.repliesBudgetMs ?? REPLIES_BUDGET_MS;
+    let read = 0, stops = 0, told = 0, waiting = 0, others = 0, pages = 0, starved = false, clean = false, confirmed = 0, partial = false, fault = false;
+    while (pages < REPLY_PAGES) {
+      if (now() - t0 >= budget) { partial = true; break; }   // (fourth review) out of time before the next page
+      pages++;
+      const pg = d.texts!.replyPage ? await d.texts!.replyPage() : await d.texts!.replies().then((r) => ({ replies: r, full: r.length >= 100, ok: true }));
+      if (pg.ok === false) { fault = true; break; }   // (third review) a fault: nothing known about what waits
+      const list = Array.isArray(pg.replies) ? pg.replies : [];
+      read += list.length;
+      const done: string[] = [];
+      for (const r of list) {
+        if (now() - t0 >= budget) { partial = true; break; }   // (fourth review) out of time: the rest come again on the next run
+        const { data, error } = await rpc("report_texts_reply", { p_reply: r.id, p_from: r.from, p_words: r.words, p_message: r.message_id || null, p_ref: r.ref || null });
+        if (error || !data || data.ok !== true) { waiting++; continue; }   // not confirmable: it comes again
+        if (data.ours === false) { others++; continue; }
+        if (data.again === true) { done.push(r.id); continue; }
+        if (data.stop === true && data.tell_tim !== true) { stops++; done.push(r.id); continue; }
+        if (data.stop === true && data.matched === true) stops++;
+        if (data.tell_tim === true && typeof data.tim_email === "string" && data.tim_email && typeof data.log_id === "string") {
+          const m = replyEmail(data);
+          try {
+            await d.mail("sales_report_reply", { to: data.tim_email, subject: m.subject, html: m.html });
+            await rpc("report_texts_reply_told", { p_id: data.log_id });
+            told++; done.push(r.id);
+          } catch (_) { waiting++; }   // Tim's email failed: not confirmable, so it comes again and he is told then
+        } else waiting++;
+      }
+      const ok = done.length ? await d.texts!.confirm(done) : true;
+      if (!ok) { fault = true; break; }   // (fourth review) the confirm failed: a fault, neither clean nor starved
+      confirmed += done.length;
+      if (partial) break;
+      // (third review) the end of the list reached: nothing is hidden. (fifth review) Clean only when every reply of ours on the way was
+      // handled (none waiting: a database error or a failed email leaves one to come again), else unread.
+      if (pg.full !== true) { clean = waiting === 0; break; }
+      if (!done.length) { starved = true; break; }   // (fourth review) nothing on a full page could be confirmed: the same page would come again
+      if (pages >= REPLY_PAGES) starved = true;   // (third review) ten full pages: more wait behind them
+    }
+    // (third review) the state kept in the database, and Tim told once a day when starved; (fourth review) or when held as stale
+    let held: boolean | null = null, toldStarved = false, toldStale = false;
+    const st = await rpc("report_texts_replies_state", { p_state: starved ? "starved" : clean ? "clean" : "unread" });
+    held = st.data && typeof st.data === "object" ? st.data.held === true : null;
+    if (starved && st.data && st.data.tell_tim === true) {
+      const to = typeof st.data.tim_email === "string" ? st.data.tim_email : "";
+      if (to) {
+        const m = starvedEmail();
+        try { await d.mail("sales_report_texts_starved", { to, subject: m.subject, html: m.html }); toldStarved = true; } catch (_) { /* logged by the sender */ }
+      }
+      if (!toldStarved) await rpc("report_texts_replies_state", { p_state: "unsent" });
+    }
+    if (!starved && !clean && st.data && typeof st.data === "object") toldStale = await tellStale(st.data.stale);
+    return { ok: true, read, stops, told, waiting, others, confirmed, pages, starved, clean, partial, fault, held, told_starved: toldStarved, told_stale: toldStale };
+  };
   const handle = async (req: Request): Promise<Response> => {
     if (req.method === "OPTIONS") return new Response("ok", { headers: staticCors });
     if (req.method !== "POST") return json({ error: "Not allowed" }, 405);
@@ -196,7 +450,7 @@ export function makeHandler(d: Deps) {
     let body: any = null; try { body = JSON.parse(text); } catch (_) { body = null; }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Bad request" }, 400);
     const action = String(body.action || ""), net = reportNet(req);
-    if (!["open", "signup", "report", "photos", "more"].includes(action)) return json({ error: "Bad request" }, 400);
+    if (!["open", "signup", "report", "photos", "more", "texts", "text_open", "texts_run", "texts_replies"].includes(action)) return json({ error: "Bad request" }, 400);
 
     if (action === "open") {
       const { data, error } = await rpc("report_public_open", { p_net: net });
@@ -210,6 +464,8 @@ export function makeHandler(d: Deps) {
       const spam = typeof body.website === "string" && body.website.trim() !== "";
       // the email's one strict shape, before the database is asked (a comma, semicolon, space, bracket, quote, colon or backslash never passes)
       if (!spam && !emailOk(str(body.email, 300))) return json({ ok: false, error: "Please check your email address" }, 400);
+      // (071) each name at least 2 letters; the mobile is no longer asked for (an old cached page may still send one: same checks)
+      if (!spam && (!nameFull(str(body.first_name, 100)) || !nameFull(str(body.last_name, 100)))) return json({ ok: false, error: NAME_SHORT }, 400);
       const p = {
         first_name: str(body.first_name, 100), last_name: str(body.last_name, 100), email: str(body.email, 300).trim(), mobile: str(body.mobile, 40),
         mainly: str(body.mainly, 20), wants: body.wants === true ? "true" : "false", via: body.via === "print" ? "print" : "online",
@@ -235,6 +491,27 @@ export function makeHandler(d: Deps) {
       return json({ ok: true });   // never the token: only the email has it
     }
 
+    // (071) a code from a text: the person's own link back, and the number checked
+    if (action === "text_open") {
+      const code = typeof body.code === "string" ? body.code : "";
+      if (!CODE_RE.test(code)) return json({ ok: false, reason: "closed" });
+      const { data, error } = await rpc("report_public_text_open", { p_code: code, p_net: net });
+      if (error || !data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true || typeof data.token !== "string" || !TOKEN_RE.test(data.token)) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "closed" });
+      return json({ ok: true, token: data.token });
+    }
+
+    // (071) the cron jobs: only with the database's own secret in the x-texts-secret header
+    if (action === "texts_run" || action === "texts_replies") {
+      const got = req.headers.get("x-texts-secret") || "";
+      if (!got) return json({ error: "Not allowed" }, 401);
+      const sec = await rpc("report_texts_secret", {});
+      if (sec.error || typeof sec.data !== "string" || !sameSecret(got, sec.data)) return json({ error: "Not allowed" }, 401);
+      if (!textsReady()) return json({ ok: true, ready: false });   // no texting secrets: nothing is sent or read (MessageMedia keeps the replies)
+      if (action === "texts_run") return json(await runTexts());
+      return json(await readTextReplies());
+    }
+
     const token = typeof body.token === "string" ? body.token : "";
     if (!TOKEN_RE.test(token)) return json({ ok: false, reason: "closed" });
 
@@ -243,7 +520,30 @@ export function makeHandler(d: Deps) {
       // only the database's own "closed" means the link isn't live; an error keeps the person's link (they try again)
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
-      return json(Object.assign({}, data, { look: await lookOut(data.look) }));
+      return json(Object.assign({}, data, { look: await lookOut(data.look), texts: textsOut(data.texts) }));   // 071: the card only when texting is set up
+    }
+
+    // (071) the card: ask (suburb, mobile), change the suburb, or stop
+    if (action === "texts") {
+      const p: Record<string, string> = {};
+      if (body.stop === true) p.stop = "true";
+      else {
+        if (!textsReady()) return json({ ok: false, reason: "off" });
+        p.suburb = str(body.suburb, 80);
+        p.mobile = str(body.mobile, 40);
+      }
+      const { data, error } = await rpc("report_public_texts", { p_token: token, p_net: net, p });
+      if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
+      if (!data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) {
+        if (data.tell_tim === true) await tellTextsCap(data.tim_email);
+        return json({ ok: false, reason: TEXT_REASONS.includes(data.reason) ? data.reason : "closed" });
+      }
+      const sent = await sendQueued(data.send, "report_first");   // unknown (a timeout): shown as texted, never sent again by itself
+      const texts = textsOut(data.texts);
+      if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts: Object.assign(texts, { texted: false }) });   // (second review) as a reload says it
+      // (second review) a number this request has texted before: no second text; the page asks them to tap the link in that text
+      return json(data.already_texted === true ? { ok: true, texts, already_texted: true } : { ok: true, texts });
     }
 
     if (action === "photos") {
@@ -268,21 +568,38 @@ export function makeHandler(d: Deps) {
       if (typeof body.timing === "string" && body.timing) p.timing = body.timing.slice(0, 20);
       if (body.call === true) p.call = "true";
       if (body.consent === true) p.consent = "true";   // the market update yes, from the button on their report
+      // (071) a call: the mobile first (kept, and texted once with their code link when it isn't checked yet); none at all, refused
+      let call: any = null;
+      if (p.call) {
+        // (third review) ready: the door's texting secrets, so no call text (and no words kept with it) when they are missing
+        const c = await rpc("report_public_texts", { p_token: token, p_net: net, p: { call: "true", mobile: str(body.mobile, 40), ready: textsReady() ? "true" : "false" } });
+        if (c.error) return json({ ok: false, error: plain(c.error.message || "") }, 400);
+        if (!c.data) return json({ ok: false, reason: "error" });
+        if (c.data.ok !== true) return json({ ok: false, reason: REASONS.includes(c.data.reason) ? c.data.reason : "closed" });
+        call = c.data;
+        // (fifth review) the site's texts cap reached by this call's text: the day's first refusal tells Tim (the database marks it once)
+        if (call.tell_tim === true) await tellTextsCap(call.tim_email);
+        if (!call.mobile) return json({ ok: false, error: "Please add your mobile number, so Tim can call you" }, 400);
+      }
       const { data, error } = await rpc("report_public_more", { p_token: token, p_net: net, p });
-      if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
-      if (!data) return json({ ok: false, reason: "error" });
-      if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
+      // 071: the call not kept, its text not sent
+      const unsent = async () => { if (call?.send?.log_id) await rpc("text_log_result", { p_id: call.send.log_id, p_provider: null, p_error: "Not sent: the call request was not saved" }); };
+      if (error) { await unsent(); return json({ ok: false, error: plain(error.message || "") }, 400); }
+      if (!data) { await unsent(); return json({ ok: false, reason: "error" }); }
+      if (data.ok !== true) { await unsent(); return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" }); }
+      if (call) await sendQueued(call.send, "report_call");   // 071
       if (data.call_new === true) {
         let mailError: string | null = null;
         const to = typeof data.tim_email === "string" ? data.tim_email : "";
         if (!to) mailError = "No email address on Tim's profile";
         else {
-          const m = callEmail(data.person);
+          // 071: checked or not yet; (review) nothing said about checking for a mobile given on the old form (checked null)
+          const m = callEmail(Object.assign({}, data.person, call ? { mobile: call.mobile, mobile_checked: call.checked === true ? true : call.checked === false ? false : undefined } : {}));
           try { await d.mail("sales_report_call", { to, subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
         }
         await rpc("report_public_mailed", { p_id: data.id, p_kind: "call", p_error: mailError });   // Needs you shows it either way
       }
-      return json({ ok: true, more: data.more || {} });
+      return json({ ok: true, more: data.more || {}, mobile: call ? { mobile: call.mobile, checked: call.checked === true } : undefined });
     }
 
     return json({ error: "Bad request" }, 400);

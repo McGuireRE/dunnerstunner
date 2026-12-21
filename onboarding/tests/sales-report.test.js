@@ -37,6 +37,11 @@ const groups = [{ name: 'Rbhill suburbs', suburbs: ['Rbdale', 'Rbhill'] }];
 const look = { header: { video: SB + '/storage/v1/object/sign/header-library/clips/rb.mp4?token=t', still: SB + '/storage/v1/object/sign/header-library/stills/rb.jpg?token=t', credit: 'DunedinNZ' },
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
+// (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
+const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text each time a home in your suburb sells, with the price.', button: 'Text me when a home sells',
+  words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
+let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null;
+const txOut = () => Object.assign({ ask: ASK_T }, tx);
 const ASK = { button: "Yes, send me Tim's monthly Dunedin market update", note: 'By email, once a month. Unsubscribe any time.' };
 let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false, busyN = 0;   // busyN: the next answers to report or more are "busy" (seventh review)
 function fake(b) {
@@ -45,9 +50,18 @@ function fake(b) {
   if (b.action === 'signup') return { ok: true };
   if ((b.action === 'report' || b.action === 'more') && busyN > 0) { busyN--; return { ok: false, reason: 'busy' }; }
   if (b.action === 'report' && reportErr) return { ok: false, reason: 'error' };
-  if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more, consent_ask: ASK } : { ok: false, reason: 'closed' };
+  if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more, consent_ask: ASK, texts: txOut() } : { ok: false, reason: 'closed' };
+  if (b.action === 'texts') {
+    if (txReply) { const r = txReply; txReply = null; return r; }
+    if (b.stop === true) tx = Object.assign({}, tx, { state: 'stopped', checked: false });
+    else if (tx.state === 'on' && b.mobile === '') tx = Object.assign({}, tx, { suburb: b.suburb });
+    else tx = Object.assign({}, tx, { state: 'waiting', suburb: b.suburb, mobile: b.mobile, checked: false, unchecked: false });
+    return { ok: true, texts: txOut() };
+  }
+  if (b.action === 'text_open') return b.code === 'Rb_code-0001' ? { ok: true, token: TOK } : { ok: false, reason: 'closed' };
   if (b.action === 'photos') { const p = {}; (b.ids || []).forEach(id => { p[id] = [SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/a.jpg?token=t', SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/b.jpg?token=t']; }); return { ok: true, photos: p }; }
-  if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; if (b.consent === true) more.consent = true; return { ok: true, more }; }
+  if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; if (b.consent === true) more.consent = true;
+    return Object.assign({ ok: true, more }, b.call ? { mobile: { mobile: b.mobile || tx.call_mobile || tx.mobile, checked: !b.mobile && tx.call_checked === true } } : {}); }
   return { error: 'Bad request' };
 }
 
@@ -85,7 +99,7 @@ expect(/<link rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sal
   expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 400000, 'the share picture is a 1200 x 630 JPEG under 400 KB: ' + JSON.stringify(sof) + ' ' + img.length);
   expect(/<meta property="og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sales-report\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the link preview names the share picture by its full address, with its size'); }
 expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(page0) && !/\u2014|\u2013/.test(page0), 'no email address written into the page, no dashes');
-expect(page0.length < 165000, 'the page is light (it carries the three fun scenes, the sun mark kept once): ' + page0.length + ' bytes');
+expect(page0.length < 175000, 'the page is light (it carries the three fun scenes, the sun mark kept once, and 071\'s texts card): ' + page0.length + ' bytes');
 expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-400-normal\.woff2/.test(page0), 'the portal\'s own photo viewer, colours and fonts');
 
 const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an instant, by the New Zealand clock (December: UTC+13)
@@ -114,6 +128,35 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     return { ctx, p, perr, reqs };
   }
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  // (second review) readable contrast: every visible piece of text under sel (words, a field's value, a button) against the colour it
+  // sits on (the backgrounds behind it blended), at least 4.5 to 1 (3 to 1 for large text, WCAG AA). Answers the ones that fall short.
+  const lowContrast = (p, sel) => p.evaluate(sel => {
+    const parse = c => { const m = /rgba?\(([^)]+)\)/.exec(c || ''); if (!m) return null; const a = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number); return { r: a[0], g: a[1], b: a[2], a: a.length > 3 ? a[3] : 1 }; };
+    const lum = c => { const f = v => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }; return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b); };
+    const over = (top, under) => ({ r: top.r * top.a + under.r * (1 - top.a), g: top.g * top.a + under.g * (1 - top.a), b: top.b * top.a + under.b * (1 - top.a), a: 1 });
+    const bgOf = el => {
+      const layers = [];
+      for (let e = el; e; e = e.parentElement) { const c = parse(getComputedStyle(e).backgroundColor); if (c && c.a > 0) { layers.push(c); if (c.a >= 1) break; } }
+      let out = { r: 255, g: 255, b: 255, a: 1 };
+      for (let i = layers.length - 1; i >= 0; i--) out = over(layers[i], out);
+      return out;
+    };
+    const ratio = (x, y) => { const a = lum(x), b = lum(y); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+    const root = document.querySelector(sel), bad = [];
+    if (!root) return ['nothing at ' + sel];
+    for (const el of [root, ...root.querySelectorAll('*')]) {
+      const cs = getComputedStyle(el);
+      if (!el.getClientRects().length || cs.visibility === 'hidden' || cs.display === 'none') continue;
+      const field = /^(INPUT|SELECT|TEXTAREA|BUTTON)$/.test(el.tagName);
+      const words = [...el.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
+      if (!field && !words) continue;
+      if (el.tagName === 'INPUT' && !el.value) continue;
+      const bg = bgOf(el), fg = over(parse(cs.color) || { r: 0, g: 0, b: 0, a: 1 }, bg), r = ratio(fg, bg);
+      const big = parseFloat(cs.fontSize) >= 24 || (parseFloat(cs.fontSize) >= 18.66 && +cs.fontWeight >= 700);
+      if (r < (big ? 3 : 4.5)) bad.push((el.id || el.tagName.toLowerCase() + (el.className ? '.' + String(el.className).split(' ')[0] : '')) + ' ' + r.toFixed(2) + ': ' + (el.value || el.textContent).trim().slice(0, 40));
+    }
+    return bad;
+  }, sel);
   try {
     // ── the teaser and the wall ──
     calls = [];
@@ -141,11 +184,11 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     // the sign-up: checked on the page first
     await p.click('#wallGo');
     expect(/first and last name/.test(await p.textContent('#wallErr')) && !calls.some(c => c.action === 'signup'), 'wall: an empty form is checked on the page, nothing sent');
-    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901');
+    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com');
     await p.click('.seg label:has(input[value="selling"])');
     await p.click('#wallGo'); await p.waitForSelector('#sentH');
     const su = calls.find(c => c.action === 'signup');
-    expect(su && su.first_name === 'Robin' && su.email === 'rb-robin@example.com' && su.mobile === '029 9999 9901' && su.mainly === 'selling' && su.wants === false && !('consent' in su) && su.via === 'print' && su.tag === '' && su.website === '' && /^\d{13}\./.test(su.stamp), 'sign-up: the form\'s fields, the tick unticked, print from the tag, the stamp: ' + JSON.stringify(su));
+    expect(su && su.first_name === 'Robin' && su.email === 'rb-robin@example.com' && !('mobile' in su) && su.mainly === 'selling' && su.wants === false && !('consent' in su) && su.via === 'print' && su.tag === '' && su.website === '' && /^\d{13}\./.test(su.stamp), 'sign-up: the form\'s fields, the tick unticked, print from the tag, the stamp: ' + JSON.stringify(su));
     expect(/Check your email, Robin/.test(await p.textContent('#wall')) && /rb-robin@example\.com/.test(await p.textContent('#wall')), 'sign-up: check your email, with the address');
     calls = []; await p.click('#again'); await p.waitForTimeout(150);
     expect(calls.filter(c => c.action === 'signup').length === 1 && /Sent again/.test(await p.textContent('#againMsg')), 'sign-up: send it again');
@@ -156,7 +199,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     calls = [];
     ({ ctx, p, perr } = await open({ url: URL0 + '?from=Newsletter' }));
     await p.waitForSelector('#wallForm');
-    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901'); await p.check('#ok');
+    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.check('#ok');
     await p.click('#wallGo'); await p.waitForSelector('#sentH');
     const su2 = calls.find(c => c.action === 'signup');
     expect(su2 && su2.via === 'online' && su2.tag === 'newsletter' && su2.wants === true && !('consent' in su2), 'sign-up: online with its tag, and the tick sent as "wants", never as consent');
@@ -194,8 +237,12 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     // the optional steps
     // (seventh review) the first answer "busy": the page tries once more by itself, and it goes through
     calls = []; busyN = 1;
-    await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
-    expect(calls.some(c => c.action === 'more' && c.call === true && c.token === TOK), 'optional: Ask Tim to call me');
+    await p.click('#callMe'); await p.waitForSelector('#callMo');
+    expect(await p.textContent('label[for="callMo"]') === 'Your mobile, so Rb can call you' && !calls.length, '(071) optional: no checked mobile: the call button asks for one first');
+    expect(!(await p.$('#callWords')), '(review) call: texts off: no "We\'ll text you" line (no text goes)');
+    await p.fill('#callMo', '029 9999 9904'); await p.click('#callGo');
+    await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
+    expect(calls.some(c => c.action === 'more' && c.call === true && c.token === TOK && c.mobile === '029 9999 9904'), 'optional: Ask Tim to call me, with the mobile');
     expect(calls.filter(c => c.action === 'more' && c.call === true).length === 2 && calls[1].__t - calls[0].__t >= 1200, 'optional: "busy" once: tried again by itself after a moment');
     // still "busy" on the second try: they are told plainly, their answers stay on the form, and their next tap saves them
     calls = []; busyN = 2;
@@ -224,6 +271,244 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     await p.screenshot({ path: 'sales_report_suburb_390_dark.png', fullPage: true });
     expect(!perr.length, 'dark: no page errors: ' + perr.join(' | '));
     await ctx.close();
+    // ── (071) names in full, the initials question, no mobile on the form ──
+    calls = [];
+    ({ ctx, p, perr } = await open({}));
+    await p.waitForSelector('#wallForm');
+    expect(!(await p.$('#mo')) && !/Mobile/.test(await p.textContent('#wallForm')), '071 wall: no mobile on the form');
+    await p.fill('#em', 'rb-robin@example.com');
+    for (const [f, l] of [['J', 'Rbtest'], ['J.', 'Rbtest'], ['Robin', 'R']]) {
+      await p.fill('#fn', f); await p.fill('#ln', l); await p.click('#wallGo');
+      expect(await p.textContent('#wallErr') === 'Please write your first and last name in full' && !calls.some(c => c.action === 'signup'), '071 wall: a name under 2 letters: ' + f + ' ' + l);
+    }
+    for (const [f, l] of [['TJ', 'Rbtest'], ['T.J.', 'Rbtest'], ['Robin', 'RBT'], ['A J B', 'Rbtest']]) {
+      await p.fill('#fn', f); await p.fill('#ln', l); await p.click('#wallGo');
+      expect(await p.isVisible('#nameAsk') && await p.isHidden('#wallErr') && (await p.innerHTML('#nameQ')) === '<b>Just checking: is "' + f + ' ' + l + '" your full name?</b>'
+        && await p.textContent('#nameFix') === 'Fix my name' && await p.textContent('#nameYes') === "Yes, that's my name" && !calls.some(c => c.action === 'signup'), '071 wall: looks like initials, asked in bold only: ' + f + ' ' + l);
+    }
+    expect(await p.evaluate(() => { const a = document.querySelector('#nameAsk'), b = document.querySelector('#wallGo'); return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) && a.children.length === 2 && a.querySelectorAll('p').length === 1 && a.querySelectorAll('button').length === 2; }),
+      '071 wall: the question sits above the button, with no explanation sentence');
+    expect(!(await side(p)), '071 wall: the name question, no sideways scroll at 390');
+    await p.screenshot({ path: 'sales_report_name_check_390.png' });
+    await p.click('#nameFix');
+    expect(await p.isHidden('#nameAsk') && await p.evaluate(() => document.activeElement.id) === 'fn' && !calls.some(c => c.action === 'signup'), '071 wall: "Fix my name": the question goes, the first name has the focus');
+    // (review) iOS Safari before 16 has no requestSubmit(): "Yes, that's my name" still sends
+    await p.evaluate(() => { delete HTMLFormElement.prototype.requestSubmit; });
+    await p.fill('#fn', 'TJ'); await p.fill('#ln', 'Rbtest'); await p.click('#wallGo'); await p.waitForSelector('#nameAsk:not([hidden])');
+    await p.click('#nameYes'); await p.waitForSelector('#sentH', { timeout: 15000 });
+    { const su6 = calls.filter(c => c.action === 'signup');
+      expect(su6.length === 1 && su6[0].first_name === 'TJ' && su6[0].last_name === 'Rbtest' && !('mobile' in su6[0]), '071 wall: "Yes, that\'s my name": sent as typed, once'); }
+    for (const [f, l] of [['Jo', 'Ng'], ['Ōma', 'Rbtest'], ['Robin', "O'Neill"]]) {
+      await p.click('#other'); await p.waitForSelector('#wallForm'); calls = [];
+      await p.fill('#fn', f); await p.fill('#ln', l); await p.fill('#em', 'rb-robin@example.com'); await p.click('#wallGo'); await p.waitForSelector('#sentH', { timeout: 15000 });
+      expect(calls.some(c => c.action === 'signup' && c.first_name === f && c.last_name === l), '071 wall: an ordinary short name goes without a question: ' + f + ' ' + l);
+    }
+    expect(!perr.length, '071 wall: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+
+    // ── (071) "Know the moment a home sells near you" ──
+    tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK, url: URL0 + '#saint-rbclair' }));
+    await p.waitForSelector('#txBox');
+    expect(await p.evaluate(() => { const f = document.querySelector('main .figs'), c = document.querySelector('#txCard'); return f.nextElementSibling === c && c.compareDocumentPosition(document.querySelector('#chart')) & Node.DOCUMENT_POSITION_FOLLOWING; }),
+      '071 card: under the headline figures, above the chart');
+    expect(await p.textContent('#txBox h3') === ASK_T.heading && (await p.textContent('#txBox')).includes(ASK_T.line) && await p.textContent('#txGo') === ASK_T.button && await p.textContent('#txBox .fine') === ASK_T.words,
+      '071 card: the heading, the line, the button and the consent words, exactly as the door gives them');
+    expect(JSON.stringify(await p.$$eval('#txSub option', o => o.map(x => x.value))) === JSON.stringify(['Rbhill suburbs', 'Rbvale', 'Saint Rbclair']) && await p.inputValue('#txSub') === 'Saint Rbclair',
+      '071 card: the report\'s own suburb entries (an area as one), the one looked at chosen');
+    expect(await p.getAttribute('#txMo', 'type') === 'tel' && await p.inputValue('#txMo') === '', '071 card: a mobile field, empty');
+    expect(!(await side(p)), '071 card: not asked, no sideways scroll at 390');
+    await p.screenshot({ path: 'sales_report_texts_ask_390.png', fullPage: true });
+    for (const bad of ['', '09 999 9999', '+44 7700 900123', '029 99']) {
+      await p.fill('#txMo', bad); await p.click('#txGo');
+      expect(/^Please check your mobile number/.test(await p.textContent('#txErr')) && !calls.some(c => c.action === 'texts'), '071 card: not a NZ mobile, checked on the page: ' + JSON.stringify(bad));
+    }
+    await p.selectOption('#txSub', 'Rbvale'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
+    await p.waitForFunction(() => /We've texted you/.test(document.querySelector('#txBox').innerText));
+    { const c = calls.filter(x => x.action === 'texts');
+      expect(c.length === 1 && c[0].token === TOK && c[0].suburb === 'Rbvale' && c[0].mobile === '029 9999 9901' && !('stop' in c[0]), '071 card: the tap sends the suburb and mobile with their token: ' + JSON.stringify(c)); }
+    expect((await p.textContent('#txBox [role="status"]')) === "We've texted you. Tap the link in the text to turn it on." && !(await p.$('#txGo')), '071 card: waiting');
+    expect(!(await side(p)), '071 card: waiting, no sideways scroll at 390');
+    await p.screenshot({ path: 'sales_report_texts_waiting_390.png' });
+    await p.click('#txAgain'); await p.waitForSelector('#txGo');
+    expect(await p.inputValue('#txMo') === '029 9999 9901', '071 card: waiting, "Use a different number" shows the form with the number they gave');
+    txReply = { ok: false, reason: 'texted_today' }; await p.click('#txGo');
+    await p.waitForFunction(() => document.querySelector('#txErr') && !document.querySelector('#txErr').hidden);
+    // (third review) only the limit, nothing about a link or another sign-up having texted it
+    expect(await p.textContent('#txErr') === 'We can only text a number once a day. Please try again tomorrow.' && !(await p.isDisabled('#txGo')), '071 card: a limit said plainly, the button again: ' + await p.textContent('#txErr'));
+    txReply = { ok: false, reason: 'number_stopped' }; await p.click('#txGo');
+    await p.waitForFunction(() => /asked us to stop/.test(document.querySelector('#txErr').textContent));
+    expect(await p.textContent('#txErr') === 'That number has asked us to stop texting it.', '(review) card: a number that asked to stop, said simply');
+    expect(!perr.length, '071 card: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // (review) the first text didn't go: only the failure, with the form to try again (never "We've texted you" above it)
+    tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txGo');
+    txReply = { ok: false, error: "We couldn't send the text just now. Please try again in a few minutes.", texts: Object.assign({ ask: ASK_T }, tx, { state: 'waiting', suburb: 'Rbvale', mobile: '029 9999 9901' }) };
+    await p.selectOption('#txSub', 'Rbvale'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
+    await p.waitForFunction(() => /couldn't send/.test(document.querySelector('#txBox').innerText));
+    expect(!/We've texted you/.test(await p.textContent('#txBox')) && await p.textContent('#txErr') === "We couldn't send the text just now. Please try again in a few minutes."
+      && !(await p.isDisabled('#txGo')) && await p.inputValue('#txMo') === '029 9999 9901', '(review) card: a failed first text shows only the failure, the form again with their number: ' + await p.textContent('#txBox'));
+    await p.click('#txGo'); await p.waitForFunction(() => /We've texted you/.test(document.querySelector('#txBox').innerText));
+    expect(calls.filter(c => c.action === 'texts').length === 2, '(review) card: they can try again at once');
+    expect(!perr.length, '071 card: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // on: "Change suburb" and "Stop texts"; stopped: the button again
+    tx = { on: true, state: 'on', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: true, call_mobile: '029 9999 9901', call_checked: true }; calls = [];
+    const keepOn = more; more = { address: false, timing: null, call: false };
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txBox');
+    expect(await p.textContent('#txBox [role="status"]') === 'Texts on for Rbvale.' && await p.textContent('#txChange') === 'Change suburb' && await p.textContent('#txStop') === 'Stop texts', '071 card: on, with "Change suburb" and "Stop texts"');
+    expect(!(await side(p)), '071 card: on, no sideways scroll at 390');
+    await p.screenshot({ path: 'sales_report_texts_on_390.png' });
+    // a checked mobile: "Ask Tim to call me" behaves as it always has
+    { calls = []; await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
+      expect(!(await p.$('#callMo')) && calls.some(c => c.action === 'more' && c.call === true && !('mobile' in c)), '071 call: a checked mobile, no field: the call goes as before'); }
+    calls = [];
+    await p.click('#txChange'); await p.waitForSelector('#txSave');
+    expect(await p.inputValue('#txSub') === 'Rbvale' && !(await p.$('#txMo')), '071 card: change suburb: the suburb only, their own one chosen');
+    await p.selectOption('#txSub', 'Rbhill suburbs'); await p.click('#txSave');
+    await p.waitForFunction(() => /Texts on for Rbhill suburbs\./.test(document.querySelector('#txBox').innerText));
+    expect(calls.some(c => c.action === 'texts' && c.suburb === 'Rbhill suburbs' && c.mobile === ''), '071 card: the new suburb sent (the number kept)');
+    await p.click('#txStop'); await p.waitForFunction(() => /Texts are off\./.test(document.querySelector('#txBox').innerText));
+    expect(calls.some(c => c.action === 'texts' && c.stop === true && !('suburb' in c)) && await p.textContent('#txGo') === ASK_T.button && await p.inputValue('#txMo') === '029 9999 9901', '071 card: stop: "Texts are off." and the button again, their number kept');
+    expect(!(await side(p)), '071 card: stopped, no sideways scroll at 390');
+    await p.screenshot({ path: 'sales_report_texts_stopped_390.png' });
+    expect(!perr.length, '071 card on: no page errors: ' + perr.join(' | '));
+    await ctx.close(); more = keepOn;
+    // a call with no checked mobile: a mobile that isn't one is checked on the page
+    { const keepM = more; more = { address: false, timing: null, call: false };
+      tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: '029 9999 9905', checked: false };
+      ({ ctx, p, perr } = await open({ token: TOK }));
+      await p.waitForSelector('#callMe'); calls = [];
+      await p.click('#callMe'); await p.waitForSelector('#callMo');
+      expect(await p.inputValue('#callMo') === '029 9999 9905', '071 call: the mobile they gave before is filled in (not checked yet)');
+      expect(await p.textContent('#callWords') === "We'll text you to confirm. Reply STOP to end." && await p.evaluate(() => { const w = document.querySelector('#callWords'), b = document.querySelector('#callGo'), m = document.querySelector('#callMo');
+        return !!(m.compareDocumentPosition(w) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(w.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING); }), '(review) call: "We\'ll text you to confirm. Reply STOP to end." under the mobile field, as the database keeps it');
+      await p.fill('#callMo', '12'); await p.click('#callGo');
+      expect(/^Please check your mobile number/.test(await p.textContent('#callErr')) && !calls.length, '071 call: not a NZ mobile, checked on the page');
+      expect(!(await side(p)), '071 call: the mobile field, no sideways scroll at 390');
+      await p.screenshot({ path: 'sales_report_call_mobile_390.png' });
+      expect(!perr.length, '071 call: no page errors: ' + perr.join(' | '));
+      await ctx.close(); more = keepM; }
+    // texts off: no card, except (second review) someone whose texts are on or waiting sees only "Stop texts", and it works
+    for (const st of ['none', 'stopped']) {
+      tx = { on: false, state: st, suburb: st === 'none' ? null : 'Rbvale', mobile: '029 9999 9901', checked: false };
+      ({ ctx, p, perr } = await open({ token: TOK }));
+      await p.waitForSelector('#subList');
+      expect(!(await p.$('#txBox')), '071 card: texts off, ' + st + ': no card');
+      await ctx.close();
+    }
+    for (const st of ['on', 'waiting']) {
+      tx = { on: false, state: st, suburb: 'Rbvale', mobile: '029 9999 9901', checked: st === 'on' }; calls = [];
+      ({ ctx, p, perr } = await open({ token: TOK }));
+      await p.waitForSelector('#txBox');
+      const bt = await p.$$eval('#txBox button', bs => bs.map(x => x.textContent));
+      expect(JSON.stringify(bt) === '["Stop texts"]' && await p.textContent('#txBox h3') === ASK_T.heading && !(await p.$('#txBox p')) && !(await p.$('#txSub')) && !(await p.$('#txMo')),
+        '(second review) card: texts off, ' + st + ': only "Stop texts" (nothing else): ' + JSON.stringify(bt) + ' ' + await p.textContent('#txBox'));
+      await p.click('#txStop'); await p.waitForFunction(() => /Texts are off\./.test(document.querySelector('#txBox').innerText));
+      expect(calls.some(c => c.action === 'texts' && c.stop === true) && !(await p.$('#txStop')), '(second review) card: texts off, ' + st + ': the stop is sent, and said');
+      expect(!(await side(p)) && !perr.length, '(second review) card: texts off, ' + st + ': no sideways scroll, no page errors: ' + perr.join(' | '));
+      if (st === 'on') await p.locator('#txCard').screenshot({ path: 'sales_report_texts_off_stopped_390.png' });
+      await ctx.close();
+    }
+    // (second review) a reload after a failed first text: the form again with "We couldn't send the text. Please try again.", their number in it
+    tx = { on: true, state: 'waiting', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: false, texted: false }; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txBox');
+    expect(!/We've texted you/.test(await p.textContent('#txBox')) && await p.textContent('#txErr') === "We couldn't send the text. Please try again." && !(await p.$eval('#txErr', e => e.hidden))
+      && await p.inputValue('#txMo') === '029 9999 9901' && await p.inputValue('#txSub') === 'Rbvale' && !!(await p.$('#txGo')), '(second review) card: a reload after a failed text offers the form again: ' + await p.textContent('#txBox'));
+    // a number this request texted before: no second text, "We've already texted that number. Tap the link in that text to turn it on."
+    txReply = { ok: true, already_texted: true, texts: Object.assign({ ask: ASK_T }, tx, { state: 'waiting', texted: true, mobile: '029 9999 9901' }) };
+    await p.click('#txGo'); await p.waitForFunction(() => /already texted/.test(document.querySelector('#txBox').innerText));
+    expect(await p.textContent('#txBox [role="status"]') === "We've already texted that number. Tap the link in that text to turn it on." && !(await p.$('#txGo')) && !!(await p.$('#txAgain')),
+      '(second review) card: a number already texted is said plainly, with "Use a different number"');
+    expect(!(await side(p)), '(second review) card: already texted, no sideways scroll at 390');
+    await p.locator('#txCard').screenshot({ path: 'sales_report_texts_already_390.png' });
+    expect(!perr.length, '(second review) card: no page errors: ' + perr.join(' | '));
+    await ctx.close();
+    // a number that asked us to stop: said on the card itself
+    tx = { on: true, state: 'stopped', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: false, number_stopped: true };
+    { const keepM = more; more = { address: false, timing: null, call: false };
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txBox');
+    expect(await p.textContent('#txBox [role="status"]') === 'That number has asked us to stop texting it.' && !!(await p.$('#txGo')), '(second review) card: a number that asked us to stop says so on the card, with the form for another number');
+    // (second review) a call with a new number never changes the card: still stopped, and the call's own number is the one kept for the call
+      calls = [];
+      await p.click('#callMe'); await p.waitForSelector('#callMo');
+      await p.fill('#callMo', '029 9999 9952'); await p.click('#callGo'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').innerText));
+      expect(await p.textContent('#txBox [role="status"]') === 'That number has asked us to stop texting it.' && !calls.some(c => c.action === 'texts')
+        && await p.evaluate(() => document.querySelector('#txMo').value) === '029 9999 9901', '(second review) a call with a new number leaves the card as it was (no texts call, its number unchanged)');
+      more = keepM; }
+    await ctx.close();
+    // a text's link (?s=<code>): their own link kept, the code out of the address bar, the report opened; an expired code: the teaser
+    tx = { on: true, state: 'on', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: true }; calls = [];
+    ({ ctx, p, perr } = await open({ url: URL0 + '?s=Rb_code-0001&from=sms' }));
+    await p.waitForSelector('#txBox');
+    expect(calls[0].action === 'text_open' && calls[0].code === 'Rb_code-0001' && calls[1].action === 'report' && calls[1].token === TOK, '071 code link: swapped for their own link, then the report: ' + calls.map(c => c.action).join(','));
+    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && await p.evaluate(() => location.search) === '?from=sms', '071 code link: the link kept on this device, ?s= taken out of the address bar (the tag stays)');
+    expect(/Texts on for Rbvale\./.test(await p.textContent('#txBox')), '071 code link: the card says texts are on');
+    await ctx.close();
+    calls = [];
+    ({ ctx, p, perr } = await open({ url: URL0 + '?s=Rb_code-0009' }));
+    await p.waitForSelector('#wallForm');
+    expect(/That text link has expired/.test(await p.evaluate(() => document.body.innerText)) && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null && await p.evaluate(() => location.search) === ''
+      && calls.some(c => c.action === 'open'), '071 code link: expired: the teaser, with a plain note, nothing kept');
+    await ctx.close();
+    calls = [];
+    ({ ctx, p, perr } = await open({ url: URL0 + '?s=not-a-code' }));
+    await p.waitForSelector('#wallForm');
+    expect(!calls.some(c => c.action === 'text_open') && await p.evaluate(() => location.search) === '', '071 code link: not a code: never sent, taken out of the address bar');
+    await ctx.close();
+    calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK, url: URL0 + '?s=Rb_code-0009' }));
+    await p.waitForSelector('#subList');
+    expect(calls.some(c => c.action === 'report' && c.token === TOK), '071 code link: expired, with a link already kept here: their report');
+    await ctx.close();
+    // both looks, light and dark, at 390: the card in each state, the name question and the call's mobile field: on screen, no sideways
+    // scroll, (second review) readable contrast for every piece of text, and a picture of each
+    const STATES = { none: {}, waiting: { suburb: 'Saint Rbclair', mobile: '029 9999 9901' }, on: { suburb: 'Saint Rbclair', mobile: '029 9999 9901', checked: true },
+      stopped: { suburb: 'Saint Rbclair', mobile: '029 9999 9901' }, failed: { state: 'waiting', suburb: 'Saint Rbclair', mobile: '029 9999 9901', texted: false },
+      number_stopped: { state: 'stopped', suburb: 'Saint Rbclair', mobile: '029 9999 9901', number_stopped: true }, off_stop_only: { on: false, state: 'on', suburb: 'Saint Rbclair', mobile: '029 9999 9901', checked: true } };
+    const keepLoop = more;
+    for (const lk of ['elegant', 'fun']) for (const scheme of ['light', 'dark']) {
+      for (const st of Object.keys(STATES)) {
+        more = { address: false, timing: null, call: false };
+        tx = Object.assign({ on: true, state: st, unchecked: false, suburb: null, mobile: null, checked: false }, STATES[st]);
+        const { ctx, p, perr } = await open({ at: nzAt(22), scheme, url: URL0 + '?look=' + lk + '#saint-rbclair', token: TOK });
+        await p.waitForSelector('#txBox'); await p.evaluate(() => document.fonts.ready);
+        if (st === 'waiting') { txReply = { ok: true, already_texted: true, texts: Object.assign({ ask: ASK_T }, tx) }; await p.click('#txAgain'); await p.click('#txGo'); await p.waitForFunction(() => /already texted/.test(document.querySelector('#txBox').innerText)); }
+        const r = await p.evaluate(() => { const b = document.querySelector('#txBox').getBoundingClientRect(), cs = getComputedStyle(document.querySelector('#txBox')); return { in: b.left >= 0 && b.right <= innerWidth, bg: cs.backgroundColor, ink: cs.color }; });
+        expect(!(await side(p)) && r.in && r.bg !== r.ink, `071 card ${st}, ${lk} ${scheme} 390: on screen, no sideways scroll`);
+        const low = await lowContrast(p, '#txBox');
+        expect(!low.length, `(second review) card ${st}, ${lk} ${scheme}: every piece of text readable (contrast): ` + low.join(' | '));
+        await p.locator('#txCard').screenshot({ path: `sales_report_texts_${st}_${lk}_${scheme}_390.png` });
+        if (st === 'stopped') {
+          // the call's mobile field (no checked mobile), under the card
+          await p.click('#callMe'); await p.waitForSelector('#callMo'); await p.fill('#callMo', '12'); await p.click('#callGo');
+          await p.locator('#callMo').scrollIntoViewIfNeeded();
+          const card = '#moreSteps .card:has(#callMo)';
+          const lowC = await lowContrast(p, card);
+          expect(!(await side(p)) && !lowC.length && await p.evaluate(() => { const b = document.querySelector('#callMo').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }),
+            `(second review) call mobile field, ${lk} ${scheme} 390: on screen, no sideways scroll, readable: ` + lowC.join(' | '));
+          await p.locator(card).screenshot({ path: `sales_report_call_mobile_${lk}_${scheme}_390.png` });
+        }
+        expect(!perr.length, `071 card ${st}, ${lk} ${scheme}: no page errors: ` + perr.join(' | '));
+        await ctx.close();
+      }
+      const { ctx, p, perr } = await open({ scheme, url: URL0 + '?look=' + lk });
+      await p.waitForSelector('#wallForm');
+      await p.fill('#fn', 'TJ'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.click('#wallGo'); await p.waitForSelector('#nameAsk:not([hidden])');
+      expect(!(await side(p)) && await p.evaluate(() => { const b = document.querySelector('#nameAsk').getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth; }), `071 name question, ${lk} ${scheme} 390: on screen, no sideways scroll`);
+      const lowN = await lowContrast(p, '#nameAsk');
+      expect(!lowN.length, `(second review) name question, ${lk} ${scheme}: every piece of text readable (contrast): ` + lowN.join(' | '));
+      await p.locator('#nameAsk').screenshot({ path: `sales_report_name_check_${lk}_${scheme}_390.png` });
+      expect(!perr.length, `071 name question, ${lk} ${scheme}: no page errors: ` + perr.join(' | '));
+      await ctx.close();
+    }
+    tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; more = keepLoop;
+
     // a wide screen
     ({ ctx, p, perr } = await open({ token: TOK, w: 1280, url: URL0 + '#rbvale' }));
     await p.waitForSelector('#tiles .tile');
@@ -246,7 +531,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     calls = [];
     ({ ctx, p, perr } = await open({}));
     await p.waitForSelector('#wallForm');
-    await p.fill('#fn', 'Rb<b>'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901');
+    await p.fill('#fn', 'Rb<b>'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com');
     await p.click('#wallGo');
     expect(/check your name/.test(await p.textContent('#wallErr')) && !calls.some(c => c.action === 'signup'), 'wall: a name that is not letters is checked on the page');
     // (third review) the email's one strict shape, checked on the page as the door and the database check it
@@ -274,7 +559,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     ({ ctx, p, perr } = await open({}));
     await p.waitForSelector('#wallForm');
     await p.evaluate(() => { const real = Date.now; Date.now = () => real() + 13 * 3600e3; });
-    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '029 9999 9901');
+    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com');
     const first = calls.find(c => c.action === 'open');
     await p.click('#wallGo'); await p.waitForSelector('#sentH', { timeout: 15000 });
     const opens = calls.filter(c => c.action === 'open'), su4 = calls.find(c => c.action === 'signup');
@@ -284,11 +569,11 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     calls = [];
     ({ ctx, p, perr } = await open({}));
     await p.waitForSelector('#wallForm');
-    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com'); await p.fill('#mo', '+44 7700 900123');
+    await p.fill('#fn', 'Robin'); await p.fill('#ln', 'Rbtest'); await p.fill('#em', 'rb-robin@example.com');
     await p.click('#wallGo'); await p.waitForSelector('#sentH', { timeout: 15000 });
     { const op = calls.find(c => c.action === 'open'), su5 = calls.find(c => c.action === 'signup');
       expect(op && su5 && su5.__t - op.__t >= 3500 && /^\d{13}\./.test(su5.stamp) && calls.filter(c => c.action === 'open').length === 1, 'autofill: the form waits 3.5 seconds after its stamp before it goes: ' + (su5 && op ? su5.__t - op.__t : 'none') + ' ms');
-      expect(su5 && su5.mobile === '+44 7700 900123', 'a mobile from overseas (+ and the country code) is taken on the page'); }
+      expect(su5 && !('mobile' in su5) && !(await p.$('#mo')), '(071) the form asks no mobile and sends none'); }
     await ctx.close();
     // a database error while opening the report: said plainly, and the link is kept on this device
     reportErr = true; calls = [];
@@ -426,7 +711,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForFunction(() => document.getElementById('pin').hidden);
       expect(fun.btn[0] === 'rgb(255, 246, 224)' && fun.btn[1] === 'rgb(11, 42, 58)' && fun.btn[2] === '2px' && fun.btn[3] === '0px' && /Hanken/.test(fun.btn[4]), 'fun: the button is cream with a 2px ink border, square, Hanken: ' + JSON.stringify(fun.btn));
       // the teaser's controls in fun: square, an accent button with white text, readable inputs
-      const ctl = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { btn: [g('#wallForm .btn', 'backgroundColor'), g('#wallForm .btn', 'color'), g('#wallForm .btn', 'borderRadius')], inp: [g('#wallForm input.t', 'backgroundColor'), g('#wallForm input.t', 'color'), g('#wallForm input.t', 'borderRadius')], wall: g('.wall', 'borderRadius'), sub: g('#subList a', 'borderRadius'), fig: g('.fg .v', 'fontFamily') }; });
+      const ctl = await p.evaluate(() => { const g = (sel, pr) => getComputedStyle(document.querySelector(sel))[pr]; return { btn: [g('#wallGo', 'backgroundColor'), g('#wallGo', 'color'), g('#wallGo', 'borderRadius')], inp: [g('#wallForm input.t', 'backgroundColor'), g('#wallForm input.t', 'color'), g('#wallForm input.t', 'borderRadius')], wall: g('.wall', 'borderRadius'), sub: g('#subList a', 'borderRadius'), fig: g('.fg .v', 'fontFamily') }; });
       expect(ctl.btn[0] === 'rgb(235, 74, 51)' && ctl.btn[1] === 'rgb(255, 255, 255)' && ctl.btn[2] === '0px', 'fun: the accent button is #EB4A33 with white text, square: ' + ctl.btn);
       expect(ctl.inp[0] === 'rgb(255, 255, 255)' && ctl.inp[1] === 'rgb(11, 42, 58)' && ctl.inp[2] === '0px' && ctl.wall === '0px' && ctl.sub === '0px' && /Anybody/.test(ctl.fig), 'fun: inputs readable (ink on white), square cards: ' + JSON.stringify(ctl));
       expect(await side(p) === false, 'fun: no sideways scroll at 390');

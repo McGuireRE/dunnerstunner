@@ -105,7 +105,8 @@ legend { font-size: 14.5px; padding: 0; margin: 0 0 6px; }
 .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; margin: 14px 0; }
 .chk input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.err { color: var(--accent); font-weight: 600; }
+.err { color: var(--accent-fill); font-weight: 600; }   /* (second review) the darker red in light (AA on white); the same red in dark */
+[data-look="fun"] .err { color: var(--accent); }
 .ok { color: var(--ok-text); font-weight: 600; }
 .sent { max-width: 34em; }
 /* the report */
@@ -140,6 +141,15 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
+/* (071) the texts card and the name question */
+.txt { margin: 22px 0 0; max-width: 40em; }
+.txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+#callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.txt .ok { margin: 0 0 4px; }
+.ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
+.ask p { margin: 0; }
+[data-look="fun"] .ask { border: 2px solid var(--ink); }
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
 .me-pic { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
 footer { font-size: 14.5px; color: var(--muted); }
@@ -214,7 +224,7 @@ __WX_CSS__
 [data-look="fun"] .btn, [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .tile, [data-look="fun"] .subs a, [data-look="fun"] .find input,
 [data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select, [data-look="fun"] .seg label, [data-look="fun"] .chips button,
 [data-look="fun"] .wall .lockline { border-radius: 0; }
-[data-look="fun"] .btn { font-weight: 700; }
+[data-look="fun"] .btn { font-weight: 700; font-size: 19px; }   /* (second review) as the front page's red buttons: large text, so white on the poster red reads (AA) */
 [data-look="fun"] .btn.ghost { border: 2px solid var(--ink); }
 [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .subs a, [data-look="fun"] .seg label, [data-look="fun"] .chips button { border: 2px solid var(--ink); }
 [data-look="fun"] .card.soft, [data-look="fun"] .wall .lockline { border: 2px dashed var(--ink); }

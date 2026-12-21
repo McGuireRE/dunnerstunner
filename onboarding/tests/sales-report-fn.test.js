@@ -23,6 +23,7 @@ const path = require('path');
     if (fn === 'report_public_signup') return { data: { ok: true, send: true, id: SID, token: TOK, first_name: 'Robin', email: 'rb-robin@example.com', contact }, error: null };
     if (fn === 'report_public_mailed') return { data: null, error: null };
     if (fn === 'report_public_report') return args.p_token === TOK ? { data: { ok: true, first_name: 'Robin', rows: [[ID1, '1 Rb Street', 'Rbvale', '2026-12-01', 600000, 3, 120, 500, 20, 2]], groups: [], look, more: {} }, error: null } : { data: { ok: false, reason: 'closed' }, error: null };
+    if (fn === 'report_public_texts') return { data: { ok: true, mobile: '029 9999 9901', checked: false, send: null }, error: null };   // (071) a call: the mobile they gave, not checked
     if (fn === 'report_public_photos') return { data: { ok: true, photos: { [ID1]: ['sales/rb/1a.jpg', 'sales/rb/1b.jpg'], [ID2]: [] } }, error: null };
     if (fn === 'report_public_more') return { data: { ok: true, more: { address: false, timing: null, call: true }, call_new: true, id: SID, lead_id: ID2, tim_email: 'rb-agent@example.com', person: { name: 'Robin Rbtest', email: 'rb-robin@example.com', mobile: '029 9999 9901', via: 'print', tag: 'flyer', mainly: 'selling', address: '', timing: 'soon', consent: true, step: true, connected: false } }, error: null };
     return { data: null, error: { message: 'unknown' } };

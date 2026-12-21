@@ -271,7 +271,8 @@ legend { font-size: 14.5px; padding: 0; margin: 0 0 6px; }
 .chk { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; margin: 14px 0; }
 .chk input { width: 22px; height: 22px; margin: 2px 0 0; flex: none; accent-color: var(--accent); }
 .hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
-.err { color: var(--accent); font-weight: 600; }
+.err { color: var(--accent-fill); font-weight: 600; }   /* (second review) the darker red in light (AA on white); the same red in dark */
+[data-look="fun"] .err { color: var(--accent); }
 .ok { color: var(--ok-text); font-weight: 600; }
 .sent { max-width: 34em; }
 /* the report */
@@ -306,6 +307,15 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
+/* (071) the texts card and the name question */
+.txt { margin: 22px 0 0; max-width: 40em; }
+.txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+#callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
+.txt .ok { margin: 0 0 4px; }
+.ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
+.ask p { margin: 0; }
+[data-look="fun"] .ask { border: 2px solid var(--ink); }
 .note { border-left: 3px solid var(--line); padding-left: 14px; }
 .me-pic { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; float: right; margin: 0 0 8px 12px; }
 footer { font-size: 14.5px; color: var(--muted); }
@@ -387,7 +397,7 @@ html:not([data-look="fun"]) .lk-fun, html[data-look="fun"] .lk-el { display: non
 [data-look="fun"] .btn, [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .tile, [data-look="fun"] .subs a, [data-look="fun"] .find input,
 [data-look="fun"] input.t, [data-look="fun"] select.t, [data-look="fun"] .who select, [data-look="fun"] .seg label, [data-look="fun"] .chips button,
 [data-look="fun"] .wall .lockline { border-radius: 0; }
-[data-look="fun"] .btn { font-weight: 700; }
+[data-look="fun"] .btn { font-weight: 700; font-size: 19px; }   /* (second review) as the front page's red buttons: large text, so white on the poster red reads (AA) */
 [data-look="fun"] .btn.ghost { border: 2px solid var(--ink); }
 [data-look="fun"] .wall, [data-look="fun"] .card, [data-look="fun"] .subs a, [data-look="fun"] .seg label, [data-look="fun"] .chips button { border: 2px solid var(--ink); }
 [data-look="fun"] .card.soft, [data-look="fun"] .wall .lockline { border: 2px dashed var(--ink); }
@@ -893,6 +903,9 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
 //   report, read live from the Sales library each time: a suburb picker with a link per suburb (#saint-clair, #pine-hill-suburbs),
 //   per suburb its figures, a year of sales on a chart, tiles with photos, by bedrooms, and every sale; then the optional steps.
 // Where they came in: ?from=print (the printed QR code) or any other tag (?from=newsletter), online when there is none.
+// (071, onboarding/SALES-TEXTS-PLAN.md) The form asks no mobile; each name needs 2 letters, and a name that looks like initials is
+// asked about once ("Just checking"). Their report carries "Know the moment a home sells near you" (texts of sales in their suburb),
+// a text's link (?s=<code>) opens their report and checks the number, and "Ask Tim to call me" asks for a mobile when none is checked.
 (function () {
   'use strict';
   const C = window.SR_CONF || {}, MK = window.MKT, LB = window.LBX;
@@ -918,6 +931,10 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   // the person's own link: kept on this device, and taken out of the address bar (so a screenshot or a shared address never carries it)
   let token = kept.get();
   { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { token = m[1]; kept.set(token); history.replaceState(null, '', location.pathname + location.search); } }
+  // (071) a code from a text (?s=<code>): read once, and taken out of the address bar at once; start() swaps it for their own link
+  let textCode = '';
+  { const q = new URLSearchParams(location.search), s = q.get('s');
+    if (s !== null) { if (/^[A-Za-z0-9_-]{12}$/.test(s)) textCode = s; q.delete('s'); const rest = q.toString(); history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
 
   async function call(body) {
     try {
@@ -929,10 +946,19 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   // a name as a phone types it: curly apostrophes, other hyphens and a non-breaking space made plain (the database does the same)
   const cleanName = v => String(v || '').replace(/[\u2019\u2018\u02BC]/g, "'").replace(/[\u2010\u2011\u2013]/g, '-').replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
   const NAME_OK = /^\p{L}[\p{L} .'-]{0,59}$/u;
+  // (071) each name at least 2 letters (letters counted, not characters), as the door and the database count them
+  const letters = v => (String(v).match(/\p{L}/gu) || []).length;
+  // (071) looks like initials (a soft check, asked once a send): two or three capitals and no lower case ("TJ", "A J B"), or a full stop
+  const initials = v => /^\p{Lu}{2,3}$/u.test(String(v).replace(/ /g, '')) || String(v).includes('.');
+  // (071) a NZ mobile, as the door and the database read one: 02x with 7 to 9 more digits, or +642...
+  const nzMobile = v => { const d = String(v).replace(/[ ().-]/g, ''); return /^[0-9 +().-]{1,20}$/.test(String(v)) && (/^02[0-9]{7,9}$/.test(d) || /^\+642[0-9]{7,9}$/.test(d)); };
+  const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
   // one strict email shape, the same as the door's (fn/sales_report_handler.ts EMAIL_RE) and the database's (068), on the lower-cased email
   const EMAIL_OK = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
-    busy_site: 'The report is very busy just now. Please try again later today.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+    busy_site: 'The report is very busy just now. Please try again later today.',
+    off: 'Texts are not available just now.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
+    texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
   // the form stamp from "open": a page left open more than 12 hours asks for a fresh one first (the door takes one up to a day old).
   // The door also turns away a form sent under 3 seconds after its stamp was given out (a robot's speed), and a phone's autofill can
@@ -1080,37 +1106,51 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   function wall(focus) {
     const e = cur, box = $('wall'); if (!box) return;
     // a suburb chosen while typing keeps what was typed
-    const was = $('wallForm'); if (was) lastForm = Object.assign({}, lastForm, { first_name: was.elements.first_name.value, last_name: was.elements.last_name.value, email: was.elements.email.value, mobile: was.elements.mobile.value });
+    const was = $('wallForm'); if (was) lastForm = Object.assign({}, lastForm, { first_name: was.elements.first_name.value, last_name: was.elements.last_name.value, email: was.elements.email.value });
     box.innerHTML = `<div class="lockline"><b>${e ? esc(plural(e.n, 'home sale', 'home sales') + ' in ' + e.name) : 'Every sale, suburb by suburb'}</b><br>Addresses, prices and photos are free. Tell us where to send your link.</div>
       <h2 id="wallH">Where should we send your report?</h2><p class="small">It takes 20 seconds. Your link arrives by email.</p>
       <form id="wallForm" novalidate>
         <div class="split"><div><label class="f" for="fn">First name</label><input class="t" id="fn" name="first_name" autocomplete="given-name" required maxlength="60"></div>
         <div><label class="f" for="ln">Last name</label><input class="t" id="ln" name="last_name" autocomplete="family-name" required maxlength="60"></div></div>
         <label class="f" for="em">Email</label><input class="t" id="em" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
-        <label class="f" for="mo">Mobile</label><input class="t" id="mo" name="mobile" type="tel" autocomplete="tel" inputmode="tel" required maxlength="20" placeholder="021 123 4567">
         <fieldset><legend>I'm mainly (optional)</legend><div class="seg">${[['buying', 'Buying'], ['selling', 'Selling'], ['curious', 'Just curious']].map(([v, t]) => `<label><input type="radio" name="mainly" value="${v}">${t}</label>`).join('')}</div></fieldset>
         <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${esc(privacyName.split(' ')[0])}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
         <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
         <p class="err" id="wallErr" role="alert" hidden></p>
+        <div class="ask" id="nameAsk" hidden><p id="nameQ"></p><div class="row"><button class="btn ghost" type="button" id="nameFix">Fix my name</button><button class="btn" type="button" id="nameYes">Yes, that's my name</button></div></div>
         <button class="btn" type="submit" id="wallGo" style="width:100%">Email me the report</button>
         <p class="small" style="margin-top:10px">${esc(privacyName)} at McGuire Real Estate keeps your details to send you this report and to follow up about it. The market update is only sent if you say yes to it on your report.</p>
       </form>`;
-    if (lastForm) { const f = $('wallForm'); ['first_name', 'last_name', 'email', 'mobile'].forEach(k => { f.elements[k].value = lastForm[k] || ''; }); }
-    $('wallForm').addEventListener('submit', async ev => {
-      ev.preventDefault();
-      const f = ev.target, err = $('wallErr'), go = $('wallGo');
-      const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(), mobile: f.elements.mobile.value.trim(),
+    if (lastForm) { const f = $('wallForm'); ['first_name', 'last_name', 'email'].forEach(k => { f.elements[k].value = lastForm[k] || ''; }); }
+    // (071) the name question: asked once a send, when a name looks like initials. "Yes" sends the names as typed.
+    let nameOk = '';
+    $('nameFix').addEventListener('click', () => { $('nameAsk').hidden = true; $('fn').focus(); });
+    // (review) the send itself, so "Yes, that's my name" works where requestSubmit() is missing (iOS Safari before 16)
+    const send = async () => {
+      const f = $('wallForm'), err = $('wallErr'), go = $('wallGo');
+      const v = { action: 'signup', first_name: cleanName(f.elements.first_name.value), last_name: cleanName(f.elements.last_name.value), email: f.elements.email.value.trim(),
         mainly: (f.querySelector('input[name="mainly"]:checked') || {}).value || '', wants: f.elements.wants.checked, via, tag, stamp: '', website: f.elements.website.value };
       const miss = !v.first_name || !v.last_name ? 'Please add your first and last name' : !NAME_OK.test(v.first_name) || !NAME_OK.test(v.last_name) ? 'Please check your name: letters only'
-        : (v.email.length > 254 || !EMAIL_OK.test(v.email.toLowerCase())) ? 'Please check your email address' : !/[0-9]{7}/.test(v.mobile.replace(/\D/g, '')) ? 'Please add your mobile number' : '';
+        : letters(v.first_name) < 2 || letters(v.last_name) < 2 ? 'Please write your first and last name in full'
+        : (v.email.length > 254 || !EMAIL_OK.test(v.email.toLowerCase())) ? 'Please check your email address' : '';
+      $('nameAsk').hidden = true;
       if (miss) { err.textContent = miss; err.hidden = false; return; }
-      err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      err.hidden = true;
+      if ((initials(v.first_name) || initials(v.last_name)) && nameOk !== v.first_name + '\n' + v.last_name) {
+        $('nameQ').innerHTML = `<b>Just checking: is "${esc(v.first_name + ' ' + v.last_name)}" your full name?</b>`;
+        $('nameAsk').hidden = false; $('nameYes').focus();
+        return;
+      }
+      nameOk = '';
+      go.disabled = true; go.textContent = 'Sending…';
       v.stamp = await freshStamp();
       const j = await call(v);
       go.disabled = false; go.textContent = 'Email me the report';
       if (!j || j.ok !== true) { err.textContent = sorry(j); err.hidden = false; return; }
       lastForm = v; sent(v);
-    });
+    };
+    $('wallForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
+    $('nameYes').addEventListener('click', () => { const f = $('wallForm'); nameOk = cleanName(f.elements.first_name.value) + '\n' + cleanName(f.elements.last_name.value); $('nameAsk').hidden = true; send(); });
     if (focus) { $('wallBand').scrollIntoView({ block: 'start' }); }
   }
   function sent(v) {
@@ -1153,8 +1193,9 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
     const figs = [[D.R.length.toLocaleString('en-NZ'), 'homes sold across Dunedin in the past year'], [money(DMED), 'home median across Dunedin'], [String(E.length), 'suburbs and areas with sales'], [days.length ? Math.round(med(days)) + ' days' : 'n/a', 'median time to sell']];
     main.innerHTML = `<section class="band"><div class="wrap"><p class="lede">${D.first_name ? 'Hi ' + esc(D.first_name) + '. ' : ''}Pick a suburb to see every home that sold there over the 12 months to ${esc(longDate(D.to))}: the key figures, a chart of prices, the most recent sales with photos, and the full list.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
+      <div id="txCard"></div>
       ${subList(e => plural(e.R.length, 'sale', 'sales') + (e.R.length > 2 ? ' · median ' + money(med(e.R.map(x => x.p))) : '') + (e.note ? ' · ' + esc(e.note) : ''))}</div></section>`;
-    wireFind();
+    wireFind(); textsCard();
   }
   function suburb(e) {
     cur = e; showAll = false; scale(e); sel = { type: 'recent', key: 'recent' }; $('pick').value = e.slug;
@@ -1171,6 +1212,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
     main.innerHTML = `<section class="band"><div class="wrap">
       <p class="lede">Every home that sold in ${esc(nm)} over the 12 months to ${esc(longDate(D.to))}${multi ? ' (' + esc(e.subs.join(', ')) + ', counted together because buyers treat them as one market)' : ''}. The most recent sales are picked out, and you can switch to any price band.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
+      <div id="txCard"></div>
       <div id="chart" style="margin-top:22px"></div><p class="saleat" id="saleAt" role="status" aria-live="polite"></p>
     </div></section>
     <section class="band alt"><div class="wrap">
@@ -1191,7 +1233,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       <p class="small" style="max-width:44em">Newest first. The sales picked out above carry a red edge.</p>
       <details id="allD"${R.length <= 60 ? ' open' : ''}><summary>All ${R.length} sales</summary><div class="scroll"><table class="t" id="tAll"></table></div></details>
     </div></section>`;
-    feature();
+    feature(); textsCard();
     // the suburb looked at is noted on their sign-up (Tim's "Suburbs looked at"), once a visit
     if (!seenSuburb.has(e.slug)) { seenSuburb.add(e.slug); photos([], e.slug); }
   }
@@ -1226,6 +1268,79 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
     if (!j || j.ok !== true) { ids.forEach(id => { P[id] = []; }); }
     else ids.forEach(id => { P[id] = Array.isArray(j.photos && j.photos[id]) ? j.photos[id] : []; });
     if (cur && ids.length) ids.forEach(id => { const el = document.querySelector(`#tiles [data-id="${CSS.escape(id)}"]`), x = cur.R.find(r => r.id === id); if (el && x) el.closest('.tile').outerHTML = tileHtml(x); });
+  }
+
+  /* ───────── (071) "Know the moment a home sells near you" ───────── */
+  // The card under the headline figures: not asked (a suburb, their mobile, the button and the consent words the database keeps),
+  // waiting (texted, the link in the text turns it on), on (with "Change suburb" and "Stop texts"), stopped (the button again).
+  // Shown only when the door says texts are on (the switch, and texting set up). Nothing here is ever sent without their tap.
+  // (second review) While texts are off, someone whose texts are on or waiting still sees the card's "Stop texts" (only that). A first
+  // text that didn't go (texted false): the form again, with "We couldn't send the text. Please try again." A number this request
+  // texted before (already texted): no second text, "We've already texted that number. Tap the link in that text to turn it on." A number
+  // that asked us to stop says so on the card.
+  const TX_RETRY = 'We couldn\'t send the text. Please try again.', TX_AGAIN = 'We\'ve already texted that number. Tap the link in that text to turn it on.';
+  let txEdit = false, txAlready = false, txStoppedNow = false;
+  function textsCard(msg) {
+    const box = $('txCard'), T = D.texts || {};
+    if (!box) return;
+    const st = T.state;
+    if (T.on !== true) {
+      const h = T.ask && T.ask.heading ? `<h3>${esc(T.ask.heading)}</h3>` : '';
+      if (h && (st === 'on' || st === 'waiting')) {
+        box.innerHTML = `<div class="card txt" id="txBox">${h}${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}<div class="row"><button class="btn ghost" type="button" id="txStop">Stop texts</button></div></div>`;
+        $('txStop').addEventListener('click', async () => {
+          $('txStop').disabled = true;
+          const j = await call({ action: 'texts', token, stop: true });
+          if (j && j.texts) D.texts = j.texts;
+          if (!j || j.ok !== true) return textsCard(sorry(j));
+          txStoppedNow = true; textsCard();
+        });
+      } else box.innerHTML = h && txStoppedNow && st === 'stopped' ? `<div class="card txt" id="txBox">${h}<p class="ok" role="status">Texts are off.</p></div>` : '';
+      return;
+    }
+    if (!T.ask || !T.ask.button) { box.innerHTML = ''; return; }
+    const A = T.ask, failed = st === 'waiting' && T.texted === false, pickFor = T.suburb || (cur && cur.name) || '';
+    if (failed && !msg) msg = TX_RETRY;
+    const select = `<label class="f" for="txSub">Your suburb</label><select class="t" id="txSub">${E.map(e => `<option value="${esc(e.name)}"${e.name === pickFor ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select>`;
+    const ask = (more) => `${select}
+      <label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.mobile || '')}">
+      ${more || ''}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
+      <div class="row"><button class="btn" type="button" id="txGo">${esc(A.button)}</button></div>
+      <p class="fine">${esc(A.words)}</p>`;
+    let inner;
+    if (st === 'on' && !txEdit) {
+      inner = `<p class="ok" role="status">Texts on for ${esc(T.suburb)}.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+        <div class="row"><button class="btn ghost" type="button" id="txChange">Change suburb</button><button class="btn ghost" type="button" id="txStop">Stop texts</button></div>`;
+    } else if (st === 'on') {
+      inner = `${select}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
+        <div class="row"><button class="btn" type="button" id="txSave">Save</button><button class="btn ghost" type="button" id="txCancel">Cancel</button></div>`;
+    } else if (st === 'waiting' && !txEdit && !failed) {
+      inner = `<p class="ok" role="status">${txAlready ? esc(TX_AGAIN) : 'We\'ve texted you. Tap the link in the text to turn it on.'}</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+        <p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>`;
+    } else {
+      inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
+    }
+    box.innerHTML = `<div class="card txt" id="txBox"><h3>${esc(A.heading)}</h3>${inner}</div>`;
+    const go = async (body, btn) => {
+      if (btn) btn.disabled = true;
+      const j = await call(Object.assign({ action: 'texts', token }, body));
+      if (j && j.texts) D.texts = j.texts;
+      txAlready = !!(j && j.ok === true && j.already_texted === true);
+      // (review) a first text that didn't go: only the failure, with the form to try again (never "We've texted you" above it)
+      if (!j || j.ok !== true) { if (btn) btn.disabled = false; if (D.texts && D.texts.state === 'waiting') txEdit = true; textsCard(sorry(j)); return; }
+      txEdit = false; textsCard();
+      const h = $('txBox'); if (h) h.querySelector('[role="status"]')?.setAttribute('tabindex', '-1');
+    };
+    if ($('txGo')) $('txGo').addEventListener('click', () => {
+      const mo = $('txMo').value.trim();
+      if (!nzMobile(mo)) { const e = $('txErr'); e.textContent = MOBILE_BAD; e.hidden = false; $('txMo').focus(); return; }
+      go({ suburb: $('txSub').value, mobile: mo }, $('txGo'));
+    });
+    if ($('txSave')) $('txSave').addEventListener('click', () => go({ suburb: $('txSub').value, mobile: '' }, $('txSave')));
+    if ($('txChange')) $('txChange').addEventListener('click', () => { txEdit = true; textsCard(); $('txSub').focus(); });
+    if ($('txCancel')) $('txCancel').addEventListener('click', () => { txEdit = false; textsCard(); });
+    if ($('txAgain')) $('txAgain').addEventListener('click', () => { txEdit = true; textsCard(); $('txMo').focus(); });
+    if ($('txStop')) $('txStop').addEventListener('click', () => go({ stop: true }, $('txStop')));
   }
 
   /* ───────── the optional steps ───────── */
@@ -1266,10 +1381,28 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       if (!j.ok) { $('updYes').disabled = false; $('updErr').textContent = sorry(j); $('updErr').hidden = false; return; }
       D.more = j.more || D.more; moreSteps();
     });
-    if ($('callMe')) $('callMe').addEventListener('click', async () => {
-      $('callMe').disabled = true; const j = await more({ call: true });
-      if (!j.ok) { $('callMe').disabled = false; $('callErr').textContent = sorry(j); $('callErr').hidden = false; return; }
+    // (071) with no checked mobile, the button first asks for one (Tim gets it, and it is texted once with their report's link)
+    const callGo = async (mobile) => {
+      const btn = $('callGo') || $('callMe'); btn.disabled = true;
+      const j = await more(mobile === undefined ? { call: true } : { call: true, mobile });
+      if (!j.ok) { btn.disabled = false; $('callErr').textContent = sorry(j); $('callErr').hidden = false; return; }
+      // (second review) the call's own number: never the sold texts' (the card is not changed by a call)
+      if (j.mobile && D.texts) { D.texts.call_mobile = j.mobile.mobile; D.texts.call_checked = j.mobile.checked === true; }
       D.more = j.more || D.more; moreSteps();
+    };
+    if ($('callMe')) $('callMe').addEventListener('click', () => {
+      const T = D.texts || {};
+      if (T.call_checked === true) return callGo();
+      $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${esc(privacyName.split(' ')[0])} can call you</label>
+        <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.call_mobile || T.mobile || '')}">
+        ${T.on === true && T.ask && T.ask.call_words ? `<p class="fine" id="callWords">${esc(T.ask.call_words)}</p>` : ''}
+        <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${esc(privacyName.split(' ')[0])} to call me</button>`;
+      $('callMo').focus();
+      $('callGo').addEventListener('click', () => {
+        const mo = $('callMo').value.trim();
+        if (!nzMobile(mo)) { $('callErr').textContent = MOBILE_BAD; $('callErr').hidden = false; $('callMo').focus(); return; }
+        $('callErr').hidden = true; callGo(mo);
+      });
     });
   }
   // (seventh review) "busy": the rows of Tim's records it changes were in use just then (Tim working on the same lead), and nothing was
@@ -1317,6 +1450,14 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
 
   /* ───────── start ───────── */
   async function start() {
+    // (071) a code from a text: swapped for their own link, kept on this device as the emailed link is. A code that isn't live any
+    // more: the link already kept here, or the open page.
+    let note = '';
+    if (textCode) {
+      const j = await call({ action: 'text_open', code: textCode });
+      if (j && j.ok === true && /^[A-Za-z0-9_-]{43}$/.test(j.token || '')) { token = j.token; kept.set(token); }
+      else if (!token) note = j && j.reason === 'closed' ? 'That text link has expired. Ask for your report below and it comes straight to your email.' : sorry(j);
+    }
     if (token) {
       let j = await call({ action: 'report', token });
       if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'report', token }); }   // (seventh review) as the steps do
@@ -1325,7 +1466,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`;
       return;
     }
-    open('');
+    open(note);
   }
   async function open(note) {
     const j = await call({ action: 'open' });
