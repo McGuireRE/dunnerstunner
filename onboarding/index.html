@@ -22392,7 +22392,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return `<section class="card tight ld-person" id="ppCard" data-contact="${esc(c.id)}">
       <h2>${o.page ? 'Contact' : 'Person to connect with'} ${qm('One person record, shared by Leads and People. Every way to reach them is marked given or found. Nothing here sends anything.')}</h2>
       <div class="pf-facts">
-        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)} <button class="btn link" type="button" id="ppNameBtn" aria-expanded="false" aria-controls="ppNameBox">Change name</button></span></div>
+        <div class="pf-fact w"><span class="k">Name</span><span class="v">${o.page ? `<span translate="no">${esc(c.name || 'Name not known')}</span>` : plink('people/' + c.id, `<span translate="no">${esc(c.name || 'Name not known')}</span>`)} <button class="btn link" type="button" id="ppNameBtn" aria-expanded="false" aria-controls="ppNameBox">${c.name ? 'Change name' : 'Add name'}</button></span></div>
         <div class="pf-fact"><span class="k">Relationship</span><span class="v" id="ppRel">${esc(LEAD_REL[c.relationship] || 'Contact')}</span></div>
         <div class="pf-fact"><span class="k">Temperature</span><span class="v" id="ppTemp">${esc(LEAD_TEMP[c.temperature] || 'Dormant')}</span></div>
         ${(c.methods || []).map(m => `<div class="pf-fact w" data-method="${esc(m.id)}"><span class="k">${esc(mkind(m))}</span><span class="v" translate="no">${esc(m.value)} <span class="small ld-how">${how(m)}${m.opted_out ? ' · Opted out' : ''}</span>${['lead', 'tim'].includes(m.source) ? ` <button class="btn link ld-rm" type="button" data-mrm="${esc(m.id)}">Remove</button>` : ''}</span>${o.lead && m.kind === 'email' && m.got === 'found' ? '<span class="small ld-hint">Found, not given. Call, letter or message first.</span>' : ''}${m.got === 'found' ? ` <button class="btn link ld-given" type="button" data-mgiven="${esc(m.id)}">They've given me this now</button>` : ''}</div>`).join('')}
@@ -22468,15 +22468,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const num = v => String(v || '').replace(/[$,\s]/g, '');
     // Tim changes the name on the person record only (agent_contact_save {name}); what they typed on the report stays as typed
     const nb = $('#ppNameBtn'), nbox = $('#ppNameBox'), nin = $('#ppName'), nsv = $('#ppNameSave');
-    const nameShut = () => { if (!nbox) return; nbox.hidden = true; nb.setAttribute('aria-expanded', 'false'); nb.hidden = false; };
+    const nameShut = () => { if (!nbox) return; atBtn(nsv, ''); nbox.hidden = true; nb.setAttribute('aria-expanded', 'false'); nb.hidden = false; };
     if (nb && nbox) {
-      nb.addEventListener('click', () => { nbox.hidden = false; nb.hidden = true; nb.setAttribute('aria-expanded', 'true'); nin.focus(); nin.select(); });
+      nb.addEventListener('click', () => { atBtn(nsv, ''); atBtn(nb, ''); nbox.hidden = false; nb.hidden = true; nb.setAttribute('aria-expanded', 'true'); nin.focus(); nin.select(); });
       $('#ppNameCancel').addEventListener('click', () => { nin.value = c.name || ''; nameShut(); });
       nsv.addEventListener('click', async () => {
         const nm = nin.value.replace(/\s+/g, ' ').trim();
         if (!nm) return atBtn(nsv, 'Add their name first.', 'err');
         if (nm === (c.name || '')) return nameShut();
-        if (await leadCall(nsv, 'agent_contact_save', { p_contact: c.id, p: { name: nm } })) Promise.resolve(redraw()).then(() => toastOnly('Name saved.')); });   // shown as a note, not on the button: the shut field is gone after the redraw
+        if (await leadCall(nsv, 'agent_contact_save', { p_contact: c.id, p: { name: nm } })) Promise.resolve(redraw()).then(() => atBtn($('#ppNameBtn'), 'Name saved.', 'ok')); });   // shown at the redrawn Change name button (the shut field is gone after the redraw)
     }
     const ms = $('#ppMSave'); if (ms) ms.addEventListener('click', async () => {
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
