@@ -329,3 +329,29 @@ Review round 3 fixes (21 December 2026; 072 still NOT applied). Each has a rollb
   record; its control (no key) lets both pass.
 - Not changed: the other Undo refusals (an email the file took up since, "They already have this", someone archived since, a property in
   Removed) can still be offered and then refused in their own words.
+
+Review round 4 fixes (21 December 2026; 072 still NOT applied). Each has a rollback check on the stand-in (a control run with the round 3
+072 fails 7 of the new checks; the rest are set-ups and the "danger" proofs, true either way), a mock rule, and where the page shows it, a
+browser check. Marked "(review 4)" in 072.
+- 1 and 2, an emptied legal name: contact_legal_on_file now counts exactly the rows whose next save fills an empty legal name again,
+  matching live's triggers (person_link_pp, person_link_after on lawyer_links, person_link_ap; read 21 December 2026): a current property
+  file row (role not former, the file not removed, a doubted one too) not from an appraisal (coalesce(name_from, source, '')); their
+  lawyer details (a lawyer link linked to them, the file not removed; never informal, it fires on a change of the lawyer's name, email,
+  firm or phone); an unsigned agreement_people row linked to them on an agreement not countersigned, ended or cancelled (as
+  contact_ap_open). Each only with a name of one person, spaces taken as person_link takes them: a row with an empty (or spaces only, or
+  two people's) legal name never counts, so Tim can clear a legal name he typed. The same rows for an edit and an Undo (its signature is
+  now (uuid, jsonb): the copies an Undo puts back). The refusal names the place: "Their legal name is on the property file for <address>
+  / their lawyer details for <address> / the agreement for <address>. Change it to the right name instead of clearing it." Checks: the
+  reviewer's lawyer case (the danger shown in a block undone at once, then the refusal); Ann on a sent agreement (her property file row
+  made former so the agreement is named); Hal on an ended agreement can be cleared; Gus's typed legal name cleared over an appraisal row
+  with no legal name and staying clear through that row's next save; spaces only and two people's names don't count; name_from '' with
+  source 'appraisal' counts.
+- 3: contact_change_can_undo is also false for taking someone off people around them who is archived now, so no Undo shows; one sent
+  anyway still answers "They're archived now ...". The comment on agent_person_change_undo now lists which refusals can_undo checks and
+  which only Undo itself does.
+- 4: the mock's contact_legal_on_file, and its person_link_pp mirror in sharedSync, take name_from '' as SQL's coalesce does (only null
+  falls through to source).
+- Known edges, not changed: a SIGNED agreement_people row still runs person_link_ap on a change of its name to call them or phone (the
+  signing guard allows those), which would fill an emptied legal name; it is not counted, as the review asked (agreements in progress
+  only); whether anything saves those on a signed row today was not checked. Nothing in the portal or the edge functions changes a lawyer
+  link's name, email, firm or phone after it is made (only emailed_at and email_error), though Tim's own access could.
