@@ -2,7 +2,7 @@
 -- (onboarding/CONTACT-PROFILES-PLAN.md). Tim, 21 December 2026: 3:27pm "it looks like all contacts need the upgrade so that they are fully
 -- editable and have a full profile"; 8:25pm "All as recommended.  Build it"; 8:34pm card "Start now, on its own branch". Written and
 -- tested on the local stand-in only (tests/contact-profiles-rollback.js, tests/contact-profiles-race.js); NOT applied. Review fixes of
--- 21 December 2026 marked "(review)".
+-- 21 December 2026 marked "(review)", the second round's "(review 2)".
 --
 -- Additive. Nothing is dropped and no stored row changes:
 --   crm_contacts            three new nullable columns: how_met (checked list), met_on, how_met_note (200 at most).

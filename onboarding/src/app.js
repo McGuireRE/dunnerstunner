@@ -11342,7 +11342,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="ppMValue">Details</label><input type="text" id="ppMValue" maxlength="300" autocomplete="off">
         <div class="chip-row" role="radiogroup" aria-label="Given or found"><label class="chip"><input type="radio" name="ppMGot" value="given" checked>They gave it</label><label class="chip"><input type="radio" name="ppMGot" value="found">I found it</label></div>
         <label class="f" for="ppMWhere">Where you found it <span class="opt">(if found)</span></label><input type="text" id="ppMWhere" maxlength="200">
-        <div class="toolbar"><button class="btn primary" type="button" id="ppMSave">Add</button></div></details>
+        <div class="toolbar"><button class="btn primary" type="button" id="ppMSave">Add</button></div><p class="small" id="ppMWho" hidden></p></details>
       <details class="pf-edit" id="ppEdit"><summary>Notes and what they want</summary>
         <label class="f" for="ppNotes">Notes on them</label><textarea id="ppNotes" rows="3" maxlength="20000">${esc(c.notes || '')}</textarea>
         <h3>If selling</h3><div class="row2 stack"><div><label class="f" for="ppMot">Motivation</label><input type="text" id="ppMot" maxlength="1000" value="${esc(ws.motivation || '')}"></div><div><label class="f" for="ppTime">Timeframe</label><input type="text" id="ppTime" maxlength="200" value="${esc(ws.timeframe || '')}"></div></div>
@@ -11420,6 +11420,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         return { id: e.id, at: e.at, version: +((e.detail || {}).version) || (s && s.version) || 1, who: apWho(s, e.actor), email: e.actor, address: (pr && pr.address) || '' }; });
     } catch (_) { return []; }
   }
+  // 072: a refusal's "person:<id>" (an email on someone else's record, a doubt) and the link to their page it gives, under the refusal
+  const ppPersonOf = e => { const m = e && /^person:([A-Za-z0-9_-]{1,64})$/.exec(String(e.details || '')); return m ? m[1] : null; };
+  const ppWhoLink = el => { const id = ppPersonOf(leadCall.last); if (!el) return; el.hidden = !id; el.innerHTML = id ? plink('people/' + id, 'Open their page') : ''; };
   function profPersonWire(c, redraw) {
     if (!c) return;
     const num = v => String(v || '').replace(/[$,\s]/g, '');
@@ -11427,6 +11430,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ms = $('#ppMSave'); if (ms) ms.addEventListener('click', async () => {
       const got = ($('input[name="ppMGot"]:checked') || {}).value || 'given';
       const r = await leadCall(ms, 'agent_contact_method', { p_contact: c.id, p: { kind: $('#ppMKind').value, label: $('#ppMLabel').value.trim(), value: $('#ppMValue').value.trim(), got, where: got === 'found' ? $('#ppMWhere').value.trim() : '' } });
+      ppWhoLink($('#ppMWho'));   // (review 2) an email on someone else's record: the link to them
       if (r) redraw(r.kept_found ? 'You already have this as found. It stays found until you mark it given.' : 'Added.'); });
     // (third review) the one way a found avenue becomes given: Tim says so, on that avenue
     $$('[data-mgiven]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_contact_method', { p_contact: c.id, p: { given_now: true, id: b.dataset.mgiven } })) redraw('Marked given.'); }));
@@ -11452,8 +11456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mkind = m => m.kind === 'social' && m.label ? m.label : lbl(LEAD_MKIND, m.kind);
     const said = (key, msg) => Promise.resolve(redraw()).then(() => { const b = $(`#ppCard [data-pen="${key}"]`); if (b) atBtn(b, msg, 'ok'); else toast(msg); });
     const copiedMsg = (list, verb) => (list || []).length ? `${verb}. Also changed on the property file for ${andList(list)}.` : verb + '.';
-    const personOf = e => { const m = e && /^person:([A-Za-z0-9_-]{1,64})$/.exec(String(e.details || '')); return m ? m[1] : null; };   // a refusal's "person:<id>"
-    const whoLink = el => { const e = leadCall.last, m = personOf(e) && [0, personOf(e)]; if (!el) return; el.hidden = !m; el.innerHTML = m ? plink('people/' + m[1], 'Open their page') : ''; };
+    const personOf = ppPersonOf, whoLink = ppWhoLink;   // a refusal's "person:<id>", and the link to them
     const bar = (id, extra) => `<div class="toolbar"><button class="btn primary" type="button" id="${id}">Save</button>${extra || ''}<button class="btn link" type="button" data-edcancel>Cancel</button></div>`;
     const chips = (name, list, cur, label) => `<div class="chip-row" role="radiogroup" aria-label="${esc(label)}">${list.map(([k, t]) => `<label class="chip"><input type="radio" name="${name}" value="${k}"${cur === k ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>`;
     const picked = (box, name) => (box.querySelector(`input[name="${name}"]:checked`) || {}).value || '';
@@ -11463,7 +11466,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const askHTML = (r, yes) => { const files = (r.places || []).length > 0;
       const q = files ? `Change the email ${whoUses} for their property pages? Emails and new sign-in links will go to the new address. If they've already signed in with the old one, that sign-in still works.${r.answers ? ' Their answers to your questions will open with the new address, not the old one.' : ''} Nothing is sent to them.`
         : `Change the email ${whoUses} to see their answers to your questions? From now on they open with the new address, not the old one. Nothing is sent to them.`;
-      return `<div class="card note tight pp-ask"><p class="small" style="margin:0 0 6px">${q}</p>${r.sent_appraisal ? '<p class="small" style="margin:0 0 6px">An appraisal you sent to the old email won\'t open after this. Send it again if they still need it.</p>' : ''}<div class="toolbar" style="margin:0"><button class="btn primary" type="button" ${yes}>Yes, change it</button><button class="btn link" type="button" data-askno="1">Cancel</button></div></div>`; };
+      // (review 2) a place whose row may be someone else's ("The same email belongs to more than one person") keeps the old email
+      const kept = (r.skipped || []).map(a => `<li><span translate="no">${esc(a)}</span>: we're not sure that's them, so it stays as it is.</li>`).join('');
+      return `<div class="card note tight pp-ask"><p class="small" style="margin:0 0 6px">${q}</p>${kept ? `<ul class="small pp-askkept" style="margin:0 0 6px;padding-left:18px">${kept}</ul>` : ''}${r.sent_appraisal ? '<p class="small" style="margin:0 0 6px">An appraisal you sent to the old email won\'t open after this. Send it again if they still need it.</p>' : ''}<div class="toolbar" style="margin:0"><button class="btn primary" type="button" ${yes}>Yes, change it</button><button class="btn link" type="button" data-askno="1">Cancel</button></div></div>`; };
     let open = null;
     const shut = () => { if (!open) return null; const p = open.pen; open.box.remove(); p.setAttribute('aria-expanded', 'false'); open = null; return p; };
     const edit = (pen, html, wire) => {
@@ -11586,7 +11591,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (await leadCall(b, 'agent_person_around', { p_contact: c.id, p: { remove: true, id: b.dataset.arrm } })) Promise.resolve(redraw()).then(() => { const g = $('#ppArGo'); if (g) atBtn(g, 'Taken off people around them.', 'ok'); }); }));
     // the Changes fold: Undo (a sign-in email asks again first); the fold stays open after, with what was done
     const undo = async (b, confirm) => { const id = b.dataset.undo;
-      const r = await leadCall(b, 'agent_person_change_undo', { p_change: id, p_confirm: !!confirm }, 'Undoing...'); if (!r) return;
+      const r = await leadCall(b, 'agent_person_change_undo', { p_change: id, p_confirm: !!confirm }, 'Undoing...');
+      if (!r) { const li = b.closest('li'); if (!li) return;   // (review 2) an email now on someone else's record: the link to them, under the refusal
+        let w = li.querySelector('.pp-chwho'); if (!w) { w = document.createElement('p'); w.className = 'small pp-chwho'; li.appendChild(w); } whoLink(w); return; }
       if (r.needs_confirm) { atBtn(b, ''); const li = b.closest('li'); let a = li.nextElementSibling;
         if (!a || !a.classList.contains('pp-chask')) { a = document.createElement('li'); a.className = 'pp-chask'; li.insertAdjacentElement('afterend', a); }
         a.innerHTML = askHTML(r, `data-undo="${esc(id)}" data-undoyes="1"`);

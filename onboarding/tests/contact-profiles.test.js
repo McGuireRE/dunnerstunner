@@ -5,7 +5,9 @@
 // sign-in email's removal, an agreement in progress, a joint legal name), Main and Opted out, temperature, how you met, emails from
 // you, adding and removing someone around them (from People, someone new, a doubt refused with the person offered), the Changes fold
 // with Undo (copies put back, the sign-in confirm again) and its refusal, the lead page's line to their page, no sideways scroll, and
-// signed paperwork and signature pads untouched. Screenshots: tests/out/contact_profiles_*.
+// signed paperwork and signature pads untouched. Review round 2: an email on someone else's record refused for an add and for the Undo of
+// a removal (each with the link to them), the Undo of taking off someone archived since refused, and an email copy leaving a row whose
+// link waits on "The same email belongs to more than one person" (the question says so). Screenshots: tests/out/contact_profiles_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -308,6 +310,37 @@ const seed = () => ({
         expect((await p.evaluate(() => [...document.querySelectorAll('#ppChanges .btn-note')].map(n => n.textContent).join('|'))).includes('This email is now used for their property pages. Change it there, or edit it here instead of undoing.')
           && (await db()).crm_contact_methods.find(x => x.id === le2).value === 'lee.new@example.nz' && !(await p.$('.pp-chask')), S + 'its Undo is refused in place, no question asked, nothing changed (review)'); }
 
+      // ── (review 2) an email on someone else's record: the add is refused with a link to them; so is the Undo of a removal; the Undo of
+      // taking off someone archived since is refused ──
+      const setDb = f => p.evaluate(fs => { const d = JSON.parse(localStorage.getItem('mockdb')); (0, eval)('(' + fs + ')')(d); localStorage.setItem('mockdb', JSON.stringify(d)); }, f.toString());
+      const chNote = () => p.evaluate(() => [...document.querySelectorAll('#ppChanges .btn-note')].filter(n => !n.hidden).map(n => n.textContent).join('|'));
+      await go('people/C4');
+      await p.click('#ppAddM > summary'); await p.selectOption('#ppMKind', 'email'); await p.fill('#ppMValue', 'Pat@Example.nz'); await p.click('#ppMSave'); await p.waitForTimeout(400);
+      expect((await txt('#ppAddM')).includes("That email is on Pat Doubt's record") && await p.$eval('#ppMWho a', a => a.getAttribute('data-plink')).catch(() => '') === 'people/C5'
+        && !(await db()).crm_contact_methods.some(x => x.contact_id === 'C4' && x.value_norm === 'pat@example.nz'), S + 'review 2: adding an email on someone else\'s record is refused, with a link to them: ' + await txt('#ppAddM'));
+      expect(!(await side()), S + 'review 2: the add refused, no sideways scroll');
+      r1 = await rpc('agent_contact_method', { p_contact: 'C4', p: { kind: 'email', value: 'lee.three@example.nz', got: 'given' } }); const le3 = r1.data.id;
+      await rpc('agent_contact_method', { p_contact: 'C4', p: { remove: true, id: le3 } });
+      r1 = await rpc('agent_contact_method', { p_contact: 'C3', p: { kind: 'email', value: 'lee.three@example.nz', got: 'given' } });
+      expect(!r1.error, S + 'review 2: once Lee no longer has it, Kiri may be given it');
+      await go('people/C4'); await p.click('#ppChanges > summary');
+      const l3Row = await p.$('#ppChanges li:has-text("Removed email lee.three@example.nz") [data-undo]');
+      expect(!!l3Row, S + 'review 2: the removal shows Undo');
+      if (l3Row) { await l3Row.click(); await p.waitForTimeout(400);
+        expect((await chNote()).includes("That email is on Kiri Walker's record") && await p.$eval('#ppChanges .pp-chwho a', a => a.getAttribute('data-plink')).catch(() => '') === 'people/C3'
+          && !(await db()).crm_contact_methods.some(x => x.contact_id === 'C4' && x.value_norm === 'lee.three@example.nz'), S + 'review 2: its Undo is refused, with a link to Kiri, nothing put back: ' + await chNote());
+        expect(!(await side()), S + 'review 2: the Undo refused, no sideways scroll'); }
+      await rpc('agent_person_around', { p_contact: 'C4', p: { as: 'neighbour', contact_id: 'C5' } });
+      d = await db(); const patRel = d.crm_relationships.find(x => x.from_contact_id === 'C4' && x.to_contact_id === 'C5' && x.relationship === 'neighbour');
+      await rpc('agent_person_around', { p_contact: 'C4', p: { remove: true, id: patRel.id } });
+      await setDb(d => { d.crm_contacts.find(x => x.id === 'C5').archived_at = new Date().toISOString(); });
+      await go('people/C4'); await p.click('#ppChanges > summary');
+      const patRow = await p.$('#ppChanges li:has-text("Taken off people around them: Pat Doubt (neighbour)") [data-undo]');
+      expect(!!patRow, S + 'review 2: taking Pat off shows Undo');
+      if (patRow) { await patRow.click(); await p.waitForTimeout(400);
+        expect((await chNote()).includes("They're archived now. Bring them back from People's Archived fold first.") && !(await db()).crm_relationships.some(x => x.id === patRel.id), S + 'review 2: its Undo, Pat archived since, is refused: ' + await chNote()); }
+      await setDb(d => { d.crm_contacts.find(x => x.id === 'C5').archived_at = null; });
+
       // ── (review) a name made of markup characters shows as text everywhere: the tile, the typed-name note, Changes, the around list ──
       const noTags = sel => p.evaluate(s => !document.querySelector(s + ' b, ' + s + ' i, ' + s + ' u, ' + s + ' img'), sel);
       await go('people/C7');
@@ -336,6 +369,22 @@ const seed = () => ({
       expect(await noteAt('m:M4', 'Saved. Also changed on the property file for ' + PB2 + '.') && (await db()).property_people.find(x => x.id === 'PP2').email === 'aroha.b@example.nz', S + 'lead page: saved with its copy');
       expect(!(await side()), S + 'lead page: no sideways scroll');
       await p.screenshot({ path: 'contact_profiles_lead_' + scheme + '.png', fullPage: true });
+
+      // ── (review 2) an email copy leaves a row whose link waits on "The same email belongs to more than one person", and the question says so ──
+      const ins2 = await p.evaluate(() => window.supabase.createClient('x', 'y').from('property_people').insert({ id: 'PP10', property_id: 'P3', position: 2, legal_name: 'Aroha Bennett', pref_name: '', email: 'aroha.b@example.nz', phone: '', role: 'owner', source: 'agent', name_from: 'agent' }));
+      d = await db();
+      expect(!(ins2 && ins2.error) && d.person_links.some(x => x.source === 'property_people' && x.source_id === 'PP10' && x.contact_id === 'C2'), S + 'review 2: a second file row on Aroha');
+      await setDb(d => { Object.assign(d.person_links.find(x => x.source === 'property_people' && x.source_id === 'PP10'), { doubt: 'The same email belongs to more than one person. Check this is the right one.', doubt_contact_id: 'C3', resolved_at: null }); });
+      await go('people/C2');
+      await pen('Change email aroha.b@example.nz'); await p.fill('#ppMEVal', 'aroha.c@example.nz'); await p.click('#ppMESave'); await p.waitForSelector('#ppMEYes');
+      expect((await txt('#ppMEAsk .pp-askkept')) === PC + ": we're not sure that's them, so it stays as it is." && !(await txt('#ppMEAsk .pp-askkept')).includes(PB2), S + 'review 2: the question says the doubted place stays as it is: ' + await txt('#ppMEAsk'));
+      expect(!(await side()), S + 'review 2: the question, no sideways scroll');
+      await p.screenshot({ path: 'contact_profiles_doubtkept_' + scheme + '.png', fullPage: true });
+      await p.click('#ppMEYes');
+      expect(await noteAt('m:M4', 'Saved. Also changed on the property file for ' + PB2 + '.'), S + 'review 2: saved, copied to the other place only: ' + await said('#ppCard'));
+      d = await db();
+      expect(d.property_people.find(x => x.id === 'PP2').email === 'aroha.c@example.nz' && d.property_people.find(x => x.id === 'PP10').email === 'aroha.b@example.nz'
+        && d.person_links.find(x => x.source_id === 'PP10').doubt === 'The same email belongs to more than one person. Check this is the right one.', S + 'review 2: the doubted row keeps the old email, its doubt still waiting');
 
       // ── signed paperwork untouched; signature pads stay white with dark ink ──
       d = await db();

@@ -717,13 +717,22 @@ function ccTx(fn){ const snap=JSON.stringify(DB); try{ const r=fn(); save(); ret
 const ccAddr=pid=>String((PT().find(p=>p.id===pid)||{}).address||'').trim();
 // contact_signin: an email they sign in with (a current property_people row of theirs, or an open prelisting), its places, and whether a
 // sent appraisal of one of those places lists it among its recipients
-function ccSignin(cid,email){ const em=String(email||'').trim().toLowerCase(); if(!em) return {pp:[],pl:[],places:[],sent_appraisal:false};
+function ccSignin(cid,email){ const em=String(email||'').trim().toLowerCase(); if(!em) return {pp:[],pl:[],places:[],sent_appraisal:false,answers:false,pp_doubt:[],pl_doubt:[],skipped:[]};
   const pp=PLK().filter(x=>x.source==='property_people'&&x.contact_id===cid).map(x=>PP().find(r=>r.id===x.source_id)).filter(r=>r&&(r.role||'owner')!=='former'&&!propRemoved(r.property_id)&&String(r.email||'').trim().toLowerCase()===em);
   const pl=PLK().filter(x=>x.source==='prelisting'&&x.contact_id===cid).map(x=>(DB.prelistings||[]).find(r=>r.id===x.source_id)).filter(r=>r&&r.status!=='closed'&&String(r.contact_email||'').trim().toLowerCase()===em);
   const props=pp.map(r=>r.property_id).concat(pl.map(r=>r.property_id).filter(Boolean));
   const places=[...new Set(pp.map(r=>ccAddr(r.property_id)).concat(pl.map(r=>ccAddr(r.property_id)||String(r.address||'').trim())).filter(Boolean))].sort();
+  // (review 2) the rows whose link waits on person_find's "The same email belongs to more than one person." (its words exactly): an email
+  // copy leaves them as they are; skipped is their places
+  const dbt=src=>r=>PLK().some(l=>l.source===src&&l.source_id===r.id&&l.doubt===CC_SAME_EMAIL&&!l.resolved_at), dpp=pp.filter(dbt('property_people')), dpl=pl.filter(dbt('prelisting'));
+  const skipped=[...new Set(dpp.map(r=>ccAddr(r.property_id)||'their property').concat(dpl.map(r=>ccAddr(r.property_id)||String(r.address||'').trim()||'their property')))].sort();
   return {pp:pp.map(r=>r.id),pl:pl.map(r=>r.id),places,sent_appraisal:(DB.appraisal_snapshots||[]).some(s=>props.includes(s.property_id)&&(s.recipients||[]).some(r=>String((r||{}).email||'').trim().toLowerCase()===em)),
-    answers:ccAnswers(cid)}; }   // (review) contact_has_answers: any email of theirs not marked found reads their answers (qa_mine)
+    answers:ccAnswers(cid),pp_doubt:dpp.map(r=>r.id),pl_doubt:dpl.map(r=>r.id),skipped}; }   // (review) contact_has_answers: any email of theirs not marked found reads their answers (qa_mine)
+const CC_SAME_EMAIL='The same email belongs to more than one person. Check this is the right one.';
+// (review 2) contact_email_other: an email on another person's record (not archived) is refused, with their id, wherever Tim gives it
+const ccEmailOther=(cid,em)=>{ em=String(em||'').trim().toLowerCase(); if(!em) return;
+  const o=CT().filter(o=>o.id!==cid&&!o.archived_at&&CM().some(y=>y.contact_id===o.id&&y.kind==='email'&&y.value_norm===em)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:(x.created_at||'')>(y.created_at||'')?1:(x.id<y.id?-1:1))[0];
+  if(o) throw ccErr("That email is on "+ccWho(o)+"'s record",'person:'+o.id); };
 const ccAnswers=cid=>(DB.qa_answers||[]).some(x=>x.contact_id===cid);
 // (review) contact_bool: a yes or no that isn't one is a plain refusal
 const ccBool=(p,k)=>{ const v=(p&&typeof p==='object'&&!Array.isArray(p))?p[k]:undefined; if(v==null) return null; if(typeof v==='boolean') return v;
@@ -778,16 +787,16 @@ function ccMethodEdit(cid,id,value,label,confirm,copies){ const c=CT().find(x=>x
   const vn=ccVn(k,v), b=ccRow(m);
   if(k===m.kind&&v===m.value&&lb===(m.label??null)) return {changed:false,before:b,after:b};
   if(CM().some(y=>y.contact_id===cid&&y.kind===k&&y.value_norm===vn&&y.id!==m.id)) throw new Error('They already have this');
-  if(k==='email'&&vn!==m.value_norm){ const o=CT().filter(o=>o.id!==cid&&!o.archived_at&&CM().some(y=>y.contact_id===o.id&&y.kind==='email'&&y.value_norm===vn)).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?-1:1)[0];
-    if(o) throw ccErr("That email is on "+ccWho(o)+"'s record",'person:'+o.id); }
+  if(k==='email'&&vn!==m.value_norm) ccEmailOther(cid,vn);
   let si=null;
   if(m.kind==='email'&&vn!==m.value_norm){ const ag=ccApOpen(cid,m.value_norm); if(ag) throw new Error(ccWho(c)+' has an agreement in progress for '+ag+'. Change their email on the agreement first.');
     si=ccSignin(cid,m.value_norm); const ans=si.answers&&m.got!=='found';   // (review) this email reads their answers
-    if((si.pp.length+si.pl.length||ans)&&!confirm) return {needs_confirm:'signin',places:si.places,sent_appraisal:si.sent_appraisal,answers:ans}; }
+    if((si.pp.length+si.pl.length||ans)&&!confirm) return {needs_confirm:'signin',places:si.places,sent_appraisal:si.sent_appraisal,answers:ans,skipped:copies?si.skipped:[]}; }
   const n0=ccNames(c); Object.assign(m,{kind:k,value:v,value_norm:vn,label:lb}); const a=ccRow(m), cps=[], places=[], pins=[];
-  if(copies&&si){ si.pp.forEach(x=>{ const r=PP().find(y=>y.id===x), address=ccAddr(r.property_id)||'their property'; pins.push(ccPin(PLK().find(l=>l.source==='property_people'&&l.source_id===x)));
+  // (review 2) not onto a row whose link waits on "The same email belongs to more than one person"
+  if(copies&&si){ si.pp.filter(x=>!si.pp_doubt.includes(x)).forEach(x=>{ const r=PP().find(y=>y.id===x), address=ccAddr(r.property_id)||'their property'; pins.push(ccPin(PLK().find(l=>l.source==='property_people'&&l.source_id===x)));
       if(String(r.email||'').trim().toLowerCase()===b.value_norm){ cps.push({table:'property_people',id:x,field:'email',old:r.email,new:v,address}); r.email=v; r.updated_at=now(); places.push(address); } });
-    si.pl.forEach(x=>{ const r=(DB.prelistings||[]).find(y=>y.id===x), address=ccAddr(r.property_id)||r.address; pins.push(ccPin(PLK().find(l=>l.source==='prelisting'&&l.source_id===x)));
+    si.pl.filter(x=>!si.pl_doubt.includes(x)).forEach(x=>{ const r=(DB.prelistings||[]).find(y=>y.id===x), address=ccAddr(r.property_id)||r.address; pins.push(ccPin(PLK().find(l=>l.source==='prelisting'&&l.source_id===x)));
       if(String(r.contact_email||'').trim().toLowerCase()===b.value_norm){ cps.push({table:'prelistings',id:x,field:'contact_email',old:r.contact_email,new:v,address}); r.contact_email=v; places.push(address); } }); }
   if(copies&&['mobile','phone'].includes(b.kind)&&vn!==b.value_norm) ccPPRows(cid).filter(o=>String(o.r.phone||'').trim()&&ccVn('phone',o.r.phone)===b.value_norm).forEach(({r,link,address})=>{ pins.push(ccPin(link));
     cps.push({table:'property_people',id:r.id,field:'phone',old:r.phone,new:v,address}); r.phone=v; r.updated_at=now(); places.push(address); });
@@ -883,6 +892,8 @@ function ccContactMethod(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.arch
   if(rm){ const m=mine(p.id); if(!m) throw new Error('Not found'); const r=ccMethodRemove(c.id,m.id,true);
     ccPut(c.id,'method_remove',m.id,'Removed '+ccKind(m.kind,m.label).toLowerCase()+' '+ccLbl(m.value),Object.assign({},r.before,{promoted:r.promoted}),{},r.copies,null,by); return {removed:m.id,copied_to:r.places}; }
   const fnd=CM().filter(x=>x.contact_id===c.id&&x.got==='found').map(x=>x.id), al=CM().filter(x=>x.contact_id===c.id).map(x=>x.id);
+  // (review 2) an email new to them that is on someone else's record is refused, as an edit is (leadMethod itself unchanged)
+  if(String(p.kind||'')==='email'){ const em=String(p.value||'').trim().toLowerCase(); if(!CM().some(x=>x.contact_id===c.id&&x.kind==='email'&&x.value_norm===em)) ccEmailOther(c.id,em); }
   const id=leadMethod(c.id,p.kind||'',p.value,p.label,p.got,p.where,/^\d{4}-\d{2}-\d{2}$/.test(String(p.on||''))?p.on:null); if(!id) throw new Error('Type it first');
   const m2=CM().find(x=>x.id===id); if(!al.includes(id)) ccPut(c.id,'method_add',id,'Added '+ccKind(m2.kind,m2.label).toLowerCase()+' '+ccLbl(m2.value),{},ccRow(m2),[],null,by);
   return Object.assign({},m2,{kept_found:fnd.includes(id)}); }
@@ -934,6 +945,7 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
     if(w) Object.assign(w,{motivation:b.motivation??null,timeframe:b.timeframe??null,price_expectation:b.price_expectation??null,price_min:b.price_min??null,price_max:b.price_max??null,bedrooms_min:b.bedrooms_min??null,suburbs:Array.isArray(b.suburbs)?b.suburbs:[],criteria:b.criteria||{},notes:b.notes??null,updated_at:now()}); }
   else if(ch.what==='method_add') ccMethodRemove(c.id,ch.target,false);
   else if(ch.what==='method_remove'){ if(CM().some(y=>y.id===ch.target||(y.contact_id===c.id&&y.kind===b.kind&&y.value_norm===b.value_norm))) throw new Error('They already have this');
+    if(b.kind==='email') ccEmailOther(c.id,b.value_norm);   // (review 2) refused as an edit is when someone else has it now
     const row=ccRow(b); delete row.promoted; CM().push(row);
     // (review) never two main ones: the one the removal made main gives it back when it is the only other main one; else this one is not main
     const others=CM().filter(y=>grpOf(row)(y)&&y.id!==row.id&&y.is_primary);
@@ -954,7 +966,9 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
     else if(lk) Object.assign(lk,{is_current:b.is_current,started_on:b.started_on??null,ended_on:b.ended_on??null,notes:b.notes??null,updated_at:now()}); }
   else if(ch.what==='owns_remove'){ if(CPL().some(y=>y.id===ch.target||(y.contact_id===c.id&&y.property_id===b.property_id&&y.role===b.role))) throw new Error('They already have this'); if(propRemoved(b.property_id)) throw new Error('That address is a property file in Removed'); CPL().push(Object.assign(ccRow(b),{updated_at:now()})); }
   else if(ch.what==='around_add') DB.crm_relationships=CRR().filter(x=>x.id!==ch.target);
-  else if(ch.what==='around_remove'){ if(CRR().some(y=>y.id===ch.target||(y.relationship===b.relationship&&((y.from_contact_id===b.from_contact_id&&y.to_contact_id===b.to_contact_id)||(y.from_contact_id===b.to_contact_id&&y.to_contact_id===b.from_contact_id))))) throw new Error('Already there'); CRR().push(ccRow(b)); }
+  else if(ch.what==='around_remove'){ const oth=[b.from_contact_id,b.to_contact_id].find(x=>x&&x!==c.id);   // (review 2) the other person archived since
+    if(CT().some(x=>x.id===oth&&x.archived_at)) throw new Error("They're archived now. Bring them back from People's Archived fold first.");
+    if(CRR().some(y=>y.id===ch.target||(y.relationship===b.relationship&&((y.from_contact_id===b.from_contact_id&&y.to_contact_id===b.to_contact_id)||(y.from_contact_id===b.to_contact_id&&y.to_contact_id===b.from_contact_id))))) throw new Error('Already there'); CRR().push(ccRow(b)); }
   const nid=ccPut(c.id,ch.what,ch.target,'Undid: '+ch.label,s0||{},ccState(c.id,ch.what,ch.target)||{},back,ch.id,me.email);
   return {ok:true,id:nid,copied_back:[...new Set(back.map(e=>e.address))]}; }
 const nzDue=d=>new Date(Date.parse(d+'T09:00:00+13:00')).toISOString();   // 9am in Dunedin (summer time, as the tests run in December)
