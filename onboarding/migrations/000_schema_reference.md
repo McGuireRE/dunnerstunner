@@ -1608,7 +1608,7 @@ tests/contact-profiles-practice.sql, built from it), tests/contact-profiles-stan
 chain lacks), tests/contact-profiles-race.js (two sessions against the property file page and the lead page; controls deadlock),
 tests/contact-profiles.test.js (the screens and the mock).
 
-## 073_property_timeline.sql (One timeline per property, job 2(a), 22 December 2026; written and tested on the local stand-in chain to 072 only, NOT applied)
+## 073_property_timeline.sql (One timeline per property, job 2(a), 22 December 2026; live 23 December 2026. 075 below changes parts of it)
 Tim's rules are in onboarding/TIMELINE-PLAN.md. Additive only: six new tables, their functions, two triggers, a seed of Tim's starting
 templates and a backfill. No existing table, function, trigger, policy, signature or fingerprint changes; `properties.stage`, its
 triggers and `agent_set_stage` are untouched.
@@ -1689,3 +1689,38 @@ Additive: functions only, no table or column. Plan: onboarding/VALIDITY-PLAN.md.
 Tests: tests/appraisal-validity-rollback.js/.sql (the whole migration in one block, ending in a raise; the live practice run reads
 tests/appraisal-validity-practice.sql, built from it), tests/appraisal-validity.test.js (the screens and the mock),
 tests/appraisal-expiry-dates.test.js (both rules on the page).
+
+## 075_timeline_preparation.sql (The timeline, second pass, the database half, 23 December 2026; written and tested on the local stand-in only, NOT applied)
+Plan: onboarding/TIMELINE-2-PLAN.md. Needs 073. Additive: three columns, one small trigger, four functions for Tim, three internal ones;
+seven of 073's functions replaced with the same arguments and grants. `agent_set_stage`, agreements, offers, signatures, policies and
+`properties.stage` are untouched.
+- Stage 4 is Preparation (the pre-marketing period; its number and the page's key `list` stay). `timeline_signs`: a drafted agreement and
+  Questions before we meet point to 3; a countersigned agreement to 4; `properties.stage = 'live'` reached in this round to 5 (sign
+  `live:<epoch>`, "On the market since D Mon"); under offer 7, sold 8, settled 9 as before. An offer, Under offer or Sold from before
+  `offer_fell_at` points nowhere. `timeline_suggestion`: of several signs for the furthest stage, the newest speaks.
+- `property_timelines.offer_fell_at`: when an accepted offer last fell over. An `offer_agreements` row accepted at or before it no longer
+  counts as accepted for the timeline (timeline_json's `accepted`, the seller's view). The offer's own record is never touched.
+- `property_timelines.removed_batch`: the last batch of steps taken off: {at, by, why 'removed' or 'offer_fell', steps [whole rows],
+  segments [keys that came off with them], offer_gone (an offer fell over since)}. timeline_json leaves it out and gives
+  `removed` {at, why, steps: how many} or null.
+- `timeline_steps.old_offer`: its day belongs to an offer that fell over: Tim sees it, the seller never does (stages 7 and 8). The trigger
+  `timeline_steps_redated` clears it when the step gets another day.
+- `timeline_seller_view(timeline)` (internal): the one rule for what a seller may see, 073's vendor_timeline_read body.
+  `vendor_timeline_read(p_property)` keeps its checks and answer; `agent_timeline_show(p_property)` gives Tim the same answer (Show the
+  campaign), null with no timeline.
+- `agent_timeline_steps_remove(p_timeline, p_ids uuid[])` -> {ok, removed}: any steps, all or nothing, ids not on that open timeline
+  refused. `agent_timeline_steps_restore(p_timeline)` -> {ok, restored}: the last batch, every step as it was, once. Neither writes an event.
+- `agent_timeline_offer_fell(p_timeline, p_to 5|6, p_remove uuid[], p_words, p_file_live)` -> {ok, stage, removed, kept, file {from, to} or
+  null}: at Conditions or Settle only. In one go: the move back through agent_timeline_move, reason "Offer fell over" or "Offer fell
+  over: <words>"; those Conditions and Settle steps off, as a batch; both stages' dates cleared, with the days of the steps he keeps there (a
+  ticked one keeps its day for him, old_offer); the segments that hold only Conditions and Settle steps off the list; with p_file_live
+  and the file Under offer, `agent_set_stage(..., 'live', 'Offer fell over', true)`. Any refusal, that one included, leaves everything as it was.
+- Templates: `sale_deadline` and `auction` have "Photos and media" and "Your listing words and proofs" at stage 4, counted from its end
+  (-5, -2); changed only where the row was still exactly 073's. From Negotiate on, a Preparation step a template puts in takes only a day
+  still to come (after_campaign covers stages 4 and 5; back at Campaign each is dated from its own stage). `agent_timeline_from_schedule`:
+  entries before the campaign starts go to stage 4, the rest to 5; the untouched stage 4 steps of a template that brought Campaign
+  steps make way too.
+- Correction in the migration: a home at stage 4 with no countersigned agreement in this round and no timeline_stage event goes back to 3,
+  Appraise open again, stage 4 not started; only the dates 073's start wrote come off; no event is written.
+Tests: tests/timeline2-rollback.js/.sql (the live practice run reads tests/timeline2-practice.sql, built from it),
+tests/timeline2-standin.sql (agent_set_stage, agent_end_agency, appraisal_expires_at and email_log for the stand-in).
