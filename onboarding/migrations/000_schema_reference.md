@@ -1627,7 +1627,10 @@ triggers and `agent_set_stage` are untouched.
   Whenever a stage's dates change, its untouched template steps take their day from the bar again (none when the bar has none:
   timeline_date_steps); a shift moves only Tim's own and changed steps (timeline_shift_steps). Clearing Campaign's end clears a
   proposed finish date (timeline_follow_finish); a specified or agreed one stays, and a run carrying one is kept (no longer tied to
-  its segment) when the segment comes off, all steps are cleared or the template is swapped.
+  its segment) when the segment comes off, all steps are cleared or the template is swapped. Giving an undated Campaign an end gives
+  a template's deadline, auction, tender or timed-sale run its proposed finish from the template; the running method takes
+  Campaign's start when it had none or sat on the old one. A run ends ("next") on its finish day or today, never before it
+  started; one not yet started can't be ended. The seller's read blanks step dates on a grey ghost.
 - `timeline_templates` (key): kind segment/whole, name, blurb, stages, parts (a whole home's segments), lengths {stage: days},
   steps [{stage, title, day, from, time, hidden}], method, position, archived_at. Seeded: nurture, sale_deadline (from PHASE_TEMPLATE),
   auction, conditions, settlement (the 21 Dec checklist), residential, larger, section. Seller-visible steps speak to the seller; Tim's

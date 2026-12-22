@@ -20,7 +20,7 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; 
   real_props int; real_files int; real_leadplaces int;
   pa uuid; pb uuid; pc uuid; pd uuid; pe uuid; pf uuid; pg uuid; ph uuid; ag uuid; lead1 jsonb; lid uuid; ta uuid; tb uuid; tc uuid; td uuid; te uuid; tf uuid; tg uuid; th uuid;
   s1 uuid; s2 uuid; s3 uuid; own uuid; cid uuid; mid uuid; today date := (now() at time zone 'Pacific/Auckland')::date; addr text;
-  pq uuid; tq uuid; tq2 uuid; pr uuid; px uuid; tx uuid; s4 uuid; ag2 uuid;
+  pq uuid; tq uuid; tq2 uuid; pr uuid; px uuid; tx uuid; s4 uuid; ag2 uuid; py uuid; ty uuid;
   owner_sub uuid := '44444444-4444-4444-4444-444444444401';
   new_c text := '{"email":"rb-tl-new@example.com","sub":"44444444-4444-4444-4444-444444444403","role":"authenticated"}';
   eight_c text := '{"email":"rb-tl-eight@example.com","sub":"44444444-4444-4444-4444-444444444404","role":"authenticated"}';
@@ -166,7 +166,7 @@ begin
 
   -- 8. methods: finish date only for the ultimatum ones; no sale, then another method after a pause
   REFUSED(perform public.agent_timeline_method(tb, '{"action":"set","method":"priced","finish_at":"2027-03-14T16:00:00+13:00"}'), 'a finish date on a priced sale');
-  perform public.agent_timeline_method(tb, '{"action":"set","method":"deadline","finish_at":"2026-12-01T16:00:00+13:00","finish_basis":"specified"}');
+  perform public.agent_timeline_method(tb, '{"action":"set","method":"deadline","starts_on":"2026-11-10","finish_at":"2026-12-01T16:00:00+13:00","finish_basis":"specified"}');
   j := public.agent_timeline_method(tb, '{"action":"next","method":"negotiation","pause_until":"2027-01-10"}');
   CHECK(j->>'method' = 'negotiation' and j->>'finish_at' is null and (j->>'pause_until') = '2027-01-10' and (j->>'starts_on') = '2027-01-10', 'by negotiation after a pause');
   CHECK((select ended_how from public.timeline_methods where timeline_id = tb and method = 'deadline' and ended_on is not null order by position desc limit 1) = 'no_sale', 'the deadline stays on the line, ended with no sale');
@@ -350,13 +350,14 @@ begin
   CHECK(not exists (select 1 from public.timeline_steps where timeline_id = tx and tpl_day is not null and not edited and done_at is null and on_date is not null and stage between 3 and 8), 'no date yet: no template step in a ghost keeps a date');
   CHECK((select finish_at is null and finish_basis is null from public.timeline_methods where timeline_id = tx and ended_on is null), 'no date yet: the proposed deadline goes');
   CHECK((select on_date from public.timeline_steps where id = s4) = date '2027-02-22', 'Tim''s own dated step keeps the date he gave it');
-  perform public.agent_timeline_step(tx, jsonb_build_object('action', 'remove', 'id', s4));
   perform set_config('request.jwt.claims', eight_c, true);
   j := public.vendor_timeline_read(px);
   CHECK(not exists (select 1 from jsonb_array_elements(j->'stages') s where s->>'starts_on' is not null or s->>'ends_on' is not null)
     and not exists (select 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') st where st->>'on_date' is not null)
     and not exists (select 1 from jsonb_array_elements(j->'methods') m where m->>'finish_at' is not null), 'no date yet: the seller sees no date and no deadline');
+  CHECK(exists (select 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') st where st->>'title' = 'Rb own call' and st->>'on_date' is null and st->>'at_time' = ''), 'Tim''s own step in a ghost shows the seller no date');
   perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_timeline_step(tx, jsonb_build_object('action', 'remove', 'id', s4));
   -- a finish date Tim specified is his: taking the segment off, clearing all steps or swapping the template leaves it running
   perform public.agent_timeline_method(tx, '{"action":"set","method":"deadline","finish_at":"2027-03-20T16:00:00+13:00","finish_basis":"specified"}');
   perform public.agent_timeline_segment(tx, 'sale_deadline', false);
@@ -403,6 +404,39 @@ begin
   CHECK(x = 'none', 'a schedule that isn''t a list reads as none');
   begin perform public.agent_timeline_from_schedule(tx); x := 'allowed'; exception when others then x := sqlerrm; end;
   CHECK(x = 'There is no signed campaign schedule to start from', 'and starting from it says so plainly');
+
+  -- 18. review round 2: a template applied before Campaign has dates (the new-lead flow), then planned; no date yet, then a date again
+  insert into public.properties (address) values ('RB 15 Rbtimeline Street, Rbvale') returning id into py;
+  select id into ty from public.property_timelines where property_id = py;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (py, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_whole(ty, 'residential');
+  CHECK((select starts_on is null and finish_at is null and segment = 'sale_deadline' from public.timeline_methods where timeline_id = ty and ended_on is null), 'undated: the deadline run has no start and no finish yet');
+  perform public.agent_timeline_dates(ty, '[{"stage":3,"starts_on":"2027-01-04","ends_on":"2027-01-18"},{"stage":4,"starts_on":"2027-01-18","ends_on":"2027-02-08"},{"stage":5,"starts_on":"2027-02-08","ends_on":"2027-02-28"},{"stage":7,"starts_on":"2027-02-28","ends_on":"2027-03-14"},{"stage":8,"starts_on":"2027-03-14","ends_on":"2027-04-25"}]', '{"kind":"sold","date":"2027-03-14"}');
+  CHECK((select to_char(finish_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD HH24:MI') || ' ' || finish_basis || ' ' || starts_on from public.timeline_methods where timeline_id = ty and ended_on is null) = '2027-02-28 16:00 proposed 2027-02-08', 'planned: the deadline takes the template''s day and time, the run Campaign''s start');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(py);
+  CHECK(exists (select 1 from jsonb_array_elements(j->'methods') m where m->>'method' = 'deadline' and (m->>'finish_at')::timestamptz = '2027-02-28 16:00 Pacific/Auckland'::timestamptz), 'the seller sees the deadline');
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_timeline_dates(ty, '[{"stage":5,"starts_on":null,"ends_on":null}]', '{"kind":"none","open_ended":true}');
+  CHECK((select finish_at is null from public.timeline_methods where timeline_id = ty and ended_on is null), 'no date yet: the proposed deadline goes');
+  perform public.agent_timeline_stage_set(ty, 5, '{"starts_on":"2027-03-01","ends_on":"2027-03-21"}');
+  CHECK((select to_char(finish_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD HH24:MI') || ' ' || finish_basis || ' ' || starts_on from public.timeline_methods where timeline_id = ty and ended_on is null) = '2027-03-21 16:00 proposed 2027-03-01', 'a date again: the deadline comes back from the template');
+  -- a finish date Tim specified is never recomputed
+  perform public.agent_timeline_method(ty, '{"action":"set","method":"deadline","finish_at":"2027-04-01T16:00:00+13:00","finish_basis":"specified"}');
+  perform public.agent_timeline_dates(ty, '[{"stage":5,"starts_on":null,"ends_on":null}]');
+  perform public.agent_timeline_dates(ty, '[{"stage":5,"starts_on":"2027-03-01","ends_on":"2027-03-14"}]');
+  CHECK((select finish_basis || ' ' || to_char(finish_at at time zone 'Pacific/Auckland', 'YYYY-MM-DD HH24:MI') from public.timeline_methods where timeline_id = ty and ended_on is null) = 'specified 2027-04-01 16:00', 'a specified finish date stays as Tim set it');
+  -- ending a method: not one that hasn't started, and never before it started
+  begin perform public.agent_timeline_method(ty, '{"action":"next","method":"priced"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'This method hasn''t started yet, so it can''t end. Change the method instead' and (select count(*) from public.timeline_methods where timeline_id = ty) = 1, 'a method not started yet can''t be ended');
+  perform public.agent_timeline_method(ty, jsonb_build_object('action', 'set', 'method', 'deadline', 'starts_on', today - 3, 'finish_at', ((today - 10)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'specified'));
+  j := public.agent_timeline_method(ty, '{"action":"next","method":"priced"}');
+  CHECK((select ended_on from public.timeline_methods where timeline_id = ty and method = 'deadline' order by position desc limit 1) = today - 3 and (j->>'starts_on')::date = today - 2, 'a run whose finish came before its start ends on its start, not before');
+  -- a template step's stage written 5.0 is read as 5; the buyers' steps carry the apostrophe
+  j := public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb decimal stage","steps":[{"stage":5.0,"title":"Rb x"}]}');
+  CHECK(j->'stages' = '[5]'::jsonb, 'a stage of 5.0 saves as 5');
+  CHECK((select steps::text like '%The buyers'' building inspection%' and steps::text like '%The buyers'' finance and LIM checked%' and steps::text like '%The buyers'' conditions met%' from public.timeline_templates where key = 'conditions')
+    and (select steps::text like '%the buyers'' pre-settlement inspection%' from public.timeline_templates where key = 'settlement'), 'the buyers'' steps read with the apostrophe');
 
   -- 14. nothing else changed: the signing guard, every existing function, trigger and policy, signatures, the legal stage
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before, 'the signing guard is unchanged');

@@ -416,16 +416,33 @@ create function public.timeline_shift_steps(p_timeline uuid, p_stage int, p_days
   update public.timeline_steps set on_date = on_date + p_days
     where timeline_id = p_timeline and stage = p_stage and coalesce(p_days, 0) <> 0 and on_date is not null and done_at is null and (tpl_day is null or edited) $$;
 
--- Campaign's end changed: a proposed finish date that sat on the end follows it; when the end is cleared ("No date yet", a grey ghost), a
--- proposed finish date goes too. A specified or agreed one is never touched.
-create function public.timeline_follow_finish(p_timeline uuid, p_old date, p_new date) returns void language plpgsql security definer set search_path = public as $$
+-- Campaign's dates changed. The running method takes Campaign's start (or loses it with Campaign's) when it had none or sat on the old
+-- start. A proposed finish date that sat on the end follows it; when the end is cleared ("No date yet", a grey ghost), a proposed
+-- finish date goes too; when the end had no date and now has one, a run from a template with a deadline, auction, tender or timed sale
+-- and no finish date takes one from the template (its day, counted from the start or the end, and its time), as timeline_segment_put
+-- does. A specified or agreed finish date is never touched.
+create function public.timeline_follow_finish(p_timeline uuid, p_old date, p_new date, p_old_start date default null) returns void language plpgsql security definer set search_path = public as $$
+declare c public.timeline_stages; m public.timeline_methods; g public.timeline_templates; d int; tm text; fin timestamptz;
 begin
+  select * into c from public.timeline_stages where timeline_id = p_timeline and stage = 5;
+  update public.timeline_methods set starts_on = c.starts_on
+    where timeline_id = p_timeline and ended_on is null and (starts_on is null or starts_on = p_old_start) and starts_on is distinct from c.starts_on;
   if p_new is not distinct from p_old then return; end if;
   if p_new is null then
     update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed';
   elsif p_old is not null then
     update public.timeline_methods set finish_at = ((finish_at at time zone 'Pacific/Auckland') + make_interval(days => p_new - p_old)) at time zone 'Pacific/Auckland'
       where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed' and finish_at is not null and timeline_nzday(finish_at) = p_old;
+  else
+    select * into m from public.timeline_methods
+      where timeline_id = p_timeline and ended_on is null and finish_at is null and segment is not null and timeline_is_ult(method) for update;
+    if not found then return; end if;
+    select * into g from public.timeline_templates where key = m.segment and kind = 'segment' and jsonb_typeof(method) = 'object';
+    if not found then return; end if;
+    d := coalesce(public.timeline_int(g.method->'day', -400, 400, 'The method''s day is a whole number of days, up to 400'), 0); tm := coalesce(g.method->>'time', '16:00');
+    if coalesce(g.method->>'from', 'end') = 'end' then fin := ((p_new + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland';
+    elsif c.starts_on is not null then fin := ((c.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
+    if fin is not null then update public.timeline_methods set finish_at = fin, finish_basis = 'proposed' where id = m.id; end if;
   end if;
 end $$;
 
@@ -606,7 +623,7 @@ begin
     where timeline_id = t.id and stage = p_stage;
   perform public.timeline_shift_steps(t.id, p_stage, sh);
   perform public.timeline_date_steps(t.id, p_stage);
-  if p_stage = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne); end if;
+  if p_stage = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne, s.starts_on); end if;
   update public.property_timelines set updated_at = now() where id = t.id;
   return (select to_jsonb(x) from public.timeline_stages x where x.timeline_id = t.id and x.stage = p_stage);
 end $$;
@@ -638,7 +655,7 @@ begin
     -- when the bar has none
     perform public.timeline_shift_steps(t.id, st, sh);
     perform public.timeline_date_steps(t.id, st);
-    if st = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne); end if;
+    if st = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne, s.starts_on); end if;
   end loop;
   if p_target is not null then
     if jsonb_typeof(p_target) <> 'object' then raise exception 'The target doesn''t look right'; end if;
@@ -706,7 +723,7 @@ end $$;
 -- the campaign's sale method: set the running one; or end it with no sale and start the next, straight away or after a pause
 create function public.agent_timeline_method(p_timeline uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; a text := coalesce(p->>'action', ''); m text := p->>'method'; cur public.timeline_methods; fin timestamptz; fb text;
-  pu date; so date; endd date; me text := public.timeline_me(); td date := public.timeline_today();
+  pu date; so date; endd date; ns boolean; me text := public.timeline_me(); td date := public.timeline_today();
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -735,11 +752,14 @@ begin
     return to_jsonb(cur);
   elsif a = 'next' then
     if cur.id is null then raise exception 'There is no method running to follow on from'; end if;
-    endd := coalesce(timeline_nzday(cur.finish_at), td);
-    if endd > td then endd := td; end if;
+    ns := coalesce(public.timeline_bool(p->'no_sale', 'No sale is on or off'), true);
+    -- a run ends on its finish day or today, whichever is first, and never before it started; one that hasn't started yet is changed, not ended
+    if cur.starts_on > td then raise exception 'This method hasn''t started yet, so it can''t end. Change the method instead'; end if;
+    endd := least(coalesce(timeline_nzday(cur.finish_at), td), td);
+    if cur.starts_on is not null and endd < cur.starts_on then endd := cur.starts_on; end if;
     pu := public.timeline_date(p->'pause_until');
     if pu is not null and pu <= endd then raise exception 'The pause ends after the campaign stopped'; end if;
-    update public.timeline_methods set ended_on = endd, ended_how = case when coalesce(public.timeline_bool(p->'no_sale', 'No sale is on or off'), true) then 'no_sale' else 'changed' end where id = cur.id;
+    update public.timeline_methods set ended_on = endd, ended_how = case when ns then 'no_sale' else 'changed' end where id = cur.id;
     insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, pause_until, created_by)
       values (t.id, cur.position + 1, m, coalesce(pu, endd + 1), fin, fb, pu, me) returning * into cur;
     return to_jsonb(cur);
@@ -902,7 +922,8 @@ begin
   if p ? 'blurb' and length(coalesce(p->>'blurb', '')) > 200 then raise exception 'Keep the description under 200 letters'; end if;
   perform public.timeline_template_check(tkind, p);
   if tkind = 'segment' and p ? 'steps' then
-    select coalesce(array_agg(distinct (s->>'stage')::smallint order by (s->>'stage')::smallint), '{}') into stg from jsonb_array_elements(p->'steps') s;
+    select coalesce(array_agg(distinct v order by v), '{}') into stg
+      from (select public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages')::smallint v from jsonb_array_elements(p->'steps') s) z;
   end if;
   if tkind = 'whole' and p ? 'parts' then
     if jsonb_typeof(p->'parts') <> 'array' then raise exception 'Choose the segments'; end if;
@@ -942,7 +963,8 @@ end $$;
 
 -- ── 5. The seller's functions ──────────────────────────────────────────────────────
 -- their timeline, Appraise to Settle only: no Capture, Warm or Re-circle, no notes, nothing Tim hid, no date on Negotiate, and Conditions
--- and Settlement dates only once an offer is accepted
+-- and Settlement dates only once an offer is accepted. A grey ghost (a stage not reached, with no start and no end) shows its steps with no
+-- date, even Tim's own or changed ones that kept theirs
 create function public.vendor_timeline_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t public.property_timelines; acc boolean; p public.properties;
 begin
@@ -959,8 +981,8 @@ begin
         'start_confirmed', s.start_confirmed, 'end_confirmed', s.end_confirmed,
         'happened', s.stage <= t.stage, 'by_offer', s.stage in (7, 8) and not acc,
         'steps', (select coalesce(jsonb_agg(jsonb_build_object('title', x.title,
-              'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) then null else x.on_date end,
-              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) then '' else x.at_time end, 'done', x.done_at is not null)
+              'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or (s.starts_on is null and s.ends_on is null and s.stage > t.stage) then null else x.on_date end,
+              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or (s.starts_on is null and s.ends_on is null and s.stage > t.stage) then '' else x.at_time end, 'done', x.done_at is not null)
             order by x.on_date nulls last, x.position, x.created_at), '[]'::jsonb)
           from public.timeline_steps x where x.timeline_id = t.id and x.stage = s.stage and not x.hidden)) order by s.stage), '[]'::jsonb)
       from public.timeline_stages s where s.timeline_id = t.id and s.stage between 3 and 8 and not s.hidden),
@@ -1009,7 +1031,7 @@ do $$ declare f text; begin
     'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer)',
     'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)',
     'timeline_bool(jsonb,text)', 'timeline_int(jsonb,integer,integer,text)', 'timeline_len(jsonb)', 'timeline_party(uuid)', 'timeline_shift_steps(uuid,integer,integer)',
-    'timeline_follow_finish(uuid,date,date)'] loop
+    'timeline_follow_finish(uuid,date,date,date)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['agent_timeline_get(uuid,uuid)', 'agent_timelines_brief(uuid[])', 'agent_timeline_move(uuid,integer,text,text)', 'agent_timeline_snooze(uuid,text)',
@@ -1060,15 +1082,15 @@ insert into public.timeline_templates (key, kind, name, blurb, stages, parts, le
    {"stage":5,"title":"Auction day","day":0,"from":"end","time":"11am"},
    {"stage":6,"title":"Bids and offers presented: you decide"}]',
  '{"method":"auction","from":"end","day":0,"time":"11:00"}', 3, 'migration 073'),
-('conditions', 'segment', 'Conditions', 'The buyer''s conditions, to unconditional', '{7}', '{}', '{"7":14}',
+('conditions', 'segment', 'Conditions', 'The buyers'' conditions, to unconditional', '{7}', '{}', '{"7":14}',
  '[{"stage":7,"title":"Agreement sent to both lawyers","day":0},
-   {"stage":7,"title":"The buyers building inspection","day":5},
-   {"stage":7,"title":"The buyers finance and LIM checked","day":-4,"from":"end"},
-   {"stage":7,"title":"The buyers conditions met or waived: your sale is unconditional","day":0,"from":"end"}]', null, 4, 'migration 073'),
+   {"stage":7,"title":"The buyers'' building inspection","day":5},
+   {"stage":7,"title":"The buyers'' finance and LIM checked","day":-4,"from":"end"},
+   {"stage":7,"title":"The buyers'' conditions met or waived: your sale is unconditional","day":0,"from":"end"}]', null, 4, 'migration 073'),
 ('settlement', 'segment', 'Settlement', 'Your settlement checklist, unconditional to commission received', '{8}', '{}', '{"8":42}',
  '[{"stage":8,"title":"At unconditional: SOLD sign up, the sellers thanked, both lawyers told","day":0,"hidden":true},
    {"stage":8,"title":"Two weeks out: check in with both lawyers","day":-14,"from":"end","hidden":true},
-   {"stage":8,"title":"About a week out: the buyers pre-settlement inspection","day":-7,"from":"end"},
+   {"stage":8,"title":"About a week out: the buyers'' pre-settlement inspection","day":-7,"from":"end"},
    {"stage":8,"title":"Settlement day: your sale is complete","day":0,"from":"end"},
    {"stage":8,"title":"Keys handed to the buyers","day":0,"from":"end"},
    {"stage":8,"title":"Commission received","day":1,"from":"end","hidden":true}]', null, 5, 'migration 073'),
