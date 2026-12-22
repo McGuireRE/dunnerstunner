@@ -8,9 +8,9 @@
 -- Written to run as the practice run on LIVE too (once Tim says "ready", by the thread, never the builder; it reads
 -- tests/timeline-practice.sql, this output kept in the repository). It only reads what is already there (counts and fingerprints, to
 -- show nothing stored changes but the new tables) and writes invented rows of its own inside the block (addresses "RB n Rbtimeline
--- Street, Rbvale", emails at example.com), all undone by the final raise. Nothing is emailed (no function here sends anything: the
--- seller's comment makes a contact_messages row; the email would be the page's later call to notify). It prints counts and true or
--- false only: never a name, address or email from a real row.
+-- Street, Rbvale", emails at example.com, and one made-up auth.users id with no email, for a party to an agreement), all undone by
+-- the final raise. Nothing is emailed (no function here sends anything: the seller's comment makes a contact_messages row; the email
+-- would be the page's later call to notify). It prints counts and true or false only: never a name, address or email from a real row.
 do $t$
 declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; ok boolean;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
@@ -20,6 +20,10 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; 
   real_props int; real_files int; real_leadplaces int;
   pa uuid; pb uuid; pc uuid; pd uuid; pe uuid; pf uuid; pg uuid; ph uuid; ag uuid; lead1 jsonb; lid uuid; ta uuid; tb uuid; tc uuid; td uuid; te uuid; tf uuid; tg uuid; th uuid;
   s1 uuid; s2 uuid; s3 uuid; own uuid; cid uuid; mid uuid; today date := (now() at time zone 'Pacific/Auckland')::date; addr text;
+  pq uuid; tq uuid; tq2 uuid; pr uuid; px uuid; tx uuid; s4 uuid; ag2 uuid;
+  owner_sub uuid := '44444444-4444-4444-4444-444444444401';
+  new_c text := '{"email":"rb-tl-new@example.com","sub":"44444444-4444-4444-4444-444444444403","role":"authenticated"}';
+  eight_c text := '{"email":"rb-tl-eight@example.com","sub":"44444444-4444-4444-4444-444444444404","role":"authenticated"}';
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
@@ -179,15 +183,15 @@ begin
   end if;
   tid := case when tg_op = 'DELETE' then old.timeline_id else new.timeline_id end;
   select closed_at into c from public.property_timelines where id = tid;
-  if c is not null and tg_op <> 'DELETE' then raise exception 'This timeline is from an earlier round of owners, so it is kept as it was'; end if;
+  if c is not null then raise exception 'This timeline is from an earlier round of owners, so it is kept as it was'; end if;
   if tg_op = 'UPDATE' and new.timeline_id <> old.timeline_id then raise exception 'A row stays on its timeline'; end if;
   return case when tg_op = 'DELETE' then old else new end;
 end $$;
 create trigger property_timelines_closed before update on public.property_timelines for each row execute function public.timeline_guard_closed();
-create trigger timeline_stages_closed before insert or update on public.timeline_stages for each row execute function public.timeline_guard_closed();
-create trigger timeline_methods_closed before insert or update on public.timeline_methods for each row execute function public.timeline_guard_closed();
-create trigger timeline_steps_closed before insert or update on public.timeline_steps for each row execute function public.timeline_guard_closed();
-create trigger timeline_comments_closed before insert on public.timeline_comments for each row execute function public.timeline_guard_closed();
+create trigger timeline_stages_closed before insert or update or delete on public.timeline_stages for each row execute function public.timeline_guard_closed();
+create trigger timeline_methods_closed before insert or update or delete on public.timeline_methods for each row execute function public.timeline_guard_closed();
+create trigger timeline_steps_closed before insert or update or delete on public.timeline_steps for each row execute function public.timeline_guard_closed();
+create trigger timeline_comments_closed before insert or delete on public.timeline_comments for each row execute function public.timeline_guard_closed();
 create trigger property_timelines_touch before update on public.property_timelines for each row execute function public.touch_updated();
 create trigger timeline_steps_touch before update on public.timeline_steps for each row execute function public.touch_updated();
 create trigger timeline_stages_touch before update on public.timeline_stages for each row execute function public.touch_updated();
@@ -223,9 +227,35 @@ begin
   begin t := s::timestamptz; exception when others then raise exception 'That date and time don''t look right'; end;
   return t;
 end $$;
+create function public.timeline_bool(v jsonb, words text) returns boolean language plpgsql immutable set search_path = public as $$
+begin
+  if v is null or jsonb_typeof(v) = 'null' then return null; end if;
+  if jsonb_typeof(v) <> 'boolean' then raise exception '%', words; end if;
+  return (v #>> '{}')::boolean;
+end $$;
+create function public.timeline_int(v jsonb, lo int, hi int, words text) returns int language plpgsql immutable set search_path = public as $$
+declare x numeric;
+begin
+  if v is null or jsonb_typeof(v) = 'null' then return null; end if;
+  if jsonb_typeof(v) <> 'number' then raise exception '%', words; end if;
+  x := (v #>> '{}')::numeric;
+  if x <> round(x) or x < lo or x > hi then raise exception '%', words; end if;
+  return x::int;
+end $$;
+create function public.timeline_len(v jsonb) returns int language sql immutable as $$
+  select case when jsonb_typeof(v) = 'array' then jsonb_array_length(v) end $$;
 
 create function public.timeline_in_cycle(p_property uuid, t timestamptz) returns boolean language sql stable set search_path = public as $$
   select t >= coalesce((select cycle_at from public.properties where id = p_property), '-infinity'::timestamptz) $$;
+
+create function public.timeline_party(p_property uuid) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_property_party(p_property), false) and (
+    exists (select 1 from public.property_people pp where pp.property_id = p_property and pp.role <> 'former'
+      and (pp.user_id = auth.uid() or (pp.email <> '' and lower(pp.email) = lower(coalesce(auth.jwt()->>'email', '')))))
+    or exists (select 1 from public.agreements a where a.property_id = p_property and a.status not in ('ended', 'cancelled')
+      and public.timeline_in_cycle(p_property, a.created_at) and public.is_party(a.id))
+    or exists (select 1 from public.prelistings pl where pl.property_id = p_property and pl.status <> 'closed' and public.timeline_in_cycle(p_property, pl.created_at)
+      and (pl.user_id = auth.uid() or lower(pl.contact_email) = lower(coalesce(auth.jwt()->>'email', ''))))) $$;
 
 create function public.timeline_signs(p_property uuid) returns table (to_stage int, sign text, words text, at timestamptz)
 language plpgsql stable security definer set search_path = public as $$
@@ -234,9 +264,11 @@ begin
   select * into p from public.properties where id = p_property;
   if not found then return; end if;
   ca := coalesce(p.cycle_at, '-infinity'::timestamptz);
-  if p.stage = 'settled' then return query select 9, 'settled:' || extract(epoch from p.stage_at)::bigint, 'Settled ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), p.stage_at; end if;
-  if p.stage = 'sold' then return query select 8, 'sold:' || extract(epoch from p.stage_at)::bigint, 'Sold (unconditional) ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), p.stage_at; end if;
-  if p.stage = 'under_offer' then return query select 7, 'under_offer:' || extract(epoch from p.stage_at)::bigint, 'Under offer with conditions since ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), p.stage_at; end if;
+  if p.stage_at > ca then
+    if p.stage = 'settled' then return query select 9, 'settled:' || extract(epoch from p.stage_at)::bigint, 'Settled ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), p.stage_at; end if;
+    if p.stage = 'sold' then return query select 8, 'sold:' || extract(epoch from p.stage_at)::bigint, 'Sold (unconditional) ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), p.stage_at; end if;
+    if p.stage = 'under_offer' then return query select 7, 'under_offer:' || extract(epoch from p.stage_at)::bigint, 'Under offer with conditions since ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), p.stage_at; end if;
+  end if;
   return query select 6, 'offer:' || o.id::text, 'First offer in ' || to_char(timeline_nzday(o.created_at), 'FMDD Mon'), o.created_at
     from public.property_offers o where o.property_id = p_property and not coalesce(o.suspected_spam, false) and o.created_at >= ca order by o.created_at limit 1;
   return query select 5, 'countersigned:' || a.id::text, 'Agency agreement countersigned ' || to_char(timeline_nzday(a.countersigned_at), 'FMDD Mon'), a.countersigned_at
@@ -255,7 +287,7 @@ begin
 end $$;
 
 create function public.timeline_real_stage(p_property uuid) returns int language sql stable security definer set search_path = public as $$
-  select case when (select stage from public.properties where id = p_property) = 'withdrawn' then 2
+  select case when exists (select 1 from public.properties where id = p_property and stage = 'withdrawn' and stage_at > coalesce(cycle_at, '-infinity'::timestamptz)) then 2
     else coalesce((select max(to_stage) from public.timeline_signs(p_property)), 1) end $$;
 
 create function public.timeline_suggestion(t public.property_timelines) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -263,7 +295,7 @@ declare s record; p public.properties; k text;
 begin
   if t.closed_at is not null then return null; end if;
   select * into p from public.properties where id = t.property_id;
-  if p.stage = 'withdrawn' then
+  if p.stage = 'withdrawn' and p.stage_at > coalesce(p.cycle_at, '-infinity'::timestamptz) then
     if t.stage between 3 and 8 then
       k := 'withdrawn:' || extract(epoch from p.stage_at)::bigint;
       if k is distinct from t.snoozed then return jsonb_build_object('to', 2, 'sign', k, 'words', 'Withdrawn ' || to_char(timeline_nzday(p.stage_at), 'FMDD Mon'), 'back', true, 'reason', 'withdrawn'); end if;
@@ -298,7 +330,7 @@ begin
     update public.timeline_stages set starts_on = greatest(timeline_nzday(s.sat), coalesce((select max(starts_on) from public.timeline_stages where timeline_id = tid and stage < s.to_stage), timeline_nzday(s.sat))), start_confirmed = true
       where timeline_id = tid and stage = s.to_stage;
   end loop;
-  if st = 2 and p.stage = 'withdrawn' then update public.timeline_stages set starts_on = timeline_nzday(p.stage_at), start_confirmed = true where timeline_id = tid and stage = 2; end if;
+  if st = 2 and p.stage = 'withdrawn' and p.stage_at > ca then update public.timeline_stages set starts_on = timeline_nzday(p.stage_at), start_confirmed = true where timeline_id = tid and stage = 2; end if;
   if st not in (1, 6) then update public.timeline_stages set starts_on = coalesce(starts_on, timeline_today()), start_confirmed = true where timeline_id = tid and stage = st; end if;
   update public.timeline_stages a set ends_on = (select min(b.starts_on) from public.timeline_stages b where b.timeline_id = tid and b.stage > a.stage and b.stage <= st and b.starts_on is not null),
       end_confirmed = true
@@ -348,9 +380,9 @@ create function public.timeline_json(t public.property_timelines) returns jsonb 
     'cycles', (select coalesce(jsonb_agg(jsonb_build_object('id', o.id, 'cycle', o.cycle, 'stage', o.stage, 'closed_at', o.closed_at, 'created_at', o.created_at) order by o.cycle), '[]'::jsonb)
       from public.property_timelines o where o.property_id = t.property_id),
     'schedule', (select jsonb_build_object('agreement_id', a.id, 'ref', a.ref, 'countersigned_at', a.countersigned_at, 'method', a.config->>'method',
-        'phases', jsonb_array_length(coalesce(a.config->'schedule'->'phases', '[]'::jsonb)), 'events', jsonb_array_length(coalesce(a.config->'schedule'->'events', '[]'::jsonb)))
+        'phases', timeline_len(a.config->'schedule'->'phases'), 'events', coalesce(timeline_len(a.config->'schedule'->'events'), 0))
       from public.agreements a where a.property_id = t.property_id and a.status = 'countersigned' and timeline_in_cycle(t.property_id, a.created_at)
-        and jsonb_typeof(a.config->'schedule'->'phases') = 'array' and jsonb_array_length(a.config->'schedule'->'phases') >= 3
+        and timeline_len(a.config->'schedule'->'phases') >= 3
       order by a.countersigned_at desc limit 1),
     'accepted', (select jsonb_build_object('agreement_date', g.agreement_date, 'accepted_at', g.accepted_at, 'settlement', g.terms->'settlement')
       from public.offer_agreements g where g.property_id = t.property_id and timeline_in_cycle(t.property_id, g.accepted_at) order by g.accepted_at desc limit 1))
@@ -369,26 +401,45 @@ create function public.timeline_date_steps(p_timeline uuid, p_stage int) returns
   update public.timeline_steps x set on_date = timeline_step_day(x.stage, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from)
     from public.timeline_stages s
     where x.timeline_id = p_timeline and s.timeline_id = p_timeline and s.stage = x.stage and x.stage = p_stage
-      and x.on_date is null and x.done_at is null and x.tpl_day is not null and not x.edited $$;
+      and x.done_at is null and x.tpl_day is not null and not x.edited
+      and x.on_date is distinct from timeline_step_day(x.stage, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from) $$;
+
+create function public.timeline_shift_steps(p_timeline uuid, p_stage int, p_days int) returns void language sql security definer set search_path = public as $$
+  update public.timeline_steps set on_date = on_date + p_days
+    where timeline_id = p_timeline and stage = p_stage and coalesce(p_days, 0) <> 0 and on_date is not null and done_at is null and (tpl_day is null or edited) $$;
+
+create function public.timeline_follow_finish(p_timeline uuid, p_old date, p_new date) returns void language plpgsql security definer set search_path = public as $$
+begin
+  if p_new is not distinct from p_old then return; end if;
+  if p_new is null then
+    update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed';
+  elsif p_old is not null then
+    update public.timeline_methods set finish_at = ((finish_at at time zone 'Pacific/Auckland') + make_interval(days => p_new - p_old)) at time zone 'Pacific/Auckland'
+      where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed' and finish_at is not null and timeline_nzday(finish_at) = p_old;
+  end if;
+end $$;
 
 create function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
-declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text;
+declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int;
 begin
   select * into g from public.timeline_templates where key = p_key and kind = 'segment' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
   if p_key = any (t.segments) then return 0; end if;
+  perform public.timeline_template_check('segment', jsonb_build_object('steps', g.steps, 'method', g.method));
   for s in select value from jsonb_array_elements(g.steps) loop
-    st := (s->>'stage')::int;
+    st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
+    sd := public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
     select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
     insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, position, created_by)
-      values (t.id, st, left(btrim(s->>'title'), 200), timeline_step_day(st, sr.starts_on, sr.ends_on, (s->>'day')::int, s->>'from'),
-        left(coalesce(s->>'time', ''), 20), coalesce((s->>'hidden')::boolean, false) and st between 3 and 8, p_key, (s->>'day')::int, coalesce(s->>'from', 'start'), n, p_by);
+      values (t.id, st, left(btrim(s->>'title'), 200), timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'),
+        left(coalesce(s->>'time', ''), 20), coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
+        p_key, sd, coalesce(s->>'from', 'start'), n, p_by);
     n := n + 1;
   end loop;
   m := g.method->>'method';
   if m is not null and not exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
     select * into sr from public.timeline_stages where timeline_id = t.id and stage = 5;
-    fin := null; d := coalesce((g.method->>'day')::int, 0); tm := coalesce(g.method->>'time', '16:00');
+    fin := null; d := coalesce(public.timeline_int(g.method->'day', -400, 400, 'The method''s day is a whole number of days, up to 400'), 0); tm := coalesce(g.method->>'time', '16:00');
     if timeline_is_ult(m) then
       if coalesce(g.method->>'from', 'end') = 'end' and sr.ends_on is not null then fin := ((sr.ends_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland';
       elsif coalesce(g.method->>'from', 'end') = 'start' and sr.starts_on is not null then fin := ((sr.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
@@ -406,6 +457,7 @@ declare n int;
 begin
   delete from public.timeline_steps where timeline_id = p_timeline and segment = p_key and done_at is null and not edited;
   get diagnostics n = row_count;
+  update public.timeline_methods set segment = null where timeline_id = p_timeline and segment = p_key and ended_on is null and finish_basis in ('specified', 'agreed');
   delete from public.timeline_methods where timeline_id = p_timeline and segment = p_key and ended_on is null;
   update public.property_timelines set segments = array_remove(segments, p_key) where id = p_timeline;
   return n;
@@ -416,21 +468,28 @@ declare s jsonb; st int; k text; v jsonb;
 begin
   if jsonb_typeof(coalesce(p->'steps', '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p->'steps', '[]'::jsonb)) > 80 then raise exception 'A template holds up to 80 steps'; end if;
   for s in select value from jsonb_array_elements(coalesce(p->'steps', '[]'::jsonb)) loop
-    if jsonb_typeof(s) <> 'object' or jsonb_typeof(s->'stage') <> 'number' or jsonb_typeof(s->'title') <> 'string' then raise exception 'Each step needs a stage and words'; end if;
-    st := (s->>'stage')::int;
-    if st not between 1 and 9 then raise exception 'Each step sits in one of the nine stages'; end if;
+    if jsonb_typeof(s) <> 'object' or jsonb_typeof(s->'stage') is distinct from 'number' or jsonb_typeof(s->'title') is distinct from 'string' then raise exception 'Each step needs a stage and words'; end if;
+    st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
     if length(btrim(s->>'title')) not between 1 and 200 then raise exception 'Each step needs words (up to 200 letters)'; end if;
-    if s ? 'day' and jsonb_typeof(s->'day') <> 'null' and (jsonb_typeof(s->'day') <> 'number' or (s->>'day')::numeric not between -400 and 400 or (s->>'day')::numeric <> round((s->>'day')::numeric)) then raise exception 'A step''s day is a whole number of days, up to 400'; end if;
-    if coalesce(s->>'from', 'start') not in ('start', 'end') then raise exception 'A step counts from the start or the end of its stage'; end if;
-    if length(coalesce(s->>'time', '')) > 20 then raise exception 'A step''s time is short, like 11am'; end if;
+    perform public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
+    if s ? 'from' and jsonb_typeof(s->'from') <> 'null' and (jsonb_typeof(s->'from') <> 'string' or s->>'from' not in ('start', 'end')) then
+      raise exception 'A step counts from the start or the end of its stage'; end if;
+    if s ? 'time' and jsonb_typeof(s->'time') <> 'null' and (jsonb_typeof(s->'time') <> 'string' or length(s->>'time') > 20) then raise exception 'A step''s time is short, like 11am'; end if;
+    perform public.timeline_bool(s->'hidden', 'Hide from seller is on or off');
   end loop;
   if jsonb_typeof(coalesce(p->'lengths', '{}'::jsonb)) <> 'object' then raise exception 'The stage lengths don''t look right'; end if;
   for k, v in select key, value from jsonb_each(coalesce(p->'lengths', '{}'::jsonb)) loop
-    if k !~ '^[1-9]$' or k = '6' or jsonb_typeof(v) <> 'number' or (v #>> '{}')::numeric not between 1 and 400 or (v #>> '{}')::numeric <> round((v #>> '{}')::numeric) then
+    if k !~ '^[1-9]$' or k = '6' then raise exception 'Each stage''s length is a whole number of days, 1 to 400 (Negotiate has none)'; end if;
+    if public.timeline_int(v, 1, 400, 'Each stage''s length is a whole number of days, 1 to 400 (Negotiate has none)') is null then
       raise exception 'Each stage''s length is a whole number of days, 1 to 400 (Negotiate has none)'; end if;
   end loop;
   if p ? 'method' and jsonb_typeof(p->'method') = 'object' then
-    if coalesce(p->'method'->>'method', '') not in ('deadline', 'auction', 'tender', 'timed', 'priced', 'negotiation') then raise exception 'Choose a sale method'; end if;
+    if jsonb_typeof(p->'method'->'method') is distinct from 'string' or p->'method'->>'method' not in ('deadline', 'auction', 'tender', 'timed', 'priced', 'negotiation') then raise exception 'Choose a sale method'; end if;
+    perform public.timeline_int(p->'method'->'day', -400, 400, 'The method''s day is a whole number of days, up to 400');
+    if p->'method' ? 'from' and (jsonb_typeof(p->'method'->'from') is distinct from 'string' or p->'method'->>'from' not in ('start', 'end')) then
+      raise exception 'The finish counts from the start or the end of the campaign'; end if;
+    if p->'method' ? 'time' and (jsonb_typeof(p->'method'->'time') is distinct from 'string' or p->'method'->>'time' !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$') then
+      raise exception 'The finish time looks like 16:00'; end if;
   end if;
 end $$;
 
@@ -473,6 +532,7 @@ begin
       where timeline_id = t.id and stage = t.stage and stage <> 6 and (ends_on is null or not end_confirmed or ends_on > td);
     update public.timeline_stages set starts_on = td, start_confirmed = true, ends_on = case when ends_on < td then null else ends_on end
       where timeline_id = t.id and stage = p_to and p_to <> 6;
+    if p_to <> 6 then perform public.timeline_date_steps(t.id, p_to); end if;
   else
     update public.timeline_stages set start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage > p_to;
     update public.timeline_stages set ends_on = null, end_confirmed = false where timeline_id = t.id and stage = p_to;
@@ -496,7 +556,7 @@ begin
 end $$;
 
 create function public.agent_timeline_stage_set(p_timeline uuid, p_stage int, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; s public.timeline_stages; ns date; ne date; sh int := 0;
+declare t public.property_timelines; s public.timeline_stages; ns date; ne date; sh int := 0; hd boolean; sc boolean; ec boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -508,17 +568,20 @@ begin
   if p_stage = 6 and (ns is not null or ne is not null) then raise exception 'Offers can''t be promised, so Negotiate never takes a date'; end if;
   if ns is not null and ne is not null and ne < ns then raise exception 'The end can''t come before the start'; end if;
   if p ? 'note' and (jsonb_typeof(p->'note') <> 'string' or length(p->>'note') > 2000) then raise exception 'Keep the note under 2,000 letters'; end if;
-  if p ? 'hidden' and jsonb_typeof(p->'hidden') <> 'boolean' then raise exception 'Hide from seller is on or off'; end if;
-  if coalesce((p->>'hidden')::boolean, false) and p_stage not between 3 and 8 then raise exception 'The seller never sees this stage anyway'; end if;
-  if coalesce((p->>'shift_steps')::boolean, false) and s.starts_on is not null and ns is not null then sh := ns - s.starts_on; end if;
+  hd := public.timeline_bool(p->'hidden', 'Hide from seller is on or off');
+  sc := public.timeline_bool(p->'start_confirmed', 'Confirmed is on or off');
+  ec := public.timeline_bool(p->'end_confirmed', 'Confirmed is on or off');
+  if coalesce(hd, false) and p_stage not between 3 and 8 then raise exception 'The seller never sees this stage anyway'; end if;
+  if coalesce(public.timeline_bool(p->'shift_steps', 'Move the steps is on or off'), false) and s.starts_on is not null and ns is not null then sh := ns - s.starts_on; end if;
   update public.timeline_stages set starts_on = ns, ends_on = ne,
-      start_confirmed = case when p ? 'start_confirmed' then coalesce((p->>'start_confirmed')::boolean, false) when ns is distinct from s.starts_on then false else start_confirmed end,
-      end_confirmed = case when p ? 'end_confirmed' then coalesce((p->>'end_confirmed')::boolean, false) when ne is distinct from s.ends_on then false else end_confirmed end,
+      start_confirmed = case when p ? 'start_confirmed' then coalesce(sc, false) when ns is distinct from s.starts_on then false else start_confirmed end,
+      end_confirmed = case when p ? 'end_confirmed' then coalesce(ec, false) when ne is distinct from s.ends_on then false else end_confirmed end,
       note = case when p ? 'note' then p->>'note' else note end,
-      hidden = case when p ? 'hidden' then (p->>'hidden')::boolean else hidden end
+      hidden = case when p ? 'hidden' then coalesce(hd, false) else hidden end
     where timeline_id = t.id and stage = p_stage;
-  if sh <> 0 then update public.timeline_steps set on_date = on_date + sh where timeline_id = t.id and stage = p_stage and on_date is not null and done_at is null; end if;
+  perform public.timeline_shift_steps(t.id, p_stage, sh);
   perform public.timeline_date_steps(t.id, p_stage);
+  if p_stage = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne); end if;
   update public.property_timelines set updated_at = now() where id = t.id;
   return (select to_jsonb(x) from public.timeline_stages x where x.timeline_id = t.id and x.stage = p_stage);
 end $$;
@@ -530,32 +593,22 @@ begin
   t := public.timeline_take(p_timeline);
   if jsonb_typeof(coalesce(p_stages, '[]'::jsonb)) <> 'array' or jsonb_array_length(coalesce(p_stages, '[]'::jsonb)) > 9 then raise exception 'Nothing to save'; end if;
   for x in select value from jsonb_array_elements(coalesce(p_stages, '[]'::jsonb)) loop
-    if jsonb_typeof(x) <> 'object' or jsonb_typeof(x->'stage') <> 'number' then raise exception 'Each stage needs its number'; end if;
-    st := (x->>'stage')::int;
-    if st not between 1 and 9 then raise exception 'Choose one of the nine stages'; end if;
+    if jsonb_typeof(x) <> 'object' or jsonb_typeof(x->'stage') is distinct from 'number' then raise exception 'Each stage needs its number'; end if;
+    st := public.timeline_int(x->'stage', 1, 9, 'Choose one of the nine stages');
     select * into s from public.timeline_stages where timeline_id = t.id and stage = st for update;
     ns := case when x ? 'starts_on' then public.timeline_date(x->'starts_on') else s.starts_on end;
     ne := case when x ? 'ends_on' then public.timeline_date(x->'ends_on') else s.ends_on end;
     if st = 6 then if ns is not null or ne is not null then raise exception 'Offers can''t be promised, so Negotiate never takes a date'; end if; continue; end if;
     if ns is not null and ne is not null and ne < ns then raise exception 'The end can''t come before the start'; end if;
     sh := 0;
-    if x ? 'shift' and jsonb_typeof(x->'shift') = 'number' then
-      if (x->>'shift')::numeric not between -800 and 800 or (x->>'shift')::numeric <> round((x->>'shift')::numeric) then raise exception 'That move is too far'; end if;
-      sh := (x->>'shift')::int;
-    end if;
+    if x ? 'shift' and jsonb_typeof(x->'shift') = 'number' then sh := public.timeline_int(x->'shift', -800, 800, 'That move is too far'); end if;
     update public.timeline_stages set starts_on = ns, ends_on = ne,
         start_confirmed = case when ns is distinct from s.starts_on then false else start_confirmed end,
         end_confirmed = case when ne is distinct from s.ends_on then false else end_confirmed end
       where timeline_id = t.id and stage = st;
-    if sh <> 0 then update public.timeline_steps set on_date = on_date + sh where timeline_id = t.id and stage = st and on_date is not null and done_at is null; end if;
+    perform public.timeline_shift_steps(t.id, st, sh);
     perform public.timeline_date_steps(t.id, st);
-    if st = 5 and ne is distinct from s.ends_on then
-      select * into m from public.timeline_methods where timeline_id = t.id and ended_on is null;
-      if found and m.finish_at is not null and m.finish_basis = 'proposed' and s.ends_on is not null and ne is not null
-         and timeline_nzday(m.finish_at) = s.ends_on then
-        update public.timeline_methods set finish_at = finish_at + make_interval(days => ne - s.ends_on) where id = m.id;
-      end if;
-    end if;
+    if st = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne); end if;
   end loop;
   if p_target is not null then
     if jsonb_typeof(p_target) <> 'object' then raise exception 'The target doesn''t look right'; end if;
@@ -564,7 +617,7 @@ begin
     tdt := public.timeline_date(p_target->'date');
     if tk <> 'none' and tdt is null then raise exception 'Pick their date'; end if;
     if tk = 'none' then tdt := null; end if;
-    oe := tk = 'none' and coalesce((p_target->>'open_ended')::boolean, false);
+    oe := tk = 'none' and coalesce(public.timeline_bool(p_target->'open_ended', 'No date yet is on or off'), false);
     update public.property_timelines set target_kind = tk, target_date = tdt, open_ended = oe where id = t.id;
   end if;
   update public.property_timelines set updated_at = now() where id = t.id;
@@ -572,21 +625,20 @@ begin
 end $$;
 
 create function public.agent_timeline_step(p_timeline uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; a text := coalesce(p->>'action', ''); x public.timeline_steps; st int; d date; me text := public.timeline_me(); sid uuid;
+declare t public.property_timelines; a text := coalesce(p->>'action', ''); x public.timeline_steps; st int; d date; me text := public.timeline_me(); sid uuid; dn boolean; hd boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
   if p is null or jsonb_typeof(p) <> 'object' then raise exception 'Nothing to save'; end if;
   if a = 'add' then
-    if jsonb_typeof(p->'stage') <> 'number' then raise exception 'Choose the stage for the step'; end if;
-    st := (p->>'stage')::int;
-    if st not between 1 and 9 then raise exception 'Choose one of the nine stages'; end if;
+    if jsonb_typeof(p->'stage') is distinct from 'number' then raise exception 'Choose the stage for the step'; end if;
+    st := public.timeline_int(p->'stage', 1, 9, 'Choose one of the nine stages');
     if length(btrim(coalesce(p->>'title', ''))) not between 1 and 200 then raise exception 'Write the step (up to 200 letters)'; end if;
     d := public.timeline_date(p->'on_date');
     if st = 6 and d is not null then raise exception 'Offers can''t be promised, so Negotiate''s steps have no date'; end if;
     if length(coalesce(p->>'at_time', '')) > 20 then raise exception 'Keep the time short, like 11am'; end if;
     insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, position, created_by)
-      values (t.id, st, btrim(p->>'title'), d, coalesce(p->>'at_time', ''), coalesce((p->>'hidden')::boolean, false) and st between 3 and 8,
+      values (t.id, st, btrim(p->>'title'), d, coalesce(p->>'at_time', ''), coalesce(public.timeline_bool(p->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
         coalesce((select max(position) + 1 from public.timeline_steps where timeline_id = t.id and stage = st), 0), me) returning * into x;
     return to_jsonb(x);
   end if;
@@ -594,15 +646,17 @@ begin
   select * into x from public.timeline_steps where id = sid and timeline_id = t.id for update;
   if not found then raise exception 'That step isn''t here'; end if;
   if a = 'tick' then
-    update public.timeline_steps set done_at = case when coalesce((p->>'done')::boolean, false) then coalesce(done_at, now()) end,
-        done_by = case when coalesce((p->>'done')::boolean, false) then coalesce(done_by, me) end where id = x.id returning * into x;
+    dn := coalesce(public.timeline_bool(p->'done', 'Ticked is on or off'), false);
+    update public.timeline_steps set done_at = case when dn then coalesce(done_at, now()) end,
+        done_by = case when dn then coalesce(done_by, me) end where id = x.id returning * into x;
     return to_jsonb(x);
   elsif a = 'remove' then
     delete from public.timeline_steps where id = x.id;
     return jsonb_build_object('removed', x.id);
   elsif a = 'edit' then
-    st := case when p ? 'stage' then (p->>'stage')::int else x.stage end;
-    if st not between 1 and 9 then raise exception 'Choose one of the nine stages'; end if;
+    st := case when p ? 'stage' then public.timeline_int(p->'stage', 1, 9, 'Choose one of the nine stages') else x.stage end;
+    if st is null then raise exception 'Choose one of the nine stages'; end if;
+    hd := public.timeline_bool(p->'hidden', 'Hide from seller is on or off');
     d := case when p ? 'on_date' then public.timeline_date(p->'on_date') else x.on_date end;
     if st = 6 and d is not null then raise exception 'Offers can''t be promised, so Negotiate''s steps have no date'; end if;
     if p ? 'title' and length(btrim(coalesce(p->>'title', ''))) not between 1 and 200 then raise exception 'Write the step (up to 200 letters)'; end if;
@@ -610,7 +664,7 @@ begin
     update public.timeline_steps set stage = st, on_date = d,
         title = case when p ? 'title' then btrim(p->>'title') else title end,
         at_time = case when p ? 'at_time' then coalesce(p->>'at_time', '') else at_time end,
-        hidden = case when p ? 'hidden' then coalesce((p->>'hidden')::boolean, false) and st between 3 and 8 else hidden and st between 3 and 8 end,
+        hidden = case when p ? 'hidden' then coalesce(hd, false) and st between 3 and 8 else hidden and st between 3 and 8 end,
         edited = true
       where id = x.id returning * into x;
     return to_jsonb(x);
@@ -638,7 +692,9 @@ begin
   if a = 'set' then
     so := case when p ? 'starts_on' then public.timeline_date(p->'starts_on') else coalesce(cur.starts_on, (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5)) end;
     if cur.id is not null then
-      update public.timeline_methods set method = m, finish_at = fin, finish_basis = fb, starts_on = so, segment = case when method = m then segment end where id = cur.id returning * into cur;
+      update public.timeline_methods set method = m, finish_at = fin, finish_basis = fb, starts_on = so,
+          segment = case when method = m and coalesce(fb, 'proposed') = 'proposed' then segment end
+        where id = cur.id returning * into cur;
     else
       insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, created_by)
         values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, so, fin, fb, me) returning * into cur;
@@ -650,7 +706,7 @@ begin
     if endd > td then endd := td; end if;
     pu := public.timeline_date(p->'pause_until');
     if pu is not null and pu <= endd then raise exception 'The pause ends after the campaign stopped'; end if;
-    update public.timeline_methods set ended_on = endd, ended_how = case when coalesce((p->>'no_sale')::boolean, true) then 'no_sale' else 'changed' end where id = cur.id;
+    update public.timeline_methods set ended_on = endd, ended_how = case when coalesce(public.timeline_bool(p->'no_sale', 'No sale is on or off'), true) then 'no_sale' else 'changed' end where id = cur.id;
     insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, pause_until, created_by)
       values (t.id, cur.position + 1, m, coalesce(pu, endd + 1), fin, fb, pu, me) returning * into cur;
     return to_jsonb(cur);
@@ -701,6 +757,7 @@ begin
   t := public.timeline_take(p_timeline);
   delete from public.timeline_steps where timeline_id = t.id and segment is not null and done_at is null and not edited;
   get diagnostics n = row_count;
+  update public.timeline_methods set segment = null where timeline_id = t.id and segment is not null and ended_on is null and finish_basis in ('specified', 'agreed');
   delete from public.timeline_methods where timeline_id = t.id and segment is not null and ended_on is null;
   update public.property_timelines set segments = '{}', template_key = null where id = t.id;
   return jsonb_build_object('ok', true, 'steps', n);
@@ -712,7 +769,7 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
   select * into a from public.agreements where property_id = t.property_id and status = 'countersigned' and timeline_in_cycle(t.property_id, created_at)
-    and jsonb_typeof(config->'schedule'->'phases') = 'array' and jsonb_array_length(config->'schedule'->'phases') >= 3 order by countersigned_at desc limit 1;
+    and timeline_len(config->'schedule'->'phases') >= 3 order by countersigned_at desc limit 1;
   if not found then raise exception 'There is no signed campaign schedule to start from'; end if;
   ph := a.config->'schedule'->'phases'; ev := coalesce(a.config->'schedule'->'events', '[]'::jsonb);
   if jsonb_typeof(ev) <> 'array' then ev := '[]'::jsonb; end if;
@@ -728,6 +785,7 @@ begin
     update public.timeline_stages set starts_on = ls, ends_on = cs, start_confirmed = true, end_confirmed = true where timeline_id = t.id and stage = 4;
   end if;
   update public.timeline_stages set starts_on = cs, ends_on = ce, start_confirmed = true, end_confirmed = ce is not null where timeline_id = t.id and stage = 5;
+  perform public.timeline_date_steps(t.id, 4);
   delete from public.timeline_steps where timeline_id = t.id and stage = 5 and segment is not null and segment <> 'signed_schedule' and done_at is null and not edited;
   if not exists (select 1 from public.timeline_steps where timeline_id = t.id and segment = 'signed_schedule') then
     for e in select value from jsonb_array_elements(ev) loop
@@ -838,7 +896,7 @@ end $$;
 create function public.vendor_timeline_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t public.property_timelines; acc boolean; p public.properties;
 begin
-  if p_property is null or not public.is_property_party(p_property) then raise exception 'Not found'; end if;
+  if p_property is null or not public.timeline_party(p_property) then raise exception 'Not found'; end if;
   select * into t from public.property_timelines where property_id = p_property and closed_at is null;
   if not found then raise exception 'Not found'; end if;
   select * into p from public.properties where id = p_property;
@@ -864,12 +922,12 @@ end $$;
 create function public.vendor_timelines_mine() returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('property_id', p.id, 'address', p.address) order by p.address), '[]'::jsonb)
   from public.properties p join public.property_timelines t on t.property_id = p.id and t.closed_at is null
-  where auth.uid() is not null and public.is_property_party(p.id) $$;
+  where auth.uid() is not null and public.timeline_party(p.id) $$;
 
 create function public.vendor_timeline_comment(p_property uuid, p_stage int, p_words text) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; me text := lower(coalesce(auth.jwt()->>'email', '')); nm text; w text := btrim(coalesce(p_words, '')); cid uuid; mid uuid; ad text; msg text;
 begin
-  if me = '' or p_property is null or not public.is_property_party(p_property) then raise exception 'Not found'; end if;
+  if me = '' or p_property is null or not public.timeline_party(p_property) then raise exception 'Not found'; end if;
   select * into t from public.property_timelines where property_id = p_property and closed_at is null;
   if not found then raise exception 'Not found'; end if;
   if length(w) not between 1 and 1000 then raise exception 'Write your comment (up to 1,000 letters)'; end if;
@@ -895,7 +953,9 @@ do $$ declare f text; begin
   foreach f in array array['timeline_guard_closed()', 'timeline_today()', 'timeline_nzday(timestamptz)', 'timeline_me()', 'timeline_is_ult(text)', 'timeline_date(jsonb)', 'timeline_ts(jsonb)',
     'timeline_in_cycle(uuid,timestamptz)', 'timeline_signs(uuid)', 'timeline_real_stage(uuid)', 'timeline_suggestion(public.property_timelines)', 'timeline_step_day(integer,date,date,integer,text)',
     'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer)',
-    'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)'] loop
+    'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)',
+    'timeline_bool(jsonb,text)', 'timeline_int(jsonb,integer,integer,text)', 'timeline_len(jsonb)', 'timeline_party(uuid)', 'timeline_shift_steps(uuid,integer,integer)',
+    'timeline_follow_finish(uuid,date,date)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['agent_timeline_get(uuid,uuid)', 'agent_timelines_brief(uuid[])', 'agent_timeline_move(uuid,integer,text,text)', 'agent_timeline_snooze(uuid,text)',
@@ -919,41 +979,41 @@ insert into public.timeline_templates (key, kind, name, blurb, stages, parts, le
    {"stage":2,"title":"Check in on their timing","day":175}]', null, 1, 'migration 073'),
 ('sale_deadline', 'segment', 'Sale by deadline', 'Campaign and Negotiate: a deadline 20 days after going live', '{5,6}', '{}', '{"5":20}',
  '[{"stage":5,"title":"Photos and media","day":-5},
-   {"stage":5,"title":"Listing copy written and proofs approved","day":-2},
+   {"stage":5,"title":"Your listing words and proofs, approved by you","day":-2},
    {"stage":5,"title":"Goes live online","day":0},
    {"stage":5,"title":"First open home","day":3,"time":"11am"},
-   {"stage":5,"title":"Weekly report to the sellers","day":5},
+   {"stage":5,"title":"Your weekly report","day":5},
    {"stage":5,"title":"Second open home","day":10,"time":"11am"},
-   {"stage":5,"title":"Weekly report to the sellers","day":12},
-   {"stage":5,"title":"Every attendee contacted to encourage offers","day":-3,"from":"end"},
+   {"stage":5,"title":"Your weekly report","day":12},
+   {"stage":5,"title":"Every buyer who came through followed up for an offer","day":-3,"from":"end"},
    {"stage":5,"title":"Deadline closes","day":0,"from":"end","time":"4pm"},
    {"stage":6,"title":"All offers presented: you decide to accept, decline or counter"}]',
  '{"method":"deadline","from":"end","day":0,"time":"16:00"}', 2, 'migration 073'),
 ('auction', 'segment', 'Auction campaign', 'Campaign and Negotiate: auction at the end of the campaign', '{5,6}', '{}', '{"5":28}',
  '[{"stage":5,"title":"Photos and media","day":-5},
-   {"stage":5,"title":"Listing copy written and proofs approved","day":-2},
+   {"stage":5,"title":"Your listing words and proofs, approved by you","day":-2},
    {"stage":5,"title":"Goes live online","day":0},
    {"stage":5,"title":"First open home","day":3,"time":"11am"},
-   {"stage":5,"title":"Weekly report to the sellers","day":5},
+   {"stage":5,"title":"Your weekly report","day":5},
    {"stage":5,"title":"Second open home","day":10,"time":"11am"},
-   {"stage":5,"title":"Weekly report to the sellers","day":12},
-   {"stage":5,"title":"Pre-auction offers explained to the sellers","day":-14,"from":"end"},
+   {"stage":5,"title":"Your weekly report","day":12},
+   {"stage":5,"title":"Pre-auction offers explained to you","day":-14,"from":"end"},
    {"stage":5,"title":"Final open home","day":-4,"from":"end","time":"11am"},
    {"stage":5,"title":"Auction day","day":0,"from":"end","time":"11am"},
    {"stage":6,"title":"Bids and offers presented: you decide"}]',
  '{"method":"auction","from":"end","day":0,"time":"11:00"}', 3, 'migration 073'),
 ('conditions', 'segment', 'Conditions', 'The buyer''s conditions, to unconditional', '{7}', '{}', '{"7":14}',
  '[{"stage":7,"title":"Agreement sent to both lawyers","day":0},
-   {"stage":7,"title":"Building inspection","day":5},
-   {"stage":7,"title":"Finance and LIM checked","day":-4,"from":"end"},
-   {"stage":7,"title":"Conditions met or waived","day":0,"from":"end"}]', null, 4, 'migration 073'),
+   {"stage":7,"title":"The buyers building inspection","day":5},
+   {"stage":7,"title":"The buyers finance and LIM checked","day":-4,"from":"end"},
+   {"stage":7,"title":"The buyers conditions met or waived: your sale is unconditional","day":0,"from":"end"}]', null, 4, 'migration 073'),
 ('settlement', 'segment', 'Settlement', 'Your settlement checklist, unconditional to commission received', '{8}', '{}', '{"8":42}',
- '[{"stage":8,"title":"At unconditional: SOLD sign up, the sellers thanked, both lawyers told","day":0},
-   {"stage":8,"title":"Two weeks out: check in with both lawyers","day":-14,"from":"end"},
-   {"stage":8,"title":"One week out: pre-settlement inspection booked","day":-7,"from":"end"},
-   {"stage":8,"title":"Settlement day","day":0,"from":"end"},
-   {"stage":8,"title":"Handover: keys to the buyers","day":0,"from":"end"},
-   {"stage":8,"title":"Commission received","day":1,"from":"end"}]', null, 5, 'migration 073'),
+ '[{"stage":8,"title":"At unconditional: SOLD sign up, the sellers thanked, both lawyers told","day":0,"hidden":true},
+   {"stage":8,"title":"Two weeks out: check in with both lawyers","day":-14,"from":"end","hidden":true},
+   {"stage":8,"title":"About a week out: the buyers pre-settlement inspection","day":-7,"from":"end"},
+   {"stage":8,"title":"Settlement day: your sale is complete","day":0,"from":"end"},
+   {"stage":8,"title":"Keys handed to the buyers","day":0,"from":"end"},
+   {"stage":8,"title":"Commission received","day":1,"from":"end","hidden":true}]', null, 5, 'migration 073'),
 ('residential', 'whole', 'Residential home', 'Nurture, Sale by deadline, Conditions, Settlement', '{}', '{nurture,sale_deadline,conditions,settlement}',
  '{"3":14,"4":21,"5":20,"7":14,"8":42}', '[]', null, 6, 'migration 073'),
 ('larger', 'whole', 'Larger or high-end', '6 to 8 week campaign, auction or tender', '{}', '{nurture,auction,conditions,settlement}',
@@ -1106,6 +1166,10 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   insert into public.properties (address) values ('RB 5 Rbtimeline Street, Rbvale') returning id into pe;
   select id into te from public.property_timelines where property_id = pe;
   insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (pe, 1, 'Rb Owner Five', 'Rb', 'rb-tl-owner@example.com', 'owner');
+  -- they also signed this round's agency agreement (made up, no email; rolled back with the block): after new owners they stay a party to it
+  insert into auth.users (id) values (owner_sub);
+  insert into public.agreements (property_id, address, status, created_at, countersigned_at) values (pe, 'RB 5 Rbtimeline Street, Rbvale', 'countersigned', now() - interval '40 days', now() - interval '30 days') returning id into ag2;
+  insert into public.agreement_people (agreement_id, user_id, legal_name, position) values (ag2, owner_sub, 'Rb Owner Five', 1);
   perform public.agent_timeline_dates(te, '[{"stage":4,"starts_on":"2027-02-01","ends_on":"2027-02-22"},{"stage":5,"starts_on":"2027-02-22","ends_on":"2027-03-14"},{"stage":7,"starts_on":"2027-03-14","ends_on":"2027-03-28"},{"stage":8,"starts_on":"2027-03-28","ends_on":"2027-05-09"}]');
   perform public.agent_timeline_stage_set(te, 5, '{"note":"Rb secret note"}');
   perform public.agent_timeline_stage_set(te, 4, '{"hidden":true}');
@@ -1152,6 +1216,18 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   begin perform public.agent_timeline_step(te, '{"action":"add","stage":5,"title":"Rb late"}'); bad := bad + 1; out := out || 'A STEP ON AN OLD ROUND WAS ALLOWED; '; exception when others then out := out || 'a step on an old round: refused; '; end;
   begin update public.timeline_stages set note = 'x' where timeline_id = te and stage = 5; bad := bad + 1; out := out || 'CHANGING AN OLD ROUND DIRECTLY WAS ALLOWED; '; exception when others then out := out || 'changing an old round directly: refused; '; end;
   if coalesce((public.agent_timeline_get(pe, te)->'timeline'->>'closed_at' is not null), false) then out := out || 'the old round still reads; '; else bad := bad + 1; out := out || 'THE OLD ROUND STILL READS IS WRONG; '; end if;
+  if coalesce(((select stage from public.property_timelines where property_id = pe and closed_at is null) = 1), false) then out := out || 'the fresh one starts at capture, not at the old settlement; '; else bad := bad + 1; out := out || 'THE FRESH ONE STARTS AT CAPTURE, NOT AT THE OLD SETTLEMENT IS WRONG; '; end if;
+  begin delete from public.timeline_steps where timeline_id = te; bad := bad + 1; out := out || 'DELETING AN OLD ROUND''S STEPS WAS ALLOWED; '; exception when others then out := out || 'deleting an old round''s steps: refused; '; end;
+  begin delete from public.timeline_stages where timeline_id = te; bad := bad + 1; out := out || 'DELETING AN OLD ROUND''S STAGES WAS ALLOWED; '; exception when others then out := out || 'deleting an old round''s stages: refused; '; end;
+  begin delete from public.timeline_methods where timeline_id = te; bad := bad + 1; out := out || 'DELETING AN OLD ROUND''S METHODS WAS ALLOWED; '; exception when others then out := out || 'deleting an old round''s methods: refused; '; end;
+  begin delete from public.timeline_comments where timeline_id = te; bad := bad + 1; out := out || 'DELETING AN OLD ROUND''S COMMENTS WAS ALLOWED; '; exception when others then out := out || 'deleting an old round''s comments: refused; '; end;
+  -- the past owner is still a party to their own agreement, but never reads or comments on the new owners' timeline
+  perform set_config('request.jwt.claims', owner_c, true);
+  if coalesce((public.is_property_party(pe)), false) then out := out || 'the past owner still reaches their own agreement; '; else bad := bad + 1; out := out || 'THE PAST OWNER STILL REACHES THEIR OWN AGREEMENT IS WRONG; '; end if;
+  begin perform public.vendor_timeline_read(pe); bad := bad + 1; out := out || 'A PAST OWNER READING THE NEW OWNERS'' TIMELINE WAS ALLOWED; '; exception when others then out := out || 'a past owner reading the new owners'' timeline: refused; '; end;
+  begin perform public.vendor_timeline_comment(pe, null, 'Rb old owner'); bad := bad + 1; out := out || 'A PAST OWNER COMMENTING ON IT WAS ALLOWED; '; exception when others then out := out || 'a past owner commenting on it: refused; '; end;
+  if coalesce((not (public.vendor_timelines_mine() @> jsonb_build_array(jsonb_build_object('property_id', pe)))), false) then out := out || 'not listed for the past owner; '; else bad := bad + 1; out := out || 'NOT LISTED FOR THE PAST OWNER IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
   update public.properties set stage = 'appraisal' where id = pe;
 
   -- 12. templates in Settings
@@ -1181,6 +1257,123 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   begin perform public.agent_timelines_brief(null); bad := bad + 1; out := out || 'ANON READING THE BRIEF WAS ALLOWED; '; exception when others then out := out || 'anon reading the brief: refused; '; end;
   execute 'reset role';
   perform set_config('request.jwt.claims', agent, true);
+
+  -- 15. new owners start afresh: nothing from the earlier round (the settlement, its offer, agreement, first visit) carries over
+  insert into public.properties (address, created_at) values ('RB 7 Rbtimeline Street, Rbvale', now() - interval '200 days') returning id into pq;
+  insert into public.first_visits (id, property_id, started_from, started_at) values (gen_random_uuid(), pq, 'address', now() - interval '150 days');
+  insert into public.agreements (property_id, address, status, created_at, countersigned_at) values (pq, 'RB 7 Rbtimeline Street, Rbvale', 'countersigned', now() - interval '140 days', now() - interval '130 days');
+  insert into public.property_offers (property_id, created_at) values (pq, now() - interval '100 days');
+  update public.properties set stage = 'settled', stage_at = now() - interval '20 days' where id = pq;
+  select id into tq from public.property_timelines where property_id = pq and closed_at is null;
+  if coalesce((public.timeline_real_stage(pq) = 9), false) then out := out || 'round 1: a settled home is at re-circle; '; else bad := bad + 1; out := out || 'ROUND 1: A SETTLED HOME IS AT RE-CIRCLE IS WRONG; '; end if;
+  perform public.agent_reopen_property(pq, true);
+  select id into tq2 from public.property_timelines where property_id = pq and closed_at is null;
+  if coalesce((tq2 is not null and tq2 <> tq and (select closed_at is not null from public.property_timelines where id = tq)), false) then out := out || 'new owners: a fresh timeline; '; else bad := bad + 1; out := out || 'NEW OWNERS: A FRESH TIMELINE IS WRONG; '; end if;
+  if coalesce(((select stage from public.property_timelines where id = tq2) = 1), false) then out := out || 'round 2 starts at capture, not re-circle; '; else bad := bad + 1; out := out || 'ROUND 2 STARTS AT CAPTURE, NOT RE-CIRCLE IS WRONG; '; end if;
+  if coalesce(((select starts_on from public.timeline_stages where timeline_id = tq2 and stage = 1) = today and not exists (select 1 from public.timeline_stages where timeline_id = tq2 and stage > 1 and starts_on is not null)), false) then out := out || 'round 2: only capture dated (today); '; else bad := bad + 1; out := out || 'ROUND 2: ONLY CAPTURE DATED (TODAY) IS WRONG; '; end if;
+  if coalesce((public.agent_timeline_get(pq)->'suggestion' = 'null'::jsonb), false) then out := out || 'round 2: no suggestion from the old round; '; else bad := bad + 1; out := out || 'ROUND 2: NO SUGGESTION FROM THE OLD ROUND IS WRONG; '; end if;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (pq, 1, 'Rb New Owner', 'Rb', 'rb-tl-new@example.com', 'owner');
+  perform set_config('request.jwt.claims', new_c, true);
+  j := public.vendor_timeline_read(pq);
+  if coalesce((j->'at_stage' = 'null'::jsonb and not exists (select 1 from jsonb_array_elements(j->'stages') s where (s->>'happened')::boolean)), false) then out := out || 'the new owners'' page is not all done; '; else bad := bad + 1; out := out || 'THE NEW OWNERS'' PAGE IS NOT ALL DONE IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  insert into public.first_visits (id, property_id, started_from, started_at) values (gen_random_uuid(), pq, 'address', now());
+  if coalesce((public.agent_timeline_get(pq)->'suggestion'->>'to' = '3'), false) then out := out || 'a first visit in the new round suggests appraise; '; else bad := bad + 1; out := out || 'A FIRST VISIT IN THE NEW ROUND SUGGESTS APPRAISE IS WRONG; '; end if;
+  -- a property's delete still takes its timelines with it, the closed one too
+  insert into public.properties (address) values ('RB 9 Rbtimeline Street, Rbvale') returning id into pr;
+  update public.properties set stage = 'settled', stage_at = now() - interval '5 days' where id = pr;
+  perform public.agent_reopen_property(pr, true);
+  if coalesce(((select count(*) from public.property_timelines where property_id = pr and closed_at is not null) = 1), false) then out := out || 'a closed round to delete; '; else bad := bad + 1; out := out || 'A CLOSED ROUND TO DELETE IS WRONG; '; end if;
+  begin delete from public.properties where id = pr; ok := true; exception when others then ok := false; out := out || 'delete said: ' || sqlerrm || '; '; end;
+  if coalesce((ok and not exists (select 1 from public.property_timelines where property_id = pr) and not exists (select 1 from public.timeline_stages s where not exists (select 1 from public.property_timelines t where t.id = s.timeline_id))), false) then out := out || 'deleting the property takes its timelines, closed ones too; '; else bad := bad + 1; out := out || 'DELETING THE PROPERTY TAKES ITS TIMELINES, CLOSED ONES TOO IS WRONG; '; end if;
+
+  -- 16. a home planned with the residential template: stretching, moving, no date yet, the seller's words, a finish date Tim set
+  insert into public.properties (address) values ('RB 8 Rbtimeline Street, Rbvale') returning id into px;
+  select id into tx from public.property_timelines where property_id = px;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (px, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_whole(tx, 'residential');
+  perform public.agent_timeline_dates(tx, '[{"stage":3,"starts_on":"2027-01-04","ends_on":"2027-01-18"},{"stage":4,"starts_on":"2027-01-18","ends_on":"2027-02-08"},{"stage":5,"starts_on":"2027-02-08","ends_on":"2027-02-28"},{"stage":7,"starts_on":"2027-02-28","ends_on":"2027-03-14"},{"stage":8,"starts_on":"2027-03-14","ends_on":"2027-04-25"}]', '{"kind":"sold","date":"2027-03-14"}');
+  perform public.agent_timeline_method(tx, '{"action":"set","method":"deadline","finish_at":"2027-02-28T16:00:00+13:00","finish_basis":"proposed"}');
+  if coalesce(((select segment from public.timeline_methods where timeline_id = tx and ended_on is null) = 'sale_deadline'), false) then out := out || 'a proposed date keeps the run with its segment; '; else bad := bad + 1; out := out || 'A PROPOSED DATE KEEPS THE RUN WITH ITS SEGMENT IS WRONG; '; end if;
+  s4 := (public.agent_timeline_step(tx, '{"action":"add","stage":5,"title":"Rb own call","on_date":"2027-02-15"}')->>'id')::uuid;
+  -- stretch the end (shift 0, as the page sends): the end-counted steps and the proposed finish go with it; the rest stay
+  perform public.agent_timeline_dates(tx, '[{"stage":5,"starts_on":"2027-02-08","ends_on":"2027-03-07","shift":0}]');
+  if coalesce(((select on_date from public.timeline_steps where timeline_id = tx and title = 'Deadline closes') = date '2027-03-07'), false) then out := out || 'stretching the end takes deadline closes with it; '; else bad := bad + 1; out := out || 'STRETCHING THE END TAKES DEADLINE CLOSES WITH IT IS WRONG; '; end if;
+  if coalesce(((select on_date from public.timeline_steps where timeline_id = tx and title = 'Every buyer who came through followed up for an offer') = date '2027-03-04'), false) then out := out || 'and the step three days before the end; '; else bad := bad + 1; out := out || 'AND THE STEP THREE DAYS BEFORE THE END IS WRONG; '; end if;
+  if coalesce(((select on_date from public.timeline_steps where timeline_id = tx and title = 'Goes live online') = date '2027-02-08' and (select on_date from public.timeline_steps where id = s4) = date '2027-02-15'), false) then out := out || 'start-counted and tim''s own steps stay; '; else bad := bad + 1; out := out || 'START-COUNTED AND TIM''S OWN STEPS STAY IS WRONG; '; end if;
+  if coalesce((to_char((select finish_at from public.timeline_methods where timeline_id = tx and ended_on is null) at time zone 'Pacific/Auckland', 'YYYY-MM-DD HH24:MI') = '2027-03-07 16:00'), false) then out := out || 'the proposed finish follows, same time of day; '; else bad := bad + 1; out := out || 'THE PROPOSED FINISH FOLLOWS, SAME TIME OF DAY IS WRONG; '; end if;
+  -- move the bar a week: template steps from the bar, Tim's own by the shift, each once
+  perform public.agent_timeline_dates(tx, '[{"stage":5,"starts_on":"2027-02-15","ends_on":"2027-03-14","shift":7}]');
+  if coalesce(((select on_date from public.timeline_steps where timeline_id = tx and title = 'Goes live online') = date '2027-02-15' and (select on_date from public.timeline_steps where id = s4) = date '2027-02-22'
+    and (select on_date from public.timeline_steps where timeline_id = tx and title = 'Deadline closes') = date '2027-03-14'), false) then out := out || 'a moved bar: template steps from it, his own by the shift; '; else bad := bad + 1; out := out || 'A MOVED BAR: TEMPLATE STEPS FROM IT, HIS OWN BY THE SHIFT IS WRONG; '; end if;
+  -- stretching the start with stage_set: the start-counted steps follow
+  perform public.agent_timeline_stage_set(tx, 5, '{"starts_on":"2027-02-17"}');
+  if coalesce(((select on_date from public.timeline_steps where timeline_id = tx and title = 'Goes live online') = date '2027-02-17' and (select on_date from public.timeline_steps where id = s4) = date '2027-02-22'), false) then out := out || 'a stage set: template steps from the new start, his own stay; '; else bad := bad + 1; out := out || 'A STAGE SET: TEMPLATE STEPS FROM THE NEW START, HIS OWN STAY IS WRONG; '; end if;
+  -- the sellers' words: steps speak to them; Tim's own checklist is hidden from them
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(px);
+  if coalesce((position('Your weekly report' in j::text) > 0 and position('Pre-auction' in j::text) = 0 and position('to the sellers' in j::text) = 0), false) then out := out || 'the seller''s steps speak to them; '; else bad := bad + 1; out := out || 'THE SELLER''S STEPS SPEAK TO THEM IS WRONG; '; end if;
+  if coalesce((position('Commission received' in j::text) = 0 and position('SOLD sign up' in j::text) = 0 and position('check in with both lawyers' in j::text) = 0), false) then out := out || 'tim''s own checklist is hidden from the seller; '; else bad := bad + 1; out := out || 'TIM''S OWN CHECKLIST IS HIDDEN FROM THE SELLER IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- no date yet (as the Plan sheet sends it): the ghosts keep no dated template step and no proposed deadline
+  perform public.agent_timeline_dates(tx, '[{"stage":3,"starts_on":null,"ends_on":null},{"stage":4,"starts_on":null,"ends_on":null},{"stage":5,"starts_on":null,"ends_on":null},{"stage":7,"starts_on":null,"ends_on":null},{"stage":8,"starts_on":null,"ends_on":null},{"stage":2,"ends_on":null}]',
+    '{"kind":"none","date":null,"open_ended":true}');
+  if coalesce((not exists (select 1 from public.timeline_steps where timeline_id = tx and tpl_day is not null and not edited and done_at is null and on_date is not null and stage between 3 and 8)), false) then out := out || 'no date yet: no template step in a ghost keeps a date; '; else bad := bad + 1; out := out || 'NO DATE YET: NO TEMPLATE STEP IN A GHOST KEEPS A DATE IS WRONG; '; end if;
+  if coalesce(((select finish_at is null and finish_basis is null from public.timeline_methods where timeline_id = tx and ended_on is null)), false) then out := out || 'no date yet: the proposed deadline goes; '; else bad := bad + 1; out := out || 'NO DATE YET: THE PROPOSED DEADLINE GOES IS WRONG; '; end if;
+  if coalesce(((select on_date from public.timeline_steps where id = s4) = date '2027-02-22'), false) then out := out || 'tim''s own dated step keeps the date he gave it; '; else bad := bad + 1; out := out || 'TIM''S OWN DATED STEP KEEPS THE DATE HE GAVE IT IS WRONG; '; end if;
+  perform public.agent_timeline_step(tx, jsonb_build_object('action', 'remove', 'id', s4));
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(px);
+  if coalesce((not exists (select 1 from jsonb_array_elements(j->'stages') s where s->>'starts_on' is not null or s->>'ends_on' is not null)
+    and not exists (select 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') st where st->>'on_date' is not null)
+    and not exists (select 1 from jsonb_array_elements(j->'methods') m where m->>'finish_at' is not null)), false) then out := out || 'no date yet: the seller sees no date and no deadline; '; else bad := bad + 1; out := out || 'NO DATE YET: THE SELLER SEES NO DATE AND NO DEADLINE IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- a finish date Tim specified is his: taking the segment off, clearing all steps or swapping the template leaves it running
+  perform public.agent_timeline_method(tx, '{"action":"set","method":"deadline","finish_at":"2027-03-20T16:00:00+13:00","finish_basis":"specified"}');
+  perform public.agent_timeline_segment(tx, 'sale_deadline', false);
+  if coalesce(((select method || ':' || finish_basis from public.timeline_methods where timeline_id = tx and ended_on is null) = 'deadline:specified'), false) then out := out || 'a specified finish date stays when its segment comes off; '; else bad := bad + 1; out := out || 'A SPECIFIED FINISH DATE STAYS WHEN ITS SEGMENT COMES OFF IS WRONG; '; end if;
+  perform public.agent_timeline_segment(tx, 'sale_deadline', true);
+  perform public.agent_timeline_clear_steps(tx);
+  if coalesce(((select method || ':' || finish_basis from public.timeline_methods where timeline_id = tx and ended_on is null) = 'deadline:specified'), false) then out := out || 'and when all steps are cleared; '; else bad := bad + 1; out := out || 'AND WHEN ALL STEPS ARE CLEARED IS WRONG; '; end if;
+  perform public.agent_timeline_whole(tx, 'larger');
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = tx and ended_on is null) = 1 and (select method || ':' || finish_basis from public.timeline_methods where timeline_id = tx and ended_on is null) = 'deadline:specified'), false) then out := out || 'and when the template is swapped; '; else bad := bad + 1; out := out || 'AND WHEN THE TEMPLATE IS SWAPPED IS WRONG; '; end if;
+
+  -- 17. plain words, never a raw error: values of the wrong kind
+  begin perform public.agent_timeline_step(tx, '{"action":"add","stage":5,"title":"Rb x","hidden":"yes"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Hide from seller is on or off'), false) then out := out || 'a step''s hide that isn''t on or off; '; else bad := bad + 1; out := out || 'A STEP''S HIDE THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_step(tx, '{"action":"add","stage":5.5,"title":"Rb x"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Choose one of the nine stages'), false) then out := out || 'a step in stage 5.5; '; else bad := bad + 1; out := out || 'A STEP IN STAGE 5.5 IS WRONG; '; end if;
+  s4 := (public.agent_timeline_step(tx, '{"action":"add","stage":5,"title":"Rb kind"}')->>'id')::uuid;
+  begin perform public.agent_timeline_step(tx, jsonb_build_object('action', 'edit', 'id', s4, 'stage', '5')); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Choose one of the nine stages'), false) then out := out || 'a step moved to stage "5" (words); '; else bad := bad + 1; out := out || 'A STEP MOVED TO STAGE "5" (WORDS) IS WRONG; '; end if;
+  begin perform public.agent_timeline_step(tx, jsonb_build_object('action', 'edit', 'id', s4, 'hidden', 'no')); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Hide from seller is on or off'), false) then out := out || 'an edit''s hide that isn''t on or off; '; else bad := bad + 1; out := out || 'AN EDIT''S HIDE THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_step(tx, jsonb_build_object('action', 'tick', 'id', s4, 'done', 1)); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Ticked is on or off'), false) then out := out || 'a tick that isn''t on or off; '; else bad := bad + 1; out := out || 'A TICK THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_dates(tx, '[{"stage":5.5,"starts_on":null}]'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Choose one of the nine stages'), false) then out := out || 'dates for stage 5.5; '; else bad := bad + 1; out := out || 'DATES FOR STAGE 5.5 IS WRONG; '; end if;
+  begin perform public.agent_timeline_dates(tx, '[]', '{"kind":"none","open_ended":"yes"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'No date yet is on or off'), false) then out := out || 'an open time frame that isn''t on or off; '; else bad := bad + 1; out := out || 'AN OPEN TIME FRAME THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_stage_set(tx, 5, '{"start_confirmed":"yes"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Confirmed is on or off'), false) then out := out || 'a confirmation that isn''t on or off; '; else bad := bad + 1; out := out || 'A CONFIRMATION THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_stage_set(tx, 5, '{"shift_steps":1}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Move the steps is on or off'), false) then out := out || 'move the steps that isn''t on or off; '; else bad := bad + 1; out := out || 'MOVE THE STEPS THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_method(tx, '{"action":"next","method":"priced","no_sale":"no"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'No sale is on or off' and (select count(*) from public.timeline_methods where timeline_id = tx and ended_on is null and method = 'deadline') = 1), false) then out := out || 'no sale that isn''t on or off (nothing ended); '; else bad := bad + 1; out := out || 'NO SALE THAT ISN''T ON OR OFF (NOTHING ENDED) IS WRONG; '; end if;
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad hide","steps":[{"stage":5,"title":"x","hidden":"yes"}]}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Hide from seller is on or off'), false) then out := out || 'a template step''s hide that isn''t on or off; '; else bad := bad + 1; out := out || 'A TEMPLATE STEP''S HIDE THAT ISN''T ON OR OFF IS WRONG; '; end if;
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad stage","steps":[{"stage":5.5,"title":"x"}]}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'Each step sits in one of the nine stages'), false) then out := out || 'a template step in stage 5.5; '; else bad := bad + 1; out := out || 'A TEMPLATE STEP IN STAGE 5.5 IS WRONG; '; end if;
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad time","method":{"method":"deadline","time":"4pm"}}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'The finish time looks like 16:00'), false) then out := out || 'a template finish time that isn''t like 16:00; '; else bad := bad + 1; out := out || 'A TEMPLATE FINISH TIME THAT ISN''T LIKE 16:00 IS WRONG; '; end if;
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad day","method":{"method":"deadline","day":"two"}}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'The method''s day is a whole number of days, up to 400'), false) then out := out || 'a template finish day in words; '; else bad := bad + 1; out := out || 'A TEMPLATE FINISH DAY IN WORDS IS WRONG; '; end if;
+  -- a signed agreement whose schedule isn't a list: no error reading the timeline, and plain words starting from it
+  insert into public.agreements (property_id, address, status, countersigned_at, config) values (px, 'RB 8 Rbtimeline Street, Rbvale', 'countersigned', now(), '{"schedule":{"phases":{"a":1},"events":{"b":2}}}');
+  begin j := public.agent_timeline_get(px); x := coalesce(j->>'schedule', 'none'); exception when others then x := sqlerrm; end;
+  if coalesce((x = 'none'), false) then out := out || 'a schedule that isn''t a list reads as none; '; else bad := bad + 1; out := out || 'A SCHEDULE THAT ISN''T A LIST READS AS NONE IS WRONG; '; end if;
+  begin perform public.agent_timeline_from_schedule(tx); x := 'allowed'; exception when others then x := sqlerrm; end;
+  if coalesce((x = 'There is no signed campaign schedule to start from'), false) then out := out || 'and starting from it says so plainly; '; else bad := bad + 1; out := out || 'AND STARTING FROM IT SAYS SO PLAINLY IS WRONG; '; end if;
 
   -- 14. nothing else changed: the signing guard, every existing function, trigger and policy, signatures, the legal stage
   if coalesce((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before), false) then out := out || 'the signing guard is unchanged; '; else bad := bad + 1; out := out || 'THE SIGNING GUARD IS UNCHANGED IS WRONG; '; end if;

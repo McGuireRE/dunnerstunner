@@ -8,9 +8,9 @@
 -- Written to run as the practice run on LIVE too (once Tim says "ready", by the thread, never the builder; it reads
 -- tests/timeline-practice.sql, this output kept in the repository). It only reads what is already there (counts and fingerprints, to
 -- show nothing stored changes but the new tables) and writes invented rows of its own inside the block (addresses "RB n Rbtimeline
--- Street, Rbvale", emails at example.com), all undone by the final raise. Nothing is emailed (no function here sends anything: the
--- seller's comment makes a contact_messages row; the email would be the page's later call to notify). It prints counts and true or
--- false only: never a name, address or email from a real row.
+-- Street, Rbvale", emails at example.com, and one made-up auth.users id with no email, for a party to an agreement), all undone by
+-- the final raise. Nothing is emailed (no function here sends anything: the seller's comment makes a contact_messages row; the email
+-- would be the page's later call to notify). It prints counts and true or false only: never a name, address or email from a real row.
 do $t$
 declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; ok boolean;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
@@ -20,6 +20,10 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; 
   real_props int; real_files int; real_leadplaces int;
   pa uuid; pb uuid; pc uuid; pd uuid; pe uuid; pf uuid; pg uuid; ph uuid; ag uuid; lead1 jsonb; lid uuid; ta uuid; tb uuid; tc uuid; td uuid; te uuid; tf uuid; tg uuid; th uuid;
   s1 uuid; s2 uuid; s3 uuid; own uuid; cid uuid; mid uuid; today date := (now() at time zone 'Pacific/Auckland')::date; addr text;
+  pq uuid; tq uuid; tq2 uuid; pr uuid; px uuid; tx uuid; s4 uuid; ag2 uuid;
+  owner_sub uuid := '44444444-4444-4444-4444-444444444401';
+  new_c text := '{"email":"rb-tl-new@example.com","sub":"44444444-4444-4444-4444-444444444403","role":"authenticated"}';
+  eight_c text := '{"email":"rb-tl-eight@example.com","sub":"44444444-4444-4444-4444-444444444404","role":"authenticated"}';
 begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
@@ -191,6 +195,10 @@ begin
   insert into public.properties (address) values ('RB 5 Rbtimeline Street, Rbvale') returning id into pe;
   select id into te from public.property_timelines where property_id = pe;
   insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (pe, 1, 'Rb Owner Five', 'Rb', 'rb-tl-owner@example.com', 'owner');
+  -- they also signed this round's agency agreement (made up, no email; rolled back with the block): after new owners they stay a party to it
+  insert into auth.users (id) values (owner_sub);
+  insert into public.agreements (property_id, address, status, created_at, countersigned_at) values (pe, 'RB 5 Rbtimeline Street, Rbvale', 'countersigned', now() - interval '40 days', now() - interval '30 days') returning id into ag2;
+  insert into public.agreement_people (agreement_id, user_id, legal_name, position) values (ag2, owner_sub, 'Rb Owner Five', 1);
   perform public.agent_timeline_dates(te, '[{"stage":4,"starts_on":"2027-02-01","ends_on":"2027-02-22"},{"stage":5,"starts_on":"2027-02-22","ends_on":"2027-03-14"},{"stage":7,"starts_on":"2027-03-14","ends_on":"2027-03-28"},{"stage":8,"starts_on":"2027-03-28","ends_on":"2027-05-09"}]');
   perform public.agent_timeline_stage_set(te, 5, '{"note":"Rb secret note"}');
   perform public.agent_timeline_stage_set(te, 4, '{"hidden":true}');
@@ -237,6 +245,18 @@ begin
   REFUSED(perform public.agent_timeline_step(te, '{"action":"add","stage":5,"title":"Rb late"}'), 'a step on an old round');
   REFUSED(update public.timeline_stages set note = 'x' where timeline_id = te and stage = 5, 'changing an old round directly');
   CHECK(public.agent_timeline_get(pe, te)->'timeline'->>'closed_at' is not null, 'the old round still reads');
+  CHECK((select stage from public.property_timelines where property_id = pe and closed_at is null) = 1, 'the fresh one starts at capture, not at the old settlement');
+  REFUSED(delete from public.timeline_steps where timeline_id = te, 'deleting an old round''s steps');
+  REFUSED(delete from public.timeline_stages where timeline_id = te, 'deleting an old round''s stages');
+  REFUSED(delete from public.timeline_methods where timeline_id = te, 'deleting an old round''s methods');
+  REFUSED(delete from public.timeline_comments where timeline_id = te, 'deleting an old round''s comments');
+  -- the past owner is still a party to their own agreement, but never reads or comments on the new owners' timeline
+  perform set_config('request.jwt.claims', owner_c, true);
+  CHECK(public.is_property_party(pe), 'the past owner still reaches their own agreement');
+  REFUSED(perform public.vendor_timeline_read(pe), 'a past owner reading the new owners'' timeline');
+  REFUSED(perform public.vendor_timeline_comment(pe, null, 'Rb old owner'), 'a past owner commenting on it');
+  CHECK(not (public.vendor_timelines_mine() @> jsonb_build_array(jsonb_build_object('property_id', pe))), 'not listed for the past owner');
+  perform set_config('request.jwt.claims', agent, true);
   update public.properties set stage = 'appraisal' where id = pe;
 
   -- 12. templates in Settings
@@ -266,6 +286,123 @@ begin
   REFUSED(perform public.agent_timelines_brief(null), 'anon reading the brief');
   execute 'reset role';
   perform set_config('request.jwt.claims', agent, true);
+
+  -- 15. new owners start afresh: nothing from the earlier round (the settlement, its offer, agreement, first visit) carries over
+  insert into public.properties (address, created_at) values ('RB 7 Rbtimeline Street, Rbvale', now() - interval '200 days') returning id into pq;
+  insert into public.first_visits (id, property_id, started_from, started_at) values (gen_random_uuid(), pq, 'address', now() - interval '150 days');
+  insert into public.agreements (property_id, address, status, created_at, countersigned_at) values (pq, 'RB 7 Rbtimeline Street, Rbvale', 'countersigned', now() - interval '140 days', now() - interval '130 days');
+  insert into public.property_offers (property_id, created_at) values (pq, now() - interval '100 days');
+  update public.properties set stage = 'settled', stage_at = now() - interval '20 days' where id = pq;
+  select id into tq from public.property_timelines where property_id = pq and closed_at is null;
+  CHECK(public.timeline_real_stage(pq) = 9, 'round 1: a settled home is at re-circle');
+  perform public.agent_reopen_property(pq, true);
+  select id into tq2 from public.property_timelines where property_id = pq and closed_at is null;
+  CHECK(tq2 is not null and tq2 <> tq and (select closed_at is not null from public.property_timelines where id = tq), 'new owners: a fresh timeline');
+  CHECK((select stage from public.property_timelines where id = tq2) = 1, 'round 2 starts at capture, not re-circle');
+  CHECK((select starts_on from public.timeline_stages where timeline_id = tq2 and stage = 1) = today and not exists (select 1 from public.timeline_stages where timeline_id = tq2 and stage > 1 and starts_on is not null), 'round 2: only capture dated (today)');
+  CHECK(public.agent_timeline_get(pq)->'suggestion' = 'null'::jsonb, 'round 2: no suggestion from the old round');
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (pq, 1, 'Rb New Owner', 'Rb', 'rb-tl-new@example.com', 'owner');
+  perform set_config('request.jwt.claims', new_c, true);
+  j := public.vendor_timeline_read(pq);
+  CHECK(j->'at_stage' = 'null'::jsonb and not exists (select 1 from jsonb_array_elements(j->'stages') s where (s->>'happened')::boolean), 'the new owners'' page is not all done');
+  perform set_config('request.jwt.claims', agent, true);
+  insert into public.first_visits (id, property_id, started_from, started_at) values (gen_random_uuid(), pq, 'address', now());
+  CHECK(public.agent_timeline_get(pq)->'suggestion'->>'to' = '3', 'a first visit in the new round suggests appraise');
+  -- a property's delete still takes its timelines with it, the closed one too
+  insert into public.properties (address) values ('RB 9 Rbtimeline Street, Rbvale') returning id into pr;
+  update public.properties set stage = 'settled', stage_at = now() - interval '5 days' where id = pr;
+  perform public.agent_reopen_property(pr, true);
+  CHECK((select count(*) from public.property_timelines where property_id = pr and closed_at is not null) = 1, 'a closed round to delete');
+  begin delete from public.properties where id = pr; ok := true; exception when others then ok := false; out := out || 'delete said: ' || sqlerrm || '; '; end;
+  CHECK(ok and not exists (select 1 from public.property_timelines where property_id = pr) and not exists (select 1 from public.timeline_stages s where not exists (select 1 from public.property_timelines t where t.id = s.timeline_id)), 'deleting the property takes its timelines, closed ones too');
+
+  -- 16. a home planned with the residential template: stretching, moving, no date yet, the seller's words, a finish date Tim set
+  insert into public.properties (address) values ('RB 8 Rbtimeline Street, Rbvale') returning id into px;
+  select id into tx from public.property_timelines where property_id = px;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (px, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_whole(tx, 'residential');
+  perform public.agent_timeline_dates(tx, '[{"stage":3,"starts_on":"2027-01-04","ends_on":"2027-01-18"},{"stage":4,"starts_on":"2027-01-18","ends_on":"2027-02-08"},{"stage":5,"starts_on":"2027-02-08","ends_on":"2027-02-28"},{"stage":7,"starts_on":"2027-02-28","ends_on":"2027-03-14"},{"stage":8,"starts_on":"2027-03-14","ends_on":"2027-04-25"}]', '{"kind":"sold","date":"2027-03-14"}');
+  perform public.agent_timeline_method(tx, '{"action":"set","method":"deadline","finish_at":"2027-02-28T16:00:00+13:00","finish_basis":"proposed"}');
+  CHECK((select segment from public.timeline_methods where timeline_id = tx and ended_on is null) = 'sale_deadline', 'a proposed date keeps the run with its segment');
+  s4 := (public.agent_timeline_step(tx, '{"action":"add","stage":5,"title":"Rb own call","on_date":"2027-02-15"}')->>'id')::uuid;
+  -- stretch the end (shift 0, as the page sends): the end-counted steps and the proposed finish go with it; the rest stay
+  perform public.agent_timeline_dates(tx, '[{"stage":5,"starts_on":"2027-02-08","ends_on":"2027-03-07","shift":0}]');
+  CHECK((select on_date from public.timeline_steps where timeline_id = tx and title = 'Deadline closes') = date '2027-03-07', 'stretching the end takes deadline closes with it');
+  CHECK((select on_date from public.timeline_steps where timeline_id = tx and title = 'Every buyer who came through followed up for an offer') = date '2027-03-04', 'and the step three days before the end');
+  CHECK((select on_date from public.timeline_steps where timeline_id = tx and title = 'Goes live online') = date '2027-02-08' and (select on_date from public.timeline_steps where id = s4) = date '2027-02-15', 'start-counted and Tim''s own steps stay');
+  CHECK(to_char((select finish_at from public.timeline_methods where timeline_id = tx and ended_on is null) at time zone 'Pacific/Auckland', 'YYYY-MM-DD HH24:MI') = '2027-03-07 16:00', 'the proposed finish follows, same time of day');
+  -- move the bar a week: template steps from the bar, Tim's own by the shift, each once
+  perform public.agent_timeline_dates(tx, '[{"stage":5,"starts_on":"2027-02-15","ends_on":"2027-03-14","shift":7}]');
+  CHECK((select on_date from public.timeline_steps where timeline_id = tx and title = 'Goes live online') = date '2027-02-15' and (select on_date from public.timeline_steps where id = s4) = date '2027-02-22'
+    and (select on_date from public.timeline_steps where timeline_id = tx and title = 'Deadline closes') = date '2027-03-14', 'a moved bar: template steps from it, his own by the shift');
+  -- stretching the start with stage_set: the start-counted steps follow
+  perform public.agent_timeline_stage_set(tx, 5, '{"starts_on":"2027-02-17"}');
+  CHECK((select on_date from public.timeline_steps where timeline_id = tx and title = 'Goes live online') = date '2027-02-17' and (select on_date from public.timeline_steps where id = s4) = date '2027-02-22', 'a stage set: template steps from the new start, his own stay');
+  -- the sellers' words: steps speak to them; Tim's own checklist is hidden from them
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(px);
+  CHECK(position('Your weekly report' in j::text) > 0 and position('Pre-auction' in j::text) = 0 and position('to the sellers' in j::text) = 0, 'the seller''s steps speak to them');
+  CHECK(position('Commission received' in j::text) = 0 and position('SOLD sign up' in j::text) = 0 and position('check in with both lawyers' in j::text) = 0, 'Tim''s own checklist is hidden from the seller');
+  perform set_config('request.jwt.claims', agent, true);
+  -- no date yet (as the Plan sheet sends it): the ghosts keep no dated template step and no proposed deadline
+  perform public.agent_timeline_dates(tx, '[{"stage":3,"starts_on":null,"ends_on":null},{"stage":4,"starts_on":null,"ends_on":null},{"stage":5,"starts_on":null,"ends_on":null},{"stage":7,"starts_on":null,"ends_on":null},{"stage":8,"starts_on":null,"ends_on":null},{"stage":2,"ends_on":null}]',
+    '{"kind":"none","date":null,"open_ended":true}');
+  CHECK(not exists (select 1 from public.timeline_steps where timeline_id = tx and tpl_day is not null and not edited and done_at is null and on_date is not null and stage between 3 and 8), 'no date yet: no template step in a ghost keeps a date');
+  CHECK((select finish_at is null and finish_basis is null from public.timeline_methods where timeline_id = tx and ended_on is null), 'no date yet: the proposed deadline goes');
+  CHECK((select on_date from public.timeline_steps where id = s4) = date '2027-02-22', 'Tim''s own dated step keeps the date he gave it');
+  perform public.agent_timeline_step(tx, jsonb_build_object('action', 'remove', 'id', s4));
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(px);
+  CHECK(not exists (select 1 from jsonb_array_elements(j->'stages') s where s->>'starts_on' is not null or s->>'ends_on' is not null)
+    and not exists (select 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') st where st->>'on_date' is not null)
+    and not exists (select 1 from jsonb_array_elements(j->'methods') m where m->>'finish_at' is not null), 'no date yet: the seller sees no date and no deadline');
+  perform set_config('request.jwt.claims', agent, true);
+  -- a finish date Tim specified is his: taking the segment off, clearing all steps or swapping the template leaves it running
+  perform public.agent_timeline_method(tx, '{"action":"set","method":"deadline","finish_at":"2027-03-20T16:00:00+13:00","finish_basis":"specified"}');
+  perform public.agent_timeline_segment(tx, 'sale_deadline', false);
+  CHECK((select method || ':' || finish_basis from public.timeline_methods where timeline_id = tx and ended_on is null) = 'deadline:specified', 'a specified finish date stays when its segment comes off');
+  perform public.agent_timeline_segment(tx, 'sale_deadline', true);
+  perform public.agent_timeline_clear_steps(tx);
+  CHECK((select method || ':' || finish_basis from public.timeline_methods where timeline_id = tx and ended_on is null) = 'deadline:specified', 'and when all steps are cleared');
+  perform public.agent_timeline_whole(tx, 'larger');
+  CHECK((select count(*) from public.timeline_methods where timeline_id = tx and ended_on is null) = 1 and (select method || ':' || finish_basis from public.timeline_methods where timeline_id = tx and ended_on is null) = 'deadline:specified', 'and when the template is swapped');
+
+  -- 17. plain words, never a raw error: values of the wrong kind
+  begin perform public.agent_timeline_step(tx, '{"action":"add","stage":5,"title":"Rb x","hidden":"yes"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Hide from seller is on or off', 'a step''s hide that isn''t on or off');
+  begin perform public.agent_timeline_step(tx, '{"action":"add","stage":5.5,"title":"Rb x"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Choose one of the nine stages', 'a step in stage 5.5');
+  s4 := (public.agent_timeline_step(tx, '{"action":"add","stage":5,"title":"Rb kind"}')->>'id')::uuid;
+  begin perform public.agent_timeline_step(tx, jsonb_build_object('action', 'edit', 'id', s4, 'stage', '5')); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Choose one of the nine stages', 'a step moved to stage "5" (words)');
+  begin perform public.agent_timeline_step(tx, jsonb_build_object('action', 'edit', 'id', s4, 'hidden', 'no')); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Hide from seller is on or off', 'an edit''s hide that isn''t on or off');
+  begin perform public.agent_timeline_step(tx, jsonb_build_object('action', 'tick', 'id', s4, 'done', 1)); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Ticked is on or off', 'a tick that isn''t on or off');
+  begin perform public.agent_timeline_dates(tx, '[{"stage":5.5,"starts_on":null}]'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Choose one of the nine stages', 'dates for stage 5.5');
+  begin perform public.agent_timeline_dates(tx, '[]', '{"kind":"none","open_ended":"yes"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'No date yet is on or off', 'an open time frame that isn''t on or off');
+  begin perform public.agent_timeline_stage_set(tx, 5, '{"start_confirmed":"yes"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Confirmed is on or off', 'a confirmation that isn''t on or off');
+  begin perform public.agent_timeline_stage_set(tx, 5, '{"shift_steps":1}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Move the steps is on or off', 'move the steps that isn''t on or off');
+  begin perform public.agent_timeline_method(tx, '{"action":"next","method":"priced","no_sale":"no"}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'No sale is on or off' and (select count(*) from public.timeline_methods where timeline_id = tx and ended_on is null and method = 'deadline') = 1, 'no sale that isn''t on or off (nothing ended)');
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad hide","steps":[{"stage":5,"title":"x","hidden":"yes"}]}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Hide from seller is on or off', 'a template step''s hide that isn''t on or off');
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad stage","steps":[{"stage":5.5,"title":"x"}]}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'Each step sits in one of the nine stages', 'a template step in stage 5.5');
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad time","method":{"method":"deadline","time":"4pm"}}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'The finish time looks like 16:00', 'a template finish time that isn''t like 16:00');
+  begin perform public.agent_timeline_template_save(null, '{"kind":"segment","name":"Rb bad day","method":{"method":"deadline","day":"two"}}'); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'The method''s day is a whole number of days, up to 400', 'a template finish day in words');
+  -- a signed agreement whose schedule isn't a list: no error reading the timeline, and plain words starting from it
+  insert into public.agreements (property_id, address, status, countersigned_at, config) values (px, 'RB 8 Rbtimeline Street, Rbvale', 'countersigned', now(), '{"schedule":{"phases":{"a":1},"events":{"b":2}}}');
+  begin j := public.agent_timeline_get(px); x := coalesce(j->>'schedule', 'none'); exception when others then x := sqlerrm; end;
+  CHECK(x = 'none', 'a schedule that isn''t a list reads as none');
+  begin perform public.agent_timeline_from_schedule(tx); x := 'allowed'; exception when others then x := sqlerrm; end;
+  CHECK(x = 'There is no signed campaign schedule to start from', 'and starting from it says so plainly');
 
   -- 14. nothing else changed: the signing guard, every existing function, trigger and policy, signatures, the legal stage
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before, 'the signing guard is unchanged');
