@@ -249,7 +249,10 @@ const COLS = ['#3f7d6b', '#c97b4a', '#5b74a8', '#a8566b', '#7e8a3f', '#8a6fb0', 
     expect(named === 'drag-order-core.js,styles.html', 'only the engine and its look name ord-float: ' + named);
     expect(files.filter(f => /window\.DRAGORD\s*=/.test(read(f))).join() === 'drag-order-core.js', 'DRAGORD is defined in one file only');
     const app = read('app.js'); expect((app.match(/DRAGORD\.wireTiles\(/g) || []).length === 3 && !/class="abs-order|class="cmp-photos">\$\{ph\.map|data-med-cover/.test(app), 'the three picture places draw and wire through the shared helpers');
-    expect(!/pointermove[^\n]*(ord-|\.before\(|\.after\(|insertBefore)/.test(app) && !files.filter(f => f !== 'drag-order-core.js' && f !== 'app.js').some(f => /pointermove/.test(read(f))), 'no other file adds a pointer-move reorder'); }
+    // timeline-core.js may listen for pointermove (the Gantt's bar drag moves dates, not tiles) only while it holds no reorder at all
+    const tl = files.includes('timeline-core.js') ? read('timeline-core.js') : '';
+    expect(!/(\.before\(|\.after\(|insertBefore|ord-)/.test(tl), 'the Gantt\'s drag (timeline-core.js) holds no reorder');
+    expect(!/pointermove[^\n]*(ord-|\.before\(|\.after\(|insertBefore)/.test(app) && !files.filter(f => f !== 'drag-order-core.js' && f !== 'app.js' && f !== 'timeline-core.js').some(f => /pointermove/.test(read(f))), 'no other file adds a pointer-move reorder'); }
   await b.close();
   console.log(JSON.stringify({ out, errs }, null, 1));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: errs.concat(['crashed']) }, null, 1)); process.exit(1); });

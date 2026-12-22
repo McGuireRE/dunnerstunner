@@ -813,6 +813,8 @@
     if (PORTAL) return portalBoot();
     // LW3 phase E (037): a vendor's appraisal link (?appraisal=<id>), remembered on this device across the sign-in email
     { const apo = apOpenTake(); if (apo && !IS_AGENT) return viewVendorAppraisal(apo.id, { version: apo.v }); }
+    // 073: a seller's timeline link
+    { const tlo = tlOpenTake(); if (tlo && !IS_AGENT) return viewVendorTimeline(tlo); if (tlo && IS_AGENT) return viewTimeline(tlo); }
     if (pitchRoute()) return viewPitch();
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
@@ -838,7 +840,8 @@
     main().innerHTML = `
       <div class="login-card">
         ${PORTAL ? '<h1>Your portal</h1><p class="lede">Sign in with your email address. We\'ll email you a link. No password needed. After signing in you come back to the page you asked for.</p>' : apOpenPeek() ? `<h1>Your appraisal</h1>
-        <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
+        <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
+        <p class="lede">Your timeline is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
         <p class="lede">Enter the email address Tim has for you. We'll email you a link to sign in. No password needed.</p>`}
         ${(() => { try { return localStorage.getItem('pendingCampaign') ? '<div class="card note tight"><p class="small" style="margin:0">Campaign ready. Sign in as Tim to start a listing with it.</p></div>' : ''; } catch (_) { return ''; } })()}
         <label class="f" for="loginEmail">Email</label>
@@ -885,7 +888,11 @@
       return;
     }
     if (!ids || !ids.length) {
-      main().innerHTML = `<div class="login-card"><h1>Nothing to sign yet</h1><p class="lede">There's no agreement waiting for ${esc(SESSION.user.email)}. If Tim has sent you a link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`;
+      // 073: their home's timeline, when Tim has one for a home they are a party to
+      let tls = []; try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
+      main().innerHTML = `<div class="login-card"><h1>Nothing to sign yet</h1><p class="lede">There's no agreement waiting for ${esc(SESSION.user.email)}. If Tim has sent you a link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>
+        ${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
+      $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
       return;
     }
     if (ids.length > 1) {
@@ -1620,7 +1627,7 @@ function lawyerForm(id, title, blurb) {
     const profWhy = 'Each fact once, with where it came from and when. Where two sources differ, both are shown and you choose.';
     const flagsCard = `${flags.length ? `<div class="card warnc"><h3>From the documents: talk these through</h3><ul class="small" style="margin:6px 0 0;padding-left:20px">${flags.map(f => `<li>${esc(f.text)} <span class="src-badge">From ${esc(f.source)}</span></li>`).join('')}</ul></div>` : ''}`;
     const fvTile = fvTileHTML(id, pfv), inspTile = inspTileHTML(pinsp), formsTile = formsTileHTML(pforms, live), stgTile = stageTileHTML(p, govAg, pevents), offTile = offersTileHTML(p, OFX), jTile = jTileHTML(p, live, pforms, pl), crTile = crTileHTML(p);
-    const repoSec = repoSectionHTML(id, docs), impCard = importCardHTML(PROP_TARGET);
+    const repoSec = repoSectionHTML(id, docs), impCard = importCardHTML(PROP_TARGET), tlTile = tlCardSlot(id);   // 073: the timeline card
     if (!PORTAL) main().innerHTML = `<div class="view-pad">
       ${backBar}
       <span class="agent-flag af-plain">Only you see this</span>
@@ -1630,6 +1637,7 @@ function lawyerForm(id, title, blurb) {
       ${reopen}
       <div class="ptiles">
         ${nextTile}
+        ${tlTile}
         ${histTile}
         ${fvTile}
         ${aprTile}
@@ -1686,7 +1694,8 @@ function lawyerForm(id, title, blurb) {
       <div class="pf-jump no-print" role="group" aria-label="Jump to">${chips.map(([k, l]) => `<button class="chip" type="button" data-pfjump="${k}">${l}</button>`).join('')}</div>
       </div>
       <div class="pfolds pf-l1">
-        ${fold('fv', 'First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
+        ${fold('tl', 'Timeline', 'Loading...', tlTile, 'keep-h')}
+        ${fold('fv','First visit', pfv.length ? `${n(pfv.length, 'visit', 'visits')} · last ${fmtDate(pfv[0].started_at)}` : 'None yet', fvTile)}
         ${fold('apr', 'Appraisal report', papr.length ? `${n(papr.length, 'report', 'reports')} · updated ${fmtDate(papr[0].updated_at)}` : 'None yet', aprTile)}
         ${fold('off', 'Offers', offFact, offTile)}
         ${fold('forms', 'Documents after signing', pforms.length ? `${pforms.filter(x => x.status === 'signed').length} of ${pforms.length} signed` : 'None yet', formsTile)}
@@ -1730,6 +1739,7 @@ function lawyerForm(id, title, blurb) {
     const jt = $('#jToggle'); if (jt) jt.addEventListener('click', () => { const l = $('#jListA'); const on = !l.classList.contains('open'); l.classList.toggle('open', on); const tl = $('#jTile'); if (tl) tl.classList.toggle('jopen', on); jt.setAttribute('aria-expanded', on); jt.textContent = on ? 'Show the current stop only' : 'Show every stop'; });
     $$('[data-agopen]').forEach(b => b.addEventListener('click', () => viewAgentDetail(b.dataset.agopen)));
     fvTileWire(id);
+    tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -2784,9 +2794,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const seen = await safe(sb.from('agreement_events').select('agreement_id,kind,detail,at').in('kind', ['review_checked', 'appraisal_given']));
     const addr = id => (rows.find(r => r.id === id) || {}).address || 'Agreement';
     const needs = [];
+    // 073: the timeline's moves to confirm (one line a home, Move / Not yet) and the sellers' comments on their timeline. A comment also
+    // went to Tim as a "Send a message" email (page "Your timeline"); its line here stands for both, and Done marks both
+    let tlB = null; if (PORTAL) { try { const { data, error } = await sb.rpc('agent_timelines_brief'); if (!error && Array.isArray(data)) tlB = data.filter(b => okId(b.property_id) && okId(b.timeline_id) && !gone.has(b.property_id)); } catch (_) { } }
+    if (tlB) tlNeeds(tlB).forEach(n => needs.push(n));
     // 038: messages sent through "Send a message", until Tim marks them done (shown escaped, as written)
-    try { const ms = (await must(sb.from('contact_messages').select('id,name,preferred,sent_at,done_at').is('done_at', null).order('sent_at', { ascending: false }))) || [];
-      ms.filter(m => okId(m.id)).forEach(m => needs.push({ what: 'Message from ' + m.name, where: 'Send a message', sub: 'Reply by ' + ({ call: 'call', text: 'text', email: 'email' }[m.preferred] || 'email') + ', ' + fmtDT(m.sent_at), hot: true,
+    try { const ms = (await must(sb.from('contact_messages').select('id,name,preferred,sent_at,done_at,page').is('done_at', null).order('sent_at', { ascending: false }))) || [];
+      ms.filter(m => okId(m.id) && !(tlB && m.page === 'Your timeline')).forEach(m => needs.push({ what: 'Message from ' + m.name, where: 'Send a message', sub: 'Reply by ' + ({ call: 'call', text: 'text', email: 'email' }[m.preferred] || 'email') + ', ' + fmtDT(m.sent_at), hot: true,
         go: () => PORTAL ? portalNav('messages/' + m.id) : viewContactMessage(m.id), done: async () => { const { error } = await sb.rpc('agent_contact_done', { p_id: m.id }); if (error) throw error; } })); } catch (_) { }
     // 054: the storage watch (a daily database job checks the space used against Tim's plan): past his level (80% at first), until he ticks it Done
     try { const sa = (await must(sb.from('storage_alerts').select('id,kind,used_bytes,limit_bytes,pct,raised_at,seen_at').is('seen_at', null).order('raised_at'))) || [];
@@ -2903,6 +2917,589 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       go: () => portalNav('leads/' + l.id), done: async () => { await must(sb.rpc('agent_lead_step', { p_id: l.id, p: { done: true } })); } }));
       (await capNeeds()).forEach(n => needs.push(n)); }   // 060: kept quick captures that need his tap (they live on this phone)
     return { props, rows, pls: pls.filter(p => p.status !== 'closed'), needs };
+  }
+
+  /* ═════════════════ 073: ONE TIMELINE PER PROPERTY (job 2(a), Tim 22 December 2026) ═════════════════ */
+  // The rules and the drawing are in timeline-core.js (window.TLC); this is Tim's card (screen 1), his timeline page with its sheets
+  // (screens 2, 3, 7, 8, 9, 10, 11), his templates in Settings, the seller's page (screen 4), and the Needs you lines. Every change goes
+  // through the agent_timeline_* functions; the seller's page reads vendor_timeline_read and writes only vendor_timeline_comment.
+  let TLV = null;   // the timeline page open now: { pid, tid, T, evs, tpls, signed, undo, follow, sheet, calSel }
+  const TL_HIDDEN_SCHED = new Set();   // "Not now" on Start from the signed schedule, for this visit
+  const tlErr = (e, what) => netErr(e) ? `${what || 'Not saved'}. Check you have signal, then try again.` : `${what || 'Not saved'}: ${(e && e.message) || 'try again.'}`;
+  async function tlCall(btn, name, args, busy) {
+    if (btn) { btn.disabled = true; if (busy) atBtn(btn, busy, 'busy'); }
+    let r; try { r = await sb.rpc(name, args); } catch (e) { r = { error: e }; }
+    if (btn) btn.disabled = false;
+    // every change to the timeline but a drag comes through here (a drag: tlDates), so Undo goes with it: it would no longer put back what
+    // was there. A call that lost its signal may have been saved all the same
+    if (TLV && args && args.p_timeline === TLV.tid && (!r.error || netErr(r.error))) tlUndoOff(true);
+    if (r.error) { if (btn && btn.isConnected) atBtn(btn, tlErr(r.error), 'err'); else toast(tlErr(r.error), 'err'); return null; }
+    return r.data == null ? true : r.data;
+  }
+  // Undo on the Gantt puts back exactly what was there before the drag, or it is not offered: forget the drags kept for it.
+  // stale: the page hasn't read the timeline again since the change, so a drag before it has can't say what was there
+  function tlUndoOff(stale) { if (!TLV) return; TLV.undo = []; if (stale) TLV.stale = true; const un = $('#tlUndo'); if (un) un.disabled = true; }
+  let TL_SAVING = 0;   // drags (or Undos) being saved now
+  const tlGo = (pid, sheet) => PORTAL ? portalNav(`properties/${pid}/timeline${sheet ? '/' + sheet : ''}`) : viewTimeline(pid, sheet || null);
+  const tlLink = (pid, sheet, text, cls) => PORTAL ? plink(`properties/${pid}/timeline${sheet ? '/' + sheet : ''}`, text, cls) : `<button class="${cls}" type="button" data-tlgo="${esc(sheet || '')}">${text}</button>`;
+  // a New Zealand day and clock time as a stored time, and back
+  const tlHM = ts => { try { return new Intl.DateTimeFormat('en-GB', { timeZone: 'Pacific/Auckland', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ts)); } catch (_) { return ''; } };
+  function tlNzIso(day, hm) {
+    if (!TLC.ok(day)) return null; const t = /^\d{2}:\d{2}$/.test(hm || '') ? hm : '16:00', g = Date.parse(day + 'T' + t + ':00Z');
+    for (const off of [13, 12]) { const x = g - off * 36e5; if (TLC.dayOf(x) === day && tlHM(x) === t) return new Date(x).toISOString(); }
+    return new Date(g - 12 * 36e5).toISOString();
+  }
+  // a sale method in words: "Deadline 4 Feb", "Priced", "By negotiation"
+  const tlMethodWords = m => { if (!m) return ''; const M = TLC.METHODS[m.method] || { name: m.method }; return M.ult && m.finish_at ? `${M.name} ${TLC.short(TLC.dayOf(m.finish_at))}` : M.name; };
+  const tlWhenHTML = (T, s) => { const m = +s.stage === 5 ? tlMethodWords(TLC.method(T)) : ''; const w = TLC.timWhen(T, s, { method: m ? ', ' + m : '' }); return w.est ? `<em>${esc(w.text)}</em>` : esc(w.text); };
+  const tlTargetWords = tl => tl.target_kind !== 'none' && tl.target_date ? `${tl.target_kind === 'sold' ? 'Sold (unconditional)' : 'Settled and moved'} by ${TLC.fmt(tl.target_date)}` : tl.open_ended ? 'No date yet: an open time frame' : 'No date set';
+  // a ghost: Appraise to Settle, not happened, no date (rule 12); Re-circle simply comes after settlement
+  const tlGh = (T, n) => n !== 9 && TLC.ghost(T, TLC.row(T, n));
+  function tlStripHTML(T) {
+    const cur = +T.timeline.stage;
+    return `<ol class="tl-strip" aria-label="Stage ${cur} of 9: ${esc(TLC.name(cur))}">${TLC.STAGES.map(S => `<li class="${S.n < cur ? 'past' : S.n === cur ? 'now' : tlGh(T, S.n) ? 'gh' : ''}" title="${esc(S.name)}"><span class="sr">${esc(S.name)}${S.n === cur ? ', now' : S.n < cur ? ', done' : ''}</span></li>`).join('')}</ol>`;
+  }
+  const tlAtHTML = T => { const cur = +T.timeline.stage, s = TLC.row(T, cur), tl = T.timeline;
+    return `<p class="small tl-at">Stage ${cur} of 9: <strong>${esc(TLC.name(cur))}</strong>${s.starts_on ? ' · since ' + esc(TLC.short(s.starts_on)) : ''} · ${esc(tlTargetWords(tl))}</p>`; };
+  function tlSugHTML(T) {
+    const g = T.suggestion; if (!g || T.timeline.closed_at) return '';
+    return `<div class="card note tight tl-sug" data-tlsug><p class="small" style="margin:0 0 6px"><strong>${g.back ? 'Back to' : 'Move to'} ${esc(TLC.name(g.to))}?</strong> ${esc(g.words || '')}</p>
+      <div class="toolbar" style="margin:0"><button class="btn primary" type="button" data-tlmove="${+g.to}">${g.back ? 'Move back' : 'Move'}</button><button class="btn ghost" type="button" data-tlsnooze>Not yet</button></div></div>`;
+  }
+  // Rule 13: a signed agreement's campaign schedule is never changed; once the home is at List or later it can be copied in as the plan
+  const tlSchedHTML = T => T.schedule && !T.timeline.closed_at && +T.timeline.stage >= 4 && !(T.timeline.segments || []).includes('signed_schedule') && !TL_HIDDEN_SCHED.has(T.timeline.id)
+    ? `<div class="card note tight tl-sched" data-tlschedcard><p class="small" style="margin:0 0 6px"><strong>Start from the signed schedule?</strong> Agreement ${esc(T.schedule.ref || '')} has a campaign schedule (Schedule 7). Copy its dates in as your working plan. The signed schedule itself never changes.</p>
+      <div class="toolbar" style="margin:0"><button class="btn primary" type="button" data-tlsched>Start from the signed schedule</button><button class="btn ghost" type="button" data-tlschedno>Not now</button></div></div>` : '';
+  function tlSugWire(root, T, after) {
+    const g = T.suggestion;
+    $$('[data-tlmove]', root).forEach(b => b.addEventListener('click', async () => {
+      const r = await tlCall(b, 'agent_timeline_move', { p_timeline: T.timeline.id, p_to: +b.dataset.tlmove, p_reason: g && g.back ? (g.reason || 'withdrawn') : null, p_sign: g ? g.sign : null }, 'Moving...');
+      if (r) after(`Moved to ${TLC.name(+b.dataset.tlmove)}.`); }));
+    $$('[data-tlsnooze]', root).forEach(b => b.addEventListener('click', async () => {
+      if (await tlCall(b, 'agent_timeline_snooze', { p_timeline: T.timeline.id, p_sign: g.sign })) after('Hidden until something new happens.'); }));
+    $$('[data-tlsched]', root).forEach(b => b.addEventListener('click', async () => {
+      const r = await tlCall(b, 'agent_timeline_from_schedule', { p_timeline: T.timeline.id }, 'Copying...');
+      if (r) after('Copied in from the signed schedule. The signed agreement is unchanged.'); }));
+    $$('[data-tlschedno]', root).forEach(b => b.addEventListener('click', () => { TL_HIDDEN_SCHED.add(T.timeline.id); const c = b.closest('[data-tlschedcard]'); if (c) c.remove(); }));
+  }
+
+  /* screen 1: the Timeline card, on the property file, the lead page and the appraisal set-up */
+  function tlCardHTML(T, pid, compact) {
+    const cur = +T.timeline.stage, unseen = (T.comments || []).filter(c => !c.seen_at).length;
+    const rows = `<ul class="tl-rows">${TLC.STAGES.map(S => { const r = TLC.row(T, S.n); return `<li class="${S.n < cur ? 'past' : S.n === cur ? 'now' : ''}${tlGh(T, S.n) ? ' gh' : ''}"><span class="tl-n">${esc(S.name)}</span> <span class="tl-w">${tlWhenHTML(T, r)}</span></li>`; }).join('')}</ul>`;
+    const g = T.suggestion;
+    if (compact) return `<p class="small tl-mini"><strong>Timeline:</strong> <span class="tl-at">Stage ${cur} of 9: ${esc(TLC.name(cur))}</span> · ${tlLink(pid, '', 'Open', 'btn link')} · ${tlLink(pid, 'templates', 'Templates', 'btn link')}</p>${tlStripHTML(T)}
+      ${g && !T.timeline.closed_at ? `<p class="small tl-sug tl-sugmini" data-tlsug><strong>${g.back ? 'Back to' : 'Move to'} ${esc(TLC.name(g.to))}?</strong> ${esc(g.words || '')} <button class="btn link" type="button" data-tlmove="${+g.to}">${g.back ? 'Move back' : 'Move'}</button> · <button class="btn link" type="button" data-tlsnooze>Not yet</button></p>` : ''}${tlSchedHTML(T)}
+      ${unseen ? `<p class="small tl-cmn"><strong>${unseen} new comment${unseen === 1 ? '' : 's'}</strong> from the sellers</p>` : ''}`;
+    return `<h3>Timeline ${qm('One timeline for this home, from first contact to after settlement. The portal suggests the next stage; you confirm it. Dates ahead of today are estimates (in italics) until you confirm them. The sellers see Appraise to Settle only.')}</h3>
+      ${tlStripHTML(T)}${tlAtHTML(T)}
+      ${tlSugHTML(T)}${tlSchedHTML(T)}
+      ${rows}
+      ${unseen ? `<p class="small tl-cmn"><strong>${unseen} new comment${unseen === 1 ? '' : 's'}</strong> from the sellers</p>` : ''}
+      <div class="toolbar">${tlLink(pid, '', 'Open timeline', 'btn primary')}${tlLink(pid, 'templates', 'Templates', 'btn ghost')}</div>`;
+  }
+  async function tlMount(el, pid) {
+    if (!el || !okId(pid)) return;
+    let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid }); if (!error && data) T = data; } catch (_) { }
+    if (!el.isConnected) return;
+    if (!T) { el.innerHTML = '<h3>Timeline</h3><p class="small" style="margin:0">No timeline yet. One starts by itself when this place is a lead, an appraisal or a property file.</p>'; return; }
+    el.innerHTML = tlCardHTML(T, pid, el.dataset.tlcompact === '1');
+    const f = el.closest('.pfold'); if (f) { const ff = f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = `Stage ${T.timeline.stage} of 9: ${TLC.name(+T.timeline.stage)}${T.suggestion ? ' · a move to confirm' : ''}`; }
+    tlSugWire(el, T, m => { toast(m); tlMount(el, pid); });
+    $$('[data-tlgo]', el).forEach(b => b.addEventListener('click', () => tlGo(pid, b.dataset.tlgo)));
+  }
+  // compact (the lead page, the appraisal set-up): the nine rows fold away under the strip, so the page stays short
+  const tlCardSlot = (pid, compact) => `<div class="${compact ? '' : 'card ptile '}tl-card no-print" id="tlCard" data-tlpid="${esc(pid)}"${compact ? ' data-tlcompact="1"' : ''}><h3>Timeline</h3><p class="small" style="margin:0">Loading...</p></div>`;
+
+  /* the sheets: one at a time, inside the page (a new page takes it away) */
+  function tlSheet(title, body, wire) {
+    tlSheetClose(true); const host = $('#tlPage'); if (!host) return null;
+    const d = document.createElement('div'); d.className = 'tl-sheet'; d.id = 'tlSheet';
+    d.innerHTML = `<div class="tl-sheet-in" role="dialog" aria-modal="true" aria-labelledby="tlSheetH"><div class="tl-sheet-top"><h2 id="tlSheetH" tabindex="-1">${title}</h2><button class="btn ghost" type="button" data-tlclose>Close</button></div><div class="tl-sheet-b">${body}</div></div>`;
+    host.appendChild(d);
+    d.addEventListener('click', e => { if (e.target === d || (e.target.closest && e.target.closest('[data-tlclose]'))) tlSheetClose(); });
+    d.addEventListener('keydown', e => { if (e.key === 'Escape') tlSheetClose(); });
+    if (wire) wire(d);
+    const h = d.querySelector('#tlSheetH'); if (h) h.focus({ preventScroll: true });
+    return d;
+  }
+  function tlSheetClose(keep) { const d = $('#tlSheet'); if (d) d.remove(); if (!keep && TLV) { TLV.sheet = null; TLV.calSel = null; } }
+
+  /* the timeline page: properties/<id>/timeline (and /templates, /plan to open with that sheet) */
+  async function tlLoad(pid, tid) {
+    let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid, p_timeline: tid || null }); if (!error && data) T = data; } catch (_) { }
+    if (!T) return null;
+    let evs = []; try { const { data, error } = await sb.from('property_events').select('at,actor,kind,detail').eq('property_id', pid).eq('kind', 'timeline_stage').order('at', { ascending: false }); if (!error) evs = (data || []).filter(e => (e.detail || {}).timeline === T.timeline.id); } catch (_) { }
+    return { T, evs };
+  }
+  async function viewTimeline(pid, sheet, tid) {
+    header('Timeline', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return PORTAL ? viewPortalMissing() : viewVendorHome();
+    if (!okId(pid)) return PORTAL ? viewPortalMissing() : null;
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    const got = await tlLoad(pid, tid);
+    let tpls = []; try { tpls = (await must(sb.from('timeline_templates').select('*').order('position'))) || []; } catch (_) { }
+    let signed = false; try { const { data, error } = await sb.from('agreements').select('id,status').eq('property_id', pid); if (!error) signed = (data || []).some(a => a.status === 'countersigned'); } catch (_) { }
+    if (!$('#main .loading')) return;
+    if (!got) return PORTAL ? viewPortalMissing('This place has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.') : viewAgentHome();
+    const same = TLV && TLV.pid === pid && TLV.tid === got.T.timeline.id;
+    // back on the page: Undo is still offered only when nothing has changed meanwhile (a Move from Needs you, or on another device)
+    const as = T => JSON.stringify([T.timeline.stage_at, T.stages, T.steps, T.methods]);
+    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, signed, undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null };
+    tlDraw(); top();
+    if (got.T.timeline.closed_at) return;
+    if (sheet === 'templates') tlTemplatesSheet(); else if (sheet === 'plan') tlPlanSheet();
+  }
+  async function tlRefresh(msg) {
+    if (!TLV) return; const got = await tlLoad(TLV.pid, TLV.tid); if (!got || !$('#tlPage')) return;
+    TLV.T = got.T; TLV.evs = got.evs; TLV.stale = false; const y = window.scrollY; tlDraw(); window.scrollTo(0, y);
+    if (TLV.sheet) TLV.sheet(); if (msg) toast(msg);
+  }
+  const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
+  const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
+  // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
+  // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside. Once the
+  // home is past Campaign (Negotiate on, often before the deadline), Campaign ended today on purpose, so 'after' and 'noend' say nothing.
+  function tlFinPast(T) {
+    const run = TLC.method(T), M = run && TLC.METHODS[run.method], c = TLC.row(T, 5), start = c.starts_on || null, end = c.ends_on || null;
+    const fd = M && M.ult && run.finish_at ? TLC.dayOf(run.finish_at) : null;
+    if (!fd) return null;
+    let kind = !end ? 'noend' : fd > end ? 'after' : start && fd < start ? 'before' : null;
+    if (+T.timeline.stage > 5 && kind !== 'before') kind = null;
+    return kind ? { fd, kind, start, end } : null;
+  }
+  function tlFinPastHTML(T) {
+    const fp = tlFinPast(T); if (!fp) return '';
+    const what = `${TLC.METHODS[TLC.method(T).method].finish}: ${TLC.fmt(fp.fd)}`;
+    const words = fp.kind === 'after' ? `${what}, after the campaign ends on ${TLC.fmt(fp.end)}.`
+      : fp.kind === 'before' ? `${what}, before the campaign starts on ${TLC.fmt(fp.start)}.`
+      : `${what}, but the campaign has no end date yet. Give Campaign an end date so the two line up.`;
+    const btn = fp.kind === 'after' ? '<button class="btn ghost" type="button" id="tlStretch">Stretch the campaign to it</button>'
+      : fp.kind === 'before' ? '<button class="btn ghost" type="button" id="tlMoveCamp">Move the campaign to it</button>' : '';
+    return `<div class="tl-finpast" id="tlFinPast" data-kind="${fp.kind}"><p class="small" style="margin:0 0 6px">${esc(words)}</p>${btn ? `<div class="toolbar">${btn}</div>` : ''}</div>`;
+  }
+  function tlGanttHTML(T, editable) {
+    const tl = T.timeline;
+    return TLC.gantt.html({ stages: T.stages, current: +tl.stage, today: T.today, target_kind: tl.target_kind, target_date: tl.target_kind !== 'none' ? tl.target_date : null, open_ended: tl.open_ended, lengths: tlLengths(), editable });
+  }
+  function tlDraw() {
+    const T = TLV.T, tl = T.timeline, ro = !!tl.closed_at, cur = +tl.stage, pid = TLV.pid;
+    const ov = TLC.over(T.stages, T), ms = T.methods || [], run = TLC.method(T);
+    const segName = k => k === 'signed_schedule' ? 'the signed schedule' : ((tlTpl(k) || {}).name || k);
+    const stepsOf = n => (T.steps || []).filter(x => +x.stage === n);
+    const finWords = m => { const M = TLC.METHODS[m.method] || {}; return M.ult && m.finish_at ? ` · ${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)} (${m.finish_basis || 'proposed'})` : M.ult && !m.ended_on ? ' · finish date not set yet' : ''; };
+    const runHTML = m => `<li><div class="what"><strong>${esc((TLC.METHODS[m.method] || { name: m.method }).name)}</strong><span class="small">${m.starts_on ? 'From ' + esc(TLC.short(m.starts_on)) : 'Start to come'}${esc(finWords(m))}${m.pause_until ? ' · paused until ' + esc(TLC.short(m.pause_until)) : ''}${m.ended_on ? ` · ended ${esc(TLC.short(m.ended_on))}${m.ended_how === 'no_sale' ? ' with no sale' : ', method changed'}` : ''}</span></div></li>`;
+    const cms = T.comments || [];
+    const url = ONBOARDING_URL + '?timeline=' + pid;
+    main().innerHTML = `<div class="view-pad tl-page" id="tlPage"><span class="agent-flag af-plain">Only you see this</span>
+      <h1>Timeline</h1><p class="lede" translate="no">${esc(T.address || '')}</p>
+      ${(T.cycles || []).length > 1 ? `<div class="chip-row tl-rounds" role="group" aria-label="Rounds of owners">${T.cycles.map(c => `<button class="chip${c.id === tl.id ? ' on' : ''}" type="button" data-tlround="${esc(c.id)}"${c.id === tl.id ? ' aria-pressed="true"' : ''}>${c.closed_at ? `Earlier owners (round ${+c.cycle})` : `Now (round ${+c.cycle})`}</button>`).join('')}</div>` : ''}
+      ${ro ? '<div class="card note tight" id="tlRO"><p class="small" style="margin:0">This timeline is from an earlier round of owners. It is kept as it was, so nothing here can change.</p></div>' : ''}
+      <div class="tl-two"><div class="tl-main">
+      ${tlStripHTML(T)}${tlAtHTML(T)}
+      ${ro ? '' : tlSugHTML(T) + tlSchedHTML(T)}
+      <section class="card tight tl-gcard" id="tlGantt">
+        <div class="tl-ghead"><h2>Their date</h2><span class="small" id="tlTarget">${esc(tlTargetWords(tl))}</span></div>
+        ${ro ? '' : `<div class="toolbar tl-gbtns"><button class="btn ghost" type="button" data-tlplan>Plan from a date</button><button class="btn ghost" type="button" data-tltpl>Templates</button></div>
+        <div class="chip-row tl-gtools" role="radiogroup" aria-label="When you drag a bar"><label class="chip"><input type="radio" name="tlFollow" value="1"${TLV.follow ? ' checked' : ''}>Later bars move with it</label><label class="chip"><input type="radio" name="tlFollow" value="0"${TLV.follow ? '' : ' checked'}>Move this bar only</label><button class="btn ghost" type="button" id="tlUndo"${TLV.undo.length ? '' : ' disabled'}>Undo</button></div>`}
+        <div id="tlG">${tlGanttHTML(T, !ro)}</div>
+        <p class="small tl-over${ov ? ' bad' : ''}" id="tlOver" role="status">${ov ? `${ov} day${ov === 1 ? '' : 's'} past their date. Shorten a stage or move it earlier.` : ''}</p>
+        ${ro ? '' : '<p class="small tl-hint">Drag a bar to move it, or an end to stretch it (on a phone, press and hold first). Tap a bar to see it as a calendar. Negotiate never has a date: offers can\'t be promised.</p>'}
+      </section>
+      <section class="card tight" id="tlStages"><h2>The nine stages</h2>
+        <ul class="tl-rows tl-rows-btn">${TLC.STAGES.map(S => { const r = TLC.row(T, S.n), st = stepsOf(S.n), dn = st.filter(x => x.done_at).length;
+          return `<li class="${S.n < cur ? 'past' : S.n === cur ? 'now' : ''}${tlGh(T, S.n) ? ' gh' : ''}"><button type="button" class="tl-rowbtn" data-tlstage="${S.n}"><span class="tl-n">${esc(S.name)}</span> <span class="tl-w">${tlWhenHTML(T, r)}</span><span class="tl-x">${st.length ? `${dn} of ${st.length} steps done` : 'No steps'}${r.hidden ? ' · hidden from the sellers' : ''}${r.note ? ' · your note' : ''}</span></button></li>`; }).join('')}</ul>
+      </section>
+      </div><div class="tl-side">
+      <section class="card tight" id="tlMethods"><h2>Sale method</h2>
+        ${ms.length ? `<ul class="needs">${ms.map(runHTML).join('')}</ul>` : '<p class="small" style="margin:0 0 6px">None chosen yet. Choose one on the Campaign stage.</p>'}
+        ${ro ? '' : tlFinPastHTML(T)}
+        ${ro ? '' : `<div class="toolbar"><button class="btn ghost" type="button" data-tlstage="5">${run ? 'Change the method' : 'Choose the method'}</button>${run && !(run.starts_on && run.starts_on > T.today) ? '<button class="btn ghost" type="button" data-tlnext>No sale? What next</button>' : ''}</div>`}
+        ${TLV.signed ? '<p class="small tl-var">The signed agreement says how the home is sold. A change of method here doesn\'t change it: the agreement itself still needs a variation.</p>' : ''}
+      </section>
+      ${ro ? '' : `<section class="card tight" id="tlMove"><h2>Move the stage</h2>
+        <p class="small" style="margin:0 0 6px">It is at ${esc(TLC.name(cur))}. Going back needs a reason.</p>
+        <div class="row2 stack"><div><label class="f" for="tlTo">Move to</label><select id="tlTo">${TLC.STAGES.filter(S => S.n !== cur).map(S => `<option value="${S.n}"${S.n === cur + 1 ? ' selected' : ''}>${S.n}. ${esc(S.name)}</option>`).join('')}</select></div>
+        <div><label class="f" for="tlWhy">Reason <span class="opt">(needed to go back)</span></label><input type="text" id="tlWhy" maxlength="300"></div></div>
+        <div class="toolbar"><button class="btn ghost" type="button" id="tlMoveGo">Move</button></div></section>`}
+      <section class="card tight" id="tlComments"><h2>Comments from the sellers</h2>
+        ${cms.length ? `<ul class="needs">${cms.map(c => `<li data-tlcm="${esc(c.id)}"><div class="what"><strong translate="no">${esc(c.name)}</strong><span class="small">${c.stage ? 'About ' + esc(TLC.SELLER_NAMES[c.stage] || TLC.name(c.stage)) + ' · ' : ''}${esc(fmtDT(c.at))}${c.seen_at ? ' · seen' : ''}</span><span class="tl-cmw">${esc(c.words)}</span></div>${c.seen_at || ro ? '' : `<button class="btn ghost" type="button" data-tlseen="${esc(c.id)}">Seen</button>`}</li>`).join('')}</ul>` : '<p class="small" style="margin:0">None yet.</p>'}
+      </section>
+      ${ro ? '' : `<section class="card tight" id="tlLinkCard"><h2>The sellers' view</h2>
+        <p class="small" style="margin:0 0 6px">They see Appraise to Settle only: never Capture, Warm or Re-circle, never your notes, and nothing you hide. Send them this link; they sign in with the email you have for them.</p>
+        <input type="text" id="tlUrl" readonly value="${esc(url)}" aria-label="The sellers' link"><div class="toolbar"><button class="btn ghost" type="button" id="tlCopy">Copy the link</button></div></section>`}
+      <section class="card tight" id="tlHist"><h2>Moves</h2>
+        ${TLV.evs.length ? `<ul class="needs">${TLV.evs.map(e => { const d = e.detail || {}; return `<li><div class="what"><strong>${esc(TLC.name(+d.from))} to ${esc(TLC.name(+d.to))}${d.direction === 'back' ? ' (back)' : ''}</strong><span class="small">${esc(fmtDT(e.at))}${d.reason ? ' · ' + esc(d.reason) : ''}</span></div></li>`; }).join('')}</ul>` : '<p class="small" style="margin:0">No moves yet. It joined at the stage it was really at.</p>'}
+        ${(tl.segments || []).length ? `<p class="small" style="margin:8px 0 0">Steps from: ${esc(tl.segments.map(segName).join(', '))}.</p>` : ''}
+      </section>
+      </div></div></div>`;
+    tlPageWire();
+  }
+  function tlPageWire() {
+    const T = TLV.T, ro = !!T.timeline.closed_at, page = $('#tlPage');
+    $$('[data-tlround]', page).forEach(b => b.addEventListener('click', () => { if (b.dataset.tlround !== T.timeline.id) viewTimeline(TLV.pid, null, b.dataset.tlround); }));
+    $$('[data-tlstage]', page).forEach(b => b.addEventListener('click', () => tlStageSheet(+b.dataset.tlstage)));
+    if (ro) return;
+    tlSugWire(page, T, m => tlRefresh(m));
+    $$('[data-tlplan]', page).forEach(b => b.addEventListener('click', () => tlPlanSheet()));
+    $$('[data-tltpl]', page).forEach(b => b.addEventListener('click', () => tlTemplatesSheet()));
+    $$('[data-tlnext]', page).forEach(b => b.addEventListener('click', () => tlNextSheet()));
+    // the finish falls after the campaign: stretch Campaign's end to it (later bars move with it when that is chosen; Undo puts it back)
+    const stb = $('#tlStretch'); if (stb) stb.addEventListener('click', async () => {
+      const fp = tlFinPast(TLV.T); if (!fp || fp.kind !== 'after') return;
+      stb.disabled = true; await tlApplyDrag(TLC.drag(TLV.T.stages, 5, 'end', TLC.diff(fp.end, fp.fd), TLV.follow, +TLV.T.timeline.stage));
+      if (TLC.row(TLV.T, 5).ends_on === fp.fd) toast(`The campaign now ends on ${TLC.fmt(fp.fd)}.`);
+    });
+    // the finish falls before the campaign starts: move the whole Campaign bar earlier so it ends on the finish day (same drag path:
+    // later bars move with it when that is chosen; Undo puts it back)
+    const mcb = $('#tlMoveCamp'); if (mcb) mcb.addEventListener('click', async () => {
+      const fp = tlFinPast(TLV.T); if (!fp || fp.kind !== 'before') return;
+      mcb.disabled = true; await tlApplyDrag(TLC.drag(TLV.T.stages, 5, 'move', TLC.diff(fp.end, fp.fd), TLV.follow, +TLV.T.timeline.stage));
+      if (TLC.row(TLV.T, 5).ends_on === fp.fd) toast(`The campaign now runs to ${TLC.fmt(fp.fd)}.`);
+    });
+    $$('input[name="tlFollow"]', page).forEach(r => r.addEventListener('change', () => { TLV.follow = (page.querySelector('input[name="tlFollow"]:checked') || {}).value !== '0'; }));
+    const un = $('#tlUndo'); if (un) un.addEventListener('click', async () => { if (TL_SAVING) return; const last = TLV.undo.pop(); if (!last) return; un.disabled = true; if (await tlDates(last)) toast('Undone.'); else tlUndoOff(); });
+    tlPageWireGantt();
+    const mg = $('#tlMoveGo'); if (mg) mg.addEventListener('click', async () => {
+      const to = +$('#tlTo').value, why = $('#tlWhy').value.trim();
+      if (to < +T.timeline.stage && why.length < 3) return atBtn(mg, 'Going back needs a reason.', 'err');
+      if (await tlCall(mg, 'agent_timeline_move', { p_timeline: T.timeline.id, p_to: to, p_reason: why || null, p_sign: null }, 'Moving...')) tlRefresh(`Moved to ${TLC.name(to)}.`);
+    });
+    $$('[data-tlseen]', page).forEach(b => b.addEventListener('click', async () => { if (await tlCall(b, 'agent_timeline_comments_seen', { p_ids: [b.dataset.tlseen] })) tlRefresh('Marked seen. It has left Needs you.'); }));
+    const cp = $('#tlCopy'); if (cp) cp.addEventListener('click', async () => { const u = $('#tlUrl'); try { await navigator.clipboard.writeText(u.value); atBtn(cp, 'Copied.', 'ok'); } catch (_) { u.select(); atBtn(cp, 'Selected: copy it from the box.', 'ok'); } });
+  }
+  // a drag or a "Move all dates": saved at once, and kept for Undo with everything it can change, as it was, since the dates alone would
+  // not put it all back: the two "Confirmed" ticks, the template steps' days (after the home has left Campaign they no longer sit on its
+  // end), the running method (its proposed finish follows Campaign's end), and when the home got to its stage (after a move: refused).
+  // A drag made while another was still saving started from dates already out of date, so nothing is offered then
+  async function tlApplyDrag(ch) {
+    if (!ch || !ch.length) { const g = $('#tlG'); if (g) { g.innerHTML = tlGanttHTML(TLV.T, true); tlPageWireGantt(); } return; }
+    const run = TLC.method(TLV.T), list = TLV.undo, alone = !TL_SAVING && !TLV.stale;
+    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return Object.assign({ stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
+      start_confirmed: !!r.start_confirmed, end_confirmed: !!r.end_confirmed, stage_at: TLV.T.timeline.stage_at,
+      steps: (TLV.T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) },
+      +c.stage === 5 && run ? { method: { id: run.id, starts_on: run.starts_on || null, finish_at: run.finish_at || null } } : {}); });
+    if (!(await tlDates(ch.map(c => ({ stage: c.stage, starts_on: c.starts_on || null, ends_on: c.ends_on || null, shift: c.shift || 0 }))))) return;
+    if (!TLV || TLV.undo !== list) return;   // another change was made while this one was saving
+    if (!alone) return tlUndoOff();
+    list.push(before); const un = $('#tlUndo'); if (un) un.disabled = false;
+  }
+  function tlPageWireGantt() { const T = TLV.T; TLC.gantt.wire($('#tlG'), { stages: () => TLV.T.stages, current: +T.timeline.stage, target: () => TLV.T.timeline, follow: () => TLV.follow,
+    onTap: n => { const r = TLC.row(TLV.T, n); if (n === 6 || (!r.starts_on && !r.ends_on)) tlStageSheet(n); else tlCalendarSheet(n); }, onChange: ch => tlApplyDrag(ch) }); }
+  async function tlDates(rows, target) {
+    TL_SAVING++;
+    try {
+      let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: TLV.T.timeline.id, p_stages: rows, p_target: target || null }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) { if (netErr(r.error)) tlUndoOff(true); toast(tlErr(r.error), 'err'); await tlRefresh(); return false; }   // lost signal: it may have been saved
+      if (TLV && r.data.timeline && r.data.timeline.id === TLV.tid) TLV.T = r.data;   // as saved, even when the read below fails
+      await tlRefresh(); return true;
+    } finally { TL_SAVING--; }
+  }
+
+  /* screen 2: one stage, with its dates, method (Campaign), steps and Tim's note */
+  function tlStepsHTML(T, n) {
+    const seller = n >= 3 && n <= 8, segName = k => k === 'signed_schedule' ? 'the signed schedule' : ((tlTpl(k) || {}).name || 'a template');
+    const st = (T.steps || []).filter(x => +x.stage === n);
+    return `<ul class="tl-steps">${st.map(x => `<li data-step="${esc(x.id)}" class="${x.done_at ? 'done' : ''}"><label class="tl-tick"><input type="checkbox" data-sttick="${esc(x.id)}"${x.done_at ? ' checked' : ''}><span>${esc(x.title)}</span></label>
+        <span class="small tl-stw">${x.on_date ? esc(TLC.fmt(x.on_date)) : n === 6 ? 'when offers come' : 'no date'}${x.on_date && x.at_time ? ', ' + esc(x.at_time) : ''}${x.hidden ? ' · hidden from the sellers' : ''} · ${x.segment ? 'from ' + esc(segName(x.segment)) : 'yours'}</span>
+        <details class="tl-sted"><summary>Change</summary><label class="f" for="ste-t-${esc(x.id)}">Step</label><input type="text" id="ste-t-${esc(x.id)}" maxlength="200" value="${esc(x.title)}">
+          ${n === 6 ? '' : `<div class="row2"><div><label class="f" for="ste-d-${esc(x.id)}">Day</label><input type="date" id="ste-d-${esc(x.id)}" value="${esc(x.on_date || '')}"></div><div><label class="f" for="ste-h-${esc(x.id)}">Time <span class="opt">(optional)</span></label><input type="text" id="ste-h-${esc(x.id)}" maxlength="20" value="${esc(x.at_time || '')}" placeholder="11am"></div></div>`}
+          ${seller ? `<label class="tl-chk"><input type="checkbox" id="ste-x-${esc(x.id)}"${x.hidden ? ' checked' : ''}> Hide from the sellers</label>` : ''}
+          <div class="toolbar"><button class="btn ghost" type="button" data-stsave="${esc(x.id)}">Save the step</button><button class="btn link" type="button" data-strm="${esc(x.id)}">Remove</button></div></details></li>`).join('') || '<li class="small">No steps yet.</li>'}</ul>
+      <details class="pf-edit" id="tsAdd"><summary>+ Add a step</summary><label class="f" for="tsAddT">Step</label><input type="text" id="tsAddT" maxlength="200" placeholder="Call the sellers">
+        ${n === 6 ? '' : '<div class="row2"><div><label class="f" for="tsAddD">Day <span class="opt">(optional)</span></label><input type="date" id="tsAddD"></div><div><label class="f" for="tsAddH">Time <span class="opt">(optional)</span></label><input type="text" id="tsAddH" maxlength="20" placeholder="11am"></div></div>'}
+        ${seller ? '<label class="tl-chk"><input type="checkbox" id="tsAddX"> Hide from the sellers</label>' : ''}
+        <div class="toolbar"><button class="btn primary" type="button" id="tsAddGo">Add the step</button></div></details>`;
+  }
+  function tlStepsWire(d, n) {
+    const T = TLV.T, tid = T.timeline.id;
+    $$('[data-sttick]', d).forEach(c => c.addEventListener('change', async () => { if (await tlCall(null, 'agent_timeline_step', { p_timeline: tid, p: { action: 'tick', id: c.dataset.sttick, done: c.checked } })) tlRefresh(c.checked ? 'Ticked.' : 'Unticked.'); else c.checked = !c.checked; }));
+    $$('[data-stsave]', d).forEach(b => b.addEventListener('click', async () => { const id = b.dataset.stsave, g = s => d.querySelector('#ste-' + s + '-' + CSS.escape(id));
+      const t = g('t').value.trim(); if (!t) return atBtn(b, 'Write the step.', 'err');
+      const p = { action: 'edit', id, title: t }; if (g('d')) { p.on_date = g('d').value || null; p.at_time = g('h').value.trim(); } if (g('x')) p.hidden = g('x').checked;
+      if (await tlCall(b, 'agent_timeline_step', { p_timeline: tid, p })) tlRefresh('Step saved.'); }));
+    $$('[data-strm]', d).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+      if (await tlCall(b, 'agent_timeline_step', { p_timeline: tid, p: { action: 'remove', id: b.dataset.strm } })) tlRefresh('Step removed.'); }));
+    const ag = d.querySelector('#tsAddGo'); if (ag) ag.addEventListener('click', async () => { const t = d.querySelector('#tsAddT').value.trim(); if (!t) return atBtn(ag, 'Write the step.', 'err');
+      const p = { action: 'add', stage: n, title: t }; const dd = d.querySelector('#tsAddD'); if (dd) { p.on_date = dd.value || null; p.at_time = d.querySelector('#tsAddH').value.trim(); } const x = d.querySelector('#tsAddX'); if (x) p.hidden = x.checked;
+      if (await tlCall(ag, 'agent_timeline_step', { p_timeline: tid, p })) tlRefresh('Step added.'); });
+  }
+  function tlMethodFormHTML(T, next) {
+    const m = TLC.method(T), cur = next ? '' : (m ? m.method : ''), fin = !next && m && m.finish_at ? m.finish_at : null;
+    return `<div class="tl-mform" data-mform="${next ? 'next' : 'set'}">${next ? '' : '<h3>Sale method</h3>'}
+      <div class="chip-row" role="radiogroup" aria-label="Sale method">${Object.entries(TLC.METHODS).map(([k, x]) => `<label class="chip"><input type="radio" name="tlM" value="${k}"${k === cur ? ' checked' : ''}>${esc(x.name)}</label>`).join('')}</div>
+      <div id="tlFin" hidden><div class="row2"><div><label class="f" for="tlFinD" id="tlFinW">Finish date</label><input type="date" id="tlFinD" value="${esc(fin ? TLC.dayOf(fin) : '')}"></div><div><label class="f" for="tlFinT">Time</label><input type="time" id="tlFinT" value="${esc(fin ? tlHM(fin) : '16:00')}"></div></div>
+        <div class="chip-row" role="radiogroup" aria-label="How the date was set">${[['specified', 'Specified'], ['proposed', 'Proposed'], ['agreed', 'Agreed']].map(([k, t]) => `<label class="chip"><input type="radio" name="tlFB" value="${k}"${(m && !next && m.finish_basis ? m.finish_basis : 'proposed') === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+        <p class="small" style="margin:4px 0 0">Specified: set in the agreement. Proposed: your suggestion so far; it follows the end of the campaign when you move it. Agreed: the sellers have said yes.</p></div>
+      <p class="small" id="tlNoFin" hidden>A priced sale (asking price) or one by negotiation has no finish date.</p>
+      ${next ? `<div class="chip-row" role="radiogroup" aria-label="How the first method ended"><label class="chip"><input type="radio" name="tlEnd" value="no_sale" checked>It ended with no sale</label><label class="chip"><input type="radio" name="tlEnd" value="changed">We changed the method</label></div>
+        <label class="tl-chk"><input type="checkbox" id="tlPause"> Pause first</label><div id="tlPauseW" hidden><label class="f" for="tlPauseD">Back on the market on</label><input type="date" id="tlPauseD"></div>` : ''}
+      ${TLV.signed ? '<p class="small tl-var">The signed agreement says how the home is sold. A change of method here doesn\'t change it: the agreement itself still needs a variation.</p>' : ''}
+      <div class="toolbar"><button class="btn primary" type="button" id="tlMSave">${next ? 'Start the next method' : 'Save the method'}</button></div></div>`;
+  }
+  function tlMethodWire(d, mode) {
+    const pick = () => (d.querySelector('input[name="tlM"]:checked') || {}).value || '';
+    const sync = () => { const k = pick(), ult = !!(k && TLC.METHODS[k].ult); d.querySelector('#tlFin').hidden = !ult; d.querySelector('#tlNoFin').hidden = !k || ult; if (ult) d.querySelector('#tlFinW').textContent = TLC.METHODS[k].finish; };
+    $$('input[name="tlM"]', d).forEach(r => r.addEventListener('change', sync)); sync();
+    const pz = d.querySelector('#tlPause'); if (pz) pz.addEventListener('change', () => { d.querySelector('#tlPauseW').hidden = !pz.checked; });
+    const sv = d.querySelector('#tlMSave'); sv.addEventListener('click', async () => {
+      const k = pick(); if (!k) return atBtn(sv, 'Choose a method.', 'err');
+      const p = { action: mode, method: k }, day = d.querySelector('#tlFinD').value;
+      if (TLC.METHODS[k].ult && day) { p.finish_at = tlNzIso(day, d.querySelector('#tlFinT').value); p.finish_basis = (d.querySelector('input[name="tlFB"]:checked') || {}).value || 'proposed'; }
+      if (mode === 'next') { if (pz && pz.checked) { const u = d.querySelector('#tlPauseD').value; if (!u) return atBtn(sv, 'Choose the day it goes back on the market.', 'err'); p.pause_until = u; } p.no_sale = ((d.querySelector('input[name="tlEnd"]:checked') || {}).value || 'no_sale') === 'no_sale'; }
+      if (!(await tlCall(sv, 'agent_timeline_method', { p_timeline: TLV.T.timeline.id, p }, 'Saving...'))) return;
+      if (mode === 'next') { tlSheetClose(); tlRefresh('The next method is on the line. The first stays as it ran.'); } else tlRefresh('Method saved.');
+    });
+  }
+  function tlStageSheet(n) {
+    if (!TLV) return; TLV.sheet = () => tlStageSheet(n);
+    const T = TLV.T, s = TLC.row(T, n), ro = !!T.timeline.closed_at, seller = n >= 3 && n <= 8;
+    const body = `<p class="small">${seller ? `The sellers see this as <strong>${esc(TLC.SELLER_NAMES[n])}</strong>${s.hidden ? ', but it is hidden from them now' : ''}.` : 'Only you see this stage.'}</p>
+      ${ro ? `<p class="small">${tlWhenHTML(T, s)}</p>${s.note ? `<p class="small" style="white-space:pre-wrap">${esc(s.note)}</p>` : ''}` : `
+      ${n === 6 ? '<p class="small tl-nodate">Offers can\'t be promised, so this stage never has a date. It shows as "when offers come".</p>' : `
+      <div class="row2"><div><label class="f" for="tsS">Starts</label><input type="date" id="tsS" value="${esc(s.starts_on || '')}"><label class="tl-chk"><input type="checkbox" id="tsSC"${s.start_confirmed ? ' checked' : ''}> Confirmed</label></div>
+        <div><label class="f" for="tsE">Ends</label><input type="date" id="tsE" value="${esc(s.ends_on || '')}"><label class="tl-chk"><input type="checkbox" id="tsEC"${s.end_confirmed ? ' checked' : ''}> Confirmed</label></div></div>
+      <p class="small" style="margin:4px 0 0">Not confirmed, a date is an estimate: "about" on your timeline, "around" to the sellers.</p>
+      <label class="tl-chk"><input type="checkbox" id="tsShift" checked> Move this stage's steps with its start</label>`}
+      ${seller ? `<label class="tl-chk"><input type="checkbox" id="tsHide"${s.hidden ? ' checked' : ''}> Hide this stage from the sellers</label>` : ''}
+      <label class="f" for="tsNote">Your note <span class="opt">(only you see it)</span></label><textarea id="tsNote" rows="3" maxlength="2000">${esc(s.note || '')}</textarea>
+      <div class="toolbar"><button class="btn primary" type="button" id="tsSave">Save</button>${n !== 6 ? '<button class="btn ghost" type="button" id="tsCal">See it as a calendar</button>' : ''}</div>
+      ${n !== 6 ? `<details class="pf-edit" id="tsMoveAll"><summary>Move all dates</summary><p class="small" style="margin:4px 0">Moves this stage and every later stage that has dates, with their steps, by the same number of days. Stages already reached stay where they are.</p>
+        <label class="f" for="tsDays">Days <span class="opt">(minus brings it forward)</span></label><input type="number" id="tsDays" step="1" value="7" inputmode="numeric"><div class="toolbar"><button class="btn ghost" type="button" id="tsMoveGo">Move them</button></div></details>` : ''}
+      ${n === 5 ? tlMethodFormHTML(T, false) : ''}`}
+      <h3>Steps</h3>${ro ? `<ul class="tl-steps">${(T.steps || []).filter(x => +x.stage === n).map(x => `<li class="${x.done_at ? 'done' : ''}"><span>${x.done_at ? '✓ ' : ''}${esc(x.title)}</span> <span class="small">${x.on_date ? esc(TLC.fmt(x.on_date)) : ''}</span></li>`).join('') || '<li class="small">No steps.</li>'}</ul>` : tlStepsHTML(T, n)}`;
+    tlSheet(`${n}. ${esc(TLC.name(n))}`, body, d => {
+      if (ro) return;
+      const tid = T.timeline.id;
+      const sv = d.querySelector('#tsSave'); sv.addEventListener('click', async () => {
+        const p = { note: d.querySelector('#tsNote').value };
+        if (n !== 6) { const a = d.querySelector('#tsS').value || null, e = d.querySelector('#tsE').value || null; if (a && e && e < a) return atBtn(sv, 'The end can\'t come before the start.', 'err');
+          Object.assign(p, { starts_on: a, ends_on: e, start_confirmed: !!a && d.querySelector('#tsSC').checked, end_confirmed: !!e && d.querySelector('#tsEC').checked, shift_steps: d.querySelector('#tsShift').checked }); }
+        const h = d.querySelector('#tsHide'); if (h) p.hidden = h.checked;
+        if (await tlCall(sv, 'agent_timeline_stage_set', { p_timeline: tid, p_stage: n, p }, 'Saving...')) tlRefresh('Saved.');
+      });
+      const cb = d.querySelector('#tsCal'); if (cb) cb.addEventListener('click', () => tlCalendarSheet(n));
+      const mg = d.querySelector('#tsMoveGo'); if (mg) mg.addEventListener('click', async () => {
+        const days = Math.round(+d.querySelector('#tsDays').value); if (!days) return atBtn(mg, 'Type how many days.', 'err');
+        const ch = TLC.drag(TLV.T.stages, n, 'move', days, true, +TLV.T.timeline.stage); if (!ch.length) return atBtn(mg, 'This stage has no dates to move yet.', 'err');
+        await tlApplyDrag(ch); });
+      if (n === 5) tlMethodWire(d, 'set');
+      tlStepsWire(d, n);
+    });
+  }
+
+  /* screen 8: a stage as a month calendar: each step on its day; tap a step, then a day, to move it there */
+  function tlCalendarSheet(n, monthIso) {
+    if (!TLV) return; const T = TLV.T, s = TLC.row(T, n), ro = !!T.timeline.closed_at;
+    const base = monthIso || s.starts_on || s.ends_on || T.today; TLV.sheet = () => tlCalendarSheet(n, base);
+    const M = TLC.month(base), st = (T.steps || []).filter(x => +x.stage === n), sel = TLV.calSel;
+    const inSpan = d => s.starts_on && d >= s.starts_on && d <= (s.ends_on || s.starts_on);
+    const first = base.slice(0, 8) + '01', prev = TLC.add(first, -1).slice(0, 8) + '01', next = TLC.add(first, 32).slice(0, 8) + '01';
+    const chip = x => `<button type="button" class="tl-cchip${x.done_at ? ' done' : ''}${sel === x.id ? ' sel' : ''}" data-calstep="${esc(x.id)}" aria-pressed="${sel === x.id ? 'true' : 'false'}">${esc(x.title)}</button>`;
+    const body = `<p class="small" style="margin:0 0 6px">${tlWhenHTML(T, s)}${ro ? '' : '. Tap a step, then the day to move it to.'}</p>
+      <div class="tl-calnav"><button class="btn ghost" type="button" data-calm="${prev}" aria-label="Month before">Before</button><strong>${esc(M.title)}</strong><button class="btn ghost" type="button" data-calm="${next}" aria-label="Month after">After</button></div>
+      <div class="tl-cal" role="grid" aria-label="${esc(M.title)}"><div class="tl-cwk" role="row">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(w => `<span role="columnheader">${w}</span>`).join('')}</div>
+        ${M.weeks.map(w => `<div class="tl-cwk" role="row">${w.map(x => `<div role="gridcell" class="tl-cday${x.in ? '' : ' out'}${inSpan(x.iso) ? ' span' : ''}${x.iso === T.today ? ' today' : ''}" data-day="${x.iso}"><button type="button" class="tl-dnum" data-calday="${x.iso}" aria-label="${esc(TLC.fmt(x.iso))}${sel ? ': move the step here' : ''}"${ro || !sel ? ' tabindex="-1"' : ''}>${x.d}</button>${st.filter(y => y.on_date === x.iso).map(chip).join('')}</div>`).join('')}</div>`).join('')}</div>
+      ${st.some(x => !x.on_date) ? `<p class="small" style="margin:8px 0 4px">No date yet:</p><div class="tl-nodates">${st.filter(x => !x.on_date).map(chip).join('')}</div>` : ''}
+      <div class="toolbar"><button class="btn ghost" type="button" id="tcStage">Change dates and steps</button></div>`;
+    tlSheet(`${esc(TLC.name(n))}: calendar`, body, d => {
+      $$('[data-calm]', d).forEach(b => b.addEventListener('click', () => tlCalendarSheet(n, b.dataset.calm)));
+      d.querySelector('#tcStage').addEventListener('click', () => tlStageSheet(n));
+      if (ro) return;
+      $$('[data-calstep]', d).forEach(b => b.addEventListener('click', () => { TLV.calSel = TLV.calSel === b.dataset.calstep ? null : b.dataset.calstep; tlCalendarSheet(n, base); const again = $(`#tlSheet [data-calstep="${CSS.escape(b.dataset.calstep)}"]`); if (again) again.focus({ preventScroll: true }); }));
+      $$('[data-calday]', d).forEach(b => b.addEventListener('click', async () => { const id = TLV.calSel; if (!id) return;
+        if (await tlCall(null, 'agent_timeline_step', { p_timeline: T.timeline.id, p: { action: 'edit', id, on_date: b.dataset.calday } })) { TLV.calSel = null; tlRefresh('Moved to ' + TLC.fmt(b.dataset.calday) + '.'); } }));
+    });
+  }
+
+  /* screen 3: templates on this home */
+  function tlTemplatesSheet() {
+    if (!TLV) return; TLV.sheet = () => tlTemplatesSheet();
+    const T = TLV.T, on = T.timeline.segments || [], live = (TLV.tpls || []).filter(g => !g.archived_at);
+    const wholes = live.filter(g => g.kind === 'whole'), segs = live.filter(g => g.kind === 'segment'), free = segs.filter(g => !on.includes(g.key));
+    const body = `<h3>A whole home</h3><p class="small" style="margin:0 0 6px">Applying one asks for their date first (or no date yet), then places every stage.</p>
+      <ul class="needs">${wholes.map(g => `<li><div class="what"><strong>${esc(g.name)}</strong><span class="small">${esc(g.blurb || '')}${T.timeline.template_key === g.key ? ' · on this home now' : ''}</span></div><button class="btn ghost" type="button" data-tlapply="${esc(g.key)}">Apply</button></li>`).join('') || '<li class="small">None on your list.</li>'}</ul>
+      <h3>Segments on this home</h3>
+      <ul class="needs">${on.map(k => `<li><div class="what"><strong>${esc(k === 'signed_schedule' ? 'From the signed schedule' : ((tlTpl(k) || {}).name || k))}</strong><span class="small">${(T.steps || []).filter(x => x.segment === k).length} steps</span></div><button class="btn link" type="button" data-segoff="${esc(k)}">Remove</button></li>`).join('') || '<li class="small">None yet.</li>'}</ul>
+      <p class="small">Removing a segment takes off only the steps that came from it. Steps you added, changed or ticked stay.</p>
+      ${free.length ? `<label class="f" for="tlSegAdd">Add a segment</label><div class="row2"><select id="tlSegAdd">${free.map(g => `<option value="${esc(g.key)}">${esc(g.name)}</option>`).join('')}</select><button class="btn ghost" type="button" id="tlSegGo">Add it</button></div>` : ''}
+      <details class="pf-edit" id="tlClear"><summary>Clear all steps</summary><p class="small">Takes off every step that came from a template and hasn't been ticked or changed. Your own steps stay. The stage dates stay.</p><div class="toolbar"><button class="btn ghost btn-danger" type="button" id="tlClearGo">Clear the template steps</button></div></details>
+      ${PORTAL ? `<p class="small" style="margin-top:10px">${plink('settings/timeline', 'Change your templates in Settings', 'btn link')}</p>` : ''}`;
+    tlSheet('Templates', body, d => {
+      const tid = T.timeline.id;
+      $$('[data-tlapply]', d).forEach(b => b.addEventListener('click', () => tlPlanSheet(b.dataset.tlapply)));
+      $$('[data-segoff]', d).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; }
+        const r = await tlCall(b, 'agent_timeline_segment', { p_timeline: tid, p_key: b.dataset.segoff, p_on: false }); if (r) tlRefresh(`Removed, with ${+(r.steps || 0)} of its steps. Your own and ticked steps stay.`); }));
+      const sg = d.querySelector('#tlSegGo'); if (sg) sg.addEventListener('click', async () => { const k = d.querySelector('#tlSegAdd').value;
+        const r = await tlCall(sg, 'agent_timeline_segment', { p_timeline: tid, p_key: k, p_on: true }); if (r) tlRefresh(`Added, with ${+(r.steps || 0)} steps.`); });
+      const cg = d.querySelector('#tlClearGo'); cg.addEventListener('click', async () => { if (cg.dataset.sure !== '1') { cg.dataset.sure = '1'; cg.textContent = 'Tap again to clear them'; return; }
+        const r = await tlCall(cg, 'agent_timeline_clear_steps', { p_timeline: tid }); if (r) tlRefresh(`Cleared ${+(r.steps || 0)} template steps. Yours stay.`); });
+    });
+  }
+
+  /* screens 9 and 11: plan from their date, worked backwards; or no date yet (Warm open-ended, ghosts from Appraise on) */
+  function tlPlanSheet(key) {
+    if (!TLV) return; const T = TLV.T, tl = T.timeline, cur = +tl.stage;
+    const st = { kind: tl.target_kind !== 'none' ? tl.target_kind : tl.open_ended ? 'none' : 'sold', date: tl.target_date || '', key: key || tl.template_key || 'keep' };
+    TLV.sheet = null;
+    const wholes = (TLV.tpls || []).filter(g => g.kind === 'whole' && !g.archived_at);
+    const body = `<div class="chip-row" role="radiogroup" aria-label="What their date is">${[['sold', 'Sold (unconditional)'], ['settled', 'Settled and moved'], ['none', 'No date yet']].map(([k, t]) => `<label class="chip"><input type="radio" name="tpK" value="${k}"${st.kind === k ? ' checked' : ''}>${t}</label>`).join('')}</div>
+      <div id="tpDateW"><label class="f" for="tpDate">Their date</label><input type="date" id="tpDate" value="${esc(st.date)}"></div>
+      <label class="f" for="tpTpl">Template</label><select id="tpTpl"><option value="keep">Keep the steps as they are</option>${wholes.map(g => `<option value="${esc(g.key)}"${st.key === g.key ? ' selected' : ''}>${esc(g.name)}</option>`).join('')}</select>
+      <div id="tpPv" class="tl-pv"></div><p class="small tl-pvw" id="tpW" role="status"></p>
+      <div class="toolbar"><button class="btn primary" type="button" id="tpGo">Apply</button></div>`;
+    let rows = [];
+    const lengths = () => { const g = tlTpl(st.key); return (g && g.lengths) || tlLengths(); };
+    const calc = d => {
+      st.kind = (d.querySelector('input[name="tpK"]:checked') || {}).value || 'sold'; st.date = d.querySelector('#tpDate').value; st.key = d.querySelector('#tpTpl').value;
+      d.querySelector('#tpDateW').hidden = st.kind === 'none';
+      let words = '';
+      if (st.kind === 'none') {
+        rows = T.stages.filter(s => +s.stage >= 3 && +s.stage > cur && +s.stage !== 6).map(s => ({ stage: +s.stage, starts_on: null, ends_on: null }));
+        if (cur <= 2) rows.push({ stage: 2, ends_on: null });
+        words = 'No date yet: Warm runs on with no end, and every stage from Appraise on that hasn\'t happened shows as a grey ghost. Set their date later to turn the ghosts into bars.';
+      } else if (!TLC.ok(st.date)) { rows = []; words = 'Pick their date.'; }
+      else { const P = TLC.planBack({ kind: st.kind, date: st.date, lengths: lengths(), stages: T.stages, current: cur, today: T.today }); rows = P.rows;
+        words = [P.listBy && cur < 4 ? `Start the listing by ${TLC.fmt(P.listBy)}.` : '', P.spare == null ? '' : P.spare >= 0 ? `${P.spare} day${P.spare === 1 ? '' : 's'} spare before the first stage starts.` : `That is ${-P.spare} day${P.spare === -1 ? '' : 's'} too tight: the plan would have started already. Choose a later date or a shorter template.`].filter(Boolean).join(' '); }
+      const merged = T.stages.map(s => Object.assign({}, s, rows.find(r => r.stage === +s.stage) || {}));
+      d.querySelector('#tpPv').innerHTML = TLC.gantt.html({ stages: merged, current: cur, today: T.today, target_kind: st.kind, target_date: st.kind !== 'none' && TLC.ok(st.date) ? st.date : null, open_ended: st.kind === 'none', lengths: lengths(), editable: false });
+      d.querySelector('#tpW').textContent = words;
+    };
+    tlSheet('Plan from a date', body, d => {
+      $$('input[name="tpK"], #tpDate, #tpTpl', d).forEach(x => x.addEventListener('change', () => calc(d))); d.querySelector('#tpDate').addEventListener('input', () => calc(d)); calc(d);
+      const go = d.querySelector('#tpGo'); go.addEventListener('click', async () => { calc(d);
+        if (st.kind !== 'none' && !TLC.ok(st.date)) return atBtn(go, 'Pick their date.', 'err');
+        if (st.key !== 'keep' && st.key !== tl.template_key) { if (!(await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'))) return; }
+        go.disabled = true; let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: tl.id, p_stages: rows, p_target: { kind: st.kind, date: st.kind === 'none' ? null : st.date, open_ended: st.kind === 'none' } }); } catch (e) { r = { error: e }; } go.disabled = false;
+        if (!r.error || netErr(r.error)) tlUndoOff(true);
+        if (r.error) return atBtn(go, tlErr(r.error), 'err');
+        tlSheetClose(); tlRefresh(st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.'); });
+    });
+  }
+  /* screen 7: no sale by the finish date: the next method, straight away or after a pause */
+  function tlNextSheet() {
+    if (!TLV) return; TLV.sheet = null; const T = TLV.T, m = TLC.method(T);
+    const body = `<p class="small">${m ? `Now: <strong>${esc(tlMethodWords(m))}</strong>. ` : ''}It stays on the line as it ran. Choose what comes next, straight away or after a pause.</p>${tlMethodFormHTML(T, true)}`;
+    tlSheet('No sale: what next', body, d => tlMethodWire(d, 'next'));
+  }
+
+  /* Settings: Tim's timeline templates (his list) */
+  async function viewTimelineTemplates() {
+    header('Timeline templates', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return viewPortalMissing();
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    let L = []; try { L = (await must(sb.from('timeline_templates').select('*').order('position'))) || []; } catch (_) { L = []; }
+    if (!$('#main .loading')) return;
+    const segs = L.filter(g => g.kind === 'segment');
+    const stOpt = v => TLC.STAGES.map(S => `<option value="${S.n}"${+v === S.n ? ' selected' : ''}>${S.n}. ${esc(S.name)}</option>`).join('');
+    const stepRow = (s, i) => `<li class="tl-trow" data-trow><div class="row2 stack"><div><label class="f" for="tr-s-${i}">Stage</label><select id="tr-s-${i}" data-tr="stage">${stOpt(s.stage)}</select></div><div><label class="f" for="tr-t-${i}">Step</label><input type="text" id="tr-t-${i}" data-tr="title" maxlength="200" value="${esc(s.title || '')}"></div></div>
+      <div class="row2 stack tl-trow3"><div><label class="f" for="tr-d-${i}">Day</label><input type="number" id="tr-d-${i}" data-tr="day" step="1" inputmode="numeric" value="${s.day == null ? '' : +s.day}" placeholder="none"></div><div><label class="f" for="tr-f-${i}">Counted from</label><select id="tr-f-${i}" data-tr="from"><option value="start"${(s.from || 'start') === 'start' ? ' selected' : ''}>The stage's start</option><option value="end"${s.from === 'end' ? ' selected' : ''}>The stage's end</option></select></div><div><label class="f" for="tr-h-${i}">Time</label><input type="text" id="tr-h-${i}" data-tr="time" maxlength="20" value="${esc(s.time || '')}" placeholder="11am"></div></div>
+      <label class="tl-chk"><input type="checkbox" data-tr="hidden"${s.hidden ? ' checked' : ''}> Hide from the sellers</label> <button class="btn link" type="button" data-trrm>Remove this step</button></li>`;
+    let rowN = 0;
+    const lenIn = (g, n) => `<div><label class="f" for="tl-len-${esc(g.key)}-${n}">${esc(TLC.name(n))} <span class="opt">(days)</span></label><input type="number" id="tl-len-${esc(g.key)}-${n}" data-len="${n}" min="1" max="400" step="1" inputmode="numeric" value="${(g.lengths || {})[n] != null ? +g.lengths[n] : ''}"></div>`;
+    const fold = g => { const segStages = [...new Set((g.steps || []).map(s => +s.stage))].filter(n => n !== 6).sort((a, b) => a - b), mm = g.method || {};
+      return `<details class="card tight tl-tpl" data-tpl="${esc(g.key)}" data-kind="${g.kind}"><summary><strong>${esc(g.name)}</strong> <span class="small">${esc(g.blurb || '')}</span>${g.archived_at ? ' <span class="pill">Archived</span>' : ''}</summary>
+        <label class="f" for="tn-${esc(g.key)}">Name</label><input type="text" id="tn-${esc(g.key)}" data-tn maxlength="80" value="${esc(g.name)}">
+        <label class="f" for="tb-${esc(g.key)}">What it is <span class="opt">(a line)</span></label><input type="text" id="tb-${esc(g.key)}" data-tb maxlength="200" value="${esc(g.blurb || '')}">
+        ${g.kind === 'segment' ? `<h3>Steps</h3><p class="small" style="margin:0">Day: days from the stage's start (or end); minus is before it. Empty: no date. Negotiate's steps never have a date.</p><ol class="tl-trows">${(g.steps || []).map(s => stepRow(s, rowN++)).join('')}</ol><button class="btn ghost" type="button" data-tradd>Add a step</button>
+          ${segStages.length ? `<h3>Length</h3><div class="row2 stack">${segStages.map(n => lenIn(g, n)).join('')}</div>` : ''}
+          ${(g.stages || []).includes(5) || (g.steps || []).some(s => +s.stage === 5) ? `<h3>Sale method</h3><div class="row2 stack"><div><label class="f" for="tm-${esc(g.key)}">Method</label><select id="tm-${esc(g.key)}" data-tm><option value="">None</option>${Object.entries(TLC.METHODS).map(([k, x]) => `<option value="${k}"${mm.method === k ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></div>
+            <div><label class="f" for="tmd-${esc(g.key)}">Finish: days from the campaign's end</label><input type="number" id="tmd-${esc(g.key)}" data-tmd step="1" inputmode="numeric" value="${mm.day != null ? +mm.day : 0}"></div><div><label class="f" for="tmt-${esc(g.key)}">Finish time</label><input type="time" id="tmt-${esc(g.key)}" data-tmt value="${esc(mm.time || '16:00')}"></div></div><p class="small" style="margin:4px 0 0">A priced sale or one by negotiation has no finish date.</p>` : ''}`
+        : `<h3>Segments in it</h3><div class="chip-row">${segs.map(s => `<label class="chip"><input type="checkbox" data-part="${esc(s.key)}"${(g.parts || []).includes(s.key) ? ' checked' : ''}>${esc(s.name)}</label>`).join('')}</div>
+          <h3>Length of each stage</h3><div class="row2 stack">${[3, 4, 5, 7, 8].map(n => lenIn(g, n)).join('')}</div>
+          <label class="f" for="tm-${esc(g.key)}">Sale method <span class="opt">(when no segment sets one)</span></label><select id="tm-${esc(g.key)}" data-tm><option value="">From its segments</option><option value="priced"${mm.method === 'priced' ? ' selected' : ''}>Priced (asking price)</option><option value="negotiation"${mm.method === 'negotiation' ? ' selected' : ''}>By negotiation</option></select>`}
+        <div class="toolbar"><button class="btn primary" type="button" data-tsave>Save</button><button class="btn ghost" type="button" data-tarch="${g.archived_at ? '0' : '1'}">${g.archived_at ? 'Bring it back' : 'Archive'}</button></div></details>`; };
+    const live = L.filter(g => !g.archived_at), old = L.filter(g => g.archived_at);
+    main().innerHTML = `<div class="view-pad tl-tpls" id="tlTpls"><span class="agent-flag af-plain">Only you see this</span><h1>Timeline templates ${qm('Your list. A change here is used the next time you apply the template; homes already using it keep their steps until you apply it again.')}</h1>
+      <h2>Segments</h2>${live.filter(g => g.kind === 'segment').map(fold).join('') || '<p class="small">None.</p>'}
+      <h2>A whole home</h2>${live.filter(g => g.kind === 'whole').map(fold).join('') || '<p class="small">None.</p>'}
+      ${old.length ? `<h2>Archived</h2>${old.map(fold).join('')}` : ''}
+      <details class="card tight" id="tlTplNew"><summary><strong>New template</strong></summary><label class="f" for="tlNewN">Name</label><input type="text" id="tlNewN" maxlength="80">
+        <div class="chip-row" role="radiogroup" aria-label="Kind"><label class="chip"><input type="radio" name="tlNewK" value="segment" checked>A segment (steps for some stages)</label><label class="chip"><input type="radio" name="tlNewK" value="whole">A whole home (made of segments)</label></div>
+        <div class="toolbar"><button class="btn primary" type="button" id="tlNewGo">Make it</button></div></details></div>`;
+    const P = $('#tlTpls'); P.addEventListener('input', () => { JDIRTY = true; });
+    const collect = f => { const g = L.find(x => x.key === f.dataset.tpl), p = { name: f.querySelector('[data-tn]').value.trim(), blurb: f.querySelector('[data-tb]').value.trim() };
+      const lens = {}; $$('[data-len]', f).forEach(i => { if (i.value !== '') lens[i.dataset.len] = Math.round(+i.value); }); p.lengths = lens;
+      const tm = f.querySelector('[data-tm]');
+      if (g.kind === 'segment') {
+        p.steps = $$('[data-trow]', f).map(r => { const v = k => r.querySelector(`[data-tr="${k}"]`); const s = { stage: +v('stage').value, title: v('title').value.trim() };
+          if (v('day').value !== '' && s.stage !== 6) { s.day = Math.round(+v('day').value); s.from = v('from').value; } if (v('time').value.trim()) s.time = v('time').value.trim(); if (v('hidden').checked) s.hidden = true; return s; }).filter(s => s.title);
+        if (tm) p.method = tm.value ? Object.assign({ method: tm.value }, TLC.METHODS[tm.value].ult ? { from: 'end', day: Math.round(+f.querySelector('[data-tmd]').value || 0), time: f.querySelector('[data-tmt]').value || '16:00' } : {}) : null;
+      } else { p.parts = $$('[data-part]', f).filter(c => c.checked).map(c => c.dataset.part); p.method = tm && tm.value ? { method: tm.value } : null; }
+      return p; };
+    $$('.tl-tpl', P).forEach(f => {
+      f.addEventListener('click', e => { const t = e.target;
+        if (t.closest('[data-tradd]')) { f.querySelector('.tl-trows').insertAdjacentHTML('beforeend', stepRow({ stage: (L.find(x => x.key === f.dataset.tpl).stages || [1])[0] || 1, title: '' }, rowN++)); JDIRTY = true; }
+        if (t.closest('[data-trrm]')) { t.closest('[data-trow]').remove(); JDIRTY = true; } });
+      f.querySelector('[data-tsave]').addEventListener('click', async e => { const b = e.currentTarget, p = collect(f); if (!p.name) return atBtn(b, 'Give it a name.', 'err');
+        if (f.dataset.kind === 'whole' && !p.parts.length) return atBtn(b, 'Choose at least one segment.', 'err');
+        if (await tlCall(b, 'agent_timeline_template_save', { p_key: f.dataset.tpl, p }, 'Saving...')) { JDIRTY = false; atBtn(b, 'Saved. It is used the next time you apply it.', 'ok'); } });
+      f.querySelector('[data-tarch]').addEventListener('click', async e => { const b = e.currentTarget, on = b.dataset.tarch === '1';
+        if (await tlCall(b, 'agent_timeline_template_archive', { p_key: f.dataset.tpl, p_on: on })) { toast(on ? 'Archived. It is off the list on every timeline.' : 'Back on your list.'); viewTimelineTemplates(); } });
+    });
+    $('#tlNewGo').addEventListener('click', async e => { const b = e.currentTarget, nm = $('#tlNewN').value.trim(), k = ($('input[name="tlNewK"]:checked') || {}).value || 'segment'; if (!nm) return atBtn(b, 'Give it a name.', 'err');
+      const p = k === 'whole' ? { kind: k, name: nm, parts: segs.filter(s => !s.archived_at).slice(0, 1).map(s => s.key) } : { kind: k, name: nm, steps: [{ stage: 2, title: 'Follow-up call or text', day: 0 }] };
+      const r = await tlCall(b, 'agent_timeline_template_save', { p_key: null, p }); if (r) { JDIRTY = false; toast('Made. Change its steps below.'); await viewTimelineTemplates(); const f = $(`[data-tpl="${CSS.escape(r.key || '')}"]`); if (f) { f.open = true; f.scrollIntoView({ block: 'start' }); } } });
+    top();
+  }
+
+  /* 073 Needs you: one line per home with a move to confirm, and each comment from the sellers */
+  function tlNeeds(brief) {
+    const out = [];
+    brief.forEach(b => {
+      const g = b.suggestion, go = () => tlGo(b.property_id);
+      if (g) out.push({ what: `${g.back ? 'Back to' : 'Move to'} ${TLC.name(g.to)}?`, where: b.address || 'Property', sub: g.words || '', tlSug: b.timeline_id, go,
+        acts: [{ label: g.back ? 'Move back' : 'Move', primary: true, said: `Moved to ${TLC.name(g.to)}.`, run: async () => { const { error } = await sb.rpc('agent_timeline_move', { p_timeline: b.timeline_id, p_to: g.to, p_reason: g.back ? (g.reason || 'withdrawn') : null, p_sign: g.sign }); if (error) throw error; } },
+          { label: 'Not yet', said: 'Hidden until something new happens.', run: async () => { const { error } = await sb.rpc('agent_timeline_snooze', { p_timeline: b.timeline_id, p_sign: g.sign }); if (error) throw error; } }] });
+      (b.comments || []).filter(c => okId(c.id)).forEach(c => out.push({ what: `Comment from ${c.name}`, where: b.address || 'Property', sub: `${c.stage ? 'About ' + (TLC.SELLER_NAMES[c.stage] || '') + ': ' : ''}${String(c.words || '').slice(0, 140)}${String(c.words || '').length > 140 ? '...' : ''}`, hot: true, tlComment: c.id, go,
+        done: async () => { const { error } = await sb.rpc('agent_timeline_comments_seen', { p_ids: [c.id] }); if (error) throw error; } }));
+    });
+    return out;
+  }
+  // 073 rule 15: a person's stage, read from the home they are selling (never stored twice)
+  async function tlPersonStage(c) {
+    const ids = [...new Set((c.owns || []).filter(x => x.is_current !== false).map(x => x.property_id).concat((c.goals || []).filter(g => g.kind === 'seller').map(g => g.property_id)).filter(okId))];
+    if (!ids.length) return;
+    let rows = []; try { const { data, error } = await sb.rpc('agent_timelines_brief', { p_properties: ids }); if (!error && Array.isArray(data)) rows = data.filter(r => okId(r.property_id)); } catch (_) { }
+    const host = $('#ppPage .pp-l1'); if (!rows.length || !host || $('#ppTl')) return;
+    host.insertAdjacentHTML('afterbegin', `<div class="card tight" id="ppTl"><h2>Selling</h2><ul class="needs">${rows.map(r => `<li><div class="what">${plink('properties/' + r.property_id + '/timeline', `<strong translate="no">${esc(r.address || 'Their home')}</strong>`)}<span class="small">Stage ${+r.stage} of 9: ${esc(TLC.name(+r.stage))}</span></div></li>`).join('')}</ul></div>`);
+  }
+
+  /* screen 4: the seller's own timeline (?timeline=<property>) */
+  function tlOpenPeek() { try { const v = localStorage.getItem('tlOpen'); return v && /^[0-9a-f-]{36}$/.test(v) ? v : null; } catch (_) { return null; } }
+  function tlOpenTake() { const v = tlOpenPeek(); try { localStorage.removeItem('tlOpen'); } catch (_) { } return v; }
+  async function viewVendorTimeline(pid) {
+    JCTX.pid = null; JVIEW = {}; header('Your timeline', '', 0); actions(false);
+    main().innerHTML = '<div class="loading">Loading...</div>';
+    let v = null; try { const { data, error } = await sb.rpc('vendor_timeline_read', { p_property: pid }); if (!error && data) v = data; } catch (_) { }
+    if (!v) { main().innerHTML = `<div class="login-card" id="tvMissing"><h1>Your timeline</h1><p class="lede">There's no timeline here for ${esc(SESSION.user.email)}. If Tim sent you the link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>`; return; }
+    const cur = v.at_stage != null ? +v.at_stage : +v.stage === 3 ? 2 : 9, names = TLC.SELLER_NAMES;
+    const runs = v.methods || [], run = runs.filter(m => !m.ended_on).slice(-1)[0] || null;
+    const methodLine = m => { const M = TLC.METHODS[m.method] || { name: m.method }; if (M.ult && m.finish_at) return `${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)}`; return M.long || M.name; };
+    const items = []; v.stages.forEach(s => (s.steps || []).forEach(x => { if (x.on_date) items.push({ title: x.title, on_date: x.on_date, at_time: x.at_time }); }));
+    runs.forEach(m => { const M = TLC.METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) items.push({ title: M.finish, on_date: TLC.dayOf(m.finish_at), at_time: TLC.timeOf(m.finish_at) }); });
+    const g = TLC.gantt.html({ stages: v.stages.map(s => ({ stage: s.stage, starts_on: s.starts_on, ends_on: s.ends_on, start_confirmed: s.start_confirmed, end_confirmed: s.end_confirmed })), current: cur, today: v.today, target_kind: 'none', target_date: null, open_ended: false, editable: false, labels: Object.assign({}, names, { 5: 'Campaign' }), only: v.stages.map(s => +s.stage), quiet: true });   // a short label that fits at 390 px; no month axis when all are ghosts
+    main().innerHTML = `<div class="view-pad tl-vpage" id="tvPage"><h1>Your timeline</h1><p class="lede">${nt(v.address || 'Your home')}</p>
+      <p class="small">Dates that say "around" are our best guess for now, and firm up as we go. Offers can't be promised, so they never have a date.</p>
+      <div class="card tight tl-vg">${g}</div>
+      <ol class="tl-vlist">${v.stages.map(s => { const w = TLC.sellerWhen(v, s), n = +s.stage, steps = s.steps || [];
+        return `<li class="${s.happened && n < +v.stage ? 'past' : n === v.at_stage ? 'now' : ''}${w.ghost ? ' gh' : ''}" data-tvstage="${n}"><details${n === v.at_stage ? ' open' : ''}><summary><span class="tl-n">${esc(names[n])}</span><span class="tl-w">${w.est ? `<em>${esc(w.text)}</em>` : esc(w.text)}</span></summary>
+          ${n === 5 && runs.length ? `<p class="small tl-vm">${runs.map(m => (m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(methodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>')}</p>` : ''}
+          ${steps.length ? `<ul class="tl-vsteps">${steps.map(x => `<li class="${x.done ? 'done' : ''}"><span>${x.done ? '✓ ' : ''}${esc(x.title)}</span>${x.on_date ? ` <span class="small">${esc(TLC.fmt(x.on_date))}${x.at_time ? ', ' + esc(x.at_time) : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small">Nothing listed for this part yet.</p>'}</details></li>`; }).join('')}</ol>
+      <div class="toolbar"><button class="btn ghost" type="button" id="tvIcs"${items.length ? '' : ' disabled'}>Add to my calendar</button></div>${items.length ? '' : '<p class="small">Nothing has a firm date to add yet.</p>'}
+      <section class="card tight" id="tvComment"><h2>A comment or a question</h2>
+        <label class="f" for="tvStage">About</label><select id="tvStage"><option value="">The whole timeline</option>${v.stages.map(s => `<option value="${+s.stage}">${esc(names[s.stage])}</option>`).join('')}</select>
+        <label class="f" for="tvWords">Your comment</label><textarea id="tvWords" rows="3" maxlength="1000"></textarea>
+        <div class="toolbar"><button class="btn primary" type="button" id="tvSend">Send to Tim</button></div><p class="small" style="margin:0">Tim sees it on his timeline for your home, and gets an email.</p></section>
+      </div>`;
+    $('#tvIcs').addEventListener('click', () => { const txt = TLC.ics({ address: v.address, uid: 'timeline-' + pid, items }); const a = document.createElement('a');
+      a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = 'your-timeline.ics'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000); });
+    $('#tvSend').addEventListener('click', async e => { const b = e.currentTarget, w = $('#tvWords').value.trim(); if (!w) return atBtn(b, 'Write your comment first.', 'err');
+      b.disabled = true; let r; try { r = await sb.rpc('vendor_timeline_comment', { p_property: pid, p_stage: $('#tvStage').value ? +$('#tvStage').value : null, p_words: w }); } catch (x) { r = { error: x }; } b.disabled = false;
+      if (r.error || !r.data) return atBtn(b, netErr(r.error) ? 'Not sent. Check you have signal, then try again.' : 'Not sent: ' + ((r.error && r.error.message) || 'try again.'), 'err');
+      if (okId(r.data.message_id)) { try { await sb.functions.invoke('notify', { body: { type: 'contact', message_id: r.data.message_id } }); } catch (_) { } }
+      $('#tvWords').value = ''; atBtn(b, 'Sent. Tim will see it.', 'ok'); });
+    top();
   }
 
   // the "Needs you" list: on the Dashboard, and on the portal's Home
@@ -10325,6 +10922,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('properties/:id/offers', 'viewProperty', p => portalPropAt(p, '#offTile')),
     R('properties/:id/documents', 'viewProperty', p => portalPropAt(p, '#repo')),
     R('properties/:id/records', 'viewProperty', p => portalPropAt(p, '#crTile')),
+    // 073: the home's timeline, and the same page opened with its Templates or Plan from a date sheet
+    R('properties/:id/timeline', 'timeline', p => viewTimeline(p)),
+    R('properties/:id/timeline/(templates|plan)', 'timeline', (p, s) => viewTimeline(p, s)),
     R('properties/:id/agreement', 'viewAgentDetail', async p => {
       const ags = await must(sb.from('agreements').select('id,status,created_at,property_id').eq('property_id', p).order('created_at', { ascending: false }));
       const a = ags.find(x => !['ended', 'cancelled'].includes(x.status)) || ags[0];
@@ -10405,6 +11005,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
+    R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
   ];
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
@@ -10462,7 +11063,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
-    if (path === 'translations' || path === 'settings/about' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     return null;
   }
@@ -11760,6 +12361,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
+        ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id, true) : ''}
       </section>
       </div><div class="ld-r">
       ${gp.length || doubts.length ? `<section class="card tight" id="ldGoalPeople"><h2>People on this goal ${qm('Each person is their own record, with their part in this goal. "Connect first" is the one you are working with first. "I\'ve connected" is about that person: it makes them a contact and covers every goal of theirs. Connecting with one person does not connect the others.')}</h2>
@@ -11883,6 +12485,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 063: a buyer's goal with no person yet: the line opens "Add the person to connect with"
     const nw = $('#ldNoWhoGo'); if (nw) nw.addEventListener('click', () => { const f = $('#ldAddP'); if (!f) return; f.open = true; f.scrollIntoView({ block: 'start' }); const n = $('#ldPName'); if (n) n.focus(); });
     if (pc) profPersonWire(pc, redraw);
+    tlMount($('#tlCard'), p && p.id);   // 073: the place's timeline (a seller's lead)
     if (msg !== true && typeof msg !== 'string') top();
   }
 
@@ -11977,6 +12580,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
     repoWire('c:' + cid, pdocs, { cid, cids: [cid] });   // 063
+    tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
     const ag = $('#ppArchiveGo'); if (ag) ag.addEventListener('click', async () => { if (ag.dataset.sure !== '1') { ag.dataset.sure = '1'; ag.textContent = 'Tap again to archive'; return; }
       if (await leadCall(ag, 'agent_person_archive', { p_contact: cid })) { toast('Archived. They are under Archived on People.'); portalNav('people'); } });
     if (msg !== true && typeof msg !== 'string') top();
@@ -12830,6 +13434,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       Object.assign(rec, data); Object.assign(S, next); JDIRTY = false;
       atBtn(sv, 'Saved. The appraisal is written in the agreed order: open it or present it below.', 'ok');
     });
+    // 073: the home's timeline card, under the jump links (Tim's working screen for an appraisal)
+    if (!tpl && okId(rec.property_id) && $('#apsJumps')) { $('#apsJumps').insertAdjacentHTML('afterend', tlCardSlot(rec.property_id, true)); tlMount($('#tlCard'), rec.property_id); }
     top();
   }
   // an appraisal written from its set-up: the page itself (the same drawing as the presentation), Tim's tools and his private notes
@@ -16103,7 +16709,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     viewSignRelease = portalWrap('viewSignRelease', viewSignRelease); viewSigning = portalWrap('viewSigning', viewSigning); viewSignTurn = portalWrap('viewSignTurn', viewSignTurn); viewRoundPresent = portalWrap('viewRoundPresent', viewRoundPresent);
   }
   // the onboarding app's own links (an offer form, a signing link, a lawyer's link) always open there, never in the portal
-  if (PORTAL && /[?&](offer|sign|lawyer|appraisal)=/.test(location.search)) { location.replace(ONBOARDING_URL + location.search); return; }
+  if (PORTAL && /[?&](offer|sign|lawyer|appraisal|timeline)=/.test(location.search)) { location.replace(ONBOARDING_URL + location.search); return; }
+  // 073: a seller's timeline link (?timeline=<property>), kept on this device across the sign-in email as the appraisal link is
+  { const tl = new URLSearchParams(location.search).get('timeline');
+    if (tl && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(tl)) { try { localStorage.setItem('tlOpen', tl.toLowerCase()); } catch (_) { } } }
   // LW3 phase E (037): a vendor's appraisal link; kept on this device so it opens again after the sign-in email brings them back
   { const ap = new URLSearchParams(location.search).get('appraisal');
     if (ap && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ap)) { try { localStorage.setItem('apOpen', ap.toLowerCase());
