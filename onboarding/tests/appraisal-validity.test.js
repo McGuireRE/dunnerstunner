@@ -138,9 +138,9 @@ const OVER = w => `This appraisal was valid until ${w}. The market moves, so its
   await p.goto(PB + 'appraisals/' + AV2); await wait(900);
   expect((await p.$$eval('#apSent .apv-valid', l => l.map(x => x.textContent.trim()))).join('|') === 'Valid until 27 February 2027, subject to availability|' + LINE, 'the sent card: each version\'s own date');
   await vendor('2027-02-27T10:59:00Z', 1); let x = await bar();
-  expect(x.words === 'This appraisal was valid until 15 January 2027. The market moves, so its price estimate is no longer current. There\'s a newer version, which is current.' && x.btns.join() === 'Open the newest version', 'version 1, version 2 current to its last minute: ' + JSON.stringify(x));
+  expect(x.words === 'This appraisal was valid until 15 January 2027. The market moves, so its price estimate is no longer current. There\'s a newer version, which is current.' && x.btns.join() === 'Open the newest version' && !(await p.$('.apv-valid')), 'version 1, version 2 current to its last minute: ' + JSON.stringify(x));
   await vendor('2027-02-27T11:00:00Z', 1); x = await bar();
-  expect(x.words === OVER('15 January 2027') && x.btns.length === 2, 'version 2 out of date too: the ask again on version 1: ' + JSON.stringify(x));
+  expect(x.words === OVER('15 January 2027') && x.btns.length === 2 && !(await p.$('.apv-valid')), 'version 2 out of date too: the ask again on version 1: ' + JSON.stringify(x));
 
   // ── 6. Needs you: two weeks before, half way for a short one; gone past ──
   const ITEM = w => `Appraisal for ${ADDR} ${w}`;
@@ -180,7 +180,7 @@ const OVER = w => `This appraisal was valid until ${w}. The market moves, so its
   expect(await p.$eval('#apValidDate', e => e.value + ' ' + e.min) === '2027-02-03 2026-12-24', 'overseas: the picker too'); await pressSend(); S = (await snaps())[0];
   expect(S && S.content.valid_until === '2027-02-03', 'overseas: the date sent');
   await vendor('2027-02-03T10:59:00Z'); expect(!(await p.$('#apvExpired')) && (await txt('.apv-valid')) === 'Valid until 3 February 2027, subject to availability', 'overseas: current to the end of the day here'); await shot('.apv-valid', '4_line_dark');
-  await vendor('2027-02-03T11:00:00Z'); await shot('#apvExpired', '5_expired_dark'); expect((await bar()).words === OVER('3 February 2027') && !(await side()), 'overseas and dark: out of date from midnight here');
+  await vendor('2027-02-03T11:00:00Z'); await shot('#apvExpired', '5_expired_dark'); expect((await bar()).words === OVER('3 February 2027') && !(await p.$('.apv-valid')) && !(await side()), 'overseas and dark: out of date from midnight here');
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
 })().catch(e => { console.log(JSON.stringify(Object.assign(out, { errs: errs.concat('crash: ' + (e.stack || e.message)) }), null, 1)); process.exit(1); });
