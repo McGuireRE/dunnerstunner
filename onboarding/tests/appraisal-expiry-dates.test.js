@@ -3,7 +3,8 @@
 // months old on 28 February (29 February in a leap year), never 1 or 2 March; 31 August gives 30 November, never 1 December.
 // With the clock frozen on the 29th, 30th and 31st of several months: the page's own rule (apExpiresAt), the mock database's expiry on
 // a real Send (vendor_appraisal_read), and the vendor's page (no bar a minute before, the bar from that moment) all agree with the
-// table below. (November has no 31st: 1 December is checked beside it.) Invented data only.
+// table below. Since 074 this is the rule for copies sent before it (mockApOld here); a copy with its own last valid day is current to the
+// end of that day in New Zealand: the page's __apEndsAt against the second table. (November has no 31st: 1 December is checked beside it.) Invented data only.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
 const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
@@ -22,6 +23,10 @@ const TABLE = [
   ['2026-12-01T03:00:00.000Z', '2027-03-01T03:00:00.000Z'], ['2026-12-29T03:00:00.000Z', '2027-03-29T03:00:00.000Z'], ['2026-12-31T03:00:00.000Z', '2027-03-31T03:00:00.000Z'],
   ['2027-03-31T03:00:00.000Z', '2027-06-30T03:00:00.000Z'], ['2027-05-31T03:00:00.000Z', '2027-08-31T03:00:00.000Z'],
   ['2027-11-29T03:00:00.000Z', '2028-02-29T03:00:00.000Z'], ['2027-11-30T03:00:00.000Z', '2028-02-29T03:00:00.000Z'], ['2028-08-31T03:00:00.000Z', '2028-11-30T03:00:00.000Z']];
+// the last valid day (074) and the moment it is over: midnight in New Zealand, 11:00 UTC in summer time and 12:00 UTC in winter
+// (summer time starts on 27 September 2026 and ends on 4 April 2027)
+const DAYS = [['2027-02-03', '2027-02-03T11:00:00.000Z'], ['2026-07-15', '2026-07-15T12:00:00.000Z'], ['2026-09-26', '2026-09-26T12:00:00.000Z'], ['2026-09-27', '2026-09-27T11:00:00.000Z'],
+  ['2027-04-03', '2027-04-03T11:00:00.000Z'], ['2027-04-04', '2027-04-04T12:00:00.000Z'], ['2026-12-31', '2026-12-31T11:00:00.000Z'], ['2028-02-29', '2028-02-29T11:00:00.000Z']];
 // the same rule as tests/appraisal-send.test.js after(): months on, clamped, then days
 const plusMonths = (iso, m) => { const t = new Date(iso), y = t.getUTCFullYear(), mm = t.getUTCMonth() + m, last = new Date(Date.UTC(y, mm + 1, 0)).getUTCDate(); t.setUTCFullYear(y, mm, Math.min(t.getUTCDate(), last)); return t; };
 const AV = '11111111-aaaa-4aaa-8aaa-0000000000e1', P1 = '22222222-bbbb-4bbb-8bbb-0000000000e1';
@@ -62,10 +67,17 @@ const SEED = at => ({ properties: [{ id: P1, address: 'RB 5 Expiry Road, Rbvale'
   expect(!bad.length, 'three months on, clamped to the month\'s end (never rolling into the next month): ' + bad.join(' | '));
   expect(plusMonths('2026-11-29T03:00:00.000Z', 3).toISOString() !== new Date(Date.UTC(2027, 2, 1, 3)).toISOString(), 'a seal on 29 November is not three months old on 1 March');
 
+  // ── a copy with its own last valid day (074), whichever way the page has it; a copy without one keeps the three months ──
+  out.days = await p.evaluate(l => l.map(([d, want]) => { const at = '2026-05-01T00:00:00.000Z', f = window.__apEndsAt;
+    return [f({ sealed_at: at, content: { valid_until: d } }), f({ sealed_at: at, valid_until: d }), f({ sealed_at: at, expires_at: want, content: { valid_until: d } })].every(x => x.toISOString() === want) ? '' : d + ' want ' + want + ' got ' + f({ sealed_at: at, valid_until: d }).toISOString(); }).filter(Boolean), DAYS);
+  expect(!out.days.length, 'the end of the last valid day in New Zealand: ' + out.days.join(' | '));
+  out.oldStill = await p.evaluate(t => t.every(([s, w]) => [{ sealed_at: s }, { sealed_at: s, content: {} }, { sealed_at: s, valid_until: null }].every(x => window.__apEndsAt(x).toISOString() === w)), TABLE);
+  expect(out.oldStill, 'no last valid day: the three months, as before');
+
   // ── a real Send with the clock frozen on month ends: the mock database's expiry, and the vendor's page either side of it ──
   out.sends = [];
   for (const [seal, want] of TABLE.filter(([s]) => /^(2026-08-31|2026-11-29|2026-11-30T03|2026-12-31|2027-11-30)/.test(s))) {
-    await p.clock.setFixedTime(new Date(seal)); await p.goto(PB); await as(TIM, SEED(seal)); await p.goto(PB); await wait(600);
+    await p.clock.setFixedTime(new Date(seal)); await p.goto(PB); await as(TIM, SEED(seal)); await p.evaluate(() => localStorage.setItem('mockApOld', '1')); await p.goto(PB); await wait(600);   // sent as before 074
     const sent = await p.evaluate(async id => { const c = window.supabase.createClient(); const r = await c.rpc('agent_appraisal_send', { p_id: id, p_recipients: ['rb-owner@example.com'], p_subject: 'RB', p_body: 'RB [the appraisal link]' }); return r.error ? { err: r.error.message } : r.data; }, AV);
     const d = await p.evaluate(() => JSON.parse(localStorage.getItem('mockdb'))); const S = (d.appraisal_snapshots || [])[0];
     await as(OWNER); await p.goto(OB + '?appraisal=' + AV); await wait(1200);

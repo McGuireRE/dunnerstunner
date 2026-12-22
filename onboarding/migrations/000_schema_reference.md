@@ -682,7 +682,8 @@ Builds on 036 (live). Additive only: no existing column, row, policy, function, 
   `suburbSales` {suburb, month, rows} (market_sales of the latest full NZ month, drawn fields only), and `site` (site_profile_public as
   at Send, pictures as copies under appraisals/<id>/site/, `ap_site_copy`, listed in paths and sealed); sections keep `pvideo` and
   `opinion.wording`. `agent_appraisal_send(p_id, p_recipients, p_subject, p_body, p_extras default null)`. Policy
-  `appraisal_media_agent_add_site` (Tim adds under appraisals/<id>/site/ of an unsent appraisal). Valid until `appraisal_expires_at(sealed_at)` (three months on the UTC calendar, clamped to the month's end),
+  `appraisal_media_agent_add_site` (Tim adds under appraisals/<id>/site/ of an unsent appraisal). Valid until `appraisal_expires_at(sealed_at)` (three months on the UTC calendar, clamped to the month's end; since 074 only for a copy with
+  no `valid_until` in its content, see there),
   worked out at view time only.
 - `appraisal_versions` (appraisal_id, previous_id, chain_id): "Make an updated version". `appraisal_mail` (snapshot_id, to_addr, subject,
   body with [the appraisal link], status queued|sending|sent|failed): the words never change; status only moves on (`guard_appraisal_mail`).
@@ -702,7 +703,7 @@ Builds on 036 (live). Additive only: no existing column, row, policy, function, 
   again from the stored copy, compares each sealed file with storage now, and returns the exact seal text), `agent_appraisal_expiry_done(p_snapshot)`. Vendors (granted to authenticated, never anon): `vendor_appraisals_mine`,
   `vendor_appraisal_read(p_id, p_version default null)`, `appraisal_vendor_can_read(p_snapshot, p_bucket, p_path)` (asked by repo-link with the vendor's token),
   `vendor_appraisal_proceed(p_snapshot)`, `vendor_appraisal_plan_save(p_snapshot, p_plan)`, `vendor_appraisal_ask_update(p_snapshot)`
-  (only once the copy is more than three months old, and not while a newer version sent to them is current), `appraisal_event_mine(p_event)`
+  (only once the copy is out of date (three months; since 074 its own `valid_until` when it has one), and not while a newer version sent to them is current), `appraisal_event_mine(p_event)`
   (asked by notify). Internal: `appraisal_seal_text`, `appraisal_seal_of`, `appraisal_expires_at`, `appraisal_link_like`, `agreement_appr_link_ok`.
 - `agreements.config.apprUrl` (the Appraisal web address, clause 23.1; 037 makes it the one appraisal link): "Use the latest sealed
   appraisal" fills it with a sent version's permanent link, which then also prints on the front page. Trigger `agreements_appr_link`
@@ -1606,3 +1607,24 @@ Tests: tests/contact-profiles-rollback.js/.sql (the whole migration in one block
 tests/contact-profiles-practice.sql, built from it), tests/contact-profiles-standin.sql (live appraisal_snapshots and its guard, which the
 chain lacks), tests/contact-profiles-race.js (two sessions against the property file page and the lead page; controls deadlock),
 tests/contact-profiles.test.js (the screens and the mock).
+
+## 074_appraisal_validity.sql (An appraisal is valid for six weeks unless Tim picks another date when he sends it, 22 December 2026; written and tested on the local stand-in chain to 070 only, NOT applied)
+Additive: functions only, no table or column. Plan: onboarding/VALIDITY-PLAN.md. 073 is another job's.
+- The sealed content gains `valid_until` ('YYYY-MM-DD'): the last New Zealand calendar day the copy is valid. The seal text functions are
+  unchanged, so the date is under the fingerprint like the rest of the content. A copy without it (sent before 074) keeps the three
+  months, and nothing about it or its fingerprint changes.
+- New internal `appraisal_ends_at(p_sealed_at, p_content)` (callable by nobody): the moment a copy goes out of date, midnight in New
+  Zealand as the day after `valid_until` starts, or `appraisal_expires_at(p_sealed_at)` without one. The only place the rule is written.
+- `agent_appraisal_send` (from 037, same signature): `p_extras.validUntil` is the date Tim saw. Absent: today in New Zealand plus 42 days.
+  Refused, with nothing sent: not a real date ('Choose the date this appraisal is valid until'), today or earlier ('The valid until date
+  has to be after today. Choose a later date'), over 12 months away ('The valid until date can be at most 12 months away. Choose an
+  earlier date'). It writes `content.valid_until` itself after `appraisal_snapshot_build`, which is unchanged and drops any other
+  valid until it is handed.
+- `vendor_appraisal_read` (from 070; `expires_at`, its own and the newest version's), `vendor_appraisal_ask_update` (from 037) and
+  `agent_appraisal_seal_check` (from 037; `expires_at`) call `appraisal_ends_at` in place of `appraisal_expires_at`.
+- The portal's matching rule is `apEndsAt` in app.js. Needs you reads `content->>valid_until` and starts two weeks before the end, never
+  before half the time from sealing has gone.
+- The notify function's `update_asked` email now reads "The one they have is out of date, ..." (mail-core.js): it needs a redeploy.
+Tests: tests/appraisal-validity-rollback.js/.sql (the whole migration in one block, ending in a raise; the live practice run reads
+tests/appraisal-validity-practice.sql, built from it), tests/appraisal-validity.test.js (the screens and the mock),
+tests/appraisal-expiry-dates.test.js (both rules on the page).

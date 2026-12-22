@@ -326,7 +326,9 @@ Gathered by a monthly scheduled task in Tim's signed-in browser, from his **"Tim
   (videos as a note; a photo that can't be fetched is named where it would be, with "(A photo that couldn't be included in this file:
   {name}.)" and a line at the top), the seal line, the permanent link, the sealed record as JSON (script#sealed-record), and under "The
   seal": "To check this copy, compute the SHA-256 of the seal text below; it should equal {full fingerprint}." with the exact seal text.
-- **Validity**: three months from sealed_at, counted on the UTC calendar and clamped to the month's end exactly as Postgres does
+- **Validity** (since 074, VALIDITY-PLAN.md: a new copy has its own last valid day, six weeks unless Tim picks another; what follows is
+  the rule for a copy sent before it, whose notice now ends "Please ask for an updated report before you rely on it." with "Ask for an
+  updated report" and "See the Dunedin sales report"): three months from sealed_at, counted on the UTC calendar and clamped to the month's end exactly as Postgres does
   (appraisal_expires_at; the portal's apExpiresAt matches): sealed 29 or 30 November 2026 expires 28 February 2027, 31 August expires
   30 November, 30 November 2027 expires 29 February 2028. The vendor's page uses the database's own expires_at. Worked out each time the
   page is drawn and never written into the copy. After that, a highlighted bar at the top: "This appraisal was prepared on {date}. Its
