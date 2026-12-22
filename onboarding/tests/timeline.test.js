@@ -29,6 +29,7 @@ const ADDR = 'RB 12 Timeline Street, Rbvale';
 // the clock: Tuesday 22 December 2026, 2pm in New Zealand (01:00 UTC)
 const T0 = Date.parse('2026-12-22T01:00:00.000Z'), at = min => new Date(T0 + min * 60e3);
 const day = n => new Date(T0 + 13 * 36e5 + n * 864e5).toISOString().slice(0, 10);   // New Zealand's day, n days from today
+const addDay = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const SEED = () => { const t = at(-30 * 1440).toISOString(), a = at(-10 * 1440).toISOString();
   return { properties: [{ id: P1, address: ADDR, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: t, cycle_at: null, created_at: t, updated_at: t }],
     property_people: [{ id: '44444444-dddd-4ddd-8ddd-0000000007a1', property_id: P1, position: 1, legal_name: 'Robin Rbtimeline', pref_name: 'Robin', email: OWNER, phone: '', user_id: null, source: 'agent', role: 'owner', created_at: t }],
@@ -164,8 +165,12 @@ let B = null;
   d = await db();
   expect(ST(d, 5).starts_on === c5.starts_on && Math.round((Date.parse(ST(d, 5).ends_on) - Date.parse(c5.ends_on)) / 864e5) === 5, 'the end stretched by 5 days, the start kept: ' + ST(d, 5).ends_on);
   expect(ST(d, 7).starts_on === c7.starts_on, 'Move this bar only: Conditions stayed');
+  const SD = (dd, title) => ((dd.timeline_steps || []).find(x => x.timeline_id === TL(dd).id && x.title === title) || {}).on_date;
+  expect(SD(d, 'Deadline closes') === ST(d, 5).ends_on && SD(d, 'Every buyer who came through followed up for an offer') === addDay(ST(d, 5).ends_on, -3), 'the end-counted steps went with the stretched end: ' + SD(d, 'Deadline closes'));
+  expect(SD(d, 'Goes live online') === ST(d, 5).starts_on, 'the start-counted steps stayed with the start');
   expect(await p.isChecked('input[name="tlFollow"][value="0"]'), 'the choice stays after the redraw');
   await tap('#tlUndo'); await wait(600);
+  d = await db(); expect(SD(d, 'Deadline closes') === c5.ends_on, 'Undo puts deadline closes back on the old end');
   await p.check('input[name="tlFollow"][value="1"]');
   // touch: a quick swipe does nothing; press and hold, then drag, moves it
   const touchDrag = async (n, dx, hold) => { const r = await box(n); const x = r.x + r.width / 2, y = r.y + r.height / 2;

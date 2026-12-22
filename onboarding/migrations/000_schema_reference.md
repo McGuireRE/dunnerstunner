@@ -1614,16 +1614,24 @@ triggers and `agent_set_stage` are untouched.
 - `property_timelines`: one per property per owner round (`cycle`, unique with property_id; one open at a time). `stage` 1 to 9
   (Capture, Warm, Appraise, List, Campaign, Negotiate, Conditions, Settle, Re-circle), `stage_at`, `target_kind` none/sold/settled,
   `target_date`, `open_ended` (no date yet), `template_key`, `segments` text[] (the template segments on it, and 'signed_schedule'),
-  `snoozed` (the sign Not yet put aside), `closed_at` (an earlier round, kept read only by the guard trigger timeline_guard_closed).
+  `snoozed` (the sign Not yet put aside), `closed_at` (an earlier round, kept read only by the guard trigger timeline_guard_closed:
+  its rows can't be added, changed or deleted while it is there; a property's delete still cascades through it). A new round
+  starts from this round's signs only: the legal stage (sold, settled, under offer, withdrawn) counts only when its stage_at is after
+  cycle_at, and offers, agreements, questions, first visits, appraisals and connected leads only when made at or after it.
 - `timeline_stages` (timeline_id, stage) nine rows each: starts_on, ends_on, start_confirmed, end_confirmed (unconfirmed = an
   estimate), note (Tim's only), hidden (stages 3 to 8). Check: Negotiate (6) never has a date; end not before start.
 - `timeline_methods`: the sale-method runs in order (deadline, auction, tender, timed, priced, negotiation); finish_at and finish_basis
   (specified/proposed/agreed) only for the four ultimatum methods; ended_on/ended_how (no_sale/changed); pause_until; one open run.
 - `timeline_steps`: stage, title, on_date (never on stage 6), at_time, done_at/by, hidden, segment (null = Tim's own), tpl_day and
   tpl_from (start/end) for dating template steps, edited (a changed template step stays when its segment comes off), position.
+  Whenever a stage's dates change, its untouched template steps take their day from the bar again (none when the bar has none:
+  timeline_date_steps); a shift moves only Tim's own and changed steps (timeline_shift_steps). Clearing Campaign's end clears a
+  proposed finish date (timeline_follow_finish); a specified or agreed one stays, and a run carrying one is kept (no longer tied to
+  its segment) when the segment comes off, all steps are cleared or the template is swapped.
 - `timeline_templates` (key): kind segment/whole, name, blurb, stages, parts (a whole home's segments), lengths {stage: days},
   steps [{stage, title, day, from, time, hidden}], method, position, archived_at. Seeded: nurture, sale_deadline (from PHASE_TEMPLATE),
-  auction, conditions, settlement (the 21 Dec checklist), residential, larger, section.
+  auction, conditions, settlement (the 21 Dec checklist), residential, larger, section. Seller-visible steps speak to the seller; Tim's
+  own checklist items are seeded hidden.
 - `timeline_comments`: the seller's comments (stage 3 to 8 or none, from_email, name, words, message_id of the contact_messages row
   made through contact_send, at, seen_at/by).
 - RLS on all six: Tim (is_agent) reads; nobody writes directly (anon has nothing; authenticated select only). Every write is a
@@ -1635,9 +1643,12 @@ triggers and `agent_set_stage` are untouched.
 - Tim's functions: agent_timeline_get, agent_timelines_brief, agent_timeline_move, _snooze, _stage_set, _dates, _step, _method,
   _segment, _whole, _clear_steps, _from_schedule (copies a countersigned agreement's config.schedule in; the agreement is never
   written), _comments_seen (also marks the contact message done), _template_save, _template_archive. The seller's:
-  vendor_timeline_read (is_property_party; stages 3 to 8 only, no notes, nothing hidden, no date on 6, Conditions and Settle dateless
+  vendor_timeline_read (timeline_party: is_property_party and this round's sellers only, so past owners who are still party to
+  their own agreement never see it; stages 3 to 8 only, no notes, nothing hidden, no date on 6, Conditions and Settle dateless
   until an offer_agreements row in the round), vendor_timelines_mine, vendor_timeline_comment (10 a day; also calls contact_send, so
-  Tim is emailed by the existing notify 'contact' path with no function change).
+  Tim is emailed by the existing notify 'contact' path with no function change). Values of the wrong kind (a stage of 5.5, a hide
+  or tick that isn't true or false) are refused in plain words (timeline_int, timeline_bool); a schedule that isn't a list is read
+  safely (timeline_len).
 Tests: tests/timeline-rollback.js/.sql (the whole migration in one block ending in a raise; the live practice run reads
 tests/timeline-practice.sql, built from it), tests/timeline-standin.sql (live property_events, contact_messages and contact_send for the
 stand-in), tests/timeline-core.test.js, tests/timeline.test.js and tests/timeline-seller.test.js (the screens and the mock).

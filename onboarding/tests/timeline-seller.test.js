@@ -8,7 +8,11 @@
 //   hidden, estimates "around", Offers "as they come in", Conditions and Settlement "to be set by the offer" until an offer is accepted
 //   and then their dates, the method with its finish, Add to my calendar (an .ics of the dated steps), a comment saved, emailed to Tim
 //   through the "Send a message" path (type contact), and on Home's Needs you as one line (the message line folded into it), Done marks
-//   both; a stranger's link shows nothing; new owners start a fresh timeline and the old one is kept read only; 390 px, light and dark.
+//   both; a stranger's link shows nothing; the steps speak to the seller and Tim's own checklist stays hidden; as the database does, a
+//   stretched end takes a proposed finish and the end-counted steps, No date yet clears them from the ghosts (and the seller sees no
+//   date there), a specified finish stays when its segment comes off, a wrong kind of value is refused in plain words; new owners start
+//   a fresh timeline at Capture, not all done, the old one kept read only, and a past owner still party to their own agreement neither
+//   reads nor comments on it; 390 px, light and dark.
 // Pictures: /tmp/shots-timeline-seller.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -135,6 +139,9 @@ let B = null;
   await rpc('agent_timeline_stage_set', { p_timeline: T1.id, p_stage: 5, p: { starts_on: day(0), ends_on: day(20), note: 'RB secret note, Tim only' } });
   await rpc('agent_timeline_stage_set', { p_timeline: T1.id, p_stage: 7, p: { starts_on: day(30), ends_on: day(44) } });
   await rpc('agent_timeline_segment', { p_timeline: T1.id, p_key: 'sale_deadline', p_on: true });
+  await rpc('agent_timeline_stage_set', { p_timeline: T1.id, p_stage: 8, p: { starts_on: day(44), ends_on: day(86) } });
+  await rpc('agent_timeline_segment', { p_timeline: T1.id, p_key: 'conditions', p_on: true });
+  await rpc('agent_timeline_segment', { p_timeline: T1.id, p_key: 'settlement', p_on: true });
   await rpc('agent_timeline_step', { p_timeline: T1.id, p: { action: 'add', stage: 5, title: 'RB hidden step for Tim', on_date: day(3), hidden: true } });
   await rpc('agent_timeline_step', { p_timeline: T1.id, p: { action: 'add', stage: 2, title: 'RB warm step, never shown', on_date: day(1) } });
   await rpc('agent_timeline_stage_set', { p_timeline: T1.id, p_stage: 4, p: { note: 'RB list note' } });
@@ -149,6 +156,8 @@ let B = null;
   expect(/to be set by the offer/.test(await vrow(7)) && /to be set by the offer/.test(await vrow(8)), 'Conditions and Settlement wait for the offer');
   expect(/Deadline for offers/.test(await txt('#tvPage [data-tvstage="5"]')), 'the campaign shows its method and finish: ' + (await txt('#tvPage [data-tvstage="5"]')).slice(0, 120));
   expect(/Goes live online/.test(await txt('#tvPage [data-tvstage="5"]')), 'the campaign\'s visible steps show');
+  expect(/Your weekly report/.test(vp) && /Keys handed to the buyers/.test(vp) && !/to the sellers/.test(vp), 'the steps speak to the seller');
+  expect(!/Commission received|SOLD sign up|check in with both lawyers/.test(vp), 'Tim\'s own settlement checklist is hidden from the seller');
   expect((await p.$$('#tvPage .tlg-row:not(.tlg-axis)')).length === 6, 'the seller\'s Gantt has the six stages only');
   expect(!(await p.$('#tvPage .tlg-bar.drag')), 'the seller can\'t drag anything');
   expect(!(await side()), 'the seller\'s page: no sideways scroll at 390 px'); await p.screenshot({ path: path.join(SHOTS, 'seller_light.png'), fullPage: true });
@@ -188,20 +197,50 @@ let B = null;
   await p.goto(PB + 'properties/' + P1 + '/timeline'); await wait(1500);
   expect(/RB can we move the first open home/.test(await txt('#tlComments')) && /seen/.test(await txt('#tlComments')), 'the comment stays on the timeline, seen');
 
+  // ── 5b. as the database does: a stretched end takes a proposed finish; No date yet clears it and the ghosts' step dates; a finish date
+  // Tim specified stays when its segment comes off; a value of the wrong kind is refused in plain words ──
+  const RUN = dd => (dd.timeline_methods || []).find(m => m.timeline_id === T1.id && !m.ended_on);
+  const STEP = (dd, title) => (dd.timeline_steps || []).find(x => x.timeline_id === T1.id && x.title === title) || {};
+  r = await rpc('agent_timeline_method', { p_timeline: T1.id, p: { action: 'set', method: 'deadline', finish_at: day(20) + 'T03:00:00.000Z', finish_basis: 'proposed' } }); expect(!r.err, 'a proposed deadline: ' + r.err);
+  d = await db(); expect(RUN(d).segment === 'sale_deadline', 'a proposed date keeps the run with its segment');
+  r = await rpc('agent_timeline_dates', { p_timeline: T1.id, p_stages: [{ stage: 5, starts_on: day(0), ends_on: day(27), shift: 0 }] }); expect(!r.err, 'stretched: ' + r.err);
+  d = await db(); expect(RUN(d).finish_at === day(27) + 'T03:00:00.000Z' && STEP(d, 'Deadline closes').on_date === day(27), 'the proposed finish and deadline closes follow the stretched end: ' + RUN(d).finish_at);
+  r = await rpc('agent_timeline_dates', { p_timeline: T1.id, p_stages: [{ stage: 5, ends_on: null }, { stage: 7, starts_on: null, ends_on: null }, { stage: 8, starts_on: null, ends_on: null }], p_target: { kind: 'none', date: null, open_ended: true } });
+  d = await db(); expect(!r.err && !RUN(d).finish_at && !RUN(d).finish_basis, 'no end: the proposed finish goes: ' + r.err);
+  expect(!STEP(d, 'Deadline closes').on_date && !STEP(d, 'Agreement sent to both lawyers').on_date && !STEP(d, 'Keys handed to the buyers').on_date && STEP(d, 'Goes live online').on_date === day(0), 'the ghosts\' template steps lose their dates; the start-counted ones keep theirs');
+  await as(OWNER); await p.reload(); await wait(900);
+  r = await rpc('vendor_timeline_read', { p_property: P1 });
+  const vs = r.data && r.data.stages || [];
+  expect(!r.err && vs.filter(x => +x.stage >= 7).every(x => !x.starts_on && !x.ends_on && x.steps.every(st => !st.on_date)) && (r.data.methods || []).every(m => !m.finish_at), 'the seller sees no dates in the ghosts and no deadline: ' + r.err);
+  await as(TIM); await p.reload(); await wait(900);
+  await rpc('agent_timeline_method', { p_timeline: T1.id, p: { action: 'set', method: 'deadline', finish_at: day(30) + 'T03:00:00.000Z', finish_basis: 'specified' } });
+  r = await rpc('agent_timeline_segment', { p_timeline: T1.id, p_key: 'sale_deadline', p_on: false });
+  d = await db(); expect(!r.err && RUN(d) && RUN(d).finish_basis === 'specified' && !RUN(d).segment, 'a specified finish date stays when its segment comes off: ' + r.err);
+  r = await rpc('agent_timeline_step', { p_timeline: T1.id, p: { action: 'add', stage: 5, title: 'RB x', hidden: 'yes' } });
+  expect(r.err === 'Hide from seller is on or off', 'a hide that isn\'t on or off, in plain words: ' + r.err);
+  r = await rpc('agent_timeline_dates', { p_timeline: T1.id, p_stages: [{ stage: 5.5 }] });
+  expect(r.err === 'Choose one of the nine stages', 'stage 5.5, in plain words: ' + r.err);
+
   // ── 6. new owners: a fresh timeline; the old one kept read only ──
+  // the owner also signed this round's agreement, so after new owners they stay a party to it (is_property_party), but not to the timeline
+  await put(`d.agreements.push({ id: '66666666-ffff-4fff-8fff-0000000007b1', property_id: '${P1}', address: '${ADDR}', ref: 'RB-TL-1', status: 'countersigned', config: {}, created_at: '${at(-20 * 1440).toISOString()}', countersigned_at: '${at(-19 * 1440).toISOString()}', updated_at: '${at(-19 * 1440).toISOString()}' });
+    d.agreement_people.push({ id: '77777777-ffff-4fff-8fff-0000000007b1', agreement_id: '66666666-ffff-4fff-8fff-0000000007b1', user_id: 'vendor-rb-tls-owner', legal_name: 'Robin Rbseller', pref_name: 'Robin', email: '${OWNER}', phone: '', position: 1, created_at: '${at(-20 * 1440).toISOString()}' });`);
   await put(`const q = d.properties.find(x => x.id === '${P1}'); q.stage = 'settled'; q.stage_at = '${at(-10).toISOString()}';`);
   await p.reload(); await wait(1200);
   r = await rpc('agent_reopen_property', { pid: P1, new_owners: true }); expect(!r.err, 'reopened for new owners: ' + r.err);
   await p.goto(PB + 'properties/' + P1 + '/timeline'); await wait(1600);
   d = await db(); const all = d.property_timelines.filter(t => t.property_id === P1);
   expect(all.length === 2 && all.filter(t => t.closed_at).length === 1 && all.find(t => t.id === T1.id).closed_at, 'two rounds: the old one closed: ' + all.length);
+  expect((all.find(t => !t.closed_at) || {}).stage === 1, 'the new round starts at Capture, not at the old settlement: ' + (all.find(t => !t.closed_at) || {}).stage);
   expect((await p.$$('[data-tlround]')).length === 2, 'the page offers both rounds');
   await p.click(`[data-tlround="${T1.id}"]`); await wait(1500);
   expect(await p.$('#tlRO') && !(await p.$('#tlMoveGo')) && !(await p.$('#tlG .tlg-bar.drag')), 'the old round is read only: no move, no drag');
   r = await rpc('agent_timeline_step', { p_timeline: T1.id, p: { action: 'add', stage: 5, title: 'RB late step' } });
   expect(r.err && /earlier round/.test(r.err), 'the old round can\'t change: ' + r.err);
   await as(OWNER); await p.goto(OB + '?timeline=' + P1); await wait(1500);
-  expect(await p.$('#tvMissing'), 'the old owners no longer see the home\'s timeline');
+  expect(await p.$('#tvMissing'), 'the old owners no longer see the home\'s timeline (though still a party to their agreement)');
+  r = await rpc('vendor_timeline_comment', { p_property: P1, p_stage: null, p_words: 'RB old owner' });
+  expect(r.err === 'Not found', 'the old owners can\'t comment on it: ' + r.err);
 
   // ── 7. dark mode: the seller's page and the no-date timeline ──
   const snap = await p.evaluate(() => ({ db: localStorage.getItem('mockdb'), a: localStorage.getItem('mockAgents') }));
@@ -214,6 +253,8 @@ let B = null;
   await put(`d.property_people.push({ id: '44444444-dddd-4ddd-8ddd-0000000007b9', property_id: '${P1}', position: 2, legal_name: 'Jo Rbnew', pref_name: 'Jo', email: 'rb-tls-new@example.com', phone: '', user_id: null, source: 'agent', role: 'owner', created_at: '${at(0).toISOString()}' });`);
   await as('rb-tls-new@example.com'); await p.goto(OB + '?timeline=' + P1); await wait(1600);
   expect(await p.$('#tvPage'), 'the new owner sees the new round');
+  r = await rpc('vendor_timeline_read', { p_property: P1 });
+  expect(!r.err && r.data.at_stage == null && (r.data.stages || []).every(x => !x.happened), 'the new owner\'s timeline is not all done: ' + JSON.stringify(r.data && r.data.at_stage));
   expect(!(await side()), 'the seller\'s page (dark): no sideways scroll'); await p.screenshot({ path: path.join(SHOTS, 'seller_dark.png'), fullPage: true });
 
   await b.close();
