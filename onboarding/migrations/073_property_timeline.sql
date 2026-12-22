@@ -552,6 +552,7 @@ end $$;
 -- move a stage, forward or back (back needs a reason); every move is written to property_events with from, to, reason and who
 create function public.agent_timeline_move(p_timeline uuid, p_to int, p_reason text default null, p_sign text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; t2 public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
+  c0 public.timeline_stages; c1 public.timeline_stages; k int;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -564,13 +565,34 @@ begin
   -- going back: the sign that would point straight forward again from where it lands is put aside, as Not yet does, until a new one
   if not fwd then t2 := t; t2.stage := p_to; t2.snoozed := null; sug := public.timeline_suggestion(t2); end if;
   if fwd then
+    select * into c0 from public.timeline_stages where timeline_id = t.id and stage = 5;
     -- the stage it left ends today and the new one starts today (Negotiate never takes a date)
     update public.timeline_stages set ends_on = greatest(td, coalesce(starts_on, td)), end_confirmed = true
       where timeline_id = t.id and stage = t.stage and stage <> 6 and (ends_on is null or not end_confirmed or ends_on > td);
+    -- a stage jumped over: one that had started ends today; one that never started loses its dates, so nothing behind the stage it is at
+    -- stays planned in the future
+    update public.timeline_stages set ends_on = td, end_confirmed = true
+      where timeline_id = t.id and stage > t.stage and stage < p_to and stage <> 6 and starts_on <= td and (ends_on is null or ends_on > td);
+    update public.timeline_stages set starts_on = null, ends_on = null, start_confirmed = false, end_confirmed = false
+      where timeline_id = t.id and stage > t.stage and stage < p_to and stage <> 6 and (starts_on is null or starts_on > td) and (starts_on is not null or ends_on is not null);
+    for k in select g from generate_series(t.stage + 1, p_to - 1) g where g <> 6 loop perform public.timeline_date_steps(t.id, k); end loop;
     update public.timeline_stages set starts_on = td, start_confirmed = true, ends_on = case when ends_on < td then null else ends_on end
       where timeline_id = t.id and stage = p_to and p_to <> 6;
     -- the stage it enters starts today, so its template steps take their days from that (the stage it left keeps its steps as they were)
     if p_to <> 6 then perform public.timeline_date_steps(t.id, p_to); end if;
+    -- Campaign's dates changed (entered, left or jumped over): the sale method follows them as a drag would
+    select * into c1 from public.timeline_stages where timeline_id = t.id and stage = 5;
+    if c1.starts_on is distinct from c0.starts_on or c1.ends_on is distinct from c0.ends_on then
+      perform public.timeline_follow_finish(t.id, c0.ends_on, c1.ends_on, c0.starts_on);
+    end if;
+    if p_to = 5 then
+      -- the campaign runs from today: a method planned to start later starts now (a pause Tim chose stays), and a proposed finish date
+      -- already gone by is not shown as one to come: it is worked out again from its template when Campaign has an end, or cleared
+      update public.timeline_methods set starts_on = td where timeline_id = t.id and ended_on is null and starts_on > td and pause_until is null;
+      update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
+      if c1.ends_on is not null then perform public.timeline_follow_finish(t.id, null, c1.ends_on); end if;
+      update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
+    end if;
   else
     -- the stages after it become estimates again; the one it goes back to runs on
     update public.timeline_stages set start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage > p_to;
@@ -790,6 +812,11 @@ begin
   t := public.timeline_take(p_timeline);
   select * into g from public.timeline_templates where key = p_key and kind = 'whole' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
+  -- the method the template it replaces brought itself (a section's priced sale) goes, unless Tim specified or agreed a finish date for it
+  if t.template_key is not null then
+    delete from public.timeline_methods where timeline_id = t.id and segment = t.template_key and ended_on is null
+      and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed';
+  end if;
   foreach k in array t.segments loop
     if not (k = any (g.parts)) and k <> 'signed_schedule' then perform public.timeline_segment_off(t.id, k); end if;
   end loop;
@@ -797,11 +824,12 @@ begin
     select * into t from public.property_timelines where id = t.id;
     if exists (select 1 from public.timeline_templates where key = k and kind = 'segment' and archived_at is null) then n := n + public.timeline_segment_put(t, k, me); end if;
   end loop;
-  -- a whole template's own method (a section: priced) when the campaign has none running
+  -- a whole template's own method (a section: priced) when the campaign has none running, tied to the template so a swap or Clear all
+  -- steps takes it off again
   if g.method ? 'method' and g.method->>'method' in ('priced', 'negotiation') and not exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
     insert into public.timeline_methods (timeline_id, position, method, starts_on, segment, created_by)
       values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, g.method->>'method',
-        (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), null, me);
+        (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), p_key, me);
   end if;
   update public.property_timelines set template_key = p_key where id = t.id;
   return jsonb_build_object('ok', true, 'steps', n);
@@ -888,6 +916,12 @@ begin
         values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, cs, fin, case when fin is not null then 'agreed' end, 'signed_schedule', me);
     end if;
   end if;
+  -- a template with none of its steps left here (and no method running from it) is no longer on this home, so the Templates list can
+  -- offer it again
+  update public.property_timelines x set segments = coalesce((select array_agg(k order by o) from unnest(x.segments) with ordinality as u(k, o)
+      where k = 'signed_schedule' or exists (select 1 from public.timeline_steps s where s.timeline_id = x.id and s.segment = u.k)
+        or exists (select 1 from public.timeline_methods m where m.timeline_id = x.id and m.segment = u.k and m.ended_on is null)), '{}')
+    where x.id = t.id;
   return jsonb_build_object('ok', true, 'steps', n, 'agreement', a.ref);
 end $$;
 

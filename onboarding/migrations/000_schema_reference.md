@@ -1630,7 +1630,12 @@ triggers and `agent_set_stage` are untouched.
   its segment) when the segment comes off, all steps are cleared or the template is swapped. Giving an undated Campaign an end gives
   a template's deadline, auction, tender or timed-sale run its proposed finish from the template; the running method takes
   Campaign's start when it had none or sat on the old one. A run ends ("next") on its finish day or today, never before it
-  started; one not yet started can't be ended. The seller's read blanks step dates on a grey ghost.
+  started; one not yet started can't be ended. The seller's read blanks step dates on a grey ghost. A forward move follows
+  Campaign's changed dates the same way; moving into Campaign starts a run planned later (not a paused one) today and works a
+  proposed finish already gone by out again from its template, or clears it. A forward jump ends today a skipped stage that had
+  started and clears the dates of one that never did. A whole template's own method (a section's priced sale) carries the template's
+  key as its segment, so a swap or Clear all steps takes it off unless its finish date was specified or agreed. Starting from the
+  signed schedule takes a segment with no steps (and no open run) left off the list.
 - `timeline_templates` (key): kind segment/whole, name, blurb, stages, parts (a whole home's segments), lengths {stage: days},
   steps [{stage, title, day, from, time, hidden}], method, position, archived_at. Seeded: nurture, sale_deadline (from PHASE_TEMPLATE),
   auction, conditions, settlement (the 21 Dec checklist), residential, larger, section. Seller-visible steps speak to the seller; Tim's
