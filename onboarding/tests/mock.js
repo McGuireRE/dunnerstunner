@@ -477,7 +477,8 @@ function q(table){ logCall('from:'+table);
     if(op==='select'&&!(S&&S.user)){ if(table==='translations') out=out.filter(trVisible); else if(['user_language','translation_log'].includes(table)) out=[]; }
     if(op==='update'){ out.forEach(r=>{ if(table==='aml_files'&&r.locked_at&&payload.data) throw new Error('locked'); guard(table,r,payload); const old=JSON.parse(JSON.stringify(r)); Object.assign(r,payload,{updated_at:now()}); if(table==='appraisal_comps') slCompHook(r,old); if(table==='market_sales'&&['listing_id','address','suburb','sold_on'].some(k=>k in payload)) fsSoldHook(r,true); if(table==='agreements') syncAgreement(r,old); if(table==='prelistings') syncPrelisting(r,old); if(table==='agreement_people') personSync(r,old); if(table==='aml_files'&&payload.locked_at){ const p=DB.agreement_people.find(x=>x.id===r.person_id); if(p)p.id_verified_at=payload.locked_at; } }); save(); return {data:out,error:null}; }
     if(op==='delete'){ if(['form_signatures','guide_receipts','signatures'].includes(table)&&out.length) return {data:null,error:{message:'Records in '+table+' cannot be changed or deleted'}}; if(table==='property_forms'&&out.some(r=>(DB.form_signatures||[]).some(x=>x.form_id===r.id))) return {data:null,error:{message:"This document has been signed, so it can't be removed"}}; if(table==='agreement_people') out.forEach(personGone); DB[table]=(DB[table]||[]).filter(r=>!out.includes(r)); save(); return {data:null,error:null}; }
-    out=out.map(r=>{ const c=Object.assign({},r); if(sel.includes('agreement_people(')) c.agreement_people=DB.agreement_people.filter(p=>p.agreement_id===r.id); if(table==='properties'){ if(sel.includes('property_people(')) c.property_people=PP().filter(x=>x.property_id===r.id); if(sel.includes('agreements(')) c.agreements=(DB.agreements||[]).filter(x=>x.property_id===r.id); if(sel.includes('prelistings(')) c.prelistings=(DB.prelistings||[]).filter(x=>x.property_id===r.id); } return c;});
+    out=out.map(r=>{ const c=Object.assign({},r); if(table==='appraisal_snapshots'&&sel!=='*'){ if(sel.includes('valid_until:content->>valid_until')) c.valid_until=(r.content||{}).valid_until??null; if(!sel.split(',').includes('content')) delete c.content; }   // 074: the date read out of the sealed content; the content itself only when asked for
+      if(sel.includes('agreement_people(')) c.agreement_people=DB.agreement_people.filter(p=>p.agreement_id===r.id); if(table==='properties'){ if(sel.includes('property_people(')) c.property_people=PP().filter(x=>x.property_id===r.id); if(sel.includes('agreements(')) c.agreements=(DB.agreements||[]).filter(x=>x.property_id===r.id); if(sel.includes('prelistings(')) c.prelistings=(DB.prelistings||[]).filter(x=>x.property_id===r.id); } return c;});
     if(orders&&orders.length>1) out.sort((a,b)=>{ for(const [k,d] of orders){ if(a[k]===b[k]||(a[k]==null&&b[k]==null)) continue; return (a[k]>b[k]?1:-1)*d; } return 0; });   // .order('a').order('b') sorts by a, then b, as the database does
     else if(order) out.sort((a,b)=>(a[order[0]]>b[order[0]]?1:-1)*order[1]);
     return {data: single?out[0]:out, error: single&&!out[0]?{message:'not found'}:null};
@@ -1722,6 +1723,10 @@ const apSealText=(ver,at,content,files,recipients,sent_by)=>apCanon({format:'mre
 const apSealOf=(...a)=>window.SIGN.sha256Hex(apSealText(...a));
 // appraisal_expires_at: three months on the UTC calendar, clamped to the month's end as Postgres does
 const apPlus3=t=>{ const s=new Date(t), y=s.getUTCFullYear(), m=s.getUTCMonth()+3, last=new Date(Date.UTC(y,m+1,0)).getUTCDate(); const e=new Date(s.getTime()); e.setUTCFullYear(y,m,Math.min(s.getUTCDate(),last)); return e; };
+// 074 appraisal_ends_at: a copy with valid_until in its content goes out of date at midnight in New Zealand as the next day starts; one without keeps the three months
+const apNzDay=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'}), apDayOn=(d,n)=>new Date(Date.parse(d+'T00:00:00Z')+n*864e5).toISOString().slice(0,10);
+const apYearOn=d=>{ const [y,m,x]=d.split('-').map(Number), last=new Date(Date.UTC(y+1,m,0)).getUTCDate(); return new Date(Date.UTC(y+1,m-1,Math.min(x,last))).toISOString().slice(0,10); };
+const apEnds=s=>{ const v=(s.content||{}).valid_until; if(!/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))) return apPlus3(s.sealed_at); const n=apDayOn(v,1); for(const h of [11,12]){ const t=Date.parse(v+'T'+h+':00:00Z'); if(apNzDay(t)===n) return new Date(t); } };
 const AP_TABLES=['appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans'];
 const APS=()=>(DB.appraisal_snapshots||=[]), APV=()=>(DB.appraisal_versions||=[]), APM=()=>(DB.appraisal_mail||=[]), APE=()=>(DB.appraisal_events||=[]), APP=()=>(DB.appraisal_vendor_plans||=[]);
 // appraisal_contact_problem(): a link, phone number or email, Tim's own phone and email taken out first
@@ -2536,7 +2541,12 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       if(!rec.length) return bad('Choose who it goes to'); if(!String(a.p_subject||'').trim()) return bad('Add a subject');
       if(!String(a.p_body||'').includes('[the appraisal link]')) return bad('Keep [the appraisal link] in the email: it becomes their link when it goes');
       const w=apprWording([a.p_subject,a.p_body]); if(w) return bad('The email: '+w); if(/\[Tim to [^\]]*\]/.test(a.p_body)) return bad('Fill or delete the marked blanks in the email first');
+      // 074: valid until the date sent (a New Zealand day after today, at most 12 months away), or six weeks from today when none is sent
+      const nzd=apNzDay(Date.now()), xv=a.p_extras; let vd=apDayOn(nzd,42);
+      if(xv&&typeof xv==='object'&&!Array.isArray(xv)&&'validUntil' in xv){ const u=xv.validUntil; if(typeof u!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(u)||isNaN(Date.parse(u+'T00:00:00Z'))||apDayOn(u,0)!==u) return bad('Choose the date this appraisal is valid until');
+        if(u<=nzd) return bad('The valid until date has to be after today. Choose a later date'); if(u>apYearOn(nzd)) return bad('The valid until date can be at most 12 months away. Choose an earlier date'); vd=u; }
       let b; try{ b=apBuildExtras(r,apBuild(Object.assign({},r,{_extras:a.p_extras})),a.p_extras); }catch(e){ return bad(e.message); }
+      if(localStorage.getItem('mockApOld')!=='1') b.content.valid_until=vd;   // localStorage mockApOld = '1': sent as before 074, with no valid until (an old copy, sealed as it was)
       // 037 appraisal_reach_off: {{reach}} in the sealed sections, figures, comparables (ticked comparison text) or set-up while the
       // sealed contact has no way to reach Tim
       if(apReachOff(b.content.site)&&JSON.stringify([b.content.sections,b.content.fields,b.content.comps,r.setup]).includes('{{reach}}')) return bad(AP_REACH_OFF);
@@ -2567,7 +2577,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       save(); return ok({appraisal_id:n.id,existing:false,comps:map,media,assets}); }
     if(name==='agent_appraisal_seal_check'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s) return bad('Not found'); const txt=apSealText(s.version,s.sealed_at,s.content,s.files,s.recipients,s.sent_by), nowSha=window.SIGN.sha256Hex(txt);
       const chg=(s.files||[]).filter(f=>{ const o=SO()[f.path]; return !o||(o.size??null)!==(f.size??null); }).map(f=>({bucket:f.bucket,path:f.path,status:SO()[f.path]?'changed':'gone'}));
-      return ok({ok:nowSha===s.seal_sha256,stored:s.seal_sha256,computed:nowSha,version:s.version,sealed_at:s.sealed_at,expires_at:apPlus3(s.sealed_at).toISOString(),files:c(s.files),files_ok:!chg.length,files_changed:chg,seal_text:txt}); }
+      return ok({ok:nowSha===s.seal_sha256,stored:s.seal_sha256,computed:nowSha,version:s.version,sealed_at:s.sealed_at,expires_at:apEnds(s).toISOString(),files:c(s.files),files_ok:!chg.length,files_changed:chg,seal_text:txt}); }
     // Done on the Needs you expiry item: once per version, seen and notified at once
     if(name==='agent_appraisal_expiry_done'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s) return bad('Not found'); if(APE().some(e=>e.snapshot_id===s.id&&e.kind==='expiry_done')) return ok(false);
       APE().push({id:APE().length+1,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'expiry_done',actor:me.email,at:now(),detail:{version:s.version},notified_at:now(),seen_at:now(),seen_by:me.email}); save(); return ok(true); }
@@ -2584,8 +2594,8 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     if(!mineOpen.some(e=>Date.parse(e.at)>Date.now()-36e5)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'opened',actor:em,at:now(),detail:{version:s.version,visit:mineOpen.length+1},notified_at:null,seen_at:null}); }
     const plan=APP().find(p=>p.chain_id===s.chain_id&&p.email===em&&!p.superseded_at);
     const pl=(DB.prelistings||[]).filter(l=>l.property_id===s.property_id&&l.status!=='closed'&&String(l.contact_email||'').toLowerCase()===em&&l.appraisal_id&&apChain(l.appraisal_id)===s.chain_id)[0];
-    save(); return ok({snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at,sealed_at:s.sealed_at,seal_sha256:s.seal_sha256,expires_at:apPlus3(s.sealed_at).toISOString(),content:c(s.content),plan:plan?c(plan.plan):null,prelisting_id:pl?pl.id:null,event_id:ev,
-      asked:APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em),newest:{snapshot_id:nw.id,version:nw.version,sent_at:nw.sent_at,expires_at:apPlus3(nw.sealed_at).toISOString()}}); }
+    save(); return ok({snapshot_id:s.id,chain_id:s.chain_id,version:s.version,sent_at:s.sent_at,sealed_at:s.sealed_at,seal_sha256:s.seal_sha256,expires_at:apEnds(s).toISOString(),content:c(s.content),plan:plan?c(plan.plan):null,prelisting_id:pl?pl.id:null,event_id:ev,
+      asked:APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em),newest:{snapshot_id:nw.id,version:nw.version,sent_at:nw.sent_at,expires_at:apEnds(nw).toISOString()}}); }
   if(name==='appraisal_vendor_can_read'){ const s=APS().find(x=>x.id===a.p_snapshot); return ok(!!s&&['appraisal-media','appraisal-video','property-files'].includes(a.p_bucket)&&!String(a.p_path||'').includes('..')&&apVendorOk(s)&&s.paths.some(p=>p.bucket===a.p_bucket&&p.path===a.p_path)); }
   // ── 050 Your priorities (the same rules as the database's functions): the set from the sent appraisal's own set-up (QA.priSet, a question
   // holding a link, phone number or email left out), answers in the question bank for the person and property, the person's row with the
@@ -2659,8 +2669,8 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
     const it=[].concat(...(s.content.sections||[]).filter(x=>x.type==='docs').map(x=>x.items||[])).find(i=>i.id===a.p_item); if(!it) return bad('Not found');
     const L=(DB.appraisal_doc_opens||=[]); if(L.filter(o=>o.snapshot_id===s.id&&o.actor===em&&Date.now()-new Date(o.at).getTime()<3600e3).length>=60) return ok({logged:false});
     L.push({id:L.length+1,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,item:a.p_item,title:String(it.title).slice(0,200),actor:em,at:now()}); save(); return ok({logged:true}); }
-  if(name==='vendor_appraisal_ask_update'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!apVendorOk(s)) return bad('Not found'); if(Date.now()<apPlus3(s.sealed_at).getTime()) return bad('This appraisal is still current');
-    const nw=apNewest(s.chain_id); if(nw&&nw.version>s.version&&Date.now()<apPlus3(nw.sealed_at).getTime()) return bad('There\'s a newer version of this appraisal, which is still current');
+  if(name==='vendor_appraisal_ask_update'){ const s=APS().find(x=>x.id===a.p_snapshot); if(!s||!apVendorOk(s)) return bad('Not found'); if(Date.now()<apEnds(s).getTime()) return bad('This appraisal is still current');
+    const nw=apNewest(s.chain_id); if(nw&&nw.version>s.version&&Date.now()<apEnds(nw).getTime()) return bad('There\'s a newer version of this appraisal, which is still current');
     let ev=null; if(!APE().some(e=>e.snapshot_id===s.id&&e.kind==='update_asked'&&e.actor===em)){ ev=APE().length+1; APE().push({id:ev,snapshot_id:s.id,chain_id:s.chain_id,property_id:s.property_id,kind:'update_asked',actor:em,at:now(),detail:{version:s.version},notified_at:null,seen_at:null}); }
     save(); return ok({event_id:ev,asked:true}); }
   if(name==='appraisal_event_mine'){ const e=APE().find(x=>x.id===a.p_event); return ok(!!e&&e.kind!=='sent'&&!e.notified_at&&e.actor===em); }

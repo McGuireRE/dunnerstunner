@@ -25,6 +25,8 @@
 //   2027) on Needs you and the vendor's bar; an old version with a current newer one: the notice, no ask, refused; Done on the expiry item.
 //   The agreement's appraisal link (one field, apprUrl): "Use the latest sealed appraisal" on a draft, a typed address kept, cleared, our
 //   link refused on a sent or signed agreement or when it isn't this property's sent version.
+//   Since 074 the copies here are kept as sent before it (mockApOld), so every three-month check is an old copy's, unchanged; the page's
+//   valid until date goes with each send. Copies with a date: appraisal-validity.test.js.
 //   390 px with no sideways scroll, light and dark.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -102,6 +104,9 @@ const dialogs = []; let dlgNo = false;
   let X = await mk(390, 'light'), p = X.p;
   // ── 1. Tim: the Send page ──
   await as(p, TIM, SEED());
+  // these copies are sent as before 074 (no valid until date), so the three-month rule below is an old copy's, unchanged; the page still
+  // sends the date, checked after each send (copies with a date: appraisal-validity.test.js)
+  await p.evaluate(() => localStorage.setItem('mockApOld', '1'));
   await p.goto(PB + 'appraisals/' + AV); await wait(p, 1000);
   expect(!!(await p.$(`#apvTools a[data-plink="appraisals/${AV}/send"]`)), 'the appraisal offers Send to the vendor');
   expect(!(await p.$('#apSent')), 'not sent yet: no sent card');
@@ -124,6 +129,10 @@ const dialogs = []; let dlgNo = false;
   let d = await db(p); const snap = (d.appraisal_snapshots || [])[0]; const mail = await ls(p, 'apMail');
   expect(!!snap && snap.version === 1 && d.appraisal_views.find(v => v.id === AV).status === 'sent', 'sent: a copy, version 1, the appraisal marked sent');
   expect(/Sent: version 1/.test(await p.textContent('#apSentNote')), 'the page says it was sent');
+  // 074: six weeks from today (New Zealand) goes with the send unless Tim picks another
+  const sixWeeks = new Date(Date.parse(day(0) + 'T00:00:00Z') + 42 * 864e5).toISOString().slice(0, 10);
+  const sentUntil = async () => ((await ls(p, 'mockApCalls')) || []).filter(c => c.name === 'agent_appraisal_send').map(c => (c.a.p_extras || {}).validUntil);
+  expect((await sentUntil()).length >= 1 && (await sentUntil()).every(x => x === sixWeeks), 'six weeks from today sent with it: ' + JSON.stringify(await sentUntil()));
   expect(mail && mail.length === 1 && JSON.stringify(mail[0].to) === '["rb-owner@example.com"]' && mail[0].link === OB + '?appraisal=' + AV && mail[0].html.includes('Open my appraisal'), 'the email to exactly the owner, with their link as a button');
   expect(mail.every(m => [].concat(m.to).every(t => t === 'tim' || /@example\.com$/.test(t))), 'no real address anywhere in a test');
   const sc = JSON.stringify(snap.content);
@@ -249,6 +258,7 @@ const dialogs = []; let dlgNo = false;
   await p.click('#apSendAgain'); await wait(p, 1200);
   expect(/Email sent/.test(await note(p, 'apSendAgain') || ''), 'sent again');
   d = await db(p); expect(d.appraisal_snapshots.length === 2 && d.appraisal_snapshots.find(s => s.appraisal_id === nid).version === 2, 'version 2 sent');
+  expect((await sentUntil()).slice(-1)[0] === sixWeeks && d.appraisal_snapshots.every(s => !('valid_until' in s.content)), 'the updated version sent with six weeks too; both kept here as old copies');
 
   // ── 7. the vendor sees the newest, in dark mode too ──
   await X.ctx.close(); X = await mk(390, 'dark'); p = X.p;
@@ -300,8 +310,9 @@ const dialogs = []; let dlgNo = false;
   expect(!(await p.$('#apvExpired')) && !(await p.$('#apvAskUpdate')), 'the day before three months: no bar');
   await p.clock.setFixedTime(after(S2, 3, 1)); await p.goto(OB + '?appraisal=' + AV); await wait(p, 1500); await shot(p, '9_expired');
   out.bar = (await p.textContent('#apvExpired').catch(() => '')).replace(/\s+/g, ' ').trim();
-  expect(/^This appraisal was prepared on \d{1,2} [A-Z][a-z]+ 20\d\d\. Its price estimate was for that date and is no longer current, as the market moves\. Ask for an updated appraisal\. ?Ask for an updated appraisal$/.test(out.bar), 'at 3 months and 1 day: the bar and its button: ' + out.bar);
+  expect(/^This appraisal was prepared on \d{1,2} [A-Z][a-z]+ 20\d\d\. Its price estimate was for that date and is no longer current, as the market moves\. Please ask for an updated report before you rely on it\. ?Ask for an updated report ?See the Dunedin sales report$/.test(out.bar), 'at 3 months and 1 day: the bar and its buttons: ' + out.bar);
   expect(!(await side(p)), 'the bar: no sideways scroll at 390 px');
+  expect(!(await p.$('.apv-valid')), 'an old copy shows no valid until line');
   expect(!JSON.stringify((await db(p)).appraisal_snapshots.find(s => s.id === S2.id).content).includes('no longer current'), 'the bar is never written into the copy');
   await p.click('#apvAskUpdate'); await wait(p, 1500);
   let d8 = await db(p); const askEv = () => (d8.appraisal_events || []).filter(e => e.kind === 'update_asked');
@@ -339,7 +350,7 @@ const dialogs = []; let dlgNo = false;
   const [dlf] = await Promise.all([p.waitForEvent('download'), p.click('#apvSealDown')]); const file = fs.readFileSync(await dlf.path(), 'utf8');
   const recm = /<script type="application\/json" id="sealed-record">([\s\S]*?)<\/script>/.exec(file); const rec = recm && JSON.parse(recm[1]);
   expect(/^appraisal-v2-[0-9a-f]{12}\.html$/.test(dlf.suggestedFilename()) && rec && rec.seal_sha256 === S2.seal_sha256 && rec.version === 2 && rec.sealed_at === S2.sealed_at && JSON.stringify(rec.content) === JSON.stringify(S2.content), 'Download the sealed copy: one HTML file with the sealed record: ' + dlf.suggestedFilename());
-  expect(file.includes(ref(S2)) && file.includes('RB-TICKED: smaller than yours.') && !/TIM-PRIVATE|RB-COMP-PRIVATE|apvSealCheck|no longer current/.test(file) && !/<img[^>]+src="(blob:|https?:)/.test(file), 'the file: the seal line and the appraisal, photos embedded, nothing private, no bar');
+  expect(file.includes(ref(S2)) && file.includes('RB-TICKED: smaller than yours.') && !/TIM-PRIVATE|RB-COMP-PRIVATE|apvSealCheck|no longer current|Valid until/.test(file) && file.includes('The price estimate was for the date it was sealed; an appraisal is current for three months from then.') && !/<img[^>]+src="(blob:|https?:)/.test(file), 'the file: the seal line and the appraisal, photos embedded, nothing private, no bar');
   await p.evaluate(id => { const x = JSON.parse(localStorage.getItem('mockdb')); x.appraisal_snapshots.find(s => s.id === id).content.title = 'RB tampered'; localStorage.setItem('mockdb', JSON.stringify(x)); }, S2.id);
   await p.goto(PB + 'appraisals/' + S2.appraisal_id + '/copy'); await wait(p, 1500);
   await p.click('#apvSealCheck'); await wait(p, 1000); out.tampered = await note(p, 'apvSealCheck');
