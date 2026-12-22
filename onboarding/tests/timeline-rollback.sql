@@ -769,6 +769,101 @@ begin
   CHECK((select starts_on = today and start_confirmed and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 4), 'jump and back: list starts today, confirmed, with no end');
   CHECK((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 2), 'jump and back: appraise keeps its start');
   CHECK((select stage = 4 from public.property_timelines where id = t19), 'jump and back: the home is at list');
+  -- 24. review round 8: a back move onto Campaign dates its sale method too. At List with an agreed deadline (Campaign planned ahead); a
+  -- jump to Conditions clears Campaign's dates and the run's start; back to Campaign, both start today; 20 days later (the stored dates
+  -- 20 days back) withdrawn to Warm: the run ends that day, as it ran, and the seller sees no deadline still to come
+  insert into public.properties (address) values ('RB 44 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today + 5, 'ends_on', today + 25)));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'finish_at', ((today + 25)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'agreed'));
+  perform public.agent_timeline_move(t19, 7, null, null);
+  CHECK((select starts_on is null from public.timeline_stages where timeline_id = t19 and stage = 5) and (select starts_on is null and finish_basis = 'agreed' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'back onto Campaign: the jump cleared its start and the run''s');
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  CHECK((select starts_on = today and start_confirmed from public.timeline_stages where timeline_id = t19 and stage = 5)
+    and (select starts_on = today and finish_basis = 'agreed' and timeline_nzday(finish_at) = today + 25 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'back onto Campaign: the run starts today with it, its agreed deadline kept');
+  update public.timeline_stages set starts_on = starts_on - 20 where timeline_id = t19 and stage = 5;
+  update public.timeline_methods set starts_on = starts_on - 20 where timeline_id = t19;
+  perform public.agent_timeline_move(t19, 2, 'withdrawn', null);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1
+    and (select starts_on = today - 20 and ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19), 'back onto Campaign, withdrawn 20 days later: the run ends that day');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK(j->'methods'->0->>'ended_on' = today::text, 'back onto Campaign, withdrawn: the seller reads the deadline as ended');
+  perform set_config('request.jwt.claims', agent, true);
+  -- a home whose timeline starts at Conditions (under offer already), no Campaign date: a method Tim sets has no start; back to Campaign
+  -- it starts today, and a later withdrawal ends it
+  insert into public.properties (address, stage) values ('RB 45 Rbtimeline Street, Rbvale', 'under_offer') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  CHECK((select stage = 7 from public.property_timelines where id = t19) and (select starts_on is null from public.timeline_stages where timeline_id = t19 and stage = 5), 'starts at Conditions: Campaign has no date');
+  perform public.agent_timeline_method(t19, '{"action":"set","method":"priced"}');
+  CHECK((select starts_on is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'starts at Conditions: the method set has no start');
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  CHECK((select starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null), 'starts at Conditions, back to Campaign: the method starts today');
+  update public.timeline_stages set starts_on = starts_on - 20 where timeline_id = t19 and stage = 5;
+  update public.timeline_methods set starts_on = starts_on - 20 where timeline_id = t19;
+  perform public.agent_timeline_move(t19, 2, 'withdrawn', null);
+  CHECK((select starts_on = today - 20 and ended_on = today from public.timeline_methods where timeline_id = t19), 'starts at Conditions, back, withdrawn 20 days later: the method ends that day');
+  -- the same after an earlier run that ended today: the run waits for tomorrow, so the two never overlap
+  insert into public.properties (address) values ('RB 46 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_move(t19, 4, 'Rb withdrawn for now', null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', null, 'ends_on', null)));
+  perform public.agent_timeline_method(t19, '{"action":"set","method":"priced"}');
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  CHECK((select starts_on = today + 1 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'back onto Campaign after a run that ended today: the next starts tomorrow');
+
+  -- 25. review round 8: "No date yet" (rule 12). A mis-tap from Warm into Campaign, undone the same day to Appraise: Campaign is a dateless
+  -- grey ghost again, its template steps too; the run loses its start and keeps its template; the seller reads no date
+  insert into public.properties (address) values ('RB 47 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_move(t19, 2, null, null);
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_dates(t19, '[]', '{"kind":"none","date":null,"open_ended":true}');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 5) and exists (select 1 from public.timeline_steps where timeline_id = t19 and stage = 5 and on_date is not null)
+    and (select starts_on = today from public.timeline_methods where timeline_id = t19), 'no date yet: the mis-tap starts Campaign, its steps and its run today');
+  perform public.agent_timeline_move(t19, 3, 'Rb tapped the wrong stage', null);
+  CHECK((select starts_on is null and ends_on is null and not start_confirmed from public.timeline_stages where timeline_id = t19 and stage = 5)
+    and not exists (select 1 from public.timeline_steps where timeline_id = t19 and stage = 5 and on_date is not null), 'no date yet, same-day undo: Campaign is a dateless ghost, its steps too');
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select starts_on is null and ended_on is null and segment = 'sale_deadline' from public.timeline_methods where timeline_id = t19), 'no date yet, same-day undo: the run has no start and keeps its template');
+  CHECK((select starts_on = today and start_confirmed from public.timeline_stages where timeline_id = t19 and stage = 3), 'no date yet, same-day undo: Appraise, where the home is, starts today');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK(not exists (select 1 from jsonb_array_elements(j->'stages') s where (s->>'stage')::int > 3 and (s->>'starts_on' is not null or s->>'ends_on' is not null)), 'no date yet, same-day undo: the seller reads no date after Appraisal');
+  perform set_config('request.jwt.claims', agent, true);
+  -- it really goes to Campaign after that: the run starts with it
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null), 'no date yet: into Campaign for real, the run starts again');
+  -- a real withdrawal ten days on: Campaign keeps its dates for Tim and the run ends as it ran; a mis-tap into Conditions that day leaves
+  -- none; the seller reads Campaign with no date (not "from around" ten days ago), its steps too, and the run as ended
+  update public.timeline_stages set starts_on = starts_on - 10 where timeline_id = t19 and stage in (3, 5);
+  update public.timeline_methods set starts_on = starts_on - 10 where timeline_id = t19;
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_move(t19, 2, 'withdrawn', null);
+  CHECK((select starts_on = today - 10 from public.timeline_stages where timeline_id = t19 and stage = 5) and (select starts_on is null from public.timeline_stages where timeline_id = t19 and stage = 7), 'no date yet, withdrawn: Campaign keeps the start Tim recorded, Conditions tapped that day has none');
+  CHECK((select starts_on = today - 10 and ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19), 'no date yet, withdrawn: the run ends as it ran');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK(not exists (select 1 from jsonb_array_elements(j->'stages') s where s->>'starts_on' is not null or s->>'ends_on' is not null or exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' is not null)), 'no date yet, withdrawn: the seller reads no past date as still to come');
+  CHECK(j->'methods'->0->>'ended_on' = today::text, 'no date yet, withdrawn: the seller still reads the method as ended');
+  perform set_config('request.jwt.claims', agent, true);
+  -- a timeline with a date is unchanged: the same withdrawal leaves the seller's read of Campaign's start as it was, and a same-day undo
+  -- keeps Campaign's start
+  perform public.agent_timeline_dates(t19, '[]', jsonb_build_object('kind', 'sold', 'date', today + 90));
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' = (today - 10)::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 5), 'with a date: the seller''s read of Campaign is as before');
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_move(t19, 3, 'Rb tapped the wrong stage', null);
+  CHECK((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 5), 'with a date: a same-day undo keeps Campaign''s start');
   -- every scenario above: no timeline ever has two runs that overlap
   CHECK(not exists (select 1 from public.timeline_methods a join public.timeline_methods b on b.timeline_id = a.timeline_id and b.id <> a.id
     where a.starts_on is not null and b.starts_on is not null and (a.starts_on, a.id::text) <= (b.starts_on, b.id::text) and b.starts_on <= coalesce(a.ended_on, 'infinity'::date)), 'no timeline has two runs that overlap');

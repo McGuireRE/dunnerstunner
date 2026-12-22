@@ -9,7 +9,10 @@
 //   into Campaign undone the same day (on the page) leaves no ended run, the run keeping today as its start (round 7), its template and proposed finish,
 //   and the next day another template replaces it rather than ending it; review round 7: withdrawn before a proposed deadline reads
 //   "Deadline (ended 22 Dec)" too; a jump from Appraise to Campaign then back to List (on the page): List starts today, the seller
-//   reads "Now, since", never "done", and Tim's Gantt has its bar; no two runs ever overlap.
+//   reads "Now, since", never "done", and Tim's Gantt has its bar; no two runs ever overlap; review round 8: back onto Campaign
+//   from Conditions (on the page) dates the sale method too, so a withdrawal 20 days later ends it, also for a home that starts at
+//   Conditions; with "No date yet", a mis-tap into Campaign undone the same day (on the page) leaves Campaign a grey ghost for Tim and
+//   the seller, and after a real withdrawal the seller reads no past date as still to come while Tim keeps his bar.
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -209,6 +212,69 @@ let B = null;
   expect(l4 && l4.happened && l4.starts_on === day(0), 'jump and back: the seller\'s read has List happened, from today: ' + JSON.stringify(l4));
   // with no dates at all, the stage the home is at still reads "now" (the core rule)
   expect(await p.evaluate(() => window.TLC.sellerWhen({ stage: 4 }, { stage: 4, happened: true }).text) === 'now' && await p.evaluate(() => window.TLC.sellerWhen({ stage: 5 }, { stage: 4, happened: true }).text) === 'done', 'the stage the home is at, with no dates, reads "now"');
+
+  // ── 5e. review round 8: back onto Campaign (its dates cleared by a jump to Conditions) starts its agreed deadline today too, so a
+  // withdrawal 20 days later ends it and the seller sees no deadline still to come ──
+  const back = async (n, why) => { await asTim(); await p.selectOption('#tlTo', String(n)); await p.fill('#tlWhy', why); await tap('#tlMoveGo'); await wait(1200); };
+  tid = await fresh();
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: null, p_sign: null }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(5), ends_on: day(25) }], p_target: null }],
+    ['agent_timeline_method', { p_timeline: tid, p: { action: 'set', method: 'deadline', finish_at: fourPm(day(25)), finish_basis: 'agreed' } }]]);
+  await asTim(); await moveTo(7);
+  d = await db(); expect(!ST(d, 5).starts_on && !RUN(d).starts_on && RUN(d).finish_basis === 'agreed', 'jump to Conditions: Campaign and its deadline lose their start: ' + JSON.stringify(RUNS(d)));
+  await back(5, 'The offer fell over');
+  d = await db(); all.push(d);
+  expect(TL(d).stage === 5 && ST(d, 5).starts_on === day(0) && RUN(d).starts_on === day(0) && RUN(d).finish_at === fourPm(day(25)), 'back onto Campaign: the deadline starts today with it, its date kept: ' + JSON.stringify(RUNS(d)));
+  expect(await p.$('.tlg-bar.now[data-tlg="5"]'), 'back onto Campaign: Tim\'s Gantt has its bar');
+  await p.clock.setFixedTime(at(20 * 1440));
+  await back(2, 'Withdrawn');
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 1 && RUNS(d)[0].starts_on === day(0) && RUNS(d)[0].ended_on === day(20), 'withdrawn 20 days later: the deadline ends that day: ' + JSON.stringify(RUNS(d)));
+  await asSeller(); tm = await txt('[data-tvstage="5"] .tl-vm'); out.backThenWithdrawn = tm;
+  expect(tm === 'Deadline (ended 11 Jan)', 'withdrawn 20 days later: the seller reads the deadline as ended, not coming: ' + tm);
+  await p.clock.setFixedTime(at(0));
+  // a home whose timeline starts at Conditions: Campaign has no date and neither has the method Tim sets; back to Campaign dates both
+  const uo = SEED(); uo.properties[0].stage = 'under_offer'; tid = await fresh({ properties: uo.properties });
+  await seq([['agent_timeline_method', { p_timeline: tid, p: { action: 'set', method: 'priced' } }]]);
+  d = await db(); expect(TL(d).stage === 7 && !ST(d, 5).starts_on && !RUN(d).starts_on, 'starts at Conditions: Campaign and its method have no start: ' + JSON.stringify(RUNS(d)));
+  await back(5, 'The offer fell over');
+  d = await db(); all.push(d); expect(RUN(d).starts_on === day(0), 'starts at Conditions, back to Campaign: the method starts today: ' + JSON.stringify(RUNS(d)));
+
+  // ── 5f. review round 8: "No date yet" (rule 12). A mis-tap from Warm into Campaign, undone the same day to Appraise: a grey ghost again ──
+  tid = await fresh();
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 2, p_reason: null, p_sign: null }], ['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [], p_target: { kind: 'none', date: null, open_ended: true } }]]);
+  await asTim(); await moveTo(5);
+  d = await db(); expect(TL(d).open_ended && ST(d, 5).starts_on === day(0) && RUN(d).starts_on === day(0), 'no date yet: the mis-tap starts Campaign today');
+  await back(3, 'Tapped the wrong stage');
+  const steps5 = x => x.timeline_steps.filter(y => y.timeline_id === TL(x).id && y.stage === 5);
+  d = await db(); all.push(d);
+  expect(!ST(d, 5).starts_on && !ST(d, 5).ends_on && steps5(d).length && steps5(d).every(x => !x.on_date) && ST(d, 3).starts_on === day(0), 'no date yet, undone: Campaign and its steps have no date, Appraise starts today: ' + JSON.stringify(ST(d, 5)));
+  expect(RUNS(d).length === 1 && !RUNS(d)[0].starts_on && !RUNS(d)[0].ended_on && RUNS(d)[0].segment === 'sale_deadline', 'no date yet, undone: the run loses its start, keeps its template: ' + JSON.stringify(RUNS(d)));
+  expect(await p.$('.tlg-ghost[data-tlg="5"]') && !(await p.$('.tlg-bar[data-tlg="5"]')), 'no date yet, undone: Tim\'s Gantt draws Campaign as a grey ghost, no bar');
+  await p.screenshot({ path: path.join(SHOTS, 'tim_nodate_undone.png'), fullPage: true });
+  await asSeller(); tm = await txt('[data-tvstage="5"] .tl-w'); out.noDateUndone = tm;
+  expect(tm === 'no date yet' && !/around/.test(await txt('.tl-vlist')), 'no date yet, undone: the seller reads "no date yet", never "from around": ' + tm);
+  expect(await p.$('.tl-vg .tlg-ghost[data-tlg="5"]'), 'no date yet, undone: the seller\'s Gantt draws Campaign as a ghost');
+  expect(!(await side()), 'no date yet, undone: the seller\'s page: no sideways scroll'); await p.screenshot({ path: path.join(SHOTS, 'seller_nodate_undone.png'), fullPage: true });
+  // it really goes to Campaign, and is withdrawn ten days later: Tim keeps Campaign's bar and dates; the seller reads no past date
+  await asTim(); await moveTo(5); d = await db(); expect(RUN(d).starts_on === day(0), 'no date yet: into Campaign for real, the run starts today');
+  await p.clock.setFixedTime(at(10 * 1440)); await back(2, 'Withdrawn');
+  d = await db(); all.push(d);
+  expect(ST(d, 5).starts_on === day(0) && RUNS(d).length === 1 && RUNS(d)[0].starts_on === day(0) && RUNS(d)[0].ended_on === day(10), 'no date yet, withdrawn: Tim\'s record of what ran is kept: ' + JSON.stringify([ST(d, 5), RUNS(d)]));
+  expect(await p.$('.tlg-bar[data-tlg="5"]'), 'no date yet, withdrawn: Tim\'s Gantt keeps Campaign\'s bar');
+  tm = await txt('#tlMethods'); out.noDateWithdrawnTim = tm; expect(/ended 1 Jan/.test(tm), 'no date yet, withdrawn: Tim sees the run as it ran: ' + tm);
+  await p.screenshot({ path: path.join(SHOTS, 'tim_nodate_withdrawn.png'), fullPage: true });
+  await asSeller(); tm = await txt('[data-tvstage="5"] .tl-w'); out.noDateWithdrawn = tm + ' | ' + await txt('[data-tvstage="5"] .tl-vm') + ' | ' + await txt('[data-tvstage="3"] .tl-w');
+  expect(out.noDateWithdrawn === 'no date yet | Deadline (ended 1 Jan) | no date yet' && !/around|Dec/.test(await txt('.tl-vlist')), 'no date yet, withdrawn: the seller reads no past date as still to come: ' + out.noDateWithdrawn);
+  expect(!(await p.$('.tl-vg .tlg-bar')), 'no date yet, withdrawn: the seller\'s Gantt has no bar');
+  expect(await p.$eval('#tvIcs', e => e.disabled), 'no date yet, withdrawn: nothing to add to a calendar');
+  await p.screenshot({ path: path.join(SHOTS, 'seller_nodate_withdrawn.png'), fullPage: true });
+  // with a target date the same read is unchanged
+  await asTim(); await seq([['agent_timeline_dates', { p_timeline: tid, p_stages: [], p_target: { kind: 'sold', date: day(90) } }]]);
+  await asSeller(); r = await rpc('vendor_timeline_read', { p_property: P1 });
+  expect(!r.err && r.data.stages.find(s => +s.stage === 5).starts_on === day(0), 'with a date: the seller\'s read keeps Campaign\'s start, as before');
+  await p.clock.setFixedTime(at(0));
 
   // ── 6. never two runs at once ──
   expect(!all.some(overlap), 'no timeline ever has two runs that overlap');

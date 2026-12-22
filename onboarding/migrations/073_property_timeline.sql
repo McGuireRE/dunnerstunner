@@ -653,7 +653,8 @@ begin
     -- a back move from Campaign or later to below it (withdrawn, back to Warm): a run that has been running since before today stops
     -- today (on its finish day if that came first), so it stays on the line as it ran, marked as changed and untied from its template; a
     -- proposed finish still to come goes. A run that only started today (a mis-tap into Campaign, undone the same day) keeps today as
-    -- its start, its template and its finish. A run planned to start later, or with no start, is left as planned
+    -- its start, its template and its finish ("No date yet" clears the start, below). A run planned to start later, or with no start, is
+    -- left as planned
     if t.stage >= 5 and p_to < 5 then
       update public.timeline_methods set ended_on = greatest(starts_on, least(coalesce(timeline_nzday(finish_at), td), td)), ended_how = 'changed', segment = null,
           finish_at = case when finish_basis = 'proposed' and finish_at > now() then null else finish_at end,
@@ -668,6 +669,20 @@ begin
         start_confirmed = start_confirmed or coalesce(nostart, false)
       where timeline_id = t.id and stage = p_to;
     if nostart then perform public.timeline_date_steps(t.id, p_to); end if;
+    -- back onto Campaign, dated just now: a running method with no start (a jump over Campaign cleared both) takes Campaign's, so a later
+    -- withdrawal ends it as it ran
+    if nostart and p_to = 5 then perform public.timeline_follow_finish(t.id, null, null, null); end if;
+    -- "No date yet" (rule 12): a stage after it that only started today (a mis-tap, undone the same day) hasn't really happened, so it is a
+    -- dateless grey ghost again, its template steps with it; back below Campaign, a run that only started today loses its start and keeps
+    -- its template and finish. A stage that started before today keeps its dates, Tim's record of what ran (vendor_timeline_read shows the
+    -- seller no such date). A timeline with a date is left as above
+    if t.open_ended then
+      for k in select stage from public.timeline_stages where timeline_id = t.id and stage > p_to and starts_on = td loop
+        update public.timeline_stages set starts_on = null, ends_on = null where timeline_id = t.id and stage = k;
+        perform public.timeline_date_steps(t.id, k);
+      end loop;
+      if p_to < 5 then update public.timeline_methods set starts_on = null where timeline_id = t.id and ended_on is null and starts_on = td; end if;
+    end if;
   end if;
   update public.property_timelines set stage = p_to, stage_at = now(),
       snoozed = case when not fwd and sug is not null and not coalesce((sug->>'back')::boolean, false) then sug->>'sign' when fwd then null else snoozed end
@@ -1075,7 +1090,8 @@ end $$;
 -- ── 5. The seller's functions ──────────────────────────────────────────────────────
 -- their timeline, Appraise to Settle only: no Capture, Warm or Re-circle, no notes, nothing Tim hid, no date on Negotiate, and Conditions
 -- and Settlement dates only once an offer is accepted. A grey ghost (a stage not reached, with no start and no end) shows its steps with no
--- date, even Tim's own or changed ones that kept theirs
+-- date, even Tim's own or changed ones that kept theirs. With "No date yet" (rule 12), a stage after where the home is whose unconfirmed
+-- date has gone by (it ran before a withdrawal) reads as a grey ghost too: never "from around" a day already past. Its dates stay stored
 create function public.vendor_timeline_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t public.property_timelines; acc boolean; p public.properties;
 begin
@@ -1087,16 +1103,19 @@ begin
   return jsonb_build_object('property_id', p_property, 'address', p.address, 'today', timeline_today(), 'offer_accepted', acc,
     'stage', greatest(least(t.stage, 8), 3), 'at_stage', case when t.stage between 3 and 8 then t.stage end,
     'stages', (select coalesce(jsonb_agg(jsonb_build_object('stage', s.stage,
-        'starts_on', case when s.stage in (7, 8) and not acc then null else s.starts_on end,
-        'ends_on', case when s.stage in (7, 8) and not acc then null else s.ends_on end,
+        'starts_on', case when g.ghost or (s.stage in (7, 8) and not acc) then null else s.starts_on end,
+        'ends_on', case when g.ghost or (s.stage in (7, 8) and not acc) then null else s.ends_on end,
         'start_confirmed', s.start_confirmed, 'end_confirmed', s.end_confirmed,
         'happened', s.stage <= t.stage, 'by_offer', s.stage in (7, 8) and not acc,
         'steps', (select coalesce(jsonb_agg(jsonb_build_object('title', x.title,
-              'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or (s.starts_on is null and s.ends_on is null and s.stage > t.stage) then null else x.on_date end,
-              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or (s.starts_on is null and s.ends_on is null and s.stage > t.stage) then '' else x.at_time end, 'done', x.done_at is not null)
+              'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost then null else x.on_date end,
+              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost then '' else x.at_time end, 'done', x.done_at is not null)
             order by x.on_date nulls last, x.position, x.created_at), '[]'::jsonb)
           from public.timeline_steps x where x.timeline_id = t.id and x.stage = s.stage and not x.hidden)) order by s.stage), '[]'::jsonb)
-      from public.timeline_stages s where s.timeline_id = t.id and s.stage between 3 and 8 and not s.hidden),
+      from public.timeline_stages s
+        cross join lateral (select s.stage > t.stage and ((s.starts_on is null and s.ends_on is null)
+          or (t.open_ended and coalesce(s.starts_on, s.ends_on) < timeline_today() and not case when s.starts_on is not null then s.start_confirmed else s.end_confirmed end)) as ghost) g
+      where s.timeline_id = t.id and s.stage between 3 and 8 and not s.hidden),
     'methods', (select coalesce(jsonb_agg(jsonb_build_object('method', m.method, 'starts_on', m.starts_on,
         'finish_at', case when timeline_is_ult(m.method) then m.finish_at end, 'ended_on', m.ended_on, 'pause_until', m.pause_until) order by m.position), '[]'::jsonb)
       from public.timeline_methods m where m.timeline_id = t.id and not exists (select 1 from public.timeline_stages h where h.timeline_id = t.id and h.stage = 5 and h.hidden)));

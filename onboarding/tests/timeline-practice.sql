@@ -614,6 +614,14 @@ begin
         start_confirmed = start_confirmed or coalesce(nostart, false)
       where timeline_id = t.id and stage = p_to;
     if nostart then perform public.timeline_date_steps(t.id, p_to); end if;
+    if nostart and p_to = 5 then perform public.timeline_follow_finish(t.id, null, null, null); end if;
+    if t.open_ended then
+      for k in select stage from public.timeline_stages where timeline_id = t.id and stage > p_to and starts_on = td loop
+        update public.timeline_stages set starts_on = null, ends_on = null where timeline_id = t.id and stage = k;
+        perform public.timeline_date_steps(t.id, k);
+      end loop;
+      if p_to < 5 then update public.timeline_methods set starts_on = null where timeline_id = t.id and ended_on is null and starts_on = td; end if;
+    end if;
   end if;
   update public.property_timelines set stage = p_to, stage_at = now(),
       snoozed = case when not fwd and sug is not null and not coalesce((sug->>'back')::boolean, false) then sug->>'sign' when fwd then null else snoozed end
@@ -994,16 +1002,19 @@ begin
   return jsonb_build_object('property_id', p_property, 'address', p.address, 'today', timeline_today(), 'offer_accepted', acc,
     'stage', greatest(least(t.stage, 8), 3), 'at_stage', case when t.stage between 3 and 8 then t.stage end,
     'stages', (select coalesce(jsonb_agg(jsonb_build_object('stage', s.stage,
-        'starts_on', case when s.stage in (7, 8) and not acc then null else s.starts_on end,
-        'ends_on', case when s.stage in (7, 8) and not acc then null else s.ends_on end,
+        'starts_on', case when g.ghost or (s.stage in (7, 8) and not acc) then null else s.starts_on end,
+        'ends_on', case when g.ghost or (s.stage in (7, 8) and not acc) then null else s.ends_on end,
         'start_confirmed', s.start_confirmed, 'end_confirmed', s.end_confirmed,
         'happened', s.stage <= t.stage, 'by_offer', s.stage in (7, 8) and not acc,
         'steps', (select coalesce(jsonb_agg(jsonb_build_object('title', x.title,
-              'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or (s.starts_on is null and s.ends_on is null and s.stage > t.stage) then null else x.on_date end,
-              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or (s.starts_on is null and s.ends_on is null and s.stage > t.stage) then '' else x.at_time end, 'done', x.done_at is not null)
+              'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost then null else x.on_date end,
+              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost then '' else x.at_time end, 'done', x.done_at is not null)
             order by x.on_date nulls last, x.position, x.created_at), '[]'::jsonb)
           from public.timeline_steps x where x.timeline_id = t.id and x.stage = s.stage and not x.hidden)) order by s.stage), '[]'::jsonb)
-      from public.timeline_stages s where s.timeline_id = t.id and s.stage between 3 and 8 and not s.hidden),
+      from public.timeline_stages s
+        cross join lateral (select s.stage > t.stage and ((s.starts_on is null and s.ends_on is null)
+          or (t.open_ended and coalesce(s.starts_on, s.ends_on) < timeline_today() and not case when s.starts_on is not null then s.start_confirmed else s.end_confirmed end)) as ghost) g
+      where s.timeline_id = t.id and s.stage between 3 and 8 and not s.hidden),
     'methods', (select coalesce(jsonb_agg(jsonb_build_object('method', m.method, 'starts_on', m.starts_on,
         'finish_at', case when timeline_is_ult(m.method) then m.finish_at end, 'ended_on', m.ended_on, 'pause_until', m.pause_until) order by m.position), '[]'::jsonb)
       from public.timeline_methods m where m.timeline_id = t.id and not exists (select 1 from public.timeline_stages h where h.timeline_id = t.id and h.stage = 5 and h.hidden)));
@@ -1830,6 +1841,101 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   if coalesce(((select starts_on = today and start_confirmed and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 4)), false) then out := out || 'jump and back: list starts today, confirmed, with no end; '; else bad := bad + 1; out := out || 'JUMP AND BACK: LIST STARTS TODAY, CONFIRMED, WITH NO END IS WRONG; '; end if;
   if coalesce(((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 2)), false) then out := out || 'jump and back: appraise keeps its start; '; else bad := bad + 1; out := out || 'JUMP AND BACK: APPRAISE KEEPS ITS START IS WRONG; '; end if;
   if coalesce(((select stage = 4 from public.property_timelines where id = t19)), false) then out := out || 'jump and back: the home is at list; '; else bad := bad + 1; out := out || 'JUMP AND BACK: THE HOME IS AT LIST IS WRONG; '; end if;
+  -- 24. review round 8: a back move onto Campaign dates its sale method too. At List with an agreed deadline (Campaign planned ahead); a
+  -- jump to Conditions clears Campaign's dates and the run's start; back to Campaign, both start today; 20 days later (the stored dates
+  -- 20 days back) withdrawn to Warm: the run ends that day, as it ran, and the seller sees no deadline still to come
+  insert into public.properties (address) values ('RB 44 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today + 5, 'ends_on', today + 25)));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'finish_at', ((today + 25)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'agreed'));
+  perform public.agent_timeline_move(t19, 7, null, null);
+  if coalesce(((select starts_on is null from public.timeline_stages where timeline_id = t19 and stage = 5) and (select starts_on is null and finish_basis = 'agreed' from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'back onto campaign: the jump cleared its start and the run''s; '; else bad := bad + 1; out := out || 'BACK ONTO CAMPAIGN: THE JUMP CLEARED ITS START AND THE RUN''S IS WRONG; '; end if;
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  if coalesce(((select starts_on = today and start_confirmed from public.timeline_stages where timeline_id = t19 and stage = 5)
+    and (select starts_on = today and finish_basis = 'agreed' and timeline_nzday(finish_at) = today + 25 from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'back onto campaign: the run starts today with it, its agreed deadline kept; '; else bad := bad + 1; out := out || 'BACK ONTO CAMPAIGN: THE RUN STARTS TODAY WITH IT, ITS AGREED DEADLINE KEPT IS WRONG; '; end if;
+  update public.timeline_stages set starts_on = starts_on - 20 where timeline_id = t19 and stage = 5;
+  update public.timeline_methods set starts_on = starts_on - 20 where timeline_id = t19;
+  perform public.agent_timeline_move(t19, 2, 'withdrawn', null);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1
+    and (select starts_on = today - 20 and ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'back onto campaign, withdrawn 20 days later: the run ends that day; '; else bad := bad + 1; out := out || 'BACK ONTO CAMPAIGN, WITHDRAWN 20 DAYS LATER: THE RUN ENDS THAT DAY IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  if coalesce((j->'methods'->0->>'ended_on' = today::text), false) then out := out || 'back onto campaign, withdrawn: the seller reads the deadline as ended; '; else bad := bad + 1; out := out || 'BACK ONTO CAMPAIGN, WITHDRAWN: THE SELLER READS THE DEADLINE AS ENDED IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- a home whose timeline starts at Conditions (under offer already), no Campaign date: a method Tim sets has no start; back to Campaign
+  -- it starts today, and a later withdrawal ends it
+  insert into public.properties (address, stage) values ('RB 45 Rbtimeline Street, Rbvale', 'under_offer') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  if coalesce(((select stage = 7 from public.property_timelines where id = t19) and (select starts_on is null from public.timeline_stages where timeline_id = t19 and stage = 5)), false) then out := out || 'starts at conditions: campaign has no date; '; else bad := bad + 1; out := out || 'STARTS AT CONDITIONS: CAMPAIGN HAS NO DATE IS WRONG; '; end if;
+  perform public.agent_timeline_method(t19, '{"action":"set","method":"priced"}');
+  if coalesce(((select starts_on is null from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'starts at conditions: the method set has no start; '; else bad := bad + 1; out := out || 'STARTS AT CONDITIONS: THE METHOD SET HAS NO START IS WRONG; '; end if;
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  if coalesce(((select starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'starts at conditions, back to campaign: the method starts today; '; else bad := bad + 1; out := out || 'STARTS AT CONDITIONS, BACK TO CAMPAIGN: THE METHOD STARTS TODAY IS WRONG; '; end if;
+  update public.timeline_stages set starts_on = starts_on - 20 where timeline_id = t19 and stage = 5;
+  update public.timeline_methods set starts_on = starts_on - 20 where timeline_id = t19;
+  perform public.agent_timeline_move(t19, 2, 'withdrawn', null);
+  if coalesce(((select starts_on = today - 20 and ended_on = today from public.timeline_methods where timeline_id = t19)), false) then out := out || 'starts at conditions, back, withdrawn 20 days later: the method ends that day; '; else bad := bad + 1; out := out || 'STARTS AT CONDITIONS, BACK, WITHDRAWN 20 DAYS LATER: THE METHOD ENDS THAT DAY IS WRONG; '; end if;
+  -- the same after an earlier run that ended today: the run waits for tomorrow, so the two never overlap
+  insert into public.properties (address) values ('RB 46 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_move(t19, 4, 'Rb withdrawn for now', null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', null, 'ends_on', null)));
+  perform public.agent_timeline_method(t19, '{"action":"set","method":"priced"}');
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  if coalesce(((select starts_on = today + 1 from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'back onto campaign after a run that ended today: the next starts tomorrow; '; else bad := bad + 1; out := out || 'BACK ONTO CAMPAIGN AFTER A RUN THAT ENDED TODAY: THE NEXT STARTS TOMORROW IS WRONG; '; end if;
+
+  -- 25. review round 8: "No date yet" (rule 12). A mis-tap from Warm into Campaign, undone the same day to Appraise: Campaign is a dateless
+  -- grey ghost again, its template steps too; the run loses its start and keeps its template; the seller reads no date
+  insert into public.properties (address) values ('RB 47 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_move(t19, 2, null, null);
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_dates(t19, '[]', '{"kind":"none","date":null,"open_ended":true}');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  if coalesce(((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 5) and exists (select 1 from public.timeline_steps where timeline_id = t19 and stage = 5 and on_date is not null)
+    and (select starts_on = today from public.timeline_methods where timeline_id = t19)), false) then out := out || 'no date yet: the mis-tap starts campaign, its steps and its run today; '; else bad := bad + 1; out := out || 'NO DATE YET: THE MIS-TAP STARTS CAMPAIGN, ITS STEPS AND ITS RUN TODAY IS WRONG; '; end if;
+  perform public.agent_timeline_move(t19, 3, 'Rb tapped the wrong stage', null);
+  if coalesce(((select starts_on is null and ends_on is null and not start_confirmed from public.timeline_stages where timeline_id = t19 and stage = 5)
+    and not exists (select 1 from public.timeline_steps where timeline_id = t19 and stage = 5 and on_date is not null)), false) then out := out || 'no date yet, same-day undo: campaign is a dateless ghost, its steps too; '; else bad := bad + 1; out := out || 'NO DATE YET, SAME-DAY UNDO: CAMPAIGN IS A DATELESS GHOST, ITS STEPS TOO IS WRONG; '; end if;
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select starts_on is null and ended_on is null and segment = 'sale_deadline' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'no date yet, same-day undo: the run has no start and keeps its template; '; else bad := bad + 1; out := out || 'NO DATE YET, SAME-DAY UNDO: THE RUN HAS NO START AND KEEPS ITS TEMPLATE IS WRONG; '; end if;
+  if coalesce(((select starts_on = today and start_confirmed from public.timeline_stages where timeline_id = t19 and stage = 3)), false) then out := out || 'no date yet, same-day undo: appraise, where the home is, starts today; '; else bad := bad + 1; out := out || 'NO DATE YET, SAME-DAY UNDO: APPRAISE, WHERE THE HOME IS, STARTS TODAY IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  if coalesce((not exists (select 1 from jsonb_array_elements(j->'stages') s where (s->>'stage')::int > 3 and (s->>'starts_on' is not null or s->>'ends_on' is not null))), false) then out := out || 'no date yet, same-day undo: the seller reads no date after appraisal; '; else bad := bad + 1; out := out || 'NO DATE YET, SAME-DAY UNDO: THE SELLER READS NO DATE AFTER APPRAISAL IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- it really goes to Campaign after that: the run starts with it
+  perform public.agent_timeline_move(t19, 5, null, null);
+  if coalesce(((select starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'no date yet: into campaign for real, the run starts again; '; else bad := bad + 1; out := out || 'NO DATE YET: INTO CAMPAIGN FOR REAL, THE RUN STARTS AGAIN IS WRONG; '; end if;
+  -- a real withdrawal ten days on: Campaign keeps its dates for Tim and the run ends as it ran; a mis-tap into Conditions that day leaves
+  -- none; the seller reads Campaign with no date (not "from around" ten days ago), its steps too, and the run as ended
+  update public.timeline_stages set starts_on = starts_on - 10 where timeline_id = t19 and stage in (3, 5);
+  update public.timeline_methods set starts_on = starts_on - 10 where timeline_id = t19;
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_move(t19, 2, 'withdrawn', null);
+  if coalesce(((select starts_on = today - 10 from public.timeline_stages where timeline_id = t19 and stage = 5) and (select starts_on is null from public.timeline_stages where timeline_id = t19 and stage = 7)), false) then out := out || 'no date yet, withdrawn: campaign keeps the start tim recorded, conditions tapped that day has none; '; else bad := bad + 1; out := out || 'NO DATE YET, WITHDRAWN: CAMPAIGN KEEPS THE START TIM RECORDED, CONDITIONS TAPPED THAT DAY HAS NONE IS WRONG; '; end if;
+  if coalesce(((select starts_on = today - 10 and ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'no date yet, withdrawn: the run ends as it ran; '; else bad := bad + 1; out := out || 'NO DATE YET, WITHDRAWN: THE RUN ENDS AS IT RAN IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  if coalesce((not exists (select 1 from jsonb_array_elements(j->'stages') s where s->>'starts_on' is not null or s->>'ends_on' is not null or exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' is not null))), false) then out := out || 'no date yet, withdrawn: the seller reads no past date as still to come; '; else bad := bad + 1; out := out || 'NO DATE YET, WITHDRAWN: THE SELLER READS NO PAST DATE AS STILL TO COME IS WRONG; '; end if;
+  if coalesce((j->'methods'->0->>'ended_on' = today::text), false) then out := out || 'no date yet, withdrawn: the seller still reads the method as ended; '; else bad := bad + 1; out := out || 'NO DATE YET, WITHDRAWN: THE SELLER STILL READS THE METHOD AS ENDED IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- a timeline with a date is unchanged: the same withdrawal leaves the seller's read of Campaign's start as it was, and a same-day undo
+  -- keeps Campaign's start
+  perform public.agent_timeline_dates(t19, '[]', jsonb_build_object('kind', 'sold', 'date', today + 90));
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  if coalesce(((select s->>'starts_on' = (today - 10)::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 5)), false) then out := out || 'with a date: the seller''s read of campaign is as before; '; else bad := bad + 1; out := out || 'WITH A DATE: THE SELLER''S READ OF CAMPAIGN IS AS BEFORE IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_move(t19, 3, 'Rb tapped the wrong stage', null);
+  if coalesce(((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 5)), false) then out := out || 'with a date: a same-day undo keeps campaign''s start; '; else bad := bad + 1; out := out || 'WITH A DATE: A SAME-DAY UNDO KEEPS CAMPAIGN''S START IS WRONG; '; end if;
   -- every scenario above: no timeline ever has two runs that overlap
   if coalesce((not exists (select 1 from public.timeline_methods a join public.timeline_methods b on b.timeline_id = a.timeline_id and b.id <> a.id
     where a.starts_on is not null and b.starts_on is not null and (a.starts_on, a.id::text) <= (b.starts_on, b.id::text) and b.starts_on <= coalesce(a.ended_on, 'infinity'::date))), false) then out := out || 'no timeline has two runs that overlap; '; else bad := bad + 1; out := out || 'NO TIMELINE HAS TWO RUNS THAT OVERLAP IS WRONG; '; end if;
