@@ -54,7 +54,9 @@ begin
     into real_props, real_files, real_leadplaces from public.properties p;
 
   -- ── apply 073 ──
-  execute $mig$create table public.property_timelines (
+  execute $mig$set local lock_timeout = '5s';
+
+create table public.property_timelines (
   id uuid primary key default gen_random_uuid(),
   property_id uuid not null references public.properties(id) on delete cascade,
   cycle integer not null default 1 check (cycle between 1 and 1000),

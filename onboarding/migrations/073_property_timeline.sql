@@ -24,6 +24,8 @@
 -- properties.stage (the legal stage after signing) and its triggers, agent_set_stage, agreements, sent appraisals, signatures and every
 -- guard on signed records are untouched. A signed agreement's Schedule 7 is only ever read (agent_timeline_from_schedule).
 -- No function here locks a lead or a person.
+-- The triggers need a moment's lock on properties and leads: give up after 5 seconds rather than let other work queue behind it.
+set local lock_timeout = '5s';
 
 -- ── 1. Tables ──────────────────────────────────────────────────────────────────
 create table public.property_timelines (
