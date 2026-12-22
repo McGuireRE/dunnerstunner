@@ -164,6 +164,26 @@ let B = null;
   expect(RUNS(d).length === 1 && ENDED(d).length === 0 && RUN(d).method === 'auction', 'the day after a same-day undo: another template replaces the run, no ended run: ' + JSON.stringify(RUNS(d)));
   await p.clock.setFixedTime(at(0));
 
+  // ── 5c. review round 6: withdrawn before a specified auction: the seller sees "Auction (ended 22 Dec)", not a date that won't happen;
+  // Tim's own card keeps the date ──
+  tid = await fresh();
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 5, p_reason: null, p_sign: null }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-10), ends_on: day(10) }], p_target: null }],
+    ['agent_timeline_method', { p_timeline: tid, p: { action: 'set', method: 'auction', starts_on: day(-10), finish_at: fourPm(day(10)), finish_basis: 'specified' } }],
+    ['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: 'Withdrawn before the auction', p_sign: null }]]);
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 1 && ENDED(d)[0].ended_on === day(0) && ENDED(d)[0].finish_at === fourPm(day(10)), 'withdrawn: the auction ended today, its specified date kept: ' + JSON.stringify(RUNS(d)));
+  await asTim(); tm = await txt('#tlMethods'); out.withdrawnTim = tm;
+  expect(/1 Jan/.test(tm) && /ended 22 Dec/.test(tm), 'withdrawn: Tim\'s card keeps the auction date: ' + tm);
+  await asSeller(); tm = await txt('[data-tvstage="5"] .tl-vm'); out.withdrawnSeller = tm;
+  expect(tm === 'Auction (ended 22 Dec)', 'withdrawn: the seller sees "Auction (ended 22 Dec)" with no auction date: ' + tm);
+  expect(!(await side()), 'the seller\'s page after a withdrawal: no sideways scroll'); await p.screenshot({ path: path.join(SHOTS, 'seller_withdrawn.png'), fullPage: true });
+  // an auction that did happen (finish on or before the end) still shows its date
+  tid = await fresh(); await sold(tid, 6);
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: 'Back to Listing', p_sign: null }]]);
+  await asSeller(); tm = await txt('[data-tvstage="5"] .tl-vm'); out.ranSeller = tm;
+  expect(/Thu 17 Dec, 4pm \(ended\)$/.test(tm), 'a deadline that happened: the seller still sees its date: ' + tm);
+
   // ── 6. never two runs at once ──
   expect(!all.some(overlap), 'no timeline ever has two runs that overlap');
 
