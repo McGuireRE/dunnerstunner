@@ -3049,12 +3049,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
   // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
-  // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside.
+  // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside. Once the
+  // home is past Campaign (Negotiate on, often before the deadline), Campaign ended today on purpose, so 'after' and 'noend' say nothing.
   function tlFinPast(T) {
     const run = TLC.method(T), M = run && TLC.METHODS[run.method], c = TLC.row(T, 5), start = c.starts_on || null, end = c.ends_on || null;
     const fd = M && M.ult && run.finish_at ? TLC.dayOf(run.finish_at) : null;
     if (!fd) return null;
-    const kind = !end ? 'noend' : fd > end ? 'after' : start && fd < start ? 'before' : null;
+    let kind = !end ? 'noend' : fd > end ? 'after' : start && fd < start ? 'before' : null;
+    if (+T.timeline.stage > 5 && kind !== 'before') kind = null;
     return kind ? { fd, kind, start, end } : null;
   }
   function tlFinPastHTML(T) {
@@ -3062,7 +3064,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const what = `${TLC.METHODS[TLC.method(T).method].finish}: ${TLC.fmt(fp.fd)}`;
     const words = fp.kind === 'after' ? `${what}, after the campaign ends on ${TLC.fmt(fp.end)}.`
       : fp.kind === 'before' ? `${what}, before the campaign starts on ${TLC.fmt(fp.start)}.`
-      : `${what}, but the campaign has no end date yet. Give Campaign an end on the chart so the two line up.`;
+      : `${what}, but the campaign has no end date yet. Give Campaign an end date so the two line up.`;
     const btn = fp.kind === 'after' ? '<button class="btn ghost" type="button" id="tlStretch">Stretch the campaign to it</button>'
       : fp.kind === 'before' ? '<button class="btn ghost" type="button" id="tlMoveCamp">Move the campaign to it</button>' : '';
     return `<div class="tl-finpast" id="tlFinPast" data-kind="${fp.kind}"><p class="small" style="margin:0 0 6px">${esc(words)}</p>${btn ? `<div class="toolbar">${btn}</div>` : ''}</div>`;
@@ -3076,7 +3078,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ov = TLC.over(T.stages, T), ms = T.methods || [], run = TLC.method(T);
     const segName = k => k === 'signed_schedule' ? 'the signed schedule' : ((tlTpl(k) || {}).name || k);
     const stepsOf = n => (T.steps || []).filter(x => +x.stage === n);
-    const finWords = m => { const M = TLC.METHODS[m.method] || {}; return M.ult && m.finish_at ? ` · ${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)} (${m.finish_basis || 'proposed'})` : M.ult ? ' · finish date not set yet' : ''; };
+    const finWords = m => { const M = TLC.METHODS[m.method] || {}; return M.ult && m.finish_at ? ` · ${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)} (${m.finish_basis || 'proposed'})` : M.ult && !m.ended_on ? ' · finish date not set yet' : ''; };
     const runHTML = m => `<li><div class="what"><strong>${esc((TLC.METHODS[m.method] || { name: m.method }).name)}</strong><span class="small">${m.starts_on ? 'From ' + esc(TLC.short(m.starts_on)) : 'Start to come'}${esc(finWords(m))}${m.pause_until ? ' · paused until ' + esc(TLC.short(m.pause_until)) : ''}${m.ended_on ? ` · ended ${esc(TLC.short(m.ended_on))}${m.ended_how === 'no_sale' ? ' with no sale' : ', method changed'}` : ''}</span></div></li>`;
     const cms = T.comments || [];
     const url = ONBOARDING_URL + '?timeline=' + pid;
