@@ -5,8 +5,8 @@
 //   open-ended and every stage from Appraise on is a dateless ghost; the person page shows the stage of the home they are selling;
 //   Settings, Timeline templates: rename a segment and add a step (used the next time it is applied), archive and bring back, a new one;
 //   the seller's page (?timeline=<home>, screen 4): Appraisal to Settlement only (never Capture, Warm or Re-circle), no notes, nothing
-//   hidden, estimates "around", Offers "as they come in", Conditions and Settlement "to be set by the offer" until an offer is accepted
-//   and then their dates, the method with its finish, Add to my calendar (an .ics of the dated steps), a comment saved, emailed to Tim
+//   hidden, estimates "around", Offers "as they come in", Conditions and Settlement "to be set by the offer" until an offer is
+//   accepted and the home is at Conditions, and then their dates, the method with its finish, Add to my calendar (an .ics of the dated steps), a comment saved, emailed to Tim
 //   through the "Send a message" path (type contact), and on Home's Needs you as one line (the message line folded into it), Done marks
 //   both; a stranger's link shows nothing; the steps speak to the seller and Tim's own checklist stays hidden; as the database does, a
 //   stretched end takes a proposed finish and the end-counted steps, No date yet clears them from the ghosts (and the seller sees no
@@ -174,10 +174,14 @@ let B = null;
   expect(msg && /About the timeline for RB 30 Seller Road/.test(msg.message) && msg.page === 'Your timeline', 'and as a "Send a message" message to Tim: ' + JSON.stringify(msg && msg.page));
   const mails = await p.evaluate(() => JSON.parse(localStorage.getItem('contactMails') || '[]'));
   expect(mails.some(m => m.message_id === (cm || {}).message_id || JSON.stringify(m).includes((cm || {}).message_id)), 'Tim is emailed through the contact path (mocked): ' + JSON.stringify(mails).slice(0, 200));
-  // after an accepted offer: Conditions shows its dates
+  // after an accepted offer: nothing until the home is at Conditions (Tim's move), then Conditions and Settlement show their dates
   await put(`(d.offer_agreements ||= []).push({ id: '55555555-eeee-4eee-8eee-0000000007b1', property_id: '${P1}', accepted_at: '${at(-5).toISOString()}', agreement_date: '${day(0)}', terms: {} });`);
   await p.reload(); await wait(1600);
-  expect(!/to be set by the offer/.test(await vrow(7)) && /around/.test(await vrow(7)), 'an offer accepted: Conditions shows its (estimated) date: ' + await vrow(7));
+  const was = TLof(await db(), P1).stage; out.stageAtOffer = was;
+  expect(was < 7 && /to be set by the offer/.test(await vrow(7)) && /to be set by the offer/.test(await vrow(8)), 'an offer accepted, the home not at Conditions yet: still to be set: ' + was + ' ' + await vrow(8));
+  await put(`d.property_timelines.find(x => x.id === '${T1.id}').stage = 7;`); await p.reload(); await wait(1600);
+  expect(!/to be set by the offer/.test(await vrow(7)) && /around/.test(await vrow(8)), 'at Conditions with an accepted offer: Settlement shows its (estimated) date: ' + await vrow(7) + ' / ' + await vrow(8));
+  await put(`d.property_timelines.find(x => x.id === '${T1.id}').stage = ${was};`);
   // the vendor's own home list, and a stranger
   await as(STRANGER); await p.goto(OB + '?timeline=' + P1); await wait(1500);
   expect(await p.$('#tvMissing') && !/RB 30 Seller Road/.test(await txt('main')), 'a stranger with the link sees nothing of it');

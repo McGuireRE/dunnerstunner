@@ -14,7 +14,9 @@
 //   Conditions; with "No date yet", a mis-tap into Campaign undone the same day (on the page) leaves Campaign a grey ghost for Tim and
 //   the seller, and after a real withdrawal the seller reads no past date as still to come while Tim keeps his bar; review
 //   round 9: with "No date yet" and an accepted offer, a mis-tap from Conditions into Settle undone the same day (on the page) keeps the
-//   settlement date, and an estimated start that goes by overnight takes only itself away: the seller reads "by Thu 21 Jan".
+//   settlement date, and an estimated start that goes by overnight takes only itself away: the seller reads "by Thu 21 Jan"; review
+//   round 10: once an accepted offer falls over (back to Negotiate or Campaign, on the page), with "No date yet" on and off, the seller
+//   reads no Conditions or Settlement date or step day, on the list, the Gantt or the calendar file; at Conditions again they show.
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -299,7 +301,7 @@ let B = null;
   await p.screenshot({ path: path.join(SHOTS, 'seller_settle_undone.png'), fullPage: true });
   // the offer falls over the same day: Settle is a ghost for the seller
   await asTim(); await moveTo(8); await back(5, 'The offer fell over');
-  await asSeller(); tm = await txt('[data-tvstage="8"] .tl-w'); out.fellOver = tm; expect(tm === 'no date yet', 'the offer fell over that day: Settlement has no date: ' + tm);
+  await asSeller(); tm = await txt('[data-tvstage="8"] .tl-w'); out.fellOver = tm; expect(tm === 'to be set by the offer', 'the offer fell over that day: Settlement has no date: ' + tm);
   // Settle's estimated start goes by overnight, the home still at Conditions: only the past start goes
   await conditions(); await asSeller(); tm = await settle(); out.settleBefore = tm; expect(/^around late December/.test(tm), 'before: the seller reads the estimated start: ' + tm);
   await p.clock.setFixedTime(at(4 * 1440)); await asSeller(); tm = await settle(); out.settleStartGone = tm;
@@ -308,8 +310,44 @@ let B = null;
   await p.screenshot({ path: path.join(SHOTS, 'seller_settle_start_gone.png'), fullPage: true });
   d = await db(); expect(ST(d, 8).starts_on === day(3), 'the start gone by: Tim\'s stored start is kept');
   // the offer falls over: a ghost again
-  await back(5, 'The offer fell over'); await asSeller(); tm = await settle(); out.startGoneFellOver = tm; expect(/^no date yet/.test(tm) && !/Jan|Dec/.test(tm), 'then back at Campaign: Settlement has no date: ' + tm);
+  await back(5, 'The offer fell over'); await asSeller(); tm = await settle(); out.startGoneFellOver = tm; expect(/^to be set by the offer/.test(tm) && !/Jan|Dec/.test(tm), 'then back at Campaign: Settlement has no date: ' + tm);
   await p.clock.setFixedTime(at(0));
+
+  // ── 5h. review round 10: the accepted offer falls over with Settle still ahead. Its record stays, but the seller reads none of its dates
+  // at Negotiate or Campaign, with "No date yet" on and off; at Conditions again they show ──
+  const calendar = async () => { if (await p.$eval('#tvIcs', e => e.disabled)) return ''; const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#tvIcs')]); return fs.readFileSync(await dl.path(), 'utf8'); };
+  const both = async () => (await txt('[data-tvstage="7"]')) + ' | ' + await txt('[data-tvstage="8"]');
+  const showing = async why => { await asSeller(); const w = await txt('[data-tvstage="8"] .tl-w'), s = await both(), c = await calendar();
+    expect(/^around early January$/.test(w) && /RB building report Sun 27 Dec, 11am/.test(s) && /RB final inspection Tue 19 Jan/.test(s) && /RB final inspection/.test(c) && /RB building report/.test(c) && await p.$('.tl-vg .tlg-bar[data-tlg="8"]'), why + ': the dates show: ' + w + ' / ' + s); };
+  for (const open of [true, false]) {
+    const how = open ? 'No date yet on' : 'No date yet off';
+    await conditions(); await asTim();   // (the page reads the added steps again)
+    await seq([['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 7, starts_on: day(0), ends_on: day(12) }, { stage: 8, starts_on: day(12), ends_on: day(30) }], p_target: open ? null : { kind: 'settled', date: day(30) } }],
+      ['agent_timeline_step', { p_timeline: tid, p: { action: 'add', stage: 7, title: 'RB building report', on_date: day(5), at_time: '11am' } }]]);
+    d = await db(); expect(TL(d).open_ended === open, how);
+    await showing(how + ', at Conditions');
+    for (const to of [6, 5]) {
+      const where = how + (to === 6 ? ', fallen over to Negotiate' : ', fallen over to Campaign');
+      await back(to, 'The offer fell over'); await asSeller(); tm = await both(); out['dead_' + (open ? 'open_' : 'dated_') + to] = tm;
+      expect(await txt('[data-tvstage="7"] .tl-w') === 'to be set by the offer' && await txt('[data-tvstage="8"] .tl-w') === 'to be set by the offer' && /RB building report/.test(tm) && /RB final inspection/.test(tm) && !/Dec|Jan|11am|around/.test(tm), where + ': no date, no step day: ' + tm);
+      expect(!(await p.$('.tl-vg .tlg-bar[data-tlg="7"], .tl-vg .tlg-bar[data-tlg="8"]')) && !/RB building report|RB final inspection|RB solicitor check/.test(await calendar()) && !(await side()), where + ': no bar, nothing in the calendar file, no sideways scroll');
+      r = await rpc('vendor_timeline_read', { p_property: P1 }); expect(!r.err && r.data.offer_accepted === false, where + ': no offer stands');
+      await p.screenshot({ path: path.join(SHOTS, `seller_dead_offer_${open ? 'open' : 'dated'}_${to}.png`), fullPage: true });
+      d = await db(); expect(ST(d, 8).starts_on === day(12) && ST(d, 8).ends_on === day(30), where + ': Tim\'s stored dates are kept');
+      await asTim(); await moveTo(7); await showing(where + ', then Conditions again');
+    }
+  }
+  // Settle's estimated start gone by: a step not done whose day has gone by has none for the seller; a done one keeps it
+  await conditions(); await asTim(); await seq([['agent_timeline_step', { p_timeline: tid, p: { action: 'add', stage: 8, title: 'RB made call', on_date: day(3), at_time: '10am' } }]]);
+  d = await db(); await seq([['agent_timeline_step', { p_timeline: tid, p: { action: 'tick', id: d.timeline_steps.find(x => x.title === 'RB made call').id, done: true } }]]);
+  await p.clock.setFixedTime(at(4 * 1440)); await asSeller(); tm = await settle(); out.pastSteps = tm;
+  expect(/^by Thu 21 Jan \| /.test(tm) && /RB made call Fri 25 Dec, 10am/.test(tm) && /RB solicitor check(?! \w{3} \d)/.test(tm) && /RB final inspection Tue 19 Jan/.test(tm), 'the start gone by: a step not done and gone by has no day: ' + tm);
+  await p.clock.setFixedTime(at(0));
+  // a mis-tap into Settle on settlement day keeps the end; one on through to Re-circle leaves no settlement date made by the tapping
+  await conditions(); await seq([['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 8, starts_on: day(-2), ends_on: day(0) }], p_target: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 8, p_reason: null, p_sign: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 7, p_reason: 'Tapped the wrong stage', p_sign: null }]]);
+  d = await db(); expect(!ST(d, 8).starts_on && ST(d, 8).ends_on === day(0), 'undone on settlement day: the end, today, is kept: ' + JSON.stringify(ST(d, 8)));
+  await conditions(); await seq([['agent_timeline_move', { p_timeline: tid, p_to: 8, p_reason: null, p_sign: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 9, p_reason: null, p_sign: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 7, p_reason: 'Tapped the wrong stage', p_sign: null }]]);
+  d = await db(); expect(!ST(d, 8).starts_on && !ST(d, 8).ends_on, 'Re-circle undone the same day: today is not left as a settlement date: ' + JSON.stringify(ST(d, 8)));
 
   // ── 6. never two runs at once ──
   expect(!all.some(overlap), 'no timeline ever has two runs that overlap');

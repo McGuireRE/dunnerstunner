@@ -903,7 +903,7 @@ begin
   perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
   CHECK((select starts_on is null and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 8), 'no date yet, the offer fell over that day: settle is a dateless ghost');
   -- 27. review round 9: the same home at Conditions again, Settle's estimated start yesterday and its end confirmed: the seller loses only
-  -- the past start; at Negotiate the same; an end gone by, a fall back to Campaign, or no accepted offer shows no date
+  -- the past start; an end gone by, a fall back to Negotiate or Campaign, or no accepted offer shows no date
   perform public.agent_timeline_move(t19, 7, null, null);
   perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 8, 'starts_on', today - 1, 'ends_on', today + 30)));
   perform public.agent_timeline_stage_set(t19, 8, '{"end_confirmed":true}');
@@ -921,7 +921,7 @@ begin
   update public.timeline_stages set ends_on = today + 30 where timeline_id = t19 and stage = 8;
   update public.property_timelines set stage = 6 where id = t19;
   j := public.vendor_timeline_read(p19);
-  CHECK((select s->>'starts_on' is null and s->>'ends_on' = (today + 30)::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, at negotiate with an accepted offer: the end is kept');
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' is null and (s->>'by_offer')::boolean and not exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' is not null) from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, at negotiate after an accepted offer: settle is to be set by the offer, no date');
   update public.property_timelines set stage = 7 where id = t19;
   perform set_config('request.jwt.claims', agent, true);
   perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
@@ -929,6 +929,59 @@ begin
   j := public.vendor_timeline_read(p19);
   CHECK((select s->>'starts_on' is null and s->>'ends_on' is null and not exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' is not null) from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, back at campaign: settle is a ghost, its steps too');
   perform set_config('request.jwt.claims', agent, true);
+  -- 28. review round 10: an accepted offer's record stays for good, so after the offer falls over the seller reads none of its dates while
+  -- the home is at Negotiate or Campaign, with "No date yet" on and then with a date; Tim's stored dates are kept, and the seller reads them
+  -- again at Conditions
+  insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time) values (t19, 7, 'Rb building report', today + 5, '11am');
+  foreach x in array array['open', 'dated'] loop
+    perform public.agent_timeline_move(t19, 7, null, null);
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 7, 'starts_on', today, 'ends_on', today + 12), jsonb_build_object('stage', 8, 'starts_on', today + 12, 'ends_on', today + 30)),
+      case when x = 'open' then '{"kind":"none","date":null,"open_ended":true}'::jsonb else jsonb_build_object('kind', 'settled', 'date', today + 30) end);
+    foreach n in array array[6, 5] loop
+      perform set_config('request.jwt.claims', eight_c, true);
+      j := public.vendor_timeline_read(p19);
+      perform set_config('request.jwt.claims', agent, true);
+      CHECK((j->>'offer_accepted')::boolean and (select s->>'starts_on' = (today + 12)::text and s->>'ends_on' = (today + 30)::text and not (s->>'by_offer')::boolean from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8)
+        and exists (select 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') y where y->>'title' = 'Rb building report' and y->>'on_date' = (today + 5)::text and y->>'at_time' = '11am'), 'at conditions with an accepted offer: settle and the step dates show');
+      perform public.agent_timeline_move(t19, n, 'Rb the offer fell over', null);
+      perform set_config('request.jwt.claims', eight_c, true);
+      j := public.vendor_timeline_read(p19);
+      perform set_config('request.jwt.claims', agent, true);
+      CHECK(not (j->>'offer_accepted')::boolean and (select count(*) = 2 and bool_and(s->>'starts_on' is null and s->>'ends_on' is null and (s->>'by_offer')::boolean) from jsonb_array_elements(j->'stages') s where (s->>'stage')::int in (7, 8))
+        and not exists (select 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') y where (s->>'stage')::int in (7, 8) and (y->>'on_date' is not null or y->>'at_time' <> '')), 'the offer fell over (negotiate, then campaign): no conditions or settlement date, or step day or time');
+      CHECK((select starts_on = today + 12 and ends_on = today + 30 from public.timeline_stages where timeline_id = t19 and stage = 8), 'the offer fell over: tim''s stored dates are kept');
+      perform public.agent_timeline_move(t19, 7, null, null);
+    end loop;
+    perform set_config('request.jwt.claims', eight_c, true);
+    j := public.vendor_timeline_read(p19);
+    perform set_config('request.jwt.claims', agent, true);
+    CHECK((select s->>'ends_on' = (today + 30)::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'back at conditions: the dates show again');
+    perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  end loop;
+  -- Settle's estimated start gone by: a step not done whose day has gone by has no day or time for the seller; a done one keeps its day
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 8, 'starts_on', today - 2, 'ends_on', today + 30)), '{"kind":"none","date":null,"open_ended":true}');
+  insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, done_at) values
+    (t19, 8, 'Rb missed call', today - 1, '9am', null), (t19, 8, 'Rb made call', today - 1, '10am', now()), (t19, 8, 'Rb call today', today, '11am', null);
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  perform set_config('request.jwt.claims', agent, true);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' = (today + 30)::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8)
+    and (select count(*) = 5 and count(*) filter (where y->>'title' in ('Rb missed call', 'Rb solicitor check') and y->>'on_date' is null and y->>'at_time' = '') = 2
+      and count(*) filter (where y->>'title' = 'Rb made call' and y->>'on_date' = (today - 1)::text and y->>'at_time' = '10am') = 1
+      and count(*) filter (where y->>'title' = 'Rb call today' and y->>'on_date' = today::text and y->>'at_time' = '11am') = 1
+      and count(*) filter (where y->>'title' = 'Rb final inspection' and y->>'on_date' = (today + 28)::text) = 1
+      from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') y where (s->>'stage')::int = 8), 'settle''s start gone by: steps not done and gone by lose their day and time, the rest keep theirs');
+  -- a mis-tap into Settle on settlement day itself keeps the end; an end the move out of Settle (to Re-circle) put on today does not stay
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 8, 'starts_on', today - 2, 'ends_on', today)));
+  perform public.agent_timeline_move(t19, 8, null, null);
+  perform public.agent_timeline_move(t19, 7, 'Rb tapped the wrong stage', null);
+  CHECK((select starts_on is null and ends_on = today from public.timeline_stages where timeline_id = t19 and stage = 8), 'settle undone on settlement day: its end, today, is kept');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 8, 'starts_on', today, 'ends_on', today + 30)));
+  perform public.agent_timeline_move(t19, 8, null, null);
+  perform public.agent_timeline_move(t19, 9, null, null);
+  perform public.agent_timeline_move(t19, 7, 'Rb tapped the wrong stage', null);
+  CHECK((select starts_on is null and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 8), 're-circle undone the same day: today is not left as a settlement date');
   -- every scenario above: no timeline ever has two runs that overlap
   CHECK(not exists (select 1 from public.timeline_methods a join public.timeline_methods b on b.timeline_id = a.timeline_id and b.id <> a.id
     where a.starts_on is not null and b.starts_on is not null and (a.starts_on, a.id::text) <= (b.starts_on, b.id::text) and b.starts_on <= coalesce(a.ended_on, 'infinity'::date)), 'no timeline has two runs that overlap');

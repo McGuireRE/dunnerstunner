@@ -2879,8 +2879,9 @@ async function tlRpc(name,a,me){
         if(to===5) tlFollowFinish(t.id,null,null,null); }   // back onto Campaign, dated just now: a running method with no start takes its start
       // "No date yet": a later stage that only started today (a mis-tap) is a dateless ghost again, its steps too; back below Campaign, a run
       // that only started today loses its start, keeping its template and finish. One that started before today keeps its dates. Back to
-      // Negotiate or Conditions, Conditions and Settle keep an end still to come and the steps counted from it
-      if(t.open_ended){ TLS().filter(s=>s.timeline_id===t.id&&s.stage>to&&s.starts_on===td).forEach(s=>{ Object.assign(s,{starts_on:null,ends_on:to>=6&&(s.stage===7||s.stage===8)&&s.ends_on&&s.ends_on>td?s.ends_on:null}); tlDateSteps(t.id,s.stage); });
+      // Conditions or Negotiate, Conditions and Settle keep an end today or still to come and the steps counted from it (at Negotiate for
+      // Tim only); an end that is today on a stage already left is the day the move out of it put there, so it goes
+      if(t.open_ended){ TLS().filter(s=>s.timeline_id===t.id&&s.stage>to&&s.starts_on===td).forEach(s=>{ Object.assign(s,{starts_on:null,ends_on:to>=6&&(s.stage===7||s.stage===8)&&s.ends_on&&s.ends_on>=td&&(s.ends_on>td||s.stage>=t.stage)?s.ends_on:null}); tlDateSteps(t.id,s.stage); });
         if(to<5) TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on===td).forEach(m=>{ m.starts_on=null; }); } }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
@@ -2977,15 +2978,16 @@ async function tlRpc(name,a,me){
   if(name==='agent_timeline_template_archive'){ const g=TLG().find(x=>x.key===a.p_key); if(!g) return bad("That template isn't on your list"); g.archived_at=a.p_on?(g.archived_at||now()):null; g.updated_at=now(); save(); return ok(null); }
   // the seller's side: is_property_party, stages 3 to 8 only, no notes, nothing hidden, no date on Negotiate, Conditions and Settlement by the offer
   if(name==='vendor_timeline_read'){ if(!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
-    const p=PT().find(x=>x.id===a.p_property)||{}, acc=(DB.offer_agreements||[]).some(g=>g.property_id===a.p_property&&tlInCycle(a.p_property,g.accepted_at)), h5=tlStage(t.id,5).hidden;
+    const p=PT().find(x=>x.id===a.p_property)||{}, acc=t.stage>=7&&(DB.offer_agreements||[]).some(g=>g.property_id===a.p_property&&tlInCycle(a.p_property,g.accepted_at)), h5=tlStage(t.id,5).hidden;
     return ok({property_id:a.p_property,address:p.address,today:td,offer_accepted:acc,stage:Math.max(3,Math.min(t.stage,8)),at_stage:t.stage>=3&&t.stage<=8?t.stage:null,
       stages:TLS().filter(s=>s.timeline_id===t.id&&s.stage>=3&&s.stage<=8&&!s.hidden).sort((x,y)=>x.stage-y.stage).map(s=>{ const off=(s.stage===7||s.stage===8)&&!acc;
         // a grey ghost's steps show no date; with "No date yet", a later stage whose unconfirmed date has gone by reads as a ghost too
-        // (from Negotiate on with an accepted offer, Conditions and Settle lose only the past start: an end still to come and the steps stay)
-        const late=!!t.open_ended&&acc&&t.stage>=6&&s.stage>t.stage&&(s.stage===7||s.stage===8)&&!!s.starts_on&&s.starts_on<td&&!s.start_confirmed&&!!s.ends_on&&s.ends_on>=td;
+        // (at Conditions with an accepted offer, Settle loses only the past start and the day of a step not done that has gone by). An
+        // accepted offer counts only at Conditions or later: one that fell over shows none of its dates
+        const late=!!t.open_ended&&acc&&s.stage>t.stage&&(s.stage===7||s.stage===8)&&!!s.starts_on&&s.starts_on<td&&!s.start_confirmed&&!!s.ends_on&&s.ends_on>=td;
         const gh=!late&&s.stage>t.stage&&((!s.starts_on&&!s.ends_on)||(!!t.open_ended&&(s.starts_on||s.ends_on)<td&&!(s.starts_on?s.start_confirmed:s.end_confirmed)));
         return {stage:s.stage,starts_on:off||gh||late?null:s.starts_on,ends_on:off||gh?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
-          steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>((x.on_date||'9')<(y.on_date||'9')?-1:(x.on_date||'9')>(y.on_date||'9')?1:0)||x.position-y.position).map(x=>({title:x.title,on_date:x.stage===6||off||gh?null:x.on_date,at_time:x.stage===6||off||gh?'':x.at_time,done:!!x.done_at}))}; }),
+          steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>((x.on_date||'9')<(y.on_date||'9')?-1:(x.on_date||'9')>(y.on_date||'9')?1:0)||x.position-y.position).map(x=>{ const no=x.stage===6||off||gh||(late&&!x.done_at&&!!x.on_date&&x.on_date<td); return {title:x.title,on_date:no?null:x.on_date,at_time:no?'':x.at_time,done:!!x.done_at}; })}; }),
       methods:h5?[]:TLM().filter(m=>m.timeline_id===t.id).sort((x,y)=>x.position-y.position).map(m=>({method:m.method,starts_on:m.starts_on,finish_at:TL_ULT.includes(m.method)?m.finish_at:null,ended_on:m.ended_on,pause_until:m.pause_until}))}); }
   if(name==='vendor_timelines_mine'){ if(!(me&&me.id)) return ok([]); return ok(PT().filter(p=>TLT().some(t=>t.property_id===p.id&&!t.closed_at)&&tlParty(p.id)).map(p=>({property_id:p.id,address:p.address})).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
   if(name==='vendor_timeline_comment'){ const em=String((me&&me.email)||'').toLowerCase(); if(!em||!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');

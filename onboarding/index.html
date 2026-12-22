@@ -11239,8 +11239,9 @@ window.JOURNEY_MEDIA_HINTS = {
 //   TLC.day helpers             iso(d), parse(iso), add(iso, n), diff(a, b), fmt(iso) "Wed 20 Jan", short(iso) "20 Jan",
 //                               around(iso) "mid January", span(a, b) "4 weeks 1 day", timeOf(ts) "4pm" (New Zealand time).
 //   TLC.ghost(t, s)             a stage from Appraise on that hasn't happened and has no date: drawn as a dateless grey ghost.
-//   TLC.timWhen(t, s, x)        Tim's words for a stage's dates ({ text, est }): "about 13 Jan" is an estimate; Negotiate "when offers
-//                               come"; Conditions and Settlement "set by the offer" until they have dates; Re-circle "after settlement".
+//   TLC.timWhen(t, s, x)        Tim's words for a stage's dates ({ text, est }): "about 13 Jan" is an estimate ("by about 21 Jan" with
+//                               only an end); Negotiate "when offers come"; Conditions and Settlement
+//                               "set by the offer" until they have dates; Re-circle "after settlement".
 //   TLC.sellerWhen(v, s)        the seller's words: "Done 18 Dec", "around mid January", "as they come in", "to be set by the offer",
 //                               "by Thu 21 Jan" (Conditions or Settlement with only an end).
 //   TLC.planBack(o)             places every stage BACKWARDS from their date: o { kind 'sold'|'settled', date, lengths {stage: days},
@@ -11303,10 +11304,11 @@ window.JOURNEY_MEDIA_HINTS = {
     if (n === 9 && !s.starts_on) return { text: 'after settlement', est: false };
     if (!s.starts_on && !s.ends_on) return { text: n < cur ? 'done' : 'no date yet', est: false };
     const a = s.starts_on ? short(s.starts_on) : '', b = s.ends_on ? short(s.ends_on) : '';
-    let text = a && b && a !== b && n !== cur ? `${a} to ${b}` : a || ('by ' + b);
+    const about = est && n > cur;   // only an end: "by about 21 Jan"
+    let text = a && b && a !== b && n !== cur ? `${a} to ${b}` : a || (about ? 'by about ' : 'by ') + b;
     if (n === 5 && x.method) text += x.method;
     if (n === cur) text += ', now';
-    return { text: est && n > cur ? 'about ' + text : text, est: est && n > cur };
+    return { text: about && a ? 'about ' + text : text, est: about };
   }
   function sellerWhen(v, s) {
     const n = +s.stage, cur = +v.stage;

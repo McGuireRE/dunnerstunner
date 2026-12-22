@@ -26,6 +26,7 @@ expect(T.timWhen(tl, { stage: 7 }).text === 'set by the offer' && T.timWhen(tl, 
 expect(T.timWhen(tl, { stage: 9 }).text === 'after settlement', 're-circle');
 const w4 = T.timWhen(tl, { stage: 4, starts_on: '2027-01-13', start_confirmed: false });
 expect(w4.text === 'about 13 Jan' && w4.est, 'an estimate reads about: ' + w4.text);
+expect(T.timWhen(tl, { stage: 8, ends_on: '2027-01-21' }).text === 'by about 21 Jan' && T.timWhen(tl, { stage: 8, ends_on: '2027-01-21' }).est && T.timWhen(tl, { stage: 8, ends_on: '2027-01-21', end_confirmed: true }).text === 'by 21 Jan', 'only an end: by about 21 Jan, confirmed by 21 Jan: ' + T.timWhen(tl, { stage: 8, ends_on: '2027-01-21' }).text);
 expect(T.timWhen(tl, { stage: 3, starts_on: '2026-12-18', start_confirmed: true }).text === '18 Dec, now', 'the current stage');
 expect(T.timWhen(tl, { stage: 5 }).text === 'no date yet' && T.ghost(tl, { stage: 5 }) && !T.ghost(tl, { stage: 2 }) && !T.ghost(tl, { stage: 3 }), 'ghosts from appraise on, not yet happened');
 expect(T.timWhen({ timeline: { stage: 2, open_ended: true } }, { stage: 2, starts_on: '2026-11-10', start_confirmed: true }).text === '10 Nov, nurturing, no date yet', 'warm runs open-ended');
