@@ -2437,6 +2437,7 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .tl-over.bad { color: var(--accent); font-weight: 600; }
 .tl-hint { margin: 4px 0 0; }
 .tl-var { color: var(--warn); margin: 8px 0 0; }
+.tl-finpast p { color: var(--warn); font-weight: 600; }
 .tl-cmw { display: block; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
 .tl-rounds .chip.on { border-color: var(--accent); color: var(--accent); }
 #tlUrl { width: 100%; font-size: 14px; }
@@ -2508,6 +2509,8 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .tl-trow3 { grid-template-columns: 1fr 1.4fr 1fr; }
 /* the seller's page (screen 4) */
 .tl-vg { overflow: hidden; }
+/* the seller's Gantt: a stage's last date under its name, so the name is never cut at 390 px */
+.tl-vg .tlg-lab small { display: block; line-height: 1.1; }
 .tl-vlist > li { border-bottom: 1px solid var(--line); }
 .tl-vlist summary { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; padding: 10px 0; cursor: pointer; }
 .tl-vlist .tl-n { font-weight: 600; }

@@ -19,7 +19,8 @@
 //                               a stage already reached. Returns the changed rows [{stage, starts_on, ends_on, shift}].
 //   TLC.over(rows, t)           days past the target (sold: Conditions' end; settled: Settlement's end), 0 when within.
 //   TLC.gantt.html(m) / .wire(el, o)   the one-home Gantt (screens 9, 10, 11): bars, today line, red target line, Negotiate as a dot,
-//                               ghosts, a fading open-ended Warm. wire: drag the middle to move, either end to stretch; touch: press and
+//                               ghosts, a fading open-ended Warm; m.quiet (the seller's): no month axis when every stage from
+//                               Appraise on is a ghost. wire: drag the middle to move, either end to stretch; touch: press and
 //                               hold, then drag; a tap opens the stage (o.onTap); o.onChange(changed) after a drag; o.follow() says
 //                               whether later bars move with it. Bars are buttons: Enter opens the stage, so keyboard users change dates
 //                               in the stage sheet's date fields.
@@ -184,7 +185,10 @@
         if (m.only && !m.only.includes(b.n)) return '';
         return `<div class="tlg-row" data-tlg-row="${b.n}"><span class="tlg-lab">${esc(lab(b.n))}${b.kind === 'bar' && b.n === 5 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}${b.kind === 'bar' && b.n === 8 && b.b ? ` <small>${esc(short(b.b))}</small>` : ''}</span><span class="tlg-track">${inner}${today}${tgt}</span></div>`;
       }).join('');
-      return `<div class="tlg" data-from="${r.from}" data-days="${r.days}">${rows}<div class="tlg-row tlg-axis" aria-hidden="true"><span></span><span class="tlg-track tlg-ax">${ax.filter((a, i) => i % drop === 0).map(a => `<b style="left:${a.left.toFixed(2)}%">${a.label}</b>`).join('')}</span></div><div class="tlg-tip" role="status" aria-live="polite" hidden></div></div>`;
+      // m.quiet (the seller's Gantt): when every stage shown from Appraise on is a grey ghost, no month axis, so no timing is hinted
+      const quiet = m.quiet && bs.filter(b => b.n >= 3 && b.n <= 8 && (!m.only || m.only.includes(b.n))).every(b => b.kind === 'ghost' || (b.kind === 'dot' && b.ghost) || b.kind === 'none');
+      const axisRow = quiet ? '' : `<div class="tlg-row tlg-axis" aria-hidden="true"><span></span><span class="tlg-track tlg-ax">${ax.filter((a, i) => i % drop === 0).map(a => `<b style="left:${a.left.toFixed(2)}%">${a.label}</b>`).join('')}</span></div>`;
+      return `<div class="tlg${quiet ? ' quiet' : ''}" data-from="${r.from}" data-days="${r.days}">${rows}${axisRow}<div class="tlg-tip" role="status" aria-live="polite" hidden></div></div>`;
     },
     // o: { stages (rows), current, target {kind, date}, follow(), onTap(n), onChange(changed, info), tip(n, row) }
     wire(el, o) {

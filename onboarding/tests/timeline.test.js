@@ -8,8 +8,8 @@
 //   schedule (the agreement unchanged), drag the middle to move (later bars follow), Undo, "Move this bar only", stretch an end, a
 //   touch press and hold, days past their date, a tap opens the calendar and a step moves to another day there; the stage sheet:
 //   Negotiate never takes a date, the six methods (a finish date only for the four ultimatum methods, specified, proposed or agreed),
-//   the variation reminder, steps added, ticked and hidden, Tim's note; screen 7: no sale, the next method after a pause, the first
-//   kept as it ran; the Templates sheet: removing a segment takes only its own untouched steps, adding one back, clearing template
+//   the variation reminder, steps added, ticked and hidden, Tim's note; screen 7: no "What next" for a method not started yet (refused
+//   in plain words), then no sale, the next method after a pause, the first kept as it ran, ended on its finish day; the Templates sheet: removing a segment takes only its own untouched steps, adding one back, clearing template
 //   steps keeps Tim's own; the appraisal set-up shows the card; 390 px with no sideways scroll (sheets open too), light and dark.
 // Pictures: /tmp/shots-timeline.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
@@ -256,7 +256,13 @@ let B = null;
   expect(!(await side()), 'the stage sheet: no sideways scroll at 390 px'); await sheetShot('stage_sheet_light');
   await tap('#tlSheet [data-tlclose]');
 
-  // ── 9. screen 7: no sale by the finish date; Auction after a pause ──
+  // ── 9. screen 7: no sale by the finish date; Auction after a pause. A method that hasn't started yet can't be ended: no "What next"
+  // until it has, and the database refuses it in plain words ──
+  expect(!(await p.$('[data-tlnext]')), 'the deadline starts later: no "No sale? What next" yet');
+  d = await db(); const rn = await rpc('agent_timeline_method', { p_timeline: TL(d).id, p: { action: 'next', method: 'priced' } });
+  expect(rn.err === "This method hasn't started yet, so it can't end. Change the method instead", 'ending a method not started yet is refused plainly: ' + rn.err);
+  // 41 days on, after the deadline: it ended on its finish day
+  await p.clock.setFixedTime(at(41 * 1440)); await p.reload(); await wait(1500);
   await tap('[data-tlnext]');
   expect(/No sale: what next/.test(await txt('#tlSheetH')), 'the What next sheet');
   await p.check('#tlSheet input[name="tlM"][value="auction"]'); await p.fill('#tlFinD', day(60)); await p.fill('#tlFinT', '11:00');
@@ -266,6 +272,8 @@ let B = null;
   expect(runs[1].method === 'auction' && runs[1].pause_until === day(45) && runs[1].starts_on === day(45) && !runs[1].ended_on, 'the auction after a pause: ' + JSON.stringify(runs[1]));
   const ml = await txt('#tlMethods'); out.methods = ml;
   expect(/Deadline/.test(ml) && /with no sale/.test(ml) && /Auction/.test(ml) && /paused until/.test(ml), 'both methods show on the line: ' + ml);
+  expect(runs[0].ended_on === day(40), 'the deadline ended on its finish day: ' + runs[0].ended_on);
+  await p.clock.setFixedTime(at(0));
 
   // ── 10. the Templates sheet (screen 3) ──
   d = await db(); const nurt = d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.segment === 'nurture');

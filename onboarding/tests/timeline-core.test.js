@@ -79,6 +79,10 @@ const html = T.gantt.html(Object.assign({}, gm, { editable: true, target_date: n
 expect((html.match(/tlg-ghost/g) || []).length === 5 && /tlg-today/.test(html) && !/tlg-target/.test(html) && !/\d{1,2} (Jan|Feb|Mar)<\/small>/.test(html), 'ghost bars, no dates on them');
 const h2 = T.gantt.html({ stages: rows.map(r => Object.assign({ start_confirmed: false }, r)), current: 3, today: '2026-12-22', target_kind: 'sold', target_date: '2027-03-31', editable: true });
 expect(/tlg-target/.test(h2) && (h2.match(/class="tlg-bar/g) || []).length === 5 && /tlg-dot/.test(h2) && /tlg-h l/.test(h2), 'bars, the dot, the target line, handles');
+// the seller's Gantt (quiet): no month axis while every stage from Appraise on is a ghost; with dates, the axis is back. Tim's always has one
+const only = [3, 4, 5, 6, 7, 8];
+expect(!/tlg-axis/.test(T.gantt.html(Object.assign({}, gm, { only, quiet: true }))) && /tlg-axis/.test(T.gantt.html(Object.assign({}, gm, { only }))), 'quiet: all ghosts, no month axis (Tim\'s keeps it)');
+expect(/tlg-axis/.test(T.gantt.html({ stages: rows, current: 3, today: '2026-12-22', only, quiet: true })), 'quiet with dates: the axis shows');
 // the calendar and the .ics
 const mo = T.month('2027-02-10');
 expect(mo.title === 'February 2027' && mo.weeks[0][0].iso === '2027-02-01' && mo.weeks.length === 4, 'February 2027 starts on a Monday: ' + mo.weeks.length);

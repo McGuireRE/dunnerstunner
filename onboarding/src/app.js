@@ -3048,13 +3048,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
+  // the running method's finish day when it falls after Campaign's end (a deadline, auction, tender or timed sale outside the campaign)
+  function tlFinPast(T) {
+    const run = TLC.method(T), M = run && TLC.METHODS[run.method], end = TLC.row(T, 5).ends_on;
+    const fd = M && M.ult && run.finish_at ? TLC.dayOf(run.finish_at) : null;
+    return fd && end && fd > end ? fd : null;
+  }
   function tlGanttHTML(T, editable) {
     const tl = T.timeline;
     return TLC.gantt.html({ stages: T.stages, current: +tl.stage, today: T.today, target_kind: tl.target_kind, target_date: tl.target_kind !== 'none' ? tl.target_date : null, open_ended: tl.open_ended, lengths: tlLengths(), editable });
   }
   function tlDraw() {
     const T = TLV.T, tl = T.timeline, ro = !!tl.closed_at, cur = +tl.stage, pid = TLV.pid;
-    const ov = TLC.over(T.stages, T), ms = T.methods || [], run = TLC.method(T);
+    const ov = TLC.over(T.stages, T), ms = T.methods || [], run = TLC.method(T), finPast = tlFinPast(T);
     const segName = k => k === 'signed_schedule' ? 'the signed schedule' : ((tlTpl(k) || {}).name || k);
     const stepsOf = n => (T.steps || []).filter(x => +x.stage === n);
     const finWords = m => { const M = TLC.METHODS[m.method] || {}; return M.ult && m.finish_at ? ` · ${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)} (${m.finish_basis || 'proposed'})` : M.ult ? ' · finish date not set yet' : ''; };
@@ -3083,7 +3089,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div><div class="tl-side">
       <section class="card tight" id="tlMethods"><h2>Sale method</h2>
         ${ms.length ? `<ul class="needs">${ms.map(runHTML).join('')}</ul>` : '<p class="small" style="margin:0 0 6px">None chosen yet. Choose one on the Campaign stage.</p>'}
-        ${ro ? '' : `<div class="toolbar"><button class="btn ghost" type="button" data-tlstage="5">${run ? 'Change the method' : 'Choose the method'}</button>${run ? '<button class="btn ghost" type="button" data-tlnext>No sale? What next</button>' : ''}</div>`}
+        ${ro || !finPast ? '' : `<div class="tl-finpast" id="tlFinPast"><p class="small" style="margin:0 0 6px">${esc(TLC.METHODS[run.method].finish)}: ${esc(TLC.fmt(finPast))}, after the campaign ends on ${esc(TLC.fmt(TLC.row(T, 5).ends_on))}.</p><div class="toolbar"><button class="btn ghost" type="button" id="tlStretch">Stretch the campaign to it</button></div></div>`}
+        ${ro ? '' : `<div class="toolbar"><button class="btn ghost" type="button" data-tlstage="5">${run ? 'Change the method' : 'Choose the method'}</button>${run && !(run.starts_on && run.starts_on > T.today) ? '<button class="btn ghost" type="button" data-tlnext>No sale? What next</button>' : ''}</div>`}
         ${TLV.signed ? '<p class="small tl-var">The signed agreement says how the home is sold. A change of method here doesn\'t change it: the agreement itself still needs a variation.</p>' : ''}
       </section>
       ${ro ? '' : `<section class="card tight" id="tlMove"><h2>Move the stage</h2>
@@ -3113,6 +3120,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-tlplan]', page).forEach(b => b.addEventListener('click', () => tlPlanSheet()));
     $$('[data-tltpl]', page).forEach(b => b.addEventListener('click', () => tlTemplatesSheet()));
     $$('[data-tlnext]', page).forEach(b => b.addEventListener('click', () => tlNextSheet()));
+    // the finish falls after the campaign: stretch Campaign's end to it (later bars move with it when that is chosen; Undo puts it back)
+    const stb = $('#tlStretch'); if (stb) stb.addEventListener('click', async () => {
+      const fd = tlFinPast(TLV.T), end = TLC.row(TLV.T, 5).ends_on; if (!fd) return;
+      stb.disabled = true; await tlApplyDrag(TLC.drag(TLV.T.stages, 5, 'end', TLC.diff(end, fd), TLV.follow, +TLV.T.timeline.stage));
+      if (TLC.row(TLV.T, 5).ends_on === fd) toast(`The campaign now ends on ${TLC.fmt(fd)}.`);
+    });
     $$('input[name="tlFollow"]', page).forEach(r => r.addEventListener('change', () => { TLV.follow = (page.querySelector('input[name="tlFollow"]:checked') || {}).value !== '0'; }));
     const un = $('#tlUndo'); if (un) un.addEventListener('click', async () => { const last = TLV.undo.pop(); if (!last) return; un.disabled = true; if (!(await tlDates(last))) TLV.undo.push(last); else toast('Undone.'); });
     tlPageWireGantt();
@@ -3419,7 +3432,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const methodLine = m => { const M = TLC.METHODS[m.method] || { name: m.method }; if (M.ult && m.finish_at) return `${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)}`; return M.long || M.name; };
     const items = []; v.stages.forEach(s => (s.steps || []).forEach(x => { if (x.on_date) items.push({ title: x.title, on_date: x.on_date, at_time: x.at_time }); }));
     runs.forEach(m => { const M = TLC.METHODS[m.method] || {}; if (M.ult && m.finish_at && !m.ended_on) items.push({ title: M.finish, on_date: TLC.dayOf(m.finish_at), at_time: TLC.timeOf(m.finish_at) }); });
-    const g = TLC.gantt.html({ stages: v.stages.map(s => ({ stage: s.stage, starts_on: s.starts_on, ends_on: s.ends_on, start_confirmed: s.start_confirmed, end_confirmed: s.end_confirmed })), current: cur, today: v.today, target_kind: 'none', target_date: null, open_ended: false, editable: false, labels: names, only: v.stages.map(s => +s.stage) });
+    const g = TLC.gantt.html({ stages: v.stages.map(s => ({ stage: s.stage, starts_on: s.starts_on, ends_on: s.ends_on, start_confirmed: s.start_confirmed, end_confirmed: s.end_confirmed })), current: cur, today: v.today, target_kind: 'none', target_date: null, open_ended: false, editable: false, labels: Object.assign({}, names, { 5: 'Campaign' }), only: v.stages.map(s => +s.stage), quiet: true });   // a short label that fits at 390 px; no month axis when all are ghosts
     main().innerHTML = `<div class="view-pad tl-vpage" id="tvPage"><h1>Your timeline</h1><p class="lede">${nt(v.address || 'Your home')}</p>
       <p class="small">Dates that say "around" are our best guess for now, and firm up as we go. Offers can't be promised, so they never have a date.</p>
       <div class="card tight tl-vg">${g}</div>
