@@ -5,7 +5,9 @@
 //   keeps it and starts its own run after it; Clear all steps keeps it; judged from the run, not the stage (a schedule's run that
 //   started five days ago, the home at Listing, is ended, not deleted); Clear all steps then Priced starts after the ended run, and so
 //   does a dragged Campaign start and a start chosen too early; a swap at Negotiate starts the new run today with no finish already
-//   gone; at Conditions or Settlement, Clear all steps or taking the segment off leaves the run as it ran; no two runs ever overlap.
+//   gone; at Conditions or Settlement, Clear all steps or taking the segment off leaves the run as it ran; review round 6: a mis-tap
+//   into Campaign undone the same day (on the page) leaves no ended run, the run planned again with its template and proposed finish,
+//   and the next day another template replaces it rather than ending it; no two runs ever overlap.
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -139,6 +141,28 @@ let B = null;
   r = await rpc('agent_timeline_segment', { p_timeline: tid, p_key: 'sale_deadline', p_on: false }); expect(!r.err, r.err);
   d = await db(); all.push(d);
   expect(RUNS(d).length === 1 && !RUNS(d)[0].ended_on && !RUNS(d)[0].segment && RUNS(d)[0].finish_at === fourPm(day(-5)), 'at Settlement: taking the segment off leaves the run as it ran: ' + JSON.stringify(RUNS(d)));
+
+  // ── 5b. review round 6: a mis-tap into Campaign, undone the same day on the page, leaves no ended run ──
+  tid = await fresh();
+  await seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }], ['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: null, p_sign: null }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(5), ends_on: day(25) }], p_target: null }]]);
+  d = await db(); const planned = Object.assign({}, RUN(d));
+  expect(planned.starts_on === day(5) && planned.finish_basis === 'proposed' && planned.finish_at && planned.segment, 'same-day undo: at Listing the deadline is planned with a proposed finish: ' + JSON.stringify(planned));
+  await asTim(); await moveTo(5);
+  d = await db(); expect(TL(d).stage === 5 && RUN(d).starts_on === day(0), 'same-day undo: the mis-tap into Campaign starts the run today: ' + JSON.stringify(RUNS(d)));
+  await p.selectOption('#tlTo', '4'); await p.fill('#tlWhy', 'Tapped the wrong stage'); await tap('#tlMoveGo'); await wait(1200);
+  d = await db(); all.push(d);
+  expect(TL(d).stage === 4 && RUNS(d).length === 1 && ENDED(d).length === 0 && !RUNS(d)[0].ended_how && RUNS(d)[0].segment === planned.segment
+    && RUNS(d)[0].starts_on === ST(d, 5).starts_on && RUNS(d)[0].finish_basis === 'proposed' && RUNS(d)[0].finish_at === planned.finish_at,
+    'same-day undo: the run is planned again, tied to its template, with its proposed finish, no ended run: ' + JSON.stringify(RUNS(d)));
+  tm = await txt('#tlMethods'); out.sameDayUndo = tm;
+  expect(!/ended|method changed/.test(tm), 'same-day undo: Tim sees no ended run: ' + tm);
+  // the next day: the run never ran, so another template takes it off rather than ending it
+  await p.clock.setFixedTime(at(1440));
+  r = await rpc('agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }); expect(!r.err, r.err);
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 1 && ENDED(d).length === 0 && RUN(d).method === 'auction', 'the day after a same-day undo: another template replaces the run, no ended run: ' + JSON.stringify(RUNS(d)));
+  await p.clock.setFixedTime(at(0));
 
   // ── 6. never two runs at once ──
   expect(!all.some(overlap), 'no timeline ever has two runs that overlap');

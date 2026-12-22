@@ -2821,13 +2821,13 @@ function tlSegOff(t,key){ const before=TLX().length; DB.timeline_steps=TLX().fil
   TLM().filter(m=>m.timeline_id===t.id&&m.segment===key&&!m.ended_on&&['specified','agreed'].includes(m.finish_basis)).forEach(m=>{ m.segment=null; });   // Tim's finish date stays
   tlRunOff(t.id,key); t.segments=t.segments.filter(k=>k!==key); return n; }
 // a template's open run comes off (timeline_run_off). Really run is judged from the run: started before today, and Campaign really
-// started (the home at Campaign or later, Campaign's start confirmed on or before today, or a move to Campaign or later in
-// property_events). One that ran: from Conditions on it is only untied; before that it ends on its finish day or today, whichever is
+// started (the home at Campaign or later, or Campaign's start confirmed on or before today; a back move below Campaign has already ended
+// every run that started before that day, and planned again one that started that day). One that ran: from Conditions on it is only untied; before that it ends on its finish day or today, whichever is
 // first, never before it started, marked as changed, a proposed finish still to come gone with it. One that hasn't run is deleted. A run
 // with a finish date Tim specified or agreed is never touched. key null: any template's.
 function tlRunOff(tid,key){ const td=tlToday(), t=TLT().find(x=>x.id===tid); const m=TLM().find(x=>x.timeline_id===tid&&!x.ended_on&&x.segment&&(key==null||x.segment===key)&&!['specified','agreed'].includes(x.finish_basis)); if(!m) return;
   const c=tlStage(tid,5), st=t?t.stage:0;
-  const ran=!!m.starts_on&&m.starts_on<td&&(st>=5||(!!c&&c.start_confirmed&&!!c.starts_on&&c.starts_on<=td)||(DB.property_events||[]).some(e=>e.kind==='timeline_stage'&&e.detail&&e.detail.timeline===tid&&+e.detail.to>=5));
+  const ran=!!m.starts_on&&m.starts_on<td&&(st>=5||(!!c&&c.start_confirmed&&!!c.starts_on&&c.starts_on<=td));
   if(ran&&st>=7){ m.segment=null; return; }
   if(ran){ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on; const fut=m.finish_at&&Date.parse(m.finish_at)>Date.now();
     Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); }
@@ -2868,10 +2868,13 @@ async function tlRpc(name,a,me){
       if(to===5){ const run=TLM().find(z=>z.timeline_id===t.id&&!z.ended_on); const past=()=>{ if(run&&run.finish_basis==='proposed'&&run.finish_at&&Date.parse(run.finish_at)<Date.now()) Object.assign(run,{finish_at:null,finish_basis:null}); };
         if(run&&run.starts_on&&run.starts_on>td){ run.starts_on=tlRunStart(t.id,td,false); if(run.pause_until&&run.pause_until>td) run.pause_until=TLM().some(e=>e.timeline_id===t.id&&e.ended_on&&e.ended_on>=td)?null:td; }
         past(); if(c1.ends_on) tlFollowFinish(t.id,null,c1.ends_on,null); past(); } }
-    else { // a back move from Campaign or later to below it: a running run stops today (its finish day if that came first), kept as it ran,
-      // changed and untied; a proposed finish still to come goes; one planned later or with no start is left as planned
-      if(t.stage>=5&&to<5) TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on&&m.starts_on<=td).forEach(m=>{ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on;
-        const fut=m.finish_basis==='proposed'&&m.finish_at&&Date.parse(m.finish_at)>Date.now(); Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); });
+    else { // a back move from Campaign or later to below it: a run running since before today stops today (its finish day if that came
+      // first), kept as it ran, changed and untied; a proposed finish still to come goes. One that only started today (a mis-tap undone the
+      // same day) never ran: it is planned again from Campaign's planned start (or none), keeping its template and finish. One planned
+      // later or with no start is left as planned
+      if(t.stage>=5&&to<5){ TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on&&m.starts_on<td).forEach(m=>{ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on;
+          const fut=m.finish_basis==='proposed'&&m.finish_at&&Date.parse(m.finish_at)>Date.now(); Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); });
+        TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on===td).forEach(m=>{ m.starts_on=tlRunStart(t.id,tlStage(t.id,5).starts_on||null,false); }); }
       TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; }); Object.assign(tlStage(t.id,to),{ends_on:null,end_confirmed:false}); }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});

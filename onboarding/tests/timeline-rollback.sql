@@ -736,6 +736,27 @@ begin
   perform public.agent_timeline_segment(t19, 'sale_deadline', false);
   CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1
     and (select ended_on is null and segment is null and timeline_nzday(finish_at) = today - 5 from public.timeline_methods where timeline_id = t19), 'at Settlement: taking the segment off leaves the run as it ran');
+  -- 22. review round 6: a mis-tap into Campaign, undone the same day, leaves no ended run: the run that started today is planned again,
+  -- tied to its template, with its proposed finish; the next day a template swap takes it off as one that never ran
+  insert into public.properties (address) values ('RB 42 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today + 5, 'ends_on', today + 25)));
+  CHECK((select starts_on = today + 5 and finish_basis = 'proposed' and finish_at is not null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'same-day undo: at Listing the deadline is planned with a proposed finish');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null), 'same-day undo: the mis-tap into Campaign starts the run today');
+  perform public.agent_timeline_move(t19, 4, 'Rb tapped the wrong stage', null);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1
+    and not exists (select 1 from public.timeline_methods where timeline_id = t19 and (ended_on is not null or ended_how is not null))
+    and (select method = 'deadline' and segment is not null and starts_on = (select starts_on from public.timeline_stages where timeline_id = t19 and stage = 5)
+      and finish_basis = 'proposed' and timeline_nzday(finish_at) = today + 25 from public.timeline_methods where timeline_id = t19), 'same-day undo: the run is planned again, tied to its template, with its proposed finish, and no ended run');
+  -- the next day (the stored dates a day back): the run never ran, so another template takes it off rather than ending it
+  update public.timeline_stages set starts_on = starts_on - 1 where timeline_id = t19 and stage = 5;
+  update public.timeline_methods set starts_on = starts_on - 1 where timeline_id = t19;
+  perform public.agent_timeline_whole(t19, 'larger');
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and not exists (select 1 from public.timeline_methods where timeline_id = t19 and ended_on is not null)
+    and (select method = 'auction' from public.timeline_methods where timeline_id = t19), 'the day after a same-day undo: another template replaces the run, no ended run');
   -- every scenario above: no timeline ever has two runs that overlap
   CHECK(not exists (select 1 from public.timeline_methods a join public.timeline_methods b on b.timeline_id = a.timeline_id and b.id <> a.id
     where a.starts_on is not null and b.starts_on is not null and (a.starts_on, a.id::text) <= (b.starts_on, b.id::text) and b.starts_on <= coalesce(a.ended_on, 'infinity'::date)), 'no timeline has two runs that overlap');

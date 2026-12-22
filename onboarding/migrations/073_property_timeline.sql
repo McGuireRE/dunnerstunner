@@ -453,7 +453,9 @@ end $$;
 -- a template's open sale method comes off (a swap, a segment taken off, Clear all steps, the signed schedule; p_segment null: whichever
 -- template it came from). Whether it has really run is judged from the run itself, not where the home is now (a back move leaves the
 -- stage below Campaign): it started before today, and Campaign really started (the home is at Campaign or later, or Campaign's start is
--- confirmed on or before today, or this timeline was moved to Campaign or later, in property_events). One that has really run stays on
+-- confirmed on or before today). A back move below Campaign ends every run that started before that day and plans again one that only
+-- started that day, so an open run below Campaign that started before today has not run unless Campaign's start is confirmed (a mis-tap
+-- into Campaign, undone the same day, is not taken as a run the next day). One that has really run stays on
 -- the line as it ran (Tim's rule 8): from Conditions on (the home sold on it) it is only untied from the template; before that it is
 -- ended on its finish day or today, whichever is first, never before it started, marked as changed, and a proposed finish still to come
 -- goes with it. One that hasn't run is deleted. A run with a finish date Tim specified or agreed is never touched here.
@@ -465,9 +467,7 @@ begin
   if not found then return; end if;
   select stage into st from public.property_timelines where id = p_timeline;
   ran := coalesce(m.starts_on < td, false) and (st >= 5
-    or exists (select 1 from public.timeline_stages where timeline_id = p_timeline and stage = 5 and start_confirmed and starts_on <= td)
-    or exists (select 1 from public.property_events where kind = 'timeline_stage' and detail->>'timeline' = p_timeline::text
-      and detail->>'to' ~ '^[0-9]$' and (detail->>'to')::int >= 5));
+    or exists (select 1 from public.timeline_stages where timeline_id = p_timeline and stage = 5 and start_confirmed and starts_on <= td));
   if ran and st >= 7 then
     update public.timeline_methods set segment = null where id = m.id;
   elsif ran then
@@ -650,14 +650,18 @@ begin
       update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
     end if;
   else
-    -- a back move from Campaign or later to below it (withdrawn, back to Warm): a run that is running stops today (on its finish day if
-    -- that came first), so it stays on the line as it ran, marked as changed and untied from its template; a proposed finish still to
-    -- come goes. A run planned to start later, or with no start, is left as planned
+    -- a back move from Campaign or later to below it (withdrawn, back to Warm): a run that has been running since before today stops
+    -- today (on its finish day if that came first), so it stays on the line as it ran, marked as changed and untied from its template; a
+    -- proposed finish still to come goes. A run that only started today (a mis-tap into Campaign, undone the same day) never ran: it is
+    -- planned again, from Campaign's planned start (or no start), keeping its template and its finish. A run planned to start later, or
+    -- with no start, is left as planned
     if t.stage >= 5 and p_to < 5 then
       update public.timeline_methods set ended_on = greatest(starts_on, least(coalesce(timeline_nzday(finish_at), td), td)), ended_how = 'changed', segment = null,
           finish_at = case when finish_basis = 'proposed' and finish_at > now() then null else finish_at end,
           finish_basis = case when finish_basis = 'proposed' and finish_at > now() then null else finish_basis end
-        where timeline_id = t.id and ended_on is null and starts_on <= td;
+        where timeline_id = t.id and ended_on is null and starts_on < td;
+      update public.timeline_methods set starts_on = public.timeline_run_start(t.id, (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), false)
+        where timeline_id = t.id and ended_on is null and starts_on = td;
     end if;
     -- the stages after it become estimates again; the one it goes back to runs on
     update public.timeline_stages set start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage > p_to;
