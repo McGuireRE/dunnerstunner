@@ -1625,7 +1625,8 @@ triggers and `agent_set_stage` are untouched.
 - `timeline_steps`: stage, title, on_date (never on stage 6), at_time, done_at/by, hidden, segment (null = Tim's own), tpl_day and
   tpl_from (start/end) for dating template steps, edited (a changed template step stays when its segment comes off), position.
   Whenever a stage's dates change, its untouched template steps take their day from the bar again (none when the bar has none:
-  timeline_date_steps); a shift moves only Tim's own and changed steps (timeline_shift_steps). Clearing Campaign's end clears a
+  timeline_date_steps); a Campaign step a template puts in from Negotiate on (after_campaign, until the home goes back to Campaign or
+  earlier) takes only a day after today, and the seller reads no time on a step with no date; a shift moves only Tim's own and changed steps (timeline_shift_steps). Clearing Campaign's end clears a
   proposed finish date (timeline_follow_finish); a specified or agreed one stays, and a run carrying one is kept (no longer tied to
   its segment) when the segment comes off, all steps are cleared or the template is swapped. Giving an undated Campaign an end gives
   a template's deadline, auction, tender or timed-sale run its proposed finish from the template, except that from Negotiate on (Campaign's

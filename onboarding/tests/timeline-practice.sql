@@ -125,6 +125,7 @@ create table public.timeline_steps (
   tpl_day integer check (tpl_day is null or tpl_day between -400 and 400),
   tpl_from text check (tpl_from is null or tpl_from in ('start', 'end')),
   edited boolean not null default false,
+  after_campaign boolean not null default false,  -- a Campaign step a template put in once the campaign had stopped (timeline_segment_put)
   position integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -399,11 +400,14 @@ begin
 end $$;
 
 create function public.timeline_date_steps(p_timeline uuid, p_stage int) returns void language sql security definer set search_path = public as $$
-  update public.timeline_steps x set on_date = timeline_step_day(x.stage, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from)
-    from public.timeline_stages s
-    where x.timeline_id = p_timeline and s.timeline_id = p_timeline and s.stage = x.stage and x.stage = p_stage
-      and x.done_at is null and x.tpl_day is not null and not x.edited
-      and x.on_date is distinct from timeline_step_day(x.stage, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from) $$;
+  update public.timeline_steps x set on_date = v.d
+    from (select y.id, case when y.after_campaign and t.stage >= 6 and a.d <= timeline_today() then null else a.d end as d
+        from public.timeline_steps y
+          join public.timeline_stages s on s.timeline_id = y.timeline_id and s.stage = y.stage
+          join public.property_timelines t on t.id = y.timeline_id
+          cross join lateral (select timeline_step_day(y.stage, s.starts_on, s.ends_on, y.tpl_day, y.tpl_from) as d) a
+        where y.timeline_id = p_timeline and y.stage = p_stage and y.done_at is null and y.tpl_day is not null and not y.edited) v
+    where x.id = v.id and x.on_date is distinct from v.d $$;
 
 create function public.timeline_shift_steps(p_timeline uuid, p_stage int, p_days int) returns void language sql security definer set search_path = public as $$
   update public.timeline_steps set on_date = on_date + p_days
@@ -468,7 +472,7 @@ create function public.timeline_run_start(p_timeline uuid, p_day date, p_new boo
     from (select max(ended_on) last_end from public.timeline_methods where timeline_id = p_timeline) e $$;
 
 create function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
-declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int; so date;
+declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int; so date; dy date; late boolean;
 begin
   select * into g from public.timeline_templates where key = p_key and kind = 'segment' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
@@ -478,10 +482,12 @@ begin
     st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
     sd := public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
     select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
-    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, position, created_by)
-      values (t.id, st, left(btrim(s->>'title'), 200), timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'),
+    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'); late := st = 5 and t.stage >= 6;
+    if late and dy <= timeline_today() then dy := null; end if;
+    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, after_campaign, position, created_by)
+      values (t.id, st, left(btrim(s->>'title'), 200), dy,
         left(coalesce(s->>'time', ''), 20), coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
-        p_key, sd, coalesce(s->>'from', 'start'), n, p_by);
+        p_key, sd, coalesce(s->>'from', 'start'), late, n, p_by);
     n := n + 1;
   end loop;
   m := g.method->>'method';
@@ -619,6 +625,11 @@ begin
     update public.timeline_stages set ends_on = null, end_confirmed = false, starts_on = case when nostart then td else starts_on end,
         start_confirmed = start_confirmed or coalesce(nostart, false)
       where timeline_id = t.id and stage = p_to;
+    if t.stage >= 6 and p_to <= 5 then
+      update public.timeline_steps x set after_campaign = false,
+          on_date = case when p_to = 5 and x.done_at is null and x.tpl_day is not null and not x.edited then timeline_step_day(5, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from) else x.on_date end
+        from public.timeline_stages s where x.timeline_id = t.id and x.after_campaign and s.timeline_id = t.id and s.stage = 5;
+    end if;
     if nostart then perform public.timeline_date_steps(t.id, p_to); end if;
     if nostart and p_to = 5 then perform public.timeline_follow_finish(t.id, null, null, null); end if;
     if t.open_ended then
@@ -1015,7 +1026,7 @@ begin
         'happened', s.stage <= t.stage, 'by_offer', s.stage in (7, 8) and not acc,
         'steps', (select coalesce(jsonb_agg(jsonb_build_object('title', x.title,
               'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost or lx.gone then null else x.on_date end,
-              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost or lx.gone then '' else x.at_time end, 'done', x.done_at is not null)
+              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost or lx.gone or x.on_date is null then '' else x.at_time end, 'done', x.done_at is not null)
             order by x.on_date nulls last, x.position, x.created_at), '[]'::jsonb)
           from public.timeline_steps x cross join lateral (select l0.late and x.done_at is null and coalesce(x.on_date < timeline_today(), false) as gone) lx
           where x.timeline_id = t.id and x.stage = s.stage and not x.hidden)) order by s.stage), '[]'::jsonb)
@@ -1845,6 +1856,91 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   perform public.agent_timeline_segment(t19, 'sale_deadline', true);
   ok := ((today::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland') > now();
   if coalesce(((select (finish_at is not null) = ok from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'in campaign: a deadline today is proposed only while 4pm is still to come; '; else bad := bad + 1; out := out || 'IN CAMPAIGN: A DEADLINE TODAY IS PROPOSED ONLY WHILE 4PM IS STILL TO COME IS WRONG; '; end if;
+  -- a swap at Negotiate, each way: the new template's Campaign steps that would land today (the end the move set) or earlier have no date,
+  -- for Tim or the seller; what was ticked before keeps its day; a changed Campaign date never puts a day gone by back on them
+  foreach x in array array['residential', 'larger'] loop
+    k19 := case x when 'residential' then 'larger' else 'residential' end;
+    addr := case x when 'residential' then 'Auction day' else 'Deadline closes' end;
+    insert into public.properties (address) values ('RB ' || case x when 'residential' then '61' else '62' end || ' Rbtimeline Street, Rbvale') returning id into p19;
+    select id into t19 from public.property_timelines where property_id = p19;
+    insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+    perform public.agent_timeline_whole(t19, x);
+    perform public.agent_timeline_move(t19, 5, null, null);
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today + 10)));
+    select id into s1 from public.timeline_steps where timeline_id = t19 and title = 'Goes live online';
+    perform public.agent_timeline_step(t19, jsonb_build_object('action', 'tick', 'id', s1, 'done', true));
+    perform public.agent_timeline_step(t19, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb own step', 'on_date', today - 4, 'at_time', '9am'));
+    perform public.agent_timeline_move(t19, 6, null, null);
+    select count(*) into n from public.timeline_steps where timeline_id = t19 and stage = 5 and on_date is not null;
+    if coalesce((n = (select count(*) from public.timeline_steps where timeline_id = t19 and stage = 5) and n > 8), false) then out := out || 'at negotiate: the steps on the home before the move keep their dates; '; else bad := bad + 1; out := out || 'AT NEGOTIATE: THE STEPS ON THE HOME BEFORE THE MOVE KEEP THEIR DATES IS WRONG; '; end if;
+    perform public.agent_timeline_whole(t19, k19);
+    if coalesce(((select count(*) >= 9 and bool_and(on_date is null) and bool_and(after_campaign) from public.timeline_steps where timeline_id = t19 and stage = 5 and done_at is null and segment is not null)), false) then out := out || 'a swap at negotiate: the new campaign steps are on tim''s list with no date; '; else bad := bad + 1; out := out || 'A SWAP AT NEGOTIATE: THE NEW CAMPAIGN STEPS ARE ON TIM''S LIST WITH NO DATE IS WRONG; '; end if;
+    if coalesce(((select count(*) = 1 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = addr and at_time <> '' and on_date is null)), false) then out := out || 'a swap at negotiate: the last day of the campaign has no date; '; else bad := bad + 1; out := out || 'A SWAP AT NEGOTIATE: THE LAST DAY OF THE CAMPAIGN HAS NO DATE IS WRONG; '; end if;
+    if coalesce(((select on_date = today - 20 and not after_campaign from public.timeline_steps where id = s1) and (select on_date = today - 4 from public.timeline_steps where timeline_id = t19 and title = 'Rb own step')), false) then out := out || 'a swap at negotiate: the ticked step and tim''s own keep their dates; '; else bad := bad + 1; out := out || 'A SWAP AT NEGOTIATE: THE TICKED STEP AND TIM''S OWN KEEP THEIR DATES IS WRONG; '; end if;
+    perform set_config('request.jwt.claims', eight_c, true);
+    j := public.vendor_timeline_read(p19);
+    perform set_config('request.jwt.claims', agent, true);
+    if coalesce(((select count(*) >= 11 and count(*) filter (where y->>'title' = addr) = 1 and count(*) filter (where y->>'on_date' is not null) = 2 and count(*) filter (where y->>'at_time' <> '') = 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') y where (s->>'stage')::int = 5)), false) then out := out || 'a swap at negotiate: the seller reads no date and no time on the new steps; '; else bad := bad + 1; out := out || 'A SWAP AT NEGOTIATE: THE SELLER READS NO DATE AND NO TIME ON THE NEW STEPS IS WRONG; '; end if;
+    -- Campaign saved again as it is, its start moved, its end cleared and set to today or five days ago: still no day gone by
+    foreach n2 in array array[0, 1, 2, 3] loop
+      perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - case n2 when 0 then 20 else 19 end, 'ends_on', case n2 when 2 then null when 3 then today - 5 else today end)));
+      if coalesce(((select count(*) >= 9 and bool_and(on_date is null) from public.timeline_steps where timeline_id = t19 and stage = 5 and done_at is null and segment is not null)), false) then out := out || 'at negotiate: a changed campaign date puts no day gone by on the steps added after it stopped; '; else bad := bad + 1; out := out || 'AT NEGOTIATE: A CHANGED CAMPAIGN DATE PUTS NO DAY GONE BY ON THE STEPS ADDED AFTER IT STOPPED IS WRONG; '; end if;
+    end loop;
+    perform public.agent_timeline_stage_set(t19, 5, jsonb_build_object('ends_on', today + 9));
+    if coalesce(((select on_date = today + 9 from public.timeline_steps where timeline_id = t19 and title = addr) and (select on_date is null from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home')), false) then out := out || 'at negotiate: campaign''s end set ahead dates the steps still to come only; '; else bad := bad + 1; out := out || 'AT NEGOTIATE: CAMPAIGN''S END SET AHEAD DATES THE STEPS STILL TO COME ONLY IS WRONG; '; end if;
+    perform public.agent_timeline_stage_set(t19, 5, jsonb_build_object('ends_on', today));
+    if coalesce(((select on_date is null from public.timeline_steps where timeline_id = t19 and title = addr)), false) then out := out || 'at negotiate: campaign''s end back to today takes the day off again; '; else bad := bad + 1; out := out || 'AT NEGOTIATE: CAMPAIGN''S END BACK TO TODAY TAKES THE DAY OFF AGAIN IS WRONG; '; end if;
+    -- moved on to Conditions and Campaign saved again: the same
+    perform public.agent_timeline_move(t19, 7, null, null);
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today)));
+    if coalesce(((select bool_and(on_date is null) from public.timeline_steps where timeline_id = t19 and stage = 5 and done_at is null and segment is not null)), false) then out := out || 'at conditions: the steps added after the campaign stopped still have no date; '; else bad := bad + 1; out := out || 'AT CONDITIONS: THE STEPS ADDED AFTER THE CAMPAIGN STOPPED STILL HAVE NO DATE IS WRONG; '; end if;
+    -- back to Campaign: ordinary steps again, dated from its start now and from its end once Tim sets one; then they really happened, so the
+    -- next move to Negotiate, and a changed Campaign date there, leaves them dated
+    perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+    if coalesce(((select on_date = today - 17 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home') and (select on_date is null from public.timeline_steps where timeline_id = t19 and title = addr)
+      and not exists (select 1 from public.timeline_steps where timeline_id = t19 and after_campaign)), false) then out := out || 'back to campaign: the steps counted from its start have their days, those from its end wait for one; '; else bad := bad + 1; out := out || 'BACK TO CAMPAIGN: THE STEPS COUNTED FROM ITS START HAVE THEIR DAYS, THOSE FROM ITS END WAIT FOR ONE IS WRONG; '; end if;
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 2, 'ends_on', today + 12)));
+    perform set_config('request.jwt.claims', eight_c, true);
+    j := public.vendor_timeline_read(p19);
+    perform set_config('request.jwt.claims', agent, true);
+    if coalesce(((select count(*) = 1 from jsonb_array_elements(j->'stages') s, jsonb_array_elements(s->'steps') y where y->>'title' = addr and y->>'on_date' = (today + 12)::text and y->>'at_time' in ('11am', '4pm'))
+      and (select on_date = today + 1 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home')), false) then out := out || 'back in campaign and dated again: every step takes its day, and the seller reads the date and time; '; else bad := bad + 1; out := out || 'BACK IN CAMPAIGN AND DATED AGAIN: EVERY STEP TAKES ITS DAY, AND THE SELLER READS THE DATE AND TIME IS WRONG; '; end if;
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today - 5)));
+    perform public.agent_timeline_move(t19, 6, null, null);
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today - 6)));
+    if coalesce(((select on_date = today - 6 from public.timeline_steps where timeline_id = t19 and title = addr)), false) then out := out || 'at negotiate again: steps that were on the home in campaign follow its dates as before; '; else bad := bad + 1; out := out || 'AT NEGOTIATE AGAIN: STEPS THAT WERE ON THE HOME IN CAMPAIGN FOLLOW ITS DATES AS BEFORE IS WRONG; '; end if;
+  end loop;
+  -- one segment added at Negotiate: its Campaign steps have no date, the ones already there are untouched; with Campaign's end ahead, the
+  -- steps still to come keep theirs. Taken back below Campaign, they wait until Campaign is entered again
+  insert into public.properties (address) values ('RB 63 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today - 5)));
+  perform public.agent_timeline_move(t19, 6, null, null);
+  select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into x from public.timeline_steps q where q.timeline_id = t19;
+  perform public.agent_timeline_segment(t19, 'auction', true);
+  if coalesce((x = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.timeline_steps q where q.timeline_id = t19 and q.segment is distinct from 'auction')
+    and (select count(*) = 10 and bool_and(on_date is null) from public.timeline_steps where timeline_id = t19 and segment = 'auction' and stage = 5)), false) then out := out || 'a segment added at negotiate: its campaign steps have no date, the steps already there are untouched; '; else bad := bad + 1; out := out || 'A SEGMENT ADDED AT NEGOTIATE: ITS CAMPAIGN STEPS HAVE NO DATE, THE STEPS ALREADY THERE ARE UNTOUCHED IS WRONG; '; end if;
+  perform public.agent_timeline_segment(t19, 'auction', false);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today + 9)));
+  perform public.agent_timeline_segment(t19, 'auction', true);
+  if coalesce(((select count(*) = 10 and count(on_date) = 2 and bool_and(on_date is null or on_date = today + 9 or on_date = today + 5) from public.timeline_steps where timeline_id = t19 and segment = 'auction' and stage = 5)), false) then out := out || 'a segment added at negotiate with campaign''s end ahead: the steps after today keep their dates; '; else bad := bad + 1; out := out || 'A SEGMENT ADDED AT NEGOTIATE WITH CAMPAIGN''S END AHEAD: THE STEPS AFTER TODAY KEEP THEIR DATES IS WRONG; '; end if;
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today)));
+  perform public.agent_timeline_move(t19, 4, 'Rb off the market for now', null);
+  if coalesce(((select bool_and(on_date is null) from public.timeline_steps where timeline_id = t19 and segment = 'auction' and stage = 5)), false) then out := out || 'back below campaign: the steps added after it stopped still have no date; '; else bad := bad + 1; out := out || 'BACK BELOW CAMPAIGN: THE STEPS ADDED AFTER IT STOPPED STILL HAVE NO DATE IS WRONG; '; end if;
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today + 5, 'ends_on', today + 33)));
+  perform public.agent_timeline_move(t19, 5, null, null);
+  if coalesce(((select on_date = today + 33 from public.timeline_steps where timeline_id = t19 and title = 'Auction day') and (select on_date = today + 3 from public.timeline_steps where timeline_id = t19 and segment = 'auction' and title = 'First open home')), false) then out := out || 'into campaign again: they take their days; '; else bad := bad + 1; out := out || 'INTO CAMPAIGN AGAIN: THEY TAKE THEIR DAYS IS WRONG; '; end if;
+  -- a home still in Campaign: a swap dates every step as before, days gone by and today too
+  insert into public.properties (address) values ('RB 64 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today)));
+  perform public.agent_timeline_whole(t19, 'larger');
+  if coalesce(((select count(*) = 10 and count(on_date) = 10 and not bool_or(after_campaign) from public.timeline_steps where timeline_id = t19 and segment = 'auction' and stage = 5)
+    and (select on_date = today from public.timeline_steps where timeline_id = t19 and title = 'Auction day') and (select on_date = today - 17 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home')), false) then out := out || 'in campaign: a swap dates every step as before; '; else bad := bad + 1; out := out || 'IN CAMPAIGN: A SWAP DATES EVERY STEP AS BEFORE IS WRONG; '; end if;
   -- at Conditions (sold on it): Clear all steps, and taking the segment off, only untie the run; it stays as it ran
   insert into public.properties (address) values ('RB 40 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;

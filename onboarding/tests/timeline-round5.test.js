@@ -142,14 +142,27 @@ let B = null;
   await seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }]]);
   d = await db(); all.push(d);
   expect(ST(d, 5).ends_on === day(0) && RUN(d).method === 'auction' && RUN(d).starts_on === day(0) && !RUN(d).finish_at && !RUN(d).finish_basis, 'a swap at Negotiate at 7am: no auction this morning: ' + JSON.stringify(RUNS(d)));
+  // nor does any of the new template's Campaign steps carry a day: on Tim's list with no date, and no "Auction day" date or time to the
+  // seller, on the page or in what it reads; not after Campaign's end is set again either; back in Campaign they are dated again
+  const camp = d => d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.stage === 5 && x.segment === 'auction');
+  const noDay = async w => { d = await db(); expect(camp(d).length === 10 && camp(d).every(x => !x.on_date), w + ': the auction steps have no date: ' + JSON.stringify(camp(d).map(x => [x.title, x.on_date])));
+    await asSeller(); const s = await rpc('vendor_timeline_read', { p_property: P1 }); const st = ((s.data || {}).stages || []).find(z => z.stage === 5), a = ((st || {}).steps || []).find(z => z.title === 'Auction day');
+    expect(!s.err && a && !a.on_date && a.at_time === '' && st.steps.every(z => z.on_date || !z.at_time), w + ': the seller reads Auction day with no date or time: ' + JSON.stringify(st && st.steps));
+    const li = await p.$$eval('.tl-vsteps li', e => e.map(z => z.textContent.replace(/\s+/g, ' ').trim()).filter(z => /Auction day/.test(z))); expect(li.length === 1 && li[0] === 'Auction day', w + ': the page shows it bare: ' + JSON.stringify(li)); out.auctionStep = li;
+    await asTim(); };
+  await noDay('a swap at Negotiate at 7am');
   const end5 = v => ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, ends_on: v }], p_target: null }];
   await seq([end5(null), end5(day(0))]);
   d = await db(); expect(!RUN(d).finish_at, 'at Negotiate at 7am: Campaign\'s end set to today proposes no auction today: ' + JSON.stringify(RUN(d)));
   await seq([end5(null), end5(day(9))]);
   d = await db(); expect(RUN(d).finish_at && RUN(d).finish_basis === 'proposed', 'at Negotiate: an end still ahead proposes its finish');
+  expect(camp(d).find(x => x.title === 'Auction day').on_date === day(9), 'at Negotiate: an end still ahead dates Auction day');
   await seq([end5(null), end5(day(0))]);
+  await noDay('at Negotiate, Campaign\'s end set to today');
   await asSeller(); r = await rpc('vendor_timeline_read', { p_property: P1 }); const nt = ((r.data || {}).methods || []).find(m => !m.ended_on);
   expect(!r.err && nt && nt.method === 'auction' && !nt.finish_at, 'a swap at Negotiate at 7am: the seller reads an auction with no date: ' + JSON.stringify(nt));
+  await asTim(); await seq([['agent_timeline_move', { p_timeline: tid, p_to: 5, p_reason: 'The offer fell over', p_sign: null }], end5(day(12))]);
+  d = await db(); expect(camp(d).every(x => x.on_date) && camp(d).find(x => x.title === 'Auction day').on_date === day(12), 'back in Campaign, dated again: ' + JSON.stringify(camp(d).map(x => [x.title, x.on_date])));
   for (const end of [day(10), null]) {
     tid = await fresh();
     await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: null, p_sign: null }], ['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }],

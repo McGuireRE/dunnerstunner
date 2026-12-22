@@ -98,6 +98,7 @@ create table public.timeline_steps (
   tpl_day integer check (tpl_day is null or tpl_day between -400 and 400),
   tpl_from text check (tpl_from is null or tpl_from in ('start', 'end')),
   edited boolean not null default false,
+  after_campaign boolean not null default false,  -- a Campaign step a template put in once the campaign had stopped (timeline_segment_put)
   position integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -403,13 +404,17 @@ end $$;
 
 -- date a stage's template steps from its bar, after its start or end changed: each step from a template that Tim hasn't ticked or changed
 -- takes its day from the start or the end again (a stretched end takes the end-counted steps with it). A stage with no start (or no end,
--- for the steps counted from the end) leaves them with no date: a grey ghost carries none.
+-- for the steps counted from the end) leaves them with no date: a grey ghost carries none. A Campaign step put in after the campaign
+-- stopped (after_campaign) takes only a day still to come while the home is at Negotiate or later: today or earlier, it never happened.
 create function public.timeline_date_steps(p_timeline uuid, p_stage int) returns void language sql security definer set search_path = public as $$
-  update public.timeline_steps x set on_date = timeline_step_day(x.stage, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from)
-    from public.timeline_stages s
-    where x.timeline_id = p_timeline and s.timeline_id = p_timeline and s.stage = x.stage and x.stage = p_stage
-      and x.done_at is null and x.tpl_day is not null and not x.edited
-      and x.on_date is distinct from timeline_step_day(x.stage, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from) $$;
+  update public.timeline_steps x set on_date = v.d
+    from (select y.id, case when y.after_campaign and t.stage >= 6 and a.d <= timeline_today() then null else a.d end as d
+        from public.timeline_steps y
+          join public.timeline_stages s on s.timeline_id = y.timeline_id and s.stage = y.stage
+          join public.property_timelines t on t.id = y.timeline_id
+          cross join lateral (select timeline_step_day(y.stage, s.starts_on, s.ends_on, y.tpl_day, y.tpl_from) as d) a
+        where y.timeline_id = p_timeline and y.stage = p_stage and y.done_at is null and y.tpl_day is not null and not y.edited) v
+    where x.id = v.id and x.on_date is distinct from v.d $$;
 
 -- a bar moved by p_days: Tim's own steps and the ones he changed move with it (template steps take their day from the bar instead)
 create function public.timeline_shift_steps(p_timeline uuid, p_stage int, p_days int) returns void language sql security definer set search_path = public as $$
@@ -495,9 +500,11 @@ create function public.timeline_run_start(p_timeline uuid, p_day date, p_new boo
   select case when p_day is null then null else greatest(p_day, e.last_end + 1, case when p_new and e.last_end is not null then public.timeline_today() end) end
     from (select max(ended_on) last_end from public.timeline_methods where timeline_id = p_timeline) e $$;
 
--- put a segment's steps (and its sale method, when the campaign has none running) on a timeline
+-- put a segment's steps (and its sale method, when the campaign has none running) on a timeline. From Negotiate on the campaign has
+-- stopped, so a Campaign step put in now that would land today or earlier (an "Auction day" counted from an end the move set to today) never
+-- happened: it stays on Tim's list with no date. One landing after today keeps its date
 create function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
-declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int; so date;
+declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int; so date; dy date; late boolean;
 begin
   select * into g from public.timeline_templates where key = p_key and kind = 'segment' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
@@ -508,10 +515,12 @@ begin
     st := public.timeline_int(s->'stage', 1, 9, 'Each step sits in one of the nine stages');
     sd := public.timeline_int(s->'day', -400, 400, 'A step''s day is a whole number of days, up to 400');
     select * into sr from public.timeline_stages where timeline_id = t.id and stage = st;
-    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, position, created_by)
-      values (t.id, st, left(btrim(s->>'title'), 200), timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'),
+    dy := timeline_step_day(st, sr.starts_on, sr.ends_on, sd, s->>'from'); late := st = 5 and t.stage >= 6;
+    if late and dy <= timeline_today() then dy := null; end if;
+    insert into public.timeline_steps (timeline_id, stage, title, on_date, at_time, hidden, segment, tpl_day, tpl_from, after_campaign, position, created_by)
+      values (t.id, st, left(btrim(s->>'title'), 200), dy,
         left(coalesce(s->>'time', ''), 20), coalesce(public.timeline_bool(s->'hidden', 'Hide from seller is on or off'), false) and st between 3 and 8,
-        p_key, sd, coalesce(s->>'from', 'start'), n, p_by);
+        p_key, sd, coalesce(s->>'from', 'start'), late, n, p_by);
     n := n + 1;
   end loop;
   m := g.method->>'method';
@@ -677,6 +686,13 @@ begin
     update public.timeline_stages set ends_on = null, end_confirmed = false, starts_on = case when nostart then td else starts_on end,
         start_confirmed = start_confirmed or coalesce(nostart, false)
       where timeline_id = t.id and stage = p_to;
+    -- back to Campaign or earlier: the campaign is to run (again), so the Campaign steps a template put in after it stopped are ordinary
+    -- steps from here. Back onto Campaign they take their days now; back below it, when Campaign is dated or entered
+    if t.stage >= 6 and p_to <= 5 then
+      update public.timeline_steps x set after_campaign = false,
+          on_date = case when p_to = 5 and x.done_at is null and x.tpl_day is not null and not x.edited then timeline_step_day(5, s.starts_on, s.ends_on, x.tpl_day, x.tpl_from) else x.on_date end
+        from public.timeline_stages s where x.timeline_id = t.id and x.after_campaign and s.timeline_id = t.id and s.stage = 5;
+    end if;
     if nostart then perform public.timeline_date_steps(t.id, p_to); end if;
     -- back onto Campaign, dated just now: a running method with no start (a jump over Campaign cleared both) takes Campaign's, so a later
     -- withdrawal ends it as it ran
@@ -1107,7 +1123,7 @@ end $$;
 -- date, even Tim's own or changed ones that kept theirs. With "No date yet" (rule 12), a stage after where the home is whose unconfirmed
 -- date has gone by (it ran before a withdrawal) reads as a grey ghost too: never "from around" a day already past. Its dates stay stored.
 -- At Conditions with an accepted offer, a Settle whose unconfirmed start has gone by loses only that start, and the day of any step not
--- done that has gone by: an end today or still to come (the settlement date) and the other steps' days stay
+-- done that has gone by: an end today or still to come (the settlement date) and the other steps' days stay. A step with no date shows no time
 create function public.vendor_timeline_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t public.property_timelines; acc boolean; p public.properties;
 begin
@@ -1125,7 +1141,7 @@ begin
         'happened', s.stage <= t.stage, 'by_offer', s.stage in (7, 8) and not acc,
         'steps', (select coalesce(jsonb_agg(jsonb_build_object('title', x.title,
               'on_date', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost or lx.gone then null else x.on_date end,
-              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost or lx.gone then '' else x.at_time end, 'done', x.done_at is not null)
+              'at_time', case when x.stage = 6 or (x.stage in (7, 8) and not acc) or g.ghost or lx.gone or x.on_date is null then '' else x.at_time end, 'done', x.done_at is not null)
             order by x.on_date nulls last, x.position, x.created_at), '[]'::jsonb)
           from public.timeline_steps x cross join lateral (select l0.late and x.done_at is null and coalesce(x.on_date < timeline_today(), false) as gone) lx
           where x.timeline_id = t.id and x.stage = s.stage and not x.hidden)) order by s.stage), '[]'::jsonb)
