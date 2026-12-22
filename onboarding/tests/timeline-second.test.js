@@ -57,7 +57,7 @@ let B = null;
   await rpc('agent_timeline_stage_set', { p_timeline: await T(), p_stage: 4, p: { note: 'RB private' } });
   let v = await asked(); expect(st(v, 4).steps.length === 2 && !/RB own|RB private|Nurture|suggestion|comments/.test(JSON.stringify(v)) && v.stages.every(s => s.stage >= 3 && s.stage <= 8), 'Show the campaign holds nothing private');
   await as(OWNER); await no('agent_timeline_show', { p_property: P1 }, 'Agent only', 'Show the campaign, asked for by a seller'); await no('agent_timeline_steps_remove', { p_timeline: g.timeline.id, p_ids: [own.id] }, 'Agent only', 'removing steps, by a seller');
-  await no('agent_timeline_offer_fell', { p_timeline: g.timeline.id, p_to: 5 }, 'Agent only', 'an offer fell over, by a seller'); await as(null); await no('agent_timeline_show', { p_property: P1 }, 'Agent only', 'Show the campaign, signed out'); await as(TIM);
+  await no('agent_timeline_offer_fell', { p_timeline: g.timeline.id, p_to: 5 }, 'Agent only', 'an offer fell over, by a seller'); await no('agent_timeline_offer_fell_undo', { p_timeline: g.timeline.id }, 'Agent only', 'undoing it, by a seller'); await as(null); await no('agent_timeline_show', { p_property: P1 }, 'Agent only', 'Show the campaign, signed out'); await as(TIM);
 
   // ── 3. several steps off at once, and back ──
   const tid = await T(); await rpc('agent_timeline_step', { p_timeline: tid, p: { action: 'tick', id: step(g, 'First open home').id, done: true } });
@@ -79,6 +79,22 @@ let B = null;
   expect(g.accepted && g.accepted.settlement === day(50), 'the accepted offer is on Tim\'s page'); v = await asked(); expect(v.offer_accepted && st(v, 8).ends_on === day(50), 'and the seller reads its dates');
   const off = g.steps.filter(x => x.stage >= 7 && x.stage <= 8 && x.id !== keep.id && x.id !== keep2.id).map(x => x.id);
   await no('agent_timeline_offer_fell', { p_timeline: tid, p_to: 5, p_remove: [own.id] }, 'nothing was changed', 'a Preparation step among them'); await no('agent_timeline_offer_fell', { p_timeline: tid, p_to: 4, p_remove: off }, 'Choose Campaign or Negotiate', 'back to Preparation');
+  // a mistaken tap, put back exactly: with the steps off, and with none (an earlier batch of Tim's own then stays the one to put back)
+  await no('agent_timeline_offer_fell_undo', { p_timeline: tid }, 'no "Offer fell over" to undo', 'undoing one that never was');
+  await rpc('agent_timeline_steps_remove', { p_timeline: tid, p_ids: [own.id] }); await p.clock.setFixedTime(new Date(T0 + 20e3));
+  const whole = async () => { const x = await get(); delete x.timeline.updated_at; [x.stages, x.steps].forEach(l => l.forEach(o => { delete o.updated_at; delete o.old_offer; delete o._old_day; })); return JSON.stringify(x, (k, v) => v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort((a, b) => a[0] < b[0] ? -1 : 1)) : v); };
+  for (const ids2 of [off, []]) {
+    const w0 = await whole(), v0 = JSON.stringify(await asked()), n0 = (await db()).property_events.length;
+    await rpc('agent_timeline_offer_fell', { p_timeline: tid, p_to: ids2.length ? 5 : 6, p_remove: ids2, p_words: 'mis-tap' }); let y = await get();
+    expect(y.fell && y.fell.clean && y.fell.from === 7 && y.removed.steps === (ids2.length || 1) && y.removed.why === (ids2.length ? 'offer_fell' : 'removed'), 'it can be undone, and an earlier batch is not touched: ' + JSON.stringify([y.fell, y.removed]));
+    expect(JSON.stringify(await asked()) !== v0, 'the seller\'s page follows the fall'); r = await rpc('agent_timeline_offer_fell_undo', { p_timeline: tid });
+    expect(r.stage === 7 && await whole() === w0 && JSON.stringify(await asked()) === v0, 'it didn\'t fall over: Tim\'s page and the seller\'s are exactly as they were');
+    const ev2 = (await db()).property_events; expect(ev2.length === n0 + 2 && /didn't fall over/.test(ev2[ev2.length - 1].detail.reason) && ev2[ev2.length - 1].detail.to === 7, 'and the move back is written');
+  }
+  { const keep0 = await db(); await rpc('agent_timeline_offer_fell', { p_timeline: tid, p_to: 5, p_remove: off }); await rpc('agent_timeline_step', { p_timeline: tid, p: { action: 'add', stage: 5, title: 'RB since' } });
+    await no('agent_timeline_offer_fell_undo', { p_timeline: tid }, 'has changed since', 'undoing it after another change'); let y = await get(); expect(y.fell && !y.fell.clean && y.timeline.stage === 5, 'refused, and nothing changed');
+    r = await rpc('agent_timeline_steps_restore', { p_timeline: tid }); expect(r.restored === off.length && !(await get()).fell, 'the steps still go back');
+    await p.evaluate(x => localStorage.setItem('mockdb', JSON.stringify(x)), keep0); await p.reload(); await p.waitForTimeout(400); }
   await p.clock.setFixedTime(new Date(T0 + 60e3)); const offerBefore = JSON.stringify((await db()).offer_agreements);
   r = await rpc('agent_timeline_offer_fell', { p_timeline: tid, p_to: 5, p_remove: off, p_words: 'finance declined', p_file_live: true }); out.fell = r;
   expect(r.stage === 5 && r.removed === off.length && r.kept === 2 && r.file && r.file.to === 'live', 'the answer says what was done: ' + JSON.stringify(r));

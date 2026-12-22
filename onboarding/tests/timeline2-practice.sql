@@ -19,7 +19,7 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; 
   fns_before text; trg_before text; pol_before text; sig_before text; ags_before text; offers_before text; props_before text; pev_before int; steps_before text; acl_before text;
   same_before text; same_after text; seg_now text;
   changed text[] := array['timeline_signs', 'timeline_suggestion', 'timeline_segment_put', 'agent_timeline_move', 'timeline_json', 'agent_timeline_from_schedule', 'vendor_timeline_read'];
-  made text[] := array['timeline_step_redated', 'timeline_seller_view', 'timeline_steps_off', 'agent_timeline_show', 'agent_timeline_steps_remove', 'agent_timeline_steps_restore', 'agent_timeline_offer_fell'];
+  made text[] := array['timeline_step_redated', 'timeline_seller_view', 'timeline_steps_off', 'agent_timeline_show', 'agent_timeline_steps_remove', 'agent_timeline_steps_restore', 'agent_timeline_offer_fell', 'agent_timeline_offer_fell_undo', 'timeline_state', 'timeline_fell_clean'];
   a1 uuid; a2 uuid; a3 uuid; a4 uuid; a5 uuid; a6 uuid; a7 uuid; ta1 uuid; ta2 uuid; ta3 uuid; ta4 uuid; ta5 uuid; ta6 uuid; ta7 uuid;
   p uuid; t uuid; p2 uuid; t2 uuid; ag uuid; s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; ids uuid[]; homes uuid[] := '{}'; snap jsonb; o1 uuid; o2 uuid; g1 text;
 begin
@@ -144,14 +144,16 @@ begin
 -- over". Written and tested on the local stand-in only (tests/timeline2-rollback.js); NOT applied. Needs 073.
 --
 -- Additive. Nothing is dropped; no policy, signed record, agreement, offer, sent appraisal or file stage (properties.stage) changes.
---   property_timelines   two new columns: removed_batch (the last batch of steps taken off, for "Put them back") and offer_fell_at (when an
+--   property_timelines   two new columns: removed_batch (the last batch of (the last batch of steps taken off, for "Put them back", and what
+--                        an "Offer fell over" changed, for "It didn't fall over") and offer_fell_at (when an
 --                        accepted offer fell over: what was accepted, offered or marked under offer before it no longer counts here).
 --   timeline_steps       one new column: old_offer (its day belongs to an offer that fell over, so the seller never reads it), cleared by a
 --                        small trigger the moment the step gets another day.
 --   replaced, each from its 073 body, same arguments and grants: timeline_signs, timeline_suggestion, timeline_segment_put, timeline_json,
 --                        agent_timeline_move, agent_timeline_from_schedule, vendor_timeline_read (its checks as they were; its body is now
 --                        the internal timeline_seller_view, the one rule for what a seller may see).
---   new, Tim only:       agent_timeline_show, agent_timeline_steps_remove, agent_timeline_steps_restore, agent_timeline_offer_fell.
+--   new, Tim only:       agent_timeline_show, agent_timeline_steps_remove, agent_timeline_steps_restore, agent_timeline_offer_fell,
+--                        agent_timeline_offer_fell_undo.
 --   agent_set_stage (009) is called, never changed.
 -- Stage 4 keeps its number; its name lives in the page (src/timeline-core.js). A home 073 put at stage 4 with no countersigned agreement
 -- goes back to Appraise (section 6), with no property_events row, so a file that could be removed still can be.
@@ -380,6 +382,19 @@ begin
   return jsonb_build_object('ok', true, 'stage', p_to);
 end $$;
 
+-- everything on a timeline that a change can touch, as one value (the kept batch and the "last changed" times aside), always in UTC so that
+-- two sessions write the same moment the same way. Internal
+create function public.timeline_state(p_timeline uuid) returns jsonb language sql stable security definer set search_path = public set timezone = 'UTC' as $$
+  select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at}'::text[],
+    'stages', (select jsonb_agg(to_jsonb(s) - 'updated_at' order by s.stage) from public.timeline_stages s where s.timeline_id = t.id),
+    'steps', (select coalesce(jsonb_agg(to_jsonb(x) - 'updated_at' order by x.id), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
+    'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id))
+  from public.property_timelines t where t.id = p_timeline $$;
+-- can "Offer fell over" still be put back exactly: nothing on the timeline has changed since, and no new offer has been accepted. Internal
+create function public.timeline_fell_clean(t public.property_timelines) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(t.removed_batch->'fell'->>'after' = md5(timeline_state(t.id)::text), false)
+    and not exists (select 1 from public.offer_agreements g where g.property_id = t.property_id and g.accepted_at > t.offer_fell_at) $$;
+
 -- 073's, with the last batch's size in place of the batch itself, and an accepted offer only while it hasn't fallen over
 create or replace function public.timeline_json(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -397,7 +412,10 @@ create or replace function public.timeline_json(t public.property_timelines) ret
       from public.agreements a where a.property_id = t.property_id and a.status = 'countersigned' and timeline_in_cycle(t.property_id, a.created_at)
         and timeline_len(a.config->'schedule'->'phases') >= 3
       order by a.countersigned_at desc limit 1),
-    'removed', case when t.removed_batch is not null then jsonb_build_object('at', t.removed_batch->'at', 'why', t.removed_batch->'why', 'steps', timeline_len(t.removed_batch->'steps')) end,
+    'removed', case when coalesce(timeline_len(t.removed_batch->'steps'), 0) > 0 then jsonb_build_object('at', t.removed_batch->'at', 'why', t.removed_batch->'why', 'steps', timeline_len(t.removed_batch->'steps')) end,
+    -- "It didn't fall over": what it would put back, and clean while nothing on the timeline has changed since
+    'fell', case when t.removed_batch ? 'fell' then jsonb_build_object('at', t.removed_batch->'fell'->'at', 'from', t.removed_batch->'fell'->'from', 'to', t.removed_batch->'fell'->'to',
+      'file', t.removed_batch->'fell'->'file', 'clean', timeline_fell_clean(t)) end,
     'accepted', (select jsonb_build_object('agreement_date', g.agreement_date, 'accepted_at', g.accepted_at, 'settlement', g.terms->'settlement')
       from public.offer_agreements g where g.property_id = t.property_id and timeline_in_cycle(t.property_id, g.accepted_at)
         and g.accepted_at > coalesce(t.offer_fell_at, '-infinity'::timestamptz) order by g.accepted_at desc limit 1))
@@ -571,7 +589,7 @@ begin
   t := public.timeline_take(p_timeline);
   b := t.removed_batch;
   if b is null or coalesce(public.timeline_len(b->'steps'), 0) = 0 then raise exception 'There are no removed steps to put back'; end if;
-  gone := b ? 'offer_gone';
+  gone := b->>'why' = 'offer_fell' or coalesce((b->>'at')::timestamptz < t.offer_fell_at, false);
   insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps,
       e || case when gone and e->'stage' in ('7'::jsonb, '8'::jsonb) and e->'on_date' <> 'null'::jsonb then '{"old_offer": true}'::jsonb else '{}'::jsonb end)).*
     from jsonb_array_elements(b->'steps') e;
@@ -588,9 +606,11 @@ end $$;
 -- seller never reads it); the segments that hold only Conditions and Settle steps come off the list, so a template can go on afresh. The
 -- accepted offer's own record is not touched: offer_fell_at says it no longer counts here. p_file_live: the file, when it is marked Under
 -- offer, also goes back to On the market through agent_set_stage (009), which changes the stage and writes the file's and the agreement's
--- history, and nothing else: no email, no change to the agreement. Tim's own words stay on the timeline's move.
+-- history, and nothing else: no email, no change to the agreement. Tim's own words stay on the timeline's move. A batch taken off earlier by
+-- "Remove several" is not this offer's: with no steps chosen it stays the one "Put them back" gives. What was there before is kept beside
+-- the batch ('fell'), for agent_timeline_offer_fell_undo.
 create function public.agent_timeline_offer_fell(p_timeline uuid, p_to int, p_remove uuid[] default '{}', p_words text default null, p_file_live boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; ps text; w text := btrim(coalesce(p_words, '')); ids uuid[] := coalesce(p_remove, '{}'); segs text[]; n int := 0; kept int; fil jsonb;
+declare t public.property_timelines; ps text; w text := btrim(coalesce(p_words, '')); ids uuid[] := coalesce(p_remove, '{}'); segs text[]; n int := 0; kept int; fil jsonb; was jsonb; batch jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   -- the file first, then its timeline: the order everything else takes them in
@@ -601,6 +621,7 @@ begin
   if length(w) > 200 then raise exception 'Keep the words short (up to 200 letters)'; end if;
   if exists (select 1 from unnest(ids) i where not exists (select 1 from public.timeline_steps s where s.timeline_id = t.id and s.id = i and s.stage in (7, 8))) then
     raise exception 'One of those steps isn''t a Conditions or Settle step on this timeline, so nothing was changed'; end if;
+  was := public.timeline_state(t.id); batch := t.removed_batch - 'fell'; if batch = '{}'::jsonb then batch := null; end if;
   -- first, so nothing that pointed to this offer is suggested again
   update public.property_timelines set offer_fell_at = now() where id = t.id;
   if coalesce(p_file_live, false) and ps <> 'live' then
@@ -614,14 +635,44 @@ begin
   -- the steps before the move, so they are kept as they were (going back can take the day off a step)
   if cardinality(ids) > 0 then n := public.timeline_steps_off(t.id, ids, 'offer_fell', segs); end if;
   perform public.agent_timeline_move(t.id, p_to, 'Offer fell over' || case when w <> '' then ': ' || w else '' end, null);
-  update public.property_timelines x set removed_batch = x.removed_batch || '{"offer_gone": true}'::jsonb,
-      segments = coalesce((select array_agg(k order by o) from unnest(x.segments) with ordinality as u(k, o) where not (k = any (segs))), '{}')
+  update public.property_timelines x set segments = coalesce((select array_agg(k order by o) from unnest(x.segments) with ordinality as u(k, o) where not (k = any (segs))), '{}')
     where x.id = t.id;
   update public.timeline_stages set starts_on = null, ends_on = null, start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage in (7, 8);
   update public.timeline_steps set on_date = case when done_at is null then null else on_date end, old_offer = done_at is not null and on_date is not null
     where timeline_id = t.id and stage in (7, 8);
   get diagnostics kept = row_count;
+  update public.property_timelines x set removed_batch = coalesce(x.removed_batch - 'fell', '{}'::jsonb) || jsonb_build_object('fell', jsonb_build_object('at', now(), 'by', public.timeline_me(),
+      'from', t.stage, 'to', p_to, 'file', fil, 'before', was, 'batch', batch, 'after', md5(public.timeline_state(t.id)::text)))
+    where x.id = t.id;
   return jsonb_build_object('ok', true, 'stage', p_to, 'removed', n, 'kept', kept, 'file', fil);
+end $$;
+
+-- "It didn't fall over: put it all back": a mistaken tap undone exactly. The stage and when it got there, the target, the stage dates, every
+-- step with its day, the segments, the runs of the sale method, "Not yet", offer_fell_at and any batch kept before it are as they were. Only
+-- while nothing on the timeline has changed since (and no new offer has been accepted): otherwise refused, all or nothing, and "Put them
+-- back" still gives the steps. The move is written as an event like any other. The file's own stage is not touched: the page says to check it
+create function public.agent_timeline_offer_fell_undo(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines; o public.property_timelines; f jsonb; b jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline);
+  f := t.removed_batch->'fell'; b := f->'before';
+  if b is null then raise exception 'There is no "Offer fell over" to undo here'; end if;
+  if not public.timeline_fell_clean(t) then raise exception 'The timeline has changed since, so it can''t all be put back as it was. Nothing was changed. You can still put the steps back, and move the stage yourself'; end if;
+  delete from public.timeline_steps where timeline_id = t.id;
+  delete from public.timeline_methods where timeline_id = t.id;
+  delete from public.timeline_stages where timeline_id = t.id;
+  insert into public.timeline_stages select (jsonb_populate_record(null::public.timeline_stages, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'stages') e;
+  insert into public.timeline_methods select (jsonb_populate_record(null::public.timeline_methods, e)).* from jsonb_array_elements(b->'methods') e;
+  insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'steps') e;
+  o := jsonb_populate_record(null::public.property_timelines, b->'timeline');
+  update public.property_timelines set stage = o.stage, stage_at = o.stage_at, target_kind = o.target_kind, target_date = o.target_date, open_ended = o.open_ended, template_key = o.template_key,
+      segments = o.segments, snoozed = o.snoozed, offer_fell_at = o.offer_fell_at, removed_batch = nullif(f->'batch', 'null'::jsonb) where id = t.id;
+  if public.timeline_state(t.id) is distinct from b then raise exception 'It couldn''t all be put back as it was, so nothing was changed'; end if;
+  insert into public.property_events (property_id, actor, kind, detail)
+    values (t.property_id, public.timeline_me(), 'timeline_stage', jsonb_build_object('timeline', t.id, 'cycle', t.cycle, 'from', t.stage, 'to', o.stage, 'direction', 'forward',
+      'reason', 'The offer didn''t fall over: put back as it was', 'sign', null));
+  return jsonb_build_object('ok', true, 'stage', o.stage, 'file', f->'file');
 end $$;
 
 -- ── 6. Homes 073 put at stage 4 that are still being appraised ─────────────────
@@ -715,10 +766,11 @@ update public.timeline_templates set stages = '{4,5,6}', blurb = 'Preparation to
 -- ── 8. Grants ──────────────────────────────────────────────────────────────────
 -- the replaced functions keep theirs
 do $$ declare f text; begin
-  foreach f in array array['timeline_step_redated()', 'timeline_seller_view(public.property_timelines)', 'timeline_steps_off(uuid,uuid[],text,text[])'] loop
+  foreach f in array array['timeline_step_redated()', 'timeline_seller_view(public.property_timelines)', 'timeline_steps_off(uuid,uuid[],text,text[])', 'timeline_state(uuid)',
+      'timeline_fell_clean(public.property_timelines)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['agent_timeline_show(uuid)', 'agent_timeline_steps_remove(uuid,uuid[])', 'agent_timeline_steps_restore(uuid)', 'agent_timeline_offer_fell(uuid,integer,uuid[],text,boolean)'] loop
+  foreach f in array array['agent_timeline_show(uuid)', 'agent_timeline_steps_remove(uuid,uuid[])', 'agent_timeline_steps_restore(uuid)', 'agent_timeline_offer_fell(uuid,integer,uuid[],text,boolean)', 'agent_timeline_offer_fell_undo(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -736,6 +788,7 @@ end $$;$mig$;
   begin perform public.agent_timeline_steps_remove(ta1, '{}'); bad := bad + 1; out := out || 'A SELLER REMOVING STEPS WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) > 0 then out := out || 'a seller removing steps: refused; '; else bad := bad + 1; out := out || 'A SELLER REMOVING STEPS FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   begin perform public.agent_timeline_steps_restore(ta1); bad := bad + 1; out := out || 'A SELLER PUTTING STEPS BACK WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) > 0 then out := out || 'a seller putting steps back: refused; '; else bad := bad + 1; out := out || 'A SELLER PUTTING STEPS BACK FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   begin perform public.agent_timeline_offer_fell(ta1, 5); bad := bad + 1; out := out || 'A SELLER SAYING AN OFFER FELL OVER WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) > 0 then out := out || 'a seller saying an offer fell over: refused; '; else bad := bad + 1; out := out || 'A SELLER SAYING AN OFFER FELL OVER FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  begin perform public.agent_timeline_offer_fell_undo(ta1); bad := bad + 1; out := out || 'A SELLER SAYING IT DIDN''T WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) > 0 then out := out || 'a seller saying it didn''t: refused; '; else bad := bad + 1; out := out || 'A SELLER SAYING IT DIDN''T FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   perform set_config('request.jwt.claims', stranger, true);
   begin perform public.vendor_timeline_read(homes[1]); bad := bad + 1; out := out || 'A STRANGER READING THE SELLER''S PAGE WAS ALLOWED; '; exception when others then if position('Not found' in sqlerrm) > 0 then out := out || 'a stranger reading the seller''s page: refused; '; else bad := bad + 1; out := out || 'A STRANGER READING THE SELLER''S PAGE FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   begin perform public.agent_timeline_show(homes[1]); bad := bad + 1; out := out || 'A STRANGER ASKING FOR SHOW THE CAMPAIGN WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) > 0 then out := out || 'a stranger asking for show the campaign: refused; '; else bad := bad + 1; out := out || 'A STRANGER ASKING FOR SHOW THE CAMPAIGN FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
@@ -743,7 +796,7 @@ end $$;$mig$;
   begin perform public.agent_timeline_show(homes[1]); bad := bad + 1; out := out || 'SOMEONE SIGNED OUT ASKING FOR SHOW THE CAMPAIGN WAS ALLOWED; '; exception when others then if position('Agent only' in sqlerrm) > 0 then out := out || 'someone signed out asking for show the campaign: refused; '; else bad := bad + 1; out := out || 'SOMEONE SIGNED OUT ASKING FOR SHOW THE CAMPAIGN FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   begin perform public.vendor_timeline_read(homes[1]); bad := bad + 1; out := out || 'SOMEONE SIGNED OUT READING THE SELLER''S PAGE WAS ALLOWED; '; exception when others then if position('Not found' in sqlerrm) > 0 then out := out || 'someone signed out reading the seller''s page: refused; '; else bad := bad + 1; out := out || 'SOMEONE SIGNED OUT READING THE SELLER''S PAGE FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   if coalesce((not exists (select 1 from pg_proc q cross join lateral aclexplode(q.proacl) a where q.pronamespace = 'public'::regnamespace and q.proname = any (made) and (a.grantee = 0 or a.grantee = 'anon'::regrole))), false) then out := out || 'no new function is open to the public or signed out; '; else bad := bad + 1; out := out || 'NO NEW FUNCTION IS OPEN TO THE PUBLIC OR SIGNED OUT IS WRONG; '; end if;
-  if coalesce(((select string_agg(q.proname, ',' order by q.proname) from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (made) and has_function_privilege('authenticated', q.oid, 'execute')) = 'agent_timeline_offer_fell,agent_timeline_show,agent_timeline_steps_remove,agent_timeline_steps_restore'), false) then out := out || 'signed in, only the four for tim can be called; the inner ones by nobody; '; else bad := bad + 1; out := out || 'SIGNED IN, ONLY THE FOUR FOR TIM CAN BE CALLED; THE INNER ONES BY NOBODY IS WRONG; '; end if;
+  if coalesce(((select string_agg(q.proname, ',' order by q.proname) from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (made) and has_function_privilege('authenticated', q.oid, 'execute')) = 'agent_timeline_offer_fell,agent_timeline_offer_fell_undo,agent_timeline_show,agent_timeline_steps_remove,agent_timeline_steps_restore'), false) then out := out || 'signed in, only the five for tim can be called; the inner ones by nobody; '; else bad := bad + 1; out := out || 'SIGNED IN, ONLY THE FIVE FOR TIM CAN BE CALLED; THE INNER ONES BY NOBODY IS WRONG; '; end if;
   if coalesce(((select bool_and(q.prosecdef or q.proname = 'timeline_step_redated') and bool_and(coalesce(q.proconfig::text, '') like '%search_path=public%') from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (made))), false) then out := out || 'each new one runs as its owner with its search path set; '; else bad := bad + 1; out := out || 'EACH NEW ONE RUNS AS ITS OWNER WITH ITS SEARCH PATH SET IS WRONG; '; end if;
   perform set_config('request.jwt.claims', agent, true);
   if coalesce((public.agent_timeline_show(gen_random_uuid()) is null), false) then out := out || 'show the campaign: nothing where there is no timeline; '; else bad := bad + 1; out := out || 'SHOW THE CAMPAIGN: NOTHING WHERE THERE IS NO TIMELINE IS WRONG; '; end if;
@@ -815,14 +868,16 @@ end $$;$mig$;
 -- over". Written and tested on the local stand-in only (tests/timeline2-rollback.js); NOT applied. Needs 073.
 --
 -- Additive. Nothing is dropped; no policy, signed record, agreement, offer, sent appraisal or file stage (properties.stage) changes.
---   property_timelines   two new columns: removed_batch (the last batch of steps taken off, for "Put them back") and offer_fell_at (when an
+--   property_timelines   two new columns: removed_batch (the last batch of (the last batch of steps taken off, for "Put them back", and what
+--                        an "Offer fell over" changed, for "It didn't fall over") and offer_fell_at (when an
 --                        accepted offer fell over: what was accepted, offered or marked under offer before it no longer counts here).
 --   timeline_steps       one new column: old_offer (its day belongs to an offer that fell over, so the seller never reads it), cleared by a
 --                        small trigger the moment the step gets another day.
 --   replaced, each from its 073 body, same arguments and grants: timeline_signs, timeline_suggestion, timeline_segment_put, timeline_json,
 --                        agent_timeline_move, agent_timeline_from_schedule, vendor_timeline_read (its checks as they were; its body is now
 --                        the internal timeline_seller_view, the one rule for what a seller may see).
---   new, Tim only:       agent_timeline_show, agent_timeline_steps_remove, agent_timeline_steps_restore, agent_timeline_offer_fell.
+--   new, Tim only:       agent_timeline_show, agent_timeline_steps_remove, agent_timeline_steps_restore, agent_timeline_offer_fell,
+--                        agent_timeline_offer_fell_undo.
 --   agent_set_stage (009) is called, never changed.
 -- Stage 4 keeps its number; its name lives in the page (src/timeline-core.js). A home 073 put at stage 4 with no countersigned agreement
 -- goes back to Appraise (section 6), with no property_events row, so a file that could be removed still can be.
@@ -1051,6 +1106,19 @@ begin
   return jsonb_build_object('ok', true, 'stage', p_to);
 end $$;
 
+-- everything on a timeline that a change can touch, as one value (the kept batch and the "last changed" times aside), always in UTC so that
+-- two sessions write the same moment the same way. Internal
+create function public.timeline_state(p_timeline uuid) returns jsonb language sql stable security definer set search_path = public set timezone = 'UTC' as $$
+  select jsonb_build_object('timeline', to_jsonb(t) - '{removed_batch,updated_at}'::text[],
+    'stages', (select jsonb_agg(to_jsonb(s) - 'updated_at' order by s.stage) from public.timeline_stages s where s.timeline_id = t.id),
+    'steps', (select coalesce(jsonb_agg(to_jsonb(x) - 'updated_at' order by x.id), '[]'::jsonb) from public.timeline_steps x where x.timeline_id = t.id),
+    'methods', (select coalesce(jsonb_agg(to_jsonb(m) order by m.position), '[]'::jsonb) from public.timeline_methods m where m.timeline_id = t.id))
+  from public.property_timelines t where t.id = p_timeline $$;
+-- can "Offer fell over" still be put back exactly: nothing on the timeline has changed since, and no new offer has been accepted. Internal
+create function public.timeline_fell_clean(t public.property_timelines) returns boolean language sql stable security definer set search_path = public as $$
+  select coalesce(t.removed_batch->'fell'->>'after' = md5(timeline_state(t.id)::text), false)
+    and not exists (select 1 from public.offer_agreements g where g.property_id = t.property_id and g.accepted_at > t.offer_fell_at) $$;
+
 -- 073's, with the last batch's size in place of the batch itself, and an accepted offer only while it hasn't fallen over
 create or replace function public.timeline_json(t public.property_timelines) returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
@@ -1068,7 +1136,10 @@ create or replace function public.timeline_json(t public.property_timelines) ret
       from public.agreements a where a.property_id = t.property_id and a.status = 'countersigned' and timeline_in_cycle(t.property_id, a.created_at)
         and timeline_len(a.config->'schedule'->'phases') >= 3
       order by a.countersigned_at desc limit 1),
-    'removed', case when t.removed_batch is not null then jsonb_build_object('at', t.removed_batch->'at', 'why', t.removed_batch->'why', 'steps', timeline_len(t.removed_batch->'steps')) end,
+    'removed', case when coalesce(timeline_len(t.removed_batch->'steps'), 0) > 0 then jsonb_build_object('at', t.removed_batch->'at', 'why', t.removed_batch->'why', 'steps', timeline_len(t.removed_batch->'steps')) end,
+    -- "It didn't fall over": what it would put back, and clean while nothing on the timeline has changed since
+    'fell', case when t.removed_batch ? 'fell' then jsonb_build_object('at', t.removed_batch->'fell'->'at', 'from', t.removed_batch->'fell'->'from', 'to', t.removed_batch->'fell'->'to',
+      'file', t.removed_batch->'fell'->'file', 'clean', timeline_fell_clean(t)) end,
     'accepted', (select jsonb_build_object('agreement_date', g.agreement_date, 'accepted_at', g.accepted_at, 'settlement', g.terms->'settlement')
       from public.offer_agreements g where g.property_id = t.property_id and timeline_in_cycle(t.property_id, g.accepted_at)
         and g.accepted_at > coalesce(t.offer_fell_at, '-infinity'::timestamptz) order by g.accepted_at desc limit 1))
@@ -1242,7 +1313,7 @@ begin
   t := public.timeline_take(p_timeline);
   b := t.removed_batch;
   if b is null or coalesce(public.timeline_len(b->'steps'), 0) = 0 then raise exception 'There are no removed steps to put back'; end if;
-  gone := b ? 'offer_gone';
+  gone := b->>'why' = 'offer_fell' or coalesce((b->>'at')::timestamptz < t.offer_fell_at, false);
   insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps,
       e || case when gone and e->'stage' in ('7'::jsonb, '8'::jsonb) and e->'on_date' <> 'null'::jsonb then '{"old_offer": true}'::jsonb else '{}'::jsonb end)).*
     from jsonb_array_elements(b->'steps') e;
@@ -1259,9 +1330,11 @@ end $$;
 -- seller never reads it); the segments that hold only Conditions and Settle steps come off the list, so a template can go on afresh. The
 -- accepted offer's own record is not touched: offer_fell_at says it no longer counts here. p_file_live: the file, when it is marked Under
 -- offer, also goes back to On the market through agent_set_stage (009), which changes the stage and writes the file's and the agreement's
--- history, and nothing else: no email, no change to the agreement. Tim's own words stay on the timeline's move.
+-- history, and nothing else: no email, no change to the agreement. Tim's own words stay on the timeline's move. A batch taken off earlier by
+-- "Remove several" is not this offer's: with no steps chosen it stays the one "Put them back" gives. What was there before is kept beside
+-- the batch ('fell'), for agent_timeline_offer_fell_undo.
 create function public.agent_timeline_offer_fell(p_timeline uuid, p_to int, p_remove uuid[] default '{}', p_words text default null, p_file_live boolean default false) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; ps text; w text := btrim(coalesce(p_words, '')); ids uuid[] := coalesce(p_remove, '{}'); segs text[]; n int := 0; kept int; fil jsonb;
+declare t public.property_timelines; ps text; w text := btrim(coalesce(p_words, '')); ids uuid[] := coalesce(p_remove, '{}'); segs text[]; n int := 0; kept int; fil jsonb; was jsonb; batch jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   -- the file first, then its timeline: the order everything else takes them in
@@ -1272,6 +1345,7 @@ begin
   if length(w) > 200 then raise exception 'Keep the words short (up to 200 letters)'; end if;
   if exists (select 1 from unnest(ids) i where not exists (select 1 from public.timeline_steps s where s.timeline_id = t.id and s.id = i and s.stage in (7, 8))) then
     raise exception 'One of those steps isn''t a Conditions or Settle step on this timeline, so nothing was changed'; end if;
+  was := public.timeline_state(t.id); batch := t.removed_batch - 'fell'; if batch = '{}'::jsonb then batch := null; end if;
   -- first, so nothing that pointed to this offer is suggested again
   update public.property_timelines set offer_fell_at = now() where id = t.id;
   if coalesce(p_file_live, false) and ps <> 'live' then
@@ -1285,14 +1359,44 @@ begin
   -- the steps before the move, so they are kept as they were (going back can take the day off a step)
   if cardinality(ids) > 0 then n := public.timeline_steps_off(t.id, ids, 'offer_fell', segs); end if;
   perform public.agent_timeline_move(t.id, p_to, 'Offer fell over' || case when w <> '' then ': ' || w else '' end, null);
-  update public.property_timelines x set removed_batch = x.removed_batch || '{"offer_gone": true}'::jsonb,
-      segments = coalesce((select array_agg(k order by o) from unnest(x.segments) with ordinality as u(k, o) where not (k = any (segs))), '{}')
+  update public.property_timelines x set segments = coalesce((select array_agg(k order by o) from unnest(x.segments) with ordinality as u(k, o) where not (k = any (segs))), '{}')
     where x.id = t.id;
   update public.timeline_stages set starts_on = null, ends_on = null, start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage in (7, 8);
   update public.timeline_steps set on_date = case when done_at is null then null else on_date end, old_offer = done_at is not null and on_date is not null
     where timeline_id = t.id and stage in (7, 8);
   get diagnostics kept = row_count;
+  update public.property_timelines x set removed_batch = coalesce(x.removed_batch - 'fell', '{}'::jsonb) || jsonb_build_object('fell', jsonb_build_object('at', now(), 'by', public.timeline_me(),
+      'from', t.stage, 'to', p_to, 'file', fil, 'before', was, 'batch', batch, 'after', md5(public.timeline_state(t.id)::text)))
+    where x.id = t.id;
   return jsonb_build_object('ok', true, 'stage', p_to, 'removed', n, 'kept', kept, 'file', fil);
+end $$;
+
+-- "It didn't fall over: put it all back": a mistaken tap undone exactly. The stage and when it got there, the target, the stage dates, every
+-- step with its day, the segments, the runs of the sale method, "Not yet", offer_fell_at and any batch kept before it are as they were. Only
+-- while nothing on the timeline has changed since (and no new offer has been accepted): otherwise refused, all or nothing, and "Put them
+-- back" still gives the steps. The move is written as an event like any other. The file's own stage is not touched: the page says to check it
+create function public.agent_timeline_offer_fell_undo(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare t public.property_timelines; o public.property_timelines; f jsonb; b jsonb;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  t := public.timeline_take(p_timeline);
+  f := t.removed_batch->'fell'; b := f->'before';
+  if b is null then raise exception 'There is no "Offer fell over" to undo here'; end if;
+  if not public.timeline_fell_clean(t) then raise exception 'The timeline has changed since, so it can''t all be put back as it was. Nothing was changed. You can still put the steps back, and move the stage yourself'; end if;
+  delete from public.timeline_steps where timeline_id = t.id;
+  delete from public.timeline_methods where timeline_id = t.id;
+  delete from public.timeline_stages where timeline_id = t.id;
+  insert into public.timeline_stages select (jsonb_populate_record(null::public.timeline_stages, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'stages') e;
+  insert into public.timeline_methods select (jsonb_populate_record(null::public.timeline_methods, e)).* from jsonb_array_elements(b->'methods') e;
+  insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps, e || jsonb_build_object('updated_at', now()))).* from jsonb_array_elements(b->'steps') e;
+  o := jsonb_populate_record(null::public.property_timelines, b->'timeline');
+  update public.property_timelines set stage = o.stage, stage_at = o.stage_at, target_kind = o.target_kind, target_date = o.target_date, open_ended = o.open_ended, template_key = o.template_key,
+      segments = o.segments, snoozed = o.snoozed, offer_fell_at = o.offer_fell_at, removed_batch = nullif(f->'batch', 'null'::jsonb) where id = t.id;
+  if public.timeline_state(t.id) is distinct from b then raise exception 'It couldn''t all be put back as it was, so nothing was changed'; end if;
+  insert into public.property_events (property_id, actor, kind, detail)
+    values (t.property_id, public.timeline_me(), 'timeline_stage', jsonb_build_object('timeline', t.id, 'cycle', t.cycle, 'from', t.stage, 'to', o.stage, 'direction', 'forward',
+      'reason', 'The offer didn''t fall over: put back as it was', 'sign', null));
+  return jsonb_build_object('ok', true, 'stage', o.stage, 'file', f->'file');
 end $$;
 
 -- ── 6. Homes 073 put at stage 4 that are still being appraised ─────────────────
@@ -1386,10 +1490,11 @@ update public.timeline_templates set stages = '{4,5,6}', blurb = 'Preparation to
 -- ── 8. Grants ──────────────────────────────────────────────────────────────────
 -- the replaced functions keep theirs
 do $$ declare f text; begin
-  foreach f in array array['timeline_step_redated()', 'timeline_seller_view(public.property_timelines)', 'timeline_steps_off(uuid,uuid[],text,text[])'] loop
+  foreach f in array array['timeline_step_redated()', 'timeline_seller_view(public.property_timelines)', 'timeline_steps_off(uuid,uuid[],text,text[])', 'timeline_state(uuid)',
+      'timeline_fell_clean(public.property_timelines)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['agent_timeline_show(uuid)', 'agent_timeline_steps_remove(uuid,uuid[])', 'agent_timeline_steps_restore(uuid)', 'agent_timeline_offer_fell(uuid,integer,uuid[],text,boolean)'] loop
+  foreach f in array array['agent_timeline_show(uuid)', 'agent_timeline_steps_remove(uuid,uuid[])', 'agent_timeline_steps_restore(uuid)', 'agent_timeline_offer_fell(uuid,integer,uuid[],text,boolean)', 'agent_timeline_offer_fell_undo(uuid)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -1580,7 +1685,43 @@ end $$;$mig$ from '(update public\.timeline_templates set stages.*)-- ── 8\.
     if coalesce(((select segments @> '{conditions,settlement}' from public.property_timelines where id = t) and (select jsonb_agg(e - 'old_offer' order by e->>'id') from jsonb_array_elements(pg_temp.rb_steps(t)) e where e->>'stage' in ('7', '8')) = (select jsonb_agg(e - 'old_offer' order by e->>'id') from jsonb_array_elements(snap) e where e->>'stage' in ('7', '8'))), false) then out := out || 'all of them put back, with their segments on the list; '; else bad := bad + 1; out := out || 'ALL OF THEM PUT BACK, WITH THEIR SEGMENTS ON THE LIST IS WRONG; '; end if;
     raise exception 'rb undo' using errcode = 'RB001';
   exception when sqlstate 'RB001' then null; end;
-  s1 := (select id from public.timeline_steps where timeline_id = t and stage = 7 limit 1); perform public.agent_timeline_steps_remove(t, array[s1]);
+  -- a mistaken tap, undone exactly: with steps taken off, with none, and with an earlier batch of Tim's own kept through it
+  begin perform public.agent_timeline_offer_fell_undo(t); bad := bad + 1; out := out || 'UNDOING ONE THAT NEVER WAS WAS ALLOWED; '; exception when others then if position('no "Offer fell over" to undo' in sqlerrm) > 0 then out := out || 'undoing one that never was: refused; '; else bad := bad + 1; out := out || 'UNDOING ONE THAT NEVER WAS FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  s2 := (public.agent_timeline_step(t, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb own earlier', 'on_date', today - 2))->>'id')::uuid; perform public.agent_timeline_steps_remove(t, array[s2]);
+  update public.property_timelines set removed_batch = removed_batch || jsonb_build_object('at', now() - interval '1 minute'), stage_at = now() - interval '3 days', snoozed = 'rb-sign' where id = t;
+  select removed_batch into j2 from public.property_timelines where id = t;
+  select array_agg(id) into ids from public.timeline_steps where timeline_id = t and stage in (7, 8);
+  for i in 1..6 loop
+    -- to Campaign or Negotiate; all of the steps, some, none; the third pair with a home that has moved its file too
+    snap := public.timeline_state(t); perform set_config('request.jwt.claims', owner_c, true); x := public.vendor_timeline_read(p)::text; perform set_config('request.jwt.claims', agent, true); n := (select count(*) from public.property_events where property_id = p and kind = 'timeline_stage');
+    j := public.agent_timeline_offer_fell(t, case when i % 2 = 0 then 5 else 6 end, case when i <= 2 then ids when i <= 4 then ids[1:3] else null end, 'rb mis-tap');
+    j := public.agent_timeline_get(p);
+    if coalesce(((j->'fell'->>'clean')::boolean and (j->'fell'->>'from')::int = 8 and public.timeline_state(t) <> snap and (i <= 4 or (j->'removed'->>'why' = 'removed' and (j->'removed'->>'steps')::int = 1))
+      and (i <= 4 or (select removed_batch - 'fell' = j2 from public.property_timelines where id = t))), false) then out := out || 'fell over, and can be undone; with no steps chosen the earlier batch is not touched; '; else bad := bad + 1; out := out || 'FELL OVER, AND CAN BE UNDONE; WITH NO STEPS CHOSEN THE EARLIER BATCH IS NOT TOUCHED IS WRONG; '; end if;
+    j := public.agent_timeline_offer_fell_undo(t);
+    perform set_config('request.jwt.claims', owner_c, true); y := public.vendor_timeline_read(p)::text; perform set_config('request.jwt.claims', agent, true);
+    if coalesce(((j->>'stage')::int = 8 and public.timeline_state(t) = snap and x = y and (select removed_batch = j2 and offer_fell_at is null from public.property_timelines where id = t)), false) then out := out || 'undone: stage, dates, steps, segments, methods and the earlier batch exactly as they were, and the seller reads the same; '; else bad := bad + 1; out := out || 'UNDONE: STAGE, DATES, STEPS, SEGMENTS, METHODS AND THE EARLIER BATCH EXACTLY AS THEY WERE, AND THE SELLER READS THE SAME IS WRONG; '; end if;
+    if coalesce(((select count(*) from public.property_events where property_id = p and kind = 'timeline_stage') = n + 2 and (select (detail->>'to')::int = 8 and detail->>'direction' = 'forward' and detail->>'reason' like 'The offer didn''t fall over%' from public.property_events where property_id = p and kind = 'timeline_stage' order by id desc limit 1)), false) then out := out || 'and written as a move of its own; '; else bad := bad + 1; out := out || 'AND WRITTEN AS A MOVE OF ITS OWN IS WRONG; '; end if;
+    begin perform public.agent_timeline_offer_fell_undo(t); bad := bad + 1; out := out || 'UNDOING IT TWICE WAS ALLOWED; '; exception when others then if position('no "Offer fell over" to undo' in sqlerrm) > 0 then out := out || 'undoing it twice: refused; '; else bad := bad + 1; out := out || 'UNDOING IT TWICE FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  end loop;
+  begin
+    perform public.agent_timeline_offer_fell(t, 5, ids); perform set_config('timezone', 'Pacific/Auckland', true); if coalesce((public.timeline_fell_clean((select q from public.property_timelines q where q.id = t))), false) then out := out || 'the check reads the same in any time zone; '; else bad := bad + 1; out := out || 'THE CHECK READS THE SAME IN ANY TIME ZONE IS WRONG; '; end if;
+    perform public.agent_timeline_step(t, jsonb_build_object('action', 'tick', 'id', (select id from public.timeline_steps where timeline_id = t and stage = 5 limit 1), 'done', true)); snap := public.timeline_state(t);
+    begin perform public.agent_timeline_offer_fell_undo(t); bad := bad + 1; out := out || 'UNDOING IT AFTER A STEP WAS TICKED WAS ALLOWED; '; exception when others then if position('has changed since' in sqlerrm) > 0 then out := out || 'undoing it after a step was ticked: refused; '; else bad := bad + 1; out := out || 'UNDOING IT AFTER A STEP WAS TICKED FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+    if coalesce((public.timeline_state(t) = snap and not (public.agent_timeline_get(p)->'fell'->>'clean')::boolean and (public.agent_timeline_steps_restore(t)->>'restored')::int = cardinality(ids)), false) then out := out || 'a refusal changes nothing, and the steps can still be put back; '; else bad := bad + 1; out := out || 'A REFUSAL CHANGES NOTHING, AND THE STEPS CAN STILL BE PUT BACK IS WRONG; '; end if;
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
+  begin
+    perform public.agent_timeline_offer_fell(t, 5, ids); perform pg_temp.rb_offer(p, now() + interval '1 minute', (today + 90)::text);
+    begin perform public.agent_timeline_offer_fell_undo(t); bad := bad + 1; out := out || 'UNDOING IT ONCE A NEW OFFER IS ACCEPTED WAS ALLOWED; '; exception when others then if position('has changed since' in sqlerrm) > 0 then out := out || 'undoing it once a new offer is accepted: refused; '; else bad := bad + 1; out := out || 'UNDOING IT ONCE A NEW OFFER IS ACCEPTED FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
+  update public.property_timelines set removed_batch = null, snoozed = null where id = t; perform public.agent_timeline_offer_fell(t, 6, null); if coalesce((public.agent_timeline_get(p)->'removed' = 'null'::jsonb), false) then out := out || 'with nothing removed there is nothing to put back; '; else bad := bad + 1; out := out || 'WITH NOTHING REMOVED THERE IS NOTHING TO PUT BACK IS WRONG; '; end if;
+  begin perform public.agent_timeline_steps_restore(t); bad := bad + 1; out := out || 'PUTTING BACK STEPS WHEN NONE CAME OFF WAS ALLOWED; '; exception when others then if position('no removed steps' in sqlerrm) > 0 then out := out || 'putting back steps when none came off: refused; '; else bad := bad + 1; out := out || 'PUTTING BACK STEPS WHEN NONE CAME OFF FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end; perform public.agent_timeline_offer_fell_undo(t);
+  if coalesce(((select removed_batch is null from public.property_timelines where id = t)), false) then out := out || 'and none kept once it is undone; '; else bad := bad + 1; out := out || 'AND NONE KEPT ONCE IT IS UNDONE IS WRONG; '; end if;
+
+  s1 := (select id from public.timeline_steps where timeline_id = t and stage = 8 and on_date is not null order by position limit 1); perform public.agent_timeline_steps_remove(t, array[s1]);
+  update public.property_timelines set removed_batch = removed_batch || jsonb_build_object('at', now() - interval '1 minute') where id = t;
   j := public.agent_timeline_offer_fell(t, 6, null);
   if coalesce(((j->>'removed')::int = 0 and (j->>'kept')::int = 9 and j->'file' = 'null'::jsonb and (select stage from public.properties where id = p) = 'under_offer'), false) then out := out || 'nothing removed, and the file left under offer; '; else bad := bad + 1; out := out || 'NOTHING REMOVED, AND THE FILE LEFT UNDER OFFER IS WRONG; '; end if;
   if coalesce(((select detail->>'reason' from public.property_events where property_id = p and kind = 'timeline_stage' order by id desc limit 1) = 'Offer fell over'), false) then out := out || 'with no words of his, the reason is just that; '; else bad := bad + 1; out := out || 'WITH NO WORDS OF HIS, THE REASON IS JUST THAT IS WRONG; '; end if;
@@ -1591,7 +1732,10 @@ end $$;$mig$ from '(update public\.timeline_templates set stages.*)-- ── 8\.
     if coalesce((public.agent_timeline_get(p)->'suggestion' = 'null'::jsonb), false) then out := out || 'nor once that "not yet" has moved on to another sign; '; else bad := bad + 1; out := out || 'NOR ONCE THAT "NOT YET" HAS MOVED ON TO ANOTHER SIGN IS WRONG; '; end if;
     raise exception 'rb undo' using errcode = 'RB001';
   exception when sqlstate 'RB001' then null; end;
-  if coalesce(((select removed_batch->'offer_gone' = 'true'::jsonb and removed_batch->>'why' = 'removed' from public.property_timelines where id = t)), false) then out := out || 'steps taken off before it fell over carry that offer''s days too; '; else bad := bad + 1; out := out || 'STEPS TAKEN OFF BEFORE IT FELL OVER CARRY THAT OFFER''S DAYS TOO IS WRONG; '; end if;
+  begin
+    perform public.agent_timeline_steps_restore(t); if coalesce(((select old_offer = (on_date is not null) and on_date is not null from public.timeline_steps where id = s1)), false) then out := out || 'steps taken off before it fell over carry that offer''s days too: back for tim, never read by the seller; '; else bad := bad + 1; out := out || 'STEPS TAKEN OFF BEFORE IT FELL OVER CARRY THAT OFFER''S DAYS TOO: BACK FOR TIM, NEVER READ BY THE SELLER IS WRONG; '; end if;
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
   begin perform public.agent_timeline_offer_fell(t, 5); bad := bad + 1; out := out || 'THE SAME OFFER FALLING OVER TWICE WAS ALLOWED; '; exception when others then if position('once the home is at Conditions or Settle' in sqlerrm) > 0 then out := out || 'the same offer falling over twice: refused; '; else bad := bad + 1; out := out || 'THE SAME OFFER FALLING OVER TWICE FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   perform public.agent_timeline_move(t, 7, null, null); update public.properties set stage = 'sold' where id = p;
   begin perform public.agent_timeline_offer_fell(t, 5, null, null, true); bad := bad + 1; out := out || 'PUTTING BACK A FILE MARKED SOLD WAS ALLOWED; '; exception when others then if position('isn''t marked Under offer' in sqlerrm) > 0 then out := out || 'putting back a file marked sold: refused; '; else bad := bad + 1; out := out || 'PUTTING BACK A FILE MARKED SOLD FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;

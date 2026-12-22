@@ -1691,7 +1691,7 @@ tests/appraisal-validity-practice.sql, built from it), tests/appraisal-validity.
 tests/appraisal-expiry-dates.test.js (both rules on the page).
 
 ## 075_timeline_preparation.sql (The timeline, second pass, the database half, 23 December 2026; written and tested on the local stand-in only, NOT applied)
-Plan: onboarding/TIMELINE-2-PLAN.md. Needs 073. Additive: three columns, one small trigger, four functions for Tim, three internal ones;
+Plan: onboarding/TIMELINE-2-PLAN.md. Needs 073. Additive: three columns, one small trigger, five functions for Tim, five internal ones;
 seven of 073's functions replaced with the same arguments and grants. `agent_set_stage`, agreements, offers, signatures, policies and
 `properties.stage` are untouched.
 - Stage 4 is Preparation (the pre-marketing period; its number and the page's key `list` stay). `timeline_signs`: a drafted agreement and
@@ -1701,8 +1701,11 @@ seven of 073's functions replaced with the same arguments and grants. `agent_set
 - `property_timelines.offer_fell_at`: when an accepted offer last fell over. An `offer_agreements` row accepted at or before it no longer
   counts as accepted for the timeline (timeline_json's `accepted`, the seller's view). The offer's own record is never touched.
 - `property_timelines.removed_batch`: the last batch of steps taken off: {at, by, why 'removed' or 'offer_fell', steps [whole rows],
-  segments [keys that came off with them], offer_gone (an offer fell over since)}. timeline_json leaves it out and gives
-  `removed` {at, why, steps: how many} or null.
+  segments [keys that came off with them]}, with `fell` beside it after "Offer fell over": {at, by, from, to, file, before (the
+  whole timeline as it was: timeline_state), batch (the batch kept before it), after (the fingerprint of the timeline it left)}. With
+  no steps chosen, an earlier batch stays as it was. timeline_json leaves it out and gives `removed` {at, why, steps: how many} or null, and
+  `fell` {at, from, to, file, clean: nothing has changed since} or null. A batch taken off before the offer fell over (or by it) goes back
+  with old_offer on its dated Conditions and Settle steps.
 - `timeline_steps.old_offer`: its day belongs to an offer that fell over: Tim sees it, the seller never does (stages 7 and 8). The trigger
   `timeline_steps_redated` clears it when the step gets another day.
 - `timeline_seller_view(timeline)` (internal): the one rule for what a seller may see, 073's vendor_timeline_read body.
@@ -1715,6 +1718,9 @@ seven of 073's functions replaced with the same arguments and grants. `agent_set
   over: <words>"; those Conditions and Settle steps off, as a batch; both stages' dates cleared, with the days of the steps he keeps there (a
   ticked one keeps its day for him, old_offer); the segments that hold only Conditions and Settle steps off the list; with p_file_live
   and the file Under offer, `agent_set_stage(..., 'live', 'Offer fell over', true)`. Any refusal, that one included, leaves everything as it was.
+- `agent_timeline_offer_fell_undo(p_timeline)` -> {ok, stage, file}: "It didn't fall over: put it all back". Stage, stage_at, dates, steps, segments,
+  methods, "Not yet", offer_fell_at and the earlier batch exactly as they were, and one timeline_stage event. Refused once anything on the
+  timeline has changed or a new offer has been accepted (steps_restore still works). Never touches `properties.stage`.
 - Templates: `sale_deadline` and `auction` have "Photos and media" and "Your listing words and proofs" at stage 4, counted from its end
   (-5, -2); changed only where the row was still exactly 073's. From Negotiate on, a Preparation step a template puts in takes only a day
   still to come (after_campaign covers stages 4 and 5; back at Campaign each is dated from its own stage). `agent_timeline_from_schedule`:

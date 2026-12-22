@@ -19,7 +19,7 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; 
   fns_before text; trg_before text; pol_before text; sig_before text; ags_before text; offers_before text; props_before text; pev_before int; steps_before text; acl_before text;
   same_before text; same_after text; seg_now text;
   changed text[] := array['timeline_signs', 'timeline_suggestion', 'timeline_segment_put', 'agent_timeline_move', 'timeline_json', 'agent_timeline_from_schedule', 'vendor_timeline_read'];
-  made text[] := array['timeline_step_redated', 'timeline_seller_view', 'timeline_steps_off', 'agent_timeline_show', 'agent_timeline_steps_remove', 'agent_timeline_steps_restore', 'agent_timeline_offer_fell'];
+  made text[] := array['timeline_step_redated', 'timeline_seller_view', 'timeline_steps_off', 'agent_timeline_show', 'agent_timeline_steps_remove', 'agent_timeline_steps_restore', 'agent_timeline_offer_fell', 'agent_timeline_offer_fell_undo', 'timeline_state', 'timeline_fell_clean'];
   a1 uuid; a2 uuid; a3 uuid; a4 uuid; a5 uuid; a6 uuid; a7 uuid; ta1 uuid; ta2 uuid; ta3 uuid; ta4 uuid; ta5 uuid; ta6 uuid; ta7 uuid;
   p uuid; t uuid; p2 uuid; t2 uuid; ag uuid; s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; ids uuid[]; homes uuid[] := '{}'; snap jsonb; o1 uuid; o2 uuid; g1 text;
 begin
@@ -153,6 +153,7 @@ begin
   REFUSED(perform public.agent_timeline_steps_remove(ta1, '{}'), 'Agent only', 'a seller removing steps');
   REFUSED(perform public.agent_timeline_steps_restore(ta1), 'Agent only', 'a seller putting steps back');
   REFUSED(perform public.agent_timeline_offer_fell(ta1, 5), 'Agent only', 'a seller saying an offer fell over');
+  REFUSED(perform public.agent_timeline_offer_fell_undo(ta1), 'Agent only', 'a seller saying it didn''t');
   perform set_config('request.jwt.claims', stranger, true);
   REFUSED(perform public.vendor_timeline_read(homes[1]), 'Not found', 'a stranger reading the seller''s page');
   REFUSED(perform public.agent_timeline_show(homes[1]), 'Agent only', 'a stranger asking for show the campaign');
@@ -160,7 +161,7 @@ begin
   REFUSED(perform public.agent_timeline_show(homes[1]), 'Agent only', 'someone signed out asking for show the campaign');
   REFUSED(perform public.vendor_timeline_read(homes[1]), 'Not found', 'someone signed out reading the seller''s page');
   CHECK(not exists (select 1 from pg_proc q cross join lateral aclexplode(q.proacl) a where q.pronamespace = 'public'::regnamespace and q.proname = any (made) and (a.grantee = 0 or a.grantee = 'anon'::regrole)), 'no new function is open to the public or signed out');
-  CHECK((select string_agg(q.proname, ',' order by q.proname) from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (made) and has_function_privilege('authenticated', q.oid, 'execute')) = 'agent_timeline_offer_fell,agent_timeline_show,agent_timeline_steps_remove,agent_timeline_steps_restore', 'signed in, only the four for Tim can be called; the inner ones by nobody');
+  CHECK((select string_agg(q.proname, ',' order by q.proname) from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (made) and has_function_privilege('authenticated', q.oid, 'execute')) = 'agent_timeline_offer_fell,agent_timeline_offer_fell_undo,agent_timeline_show,agent_timeline_steps_remove,agent_timeline_steps_restore', 'signed in, only the five for Tim can be called; the inner ones by nobody');
   CHECK((select bool_and(q.prosecdef or q.proname = 'timeline_step_redated') and bool_and(coalesce(q.proconfig::text, '') like '%search_path=public%') from pg_proc q where q.pronamespace = 'public'::regnamespace and q.proname = any (made)), 'each new one runs as its owner with its search path set');
   perform set_config('request.jwt.claims', agent, true);
   CHECK(public.agent_timeline_show(gen_random_uuid()) is null, 'show the campaign: nothing where there is no timeline');
@@ -414,7 +415,43 @@ begin
     CHECK((select segments @> '{conditions,settlement}' from public.property_timelines where id = t) and (select jsonb_agg(e - 'old_offer' order by e->>'id') from jsonb_array_elements(pg_temp.rb_steps(t)) e where e->>'stage' in ('7', '8')) = (select jsonb_agg(e - 'old_offer' order by e->>'id') from jsonb_array_elements(snap) e where e->>'stage' in ('7', '8')), 'all of them put back, with their segments on the list');
     raise exception 'rb undo' using errcode = 'RB001';
   exception when sqlstate 'RB001' then null; end;
-  s1 := (select id from public.timeline_steps where timeline_id = t and stage = 7 limit 1); perform public.agent_timeline_steps_remove(t, array[s1]);
+  -- a mistaken tap, undone exactly: with steps taken off, with none, and with an earlier batch of Tim's own kept through it
+  REFUSED(perform public.agent_timeline_offer_fell_undo(t), 'no "Offer fell over" to undo', 'undoing one that never was');
+  s2 := (public.agent_timeline_step(t, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb own earlier', 'on_date', today - 2))->>'id')::uuid; perform public.agent_timeline_steps_remove(t, array[s2]);
+  update public.property_timelines set removed_batch = removed_batch || jsonb_build_object('at', now() - interval '1 minute'), stage_at = now() - interval '3 days', snoozed = 'rb-sign' where id = t;
+  select removed_batch into j2 from public.property_timelines where id = t;
+  select array_agg(id) into ids from public.timeline_steps where timeline_id = t and stage in (7, 8);
+  for i in 1..6 loop
+    -- to Campaign or Negotiate; all of the steps, some, none; the third pair with a home that has moved its file too
+    snap := public.timeline_state(t); perform set_config('request.jwt.claims', owner_c, true); x := public.vendor_timeline_read(p)::text; perform set_config('request.jwt.claims', agent, true); n := (select count(*) from public.property_events where property_id = p and kind = 'timeline_stage');
+    j := public.agent_timeline_offer_fell(t, case when i % 2 = 0 then 5 else 6 end, case when i <= 2 then ids when i <= 4 then ids[1:3] else null end, 'rb mis-tap');
+    j := public.agent_timeline_get(p);
+    CHECK((j->'fell'->>'clean')::boolean and (j->'fell'->>'from')::int = 8 and public.timeline_state(t) <> snap and (i <= 4 or (j->'removed'->>'why' = 'removed' and (j->'removed'->>'steps')::int = 1))
+      and (i <= 4 or (select removed_batch - 'fell' = j2 from public.property_timelines where id = t)), 'fell over, and can be undone; with no steps chosen the earlier batch is not touched');
+    j := public.agent_timeline_offer_fell_undo(t);
+    perform set_config('request.jwt.claims', owner_c, true); y := public.vendor_timeline_read(p)::text; perform set_config('request.jwt.claims', agent, true);
+    CHECK((j->>'stage')::int = 8 and public.timeline_state(t) = snap and x = y and (select removed_batch = j2 and offer_fell_at is null from public.property_timelines where id = t), 'undone: stage, dates, steps, segments, methods and the earlier batch exactly as they were, and the seller reads the same');
+    CHECK((select count(*) from public.property_events where property_id = p and kind = 'timeline_stage') = n + 2 and (select (detail->>'to')::int = 8 and detail->>'direction' = 'forward' and detail->>'reason' like 'The offer didn''t fall over%' from public.property_events where property_id = p and kind = 'timeline_stage' order by id desc limit 1), 'and written as a move of its own');
+    REFUSED(perform public.agent_timeline_offer_fell_undo(t), 'no "Offer fell over" to undo', 'undoing it twice');
+  end loop;
+  begin
+    perform public.agent_timeline_offer_fell(t, 5, ids); perform set_config('timezone', 'Pacific/Auckland', true); CHECK(public.timeline_fell_clean((select q from public.property_timelines q where q.id = t)), 'the check reads the same in any time zone');
+    perform public.agent_timeline_step(t, jsonb_build_object('action', 'tick', 'id', (select id from public.timeline_steps where timeline_id = t and stage = 5 limit 1), 'done', true)); snap := public.timeline_state(t);
+    REFUSED(perform public.agent_timeline_offer_fell_undo(t), 'has changed since', 'undoing it after a step was ticked');
+    CHECK(public.timeline_state(t) = snap and not (public.agent_timeline_get(p)->'fell'->>'clean')::boolean and (public.agent_timeline_steps_restore(t)->>'restored')::int = cardinality(ids), 'a refusal changes nothing, and the steps can still be put back');
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
+  begin
+    perform public.agent_timeline_offer_fell(t, 5, ids); perform pg_temp.rb_offer(p, now() + interval '1 minute', (today + 90)::text);
+    REFUSED(perform public.agent_timeline_offer_fell_undo(t), 'has changed since', 'undoing it once a new offer is accepted');
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
+  update public.property_timelines set removed_batch = null, snoozed = null where id = t; perform public.agent_timeline_offer_fell(t, 6, null); CHECK(public.agent_timeline_get(p)->'removed' = 'null'::jsonb, 'with nothing removed there is nothing to put back');
+  REFUSED(perform public.agent_timeline_steps_restore(t), 'no removed steps', 'putting back steps when none came off'); perform public.agent_timeline_offer_fell_undo(t);
+  CHECK((select removed_batch is null from public.property_timelines where id = t), 'and none kept once it is undone');
+
+  s1 := (select id from public.timeline_steps where timeline_id = t and stage = 8 and on_date is not null order by position limit 1); perform public.agent_timeline_steps_remove(t, array[s1]);
+  update public.property_timelines set removed_batch = removed_batch || jsonb_build_object('at', now() - interval '1 minute') where id = t;
   j := public.agent_timeline_offer_fell(t, 6, null);
   CHECK((j->>'removed')::int = 0 and (j->>'kept')::int = 9 and j->'file' = 'null'::jsonb and (select stage from public.properties where id = p) = 'under_offer', 'nothing removed, and the file left Under offer');
   CHECK((select detail->>'reason' from public.property_events where property_id = p and kind = 'timeline_stage' order by id desc limit 1) = 'Offer fell over', 'with no words of his, the reason is just that');
@@ -425,7 +462,10 @@ begin
     CHECK(public.agent_timeline_get(p)->'suggestion' = 'null'::jsonb, 'nor once that "Not yet" has moved on to another sign');
     raise exception 'rb undo' using errcode = 'RB001';
   exception when sqlstate 'RB001' then null; end;
-  CHECK((select removed_batch->'offer_gone' = 'true'::jsonb and removed_batch->>'why' = 'removed' from public.property_timelines where id = t), 'steps taken off before it fell over carry that offer''s days too');
+  begin
+    perform public.agent_timeline_steps_restore(t); CHECK((select old_offer = (on_date is not null) and on_date is not null from public.timeline_steps where id = s1), 'steps taken off before it fell over carry that offer''s days too: back for Tim, never read by the seller');
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
   REFUSED(perform public.agent_timeline_offer_fell(t, 5), 'once the home is at Conditions or Settle', 'the same offer falling over twice');
   perform public.agent_timeline_move(t, 7, null, null); update public.properties set stage = 'sold' where id = p;
   REFUSED(perform public.agent_timeline_offer_fell(t, 5, null, null, true), 'isn''t marked Under offer', 'putting back a file marked sold');

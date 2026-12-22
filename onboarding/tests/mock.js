@@ -2729,7 +2729,7 @@ function apNotifyInvoke(b){ const me=S&&S.user, res=(d,st)=>st&&st>=400?Promise.
 // reads only through vendor_timeline_read. Every stage move is a property_events row of kind 'timeline_stage'. 075 (the second pass): stage 4
 // is Preparation, one reading for the seller and for Show the campaign (tlSellerView), a batch of steps off and back, "Offer fell over".
 const TL_TABLES=['property_timelines','timeline_stages','timeline_methods','timeline_steps','timeline_templates','timeline_comments'];
-const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','agent_timeline_show','agent_timeline_steps_remove','agent_timeline_steps_restore','agent_timeline_offer_fell','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment'];
+const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','agent_timeline_show','agent_timeline_steps_remove','agent_timeline_steps_restore','agent_timeline_offer_fell','agent_timeline_offer_fell_undo','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment'];
 const TLT=()=>(DB.property_timelines||=[]), TLS=()=>(DB.timeline_stages||=[]), TLM=()=>(DB.timeline_methods||=[]), TLX=()=>(DB.timeline_steps||=[]), TLK=()=>(DB.timeline_comments||=[]);
 const TL_ULT=['deadline','auction','tender','timed'], TL_METHODS=TL_ULT.concat(['priced','negotiation']);
 const TL_SEED=[
@@ -2792,6 +2792,10 @@ function tlSync(){ let ch=false; PT().forEach(p=>{ const open=TLT().find(x=>x.pr
   if(ch){ let ls={}; try{ ls=JSON.parse(localStorage.getItem('mockdb')||'{}')||{}; }catch(_){ ls={}; } ['property_timelines','timeline_stages','timeline_steps','timeline_methods','timeline_templates'].forEach(k=>{ if(DB[k]) ls[k]=DB[k]; }); localStorage.setItem('mockdb',JSON.stringify(ls)); } }
 // 075: is this time after the last offer on that timeline fell over? (always, when none has)
 const tlAfterFall=(t,at)=>!t||!t.offer_fell_at||Date.parse(at)>Date.parse(t.offer_fell_at);
+// 075: everything on a timeline that a change can touch (timeline_state), and whether "Offer fell over" can still be put back exactly
+const tlState=t=>{ const cut=(o,...k)=>{ const c=JSON.parse(JSON.stringify(o)); k.concat(['updated_at','_old_day']).forEach(x=>delete c[x]); return c; }, by=k=>(a,b)=>a[k]<b[k]?-1:1, mine=x=>x.timeline_id===t.id;
+  return JSON.parse(JSON.stringify({timeline:Object.assign({offer_fell_at:null},cut(t,'removed_batch')),stages:TLS().filter(mine).sort(by('stage')).map(x=>cut(x)),steps:TLX().filter(mine).sort(by('id')).map(x=>Object.assign({old_offer:false},cut(x))).map(x=>Object.fromEntries(Object.entries(x).sort((a,b)=>a[0]<b[0]?-1:1))),methods:TLM().filter(mine).sort(by('position')).map(x=>cut(x))})); };
+const tlFellClean=t=>{ const f=(t.removed_batch||{}).fell; return !!f&&f.after===JSON.stringify(tlState(t))&&!(DB.offer_agreements||[]).some(g=>g.property_id===t.property_id&&Date.parse(g.accepted_at)>Date.parse(t.offer_fell_at)); };
 const tlTime=(a,b)=>(a.on_date||'9')<(b.on_date||'9')?-1:(a.on_date||'9')>(b.on_date||'9')?1:0;
 function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({offer_fell_at:null},o); delete c._cycle_at; delete c.removed_batch; return c; };
   const sch=(DB.agreements||[]).filter(a=>a.property_id===t.property_id&&a.status==='countersigned'&&tlInCycle(t.property_id,a.created_at)&&Array.isArray(((a.config||{}).schedule||{}).phases)&&a.config.schedule.phases.length>=3).sort((a,b)=>(a.countersigned_at||'')<(b.countersigned_at||'')?1:-1)[0];
@@ -2804,7 +2808,8 @@ function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=
     suggestion:tlSuggest(t),
     cycles:TLT().filter(o=>o.property_id===t.property_id).sort((a,b)=>a.cycle-b.cycle).map(o=>({id:o.id,cycle:o.cycle,stage:o.stage,closed_at:o.closed_at,created_at:o.created_at})),
     schedule:sch?{agreement_id:sch.id,ref:sch.ref,countersigned_at:sch.countersigned_at,method:(sch.config||{}).method||null,phases:sch.config.schedule.phases.length,events:(sch.config.schedule.events||[]).length}:null,
-    removed:t.removed_batch?{at:t.removed_batch.at,why:t.removed_batch.why,steps:t.removed_batch.steps.length}:null,
+    removed:t.removed_batch&&(t.removed_batch.steps||[]).length?{at:t.removed_batch.at,why:t.removed_batch.why,steps:t.removed_batch.steps.length}:null,
+    fell:t.removed_batch&&t.removed_batch.fell?{at:t.removed_batch.fell.at,from:t.removed_batch.fell.from,to:t.removed_batch.fell.to,file:t.removed_batch.fell.file,clean:tlFellClean(t)}:null,
     accepted:acc?{agreement_date:acc.agreement_date,accepted_at:acc.accepted_at,settlement:(acc.terms||{}).settlement||null}:null}; }
 const tlStepDay=(n,s,e,d,f)=>n===6||d==null?null:(f||'start')==='end'?(e?tlAdd(e,d):null):(s?tlAdd(s,d):null);
 // template steps take their days from the bar again (none when the bar has none); Tim's own and changed steps move by the shift. A Campaign
@@ -3041,8 +3046,9 @@ async function tlRpc(name,a,me){
   if(name==='agent_timeline_show'){ const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?tlSellerView(t):null); }
   // 075: several steps off at once, all or nothing, and the last batch back exactly as it was
   if(name==='agent_timeline_steps_remove'){ const t=tlTake(a.p_timeline); const n=tlStepsOff(t,a.p_ids||[],'removed',[],by); t.updated_at=now(); save(); return ok({ok:true,removed:n}); }
-  if(name==='agent_timeline_steps_restore'){ const t=tlTake(a.p_timeline), b=t.removed_batch; if(!b||!b.steps.length) return bad('There are no removed steps to put back');
-    b.steps.forEach(s=>TLX().push(Object.assign({},s,b.offer_gone&&(s.stage===7||s.stage===8)&&s.on_date?{old_offer:true,_old_day:s.on_date}:{})));
+  if(name==='agent_timeline_steps_restore'){ const t=tlTake(a.p_timeline), b=t.removed_batch; if(!b||!(b.steps||[]).length) return bad('There are no removed steps to put back');
+    const gone=b.why==='offer_fell'||(!!t.offer_fell_at&&Date.parse(b.at)<Date.parse(t.offer_fell_at));
+    b.steps.forEach(s=>TLX().push(Object.assign({},s,gone&&(s.stage===7||s.stage===8)&&s.on_date?{old_offer:true,_old_day:s.on_date}:{})));
     t.segments=t.segments.concat((b.segments||[]).filter(k=>!t.segments.includes(k))); t.removed_batch=null; t.updated_at=now(); save(); return ok({ok:true,restored:b.steps.length}); }
   // 075: "Offer fell over". Anything refused, the file's own stage included, leaves everything as it was
   if(name==='agent_timeline_offer_fell'){ const t=tlTake(a.p_timeline), p=PT().find(x=>x.id===t.property_id)||{}, w=String(a.p_words||'').trim(), ids=[...new Set(a.p_remove||[])], to=a.p_to;
@@ -3051,12 +3057,22 @@ async function tlRpc(name,a,me){
     let file=null; if(a.p_file_live&&p.stage!=='live'){ if(p.stage!=='under_offer') return bad("The file isn't marked Under offer, so it can't go back to On the market here. Nothing was changed");
       const r=await rpcInner('agent_set_stage',{pid:p.id,p_stage:'live',p_reason:'Offer fell over',p_confirmed:true}); if(r&&r.error) return bad("The file couldn't go back to On the market, so nothing was changed. "+r.error.message); file={from:'under_offer',to:'live'}; }
     const segs=t.segments.filter(k=>k==='conditions'||k==='settlement'||TLG().some(g=>g.key===k&&(g.stages||[]).length&&g.stages.every(n=>n===7||n===8)));
+    const was=tlState(t), from=t.stage; let batch=t.removed_batch?Object.assign({},t.removed_batch):null; if(batch){ delete batch.fell; if(!Object.keys(batch).length) batch=null; }
     t.offer_fell_at=now(); let n=0; if(ids.length) n=tlStepsOff(t,ids,'offer_fell',segs,by);
     const mv=await tlRpc('agent_timeline_move',{p_timeline:t.id,p_to:to,p_reason:'Offer fell over'+(w?': '+w:''),p_sign:null},me); if(mv&&mv.error) return mv;
-    if(t.removed_batch) t.removed_batch=Object.assign({},t.removed_batch,{offer_gone:true}); t.segments=t.segments.filter(k=>!segs.includes(k));
+    t.segments=t.segments.filter(k=>!segs.includes(k));
     [7,8].forEach(k=>Object.assign(tlStage(t.id,k),{starts_on:null,ends_on:null,start_confirmed:false,end_confirmed:false}));
     const left=TLX().filter(x=>x.timeline_id===t.id&&(x.stage===7||x.stage===8)); left.forEach(x=>{ x.old_offer=!!x.done_at&&!!x.on_date; if(x.old_offer) x._old_day=x.on_date; if(!x.done_at) x.on_date=null; });
+    t.removed_batch=Object.assign({},t.removed_batch||{},{fell:{at:now(),by,from,to,file,before:was,batch,after:JSON.stringify(tlState(t))}});
     save(); return ok({ok:true,stage:to,removed:n,kept:left.length,file}); }
+  // 075: "It didn't fall over: put it all back", exactly, only while nothing on the timeline has changed since
+  if(name==='agent_timeline_offer_fell_undo'){ const t=tlTake(a.p_timeline), f=(t.removed_batch||{}).fell; if(!f) return bad('There is no "Offer fell over" to undo here');
+    if(!tlFellClean(t)) return bad("The timeline has changed since, so it can't all be put back as it was. Nothing was changed. You can still put the steps back, and move the stage yourself");
+    const b=JSON.parse(JSON.stringify(f.before)), was=t.stage, other=x=>x.timeline_id!==t.id, late=x=>Object.assign(x,{updated_at:now()},x.old_offer?{_old_day:x.on_date}:{});
+    DB.timeline_stages=TLS().filter(other).concat(b.stages.map(late)); DB.timeline_steps=TLX().filter(other).concat(b.steps.map(late)); DB.timeline_methods=TLM().filter(other).concat(b.methods);
+    Object.assign(t,b.timeline,{removed_batch:f.batch||null,updated_at:now()});
+    (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:was,to:t.stage,direction:'forward',reason:"The offer didn't fall over: put back as it was",sign:null}});
+    save(); return ok({ok:true,stage:t.stage,file:f.file}); }
   if(name==='vendor_timelines_mine'){ if(!(me&&me.id)) return ok([]); return ok(PT().filter(p=>TLT().some(t=>t.property_id===p.id&&!t.closed_at)&&tlParty(p.id)).map(p=>({property_id:p.id,address:p.address})).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
   if(name==='vendor_timeline_comment'){ const em=String((me&&me.email)||'').toLowerCase(); if(!em||!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
     const w=String(a.p_words||'').trim(); if(!w||w.length>1000) return bad('Write your comment (up to 1,000 letters)'); const n=a.p_stage;
