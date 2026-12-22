@@ -737,8 +737,8 @@ begin
   perform public.agent_timeline_dates(t19, '[{"stage":5,"ends_on":null}]');
   perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today - 5)));
   CHECK((select timeline_nzday(finish_at) = today - 5 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'at Negotiate: a cleared Campaign end put back brings back the deadline that closed five days ago');
-  -- a jump from List over a Campaign that had started ends it today: its proposed finish still to come is not moved to today, nor one
-  -- worked out when it had no end; a finish Tim specified stays
+  -- a jump from List over a Campaign that had started ends it today, as an ordinary move to Negotiate does: its finish, proposed or
+  -- specified, and its steps stay where they were; none is moved to today, nor a finish worked out when it had no end
   for n in 1 .. 3 loop
     insert into public.properties (address) values ('RB ' || (56 + n) || ' Rbtimeline Street, Rbvale') returning id into p19;
     select id into t19 from public.property_timelines where property_id = p19;
@@ -746,14 +746,17 @@ begin
     perform public.agent_timeline_whole(t19, 'residential');
     perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 3, 'ends_on', case when n = 2 then null else today + 10 end)));
     if n = 3 then perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'finish_at', ((today + 10)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'specified')); end if;
+    select md5(string_agg(q.id::text || ':' || coalesce(q.on_date::text, ''), '|' order by q.id)) into x from public.timeline_steps q where q.timeline_id = t19 and q.stage = 5;
     perform public.agent_timeline_move(t19, 6, null, null);
+    CHECK(x = (select md5(string_agg(q.id::text || ':' || coalesce(q.on_date::text, ''), '|' order by q.id)) from public.timeline_steps q where q.timeline_id = t19 and q.stage = 5)
+      and (select on_date is not distinct from case when n = 2 then null else today + 10 end from public.timeline_steps where timeline_id = t19 and title = 'Deadline closes'), 'a jump over a started Campaign: its steps keep their dates');
     select count(*) into n2 from public.timeline_stages where timeline_id = t19 and stage = 5 and ends_on = today;
     if n = 3 then
       CHECK(n2 = 1 and (select timeline_nzday(finish_at) = today + 10 and finish_basis = 'specified' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign: a specified finish stays');
     elsif n = 2 then
       CHECK(n2 = 1 and (select method = 'deadline' and finish_at is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign with no end: no finish is proposed for today');
     else
-      CHECK(n2 = 1 and (select method = 'deadline' and finish_at is null and finish_basis is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign: its proposed finish is not moved to today');
+      CHECK(n2 = 1 and (select method = 'deadline' and timeline_nzday(finish_at) = today + 10 and finish_basis = 'proposed' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign: its proposed finish stays where it was');
     end if;
   end loop;
   -- a home still in Campaign, ending today: the swapped template's finish is proposed while that time is still to come, as before
@@ -850,6 +853,78 @@ begin
   perform public.agent_timeline_whole(t19, 'larger');
   CHECK((select count(*) = 10 and count(on_date) = 10 and not bool_or(after_campaign) from public.timeline_steps where timeline_id = t19 and segment = 'auction' and stage = 5)
     and (select on_date = today from public.timeline_steps where timeline_id = t19 and title = 'Auction day') and (select on_date = today - 17 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home'), 'in Campaign: a swap dates every step as before');
+  -- review round 12: a step's date moves only because the date it counts from really changed. At Negotiate, Campaign ended today by the
+  -- move, its steps still where they were: saving a note (the page sends both dates), or its dates again as they are, moves none; a changed
+  -- start moves only the steps counted from the start; a changed end those counted from it, and Undo puts back the days they had
+  insert into public.properties (address) values ('RB 65 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'larger');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today + 10)));
+  perform public.agent_timeline_move(t19, 6, null, null);
+  select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) into x from public.timeline_steps q where q.timeline_id = t19;
+  perform public.agent_timeline_stage_set(t19, 5, jsonb_build_object('note', 'Rb note', 'starts_on', today - 20, 'ends_on', today, 'start_confirmed', false, 'end_confirmed', true, 'shift_steps', true, 'hidden', false));
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today, 'shift', 0)));
+  CHECK(x = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.timeline_steps q where q.timeline_id = t19)
+    and (select on_date = today + 10 from public.timeline_steps where timeline_id = t19 and title = 'Auction day')
+    and (select note = 'Rb note' and ends_on = today from public.timeline_stages where timeline_id = t19 and stage = 5), 'a note saved at Negotiate: no step moves');
+  perform public.agent_timeline_stage_set(t19, 5, jsonb_build_object('starts_on', today - 18, 'ends_on', today, 'shift_steps', true));
+  CHECK((select on_date = today + 10 from public.timeline_steps where timeline_id = t19 and title = 'Auction day') and (select on_date = today + 6 from public.timeline_steps where timeline_id = t19 and title = 'Final open home')
+    and (select on_date = today - 15 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home'), 'Campaign''s start changed at Negotiate: only the steps counted from the start move');
+  select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)), jsonb_agg(jsonb_build_object('id', q.id, 'on_date', q.on_date)) filter (where q.stage = 5 and q.tpl_day is not null) into x, j from public.timeline_steps q where q.timeline_id = t19;
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 18, 'ends_on', today + 3)));
+  CHECK((select on_date = today + 3 from public.timeline_steps where timeline_id = t19 and title = 'Auction day') and (select on_date = today - 1 from public.timeline_steps where timeline_id = t19 and title = 'Final open home')
+    and (select on_date = today - 15 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home'), 'Campaign''s end changed at Negotiate: only the steps counted from the end move');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 18, 'ends_on', today, 'shift', 0, 'steps', j)));
+  CHECK(x = (select md5(string_agg(to_jsonb(q)::text, '|' order by q.id)) from public.timeline_steps q where q.timeline_id = t19), 'the end changed at Negotiate, then Undo: every step is back on the day it had');
+  -- Undo never touches a step ticked, changed or Tim's own since, nor another home's, nor puts a day gone by on one added after the campaign
+  select id into s1 from public.timeline_steps where timeline_id = t19 and title = 'Auction day';
+  select id into s2 from public.timeline_steps where timeline_id = t19 and title = 'Final open home';
+  select id into s3 from public.timeline_steps where timeline_id <> t19 and stage = 5 and done_at is null and tpl_day is not null and not edited order by id limit 1;
+  select on_date::text into addr from public.timeline_steps where id = s3;
+  perform public.agent_timeline_step(t19, jsonb_build_object('action', 'tick', 'id', s1, 'done', true));
+  perform public.agent_timeline_step(t19, jsonb_build_object('action', 'edit', 'id', s2, 'on_date', today + 7));
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'steps', jsonb_build_array(jsonb_build_object('id', s1, 'on_date', today - 9), jsonb_build_object('id', s2, 'on_date', today - 9), jsonb_build_object('id', s3, 'on_date', today - 9), jsonb_build_object('id', 'not an id', 'on_date', null)))));
+  CHECK((select on_date = today + 10 from public.timeline_steps where id = s1) and (select on_date = today + 7 from public.timeline_steps where id = s2) and addr is not distinct from (select on_date::text from public.timeline_steps where id = s3), 'Undo leaves ticked and changed steps, and another home''s');
+  REFUSED(perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'steps', 'x'))), 'undo steps that aren''t a list');
+  REFUSED(perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'steps', jsonb_build_array(jsonb_build_object('id', s1, 'on_date', 'soon'))))), 'an undo step day that isn''t a date');
+  perform public.agent_timeline_segment(t19, 'sale_deadline', true);
+  select id into s3 from public.timeline_steps where timeline_id = t19 and title = 'Deadline closes';
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'steps', jsonb_build_array(jsonb_build_object('id', s3, 'on_date', today)))));
+  CHECK((select on_date is null and after_campaign from public.timeline_steps where id = s3), 'Undo puts no day gone by on a step added after the campaign stopped');
+  -- the same rule elsewhere. A mis-tap from Campaign to Negotiate, undone (the end goes, the steps stay), then a note at Campaign; back to
+  -- List and into Campaign again that day; and a jump over a List that had started: the steps counted from an end stay where they were
+  insert into public.properties (address) values ('RB 66 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'larger');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today, 'ends_on', today + 28)));
+  perform public.agent_timeline_move(t19, 6, null, null);
+  perform public.agent_timeline_move(t19, 5, 'Rb tapped the wrong stage', null);
+  perform public.agent_timeline_stage_set(t19, 5, jsonb_build_object('note', 'Rb note', 'starts_on', today, 'ends_on', null));
+  CHECK((select on_date = today + 28 from public.timeline_steps where timeline_id = t19 and title = 'Auction day'), 'a mis-tap into Negotiate undone, then a note: Auction day stays');
+  perform public.agent_timeline_move(t19, 6, null, null);
+  perform public.agent_timeline_move(t19, 4, 'Rb off the market for now', null);
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select ends_on = today from public.timeline_stages where timeline_id = t19 and stage = 5) and (select on_date = today + 28 from public.timeline_steps where timeline_id = t19 and title = 'Auction day'), 'into Campaign again the same day, its end unchanged: Auction day stays');
+  insert into public.properties (address) values ('RB 67 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.timeline_steps (timeline_id, stage, title, on_date, segment, tpl_day, tpl_from) values (t19, 4, 'Rb list end step', null, 'sale_deadline', -2, 'end'), (t19, 4, 'Rb list start step', null, 'sale_deadline', 1, null), (t19, 3, 'Rb ghost step', null, 'sale_deadline', 0, 'end');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 3, 'starts_on', today + 1, 'ends_on', today + 2), jsonb_build_object('stage', 4, 'starts_on', today - 3, 'ends_on', today + 9)));
+  CHECK((select bool_and(on_date = case title when 'Rb list end step' then today + 7 when 'Rb list start step' then today - 2 else today + 2 end) from public.timeline_steps where timeline_id = t19), 'dated: steps count from the end, or from the start when nothing is said');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select bool_and(on_date is not distinct from case title when 'Rb list end step' then today + 7 when 'Rb list start step' then today - 2 end) from public.timeline_steps where timeline_id = t19), 'a jump: the steps of a stage that had started stay, those of one that never did lose their day');
+  -- a step put in at Negotiate, home back to List and into Campaign the same day: neither date changes, but the step takes its day at last
+  insert into public.properties (address) values ('RB 68 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_move(t19, 6, null, null);
+  perform public.agent_timeline_segment(t19, 'auction', true);
+  perform public.agent_timeline_move(t19, 4, 'Rb off the market for now', null);
+  perform public.agent_timeline_stage_set(t19, 5, jsonb_build_object('note', 'Rb note', 'starts_on', today, 'ends_on', today));
+  CHECK((select on_date is null from public.timeline_steps where timeline_id = t19 and title = 'Goes live online') and (select on_date is null from public.timeline_steps where timeline_id = t19 and title = 'Auction day'), 'back at List, a note on Campaign dates no step');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select on_date = today + 3 from public.timeline_steps where timeline_id = t19 and stage = 5 and title = 'First open home') and (select on_date = today from public.timeline_steps where timeline_id = t19 and title = 'Auction day'), 'into Campaign again the same day: the steps with no date take their days');
   -- at Conditions (sold on it): Clear all steps, and taking the segment off, only untie the run; it stays as it ran
   insert into public.properties (address) values ('RB 40 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;

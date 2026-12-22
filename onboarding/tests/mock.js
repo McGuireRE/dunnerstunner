@@ -2792,24 +2792,25 @@ function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=
     accepted:acc?{agreement_date:acc.agreement_date,accepted_at:acc.accepted_at,settlement:(acc.terms||{}).settlement||null}:null}; }
 const tlStepDay=(n,s,e,d,f)=>n===6||d==null?null:(f||'start')==='end'?(e?tlAdd(e,d):null):(s?tlAdd(s,d):null);
 // template steps take their days from the bar again (none when the bar has none); Tim's own and changed steps move by the shift. A Campaign
-// step put in after the campaign stopped (after_campaign) takes only a day still to come while the home is at Negotiate or later
-function tlDateSteps(tid,n){ const s=tlStage(tid,n), st=TLT().find(x=>x.id===tid).stage; TLX().filter(x=>x.timeline_id===tid&&x.stage===n&&!x.done_at&&x.tpl_day!=null&&!x.edited).forEach(x=>{ const d=tlStepDay(n,s.starts_on,s.ends_on,x.tpl_day,x.tpl_from); x.on_date=x.after_campaign&&st>=6&&d&&d<=tlToday()?null:d; }); }
+// step put in after the campaign stopped (after_campaign) takes only a day still to come while the home is at Negotiate or later. A step
+// moves only when the date it counts from changed (sc, ec: the start, the end; both unless said); until Negotiate, one with no date takes
+// its day when either did
+function tlDateSteps(tid,n,sc=true,ec=true){ const s=tlStage(tid,n), st=TLT().find(x=>x.id===tid).stage; TLX().filter(x=>x.timeline_id===tid&&x.stage===n&&!x.done_at&&x.tpl_day!=null&&!x.edited&&((x.tpl_from==='end'?ec:sc)||(!x.on_date&&st<=5&&(sc||ec)))).forEach(x=>{ const d=tlStepDay(n,s.starts_on,s.ends_on,x.tpl_day,x.tpl_from); x.on_date=x.after_campaign&&st>=6&&d&&d<=tlToday()?null:d; }); }
 function tlShiftSteps(tid,n,d){ if(d) TLX().filter(x=>x.timeline_id===tid&&x.stage===n&&x.on_date&&!x.done_at&&(x.tpl_day==null||x.edited)).forEach(x=>{ x.on_date=tlAdd(x.on_date,d); }); }
 // Campaign's dates changed (timeline_follow_finish): the running method takes Campaign's start (or loses it) when it had none or sat on
 // the old start; a proposed finish on the end follows it (same NZ time of day); a cleared end clears a proposed finish; an end given to
 // an undated Campaign gives a template's ultimatum run with no finish its proposed finish from the template (day, from, time). From
 // Negotiate on, no finish is worked out that lands today (or before it, when the end given is today): Campaign's end is only the day it
-// stopped. to: the stage a move is going to; a jump over a started Campaign ends it today, and its proposed finish on the old end goes
+// stopped. to: the stage a move is going to; a jump over a started Campaign ends it today and leaves its finish as it was
 function tlFollowFinish(tid,oldEnd,ne,oldStart,to){ const td=tlToday(); const c=tlStage(tid,5); const run=TLM().find(z=>z.timeline_id===tid&&!z.ended_on);
   if(run&&(!run.starts_on||run.starts_on===oldStart)&&run.starts_on!==tlRunStart(tid,c.starts_on,false)) run.starts_on=tlRunStart(tid,c.starts_on,false);   // never overlapping an ended run
-  if(ne===oldEnd) return;
+  if(ne===oldEnd||(ne&&to>=6)) return;
   if(!oldEnd&&ne){ if(!run||run.finish_at||!run.segment||!TL_ULT.includes(run.method)) return; const g=TLG().find(x=>x.key===run.segment&&x.kind==='segment'&&x.method&&typeof x.method==='object'); if(!g) return;
     const d=g.method.day||0, from=g.method.from||'end'; const fin=from==='end'?tlFinish(tlAdd(ne,d),g.method.time):c.starts_on?tlFinish(tlAdd(c.starts_on,d),g.method.time):null;
     const st=to!=null?to:TLT().find(x=>x.id===tid).stage, gone=fin&&st>=6&&nzDay(fin)<=td&&(ne===td||nzDay(fin)===td);
     if(fin&&!gone&&!(run.starts_on&&nzDay(fin)<run.starts_on)) Object.assign(run,{finish_at:fin,finish_basis:'proposed'}); return; }
   const m=run; if(!m||m.finish_basis!=='proposed') return;
   if(!ne){ m.finish_at=null; m.finish_basis=null; return; }
-  if(to>=6&&ne===td){ if(m.finish_at&&nzDay(m.finish_at)===oldEnd) Object.assign(m,{finish_at:null,finish_basis:null}); return; }
   if(oldEnd&&m.finish_at&&nzDay(m.finish_at)===oldEnd){ const hm=new Date(m.finish_at).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00'); m.finish_at=tlFinish(tlAdd(oldEnd,tlDiff(oldEnd,ne)),hm); } }
 // on or off, a whole number: anything else refused in plain words, as timeline_bool and timeline_int do
 const tlBool=(v,w)=>{ if(v==null) return null; if(typeof v!=='boolean') throw new Error(w); return v; };
@@ -2864,9 +2865,9 @@ async function tlRpc(name,a,me){
   if(name==='agent_timeline_move'){ const t=tlTake(a.p_timeline), to=a.p_to, r=String(a.p_reason||'').trim(); if(!(to>=1&&to<=9)) return bad('Choose one of the nine stages'); if(to===t.stage) return bad('It is at that stage already');
     const fwd=to>t.stage; if(!fwd&&r.length<3) return bad('Going back needs a reason'); if(r.length>300) return bad('Keep the reason short (up to 300 letters)'); const sug=fwd?null:tlSuggest(Object.assign({},t,{stage:to,snoozed:null}));
     if(fwd){ const c0=Object.assign({},tlStage(t.id,5)); const o=tlStage(t.id,t.stage); if(t.stage!==6&&(!o.ends_on||!o.end_confirmed||o.ends_on>td)) Object.assign(o,{ends_on:o.starts_on&&o.starts_on>td?o.starts_on:td,end_confirmed:true});
-      // a stage jumped over: one that had started ends today; one that never started loses its dates
-      for(let k=t.stage+1;k<to;k++){ if(k===6) continue; const s=tlStage(t.id,k); if(s.starts_on&&s.starts_on<=td){ if(!s.ends_on||s.ends_on>td) Object.assign(s,{ends_on:td,end_confirmed:true}); } else if(s.starts_on||s.ends_on) Object.assign(s,{starts_on:null,ends_on:null,start_confirmed:false,end_confirmed:false}); tlDateSteps(t.id,k); }
-      if(to!==6){ const s=tlStage(t.id,to); Object.assign(s,{starts_on:td,start_confirmed:true}); if(s.ends_on&&s.ends_on<td) s.ends_on=null; tlDateSteps(t.id,to); }
+      // a stage jumped over: one that had started ends today, its steps as they were; one that never started loses its dates, its steps too
+      for(let k=t.stage+1;k<to;k++){ if(k===6) continue; const s=tlStage(t.id,k); if(s.starts_on&&s.starts_on<=td){ if(!s.ends_on||s.ends_on>td) Object.assign(s,{ends_on:td,end_confirmed:true}); } else if(s.starts_on||s.ends_on) Object.assign(s,{starts_on:null,ends_on:null,start_confirmed:false,end_confirmed:false}); if(!s.starts_on) tlDateSteps(t.id,k); }
+      if(to!==6){ const s=tlStage(t.id,to), past=!!s.ends_on&&s.ends_on<td; Object.assign(s,{starts_on:td,start_confirmed:true}); if(past) s.ends_on=null; tlDateSteps(t.id,to,true,past); }
       // Campaign's dates changed on the way into it or over it: the sale method follows them (leaving Campaign never moves it); a jump
       // over Campaign takes off a template's run with no start and no finish Tim set; moving into Campaign starts a later run today, a
       // pause still ahead ending today, and a proposed finish already gone by is worked out again from its template, or cleared
@@ -2891,7 +2892,7 @@ async function tlRpc(name,a,me){
       // that only started today loses its start, keeping its template and finish. One that started before today keeps its dates. Back to
       // Conditions or Negotiate, Conditions and Settle keep an end today or still to come and the steps counted from it (at Negotiate for
       // Tim only); an end that is today on a stage already left is the day the move out of it put there, so it goes
-      if(t.open_ended){ TLS().filter(s=>s.timeline_id===t.id&&s.stage>to&&s.starts_on===td).forEach(s=>{ Object.assign(s,{starts_on:null,ends_on:to>=6&&(s.stage===7||s.stage===8)&&s.ends_on&&s.ends_on>=td&&(s.ends_on>td||s.stage>=t.stage)?s.ends_on:null}); tlDateSteps(t.id,s.stage); });
+      if(t.open_ended){ TLS().filter(s=>s.timeline_id===t.id&&s.stage>to&&s.starts_on===td).forEach(s=>{ Object.assign(s,{starts_on:null,ends_on:to>=6&&(s.stage===7||s.stage===8)&&s.ends_on&&s.ends_on>=td&&(s.ends_on>td||s.stage>=t.stage)?s.ends_on:null}); tlDateSteps(t.id,s.stage,true,!s.ends_on); });
         if(to<5) TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on===td).forEach(m=>{ m.starts_on=null; }); } }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
@@ -2905,14 +2906,17 @@ async function tlRpc(name,a,me){
     if(hd&&(n<3||n>8)) return bad('The seller never sees this stage anyway');
     const sh=ss&&s.starts_on&&ns?tlDiff(s.starts_on,ns):0, oldEnd=s.ends_on, oldStart=s.starts_on;
     Object.assign(s,{start_confirmed:'start_confirmed' in p?!!sc:ns!==s.starts_on?false:s.start_confirmed,end_confirmed:'end_confirmed' in p?!!ec:ne!==s.ends_on?false:s.end_confirmed,starts_on:ns,ends_on:ne,note:'note' in p?p.note:s.note,hidden:'hidden' in p?!!hd:s.hidden,updated_at:now()});
-    tlShiftSteps(t.id,n,sh); tlDateSteps(t.id,n); if(n===5) tlFollowFinish(t.id,oldEnd,ne,oldStart); t.updated_at=now(); save(); return ok(Object.assign({},s)); }
+    tlShiftSteps(t.id,n,sh); tlDateSteps(t.id,n,(ns||null)!==(oldStart||null),(ne||null)!==(oldEnd||null)); if(n===5) tlFollowFinish(t.id,oldEnd,ne,oldStart); t.updated_at=now(); save(); return ok(Object.assign({},s)); }
   if(name==='agent_timeline_dates'){ const t=tlTake(a.p_timeline), list=a.p_stages||[]; if(!Array.isArray(list)||list.length>9) return bad('Nothing to save');
     const snap=JSON.stringify(DB);
     try{ for(const x of list){ if(!x||typeof x!=='object'||typeof x.stage!=='number') throw new Error('Each stage needs its number'); const n=tlInt(x.stage,1,9,'Choose one of the nine stages'); const s=tlStage(t.id,n); const ns='starts_on' in x?tlDate(x.starts_on):s.starts_on, ne='ends_on' in x?tlDate(x.ends_on):s.ends_on;
       if(n===6){ if(ns||ne) throw new Error("Offers can't be promised, so Negotiate never takes a date"); continue; } if(ns&&ne&&ne<ns) throw new Error("The end can't come before the start");
       const sh=typeof x.shift==='number'?tlInt(x.shift,-800,800,'That move is too far'):0, oldEnd=s.ends_on, oldStart=s.starts_on;
       Object.assign(s,{start_confirmed:ns!==s.starts_on?false:s.start_confirmed,end_confirmed:ne!==s.ends_on?false:s.end_confirmed,starts_on:ns,ends_on:ne,updated_at:now()});
-      tlShiftSteps(t.id,n,sh); tlDateSteps(t.id,n); if(n===5) tlFollowFinish(t.id,oldEnd,ne,oldStart); }
+      tlShiftSteps(t.id,n,sh); tlDateSteps(t.id,n,(ns||null)!==(oldStart||null),(ne||null)!==(oldEnd||null));
+      // Undo sends the template steps' days as they were
+      if('steps' in x){ if(!Array.isArray(x.steps)||x.steps.length>400) throw new Error('Nothing to save'); x.steps.forEach(v=>{ const dy=tlDate((v||{}).on_date), y=TLX().find(z=>z.id===(v||{}).id&&z.timeline_id===t.id&&z.stage===n&&!z.done_at&&z.tpl_day!=null&&!z.edited); if(y) y.on_date=y.after_campaign&&t.stage>=6&&dy&&dy<=tlToday()?null:dy; }); }
+      if(n===5) tlFollowFinish(t.id,oldEnd,ne,oldStart); }
       if(a.p_target){ const k=a.p_target.kind||'none'; if(!['none','sold','settled'].includes(k)) throw new Error('Choose sold, settled, or no date yet'); const d=tlDate(a.p_target.date); if(k!=='none'&&!d) throw new Error('Pick their date');
         const oe=tlBool(a.p_target.open_ended,'No date yet is on or off'); Object.assign(t,{target_kind:k,target_date:k==='none'?null:d,open_ended:k==='none'&&!!oe}); }
     }catch(e){ const back=JSON.parse(snap); Object.keys(DB).forEach(k=>delete DB[k]); Object.assign(DB,back); return bad(e.message); }
@@ -2960,7 +2964,7 @@ async function tlRpc(name,a,me){
   if(name==='agent_timeline_from_schedule'){ const t=tlTake(a.p_timeline); const ag=(DB.agreements||[]).filter(x=>x.property_id===t.property_id&&x.status==='countersigned'&&tlInCycle(t.property_id,x.created_at)&&Array.isArray(((x.config||{}).schedule||{}).phases)&&x.config.schedule.phases.length>=3).sort((x,y)=>(x.countersigned_at||'')<(y.countersigned_at||'')?1:-1)[0];
     if(!ag) return bad('There is no signed campaign schedule to start from'); const ph=ag.config.schedule.phases, ev=Array.isArray(ag.config.schedule.events)?ag.config.schedule.events:[];
     const ls=ph[0].start, cs=ph[2].start; let ce=ev.map(e=>e.date).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')).sort().pop()||null; if(!ce||ce<cs) ce=(ph[3]||{}).start||null; if(ce&&ce<cs) ce=cs;
-    if(ls&&cs&&ls<=cs) Object.assign(tlStage(t.id,4),{starts_on:ls,ends_on:cs,start_confirmed:true,end_confirmed:true});
+    if(ls&&cs&&ls<=cs){ const l=tlStage(t.id,4), sc=l.starts_on!==ls, ec=l.ends_on!==cs; Object.assign(l,{starts_on:ls,ends_on:cs,start_confirmed:true,end_confirmed:true}); tlDateSteps(t.id,4,sc,ec); }
     Object.assign(tlStage(t.id,5),{starts_on:cs,ends_on:ce,start_confirmed:true,end_confirmed:!!ce});
     DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.stage===5&&x.segment&&x.segment!=='signed_schedule'&&!x.done_at&&!x.edited)); let n=0;
     if(!TLX().some(x=>x.timeline_id===t.id&&x.segment==='signed_schedule')){ ev.forEach(e=>{ const ti=String(e.title||'').trim(); if(ti&&ti.length<=200) TLX().push({id:uid(),timeline_id:t.id,stage:5,title:ti,on_date:/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')?e.date:null,at_time:String(e.time||'').slice(0,20),done_at:null,done_by:null,hidden:false,segment:'signed_schedule',tpl_day:null,tpl_from:null,edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });

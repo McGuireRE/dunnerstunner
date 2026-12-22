@@ -1624,8 +1624,10 @@ triggers and `agent_set_stage` are untouched.
   (specified/proposed/agreed) only for the four ultimatum methods; ended_on/ended_how (no_sale/changed); pause_until; one open run.
 - `timeline_steps`: stage, title, on_date (never on stage 6), at_time, done_at/by, hidden, segment (null = Tim's own), tpl_day and
   tpl_from (start/end) for dating template steps, edited (a changed template step stays when its segment comes off), position.
-  Whenever a stage's dates change, its untouched template steps take their day from the bar again (none when the bar has none:
-  timeline_date_steps); a Campaign step a template puts in from Negotiate on (after_campaign, until the home goes back to Campaign or
+  When a stage's start or end really changes, the untouched template steps counted from it take their day from the bar again (none when
+  the bar has none: timeline_date_steps, told which changed); a save that changes no date, an ordinary move out of a stage and a jump over
+  one that had started leave them where they were. Undo sends the template steps' days back with the dates (agent_timeline_dates, a
+  stage's `steps` [{id, on_date}]); a Campaign step a template puts in from Negotiate on (after_campaign, until the home goes back to Campaign or
   earlier) takes only a day after today, and the seller reads no time on a step with no date; a shift moves only Tim's own and changed steps (timeline_shift_steps). Clearing Campaign's end clears a
   proposed finish date (timeline_follow_finish); a specified or agreed one stays, and a run carrying one is kept (no longer tied to
   its segment) when the segment comes off, all steps are cleared or the template is swapped. Giving an undated Campaign an end gives

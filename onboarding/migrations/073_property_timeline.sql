@@ -403,17 +403,21 @@ begin
 end $$;
 
 -- date a stage's template steps from its bar, after its start or end changed: each step from a template that Tim hasn't ticked or changed
--- takes its day from the start or the end again (a stretched end takes the end-counted steps with it). A stage with no start (or no end,
+-- takes its day from the start or the end again (a stretched end takes the end-counted steps with it). A step's date moves only because the
+-- date it counts from really changed (p_start, p_end: which of the two did), or because the home really went back: leaving Campaign ends it
+-- that day and leaves its steps where they were, so a save that changes no date never puts them on that end. Until Negotiate, a step with
+-- no date yet takes its day whenever either changed or the stage is entered (a Campaign step put in after the campaign stopped). A stage with no start (or no end,
 -- for the steps counted from the end) leaves them with no date: a grey ghost carries none. A Campaign step put in after the campaign
 -- stopped (after_campaign) takes only a day still to come while the home is at Negotiate or later: today or earlier, it never happened.
-create function public.timeline_date_steps(p_timeline uuid, p_stage int) returns void language sql security definer set search_path = public as $$
+create function public.timeline_date_steps(p_timeline uuid, p_stage int, p_start boolean default true, p_end boolean default true) returns void language sql security definer set search_path = public as $$
   update public.timeline_steps x set on_date = v.d
     from (select y.id, case when y.after_campaign and t.stage >= 6 and a.d <= timeline_today() then null else a.d end as d
         from public.timeline_steps y
           join public.timeline_stages s on s.timeline_id = y.timeline_id and s.stage = y.stage
           join public.property_timelines t on t.id = y.timeline_id
           cross join lateral (select timeline_step_day(y.stage, s.starts_on, s.ends_on, y.tpl_day, y.tpl_from) as d) a
-        where y.timeline_id = p_timeline and y.stage = p_stage and y.done_at is null and y.tpl_day is not null and not y.edited) v
+        where y.timeline_id = p_timeline and y.stage = p_stage and y.done_at is null and y.tpl_day is not null and not y.edited
+          and (case when y.tpl_from = 'end' then p_end else p_start end or (y.on_date is null and t.stage <= 5 and (p_start or p_end)))) v
     where x.id = v.id and x.on_date is distinct from v.d $$;
 
 -- a bar moved by p_days: Tim's own steps and the ones he changed move with it (template steps take their day from the bar instead)
@@ -428,7 +432,8 @@ create function public.timeline_shift_steps(p_timeline uuid, p_stage int, p_days
 -- does. A specified or agreed finish date is never touched. From Negotiate on, Campaign's end can be only the day the campaign stopped, so
 -- no finish is worked out from it that lands today (or before it): the seller would read a sale planned for this morning, or not, by the
 -- hour. A finish worked out for a campaign that ended on an earlier day is Tim's record and stays. p_stage: the stage a move is going
--- to (the timeline still holds the one it leaves); a jump over a Campaign that had started ends it today, and its proposed finish goes.
+-- to (the timeline still holds the one it leaves); a jump over a Campaign that had started ends it today and leaves its finish as it was,
+-- as an ordinary move to Negotiate does.
 create function public.timeline_follow_finish(p_timeline uuid, p_old date, p_new date, p_old_start date default null, p_stage int default null) returns void language plpgsql security definer set search_path = public as $$
 declare c public.timeline_stages; m public.timeline_methods; g public.timeline_templates; d int; tm text; fin timestamptz; td date := public.timeline_today(); st int;
 begin
@@ -440,9 +445,8 @@ begin
   if p_new is not distinct from p_old then return; end if;
   if p_new is null then
     update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed';
-  elsif p_old is not null and p_stage >= 6 and p_new = td then
-    update public.timeline_methods set finish_at = null, finish_basis = null
-      where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed' and finish_at is not null and timeline_nzday(finish_at) = p_old;
+  elsif p_stage >= 6 then
+    return;
   elsif p_old is not null then
     update public.timeline_methods set finish_at = ((finish_at at time zone 'Pacific/Auckland') + make_interval(days => p_new - p_old)) at time zone 'Pacific/Auckland'
       where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed' and finish_at is not null and timeline_nzday(finish_at) = p_old;
@@ -615,7 +619,7 @@ end $$;
 -- move a stage, forward or back (back needs a reason); every move is written to property_events with from, to, reason and who
 create function public.agent_timeline_move(p_timeline uuid, p_to int, p_reason text default null, p_sign text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; t2 public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
-  c0 public.timeline_stages; c1 public.timeline_stages; k int; nostart boolean;
+  c0 public.timeline_stages; c1 public.timeline_stages; e0 date; e1 date; k int; nostart boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -638,11 +642,14 @@ begin
       where timeline_id = t.id and stage > t.stage and stage < p_to and stage <> 6 and starts_on <= td and (ends_on is null or ends_on > td);
     update public.timeline_stages set starts_on = null, ends_on = null, start_confirmed = false, end_confirmed = false
       where timeline_id = t.id and stage > t.stage and stage < p_to and stage <> 6 and (starts_on is null or starts_on > td) and (starts_on is not null or ends_on is not null);
-    for k in select g from generate_series(t.stage + 1, p_to - 1) g where g <> 6 loop perform public.timeline_date_steps(t.id, k); end loop;
+    -- the steps of one that never started lose their days with it; those of one that had started stay as they were, as in an ordinary move
+    for k in select stage from public.timeline_stages where timeline_id = t.id and stage > t.stage and stage < p_to and stage <> 6 and starts_on is null loop perform public.timeline_date_steps(t.id, k); end loop;
+    select ends_on into e0 from public.timeline_stages where timeline_id = t.id and stage = p_to;
     update public.timeline_stages set starts_on = td, start_confirmed = true, ends_on = case when ends_on < td then null else ends_on end
-      where timeline_id = t.id and stage = p_to and p_to <> 6;
-    -- the stage it enters starts today, so its template steps take their days from that (the stage it left keeps its steps as they were)
-    if p_to <> 6 then perform public.timeline_date_steps(t.id, p_to); end if;
+      where timeline_id = t.id and stage = p_to and p_to <> 6 returning ends_on into e1;
+    -- the stage it enters starts today, so its template steps take their days from that, and those counted from its end only when an end gone
+    -- by was cleared (the stage it left keeps its steps as they were)
+    if p_to <> 6 then perform public.timeline_date_steps(t.id, p_to, true, e1 is distinct from e0); end if;
     -- Campaign's dates changed on the way into it or over it: the sale method follows them as a drag would. Leaving Campaign (for
     -- Negotiate, often before the deadline) never moves the method: its finish date stays where it was set
     select * into c1 from public.timeline_stages where timeline_id = t.id and stage = 5;
@@ -707,8 +714,8 @@ begin
     if t.open_ended then
       for k in select stage from public.timeline_stages where timeline_id = t.id and stage > p_to and starts_on = td loop
         update public.timeline_stages set starts_on = null, ends_on = case when p_to >= 6 and k in (7, 8) and ends_on >= td and (ends_on > td or k >= t.stage) then ends_on end
-          where timeline_id = t.id and stage = k;
-        perform public.timeline_date_steps(t.id, k);
+          where timeline_id = t.id and stage = k returning ends_on into e1;
+        perform public.timeline_date_steps(t.id, k, true, e1 is null);   -- an end kept keeps its steps
       end loop;
       if p_to < 5 then update public.timeline_methods set starts_on = null where timeline_id = t.id and ended_on is null and starts_on = td; end if;
     end if;
@@ -732,7 +739,7 @@ begin
   update public.property_timelines set snoozed = p_sign where id = t.id;
 end $$;
 
--- one stage's dates, confirmations, note and "Hide from seller"; the template steps take their days from the new dates; shift_steps
+-- one stage's dates, confirmations, note and "Hide from seller"; the template steps take their days from a date that changed; shift_steps
 -- moves Tim's own and changed steps by as many days as the start moved
 create function public.agent_timeline_stage_set(p_timeline uuid, p_stage int, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; s public.timeline_stages; ns date; ne date; sh int := 0; hd boolean; sc boolean; ec boolean;
@@ -759,7 +766,7 @@ begin
       hidden = case when p ? 'hidden' then coalesce(hd, false) else hidden end
     where timeline_id = t.id and stage = p_stage;
   perform public.timeline_shift_steps(t.id, p_stage, sh);
-  perform public.timeline_date_steps(t.id, p_stage);
+  perform public.timeline_date_steps(t.id, p_stage, ns is distinct from s.starts_on, ne is distinct from s.ends_on);
   if p_stage = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne, s.starts_on); end if;
   update public.property_timelines set updated_at = now() where id = t.id;
   return (select to_jsonb(x) from public.timeline_stages x where x.timeline_id = t.id and x.stage = p_stage);
@@ -767,7 +774,9 @@ end $$;
 
 -- many stages at once (plan from a date, drag and stretch, undo): [{stage, starts_on, ends_on, shift}], and the target
 -- {kind none|sold|settled, date, open_ended}. A changed date becomes an estimate. A stretched Campaign end carries a proposed finish
--- date that sat on it, and a cleared one clears a proposed finish date. Template steps take their days from the bars again.
+-- date that sat on it, and a cleared one clears a proposed finish date. Template steps take their days from the dates that changed. Undo
+-- sends the template steps' days as they were too (steps: [{id, on_date}]): once the home has left Campaign they no longer sit on its end,
+-- so the bar alone can't put them back.
 create function public.agent_timeline_dates(p_timeline uuid, p_stages jsonb, p_target jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; x jsonb; st int; ns date; ne date; sh int; s public.timeline_stages; tk text; tdt date; oe boolean; m public.timeline_methods;
 begin
@@ -788,10 +797,17 @@ begin
         start_confirmed = case when ns is distinct from s.starts_on then false else start_confirmed end,
         end_confirmed = case when ne is distinct from s.ends_on then false else end_confirmed end
       where timeline_id = t.id and stage = st;
-    -- Tim's own and changed steps move by the shift; the template steps take their days from the bar again (start or end), and lose them
-    -- when the bar has none
+    -- Tim's own and changed steps move by the shift; the template steps take their days from the bar again (the start or the end, whichever
+    -- changed), and lose them when the bar has none
     perform public.timeline_shift_steps(t.id, st, sh);
-    perform public.timeline_date_steps(t.id, st);
+    perform public.timeline_date_steps(t.id, st, ns is distinct from s.starts_on, ne is distinct from s.ends_on);
+    if x ? 'steps' then
+      if coalesce(timeline_len(x->'steps'), 1000) > 400 then raise exception 'Nothing to save'; end if;
+      perform timeline_date(e->'on_date') from jsonb_array_elements(x->'steps') e;   -- each day checked, even for a step it leaves alone
+      update public.timeline_steps y set on_date = case when y.after_campaign and t.stage >= 6 and v.d <= timeline_today() then null else v.d end
+        from (select e->>'id' as id, timeline_date(e->'on_date') as d from jsonb_array_elements(x->'steps') e) v
+        where y.timeline_id = t.id and y.stage = st and y.id::text = v.id and y.done_at is null and y.tpl_day is not null and not y.edited;
+    end if;
     if st = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne, s.starts_on); end if;
   end loop;
   if p_target is not null then
@@ -972,7 +988,7 @@ end $$;
 -- period to its last key date; each key date becomes a Campaign step; a deadline, auction, tender or timed sale named in the agreement
 -- becomes the running method, its finish taken from the key date that names it, as agreed.
 create function public.agent_timeline_from_schedule(p_timeline uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; a public.agreements; ph jsonb; ev jsonb; e jsonb; ls date; cs date; ce date; d date; m text; fin timestamptz; tm text; n int := 0; me text := public.timeline_me(); mt text;
+declare t public.property_timelines; a public.agreements; ph jsonb; ev jsonb; e jsonb; ls date; cs date; ce date; d date; m text; fin timestamptz; tm text; n int := 0; me text := public.timeline_me(); mt text; l0 public.timeline_stages; l1 public.timeline_stages;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -989,11 +1005,13 @@ begin
   end loop;
   if ce is null or ce < cs then begin ce := (ph->3->>'start')::date; exception when others then ce := null; end; end if;
   if ce is not null and ce < cs then ce := cs; end if;
+  select * into l0 from public.timeline_stages where timeline_id = t.id and stage = 4;
   if ls is not null and cs is not null and ls <= cs then
     update public.timeline_stages set starts_on = ls, ends_on = cs, start_confirmed = true, end_confirmed = true where timeline_id = t.id and stage = 4;
   end if;
   update public.timeline_stages set starts_on = cs, ends_on = ce, start_confirmed = true, end_confirmed = ce is not null where timeline_id = t.id and stage = 5;
-  perform public.timeline_date_steps(t.id, 4);
+  select * into l1 from public.timeline_stages where timeline_id = t.id and stage = 4;
+  perform public.timeline_date_steps(t.id, 4, l1.starts_on is distinct from l0.starts_on, l1.ends_on is distinct from l0.ends_on);
   -- the template's own campaign steps make way (ticked or changed ones stay); the schedule's key dates come in once
   delete from public.timeline_steps where timeline_id = t.id and stage = 5 and segment is not null and segment <> 'signed_schedule' and done_at is null and not edited;
   if not exists (select 1 from public.timeline_steps where timeline_id = t.id and segment = 'signed_schedule') then
@@ -1193,7 +1211,7 @@ end $$;
 do $$ declare f text; begin
   foreach f in array array['timeline_guard_closed()', 'timeline_today()', 'timeline_nzday(timestamptz)', 'timeline_me()', 'timeline_is_ult(text)', 'timeline_date(jsonb)', 'timeline_ts(jsonb)',
     'timeline_in_cycle(uuid,timestamptz)', 'timeline_signs(uuid)', 'timeline_real_stage(uuid)', 'timeline_suggestion(public.property_timelines)', 'timeline_step_day(integer,date,date,integer,text)',
-    'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer)',
+    'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer,boolean,boolean)',
     'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)',
     'timeline_bool(jsonb,text)', 'timeline_int(jsonb,integer,integer,text)', 'timeline_len(jsonb)', 'timeline_party(uuid)', 'timeline_shift_steps(uuid,integer,integer)',
     'timeline_follow_finish(uuid,date,date,date,integer)', 'timeline_run_off(uuid,text)', 'timeline_run_start(uuid,date,boolean)'] loop

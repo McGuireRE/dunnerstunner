@@ -14658,10 +14658,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-tlseen]', page).forEach(b => b.addEventListener('click', async () => { if (await tlCall(b, 'agent_timeline_comments_seen', { p_ids: [b.dataset.tlseen] })) tlRefresh('Marked seen. It has left Needs you.'); }));
     const cp = $('#tlCopy'); if (cp) cp.addEventListener('click', async () => { const u = $('#tlUrl'); try { await navigator.clipboard.writeText(u.value); atBtn(cp, 'Copied.', 'ok'); } catch (_) { u.select(); atBtn(cp, 'Selected: copy it from the box.', 'ok'); } });
   }
-  // a drag or a "Move all dates": saved at once, and kept for Undo
+  // a drag or a "Move all dates": saved at once, and kept for Undo, with the template steps' days as they were (after the home has left
+  // Campaign they no longer sit on its end, so the dates alone would not put them back)
   async function tlApplyDrag(ch) {
     if (!ch || !ch.length) { const g = $('#tlG'); if (g) { g.innerHTML = tlGanttHTML(TLV.T, true); tlPageWireGantt(); } return; }
-    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return { stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0 }; });
+    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return { stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
+      steps: (TLV.T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) }; });
     if (await tlDates(ch.map(c => ({ stage: c.stage, starts_on: c.starts_on || null, ends_on: c.ends_on || null, shift: c.shift || 0 })))) { TLV.undo.push(before); const un = $('#tlUndo'); if (un) un.disabled = false; }
   }
   function tlPageWireGantt() { const T = TLV.T; TLC.gantt.wire($('#tlG'), { stages: () => TLV.T.stages, current: +T.timeline.stage, target: () => TLV.T.timeline, follow: () => TLV.follow,
@@ -14677,7 +14679,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const seller = n >= 3 && n <= 8, segName = k => k === 'signed_schedule' ? 'the signed schedule' : ((tlTpl(k) || {}).name || 'a template');
     const st = (T.steps || []).filter(x => +x.stage === n);
     return `<ul class="tl-steps">${st.map(x => `<li data-step="${esc(x.id)}" class="${x.done_at ? 'done' : ''}"><label class="tl-tick"><input type="checkbox" data-sttick="${esc(x.id)}"${x.done_at ? ' checked' : ''}><span>${esc(x.title)}</span></label>
-        <span class="small tl-stw">${x.on_date ? esc(TLC.fmt(x.on_date)) : n === 6 ? 'when offers come' : 'no date'}${x.at_time ? ', ' + esc(x.at_time) : ''}${x.hidden ? ' · hidden from the sellers' : ''} · ${x.segment ? 'from ' + esc(segName(x.segment)) : 'yours'}</span>
+        <span class="small tl-stw">${x.on_date ? esc(TLC.fmt(x.on_date)) : n === 6 ? 'when offers come' : 'no date'}${x.on_date && x.at_time ? ', ' + esc(x.at_time) : ''}${x.hidden ? ' · hidden from the sellers' : ''} · ${x.segment ? 'from ' + esc(segName(x.segment)) : 'yours'}</span>
         <details class="tl-sted"><summary>Change</summary><label class="f" for="ste-t-${esc(x.id)}">Step</label><input type="text" id="ste-t-${esc(x.id)}" maxlength="200" value="${esc(x.title)}">
           ${n === 6 ? '' : `<div class="row2"><div><label class="f" for="ste-d-${esc(x.id)}">Day</label><input type="date" id="ste-d-${esc(x.id)}" value="${esc(x.on_date || '')}"></div><div><label class="f" for="ste-h-${esc(x.id)}">Time <span class="opt">(optional)</span></label><input type="text" id="ste-h-${esc(x.id)}" maxlength="20" value="${esc(x.at_time || '')}" placeholder="11am"></div></div>`}
           ${seller ? `<label class="tl-chk"><input type="checkbox" id="ste-x-${esc(x.id)}"${x.hidden ? ' checked' : ''}> Hide from the sellers</label>` : ''}

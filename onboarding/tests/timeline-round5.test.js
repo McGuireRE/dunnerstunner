@@ -16,7 +16,10 @@
 //   round 9: with "No date yet" and an accepted offer, a mis-tap from Conditions into Settle undone the same day (on the page) keeps the
 //   settlement date, and an estimated start that goes by overnight takes only itself away: the seller reads "by Thu 21 Jan"; review
 //   round 10: once an accepted offer falls over (back to Negotiate or Campaign, on the page), with "No date yet" on and off, the seller
-//   reads no Conditions or Settlement date or step day, on the list, the Gantt or the calendar file; at Conditions again they show.
+//   reads no Conditions or Settlement date or step day, on the list, the Gantt or the calendar file; at Conditions again they show;
+//   review round 12: at Negotiate a note saved on Campaign (on the page) moves no step, a changed start moves only the steps counted from
+//   it, a changed end then Undo (on the page) puts every step back on its day; a jump over a started Campaign keeps its steps and finish;
+//   a step with no date shows Tim no time.
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -85,6 +88,9 @@ let B = null;
     ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-20), ends_on: day(-5) }], p_target: null }], ['agent_timeline_move', { p_timeline: tid, p_to: to, p_reason: null, p_sign: null }]]);
   let tid, r, d, tm, all = [];
 
+  const days5 = d => JSON.stringify(d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.stage === 5).map(x => [x.title, x.on_date]));
+  const on5 = (d, title) => d.timeline_steps.find(x => x.timeline_id === TL(d).id && x.stage === 5 && x.title === title).on_date;
+
   // ── 1. withdrawn at Campaign, back to Warm on the page: the run that ran ends that day and stays ──
   tid = await fresh(); await atCampaign(tid);
   d = await db(); expect(RUN(d).starts_on === day(-10) && RUN(d).finish_at === fourPm(day(10)), 'Campaign: the deadline run started ten days ago');
@@ -136,7 +142,7 @@ let B = null;
     'a swap at Negotiate: the old run ended on its deadline, the new one starts today with no finish: ' + JSON.stringify(RUNS(d)));
 
   // the same swap at 7 that morning, before the template's 11am: Campaign ended today by the move, so no auction is proposed for today,
-  // and none when Campaign's end is set again to today; a jump from List over a started Campaign doesn't move its deadline to today
+  // and none when Campaign's end is set again to today; a jump from List over a started Campaign leaves its deadline and steps as they were
   await p.clock.setFixedTime(new Date(day(0) + 'T07:00:00+13:00'));
   tid = await fresh(); await sold(tid, 6);
   await seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }]]);
@@ -166,11 +172,43 @@ let B = null;
   for (const end of [day(10), null]) {
     tid = await fresh();
     await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: null, p_sign: null }], ['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }],
-      ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-3), ends_on: end }], p_target: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 6, p_reason: null, p_sign: null }]]);
+      ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-3), ends_on: end }], p_target: null }]]);
+    const was = days5(await db());
+    await seq([['agent_timeline_move', { p_timeline: tid, p_to: 6, p_reason: null, p_sign: null }]]);
     d = await db(); all.push(d);
-    expect(ST(d, 5).ends_on === day(0) && RUN(d) && RUN(d).method === 'deadline' && !RUN(d).finish_at && !RUN(d).finish_basis, 'a jump over a started Campaign: no deadline today: ' + JSON.stringify(RUNS(d)));
+    expect(ST(d, 5).ends_on === day(0) && RUN(d) && RUN(d).method === 'deadline' && (end ? RUN(d).finish_at === fourPm(end) && RUN(d).finish_basis === 'proposed' : !RUN(d).finish_at && !RUN(d).finish_basis), 'a jump over a started Campaign: its deadline as it was, never today: ' + JSON.stringify(RUNS(d)));
+    expect(days5(d) === was && on5(d, 'Deadline closes') === end, 'a jump over a started Campaign: its steps as they were: ' + days5(d));
   }
   await p.clock.setFixedTime(at(0));
+
+  // ── 4b. review round 12: at Negotiate, Campaign ended today by the move, its steps still where they were. A step's date moves only
+  // because the date it counts from really changed ──
+  tid = await fresh();
+  await seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }], ['agent_timeline_move', { p_timeline: tid, p_to: 5, p_reason: null, p_sign: null }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-20), ends_on: day(10) }], p_target: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 6, p_reason: null, p_sign: null }]]);
+  d = await db(); const were = days5(d); expect(ST(d, 5).ends_on === day(0) && on5(d, 'Auction day') === day(10), 'at Negotiate: Auction day is still ten days ahead');
+  const sheet5 = async () => { await asTim(); await p.click('#tlStages [data-tlstage="5"]'); await wait(600); };
+  await sheet5(); await p.fill('#tsNote', 'RB buyers keen'); await tap('#tsSave'); await wait(900);
+  d = await db(); expect(ST(d, 5).note === 'RB buyers keen' && ST(d, 5).ends_on === day(0) && days5(d) === were, 'a note saved on Campaign at Negotiate moves no step: ' + days5(d));
+  await sheet5(); await p.fill('#tsS', day(-18)); await tap('#tsSave'); await wait(900);
+  d = await db(); expect(on5(d, 'First open home') === day(-15) && on5(d, 'Auction day') === day(10) && on5(d, 'Final open home') === day(6), 'a changed start at Negotiate moves only the steps counted from it: ' + days5(d));
+  // the end changed on the page (the Gantt's Move), then Undo
+  const were2 = days5(d); await asTim();
+  await p.evaluate(() => { document.querySelector('input[name="tlFollow"][value="0"]').click(); });
+  await p.locator('#tlG .tlg-bar[data-tlg="5"]').scrollIntoViewIfNeeded();
+  const pull = async px => p.evaluate(async dx => { const el = document.querySelector('#tlG .tlg-bar[data-tlg="5"]'), b = el.getBoundingClientRect(), x0 = b.right - 4, y0 = b.top + b.height / 2;
+    const ev = (t, x1) => el.dispatchEvent(new PointerEvent(t, { bubbles: true, cancelable: true, pointerId: 5, pointerType: 'mouse', isPrimary: true, clientX: x1, clientY: y0, button: 0 }));
+    ev('pointerdown', x0); for (let i = 1; i <= 6; i++) { ev('pointermove', x0 + dx * i / 6); await new Promise(r2 => setTimeout(r2, 20)); } ev('pointerup', x0 + dx); }, px);
+  await pull(12); await wait(1000);
+  d = await db(); const e5 = ST(d, 5).ends_on; out.pulledEnd = e5;
+  expect(e5 > day(0) && ST(d, 5).starts_on === day(-18) && on5(d, 'Auction day') === e5 && on5(d, 'First open home') === day(-15), 'a changed end at Negotiate moves the steps counted from it: ' + e5 + ' ' + days5(d));
+  await tap('#tlUndo'); await wait(900);
+  d = await db(); expect(ST(d, 5).ends_on === day(0) && days5(d) === were2 && on5(d, 'Auction day') === day(10), 'Undo puts every step back on the day it had: ' + days5(d));
+  // a template put in now: its last day has no date, and Tim's list shows no time for it
+  await seq([['agent_timeline_segment', { p_timeline: tid, p_key: 'sale_deadline', p_on: true }]]);
+  await sheet5(); const li5 = await p.$$eval('#tlSheet .tl-steps li[data-step]', e => e.map(z => [z.querySelector('.tl-tick').textContent.trim(), z.querySelector('.tl-stw').textContent.replace(/\s+/g, ' ').trim()]));
+  out.noDateStep = li5.find(z => z[0] === 'Deadline closes');
+  expect(out.noDateStep && /^no date · from /.test(out.noDateStep[1]) && !li5.some(z => /^no date, /.test(z[1])) && li5.some(z => z[0] === 'Auction day' && /, 11am/.test(z[1])), 'a step with no date shows no time, one with a date does: ' + JSON.stringify(li5));
 
   // ── 5. sold on it: at Conditions or Settlement the run is only untied ──
   tid = await fresh(); await sold(tid, 7);
