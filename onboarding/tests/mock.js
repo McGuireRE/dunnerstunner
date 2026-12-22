@@ -2912,11 +2912,17 @@ async function tlRpc(name,a,me){
     try{ for(const x of list){ if(!x||typeof x!=='object'||typeof x.stage!=='number') throw new Error('Each stage needs its number'); const n=tlInt(x.stage,1,9,'Choose one of the nine stages'); const s=tlStage(t.id,n); const ns='starts_on' in x?tlDate(x.starts_on):s.starts_on, ne='ends_on' in x?tlDate(x.ends_on):s.ends_on;
       if(n===6){ if(ns||ne) throw new Error("Offers can't be promised, so Negotiate never takes a date"); continue; } if(ns&&ne&&ne<ns) throw new Error("The end can't come before the start");
       const sh=typeof x.shift==='number'?tlInt(x.shift,-800,800,'That move is too far'):0, oldEnd=s.ends_on, oldStart=s.starts_on;
-      Object.assign(s,{start_confirmed:ns!==s.starts_on?false:s.start_confirmed,end_confirmed:ne!==s.ends_on?false:s.end_confirmed,starts_on:ns,ends_on:ne,updated_at:now()});
+      // Undo: from before a stage move it is refused; the two ticks, the template steps' days and the running method go back as they were
+      if('stage_at' in x&&x.stage_at!==t.stage_at) throw new Error("The home has moved stage since, so this can't be undone");
+      const sc=tlBool(x.start_confirmed,'Confirmed is on or off'), ec=tlBool(x.end_confirmed,'Confirmed is on or off');
+      Object.assign(s,{start_confirmed:sc!=null?sc:ns!==s.starts_on?false:s.start_confirmed,end_confirmed:ec!=null?ec:ne!==s.ends_on?false:s.end_confirmed,starts_on:ns,ends_on:ne,updated_at:now()});
       tlShiftSteps(t.id,n,sh); tlDateSteps(t.id,n,(ns||null)!==(oldStart||null),(ne||null)!==(oldEnd||null));
-      // Undo sends the template steps' days as they were
-      if('steps' in x){ if(!Array.isArray(x.steps)||x.steps.length>400) throw new Error('Nothing to save'); x.steps.forEach(v=>{ const dy=tlDate((v||{}).on_date), y=TLX().find(z=>z.id===(v||{}).id&&z.timeline_id===t.id&&z.stage===n&&!z.done_at&&z.tpl_day!=null&&!z.edited); if(y) y.on_date=y.after_campaign&&t.stage>=6&&dy&&dy<=tlToday()?null:dy; }); }
-      if(n===5) tlFollowFinish(t.id,oldEnd,ne,oldStart); }
+      if('steps' in x){ if(!Array.isArray(x.steps)||x.steps.length>400) throw new Error('Nothing to save'); x.steps.forEach(v=>{ const dy=tlDate((v||{}).on_date), y=TLX().find(z=>z.id===(v||{}).id&&z.timeline_id===t.id&&z.stage===n&&!z.done_at&&z.tpl_day!=null&&!z.edited); if(y) y.on_date=dy; }); }
+      if(n===5) tlFollowFinish(t.id,oldEnd,ne,oldStart);
+      if(n===5&&x.method!=null){ const u=x.method; if(typeof u!=='object'||Array.isArray(u)) throw new Error("That sale method doesn't look right"); if(typeof u.id!=='string'||!/^[0-9a-f-]{36}$/i.test(u.id)) throw new Error("That sale method isn't here");
+        const mst=tlDate(u.starts_on), fin=u.finish_at||null; if(fin&&(typeof fin!=='string'||isNaN(Date.parse(fin)))) throw new Error("That date and time don't look right");
+        const z=TLM().find(y=>y.id===u.id&&y.timeline_id===t.id&&!y.ended_on), set=z&&['specified','agreed'].includes(z.finish_basis);
+        if(z&&(!fin||TL_ULT.includes(z.method))&&(!set||(z.finish_at||null)===fin)) Object.assign(z,{starts_on:mst,finish_at:fin,finish_basis:fin?(set?z.finish_basis:'proposed'):null}); } }
       if(a.p_target){ const k=a.p_target.kind||'none'; if(!['none','sold','settled'].includes(k)) throw new Error('Choose sold, settled, or no date yet'); const d=tlDate(a.p_target.date); if(k!=='none'&&!d) throw new Error('Pick their date');
         const oe=tlBool(a.p_target.open_ended,'No date yet is on or off'); Object.assign(t,{target_kind:k,target_date:k==='none'?null:d,open_ended:k==='none'&&!!oe}); }
     }catch(e){ const back=JSON.parse(snap); Object.keys(DB).forEach(k=>delete DB[k]); Object.assign(DB,back); return bad(e.message); }

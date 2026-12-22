@@ -2930,9 +2930,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (btn) { btn.disabled = true; if (busy) atBtn(btn, busy, 'busy'); }
     let r; try { r = await sb.rpc(name, args); } catch (e) { r = { error: e }; }
     if (btn) btn.disabled = false;
+    // every change to the timeline but a drag comes through here (a drag: tlDates), so Undo goes with it: it would no longer put back what
+    // was there. A call that lost its signal may have been saved all the same
+    if (TLV && args && args.p_timeline === TLV.tid && (!r.error || netErr(r.error))) tlUndoOff(true);
     if (r.error) { if (btn && btn.isConnected) atBtn(btn, tlErr(r.error), 'err'); else toast(tlErr(r.error), 'err'); return null; }
     return r.data == null ? true : r.data;
   }
+  // Undo on the Gantt puts back exactly what was there before the drag, or it is not offered: forget the drags kept for it.
+  // stale: the page hasn't read the timeline again since the change, so a drag before it has can't say what was there
+  function tlUndoOff(stale) { if (!TLV) return; TLV.undo = []; if (stale) TLV.stale = true; const un = $('#tlUndo'); if (un) un.disabled = true; }
+  let TL_SAVING = 0;   // drags (or Undos) being saved now
   const tlGo = (pid, sheet) => PORTAL ? portalNav(`properties/${pid}/timeline${sheet ? '/' + sheet : ''}`) : viewTimeline(pid, sheet || null);
   const tlLink = (pid, sheet, text, cls) => PORTAL ? plink(`properties/${pid}/timeline${sheet ? '/' + sheet : ''}`, text, cls) : `<button class="${cls}" type="button" data-tlgo="${esc(sheet || '')}">${text}</button>`;
   // a New Zealand day and clock time as a stored time, and back
@@ -3036,14 +3043,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!$('#main .loading')) return;
     if (!got) return PORTAL ? viewPortalMissing('This place has no timeline yet. One starts by itself when it is a lead, an appraisal or a property file.') : viewAgentHome();
     const same = TLV && TLV.pid === pid && TLV.tid === got.T.timeline.id;
-    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, signed, undo: same ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null };
+    // back on the page: Undo is still offered only when nothing has changed meanwhile (a Move from Needs you, or on another device)
+    const as = T => JSON.stringify([T.timeline.stage_at, T.stages, T.steps, T.methods]);
+    TLV = { pid, tid: got.T.timeline.id, T: got.T, evs: got.evs, tpls, signed, undo: same && as(TLV.T) === as(got.T) ? TLV.undo : [], follow: same ? TLV.follow : true, sheet: null, calSel: null };
     tlDraw(); top();
     if (got.T.timeline.closed_at) return;
     if (sheet === 'templates') tlTemplatesSheet(); else if (sheet === 'plan') tlPlanSheet();
   }
   async function tlRefresh(msg) {
     if (!TLV) return; const got = await tlLoad(TLV.pid, TLV.tid); if (!got || !$('#tlPage')) return;
-    TLV.T = got.T; TLV.evs = got.evs; const y = window.scrollY; tlDraw(); window.scrollTo(0, y);
+    TLV.T = got.T; TLV.evs = got.evs; TLV.stale = false; const y = window.scrollY; tlDraw(); window.scrollTo(0, y);
     if (TLV.sheet) TLV.sheet(); if (msg) toast(msg);
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
@@ -3149,7 +3158,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (TLC.row(TLV.T, 5).ends_on === fp.fd) toast(`The campaign now runs to ${TLC.fmt(fp.fd)}.`);
     });
     $$('input[name="tlFollow"]', page).forEach(r => r.addEventListener('change', () => { TLV.follow = (page.querySelector('input[name="tlFollow"]:checked') || {}).value !== '0'; }));
-    const un = $('#tlUndo'); if (un) un.addEventListener('click', async () => { const last = TLV.undo.pop(); if (!last) return; un.disabled = true; if (!(await tlDates(last))) TLV.undo.push(last); else toast('Undone.'); });
+    const un = $('#tlUndo'); if (un) un.addEventListener('click', async () => { if (TL_SAVING) return; const last = TLV.undo.pop(); if (!last) return; un.disabled = true; if (await tlDates(last)) toast('Undone.'); else tlUndoOff(); });
     tlPageWireGantt();
     const mg = $('#tlMoveGo'); if (mg) mg.addEventListener('click', async () => {
       const to = +$('#tlTo').value, why = $('#tlWhy').value.trim();
@@ -3159,20 +3168,32 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-tlseen]', page).forEach(b => b.addEventListener('click', async () => { if (await tlCall(b, 'agent_timeline_comments_seen', { p_ids: [b.dataset.tlseen] })) tlRefresh('Marked seen. It has left Needs you.'); }));
     const cp = $('#tlCopy'); if (cp) cp.addEventListener('click', async () => { const u = $('#tlUrl'); try { await navigator.clipboard.writeText(u.value); atBtn(cp, 'Copied.', 'ok'); } catch (_) { u.select(); atBtn(cp, 'Selected: copy it from the box.', 'ok'); } });
   }
-  // a drag or a "Move all dates": saved at once, and kept for Undo, with the template steps' days as they were (after the home has left
-  // Campaign they no longer sit on its end, so the dates alone would not put them back)
+  // a drag or a "Move all dates": saved at once, and kept for Undo with everything it can change, as it was, since the dates alone would
+  // not put it all back: the two "Confirmed" ticks, the template steps' days (after the home has left Campaign they no longer sit on its
+  // end), the running method (its proposed finish follows Campaign's end), and when the home got to its stage (after a move: refused).
+  // A drag made while another was still saving started from dates already out of date, so nothing is offered then
   async function tlApplyDrag(ch) {
     if (!ch || !ch.length) { const g = $('#tlG'); if (g) { g.innerHTML = tlGanttHTML(TLV.T, true); tlPageWireGantt(); } return; }
-    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return { stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
-      steps: (TLV.T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) }; });
-    if (await tlDates(ch.map(c => ({ stage: c.stage, starts_on: c.starts_on || null, ends_on: c.ends_on || null, shift: c.shift || 0 })))) { TLV.undo.push(before); const un = $('#tlUndo'); if (un) un.disabled = false; }
+    const run = TLC.method(TLV.T), list = TLV.undo, alone = !TL_SAVING && !TLV.stale;
+    const before = ch.map(c => { const r = TLC.row(TLV.T, c.stage); return Object.assign({ stage: c.stage, starts_on: r.starts_on || null, ends_on: r.ends_on || null, shift: c.shift ? -c.shift : 0,
+      start_confirmed: !!r.start_confirmed, end_confirmed: !!r.end_confirmed, stage_at: TLV.T.timeline.stage_at,
+      steps: (TLV.T.steps || []).filter(x => +x.stage === +c.stage && x.tpl_day != null && !x.edited && !x.done_at).map(x => ({ id: x.id, on_date: x.on_date || null })) },
+      +c.stage === 5 && run ? { method: { id: run.id, starts_on: run.starts_on || null, finish_at: run.finish_at || null } } : {}); });
+    if (!(await tlDates(ch.map(c => ({ stage: c.stage, starts_on: c.starts_on || null, ends_on: c.ends_on || null, shift: c.shift || 0 }))))) return;
+    if (!TLV || TLV.undo !== list) return;   // another change was made while this one was saving
+    if (!alone) return tlUndoOff();
+    list.push(before); const un = $('#tlUndo'); if (un) un.disabled = false;
   }
   function tlPageWireGantt() { const T = TLV.T; TLC.gantt.wire($('#tlG'), { stages: () => TLV.T.stages, current: +T.timeline.stage, target: () => TLV.T.timeline, follow: () => TLV.follow,
     onTap: n => { const r = TLC.row(TLV.T, n); if (n === 6 || (!r.starts_on && !r.ends_on)) tlStageSheet(n); else tlCalendarSheet(n); }, onChange: ch => tlApplyDrag(ch) }); }
   async function tlDates(rows, target) {
-    let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: TLV.T.timeline.id, p_stages: rows, p_target: target || null }); } catch (e) { r = { error: e }; }
-    if (r.error || !r.data) { toast(tlErr(r.error), 'err'); await tlRefresh(); return false; }
-    await tlRefresh(); return true;
+    TL_SAVING++;
+    try {
+      let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: TLV.T.timeline.id, p_stages: rows, p_target: target || null }); } catch (e) { r = { error: e }; }
+      if (r.error || !r.data) { if (netErr(r.error)) tlUndoOff(true); toast(tlErr(r.error), 'err'); await tlRefresh(); return false; }   // lost signal: it may have been saved
+      if (TLV && r.data.timeline && r.data.timeline.id === TLV.tid) TLV.T = r.data;   // as saved, even when the read below fails
+      await tlRefresh(); return true;
+    } finally { TL_SAVING--; }
   }
 
   /* screen 2: one stage, with its dates, method (Campaign), steps and Tim's note */
@@ -3350,8 +3371,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (st.kind !== 'none' && !TLC.ok(st.date)) return atBtn(go, 'Pick their date.', 'err');
         if (st.key !== 'keep' && st.key !== tl.template_key) { if (!(await tlCall(go, 'agent_timeline_whole', { p_timeline: tl.id, p_key: st.key }, 'Applying...'))) return; }
         go.disabled = true; let r; try { r = await sb.rpc('agent_timeline_dates', { p_timeline: tl.id, p_stages: rows, p_target: { kind: st.kind, date: st.kind === 'none' ? null : st.date, open_ended: st.kind === 'none' } }); } catch (e) { r = { error: e }; } go.disabled = false;
+        if (!r.error || netErr(r.error)) tlUndoOff(true);
         if (r.error) return atBtn(go, tlErr(r.error), 'err');
-        TLV.undo = []; tlSheetClose(); tlRefresh(st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.'); });
+        tlSheetClose(); tlRefresh(st.kind === 'none' ? 'Set to no date yet.' : 'Planned back from their date.'); });
     });
   }
   /* screen 7: no sale by the finish date: the next method, straight away or after a pause */

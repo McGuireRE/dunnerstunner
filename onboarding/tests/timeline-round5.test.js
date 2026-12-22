@@ -19,7 +19,9 @@
 //   reads no Conditions or Settlement date or step day, on the list, the Gantt or the calendar file; at Conditions again they show;
 //   review round 12: at Negotiate a note saved on Campaign (on the page) moves no step, a changed start moves only the steps counted from
 //   it, a changed end then Undo (on the page) puts every step back on its day; a jump over a started Campaign keeps its steps and finish;
-//   a step with no date shows Tim no time.
+//   a step with no date shows Tim no time; review round 13: Undo puts back exactly what was there or is not offered: Stretch then Undo with
+//   a proposed deadline at Campaign and at Negotiate (the deadline, the Confirmed ticks, everything), two drags and two Undos, no Undo
+//   after a stage move or any other kind of change (all on the page), kept after a refused change, refused after a move made elsewhere.
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -209,6 +211,82 @@ let B = null;
   await sheet5(); const li5 = await p.$$eval('#tlSheet .tl-steps li[data-step]', e => e.map(z => [z.querySelector('.tl-tick').textContent.trim(), z.querySelector('.tl-stw').textContent.replace(/\s+/g, ' ').trim()]));
   out.noDateStep = li5.find(z => z[0] === 'Deadline closes');
   expect(out.noDateStep && /^no date · from /.test(out.noDateStep[1]) && !li5.some(z => /^no date, /.test(z[1])) && li5.some(z => z[0] === 'Auction day' && /, 11am/.test(z[1])), 'a step with no date shows no time, one with a date does: ' + JSON.stringify(li5));
+
+  // ── 4c. review round 13: Undo puts back exactly what was there before the change, or it is not offered. The whole timeline (stages and
+  // their Confirmed ticks, steps, sale methods) is compared, with only the time of saving left out ──
+  const snap = d => { const t = TL(d), o = x => { const c = Object.assign({}, x); delete c.updated_at; return c; }, of = k => (d[k] || []).filter(x => x.timeline_id === t.id).map(o); return JSON.stringify([o(t), of('timeline_stages'), of('timeline_steps'), of('timeline_methods')]); };
+  const press = s => p.$eval(s, e => e.click());
+  const undoOn = () => p.$eval('#tlUndo', e => !e.disabled);
+  const campaign = [['agent_timeline_whole', () => ({ p_key: 'residential' })], ['agent_timeline_move', () => ({ p_to: 5, p_reason: null, p_sign: null })],
+    ['agent_timeline_dates', () => ({ p_stages: [{ stage: 5, starts_on: day(-10), ends_on: day(21) }, { stage: 7, starts_on: day(21), ends_on: day(35) }], p_target: null })]];
+  const calls = list => seq(list.map(([n, f]) => [n, Object.assign({ p_timeline: tid }, f())]));
+  // at Campaign: the end (12 January) confirmed, a proposed deadline five days after it: Stretch, then Undo
+  tid = await fresh(); await calls(campaign);
+  await calls([['agent_timeline_stage_set', () => ({ p_stage: 5, p: { start_confirmed: true, end_confirmed: true } })], ['agent_timeline_stage_set', () => ({ p_stage: 7, p: { start_confirmed: true, end_confirmed: true } })],
+    ['agent_timeline_method', () => ({ p: { action: 'set', method: 'deadline', finish_at: fourPm(day(26)), finish_basis: 'proposed' } })]]);
+  await asTim(); expect(!(await undoOn()), 'nothing dragged: no Undo');
+  let was = snap(await db()); await tap('#tlStretch'); await wait(900);
+  d = await db(); expect(ST(d, 5).ends_on === day(26) && !ST(d, 5).end_confirmed && ST(d, 5).start_confirmed && RUN(d).finish_at === fourPm(day(26)) && await undoOn(), 'stretched to the deadline: ' + JSON.stringify([ST(d, 5), RUN(d)]));
+  await tap('#tlUndo'); await wait(900); d = await db(); out.stretchUndo = [ST(d, 5).ends_on, RUN(d).finish_at];
+  expect(snap(d) === was && RUN(d).finish_at === fourPm(day(26)) && ST(d, 5).end_confirmed && ST(d, 7).start_confirmed && ST(d, 7).end_confirmed, 'Stretch then Undo at Campaign: the deadline, the Confirmed ticks and all else are as they were: ' + JSON.stringify([ST(d, 5), RUN(d)]));
+  expect(!(await undoOn()) && /Deadline for offers: Sun 17 Jan, 4pm/.test(await txt('#tlMethods')), 'the page reads the deadline as it was: ' + await txt('#tlMethods'));
+  // two drags, Undo twice
+  await pull(9); await wait(1000); const mid = snap(await db()); await pull(-14); await wait(1000);
+  expect(mid !== was && snap(await db()) !== mid, 'two drags'); await tap('#tlUndo'); await wait(900); expect(snap(await db()) === mid && await undoOn(), 'Undo, once'); await tap('#tlUndo'); await wait(900);
+  expect(snap(await db()) === was && !(await undoOn()), 'and again: as before both');
+  // at Negotiate: Campaign ended today, its proposed deadline still ahead: a drag onto it, then Undo, never makes it today
+  tid = await fresh(); await calls(campaign); await calls([['agent_timeline_move', () => ({ p_to: 6, p_reason: null, p_sign: null })]]); await asTim();
+  was = snap(await db()); expect(RUN(await db()).finish_at === fourPm(day(21)), 'at Negotiate: the deadline is still ahead');
+  // (days are pulled until the end sits on the deadline)
+  for (let k = 0; k < 12 && ST(await db(), 5).ends_on !== day(21); k++) { const left = (Date.parse(day(21)) - Date.parse(ST(await db(), 5).ends_on)) / 864e5; await pull(Math.max(-40, Math.min(40, left * 2)) || 2); await wait(900); }
+  d = await db(); expect(ST(d, 5).ends_on === day(21) && RUN(d).finish_at === fourPm(day(21)), 'at Negotiate: the campaign\'s end is on the deadline: ' + ST(d, 5).ends_on);
+  for (let k = 0; k < 14 && await undoOn(); k++) { await tap('#tlUndo'); await wait(700); }
+  d = await db(); expect(snap(d) === was && RUN(d).finish_at === fourPm(day(21)), 'Undo at Negotiate: the deadline is as it was, not today: ' + JSON.stringify([ST(d, 5), RUN(d)]));
+  // every other kind of change takes Undo away; a drag gives it, and one the database refuses leaves it
+  const agr = [{ id: '66666666-ffff-4fff-8fff-0000000007f1', ref: 'RB-51', property_id: P1, address: ADDR, status: 'countersigned', created_at: at(-20 * 1440).toISOString(), countersigned_at: at(-19 * 1440).toISOString(),
+    config: { method: 'Deadline sale', schedule: { phases: [{ title: 'Prepare', start: day(-12) }, { title: 'Pre-market', start: day(-8) }, { title: 'Campaign', start: day(-2) }, { title: 'Deadline', start: day(20) }], events: [{ title: 'Deadline for offers', date: day(20), time: '4pm' }] } } }];
+  const hit = async s => { await press(s); await wait(400); };   // (inside the sheet)
+  const late = async o => { const x = await db(); Object.assign(x, o); await p.evaluate(z => localStorage.setItem('mockdb', z), JSON.stringify(x)); };   // on file only after the home is at Campaign
+  const offer = { property_offers: [{ id: '77777777-ffff-4fff-8fff-0000000007f1', property_id: P1, status: 'new', created_at: at(-60).toISOString() }] };
+  const after = async (what, go, extra) => { tid = await fresh(); await calls(campaign); await calls([['agent_timeline_step', () => ({ p: { action: 'add', stage: 5, title: 'RB call', on_date: day(2) } })]]); if (extra) await late(extra); await asTim();
+    if (what.sheet) { await hit('#tlStages [data-tlstage="5"]'); await wait(500); }
+    await p.evaluate(() => { const x = document.querySelector('#tlSheet'); if (x) x.style.pointerEvents = 'none'; }); await pull(10); await wait(1000); await p.evaluate(() => { const x = document.querySelector('#tlSheet'); if (x) x.style.pointerEvents = ''; });
+    expect(await undoOn(), what.name + ': a drag gives Undo'); await go(); await wait(1000); expect(!(await undoOn()), what.name + ': then no Undo'); };
+  const own = async () => (await db()).timeline_steps.find(x => x.title === 'RB call').id;
+  await after({ name: 'the Move button' }, () => moveTo(6));
+  await after({ name: 'a move back' }, async () => { await p.fill('#tlWhy', 'RB not yet'); await moveTo(4); });
+  await after({ name: 'a stage saved', sheet: 1 }, async () => { await p.fill('#tsNote', 'RB keen'); await hit('#tsSave'); });
+  await after({ name: 'the method saved', sheet: 1 }, async () => { await press('#tlSheet input[name="tlM"][value="auction"]'); await hit('#tlMSave'); });
+  await after({ name: 'a step added', sheet: 1 }, async () => { await hit('#tsAdd summary'); await p.fill('#tsAddT', 'RB another'); await p.fill('#tsAddD', day(4)); await hit('#tsAddGo'); });
+  await after({ name: 'a step ticked', sheet: 1 }, async () => { await hit(`#tlSheet [data-sttick="${await own()}"]`); });
+  await after({ name: 'a step changed', sheet: 1 }, async () => { const id = await own(); await hit(`#tlSheet [data-step="${id}"] summary`); await p.fill(`#ste-d-${id}`, day(6)); await hit(`#tlSheet [data-stsave="${id}"]`); });
+  await after({ name: 'a step removed', sheet: 1 }, async () => { const id = await own(); await hit(`#tlSheet [data-step="${id}"] summary`); await hit(`#tlSheet [data-strm="${id}"]`); await hit(`#tlSheet [data-strm="${id}"]`); });
+  await after({ name: 'a segment on' }, async () => { await hit('#tlPage [data-tltpl]'); await p.selectOption('#tlSegAdd', 'auction'); await hit('#tlSegGo'); });
+  await after({ name: 'a segment off' }, async () => { await hit('#tlPage [data-tltpl]'); await hit('#tlSheet [data-segoff="conditions"]'); await hit('#tlSheet [data-segoff="conditions"]'); });
+  await after({ name: 'Clear all steps' }, async () => { await hit('#tlPage [data-tltpl]'); await hit('#tlClear summary'); await hit('#tlClearGo'); await hit('#tlClearGo'); });
+  await after({ name: 'No sale, what next' }, async () => { await hit('#tlPage [data-tlnext]'); await press('#tlSheet input[name="tlM"][value="priced"]'); await hit('#tlMSave'); });
+  await after({ name: 'Plan from a date' }, async () => { await hit('#tlPage [data-tlplan]'); await press('#tlSheet input[name="tpK"][value="none"]'); await wait(300); await hit('#tpGo'); });
+  await after({ name: 'Start from the signed schedule' }, () => hit('#tlPage [data-tlsched]'), { agreements: agr });
+  await after({ name: 'the suggestion\'s Move' }, () => hit('#tlPage [data-tlmove="6"]'), offer);
+  // the page left and come back to: Undo is still there when nothing changed meanwhile, gone after a Move from Needs you
+  const within = async path => { await p.evaluate(u => { history.pushState({}, '', u); window.dispatchEvent(new PopStateEvent('popstate')); }, path); await wait(1800); };
+  tid = await fresh(); await calls(campaign); await late(offer);
+  await asTim(); await pull(10); await wait(1000); expect(await undoOn(), 'before leaving the page: Undo');
+  await within('/portal/'); await within('/portal/properties/' + P1 + '/timeline'); expect(await undoOn(), 'back on the page, nothing changed: Undo is still there');
+  await within('/portal/'); for (const x of await p.$$('#pNeeds [data-needact]')) if ((await x.textContent()) === 'Move') { await x.click(); break; } await wait(1000);
+  expect(TL(await db()).stage === 6, 'moved from Needs you'); await within('/portal/properties/' + P1 + '/timeline'); expect(await p.$('#tlUndo') && !(await undoOn()), 'back on the page after a Move from Needs you: no Undo');
+  // a change the database refuses changes nothing: Undo stays, and still puts it all back
+  tid = await fresh(); await calls(campaign); await asTim(); was = snap(await db()); await pull(10); await wait(1000);
+  await hit('#tlPage [data-tlnext]'); await press('#tlSheet input[name="tlM"][value="priced"]'); await press('#tlPause'); await p.fill('#tlPauseD', day(-3)); await hit('#tlMSave'); await wait(600);
+  expect(/The pause ends after the campaign stopped/.test(await txt('#tlSheet')) && await undoOn(), 'a refused change leaves Undo'); await hit('#tlSheet [data-tlclose]'); await tap('#tlUndo'); await wait(900); expect(snap(await db()) === was, 'and Undo puts it all back');
+  // the home moved elsewhere (another tab): the Undo still on this page is refused, changes nothing, and is no longer offered
+  tid = await fresh(); await calls([['agent_timeline_whole', () => ({ p_key: 'residential' })], ['agent_timeline_move', () => ({ p_to: 4, p_reason: null, p_sign: null })],
+    ['agent_timeline_dates', () => ({ p_stages: [{ stage: 5, starts_on: day(10), ends_on: day(30) }], p_target: null })]]);
+  await asTim(); await pull(10); await wait(1000); expect(await undoOn(), 'a drag at List gives Undo');
+  await p.clock.setFixedTime(at(5)); await calls([['agent_timeline_move', () => ({ p_to: 5, p_reason: null, p_sign: null })]]);
+  was = snap(await db()); await tap('#tlUndo'); await wait(1000); d = await db();
+  expect(snap(d) === was && ST(d, 5).starts_on === day(0) && !(await undoOn()), 'moved elsewhere since: Undo is refused, Campaign still starts today, and Undo goes: ' + JSON.stringify(ST(d, 5)));
+  await p.clock.setFixedTime(at(0));
 
   // ── 5. sold on it: at Conditions or Settlement the run is only untied ──
   tid = await fresh(); await sold(tid, 7);

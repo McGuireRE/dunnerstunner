@@ -145,7 +145,9 @@ do $$ declare t text; begin
     execute format('alter table public.%I enable row level security', t);
     execute format('create policy %I on public.%I for select to authenticated using (public.is_agent())', t || '_agent_read', t);
     execute format('revoke all on public.%I from anon', t);
-    execute format('revoke insert, update, delete, truncate, trigger, references on public.%I from authenticated', t);
+    -- everything off first (all: PostgreSQL 17's MAINTAIN too), then the one right meant: read, through the policy above
+    execute format('revoke all on public.%I from authenticated', t);
+    execute format('grant select on public.%I to authenticated', t);
   end loop;
 end $$;
 
@@ -774,11 +776,14 @@ end $$;
 
 -- many stages at once (plan from a date, drag and stretch, undo): [{stage, starts_on, ends_on, shift}], and the target
 -- {kind none|sold|settled, date, open_ended}. A changed date becomes an estimate. A stretched Campaign end carries a proposed finish
--- date that sat on it, and a cleared one clears a proposed finish date. Template steps take their days from the dates that changed. Undo
--- sends the template steps' days as they were too (steps: [{id, on_date}]): once the home has left Campaign they no longer sit on its end,
--- so the bar alone can't put them back.
+-- date that sat on it, and a cleared one clears a proposed finish date. Template steps take their days from the dates that changed.
+-- Undo puts back exactly what was there, or is refused. The bars alone can't do it (a finish that didn't sit on the campaign's end before
+-- the drag may sit on it after; once the home has left Campaign its steps no longer sit on its end), so Undo sends with each stage what
+-- there was before: steps: [{id, on_date}], the template steps' days; start_confirmed and end_confirmed, the two ticks; on Campaign,
+-- method: {id, starts_on, finish_at}, the running method; and stage_at, when the home got to the stage it was at: an Undo from before a
+-- stage move is refused (it could give the stage the home is at now a start still to come).
 create function public.agent_timeline_dates(p_timeline uuid, p_stages jsonb, p_target jsonb default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; x jsonb; st int; ns date; ne date; sh int; s public.timeline_stages; tk text; tdt date; oe boolean; m public.timeline_methods;
+declare t public.property_timelines; x jsonb; st int; ns date; ne date; sh int; s public.timeline_stages; tk text; tdt date; oe boolean; sc boolean; ec boolean; mid uuid; mst date; mfin timestamptz;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -793,9 +798,12 @@ begin
     if ns is not null and ne is not null and ne < ns then raise exception 'The end can''t come before the start'; end if;
     sh := 0;
     if x ? 'shift' and jsonb_typeof(x->'shift') = 'number' then sh := public.timeline_int(x->'shift', -800, 800, 'That move is too far'); end if;
+    if x ? 'stage_at' and timeline_ts(x->'stage_at') is distinct from t.stage_at then raise exception 'The home has moved stage since, so this can''t be undone'; end if;
+    sc := public.timeline_bool(x->'start_confirmed', 'Confirmed is on or off');
+    ec := public.timeline_bool(x->'end_confirmed', 'Confirmed is on or off');
     update public.timeline_stages set starts_on = ns, ends_on = ne,
-        start_confirmed = case when ns is distinct from s.starts_on then false else start_confirmed end,
-        end_confirmed = case when ne is distinct from s.ends_on then false else end_confirmed end
+        start_confirmed = coalesce(sc, case when ns is distinct from s.starts_on then false else start_confirmed end),
+        end_confirmed = coalesce(ec, case when ne is distinct from s.ends_on then false else end_confirmed end)
       where timeline_id = t.id and stage = st;
     -- Tim's own and changed steps move by the shift; the template steps take their days from the bar again (the start or the end, whichever
     -- changed), and lose them when the bar has none
@@ -804,11 +812,22 @@ begin
     if x ? 'steps' then
       if coalesce(timeline_len(x->'steps'), 1000) > 400 then raise exception 'Nothing to save'; end if;
       perform timeline_date(e->'on_date') from jsonb_array_elements(x->'steps') e;   -- each day checked, even for a step it leaves alone
-      update public.timeline_steps y set on_date = case when y.after_campaign and t.stage >= 6 and v.d <= timeline_today() then null else v.d end
+      update public.timeline_steps y set on_date = v.d
         from (select e->>'id' as id, timeline_date(e->'on_date') as d from jsonb_array_elements(x->'steps') e) v
         where y.timeline_id = t.id and y.stage = st and y.id::text = v.id and y.done_at is null and y.tpl_day is not null and not y.edited;
     end if;
     if st = 5 then perform public.timeline_follow_finish(t.id, s.ends_on, ne, s.starts_on); end if;
+    -- Undo: the running method as it was, put back last. Only a run on this home that is still running; a finish date Tim has specified or
+    -- agreed since stays (a run that had one already gets only its start back), and a sale with no finish date is never given one
+    if st = 5 and x ? 'method' and jsonb_typeof(x->'method') <> 'null' then
+      if jsonb_typeof(x->'method') <> 'object' then raise exception 'That sale method doesn''t look right'; end if;
+      begin mid := (x->'method'->>'id')::uuid; exception when others then raise exception 'That sale method isn''t here'; end;
+      mst := public.timeline_date(x->'method'->'starts_on'); mfin := public.timeline_ts(x->'method'->'finish_at');
+      update public.timeline_methods z set starts_on = mst,
+          finish_at = mfin, finish_basis = case when mfin is null then null when z.finish_basis in ('specified', 'agreed') then z.finish_basis else 'proposed' end
+        where z.id = mid and z.timeline_id = t.id and z.ended_on is null and (mfin is null or timeline_is_ult(z.method))
+          and (coalesce(z.finish_basis, 'proposed') = 'proposed' or z.finish_at is not distinct from mfin);
+    end if;
   end loop;
   if p_target is not null then
     if jsonb_typeof(p_target) <> 'object' then raise exception 'The target doesn''t look right'; end if;
