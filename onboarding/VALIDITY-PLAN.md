@@ -23,6 +23,7 @@ NOT in this job: sharing with a named person, withdrawing an appraisal, any chan
    the vendor's page, the downloaded sealed file ("current for three months" only for old copies), the newer-version check.
 6. The valid-until line shows at the top of the vendor's page, on Tim's "Their copy", in the sealed file and in print, for copies that have the date.
    Old copies show no such line.
+   Once out of date the notice (7) takes the line's place on the vendor's page and Tim's copy; the sealed file and the Sent card keep it (review, 23 Dec).
 7. Out of date: "This appraisal was valid until 3 February 2027. The market moves, so its price estimate is no longer current. Please ask for an
    updated report before you rely on it." with "Ask for an updated report" and "See the Dunedin sales report"
    (https://portal.dunnerstunner.co.nz/sales-report/, new tab, rel noopener). The appraisal stays readable underneath. Old copies: today's opening
@@ -46,3 +47,8 @@ an update starting fresh, an old copy still three months, both buttons, asking, 
 Extend appraisal-send, appraisal-expiry-dates and mail-core tests where the rule changed: an old copy's cases stay as they are. SQL: a
 stand-in rollback test and a practice block for live (`appraisal-validity-practice.sql`) in the way of 070's, including that an old copy's
 fingerprint still matches. Live guards need `app.appraisal_send` 'on' to insert a sent test appraisal.
+
+## Review and go-live
+Independent review of 8c216b4 (23 December): nothing blocks, provided the order is 074 FIRST and confirmed, then the page, then notify. The new page on
+the old database would lose the date silently. After the page is live, before Tim sends anything: he reloads the portal, and one already
+sent appraisal is opened to confirm its Sent card shows (the first real use of `content->>valid_until` in a select).

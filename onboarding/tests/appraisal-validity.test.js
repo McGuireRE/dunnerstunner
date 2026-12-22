@@ -15,7 +15,7 @@ const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK + '/onboarding/';
-const out = {}; const errs = [];
+const out = {}; const errs = []; const asked = [];   // asked: what each "are you sure" said
 const expect = (c, m) => { if (!c) errs.push(m); };
 const AV = '11111111-aaaa-4aaa-8aaa-0000000000f1', P1 = '22222222-bbbb-4bbb-8bbb-0000000000f1', ADDR = 'RB 7 Validity Road, Rbvale';
 const TIM = 'agent-test@example.com', OWNER = 'rb-owner@example.com';
@@ -42,7 +42,7 @@ const OVER = w => `This appraisal was valid until ${w}. The market moves, so its
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
     const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });
-    p.on('dialog', d => d.accept());
+    p.on('dialog', d => { asked.push(d.message()); d.accept(); });
     return p;
   };
   let p = await mk('light');
@@ -98,6 +98,7 @@ const OVER = w => `This appraisal was valid until ${w}. The market moves, so its
   await pressSend(); let S = (await snaps())[0];
   expect(S && S.version === 1 && S.content.valid_until === '2027-01-15', 'the date Tim saw is the date sealed: ' + (S && S.content.valid_until) + ' ' + await note('apSendBtn'));
   if (!S) throw new Error('not sent');
+  expect(asked[asked.length - 1] === `Send it to ${OWNER} now? Valid until 15 January 2027, subject to availability. Once it's sent, this copy can't change.`, 'the last question repeats the date: ' + asked[asked.length - 1]);
   const LINE = 'Valid until 15 January 2027, subject to availability';
   await p.goto(PB + 'appraisals/' + AV); await wait(900);
   expect((await txt('#apSent .apv-valid')) === LINE && !(await p.$('#apvExpired')), 'the sent card says how long it is valid: ' + await txt('#apSent .apv-valid'));
@@ -117,6 +118,7 @@ const OVER = w => `This appraisal was valid until ${w}. The market moves, so its
   const bar = async () => ({ words: await txt('#apvExpired p'), btns: await p.$$eval('#apvExpired .toolbar > *', l => l.map(x => x.textContent.trim())) });
   out.bar = await bar();
   expect(out.bar.words === OVER('15 January 2027') && out.bar.btns.join('|') === 'Ask for an updated report|See the Dunedin sales report', 'midnight: the notice and its two buttons: ' + JSON.stringify(out.bar));
+  expect(!(await p.$('.apv-valid')), 'out of date: the "Valid until" line is gone, the notice says it');
   expect(await p.$eval('#apvSalesReport', (a, u) => a.href === u && a.target === '_blank' && /noopener/.test(a.rel), REPORT), 'the sales report opens beside it, at its own address');
   expect(/RB thanks for having me through/.test(await txt('#apvDoc')) && !(await side()) && (await tall('#apvExpired .btn')) >= 44, 'the appraisal still reads underneath; no sideways scroll; both a full tap: ' + await tall('#apvExpired .btn'));
   await p.click('#apvAskUpdate'); await wait(1000);
@@ -125,7 +127,7 @@ const OVER = w => `This appraisal was valid until ${w}. The market moves, so its
   await p.goto(OB + '?appraisal=' + AV); await wait(1100); expect(await p.$eval('#apvAskUpdate', e => e.disabled) && !!(await p.$('#apvSalesReport')), 'next time: "Tim has been asked", the sales report still there');
   // Tim's own view: the words, no buttons
   await as(TIM);
-  for (const [u, n] of [['', 'the appraisal page'], ['/copy', 'his copy']]) { await p.goto(PB + 'appraisals/' + AV + u); await wait(1000); const x = await bar(); expect(x.words === OVER('15 January 2027') && !x.btns.length, n + ': the words, no buttons: ' + JSON.stringify(x)); }
+  for (const [u, n] of [['', 'the appraisal page'], ['/copy', 'his copy']]) { await p.goto(PB + 'appraisals/' + AV + u); await wait(1000); const x = await bar(); expect(x.words === OVER('15 January 2027') && !x.btns.length, n + ': the words, no buttons: ' + JSON.stringify(x)); if (u) expect(!(await p.$('#apvCopy > .apv-valid')), n + ': the line is gone once out of date'); }
   file = await download(); expect(file.includes(LINE) && !/id="apvExpired"/.test(file), 'the sealed file, saved after the day: the line, never the notice');
 
   // ── 5. an updated version starts again at six weeks; the older link then points to it while it is current ──
