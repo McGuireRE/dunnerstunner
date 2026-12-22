@@ -2767,7 +2767,9 @@ function tlStart(pid,by){ let t=TLT().find(x=>x.property_id===pid&&!x.closed_at)
 // the triggers, as the page can see them: a file or a seller lead's place gets one; new owners close it and start a fresh one
 function tlSync(){ let ch=false; PT().forEach(p=>{ const open=TLT().find(x=>x.property_id===p.id&&!x.closed_at);
     if(open&&p.cycle_at&&open._cycle_at!==p.cycle_at){ open.closed_at=now(); tlStart(p.id,meEmail()); ch=true; return; }
-    if(!open&&(!p.profile_only||(DB.leads||[]).some(l=>l.property_id===p.id&&l.kind==='seller'))){ tlStart(p.id,meEmail()); ch=true; } }); if(ch) localStorage.setItem('mockdb',JSON.stringify(DB)); }
+    if(!open&&(!p.profile_only||(DB.leads||[]).some(l=>l.property_id===p.id&&l.kind==='seller'))){ tlStart(p.id,meEmail()); ch=true; } });
+  // like the triggers, this touches the timeline tables only: the stored copy takes just those, nothing else held in memory
+  if(ch){ let ls={}; try{ ls=JSON.parse(localStorage.getItem('mockdb')||'{}')||{}; }catch(_){ ls={}; } ['property_timelines','timeline_stages','timeline_steps','timeline_methods','timeline_templates'].forEach(k=>{ if(DB[k]) ls[k]=DB[k]; }); localStorage.setItem('mockdb',JSON.stringify(ls)); } }
 function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({},o); delete c._cycle_at; return c; };
   const sch=(DB.agreements||[]).filter(a=>a.property_id===t.property_id&&a.status==='countersigned'&&tlInCycle(t.property_id,a.created_at)&&Array.isArray(((a.config||{}).schedule||{}).phases)&&a.config.schedule.phases.length>=3).sort((a,b)=>(a.countersigned_at||'')<(b.countersigned_at||'')?1:-1)[0];
   const acc=(DB.offer_agreements||[]).filter(g=>g.property_id===t.property_id&&tlInCycle(t.property_id,g.accepted_at)).sort((a,b)=>a.accepted_at<b.accepted_at?1:-1)[0];

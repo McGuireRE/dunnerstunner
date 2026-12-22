@@ -1606,3 +1606,38 @@ Tests: tests/contact-profiles-rollback.js/.sql (the whole migration in one block
 tests/contact-profiles-practice.sql, built from it), tests/contact-profiles-standin.sql (live appraisal_snapshots and its guard, which the
 chain lacks), tests/contact-profiles-race.js (two sessions against the property file page and the lead page; controls deadlock),
 tests/contact-profiles.test.js (the screens and the mock).
+
+## 073_property_timeline.sql (One timeline per property, job 2(a), 22 December 2026; written and tested on the local stand-in chain to 072 only, NOT applied)
+Tim's rules are in onboarding/TIMELINE-PLAN.md. Additive only: six new tables, their functions, two triggers, a seed of Tim's starting
+templates and a backfill. No existing table, function, trigger, policy, signature or fingerprint changes; `properties.stage`, its
+triggers and `agent_set_stage` are untouched.
+- `property_timelines`: one per property per owner round (`cycle`, unique with property_id; one open at a time). `stage` 1 to 9
+  (Capture, Warm, Appraise, List, Campaign, Negotiate, Conditions, Settle, Re-circle), `stage_at`, `target_kind` none/sold/settled,
+  `target_date`, `open_ended` (no date yet), `template_key`, `segments` text[] (the template segments on it, and 'signed_schedule'),
+  `snoozed` (the sign Not yet put aside), `closed_at` (an earlier round, kept read only by the guard trigger timeline_guard_closed).
+- `timeline_stages` (timeline_id, stage) nine rows each: starts_on, ends_on, start_confirmed, end_confirmed (unconfirmed = an
+  estimate), note (Tim's only), hidden (stages 3 to 8). Check: Negotiate (6) never has a date; end not before start.
+- `timeline_methods`: the sale-method runs in order (deadline, auction, tender, timed, priced, negotiation); finish_at and finish_basis
+  (specified/proposed/agreed) only for the four ultimatum methods; ended_on/ended_how (no_sale/changed); pause_until; one open run.
+- `timeline_steps`: stage, title, on_date (never on stage 6), at_time, done_at/by, hidden, segment (null = Tim's own), tpl_day and
+  tpl_from (start/end) for dating template steps, edited (a changed template step stays when its segment comes off), position.
+- `timeline_templates` (key): kind segment/whole, name, blurb, stages, parts (a whole home's segments), lengths {stage: days},
+  steps [{stage, title, day, from, time, hidden}], method, position, archived_at. Seeded: nurture, sale_deadline (from PHASE_TEMPLATE),
+  auction, conditions, settlement (the 21 Dec checklist), residential, larger, section.
+- `timeline_comments`: the seller's comments (stage 3 to 8 or none, from_email, name, words, message_id of the contact_messages row
+  made through contact_send, at, seen_at/by).
+- RLS on all six: Tim (is_agent) reads; nobody writes directly (anon has nothing; authenticated select only). Every write is a
+  security-definer function closed to PUBLIC and anon.
+- Triggers: `timeline_on_property` (after insert, or update of cycle_at or profile_only: a file gets a timeline; new owners close the
+  old one and start a fresh one), `timeline_on_lead` (a seller lead naming a place). A start writes no property_events row (058's
+  removal rule is unchanged); every stage move writes one, kind 'timeline_stage', detail {timeline, cycle, from, to, direction,
+  reason, sign}.
+- Tim's functions: agent_timeline_get, agent_timelines_brief, agent_timeline_move, _snooze, _stage_set, _dates, _step, _method,
+  _segment, _whole, _clear_steps, _from_schedule (copies a countersigned agreement's config.schedule in; the agreement is never
+  written), _comments_seen (also marks the contact message done), _template_save, _template_archive. The seller's:
+  vendor_timeline_read (is_property_party; stages 3 to 8 only, no notes, nothing hidden, no date on 6, Conditions and Settle dateless
+  until an offer_agreements row in the round), vendor_timelines_mine, vendor_timeline_comment (10 a day; also calls contact_send, so
+  Tim is emailed by the existing notify 'contact' path with no function change).
+Tests: tests/timeline-rollback.js/.sql (the whole migration in one block ending in a raise; the live practice run reads
+tests/timeline-practice.sql, built from it), tests/timeline-standin.sql (live property_events, contact_messages and contact_send for the
+stand-in), tests/timeline-core.test.js, tests/timeline.test.js and tests/timeline-seller.test.js (the screens and the mock).
