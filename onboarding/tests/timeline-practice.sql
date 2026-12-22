@@ -457,7 +457,7 @@ begin
 end $$;
 
 create function public.agent_timeline_move(p_timeline uuid, p_to int, p_reason text default null, p_sign text default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
+declare t public.property_timelines; t2 public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -467,7 +467,7 @@ begin
   if not fwd and length(r) < 3 then raise exception 'Going back needs a reason'; end if;
   if length(r) > 300 then raise exception 'Keep the reason short (up to 300 letters)'; end if;
   if p_sign is not null and length(p_sign) > 200 then raise exception 'That sign doesn''t look right'; end if;
-  sug := public.timeline_suggestion(t);
+  if not fwd then t2 := t; t2.stage := p_to; t2.snoozed := null; sug := public.timeline_suggestion(t2); end if;
   if fwd then
     update public.timeline_stages set ends_on = greatest(td, coalesce(starts_on, td)), end_confirmed = true
       where timeline_id = t.id and stage = t.stage and stage <> 6 and (ends_on is null or not end_confirmed or ends_on > td);
@@ -1017,6 +1017,7 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   perform public.agent_timeline_move(tb, 2, 'Not ready after the appraisal', null);
   if coalesce(((select count(*) from public.property_events where property_id = pb and kind = 'timeline_stage' and detail->>'direction' = 'back' and detail->>'reason' = 'Not ready after the appraisal') = 1), false) then out := out || 'back move recorded with its reason; '; else bad := bad + 1; out := out || 'BACK MOVE RECORDED WITH ITS REASON IS WRONG; '; end if;
   if coalesce(((select stage from public.properties where id = pb) = 'appraisal'), false) then out := out || 'the legal stage is untouched; '; else bad := bad + 1; out := out || 'THE LEGAL STAGE IS UNTOUCHED IS WRONG; '; end if;
+  if coalesce((public.agent_timeline_get(pb)->'suggestion' = 'null'::jsonb), false) then out := out || 'going back puts aside the sign that points forward again; '; else bad := bad + 1; out := out || 'GOING BACK PUTS ASIDE THE SIGN THAT POINTS FORWARD AGAIN IS WRONG; '; end if;
   begin perform public.agent_timeline_move(tb, 2, 'x', null); bad := bad + 1; out := out || 'MOVING TO WHERE IT IS WAS ALLOWED; '; exception when others then out := out || 'moving to where it is: refused; '; end;
   begin perform public.agent_timeline_move(tb, 10, null, null); bad := bad + 1; out := out || 'A TENTH STAGE WAS ALLOWED; '; exception when others then out := out || 'a tenth stage: refused; '; end;
   perform public.agent_timeline_move(tb, 3, null, null);

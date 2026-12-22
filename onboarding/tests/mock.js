@@ -448,6 +448,8 @@ function q(table){ logCall('from:'+table);
     // 059: the lead tables: Tim reads them; only the agent_lead_* functions write; vendors see nothing. A property is made profile only
     // only by a lead (profile_only_guard), and a file is never made profile only.
     if(LEAD_TABLES.includes(table)){ if(op!=='select') throw new Error('permission denied for table '+table); if(!isAgentMe()) return {data:single?undefined:[],error:single?{message:'not found'}:null}; }
+    // 073: the timeline tables: Tim reads them; only the agent_timeline_* functions write; a seller reads none (vendor_timeline_read is theirs)
+    if(TL_TABLES.includes(table)){ if(op!=='select') throw new Error('permission denied for table '+table); if(!isAgentMe()) return {data:single?undefined:[],error:single?{message:'not found'}:null}; tlSync(); if(table==='timeline_templates') TLG(); }
     if(table==='properties'&&op==='insert'&&(Array.isArray(payload)?payload:[payload]).some(x=>x&&x.profile_only)) throw new Error('Only a lead makes a property profile only');
     if(table==='properties'&&op==='update'&&payload&&payload.profile_only===true) throw new Error("A property file can't be made profile only");
     if(AGENT_ONLY.includes(table)){ const vendor=S&&S.user&&!AGENTS.includes(S.user.email); if(vendor){ if(op==='select') return {data:single?undefined:[],error:single?{message:'not found'}:null}; throw new Error('new row violates row-level security policy for table "'+table+'"'); }
@@ -2710,8 +2712,211 @@ function apNotifyInvoke(b){ const me=S&&S.user, res=(d,st)=>st&&st>=400?Promise.
     const pairs=[...new Set((DB.appraisal_doc_opens||[]).map(o=>o.snapshot_id+'|'+o.actor))].map(k=>k.split('|'));
     pairs.forEach(([sid,em])=>{ const bt=claim(sid,em); if(bt){ mailBatch(bt); n++; } }); save(); return ok({ok:true,sent:n}); }
   return res({error:'Unknown type'},400); }
+// ── 073: one timeline per property (mirrors migrations/073_property_timeline.sql). The database's triggers start a timeline when a file
+// is made, a seller lead names a place, or a place becomes a file, and close it for new owners (cycle_at); here tlSync does the same
+// before every timeline call or read, which is what the page can see. Tim reads the six tables; nobody writes them directly; a seller
+// reads only through vendor_timeline_read. Every stage move is a property_events row of kind 'timeline_stage'.
+const TL_TABLES=['property_timelines','timeline_stages','timeline_methods','timeline_steps','timeline_templates','timeline_comments'];
+const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment'];
+const TLT=()=>(DB.property_timelines||=[]), TLS=()=>(DB.timeline_stages||=[]), TLM=()=>(DB.timeline_methods||=[]), TLX=()=>(DB.timeline_steps||=[]), TLK=()=>(DB.timeline_comments||=[]);
+const TL_ULT=['deadline','auction','tender','timed'], TL_METHODS=TL_ULT.concat(['priced','negotiation']);
+const TL_SEED=[
+  {key:'nurture',kind:'segment',name:'Nurture',blurb:'Capture and Warm: a follow-up every 4 to 6 weeks',stages:[1,2],parts:[],lengths:{},method:null,position:1,steps:[{stage:1,title:'Note how you met and what they said',day:0},{stage:2,title:'Follow-up call or text',day:0},{stage:2,title:'Follow-up: a recent sale near them',day:35},{stage:2,title:'Follow-up call or text',day:70},{stage:2,title:'Follow-up: how the market is going',day:105},{stage:2,title:'Follow-up call or text',day:140},{stage:2,title:'Check in on their timing',day:175}]},
+  {key:'sale_deadline',kind:'segment',name:'Sale by deadline',blurb:'Campaign and Negotiate: a deadline 20 days after going live',stages:[5,6],parts:[],lengths:{5:20},method:{method:'deadline',from:'end',day:0,time:'16:00'},position:2,steps:[{stage:5,title:'Photos and media',day:-5},{stage:5,title:'Listing copy written and proofs approved',day:-2},{stage:5,title:'Goes live online',day:0},{stage:5,title:'First open home',day:3,time:'11am'},{stage:5,title:'Weekly report to the sellers',day:5},{stage:5,title:'Second open home',day:10,time:'11am'},{stage:5,title:'Weekly report to the sellers',day:12},{stage:5,title:'Every attendee contacted to encourage offers',day:-3,from:'end'},{stage:5,title:'Deadline closes',day:0,from:'end',time:'4pm'},{stage:6,title:'All offers presented: you decide to accept, decline or counter'}]},
+  {key:'auction',kind:'segment',name:'Auction campaign',blurb:'Campaign and Negotiate: auction at the end of the campaign',stages:[5,6],parts:[],lengths:{5:28},method:{method:'auction',from:'end',day:0,time:'11:00'},position:3,steps:[{stage:5,title:'Photos and media',day:-5},{stage:5,title:'Listing copy written and proofs approved',day:-2},{stage:5,title:'Goes live online',day:0},{stage:5,title:'First open home',day:3,time:'11am'},{stage:5,title:'Weekly report to the sellers',day:5},{stage:5,title:'Second open home',day:10,time:'11am'},{stage:5,title:'Weekly report to the sellers',day:12},{stage:5,title:'Pre-auction offers explained to the sellers',day:-14,from:'end'},{stage:5,title:'Final open home',day:-4,from:'end',time:'11am'},{stage:5,title:'Auction day',day:0,from:'end',time:'11am'},{stage:6,title:'Bids and offers presented: you decide'}]},
+  {key:'conditions',kind:'segment',name:'Conditions',blurb:"The buyer's conditions, to unconditional",stages:[7],parts:[],lengths:{7:14},method:null,position:4,steps:[{stage:7,title:'Agreement sent to both lawyers',day:0},{stage:7,title:'Building inspection',day:5},{stage:7,title:'Finance and LIM checked',day:-4,from:'end'},{stage:7,title:'Conditions met or waived',day:0,from:'end'}]},
+  {key:'settlement',kind:'segment',name:'Settlement',blurb:'Your settlement checklist, unconditional to commission received',stages:[8],parts:[],lengths:{8:42},method:null,position:5,steps:[{stage:8,title:'At unconditional: SOLD sign up, the sellers thanked, both lawyers told',day:0},{stage:8,title:'Two weeks out: check in with both lawyers',day:-14,from:'end'},{stage:8,title:'One week out: pre-settlement inspection booked',day:-7,from:'end'},{stage:8,title:'Settlement day',day:0,from:'end'},{stage:8,title:'Handover: keys to the buyers',day:0,from:'end'},{stage:8,title:'Commission received',day:1,from:'end'}]},
+  {key:'residential',kind:'whole',name:'Residential home',blurb:'Nurture, Sale by deadline, Conditions, Settlement',stages:[],parts:['nurture','sale_deadline','conditions','settlement'],lengths:{3:14,4:21,5:20,7:14,8:42},method:null,position:6,steps:[]},
+  {key:'larger',kind:'whole',name:'Larger or high-end',blurb:'6 to 8 week campaign, auction or tender',stages:[],parts:['nurture','auction','conditions','settlement'],lengths:{3:14,4:28,5:49,7:14,8:56},method:null,position:7,steps:[]},
+  {key:'section',kind:'whole',name:'Section',blurb:'Campaign up to 6 months',stages:[],parts:['nurture','conditions','settlement'],lengths:{3:14,4:21,5:180,7:14,8:42},method:{method:'priced'},position:8,steps:[]}];
+const TLG=()=>{ if(!DB.timeline_templates){ DB.timeline_templates=TL_SEED.map(x=>Object.assign(JSON.parse(JSON.stringify(x)),{archived_at:null,updated_at:now(),updated_by:'migration 073'})); } return DB.timeline_templates; };
+const tlToday=()=>nzDay(now()), tlAdd=(d,n)=>{ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }, tlDiff=(a,b)=>Math.round((Date.parse(b+'T12:00:00Z')-Date.parse(a+'T12:00:00Z'))/864e5);
+const tlWord=iso=>{ const d=nzDay(iso); return +d.slice(8,10)+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+d.slice(5,7)-1]; };
+const tlDate=v=>{ if(v==null||v==='') return null; if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||isNaN(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v) throw new Error("That date doesn't look right"); return v; };
+const tlInCycle=(pid,t)=>{ const p=PT().find(x=>x.id===pid)||{}; return !p.cycle_at||t>=p.cycle_at; };
+function tlSigns(pid){ const p=PT().find(x=>x.id===pid); if(!p) return []; const inC=t=>!!t&&tlInCycle(pid,t), out=[], first=(arr,k)=>arr.filter(x=>inC(x[k])).sort((a,b)=>a[k]<b[k]?-1:1)[0];
+  const ep=t=>Math.floor(Date.parse(t)/1000);
+  if(p.stage==='settled') out.push({to:9,sign:'settled:'+ep(p.stage_at),words:'Settled '+tlWord(p.stage_at),at:p.stage_at});
+  if(p.stage==='sold') out.push({to:8,sign:'sold:'+ep(p.stage_at),words:'Sold (unconditional) '+tlWord(p.stage_at),at:p.stage_at});
+  if(p.stage==='under_offer') out.push({to:7,sign:'under_offer:'+ep(p.stage_at),words:'Under offer with conditions since '+tlWord(p.stage_at),at:p.stage_at});
+  let x=first((DB.property_offers||[]).filter(o=>o.property_id===pid&&!o.suspected_spam),'created_at'); if(x) out.push({to:6,sign:'offer:'+x.id,words:'First offer in '+tlWord(x.created_at),at:x.created_at});
+  x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&a.countersigned_at&&!['ended','cancelled'].includes(a.status)&&inC(a.created_at)),'countersigned_at'); if(x) out.push({to:5,sign:'countersigned:'+x.id,words:'Agency agreement countersigned '+tlWord(x.countersigned_at),at:x.countersigned_at});
+  x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&!['ended','cancelled'].includes(a.status)),'created_at'); if(x) out.push({to:4,sign:'agreement:'+x.id,words:'Agency agreement drafted '+tlWord(x.created_at),at:x.created_at});
+  x=first((DB.prelistings||[]).filter(l=>l.property_id===pid&&l.status!=='closed'),'created_at'); if(x) out.push({to:4,sign:'prelisting:'+x.id,words:'Questions before we meet started '+tlWord(x.created_at),at:x.created_at});
+  x=first((DB.first_visits||[]).filter(f=>f.property_id===pid),'started_at'); if(x) out.push({to:3,sign:'first_visit:'+x.id,words:'First visit '+tlWord(x.started_at),at:x.started_at});
+  x=first((DB.appraisal_views||[]).filter(v=>v.property_id===pid),'created_at'); if(x) out.push({to:3,sign:'appraisal:'+x.id,words:'Appraisal started '+tlWord(x.created_at),at:x.created_at});
+  x=first((DB.leads||[]).filter(l=>l.property_id===pid&&l.kind==='seller'&&l.connected_at),'connected_at'); if(x) out.push({to:2,sign:'connected:'+x.id,words:'Marked connected '+tlWord(x.connected_at),at:x.connected_at});
+  return out; }
+const tlReal=pid=>{ const p=PT().find(x=>x.id===pid)||{}; if(p.stage==='withdrawn') return 2; return Math.max(1,...tlSigns(pid).map(s=>s.to)); };
+function tlSuggest(t){ if(t.closed_at) return null; const p=PT().find(x=>x.id===t.property_id)||{};
+  if(p.stage==='withdrawn'){ if(t.stage>=3&&t.stage<=8){ const k='withdrawn:'+Math.floor(Date.parse(p.stage_at)/1000); if(k!==t.snoozed) return {to:2,sign:k,words:'Withdrawn '+tlWord(p.stage_at),back:true,reason:'withdrawn'}; } return null; }
+  const s=tlSigns(t.property_id).sort((a,b)=>b.to-a.to||(a.at<b.at?-1:1))[0]; if(!s||s.to<=t.stage||s.sign===t.snoozed) return null; return {to:s.to,sign:s.sign,words:s.words,at:s.at,back:false}; }
+const tlStage=(tid,n)=>TLS().find(s=>s.timeline_id===tid&&s.stage===n);
+function tlStart(pid,by){ let t=TLT().find(x=>x.property_id===pid&&!x.closed_at); if(t) return t; const p=PT().find(x=>x.id===pid); if(!p) return null;
+  const st=tlReal(pid), cyc=Math.max(0,...TLT().filter(x=>x.property_id===pid).map(x=>x.cycle))+1;
+  t={id:uid(),property_id:pid,cycle:cyc,stage:st,stage_at:now(),target_kind:'none',target_date:null,open_ended:false,template_key:null,segments:[],snoozed:null,closed_at:null,created_at:now(),updated_at:now(),created_by:by||'',_cycle_at:p.cycle_at||null}; TLT().push(t);
+  for(let n=1;n<=9;n++) TLS().push({timeline_id:t.id,stage:n,starts_on:null,ends_on:null,start_confirmed:false,end_confirmed:false,note:'',hidden:false,updated_at:now()});
+  const leadAt=(DB.leads||[]).filter(l=>l.property_id===pid&&l.kind==='seller'&&tlInCycle(pid,l.created_at)).map(l=>l.created_at).sort()[0];
+  let c1=leadAt||p.created_at||now(); if(p.cycle_at&&c1<p.cycle_at) c1=p.cycle_at; Object.assign(tlStage(t.id,1),{starts_on:nzDay(c1),start_confirmed:true});
+  const firsts={}; tlSigns(pid).filter(s=>s.to<=st&&s.to!==6).forEach(s=>{ if(!firsts[s.to]||s.at<firsts[s.to]) firsts[s.to]=s.at; });
+  Object.keys(firsts).map(Number).sort((a,b)=>a-b).forEach(n=>{ const prev=TLS().filter(s=>s.timeline_id===t.id&&s.stage<n&&s.starts_on).map(s=>s.starts_on).sort().pop(); const d=nzDay(firsts[n]); Object.assign(tlStage(t.id,n),{starts_on:prev&&prev>d?prev:d,start_confirmed:true}); });
+  if(st===2&&p.stage==='withdrawn') Object.assign(tlStage(t.id,2),{starts_on:nzDay(p.stage_at),start_confirmed:true});
+  if(st!==1&&st!==6){ const s=tlStage(t.id,st); if(!s.starts_on) Object.assign(s,{starts_on:tlToday(),start_confirmed:true}); }
+  TLS().filter(s=>s.timeline_id===t.id&&s.stage<st&&s.stage!==6&&s.starts_on).forEach(s=>{ const nx=TLS().filter(b=>b.timeline_id===t.id&&b.stage>s.stage&&b.stage<=st&&b.starts_on).map(b=>b.starts_on).sort()[0]; if(nx) Object.assign(s,{ends_on:nx,end_confirmed:true}); });
+  return t; }
+// the triggers, as the page can see them: a file or a seller lead's place gets one; new owners close it and start a fresh one
+function tlSync(){ let ch=false; PT().forEach(p=>{ const open=TLT().find(x=>x.property_id===p.id&&!x.closed_at);
+    if(open&&p.cycle_at&&open._cycle_at!==p.cycle_at){ open.closed_at=now(); tlStart(p.id,meEmail()); ch=true; return; }
+    if(!open&&(!p.profile_only||(DB.leads||[]).some(l=>l.property_id===p.id&&l.kind==='seller'))){ tlStart(p.id,meEmail()); ch=true; } }); if(ch) localStorage.setItem('mockdb',JSON.stringify(DB)); }
+function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({},o); delete c._cycle_at; return c; };
+  const sch=(DB.agreements||[]).filter(a=>a.property_id===t.property_id&&a.status==='countersigned'&&tlInCycle(t.property_id,a.created_at)&&Array.isArray(((a.config||{}).schedule||{}).phases)&&a.config.schedule.phases.length>=3).sort((a,b)=>(a.countersigned_at||'')<(b.countersigned_at||'')?1:-1)[0];
+  const acc=(DB.offer_agreements||[]).filter(g=>g.property_id===t.property_id&&tlInCycle(t.property_id,g.accepted_at)).sort((a,b)=>a.accepted_at<b.accepted_at?1:-1)[0];
+  return {timeline:clean(t),address:p.address,profile_only:!!p.profile_only,property_stage:p.stage,today:tlToday(),
+    stages:TLS().filter(s=>s.timeline_id===t.id).sort((a,b)=>a.stage-b.stage).map(s=>Object.assign({},s)),
+    steps:TLX().filter(x=>x.timeline_id===t.id).sort((a,b)=>a.stage-b.stage||((a.on_date||'9')<(b.on_date||'9')?-1:(a.on_date||'9')>(b.on_date||'9')?1:0)||a.position-b.position||(a.created_at<b.created_at?-1:1)).map(x=>Object.assign({},x)),
+    methods:TLM().filter(m=>m.timeline_id===t.id).sort((a,b)=>a.position-b.position).map(x=>Object.assign({},x)),
+    comments:TLK().filter(c=>c.timeline_id===t.id).sort((a,b)=>a.at<b.at?1:-1).map(x=>Object.assign({},x)),
+    suggestion:tlSuggest(t),
+    cycles:TLT().filter(o=>o.property_id===t.property_id).sort((a,b)=>a.cycle-b.cycle).map(o=>({id:o.id,cycle:o.cycle,stage:o.stage,closed_at:o.closed_at,created_at:o.created_at})),
+    schedule:sch?{agreement_id:sch.id,ref:sch.ref,countersigned_at:sch.countersigned_at,method:(sch.config||{}).method||null,phases:sch.config.schedule.phases.length,events:(sch.config.schedule.events||[]).length}:null,
+    accepted:acc?{agreement_date:acc.agreement_date,accepted_at:acc.accepted_at,settlement:(acc.terms||{}).settlement||null}:null}; }
+const tlStepDay=(n,s,e,d,f)=>n===6||d==null?null:(f||'start')==='end'?(e?tlAdd(e,d):null):(s?tlAdd(s,d):null);
+function tlDateSteps(tid,n){ const s=tlStage(tid,n); TLX().filter(x=>x.timeline_id===tid&&x.stage===n&&!x.on_date&&!x.done_at&&x.tpl_day!=null&&!x.edited).forEach(x=>{ x.on_date=tlStepDay(n,s.starts_on,s.ends_on,x.tpl_day,x.tpl_from); }); }
+const tlFinish=(day,time)=>{ const [h,m]=(time||'16:00').split(':').map(Number); const guess=Date.parse(day+'T'+String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')+':00Z'); for(const off of [13,12]){ const t=new Date(guess-off*36e5).toISOString(); if(nzDay(t)===day&&new Date(t).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00')===String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')) return t; } return new Date(guess-13*36e5).toISOString(); };
+function tlSegPut(t,key,by){ const g=TLG().find(x=>x.key===key&&x.kind==='segment'&&!x.archived_at); if(!g) throw new Error("That template isn't on your list"); if(t.segments.includes(key)) return 0; let n=0;
+  g.steps.forEach(s=>{ const r=tlStage(t.id,s.stage); TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:String(s.title).trim().slice(0,200),on_date:tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from),at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:key,tpl_day:s.day==null?null:s.day,tpl_from:s.from||'start',edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
+  const m=g.method&&g.method.method; if(m&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)){ const r=tlStage(t.id,5); let fin=null; const d=g.method.day||0, from=g.method.from||'end';
+    if(TL_ULT.includes(m)){ if(from==='end'&&r.ends_on) fin=tlFinish(tlAdd(r.ends_on,d),g.method.time); else if(from==='start'&&r.starts_on) fin=tlFinish(tlAdd(r.starts_on,d),g.method.time); }
+    TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:r.starts_on,finish_at:fin,finish_basis:fin?'proposed':null,ended_on:null,ended_how:null,pause_until:null,segment:key,created_at:now(),created_by:by}); }
+  t.segments=t.segments.concat([key]); return n; }
+function tlSegOff(t,key){ const before=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.segment===key&&!x.done_at&&!x.edited)); const n=before-DB.timeline_steps.length;
+  DB.timeline_methods=TLM().filter(m=>!(m.timeline_id===t.id&&m.segment===key&&!m.ended_on)); t.segments=t.segments.filter(k=>k!==key); return n; }
+function tlTake(id){ const t=TLT().find(x=>x.id===id); if(!t) throw new Error("That timeline isn't here"); if(t.closed_at) throw new Error('This timeline is from an earlier round of owners, so it is kept as it was'); return t; }
+function tlTplCheck(p){ const steps=p.steps||[]; if(!Array.isArray(steps)||steps.length>80) throw new Error('A template holds up to 80 steps');
+  steps.forEach(s=>{ if(!s||typeof s!=='object'||typeof s.stage!=='number'||typeof s.title!=='string') throw new Error('Each step needs a stage and words'); if(s.stage<1||s.stage>9) throw new Error('Each step sits in one of the nine stages');
+    if(!s.title.trim()||s.title.trim().length>200) throw new Error('Each step needs words (up to 200 letters)'); if(s.day!=null&&(typeof s.day!=='number'||Math.round(s.day)!==s.day||Math.abs(s.day)>400)) throw new Error("A step's day is a whole number of days, up to 400");
+    if(!['start','end'].includes(s.from||'start')) throw new Error('A step counts from the start or the end of its stage'); if(String(s.time||'').length>20) throw new Error("A step's time is short, like 11am"); });
+  Object.entries(p.lengths||{}).forEach(([k,v])=>{ if(!/^[1-9]$/.test(k)||k==='6'||typeof v!=='number'||v<1||v>400||Math.round(v)!==v) throw new Error("Each stage's length is a whole number of days, 1 to 400 (Negotiate has none)"); });
+  if(p.method&&typeof p.method==='object'&&!TL_METHODS.includes(p.method.method)) throw new Error('Choose a sale method'); }
+async function tlRpc(name,a,me){
+  const agent=isAgentMe(); tlSync(); TLG();
+  try{
+  if(name.startsWith('agent_')&&!agent) return bad('Agent only');
+  const by=meEmail(), td=tlToday();
+  if(name==='agent_timeline_get'){ const t=a.p_timeline?TLT().find(x=>x.id===a.p_timeline&&x.property_id===a.p_property):TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?tlJson(t):null); }
+  if(name==='agent_timelines_brief'){ return ok(TLT().filter(t=>!t.closed_at&&(!a.p_properties||a.p_properties.includes(t.property_id))&&!propRemoved(t.property_id)).map(t=>{ const p=PT().find(x=>x.id===t.property_id)||{};
+      return {timeline_id:t.id,property_id:t.property_id,address:p.address,stage:t.stage,profile_only:!!p.profile_only,suggestion:tlSuggest(t),comments:TLK().filter(c=>c.timeline_id===t.id&&!c.seen_at).sort((x,y)=>x.at<y.at?-1:1).map(c=>({id:c.id,name:c.name,words:c.words,stage:c.stage,at:c.at}))}; }).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
+  if(name==='agent_timeline_move'){ const t=tlTake(a.p_timeline), to=a.p_to, r=String(a.p_reason||'').trim(); if(!(to>=1&&to<=9)) return bad('Choose one of the nine stages'); if(to===t.stage) return bad('It is at that stage already');
+    const fwd=to>t.stage; if(!fwd&&r.length<3) return bad('Going back needs a reason'); if(r.length>300) return bad('Keep the reason short (up to 300 letters)'); const sug=fwd?null:tlSuggest(Object.assign({},t,{stage:to,snoozed:null}));
+    if(fwd){ const o=tlStage(t.id,t.stage); if(t.stage!==6&&(!o.ends_on||!o.end_confirmed||o.ends_on>td)) Object.assign(o,{ends_on:o.starts_on&&o.starts_on>td?o.starts_on:td,end_confirmed:true}); if(to!==6){ const s=tlStage(t.id,to); Object.assign(s,{starts_on:td,start_confirmed:true}); if(s.ends_on&&s.ends_on<td) s.ends_on=null; } }
+    else { TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; }); Object.assign(tlStage(t.id,to),{ends_on:null,end_confirmed:false}); }
+    t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
+    (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
+    Object.assign(t,{stage:to,stage_at:now(),updated_at:now()}); save(); return ok({ok:true,stage:to}); }
+  if(name==='agent_timeline_snooze'){ const t=tlTake(a.p_timeline); if(!a.p_sign||a.p_sign.length<3) return bad("That sign doesn't look right"); t.snoozed=a.p_sign; save(); return ok(null); }
+  if(name==='agent_timeline_stage_set'){ const t=tlTake(a.p_timeline), n=a.p_stage, p=a.p||{}; if(!(n>=1&&n<=9)) return bad('Choose one of the nine stages'); const s=tlStage(t.id,n);
+    const ns='starts_on' in p?tlDate(p.starts_on):s.starts_on, ne='ends_on' in p?tlDate(p.ends_on):s.ends_on;
+    if(n===6&&(ns||ne)) return bad("Offers can't be promised, so Negotiate never takes a date"); if(ns&&ne&&ne<ns) return bad("The end can't come before the start");
+    if('note' in p&&(typeof p.note!=='string'||p.note.length>2000)) return bad('Keep the note under 2,000 letters'); if(p.hidden&&(n<3||n>8)) return bad('The seller never sees this stage anyway');
+    const sh=p.shift_steps&&s.starts_on&&ns?tlDiff(s.starts_on,ns):0;
+    Object.assign(s,{start_confirmed:'start_confirmed' in p?!!p.start_confirmed:ns!==s.starts_on?false:s.start_confirmed,end_confirmed:'end_confirmed' in p?!!p.end_confirmed:ne!==s.ends_on?false:s.end_confirmed,starts_on:ns,ends_on:ne,note:'note' in p?p.note:s.note,hidden:'hidden' in p?!!p.hidden:s.hidden,updated_at:now()});
+    if(sh) TLX().filter(x=>x.timeline_id===t.id&&x.stage===n&&x.on_date&&!x.done_at).forEach(x=>{ x.on_date=tlAdd(x.on_date,sh); });
+    tlDateSteps(t.id,n); t.updated_at=now(); save(); return ok(Object.assign({},s)); }
+  if(name==='agent_timeline_dates'){ const t=tlTake(a.p_timeline), list=a.p_stages||[]; if(!Array.isArray(list)||list.length>9) return bad('Nothing to save');
+    const snap=JSON.stringify(DB);
+    try{ for(const x of list){ const n=x.stage; if(!(n>=1&&n<=9)) throw new Error('Choose one of the nine stages'); const s=tlStage(t.id,n); const ns='starts_on' in x?tlDate(x.starts_on):s.starts_on, ne='ends_on' in x?tlDate(x.ends_on):s.ends_on;
+      if(n===6){ if(ns||ne) throw new Error("Offers can't be promised, so Negotiate never takes a date"); continue; } if(ns&&ne&&ne<ns) throw new Error("The end can't come before the start");
+      const sh=typeof x.shift==='number'?x.shift:0, oldEnd=s.ends_on;
+      Object.assign(s,{start_confirmed:ns!==s.starts_on?false:s.start_confirmed,end_confirmed:ne!==s.ends_on?false:s.end_confirmed,starts_on:ns,ends_on:ne,updated_at:now()});
+      if(sh) TLX().filter(y=>y.timeline_id===t.id&&y.stage===n&&y.on_date&&!y.done_at).forEach(y=>{ y.on_date=tlAdd(y.on_date,sh); });
+      tlDateSteps(t.id,n);
+      if(n===5&&ne!==oldEnd){ const m=TLM().find(z=>z.timeline_id===t.id&&!z.ended_on); if(m&&m.finish_at&&m.finish_basis==='proposed'&&oldEnd&&ne&&nzDay(m.finish_at)===oldEnd) m.finish_at=new Date(Date.parse(m.finish_at)+tlDiff(oldEnd,ne)*864e5).toISOString(); } }
+      if(a.p_target){ const k=a.p_target.kind||'none'; if(!['none','sold','settled'].includes(k)) throw new Error('Choose sold, settled, or no date yet'); const d=tlDate(a.p_target.date); if(k!=='none'&&!d) throw new Error('Pick their date');
+        Object.assign(t,{target_kind:k,target_date:k==='none'?null:d,open_ended:k==='none'&&!!a.p_target.open_ended}); }
+    }catch(e){ const back=JSON.parse(snap); Object.keys(DB).forEach(k=>delete DB[k]); Object.assign(DB,back); return bad(e.message); }
+    t.updated_at=now(); save(); return ok(tlJson(t)); }
+  if(name==='agent_timeline_step'){ const t=tlTake(a.p_timeline), p=a.p||{}, act=p.action;
+    if(act==='add'){ const n=p.stage; if(!(n>=1&&n<=9)) return bad('Choose one of the nine stages'); const ti=String(p.title||'').trim(); if(!ti||ti.length>200) return bad('Write the step (up to 200 letters)'); const d=tlDate(p.on_date);
+      if(n===6&&d) return bad("Offers can't be promised, so Negotiate's steps have no date"); if(String(p.at_time||'').length>20) return bad('Keep the time short, like 11am');
+      const x={id:uid(),timeline_id:t.id,stage:n,title:ti,on_date:d,at_time:p.at_time||'',done_at:null,done_by:null,hidden:!!p.hidden&&n>=3&&n<=8,segment:null,tpl_day:null,tpl_from:null,edited:false,position:Math.max(-1,...TLX().filter(y=>y.timeline_id===t.id&&y.stage===n).map(y=>y.position))+1,created_at:now(),updated_at:now(),created_by:by};
+      TLX().push(x); save(); return ok(Object.assign({},x)); }
+    const x=TLX().find(y=>y.id===p.id&&y.timeline_id===t.id); if(!x) return bad("That step isn't here");
+    if(act==='tick'){ if(p.done){ x.done_at=x.done_at||now(); x.done_by=x.done_by||by; } else { x.done_at=null; x.done_by=null; } x.updated_at=now(); save(); return ok(Object.assign({},x)); }
+    if(act==='remove'){ DB.timeline_steps=TLX().filter(y=>y!==x); save(); return ok({removed:x.id}); }
+    if(act==='edit'){ const n='stage' in p?p.stage:x.stage; if(!(n>=1&&n<=9)) return bad('Choose one of the nine stages'); const d='on_date' in p?tlDate(p.on_date):x.on_date; if(n===6&&d) return bad("Offers can't be promised, so Negotiate's steps have no date");
+      if('title' in p&&(!String(p.title||'').trim()||String(p.title).trim().length>200)) return bad('Write the step (up to 200 letters)'); if('at_time' in p&&String(p.at_time||'').length>20) return bad('Keep the time short, like 11am');
+      Object.assign(x,{stage:n,on_date:d,title:'title' in p?String(p.title).trim():x.title,at_time:'at_time' in p?(p.at_time||''):x.at_time,hidden:('hidden' in p?!!p.hidden:x.hidden)&&n>=3&&n<=8,edited:true,updated_at:now()}); save(); return ok(Object.assign({},x)); }
+    return bad('Choose add, edit, tick or remove'); }
+  if(name==='agent_timeline_method'){ const t=tlTake(a.p_timeline), p=a.p||{}, m=p.method; if(!TL_METHODS.includes(m)) return bad('Choose a sale method');
+    let fin=p.finish_at||null, fb=p.finish_basis||null; if(fin&&isNaN(Date.parse(fin))) return bad("That date and time don't look right");
+    if(!TL_ULT.includes(m)){ if(fin) return bad('A priced sale or one by negotiation has no finish date'); fb=null; } else { if(fb&&!['specified','proposed','agreed'].includes(fb)) return bad('Say whether the date was specified, proposed or agreed'); fb=fin?(fb||'proposed'):null; }
+    if(fin) fin=new Date(fin).toISOString();
+    let cur=TLM().find(x=>x.timeline_id===t.id&&!x.ended_on);
+    if(p.action==='set'){ const so='starts_on' in p?tlDate(p.starts_on):(cur&&cur.starts_on)||tlStage(t.id,5).starts_on;
+      if(cur) Object.assign(cur,{segment:cur.method===m?cur.segment:null,method:m,finish_at:fin,finish_basis:fb,starts_on:so});
+      else TLM().push(cur={id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:so,finish_at:fin,finish_basis:fb,ended_on:null,ended_how:null,pause_until:null,segment:null,created_at:now(),created_by:by});
+      save(); return ok(Object.assign({},cur)); }
+    if(p.action==='next'){ if(!cur) return bad('There is no method running to follow on from'); let end=cur.finish_at?nzDay(cur.finish_at):td; if(end>td) end=td; const pu=tlDate(p.pause_until); if(pu&&pu<=end) return bad('The pause ends after the campaign stopped');
+      Object.assign(cur,{ended_on:end,ended_how:p.no_sale===false?'changed':'no_sale'}); const nx={id:uid(),timeline_id:t.id,position:cur.position+1,method:m,starts_on:pu||tlAdd(end,1),finish_at:fin,finish_basis:fb,ended_on:null,ended_how:null,pause_until:pu,segment:null,created_at:now(),created_by:by};
+      TLM().push(nx); save(); return ok(Object.assign({},nx)); }
+    return bad('Choose set or next'); }
+  if(name==='agent_timeline_segment'){ const t=tlTake(a.p_timeline); let n; if(a.p_on) n=tlSegPut(t,a.p_key,by); else { if(!t.segments.includes(a.p_key)) return bad("That segment isn't on this home"); n=tlSegOff(t,a.p_key); } t.updated_at=now(); save(); return ok({ok:true,steps:n}); }
+  if(name==='agent_timeline_whole'){ const t=tlTake(a.p_timeline), g=TLG().find(x=>x.key===a.p_key&&x.kind==='whole'&&!x.archived_at); if(!g) return bad("That template isn't on your list"); let n=0;
+    t.segments.slice().forEach(k=>{ if(!g.parts.includes(k)&&k!=='signed_schedule') tlSegOff(t,k); });
+    g.parts.forEach(k=>{ if(TLG().some(x=>x.key===k&&x.kind==='segment'&&!x.archived_at)) n+=tlSegPut(t,k,by); });
+    if(g.method&&['priced','negotiation'].includes(g.method.method)&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)) TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:g.method.method,starts_on:tlStage(t.id,5).starts_on,finish_at:null,finish_basis:null,ended_on:null,ended_how:null,pause_until:null,segment:null,created_at:now(),created_by:by});
+    t.template_key=a.p_key; t.updated_at=now(); save(); return ok({ok:true,steps:n}); }
+  if(name==='agent_timeline_clear_steps'){ const t=tlTake(a.p_timeline), before=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.segment&&!x.done_at&&!x.edited));
+    DB.timeline_methods=TLM().filter(m=>!(m.timeline_id===t.id&&m.segment&&!m.ended_on)); Object.assign(t,{segments:[],template_key:null,updated_at:now()}); save(); return ok({ok:true,steps:before-DB.timeline_steps.length}); }
+  if(name==='agent_timeline_from_schedule'){ const t=tlTake(a.p_timeline); const ag=(DB.agreements||[]).filter(x=>x.property_id===t.property_id&&x.status==='countersigned'&&tlInCycle(t.property_id,x.created_at)&&Array.isArray(((x.config||{}).schedule||{}).phases)&&x.config.schedule.phases.length>=3).sort((x,y)=>(x.countersigned_at||'')<(y.countersigned_at||'')?1:-1)[0];
+    if(!ag) return bad('There is no signed campaign schedule to start from'); const ph=ag.config.schedule.phases, ev=Array.isArray(ag.config.schedule.events)?ag.config.schedule.events:[];
+    const ls=ph[0].start, cs=ph[2].start; let ce=ev.map(e=>e.date).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')).sort().pop()||null; if(!ce||ce<cs) ce=(ph[3]||{}).start||null; if(ce&&ce<cs) ce=cs;
+    if(ls&&cs&&ls<=cs) Object.assign(tlStage(t.id,4),{starts_on:ls,ends_on:cs,start_confirmed:true,end_confirmed:true});
+    Object.assign(tlStage(t.id,5),{starts_on:cs,ends_on:ce,start_confirmed:true,end_confirmed:!!ce});
+    DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.stage===5&&x.segment&&x.segment!=='signed_schedule'&&!x.done_at&&!x.edited)); let n=0;
+    if(!TLX().some(x=>x.timeline_id===t.id&&x.segment==='signed_schedule')){ ev.forEach(e=>{ const ti=String(e.title||'').trim(); if(ti&&ti.length<=200) TLX().push({id:uid(),timeline_id:t.id,stage:5,title:ti,on_date:/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')?e.date:null,at_time:String(e.time||'').slice(0,20),done_at:null,done_by:null,hidden:false,segment:'signed_schedule',tpl_day:null,tpl_from:null,edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
+      if(!t.segments.includes('signed_schedule')) t.segments=t.segments.concat(['signed_schedule']); }
+    const mt=String((ag.config||{}).method||'').toLowerCase(); const m=/deadline/.test(mt)?'deadline':/auction/.test(mt)?'auction':/tender/.test(mt)?'tender':/timed/.test(mt)?'timed':/negotiat/.test(mt)?'negotiation':/price|asking/.test(mt)?'priced':null;
+    if(m){ let fin=null; if(TL_ULT.includes(m)){ const re=new RegExp(m==='timed'?'timed|ends':m); const e=ev.filter(x=>re.test(String(x.title||'').toLowerCase())).sort((x,y)=>(x.date||'')<(y.date||'')?1:-1)[0];
+        if(e){ const tm=String(e.time||''), mm=/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i.exec(tm.trim()); fin=tlFinish(e.date,mm?String((+mm[1]%12)+(/pm/i.test(mm[3])?12:0)).padStart(2,'0')+':'+(mm[2]||'00'):'16:00'); } }
+      DB.timeline_methods=TLM().filter(x=>!(x.timeline_id===t.id&&!x.ended_on&&x.segment)); const cur=TLM().find(x=>x.timeline_id===t.id&&!x.ended_on);
+      if(cur) Object.assign(cur,{method:m,finish_at:fin,finish_basis:fin?'agreed':null,starts_on:cs});
+      else TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:cs,finish_at:fin,finish_basis:fin?'agreed':null,ended_on:null,ended_how:null,pause_until:null,segment:'signed_schedule',created_at:now(),created_by:by}); }
+    t.updated_at=now(); save(); return ok({ok:true,steps:n,agreement:ag.ref}); }
+  if(name==='agent_timeline_comments_seen'){ let n=0; TLK().filter(c=>(a.p_ids||[]).includes(c.id)&&!c.seen_at).forEach(c=>{ const m=(DB.contact_messages||[]).find(x=>x.id===c.message_id); if(m&&!m.done_at){ m.done_at=now(); m.done_by=by; } c.seen_at=now(); c.seen_by=by; n++; }); save(); return ok(n); }
+  if(name==='agent_timeline_template_save'){ const p=a.p||{}; let g=a.p_key?TLG().find(x=>x.key===a.p_key):null; if(a.p_key&&!g) return bad("That template isn't on your list");
+    const kind=g?g.kind:(p.kind||'segment'); if(!['segment','whole'].includes(kind)) return bad('A template is a segment or a whole home');
+    const nm=String(p.name!=null?p.name:(g?g.name:'')).trim(); if(!nm||nm.length>80) return bad('Give the template a name (up to 80 letters)'); if(String(p.blurb||'').length>200) return bad('Keep the description under 200 letters');
+    tlTplCheck(p); let parts=null; if(kind==='whole'&&'parts' in p){ parts=p.parts; if(!Array.isArray(parts)||!parts.length||parts.some(k=>!TLG().some(s=>s.key===k&&s.kind==='segment'))) return bad('Choose at least one segment from your list'); }
+    const stages=kind==='segment'&&'steps' in p?[...new Set(p.steps.map(s=>s.stage))].sort((x,y)=>x-y):null;
+    if(!g){ if(kind==='whole'&&!parts) return bad('Choose at least one segment from your list'); let base=nm.toLowerCase().replace(/[^a-z0-9]+/g,'_').slice(0,30).replace(/^_+|_+$/g,''); if(base.length<2) base='template'; let k=base, i=1; while(TLG().some(x=>x.key===k)) k=base+'_'+(++i);
+      g={key:k,kind,name:nm,blurb:p.blurb||'',stages:stages||[],parts:parts||[],lengths:p.lengths||{},steps:kind==='segment'?(p.steps||[]):[],method:p.method&&typeof p.method==='object'?p.method:null,position:Math.max(0,...TLG().map(x=>x.position))+1,archived_at:null,updated_at:now(),updated_by:by}; TLG().push(g); }
+    else Object.assign(g,{name:nm,blurb:'blurb' in p?(p.blurb||''):g.blurb,stages:stages||g.stages,parts:parts||g.parts,lengths:'lengths' in p?(p.lengths||{}):g.lengths,steps:kind==='segment'&&'steps' in p?(p.steps||[]):g.steps,method:'method' in p?(p.method&&typeof p.method==='object'?p.method:null):g.method,updated_at:now(),updated_by:by});
+    save(); return ok(JSON.parse(JSON.stringify(g))); }
+  if(name==='agent_timeline_template_archive'){ const g=TLG().find(x=>x.key===a.p_key); if(!g) return bad("That template isn't on your list"); g.archived_at=a.p_on?(g.archived_at||now()):null; g.updated_at=now(); save(); return ok(null); }
+  // the seller's side: is_property_party, stages 3 to 8 only, no notes, nothing hidden, no date on Negotiate, Conditions and Settlement by the offer
+  if(name==='vendor_timeline_read'){ if(!a.p_property||!propParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
+    const p=PT().find(x=>x.id===a.p_property)||{}, acc=(DB.offer_agreements||[]).some(g=>g.property_id===a.p_property&&tlInCycle(a.p_property,g.accepted_at)), h5=tlStage(t.id,5).hidden;
+    return ok({property_id:a.p_property,address:p.address,today:td,offer_accepted:acc,stage:Math.max(3,Math.min(t.stage,8)),at_stage:t.stage>=3&&t.stage<=8?t.stage:null,
+      stages:TLS().filter(s=>s.timeline_id===t.id&&s.stage>=3&&s.stage<=8&&!s.hidden).sort((x,y)=>x.stage-y.stage).map(s=>{ const off=(s.stage===7||s.stage===8)&&!acc;
+        return {stage:s.stage,starts_on:off?null:s.starts_on,ends_on:off?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
+          steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>((x.on_date||'9')<(y.on_date||'9')?-1:(x.on_date||'9')>(y.on_date||'9')?1:0)||x.position-y.position).map(x=>({title:x.title,on_date:x.stage===6||off?null:x.on_date,at_time:x.stage===6||off?'':x.at_time,done:!!x.done_at}))}; }),
+      methods:h5?[]:TLM().filter(m=>m.timeline_id===t.id).sort((x,y)=>x.position-y.position).map(m=>({method:m.method,starts_on:m.starts_on,finish_at:TL_ULT.includes(m.method)?m.finish_at:null,ended_on:m.ended_on,pause_until:m.pause_until}))}); }
+  if(name==='vendor_timelines_mine'){ if(!(me&&me.id)) return ok([]); return ok(PT().filter(p=>TLT().some(t=>t.property_id===p.id&&!t.closed_at)&&propParty(p.id)).map(p=>({property_id:p.id,address:p.address})).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
+  if(name==='vendor_timeline_comment'){ const em=String((me&&me.email)||'').toLowerCase(); if(!em||!a.p_property||!propParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
+    const w=String(a.p_words||'').trim(); if(!w||w.length>1000) return bad('Write your comment (up to 1,000 letters)'); const n=a.p_stage;
+    if(n!=null&&(n<3||n>8||tlStage(t.id,n).hidden)) return bad('Choose a part of your timeline');
+    if(TLK().filter(c=>c.from_email===em&&Date.parse(c.at)>Date.now()-864e5).length>=10) return bad('You have sent ten comments today. Please call or text Tim instead');
+    const pp=PP().filter(x=>x.property_id===a.p_property&&(x.role||'owner')!=='former'&&String(x.email||'').toLowerCase()===em).sort((x,y)=>(x.position||0)-(y.position||0))[0];
+    const nm=((pp&&((pp.pref_name||'').trim()||(pp.legal_name||'').trim()))||em.split('@')[0]).slice(0,80);
+    const c={id:uid(),timeline_id:t.id,stage:n==null?null:n,from_email:em,name:nm,words:w,message_id:null,at:now(),seen_at:null,seen_by:null}; TLK().push(c);
+    const ad=(PT().find(x=>x.id===a.p_property)||{}).address; const r=await siteRpc('contact_send',{p_name:nm,p_phone:'',p_message:('About the timeline for '+(ad||'their home')+': '+w).slice(0,1000),p_preferred:'email',p_appraisal:null,p_page:'Your timeline'},me);
+    if(r&&!r.error&&r.data) c.message_id=r.data; save(); return ok({id:c.id,message_id:c.message_id}); }
+  return bad('unknown '+name);
+  }catch(e){ return bad(e.message); } }
 function rpcInner(name,a){
   const me=S&&S.user; const ag=a&&a.a?DB.agreements.find(x=>x.id===a.a):null;
+  if(TL_RPCS.includes(name)) return tlRpc(name,a||{},me);   // 073: one timeline per property
   const mine=()=>DB.agreement_people.find(p=>p.agreement_id===a.a&&p.user_id===me.id);
   if(['agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);
   if(name.startsWith('agent_fv_')||name==='agent_tap_extra') return fvRpc(name,a,me);

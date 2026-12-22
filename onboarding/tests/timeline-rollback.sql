@@ -102,6 +102,7 @@ begin
   perform public.agent_timeline_move(tb, 2, 'Not ready after the appraisal', null);
   CHECK((select count(*) from public.property_events where property_id = pb and kind = 'timeline_stage' and detail->>'direction' = 'back' and detail->>'reason' = 'Not ready after the appraisal') = 1, 'back move recorded with its reason');
   CHECK((select stage from public.properties where id = pb) = 'appraisal', 'the legal stage is untouched');
+  CHECK(public.agent_timeline_get(pb)->'suggestion' = 'null'::jsonb, 'going back puts aside the sign that points forward again');
   REFUSED(perform public.agent_timeline_move(tb, 2, 'x', null), 'moving to where it is');
   REFUSED(perform public.agent_timeline_move(tb, 10, null, null), 'a tenth stage');
   perform public.agent_timeline_move(tb, 3, null, null);

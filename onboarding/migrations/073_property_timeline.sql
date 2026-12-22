@@ -462,7 +462,7 @@ end $$;
 
 -- move a stage, forward or back (back needs a reason); every move is written to property_events with from, to, reason and who
 create function public.agent_timeline_move(p_timeline uuid, p_to int, p_reason text default null, p_sign text default null) returns jsonb language plpgsql security definer set search_path = public as $$
-declare t public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
+declare t public.property_timelines; t2 public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -472,7 +472,8 @@ begin
   if not fwd and length(r) < 3 then raise exception 'Going back needs a reason'; end if;
   if length(r) > 300 then raise exception 'Keep the reason short (up to 300 letters)'; end if;
   if p_sign is not null and length(p_sign) > 200 then raise exception 'That sign doesn''t look right'; end if;
-  sug := public.timeline_suggestion(t);
+  -- going back: the sign that would point straight forward again from where it lands is put aside, as Not yet does, until a new one
+  if not fwd then t2 := t; t2.stage := p_to; t2.snoozed := null; sug := public.timeline_suggestion(t2); end if;
   if fwd then
     -- the stage it left ends today and the new one starts today (Negotiate never takes a date)
     update public.timeline_stages set ends_on = greatest(td, coalesce(starts_on, td)), end_confirmed = true
@@ -485,7 +486,6 @@ begin
     update public.timeline_stages set ends_on = null, end_confirmed = false where timeline_id = t.id and stage = p_to;
   end if;
   update public.property_timelines set stage = p_to, stage_at = now(),
-      -- going back puts the sign that pointed further aside, so it isn't suggested again until a new one comes
       snoozed = case when not fwd and sug is not null and not coalesce((sug->>'back')::boolean, false) then sug->>'sign' when fwd then null else snoozed end
     where id = t.id;
   insert into public.property_events (property_id, actor, kind, detail)
