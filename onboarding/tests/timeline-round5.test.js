@@ -1,0 +1,148 @@
+// 073: one timeline per property, review round 5 (job 2(a)). Against the mock database (its agent_timeline_* functions mirror
+// migrations/073_property_timeline.sql), invented homes and people only (RB homes in Rbvale, emails at example.com). The rule: a sale
+// method that really ran stays on the line exactly as it ran (Tim's rule 8), and no two runs overlap. Covers:
+//   withdrawn at Campaign, back to Warm (on the page): the running deadline ends that day, changed, untied; another template then
+//   keeps it and starts its own run after it; Clear all steps keeps it; judged from the run, not the stage (a schedule's run that
+//   started five days ago, the home at Listing, is ended, not deleted); Clear all steps then Priced starts after the ended run, and so
+//   does a dragged Campaign start and a start chosen too early; a swap at Negotiate starts the new run today with no finish already
+//   gone; at Conditions or Settlement, Clear all steps or taking the segment off leaves the run as it ran; no two runs ever overlap.
+// Pictures: /tmp/shots-timeline-round5.
+const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
+const ROOT = path.join(__dirname, '..', '..');
+const bundle = fs.readFileSync(path.join(__dirname, '..', 'portal.js'), 'utf8');
+const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
+const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
+const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', OB = PK + '/onboarding/';
+const SHOTS = '/tmp/shots-timeline-round5'; fs.mkdirSync(SHOTS, { recursive: true });
+const out = {}; const errs = [];
+const expect = (c, m) => { if (!c) errs.push(m); };
+const P1 = '22222222-bbbb-4bbb-8bbb-0000000007f1';
+const TIM = 'agent-test@example.com', OWNER = 'rb-tl5-owner@example.com';
+const ADDR = 'RB 43 Round Road, Rbvale';
+// the clock: Tuesday 22 December 2026, 2pm in New Zealand (01:00 UTC)
+const T0 = Date.parse('2026-12-22T01:00:00.000Z'), at = min => new Date(T0 + min * 60e3);
+const day = n => new Date(T0 + 13 * 36e5 + n * 864e5).toISOString().slice(0, 10);
+const addDay = (iso, n) => new Date(Date.parse(iso + 'T12:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+const fourPm = iso => new Date(Date.parse(iso + 'T03:00:00Z')).toISOString();
+const SEED = (extra) => { const t = at(-30 * 1440).toISOString();
+  return Object.assign({ properties: [{ id: P1, address: ADDR, ownership: {}, description: {}, disclosures: {}, found: {}, provenance: {}, stage: 'appraisal', stage_at: t, cycle_at: null, created_at: t, updated_at: t }],
+    property_people: [{ id: '44444444-dddd-4ddd-8ddd-0000000007f1', property_id: P1, position: 1, legal_name: 'Robin Rbround', pref_name: 'Robin', email: OWNER, phone: '', user_id: null, source: 'agent', role: 'owner', created_at: t }],
+    agreements: [], agreement_people: [], agreement_events: [], prelistings: [], property_documents: [], property_rooms: [], property_fact_values: [], property_profile: [], property_events: [],
+    appraisal_views: [], appraisal_comps: [], appraisal_media: [], storage_objects: {}, suburb_groups: [], market_months: [], market_sales: [], appraisal_reports: [], appraisal_buyer_checks: [], appraisal_assets: [], appraisal_drafts: [], tim_reviews: [], ai_calls: [] }, extra || {}); };
+
+let B = null;
+(async () => {
+  const b = B = await chromium.launch();
+  const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, colorScheme: 'light', hasTouch: true, isMobile: true, acceptDownloads: true }); ctx.setDefaultTimeout(10000);
+  await ctx.route('https://cdn.jsdelivr.net/**', r => r.fulfill({ contentType: 'application/javascript', body: mock }));
+  await ctx.route('https://fonts.googleapis.com/**', r => r.fulfill({ contentType: 'text/css', body: '' }));
+  await ctx.route(PK + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell }));
+  await ctx.route(PK + '/portal**', r => r.fulfill({ status: 200, contentType: 'text/html', body: shell }));
+  await ctx.route(OB + '**', r => r.fulfill({ contentType: 'text/html', body: html }));
+  await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
+  await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
+  await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
+  const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message));
+  p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|row-level security|Agent only|Not found/.test(m.text())) errs.push('console: ' + m.text().slice(0, 300)); });
+  const wait = ms => p.waitForTimeout(ms || 700);
+  const db = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+  const as = (email, seed) => p.evaluate(([s, em, tim]) => { if (s) { localStorage.clear(); localStorage.setItem('mockdb', JSON.stringify(s)); } localStorage.setItem('mockAgents', JSON.stringify([tim]));
+    localStorage.setItem('mocksession', JSON.stringify({ user: { id: em === tim ? 'agent-1' : 'vendor-' + em.split('@')[0], email: em } })); }, [seed || null, email, TIM]);
+  const rpc = (name, args) => p.evaluate(async ([n, a]) => { const r = await window.supabase.createClient('x', 'y').rpc(n, a); return { data: r.data, err: r.error ? r.error.message : null }; }, [name, args]);
+  const txt = s => p.$eval(s, e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '');
+  const side = () => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
+  const tap = async sel => { await p.click(sel); await wait(500); };
+  const TL = d => (d.property_timelines || []).find(t => t.property_id === P1 && !t.closed_at);
+  const ST = (d, n) => (d.timeline_stages || []).find(s => s.timeline_id === TL(d).id && s.stage === n);
+  const OPEN = d => (d.timeline_methods || []).filter(m => m.timeline_id === TL(d).id && !m.ended_on);
+  const RUN = d => OPEN(d)[0];
+  const asSeller = async () => { await as(OWNER); await p.goto(OB + '?timeline=' + P1); await wait(1800); };
+  const asTim = async (where) => { await as(TIM); await p.goto(PB + 'properties/' + P1 + '/timeline' + (where || '')); await wait(1600); };
+  const fresh = async (extra) => { await p.goto(PB); await as(TIM, SEED(extra)); await asTim(); return TL(await db()).id; };
+  const moveTo = async n => { await p.selectOption('#tlTo', String(n)); await tap('#tlMoveGo'); await wait(1200); };
+  const plan = async (kind, date, tpl) => { await asTim('/plan'); await p.check(`#tlSheet input[name="tpK"][value="${kind}"]`); if (date) await p.fill('#tpDate', date); if (tpl) await p.selectOption('#tpTpl', tpl); await wait(300); await tap('#tpGo'); await wait(900); };
+  await p.clock.setFixedTime(at(0));
+  const RUNS = d => (d.timeline_methods || []).filter(m => m.timeline_id === TL(d).id).sort((x, y) => x.position - y.position);
+  const ENDED = d => RUNS(d).filter(m => m.ended_on);
+  const overlap = d => { const rs = (d.timeline_methods || []).filter(m => m.starts_on); return rs.some(a => rs.some(b => a !== b && a.timeline_id === b.timeline_id && (a.starts_on < b.starts_on || (a.starts_on === b.starts_on && a.id < b.id)) && b.starts_on <= (a.ended_on || '9999-12-31'))); };
+  const seq = async list => { for (const [n, a] of list) { const x = await rpc(n, a); expect(!x.err, n + ': ' + x.err); } };
+  const atCampaign = tid => seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }], ['agent_timeline_move', { p_timeline: tid, p_to: 5, p_reason: null, p_sign: null }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-10), ends_on: day(10) }], p_target: null }]]);
+  const sold = (tid, to) => seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }], ['agent_timeline_move', { p_timeline: tid, p_to: 5, p_reason: null, p_sign: null }],
+    ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-20), ends_on: day(-5) }], p_target: null }], ['agent_timeline_move', { p_timeline: tid, p_to: to, p_reason: null, p_sign: null }]]);
+  let tid, r, d, tm, all = [];
+
+  // ── 1. withdrawn at Campaign, back to Warm on the page: the run that ran ends that day and stays ──
+  tid = await fresh(); await atCampaign(tid);
+  d = await db(); expect(RUN(d).starts_on === day(-10) && RUN(d).finish_at === fourPm(day(10)), 'Campaign: the deadline run started ten days ago');
+  await asTim(); await p.selectOption('#tlTo', '2'); await p.fill('#tlWhy', 'Withdrawn for now'); await tap('#tlMoveGo'); await wait(1200);
+  d = await db(); all.push(d);
+  expect(TL(d).stage === 2 && RUNS(d).length === 1 && RUNS(d)[0].ended_on === day(0) && RUNS(d)[0].ended_how === 'changed' && !RUNS(d)[0].segment && !RUNS(d)[0].finish_at && RUNS(d)[0].starts_on === day(-10),
+    'back to Warm: the run ends today, changed, untied, its proposed finish gone: ' + JSON.stringify(RUNS(d)));
+  tm = await txt('#tlMethods'); out.backToWarm = tm;
+  expect(/ended .+, method changed/.test(tm), 'back to Warm: Tim sees the run on the line, ended: ' + tm);
+  r = await rpc('agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }); expect(!r.err, r.err);
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 2 && ENDED(d).length === 1 && ENDED(d)[0].starts_on === day(-10) && ENDED(d)[0].ended_on === day(0) && RUN(d).method === 'auction' && RUN(d).starts_on === day(1),
+    'back at Warm: another template keeps the run that ran, and its own starts tomorrow: ' + JSON.stringify(RUNS(d)));
+  r = await rpc('agent_timeline_clear_steps', { p_timeline: tid }); expect(!r.err, r.err);
+  d = await db(); expect(RUNS(d).length === 1 && RUNS(d)[0].ended_on === day(0) && RUNS(d)[0].method === 'deadline', 'back at Warm: Clear all steps keeps the run that ran: ' + JSON.stringify(RUNS(d)));
+  // Campaign undated after the move: the next template's run waits for a date
+  tid = await fresh(); await atCampaign(tid);
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 2, p_reason: 'Withdrawn for now', p_sign: null }], ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: null, ends_on: null }], p_target: null }],
+    ['agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }]]);
+  d = await db(); all.push(d); expect(RUNS(d).length === 2 && RUN(d) && !RUN(d).starts_on && ENDED(d)[0].ended_on === day(0), 'back at Warm, Campaign undated: the new run has no start yet: ' + JSON.stringify(RUNS(d)));
+
+  // ── 2. judged from the run, not the stage: the signed schedule's priced run started five days ago, the home at Listing ──
+  tid = await fresh({ agreements: [{ id: '55555555-eeee-4eee-8eee-0000000007f1', property_id: P1, address: ADDR, ref: 'RB-5', status: 'countersigned', created_at: at(-1440).toISOString(), countersigned_at: null,
+    config: { method: 'Priced', schedule: { phases: [{ title: 'Pre-listing period', start: day(-12), items: [] }, { title: 'Pre-marketing period', start: day(-10), items: [] }, { title: 'Marketing period', start: day(-5), items: [] }, { title: 'Offer phase', start: day(20), items: [] }], events: [] } } }] });
+  // (no countersigned time on the invented agreement, so the home joins at Listing rather than Campaign)
+  await seq([['agent_timeline_from_schedule', { p_timeline: tid }]]);
+  d = await db(); expect(TL(d).stage === 4 && RUN(d) && RUN(d).method === 'priced' && RUN(d).starts_on === day(-5) && RUN(d).segment === 'signed_schedule', 'from the run: the schedule\'s priced run started five days ago, at Listing: ' + JSON.stringify(RUNS(d)));
+  r = await rpc('agent_timeline_clear_steps', { p_timeline: tid }); expect(!r.err, r.err);
+  d = await db(); all.push(d); expect(RUNS(d).length === 1 && RUNS(d)[0].ended_on === day(0) && RUNS(d)[0].ended_how === 'changed' && RUNS(d)[0].starts_on === day(-5), 'from the run: Clear all steps ends it as it ran: ' + JSON.stringify(RUNS(d)));
+
+  // ── 3. Clear all steps at Campaign, then Priced: never overlapping the run that ended ──
+  tid = await fresh(); await atCampaign(tid);
+  await asTim(); await tap('[data-tltpl]'); await p.click('#tlClear summary'); await tap('#tlClearGo'); await tap('#tlClearGo'); await wait(900);
+  d = await db(); expect(RUNS(d).length === 1 && RUNS(d)[0].ended_on === day(0), 'Clear at Campaign: the run ends today');
+  r = await rpc('agent_timeline_method', { p_timeline: tid, p: { action: 'set', method: 'priced' } }); expect(!r.err, r.err);
+  d = await db(); all.push(d); expect(RUNS(d).length === 2 && RUN(d).method === 'priced' && RUN(d).starts_on === day(1), 'Clear then Priced: the new run starts tomorrow: ' + JSON.stringify(RUNS(d)));
+  await seq([['agent_timeline_method', { p_timeline: tid, p: { action: 'set', method: 'priced', starts_on: null } }], ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-12), ends_on: day(10) }], p_target: null }]]);
+  d = await db(); all.push(d); expect(RUN(d).starts_on === day(1), 'a dragged Campaign start gives a run with no start tomorrow, not the start: ' + RUN(d).starts_on);
+  r = await rpc('agent_timeline_method', { p_timeline: tid, p: { action: 'set', method: 'priced', starts_on: day(-3) } }); expect(!r.err, r.err);
+  d = await db(); all.push(d); expect(RUN(d).starts_on === day(1), 'a start chosen before the old run ended is moved after it: ' + RUN(d).starts_on);
+  await asTim(); tm = await txt('#tlMethods'); out.clearThenPriced = tm;
+
+  // ── 4. a swap at Negotiate: the new run starts today, with no finish already gone ──
+  tid = await fresh(); await sold(tid, 6);
+  d = await db(); expect(RUN(d).finish_at === fourPm(day(-5)) && RUN(d).starts_on === day(-20), 'Negotiate: the deadline closed five days ago: ' + JSON.stringify(RUN(d)));
+  r = await rpc('agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }); expect(!r.err, r.err);
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 2 && ENDED(d)[0].ended_on === day(-5) && ENDED(d)[0].finish_at === fourPm(day(-5)) && RUN(d).method === 'auction' && RUN(d).starts_on === day(0) && !RUN(d).finish_at,
+    'a swap at Negotiate: the old run ended on its deadline, the new one starts today with no finish: ' + JSON.stringify(RUNS(d)));
+
+  // ── 5. sold on it: at Conditions or Settlement the run is only untied ──
+  tid = await fresh(); await sold(tid, 7);
+  r = await rpc('agent_timeline_clear_steps', { p_timeline: tid }); expect(!r.err, r.err);
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 1 && !RUNS(d)[0].ended_on && !RUNS(d)[0].ended_how && !RUNS(d)[0].segment && RUNS(d)[0].finish_at === fourPm(day(-5)) && RUNS(d)[0].starts_on === day(-20),
+    'at Conditions: Clear all steps leaves the run as it ran: ' + JSON.stringify(RUNS(d)));
+  await asTim(); tm = await txt('#tlMethods'); out.conditions = tm;
+  expect(!/method changed/.test(tm), 'at Conditions: Tim sees no "method changed": ' + tm);
+  await asSeller(); r = await rpc('vendor_timeline_read', { p_property: P1 });
+  expect(!r.err && (r.data.methods || []).length === 1 && !r.data.methods[0].ended_on && r.data.methods[0].finish_at === fourPm(day(-5)), 'at Conditions: the seller reads the deadline as it ran');
+  expect(!(await side()), 'the seller\'s page: no sideways scroll'); await p.screenshot({ path: path.join(SHOTS, 'seller_conditions.png'), fullPage: true });
+  tid = await fresh(); await sold(tid, 8);
+  r = await rpc('agent_timeline_segment', { p_timeline: tid, p_key: 'sale_deadline', p_on: false }); expect(!r.err, r.err);
+  d = await db(); all.push(d);
+  expect(RUNS(d).length === 1 && !RUNS(d)[0].ended_on && !RUNS(d)[0].segment && RUNS(d)[0].finish_at === fourPm(day(-5)), 'at Settlement: taking the segment off leaves the run as it ran: ' + JSON.stringify(RUNS(d)));
+
+  // ── 6. never two runs at once ──
+  expect(!all.some(overlap), 'no timeline ever has two runs that overlap');
+
+  await b.close();
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})().catch(async e => { console.log(JSON.stringify(Object.assign(out, { errs: errs.concat(['crashed: ' + e.stack]) }), null, 1)); if (B) await B.close().catch(() => null); });

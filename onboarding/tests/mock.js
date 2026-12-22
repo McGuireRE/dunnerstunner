@@ -2798,11 +2798,11 @@ function tlShiftSteps(tid,n,d){ if(d) TLX().filter(x=>x.timeline_id===tid&&x.sta
 // the old start; a proposed finish on the end follows it (same NZ time of day); a cleared end clears a proposed finish; an end given to
 // an undated Campaign gives a template's ultimatum run with no finish its proposed finish from the template (day, from, time)
 function tlFollowFinish(tid,oldEnd,ne,oldStart){ const c=tlStage(tid,5); const run=TLM().find(z=>z.timeline_id===tid&&!z.ended_on);
-  if(run&&(!run.starts_on||run.starts_on===oldStart)&&run.starts_on!==c.starts_on) run.starts_on=c.starts_on||null;
+  if(run&&(!run.starts_on||run.starts_on===oldStart)&&run.starts_on!==tlRunStart(tid,c.starts_on,false)) run.starts_on=tlRunStart(tid,c.starts_on,false);   // never overlapping an ended run
   if(ne===oldEnd) return;
   if(!oldEnd&&ne){ if(!run||run.finish_at||!run.segment||!TL_ULT.includes(run.method)) return; const g=TLG().find(x=>x.key===run.segment&&x.kind==='segment'&&x.method&&typeof x.method==='object'); if(!g) return;
     const d=g.method.day||0, from=g.method.from||'end'; const fin=from==='end'?tlFinish(tlAdd(ne,d),g.method.time):c.starts_on?tlFinish(tlAdd(c.starts_on,d),g.method.time):null;
-    if(fin) Object.assign(run,{finish_at:fin,finish_basis:'proposed'}); return; }
+    if(fin&&!(run.starts_on&&nzDay(fin)<run.starts_on)) Object.assign(run,{finish_at:fin,finish_basis:'proposed'}); return; }
   const m=run; if(!m||m.finish_basis!=='proposed') return;
   if(!ne){ m.finish_at=null; m.finish_basis=null; return; }
   if(oldEnd&&m.finish_at&&nzDay(m.finish_at)===oldEnd){ const hm=new Date(m.finish_at).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00'); m.finish_at=tlFinish(tlAdd(oldEnd,tlDiff(oldEnd,ne)),hm); } }
@@ -2814,20 +2814,27 @@ function tlSegPut(t,key,by){ const g=TLG().find(x=>x.key===key&&x.kind==='segmen
   g.steps.forEach(s=>{ const r=tlStage(t.id,s.stage); TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:String(s.title).trim().slice(0,200),on_date:tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from),at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:key,tpl_day:s.day==null?null:s.day,tpl_from:s.from||'start',edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
   const m=g.method&&g.method.method; if(m&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)){ const r=tlStage(t.id,5); let fin=null; const d=g.method.day||0, from=g.method.from||'end';
     if(TL_ULT.includes(m)){ if(from==='end'&&r.ends_on) fin=tlFinish(tlAdd(r.ends_on,d),g.method.time); else if(from==='start'&&r.starts_on) fin=tlFinish(tlAdd(r.starts_on,d),g.method.time); }
-    TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:tlRunStart(t.id,r.starts_on),finish_at:fin,finish_basis:fin?'proposed':null,ended_on:null,ended_how:null,pause_until:null,segment:key,created_at:now(),created_by:by}); }
+    const so=tlRunStart(t.id,r.starts_on); if(fin&&(Date.parse(fin)<=Date.now()||(so&&nzDay(fin)<so))) fin=null;   // a new run's proposed finish is still to come, never before it starts
+    TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:so,finish_at:fin,finish_basis:fin?'proposed':null,ended_on:null,ended_how:null,pause_until:null,segment:key,created_at:now(),created_by:by}); }
   t.segments=t.segments.concat([key]); return n; }
 function tlSegOff(t,key){ const before=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.segment===key&&!x.done_at&&!x.edited)); const n=before-DB.timeline_steps.length;
   TLM().filter(m=>m.timeline_id===t.id&&m.segment===key&&!m.ended_on&&['specified','agreed'].includes(m.finish_basis)).forEach(m=>{ m.segment=null; });   // Tim's finish date stays
   tlRunOff(t.id,key); t.segments=t.segments.filter(k=>k!==key); return n; }
-// a template's open run comes off (timeline_run_off): one that has really run (started before today, the home at Campaign or later) ends
-// on its finish day or today, whichever is first, never before it started, marked as changed, a proposed finish still to come gone with
-// it; one that hasn't started is deleted. A run with a finish date Tim specified or agreed is never touched. key null: any template's.
+// a template's open run comes off (timeline_run_off). Really run is judged from the run: started before today, and Campaign really
+// started (the home at Campaign or later, Campaign's start confirmed on or before today, or a move to Campaign or later in
+// property_events). One that ran: from Conditions on it is only untied; before that it ends on its finish day or today, whichever is
+// first, never before it started, marked as changed, a proposed finish still to come gone with it. One that hasn't run is deleted. A run
+// with a finish date Tim specified or agreed is never touched. key null: any template's.
 function tlRunOff(tid,key){ const td=tlToday(), t=TLT().find(x=>x.id===tid); const m=TLM().find(x=>x.timeline_id===tid&&!x.ended_on&&x.segment&&(key==null||x.segment===key)&&!['specified','agreed'].includes(x.finish_basis)); if(!m) return;
-  if(m.starts_on&&m.starts_on<td&&t&&t.stage>=5){ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on; const fut=m.finish_at&&Date.parse(m.finish_at)>Date.now();
+  const c=tlStage(tid,5), st=t?t.stage:0;
+  const ran=!!m.starts_on&&m.starts_on<td&&(st>=5||(!!c&&c.start_confirmed&&!!c.starts_on&&c.starts_on<=td)||(DB.property_events||[]).some(e=>e.kind==='timeline_stage'&&e.detail&&e.detail.timeline===tid&&+e.detail.to>=5));
+  if(ran&&st>=7){ m.segment=null; return; }
+  if(ran){ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on; const fut=m.finish_at&&Date.parse(m.finish_at)>Date.now();
     Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); }
   else DB.timeline_methods=TLM().filter(x=>x!==m); }
-// a new run's start (timeline_run_start): never on or before the day an earlier run ended
-function tlRunStart(tid,d){ if(!d) return null; const e=TLM().filter(x=>x.timeline_id===tid&&x.ended_on).map(x=>tlAdd(x.ended_on,1)).sort().pop(); return e&&e>d?e:d; }
+// a run's start (timeline_run_start): never on or before the day an earlier run ended; a new run (isNew, the default) after one that
+// ended never starts before today
+function tlRunStart(tid,d,isNew){ if(!d) return null; const e=TLM().filter(x=>x.timeline_id===tid&&x.ended_on).map(x=>tlAdd(x.ended_on,1)).sort().pop(); let r=e&&e>d?e:d; if(e&&isNew!==false&&tlToday()>r) r=tlToday(); return r; }
 function tlTake(id){ const t=TLT().find(x=>x.id===id); if(!t) throw new Error("That timeline isn't here"); if(t.closed_at) throw new Error('This timeline is from an earlier round of owners, so it is kept as it was'); return t; }
 function tlTplCheck(p){ const steps=p.steps||[]; if(!Array.isArray(steps)||steps.length>80) throw new Error('A template holds up to 80 steps');
   steps.forEach(s=>{ if(!s||typeof s!=='object'||typeof s.stage!=='number'||typeof s.title!=='string') throw new Error('Each step needs a stage and words'); tlInt(s.stage,1,9,'Each step sits in one of the nine stages');
@@ -2859,9 +2866,13 @@ async function tlRpc(name,a,me){
       const c1=tlStage(t.id,5); if(t.stage<5&&(c1.starts_on!==c0.starts_on||c1.ends_on!==c0.ends_on)) tlFollowFinish(t.id,c0.ends_on||null,c1.ends_on||null,c0.starts_on||null);
       if(t.stage<5&&to>5) DB.timeline_methods=TLM().filter(m=>!(m.timeline_id===t.id&&!m.ended_on&&m.segment&&!m.starts_on&&!['specified','agreed'].includes(m.finish_basis)));
       if(to===5){ const run=TLM().find(z=>z.timeline_id===t.id&&!z.ended_on); const past=()=>{ if(run&&run.finish_basis==='proposed'&&run.finish_at&&Date.parse(run.finish_at)<Date.now()) Object.assign(run,{finish_at:null,finish_basis:null}); };
-        if(run&&run.starts_on&&run.starts_on>td){ run.starts_on=td; if(run.pause_until&&run.pause_until>td) run.pause_until=TLM().some(e=>e.timeline_id===t.id&&e.ended_on&&e.ended_on>=td)?null:td; }
+        if(run&&run.starts_on&&run.starts_on>td){ run.starts_on=tlRunStart(t.id,td,false); if(run.pause_until&&run.pause_until>td) run.pause_until=TLM().some(e=>e.timeline_id===t.id&&e.ended_on&&e.ended_on>=td)?null:td; }
         past(); if(c1.ends_on) tlFollowFinish(t.id,null,c1.ends_on,null); past(); } }
-    else { TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; }); Object.assign(tlStage(t.id,to),{ends_on:null,end_confirmed:false}); }
+    else { // a back move from Campaign or later to below it: a running run stops today (its finish day if that came first), kept as it ran,
+      // changed and untied; a proposed finish still to come goes; one planned later or with no start is left as planned
+      if(t.stage>=5&&to<5) TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on&&m.starts_on<=td).forEach(m=>{ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on;
+        const fut=m.finish_basis==='proposed'&&m.finish_at&&Date.parse(m.finish_at)>Date.now(); Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); });
+      TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; }); Object.assign(tlStage(t.id,to),{ends_on:null,end_confirmed:false}); }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
     Object.assign(t,{stage:to,stage_at:now(),updated_at:now()}); save(); return ok({ok:true,stage:to}); }
@@ -2904,7 +2915,7 @@ async function tlRpc(name,a,me){
     if(!TL_ULT.includes(m)){ if(fin) return bad('A priced sale or one by negotiation has no finish date'); fb=null; } else { if(fb&&!['specified','proposed','agreed'].includes(fb)) return bad('Say whether the date was specified, proposed or agreed'); fb=fin?(fb||'proposed'):null; }
     if(fin) fin=new Date(fin).toISOString();
     let cur=TLM().find(x=>x.timeline_id===t.id&&!x.ended_on);
-    if(p.action==='set'){ const so='starts_on' in p?tlDate(p.starts_on):(cur&&cur.starts_on)||tlStage(t.id,5).starts_on;
+    if(p.action==='set'){ const so=tlRunStart(t.id,'starts_on' in p?tlDate(p.starts_on):(cur&&cur.starts_on)||tlStage(t.id,5).starts_on,!cur);   // never overlapping an ended run
       if(cur) Object.assign(cur,{segment:cur.method===m&&(fb||'proposed')==='proposed'?cur.segment:null,method:m,finish_at:fin,finish_basis:fb,starts_on:so});
       else TLM().push(cur={id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:so,finish_at:fin,finish_basis:fb,ended_on:null,ended_how:null,pause_until:null,segment:null,created_at:now(),created_by:by});
       save(); return ok(Object.assign({},cur)); }
@@ -2939,7 +2950,7 @@ async function tlRpc(name,a,me){
         if(e){ const tm=String(e.time||''), mm=/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)$/i.exec(tm.trim()); fin=tlFinish(e.date,mm?String((+mm[1]%12)+(/pm/i.test(mm[3])?12:0)).padStart(2,'0')+':'+(mm[2]||'00'):'16:00'); } }
       // a template's own run makes way (ended as it ran, if it has run); the schedule's own run, from an earlier start, is updated
       if(TLM().some(x=>x.timeline_id===t.id&&!x.ended_on&&x.segment&&x.segment!=='signed_schedule')) tlRunOff(t.id,null); const cur=TLM().find(x=>x.timeline_id===t.id&&!x.ended_on);
-      if(cur) Object.assign(cur,{method:m,finish_at:fin,finish_basis:fin?'agreed':null,starts_on:tlRunStart(t.id,cs)});
+      if(cur) Object.assign(cur,{method:m,finish_at:fin,finish_basis:fin?'agreed':null,starts_on:tlRunStart(t.id,cs,false)});
       else TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:tlRunStart(t.id,cs),finish_at:fin,finish_basis:fin?'agreed':null,ended_on:null,ended_how:null,pause_until:null,segment:'signed_schedule',created_at:now(),created_by:by}); }
     // a template with none of its steps left here (and no method running from it) comes off the list
     t.segments=t.segments.filter(k=>k==='signed_schedule'||TLX().some(x=>x.timeline_id===t.id&&x.segment===k)||TLM().some(x=>x.timeline_id===t.id&&x.segment===k&&!x.ended_on));
