@@ -11311,7 +11311,8 @@ window.JOURNEY_MEDIA_HINTS = {
     const n = +s.stage, cur = +v.stage;
     if (n === 6) return { text: 'as they come in', est: false };
     if (s.by_offer) return { text: 'to be set by the offer', est: false };
-    if (!s.starts_on && !s.ends_on) return { text: s.happened ? 'done' : 'no date yet', est: false, ghost: !s.happened };
+    // the stage the home is at reads "now", never "done", even with no dates
+    if (!s.starts_on && !s.ends_on) return { text: s.happened ? (n < cur ? 'done' : 'now') : 'no date yet', est: false, ghost: !s.happened };
     if (s.happened && n < cur) return { text: `Done ${short(s.starts_on || s.ends_on)}`, est: false };
     if (s.happened) return { text: `Now, since ${short(s.starts_on)}`, est: false };
     const d = s.starts_on || s.ends_on, conf = s.starts_on ? s.start_confirmed : s.end_confirmed;
@@ -14953,7 +14954,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="card tight tl-vg">${g}</div>
       <ol class="tl-vlist">${v.stages.map(s => { const w = TLC.sellerWhen(v, s), n = +s.stage, steps = s.steps || [];
         return `<li class="${s.happened && n < +v.stage ? 'past' : n === v.at_stage ? 'now' : ''}${w.ghost ? ' gh' : ''}" data-tvstage="${n}"><details${n === v.at_stage ? ' open' : ''}><summary><span class="tl-n">${esc(names[n])}</span><span class="tl-w">${w.est ? `<em>${esc(w.text)}</em>` : esc(w.text)}</span></summary>
-          ${n === 5 && runs.length ? `<p class="small tl-vm">${runs.map(m => (m.ended_on && m.finish_at && TLC.dayOf(m.finish_at) > m.ended_on ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(methodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>')}</p>` : ''}
+          ${n === 5 && runs.length ? `<p class="small tl-vm">${runs.map(m => (m.ended_on && !(m.finish_at && TLC.dayOf(m.finish_at) <= m.ended_on) ? esc((TLC.METHODS[m.method] || { name: m.method }).name) + ' (ended ' + esc(TLC.short(m.ended_on)) + ')' : esc(methodLine(m)) + (m.ended_on ? ' (ended)' : '')) + (m.pause_until ? ', back on the market ' + esc(TLC.fmt(m.pause_until)) : '')).join('<br>')}</p>` : ''}
           ${steps.length ? `<ul class="tl-vsteps">${steps.map(x => `<li class="${x.done ? 'done' : ''}"><span>${x.done ? '✓ ' : ''}${esc(x.title)}</span>${x.on_date ? ` <span class="small">${esc(TLC.fmt(x.on_date))}${x.at_time ? ', ' + esc(x.at_time) : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small">Nothing listed for this part yet.</p>'}</details></li>`; }).join('')}</ol>
       <div class="toolbar"><button class="btn ghost" type="button" id="tvIcs"${items.length ? '' : ' disabled'}>Add to my calendar</button></div>${items.length ? '' : '<p class="small">Nothing has a firm date to add yet.</p>'}
       <section class="card tight" id="tvComment"><h2>A comment or a question</h2>

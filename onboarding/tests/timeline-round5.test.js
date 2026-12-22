@@ -6,8 +6,10 @@
 //   started five days ago, the home at Listing, is ended, not deleted); Clear all steps then Priced starts after the ended run, and so
 //   does a dragged Campaign start and a start chosen too early; a swap at Negotiate starts the new run today with no finish already
 //   gone; at Conditions or Settlement, Clear all steps or taking the segment off leaves the run as it ran; review round 6: a mis-tap
-//   into Campaign undone the same day (on the page) leaves no ended run, the run planned again with its template and proposed finish,
-//   and the next day another template replaces it rather than ending it; no two runs ever overlap.
+//   into Campaign undone the same day (on the page) leaves no ended run, the run keeping today as its start (round 7), its template and proposed finish,
+//   and the next day another template replaces it rather than ending it; review round 7: withdrawn before a proposed deadline reads
+//   "Deadline (ended 22 Dec)" too; a jump from Appraise to Campaign then back to List (on the page): List starts today, the seller
+//   reads "Now, since", never "done", and Tim's Gantt has its bar; no two runs ever overlap.
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -153,8 +155,8 @@ let B = null;
   await p.selectOption('#tlTo', '4'); await p.fill('#tlWhy', 'Tapped the wrong stage'); await tap('#tlMoveGo'); await wait(1200);
   d = await db(); all.push(d);
   expect(TL(d).stage === 4 && RUNS(d).length === 1 && ENDED(d).length === 0 && !RUNS(d)[0].ended_how && RUNS(d)[0].segment === planned.segment
-    && RUNS(d)[0].starts_on === ST(d, 5).starts_on && RUNS(d)[0].finish_basis === 'proposed' && RUNS(d)[0].finish_at === planned.finish_at,
-    'same-day undo: the run is planned again, tied to its template, with its proposed finish, no ended run: ' + JSON.stringify(RUNS(d)));
+    && RUNS(d)[0].starts_on === day(0) && RUNS(d)[0].finish_basis === 'proposed' && RUNS(d)[0].finish_at === planned.finish_at,
+    'same-day undo: the run keeps today as its start, tied to its template, with its proposed finish, no ended run: ' + JSON.stringify(RUNS(d)));
   tm = await txt('#tlMethods'); out.sameDayUndo = tm;
   expect(!/ended|method changed/.test(tm), 'same-day undo: Tim sees no ended run: ' + tm);
   // the next day: the run never ran, so another template takes it off rather than ending it
@@ -183,6 +185,30 @@ let B = null;
   await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: 'Back to Listing', p_sign: null }]]);
   await asSeller(); tm = await txt('[data-tvstage="5"] .tl-vm'); out.ranSeller = tm;
   expect(/Thu 17 Dec, 4pm \(ended\)$/.test(tm), 'a deadline that happened: the seller still sees its date: ' + tm);
+  // review round 7: withdrawn before a proposed deadline (its finish still to come goes on the back move): the same wording
+  tid = await fresh(); await atCampaign(tid);
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: 'Withdrawn before the deadline', p_sign: null }]]);
+  d = await db(); all.push(d); expect(ENDED(d).length === 1 && !ENDED(d)[0].finish_at, 'withdrawn before a proposed deadline: its finish goes: ' + JSON.stringify(RUNS(d)));
+  await asSeller(); tm = await txt('[data-tvstage="5"] .tl-vm'); out.withdrawnProposed = tm;
+  expect(tm === 'Deadline (ended 22 Dec)', 'withdrawn before a proposed deadline: the seller sees "<Method> (ended 22 Dec)": ' + tm);
+
+  // ── 5d. review round 7: a jump from Appraise to Campaign, then back to List: List (jumped over, no dates) starts today, so the seller
+  // reads it as now, not "done", and Tim's Gantt has its bar ──
+  tid = await fresh();
+  await seq([['agent_timeline_move', { p_timeline: tid, p_to: 2, p_reason: null, p_sign: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 5, p_reason: null, p_sign: null }]]);
+  d = await db(); expect(TL(d).stage === 5 && !ST(d, 4).starts_on && !ST(d, 4).ends_on, 'jump: List, jumped over, has no dates: ' + JSON.stringify(ST(d, 4)));
+  await asTim(); await p.selectOption('#tlTo', '4'); await p.fill('#tlWhy', 'Back to listing'); await tap('#tlMoveGo'); await wait(1200);
+  d = await db(); all.push(d);
+  expect(TL(d).stage === 4 && ST(d, 4).starts_on === day(0) && ST(d, 4).start_confirmed && !ST(d, 4).ends_on, 'jump and back: List starts today, confirmed: ' + JSON.stringify(ST(d, 4)));
+  await asTim(); const bar = await p.$('.tlg-bar[data-tlg="4"]');
+  out.listBar = bar ? await bar.evaluate(e => e.className + ' ' + (e.getAttribute('style') || '')) : null;
+  expect(bar && / now/.test(out.listBar), 'jump and back: Tim\'s Gantt has a bar for List, the stage it is at: ' + out.listBar);
+  await asSeller(); tm = await txt('[data-tvstage="4"] .tl-w'); out.jumpBackSeller = tm;
+  expect(/^Now, since /.test(tm) && !/done/i.test(tm), 'jump and back: the seller reads List as now, not done: ' + tm);
+  r = await rpc('vendor_timeline_read', { p_property: P1 }); const l4 = !r.err && r.data.stages.find(s => +s.stage === 4);
+  expect(l4 && l4.happened && l4.starts_on === day(0), 'jump and back: the seller\'s read has List happened, from today: ' + JSON.stringify(l4));
+  // with no dates at all, the stage the home is at still reads "now" (the core rule)
+  expect(await p.evaluate(() => window.TLC.sellerWhen({ stage: 4 }, { stage: 4, happened: true }).text) === 'now' && await p.evaluate(() => window.TLC.sellerWhen({ stage: 5 }, { stage: 4, happened: true }).text) === 'done', 'the stage the home is at, with no dates, reads "now"');
 
   // ── 6. never two runs at once ──
   expect(!all.some(overlap), 'no timeline ever has two runs that overlap');

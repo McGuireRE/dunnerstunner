@@ -80,7 +80,8 @@
     const n = +s.stage, cur = +v.stage;
     if (n === 6) return { text: 'as they come in', est: false };
     if (s.by_offer) return { text: 'to be set by the offer', est: false };
-    if (!s.starts_on && !s.ends_on) return { text: s.happened ? 'done' : 'no date yet', est: false, ghost: !s.happened };
+    // the stage the home is at reads "now", never "done", even with no dates
+    if (!s.starts_on && !s.ends_on) return { text: s.happened ? (n < cur ? 'done' : 'now') : 'no date yet', est: false, ghost: !s.happened };
     if (s.happened && n < cur) return { text: `Done ${short(s.starts_on || s.ends_on)}`, est: false };
     if (s.happened) return { text: `Now, since ${short(s.starts_on)}`, est: false };
     const d = s.starts_on || s.ends_on, conf = s.starts_on ? s.start_confirmed : s.end_confirmed;

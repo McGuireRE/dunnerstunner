@@ -597,7 +597,7 @@ end $$;
 -- move a stage, forward or back (back needs a reason); every move is written to property_events with from, to, reason and who
 create function public.agent_timeline_move(p_timeline uuid, p_to int, p_reason text default null, p_sign text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; t2 public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
-  c0 public.timeline_stages; c1 public.timeline_stages; k int;
+  c0 public.timeline_stages; c1 public.timeline_stages; k int; nostart boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -652,20 +652,22 @@ begin
   else
     -- a back move from Campaign or later to below it (withdrawn, back to Warm): a run that has been running since before today stops
     -- today (on its finish day if that came first), so it stays on the line as it ran, marked as changed and untied from its template; a
-    -- proposed finish still to come goes. A run that only started today (a mis-tap into Campaign, undone the same day) never ran: it is
-    -- planned again, from Campaign's planned start (or no start), keeping its template and its finish. A run planned to start later, or
-    -- with no start, is left as planned
+    -- proposed finish still to come goes. A run that only started today (a mis-tap into Campaign, undone the same day) keeps today as
+    -- its start, its template and its finish. A run planned to start later, or with no start, is left as planned
     if t.stage >= 5 and p_to < 5 then
       update public.timeline_methods set ended_on = greatest(starts_on, least(coalesce(timeline_nzday(finish_at), td), td)), ended_how = 'changed', segment = null,
           finish_at = case when finish_basis = 'proposed' and finish_at > now() then null else finish_at end,
           finish_basis = case when finish_basis = 'proposed' and finish_at > now() then null else finish_basis end
         where timeline_id = t.id and ended_on is null and starts_on < td;
-      update public.timeline_methods set starts_on = public.timeline_run_start(t.id, (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), false)
-        where timeline_id = t.id and ended_on is null and starts_on = td;
     end if;
-    -- the stages after it become estimates again; the one it goes back to runs on
+    -- the stages after it become estimates again; the one it goes back to runs on, from today if it had no start (a stage jumped over
+    -- lost its dates), so the seller reads it as where the home is now and Tim's Gantt shows its bar (Negotiate never takes a date)
     update public.timeline_stages set start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage > p_to;
-    update public.timeline_stages set ends_on = null, end_confirmed = false where timeline_id = t.id and stage = p_to;
+    select starts_on is null and p_to <> 6 into nostart from public.timeline_stages where timeline_id = t.id and stage = p_to;
+    update public.timeline_stages set ends_on = null, end_confirmed = false, starts_on = case when nostart then td else starts_on end,
+        start_confirmed = start_confirmed or coalesce(nostart, false)
+      where timeline_id = t.id and stage = p_to;
+    if nostart then perform public.timeline_date_steps(t.id, p_to); end if;
   end if;
   update public.property_timelines set stage = p_to, stage_at = now(),
       snoozed = case when not fwd and sug is not null and not coalesce((sug->>'back')::boolean, false) then sug->>'sign' when fwd then null else snoozed end

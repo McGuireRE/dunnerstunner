@@ -561,7 +561,7 @@ end $$;
 
 create function public.agent_timeline_move(p_timeline uuid, p_to int, p_reason text default null, p_sign text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare t public.property_timelines; t2 public.property_timelines; me text := public.timeline_me(); fwd boolean; td date := public.timeline_today(); sug jsonb; r text := btrim(coalesce(p_reason, ''));
-  c0 public.timeline_stages; c1 public.timeline_stages; k int;
+  c0 public.timeline_stages; c1 public.timeline_stages; k int; nostart boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   t := public.timeline_take(p_timeline);
@@ -607,11 +607,13 @@ begin
           finish_at = case when finish_basis = 'proposed' and finish_at > now() then null else finish_at end,
           finish_basis = case when finish_basis = 'proposed' and finish_at > now() then null else finish_basis end
         where timeline_id = t.id and ended_on is null and starts_on < td;
-      update public.timeline_methods set starts_on = public.timeline_run_start(t.id, (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), false)
-        where timeline_id = t.id and ended_on is null and starts_on = td;
     end if;
     update public.timeline_stages set start_confirmed = false, end_confirmed = false where timeline_id = t.id and stage > p_to;
-    update public.timeline_stages set ends_on = null, end_confirmed = false where timeline_id = t.id and stage = p_to;
+    select starts_on is null and p_to <> 6 into nostart from public.timeline_stages where timeline_id = t.id and stage = p_to;
+    update public.timeline_stages set ends_on = null, end_confirmed = false, starts_on = case when nostart then td else starts_on end,
+        start_confirmed = start_confirmed or coalesce(nostart, false)
+      where timeline_id = t.id and stage = p_to;
+    if nostart then perform public.timeline_date_steps(t.id, p_to); end if;
   end if;
   update public.property_timelines set stage = p_to, stage_at = now(),
       snoozed = case when not fwd and sug is not null and not coalesce((sug->>'back')::boolean, false) then sug->>'sign' when fwd then null else snoozed end
@@ -1795,8 +1797,9 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   perform public.agent_timeline_segment(t19, 'sale_deadline', false);
   if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1
     and (select ended_on is null and segment is null and timeline_nzday(finish_at) = today - 5 from public.timeline_methods where timeline_id = t19)), false) then out := out || 'at settlement: taking the segment off leaves the run as it ran; '; else bad := bad + 1; out := out || 'AT SETTLEMENT: TAKING THE SEGMENT OFF LEAVES THE RUN AS IT RAN IS WRONG; '; end if;
-  -- 22. review round 6: a mis-tap into Campaign, undone the same day, leaves no ended run: the run that started today is planned again,
-  -- tied to its template, with its proposed finish; the next day a template swap takes it off as one that never ran
+  -- 22. review round 6: a mis-tap into Campaign, undone the same day, leaves no ended run: the run that started today keeps today as its
+  -- start (Campaign's start is today too), tied to its template, with its proposed finish; the next day a template swap takes it off as
+  -- one that never ran
   insert into public.properties (address) values ('RB 42 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;
   perform public.agent_timeline_whole(t19, 'residential');
@@ -1808,14 +1811,25 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   perform public.agent_timeline_move(t19, 4, 'Rb tapped the wrong stage', null);
   if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1
     and not exists (select 1 from public.timeline_methods where timeline_id = t19 and (ended_on is not null or ended_how is not null))
-    and (select method = 'deadline' and segment is not null and starts_on = (select starts_on from public.timeline_stages where timeline_id = t19 and stage = 5)
-      and finish_basis = 'proposed' and timeline_nzday(finish_at) = today + 25 from public.timeline_methods where timeline_id = t19)), false) then out := out || 'same-day undo: the run is planned again, tied to its template, with its proposed finish, and no ended run; '; else bad := bad + 1; out := out || 'SAME-DAY UNDO: THE RUN IS PLANNED AGAIN, TIED TO ITS TEMPLATE, WITH ITS PROPOSED FINISH, AND NO ENDED RUN IS WRONG; '; end if;
+    and (select method = 'deadline' and segment is not null and starts_on = today and starts_on = (select starts_on from public.timeline_stages where timeline_id = t19 and stage = 5)
+      and finish_basis = 'proposed' and timeline_nzday(finish_at) = today + 25 from public.timeline_methods where timeline_id = t19)), false) then out := out || 'same-day undo: the run keeps today as its start, tied to its template, with its proposed finish, and no ended run; '; else bad := bad + 1; out := out || 'SAME-DAY UNDO: THE RUN KEEPS TODAY AS ITS START, TIED TO ITS TEMPLATE, WITH ITS PROPOSED FINISH, AND NO ENDED RUN IS WRONG; '; end if;
   -- the next day (the stored dates a day back): the run never ran, so another template takes it off rather than ending it
   update public.timeline_stages set starts_on = starts_on - 1 where timeline_id = t19 and stage = 5;
   update public.timeline_methods set starts_on = starts_on - 1 where timeline_id = t19;
   perform public.agent_timeline_whole(t19, 'larger');
   if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and not exists (select 1 from public.timeline_methods where timeline_id = t19 and ended_on is not null)
     and (select method = 'auction' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'the day after a same-day undo: another template replaces the run, no ended run; '; else bad := bad + 1; out := out || 'THE DAY AFTER A SAME-DAY UNDO: ANOTHER TEMPLATE REPLACES THE RUN, NO ENDED RUN IS WRONG; '; end if;
+  -- 23. review round 7: a jump from Appraise to Campaign, then back to List: List (jumped over, so it lost its dates) starts today, so
+  -- the seller reads it as now and Tim's Gantt has its bar; Appraise keeps its dates
+  insert into public.properties (address) values ('RB 43 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_move(t19, 2, null, null);
+  perform public.agent_timeline_move(t19, 5, null, null);
+  if coalesce(((select starts_on is null and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 4)), false) then out := out || 'jump and back: list, jumped over, has no dates; '; else bad := bad + 1; out := out || 'JUMP AND BACK: LIST, JUMPED OVER, HAS NO DATES IS WRONG; '; end if;
+  perform public.agent_timeline_move(t19, 4, 'Rb back to listing', null);
+  if coalesce(((select starts_on = today and start_confirmed and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 4)), false) then out := out || 'jump and back: list starts today, confirmed, with no end; '; else bad := bad + 1; out := out || 'JUMP AND BACK: LIST STARTS TODAY, CONFIRMED, WITH NO END IS WRONG; '; end if;
+  if coalesce(((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 2)), false) then out := out || 'jump and back: appraise keeps its start; '; else bad := bad + 1; out := out || 'JUMP AND BACK: APPRAISE KEEPS ITS START IS WRONG; '; end if;
+  if coalesce(((select stage = 4 from public.property_timelines where id = t19)), false) then out := out || 'jump and back: the home is at list; '; else bad := bad + 1; out := out || 'JUMP AND BACK: THE HOME IS AT LIST IS WRONG; '; end if;
   -- every scenario above: no timeline ever has two runs that overlap
   if coalesce((not exists (select 1 from public.timeline_methods a join public.timeline_methods b on b.timeline_id = a.timeline_id and b.id <> a.id
     where a.starts_on is not null and b.starts_on is not null and (a.starts_on, a.id::text) <= (b.starts_on, b.id::text) and b.starts_on <= coalesce(a.ended_on, 'infinity'::date))), false) then out := out || 'no timeline has two runs that overlap; '; else bad := bad + 1; out := out || 'NO TIMELINE HAS TWO RUNS THAT OVERLAP IS WRONG; '; end if;

@@ -2870,12 +2870,12 @@ async function tlRpc(name,a,me){
         past(); if(c1.ends_on) tlFollowFinish(t.id,null,c1.ends_on,null); past(); } }
     else { // a back move from Campaign or later to below it: a run running since before today stops today (its finish day if that came
       // first), kept as it ran, changed and untied; a proposed finish still to come goes. One that only started today (a mis-tap undone the
-      // same day) never ran: it is planned again from Campaign's planned start (or none), keeping its template and finish. One planned
-      // later or with no start is left as planned
+      // same day) keeps today as its start, its template and finish. One planned later or with no start is left as planned
       if(t.stage>=5&&to<5){ TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on&&m.starts_on<td).forEach(m=>{ let end=m.finish_at?nzDay(m.finish_at):td; if(end>td) end=td; if(end<m.starts_on) end=m.starts_on;
-          const fut=m.finish_basis==='proposed'&&m.finish_at&&Date.parse(m.finish_at)>Date.now(); Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); });
-        TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on===td).forEach(m=>{ m.starts_on=tlRunStart(t.id,tlStage(t.id,5).starts_on||null,false); }); }
-      TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; }); Object.assign(tlStage(t.id,to),{ends_on:null,end_confirmed:false}); }
+          const fut=m.finish_basis==='proposed'&&m.finish_at&&Date.parse(m.finish_at)>Date.now(); Object.assign(m,{ended_on:end,ended_how:'changed',segment:null,finish_at:fut?null:m.finish_at,finish_basis:fut?null:m.finish_basis}); }); }
+      // the stage it goes back to runs on, from today if it had no start (a stage jumped over lost its dates); Negotiate never takes a date
+      TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; });
+      const land=tlStage(t.id,to), nostart=!land.starts_on&&to!==6; Object.assign(land,{ends_on:null,end_confirmed:false}); if(nostart){ Object.assign(land,{starts_on:td,start_confirmed:true}); tlDateSteps(t.id,to); } }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
     Object.assign(t,{stage:to,stage_at:now(),updated_at:now()}); save(); return ok({ok:true,stage:to}); }
