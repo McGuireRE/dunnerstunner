@@ -1387,6 +1387,7 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)
   try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
+  if(TL_RPCS.includes(name)) return tlRpc(name,a||{},S&&S.user);   // 073: its writers save for themselves; a read stores nothing else
   if(LEAD_RPCS.includes(name)){ if(offline()) return bad('Failed to fetch');   // 060: no signal, the lead functions fail as they would
     const r=leadRpc(name,a||{},S&&S.user);   // 059
     // 060: mockLoseReply = a function name: the next call to it is done by the database, but its reply is lost on the way back (clears itself)

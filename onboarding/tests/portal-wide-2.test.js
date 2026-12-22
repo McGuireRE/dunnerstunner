@@ -146,7 +146,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
   await go(p, 'appraisals/AVM/comps', 1800); await wideMain(p, 1440, 'dark Comparables');
   await A.ctx.close();
 
-  // ── 3. phone and upright tablet: stacked in today's order, as before ──
+  // ── 3. phone and upright tablet: stacked in today's order, as before (073: the Timeline fold first) ──
   for (const [w, h] of [[390, 844], [768, 1024]]) {
     A = await portal(w, h, 'light'); p = A.p; const t = `${w}`;
     await go(p, 'properties/P1', 1800); await narrowMain(p, `${t} property file`);
@@ -156,7 +156,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       const st = await p.evaluate(() => ({ disp: getComputedStyle(document.querySelector('.pf-two')).display, prop: document.querySelector('#pf-prop').open, own: document.querySelector('#pf-own').open, pos: getComputedStyle(document.querySelector('.pf-side')).position,
         order: [...document.querySelectorAll('.pf-page [data-pfold]')].map(e => e.dataset.pfold).join(',') }));
       expect(st.disp === 'block' && st.prop && !st.own && st.pos === 'static', `${t} property file: plain stack, only Property open (${JSON.stringify(st)})`);
-      expect(/^fv,apr,off,(forms,)?prop,own,(insp,)?(cr,)?files,imp,stage,hist/.test(st.order), `${t} property file: folds in today's order (${st.order})`); }
+      expect(/^(tl,)?fv,apr,off,(forms,)?prop,own,(insp,)?(cr,)?files,imp,stage,hist/.test(st.order), `${t} property file: folds in today's order (${st.order})`); }
     if (w === 390) await snap(p, 'property-390');
     await go(p, 'leads/' + LEAD.id, 1800); await narrowMain(p, `${t} lead`);
     { const l = await r(p, '.ld-l'), rr = await r(p, '.ld-r'); stacked(l, rr, `${t} lead`); expect(await p.evaluate(() => getComputedStyle(document.querySelector('.ld-two')).display) === 'block', `${t} lead: not a grid`); }

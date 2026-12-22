@@ -2428,6 +2428,14 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .tl-rowbtn .tl-x { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
 .tl-rowbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .tl-cmn { margin: 8px 0 0; color: var(--accent); }
+.tl-card[data-tlcompact] { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+.apsPage-tl, #apsPage > .tl-card[data-tlcompact] { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; background: var(--surface); }
+.tl-sugmini { margin: 4px 0 0; }
+.tl-sugmini .btn.link { padding: 0; }
+.tl-card[data-tlcompact] h3 { margin: 0; font-size: 16px; }
+.tl-mini { margin: 0; }
+.tl-mini .btn.link { padding: 0; }
+.tl-card[data-tlcompact] .tl-at { margin: 0; }
 .tl-sug, .tl-sched { margin: 8px 0; }
 .tl-ghead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
 .tl-ghead h2 { margin: 0; }
@@ -14455,12 +14463,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   /* screen 1: the Timeline card, on the property file, the lead page and the appraisal set-up */
-  function tlCardHTML(T, pid) {
+  function tlCardHTML(T, pid, compact) {
     const cur = +T.timeline.stage, unseen = (T.comments || []).filter(c => !c.seen_at).length;
+    const rows = `<ul class="tl-rows">${TLC.STAGES.map(S => { const r = TLC.row(T, S.n); return `<li class="${S.n < cur ? 'past' : S.n === cur ? 'now' : ''}${tlGh(T, S.n) ? ' gh' : ''}"><span class="tl-n">${esc(S.name)}</span> <span class="tl-w">${tlWhenHTML(T, r)}</span></li>`; }).join('')}</ul>`;
+    const g = T.suggestion;
+    if (compact) return `<p class="small tl-mini"><strong>Timeline:</strong> <span class="tl-at">Stage ${cur} of 9: ${esc(TLC.name(cur))}</span> · ${tlLink(pid, '', 'Open', 'btn link')} · ${tlLink(pid, 'templates', 'Templates', 'btn link')}</p>${tlStripHTML(T)}
+      ${g && !T.timeline.closed_at ? `<p class="small tl-sug tl-sugmini" data-tlsug><strong>${g.back ? 'Back to' : 'Move to'} ${esc(TLC.name(g.to))}?</strong> ${esc(g.words || '')} <button class="btn link" type="button" data-tlmove="${+g.to}">${g.back ? 'Move back' : 'Move'}</button> · <button class="btn link" type="button" data-tlsnooze>Not yet</button></p>` : ''}${tlSchedHTML(T)}
+      ${unseen ? `<p class="small tl-cmn"><strong>${unseen} new comment${unseen === 1 ? '' : 's'}</strong> from the sellers</p>` : ''}`;
     return `<h3>Timeline ${qm('One timeline for this home, from first contact to after settlement. The portal suggests the next stage; you confirm it. Dates ahead of today are estimates (in italics) until you confirm them. The sellers see Appraise to Settle only.')}</h3>
       ${tlStripHTML(T)}${tlAtHTML(T)}
       ${tlSugHTML(T)}${tlSchedHTML(T)}
-      <ul class="tl-rows">${TLC.STAGES.map(S => { const r = TLC.row(T, S.n); return `<li class="${S.n < cur ? 'past' : S.n === cur ? 'now' : ''}${tlGh(T, S.n) ? ' gh' : ''}"><span class="tl-n">${esc(S.name)}</span> <span class="tl-w">${tlWhenHTML(T, r)}</span></li>`; }).join('')}</ul>
+      ${rows}
       ${unseen ? `<p class="small tl-cmn"><strong>${unseen} new comment${unseen === 1 ? '' : 's'}</strong> from the sellers</p>` : ''}
       <div class="toolbar">${tlLink(pid, '', 'Open timeline', 'btn primary')}${tlLink(pid, 'templates', 'Templates', 'btn ghost')}</div>`;
   }
@@ -14469,12 +14482,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     let T = null; try { const { data, error } = await sb.rpc('agent_timeline_get', { p_property: pid }); if (!error && data) T = data; } catch (_) { }
     if (!el.isConnected) return;
     if (!T) { el.innerHTML = '<h3>Timeline</h3><p class="small" style="margin:0">No timeline yet. One starts by itself when this place is a lead, an appraisal or a property file.</p>'; return; }
-    el.innerHTML = tlCardHTML(T, pid);
+    el.innerHTML = tlCardHTML(T, pid, el.dataset.tlcompact === '1');
     const f = el.closest('.pfold'); if (f) { const ff = f.querySelector(':scope > summary .pfold-f'); if (ff) ff.textContent = `Stage ${T.timeline.stage} of 9: ${TLC.name(+T.timeline.stage)}${T.suggestion ? ' · a move to confirm' : ''}`; }
     tlSugWire(el, T, m => { toast(m); tlMount(el, pid); });
     $$('[data-tlgo]', el).forEach(b => b.addEventListener('click', () => tlGo(pid, b.dataset.tlgo)));
   }
-  const tlCardSlot = pid => `<div class="card ptile tl-card no-print" id="tlCard" data-tlpid="${esc(pid)}"><h3>Timeline</h3><p class="small" style="margin:0">Loading...</p></div>`;
+  // compact (the lead page, the appraisal set-up): the nine rows fold away under the strip, so the page stays short
+  const tlCardSlot = (pid, compact) => `<div class="${compact ? '' : 'card ptile '}tl-card no-print" id="tlCard" data-tlpid="${esc(pid)}"${compact ? ' data-tlcompact="1"' : ''}><h3>Timeline</h3><p class="small" style="margin:0">Loading...</p></div>`;
 
   /* the sheets: one at a time, inside the page (a new page takes it away) */
   function tlSheet(title, body, wire) {
@@ -23774,8 +23788,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar ld-tail">${d.connected_at ? `<label class="chip ld-lo"><input type="checkbox" id="ldLocked" ${d.lockedon_added_at ? 'checked' : ''}>Added to LockedOn${d.lockedon_added_at ? ' <span class="small">' + esc(shortDay(d.lockedon_added_at)) + '</span>' : ''}</label>` : ''}${open ? '' : '<button class="btn ghost" type="button" id="ldReopen">Reopen</button>'}</div>
         ${open ? `<details class="pf-edit" id="ldCloseFold"><summary>Close this lead</summary><div class="chip-row" role="radiogroup" aria-label="Why">${LEAD_CLOSE.map(([k, t]) => `<label class="chip"><input type="radio" name="ldWhy" value="${k}">${t}</label>`).join('')}</div>
           <label class="f" for="ldWhyNote">A note <span class="opt">(optional)</span></label><input type="text" id="ldWhyNote" maxlength="1000"><div class="toolbar"><button class="btn primary" type="button" id="ldCloseGo">Close it</button></div></details>` : ''}
+        ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id, true) : ''}
       </section>
-      ${p && okId(p.id) && d.kind === 'seller' ? tlCardSlot(p.id) : ''}
       </div><div class="ld-r">
       ${gp.length || doubts.length ? `<section class="card tight" id="ldGoalPeople"><h2>People on this goal ${qm('Each person is their own record, with their part in this goal. "Connect first" is the one you are working with first. "I\'ve connected" is about that person: it makes them a contact and covers every goal of theirs. Connecting with one person does not connect the others.')}</h2>
         <ul class="needs">${gp.map(x => `<li class="ld-pp" data-gp="${esc(x.id)}"><div class="ld-head">${plink('people/' + x.id, `<strong translate="no">${esc(x.name || 'Name not known')}</strong>`, 'ld-who')}${x.relationship === 'lead' ? `<button class="btn link" type="button" data-pconnect="${esc(x.id)}"${x.connect_first ? ' id="ldConnect"' : ''}>I've connected</button>` : '<span class="pill okp ld-conn">Connected</span>'}</div>
@@ -24848,7 +24862,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       atBtn(sv, 'Saved. The appraisal is written in the agreed order: open it or present it below.', 'ok');
     });
     // 073: the home's timeline card, under the jump links (Tim's working screen for an appraisal)
-    if (!tpl && okId(rec.property_id) && $('#apsJumps')) { $('#apsJumps').insertAdjacentHTML('afterend', tlCardSlot(rec.property_id)); tlMount($('#tlCard'), rec.property_id); }
+    if (!tpl && okId(rec.property_id) && $('#apsJumps')) { $('#apsJumps').insertAdjacentHTML('afterend', tlCardSlot(rec.property_id, true)); tlMount($('#tlCard'), rec.property_id); }
     top();
   }
   // an appraisal written from its set-up: the page itself (the same drawing as the presentation), Tim's tools and his private notes
