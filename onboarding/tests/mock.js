@@ -2796,15 +2796,19 @@ function tlDateSteps(tid,n){ const s=tlStage(tid,n); TLX().filter(x=>x.timeline_
 function tlShiftSteps(tid,n,d){ if(d) TLX().filter(x=>x.timeline_id===tid&&x.stage===n&&x.on_date&&!x.done_at&&(x.tpl_day==null||x.edited)).forEach(x=>{ x.on_date=tlAdd(x.on_date,d); }); }
 // Campaign's dates changed (timeline_follow_finish): the running method takes Campaign's start (or loses it) when it had none or sat on
 // the old start; a proposed finish on the end follows it (same NZ time of day); a cleared end clears a proposed finish; an end given to
-// an undated Campaign gives a template's ultimatum run with no finish its proposed finish from the template (day, from, time)
-function tlFollowFinish(tid,oldEnd,ne,oldStart){ const c=tlStage(tid,5); const run=TLM().find(z=>z.timeline_id===tid&&!z.ended_on);
+// an undated Campaign gives a template's ultimatum run with no finish its proposed finish from the template (day, from, time). From
+// Negotiate on, no finish is worked out that lands today (or before it, when the end given is today): Campaign's end is only the day it
+// stopped. to: the stage a move is going to; a jump over a started Campaign ends it today, and its proposed finish on the old end goes
+function tlFollowFinish(tid,oldEnd,ne,oldStart,to){ const td=tlToday(); const c=tlStage(tid,5); const run=TLM().find(z=>z.timeline_id===tid&&!z.ended_on);
   if(run&&(!run.starts_on||run.starts_on===oldStart)&&run.starts_on!==tlRunStart(tid,c.starts_on,false)) run.starts_on=tlRunStart(tid,c.starts_on,false);   // never overlapping an ended run
   if(ne===oldEnd) return;
   if(!oldEnd&&ne){ if(!run||run.finish_at||!run.segment||!TL_ULT.includes(run.method)) return; const g=TLG().find(x=>x.key===run.segment&&x.kind==='segment'&&x.method&&typeof x.method==='object'); if(!g) return;
     const d=g.method.day||0, from=g.method.from||'end'; const fin=from==='end'?tlFinish(tlAdd(ne,d),g.method.time):c.starts_on?tlFinish(tlAdd(c.starts_on,d),g.method.time):null;
-    if(fin&&!(run.starts_on&&nzDay(fin)<run.starts_on)) Object.assign(run,{finish_at:fin,finish_basis:'proposed'}); return; }
+    const st=to!=null?to:TLT().find(x=>x.id===tid).stage, gone=fin&&st>=6&&nzDay(fin)<=td&&(ne===td||nzDay(fin)===td);
+    if(fin&&!gone&&!(run.starts_on&&nzDay(fin)<run.starts_on)) Object.assign(run,{finish_at:fin,finish_basis:'proposed'}); return; }
   const m=run; if(!m||m.finish_basis!=='proposed') return;
   if(!ne){ m.finish_at=null; m.finish_basis=null; return; }
+  if(to>=6&&ne===td){ if(m.finish_at&&nzDay(m.finish_at)===oldEnd) Object.assign(m,{finish_at:null,finish_basis:null}); return; }
   if(oldEnd&&m.finish_at&&nzDay(m.finish_at)===oldEnd){ const hm=new Date(m.finish_at).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00'); m.finish_at=tlFinish(tlAdd(oldEnd,tlDiff(oldEnd,ne)),hm); } }
 // on or off, a whole number: anything else refused in plain words, as timeline_bool and timeline_int do
 const tlBool=(v,w)=>{ if(v==null) return null; if(typeof v!=='boolean') throw new Error(w); return v; };
@@ -2814,7 +2818,7 @@ function tlSegPut(t,key,by){ const g=TLG().find(x=>x.key===key&&x.kind==='segmen
   g.steps.forEach(s=>{ const r=tlStage(t.id,s.stage); TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:String(s.title).trim().slice(0,200),on_date:tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from),at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:key,tpl_day:s.day==null?null:s.day,tpl_from:s.from||'start',edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
   const m=g.method&&g.method.method; if(m&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)){ const r=tlStage(t.id,5); let fin=null; const d=g.method.day||0, from=g.method.from||'end';
     if(TL_ULT.includes(m)){ if(from==='end'&&r.ends_on) fin=tlFinish(tlAdd(r.ends_on,d),g.method.time); else if(from==='start'&&r.starts_on) fin=tlFinish(tlAdd(r.starts_on,d),g.method.time); }
-    const so=tlRunStart(t.id,r.starts_on); if(fin&&(Date.parse(fin)<=Date.now()||(so&&nzDay(fin)<so))) fin=null;   // a new run's proposed finish is still to come, never before it starts
+    const so=tlRunStart(t.id,r.starts_on); if(fin&&(Date.parse(fin)<=Date.now()||(t.stage>=6&&nzDay(fin)<=tlToday())||(so&&nzDay(fin)<so))) fin=null;   // a new run's proposed finish is still to come, never before it starts; from Negotiate on, never today (the day the campaign stopped)
     TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:so,finish_at:fin,finish_basis:fin?'proposed':null,ended_on:null,ended_how:null,pause_until:null,segment:key,created_at:now(),created_by:by}); }
   t.segments=t.segments.concat([key]); return n; }
 function tlSegOff(t,key){ const before=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.segment===key&&!x.done_at&&!x.edited)); const n=before-DB.timeline_steps.length;
@@ -2863,7 +2867,7 @@ async function tlRpc(name,a,me){
       // Campaign's dates changed on the way into it or over it: the sale method follows them (leaving Campaign never moves it); a jump
       // over Campaign takes off a template's run with no start and no finish Tim set; moving into Campaign starts a later run today, a
       // pause still ahead ending today, and a proposed finish already gone by is worked out again from its template, or cleared
-      const c1=tlStage(t.id,5); if(t.stage<5&&(c1.starts_on!==c0.starts_on||c1.ends_on!==c0.ends_on)) tlFollowFinish(t.id,c0.ends_on||null,c1.ends_on||null,c0.starts_on||null);
+      const c1=tlStage(t.id,5); if(t.stage<5&&(c1.starts_on!==c0.starts_on||c1.ends_on!==c0.ends_on)) tlFollowFinish(t.id,c0.ends_on||null,c1.ends_on||null,c0.starts_on||null,to);
       if(t.stage<5&&to>5) DB.timeline_methods=TLM().filter(m=>!(m.timeline_id===t.id&&!m.ended_on&&m.segment&&!m.starts_on&&!['specified','agreed'].includes(m.finish_basis)));
       if(to===5){ const run=TLM().find(z=>z.timeline_id===t.id&&!z.ended_on); const past=()=>{ if(run&&run.finish_basis==='proposed'&&run.finish_at&&Date.parse(run.finish_at)<Date.now()) Object.assign(run,{finish_at:null,finish_basis:null}); };
         if(run&&run.starts_on&&run.starts_on>td){ run.starts_on=tlRunStart(t.id,td,false); if(run.pause_until&&run.pause_until>td) run.pause_until=TLM().some(e=>e.timeline_id===t.id&&e.ended_on&&e.ended_on>=td)?null:td; }

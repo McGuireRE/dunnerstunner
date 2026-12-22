@@ -135,6 +135,30 @@ let B = null;
   expect(RUNS(d).length === 2 && ENDED(d)[0].ended_on === day(-5) && ENDED(d)[0].finish_at === fourPm(day(-5)) && RUN(d).method === 'auction' && RUN(d).starts_on === day(0) && !RUN(d).finish_at,
     'a swap at Negotiate: the old run ended on its deadline, the new one starts today with no finish: ' + JSON.stringify(RUNS(d)));
 
+  // the same swap at 7 that morning, before the template's 11am: Campaign ended today by the move, so no auction is proposed for today,
+  // and none when Campaign's end is set again to today; a jump from List over a started Campaign doesn't move its deadline to today
+  await p.clock.setFixedTime(new Date(day(0) + 'T07:00:00+13:00'));
+  tid = await fresh(); await sold(tid, 6);
+  await seq([['agent_timeline_whole', { p_timeline: tid, p_key: 'larger' }]]);
+  d = await db(); all.push(d);
+  expect(ST(d, 5).ends_on === day(0) && RUN(d).method === 'auction' && RUN(d).starts_on === day(0) && !RUN(d).finish_at && !RUN(d).finish_basis, 'a swap at Negotiate at 7am: no auction this morning: ' + JSON.stringify(RUNS(d)));
+  const end5 = v => ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, ends_on: v }], p_target: null }];
+  await seq([end5(null), end5(day(0))]);
+  d = await db(); expect(!RUN(d).finish_at, 'at Negotiate at 7am: Campaign\'s end set to today proposes no auction today: ' + JSON.stringify(RUN(d)));
+  await seq([end5(null), end5(day(9))]);
+  d = await db(); expect(RUN(d).finish_at && RUN(d).finish_basis === 'proposed', 'at Negotiate: an end still ahead proposes its finish');
+  await seq([end5(null), end5(day(0))]);
+  await asSeller(); r = await rpc('vendor_timeline_read', { p_property: P1 }); const nt = ((r.data || {}).methods || []).find(m => !m.ended_on);
+  expect(!r.err && nt && nt.method === 'auction' && !nt.finish_at, 'a swap at Negotiate at 7am: the seller reads an auction with no date: ' + JSON.stringify(nt));
+  for (const end of [day(10), null]) {
+    tid = await fresh();
+    await seq([['agent_timeline_move', { p_timeline: tid, p_to: 4, p_reason: null, p_sign: null }], ['agent_timeline_whole', { p_timeline: tid, p_key: 'residential' }],
+      ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 5, starts_on: day(-3), ends_on: end }], p_target: null }], ['agent_timeline_move', { p_timeline: tid, p_to: 6, p_reason: null, p_sign: null }]]);
+    d = await db(); all.push(d);
+    expect(ST(d, 5).ends_on === day(0) && RUN(d) && RUN(d).method === 'deadline' && !RUN(d).finish_at && !RUN(d).finish_basis, 'a jump over a started Campaign: no deadline today: ' + JSON.stringify(RUNS(d)));
+  }
+  await p.clock.setFixedTime(at(0));
+
   // ── 5. sold on it: at Conditions or Settlement the run is only untied ──
   tid = await fresh(); await sold(tid, 7);
   r = await rpc('agent_timeline_clear_steps', { p_timeline: tid }); expect(!r.err, r.err);

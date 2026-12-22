@@ -718,6 +718,52 @@ begin
   CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 2
     and (select ended_on = today - 5 and ended_how = 'changed' and timeline_nzday(finish_at) = today - 5 from public.timeline_methods where timeline_id = t19 and ended_on is not null)
     and (select method = 'auction' and starts_on = today and finish_at is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a swap at Negotiate: the new run starts today with no finish already gone');
+  -- the same swap on a campaign that ends today by the move: neither template's day is today's, whatever the hour; and no finish lands
+  -- today when Tim clears Campaign's end at Negotiate and sets it again, while a deadline that closed on an earlier day comes back
+  CHECK((select ends_on = today from public.timeline_stages where timeline_id = t19 and stage = 5), 'a swap at Negotiate: Campaign ended today, the day of the move');
+  perform public.agent_timeline_dates(t19, '[{"stage":5,"ends_on":null}]');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today)));
+  CHECK((select method = 'auction' and finish_at is null and finish_basis is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'at Negotiate: Campaign''s end set to today proposes no auction today');
+  perform public.agent_timeline_dates(t19, '[{"stage":5,"ends_on":null}]');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today + 9)));
+  CHECK((select timeline_nzday(finish_at) = today + 9 and finish_basis = 'proposed' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'at Negotiate: a Campaign end still ahead proposes its finish as before');
+  insert into public.properties (address) values ('RB 56 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today - 5)));
+  perform public.agent_timeline_move(t19, 6, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today - 5)));
+  perform public.agent_timeline_dates(t19, '[{"stage":5,"ends_on":null}]');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today - 5)));
+  CHECK((select timeline_nzday(finish_at) = today - 5 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'at Negotiate: a cleared Campaign end put back brings back the deadline that closed five days ago');
+  -- a jump from List over a Campaign that had started ends it today: its proposed finish still to come is not moved to today, nor one
+  -- worked out when it had no end; a finish Tim specified stays
+  for n in 1 .. 3 loop
+    insert into public.properties (address) values ('RB ' || (56 + n) || ' Rbtimeline Street, Rbvale') returning id into p19;
+    select id into t19 from public.property_timelines where property_id = p19;
+    perform public.agent_timeline_move(t19, 4, null, null);
+    perform public.agent_timeline_whole(t19, 'residential');
+    perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 3, 'ends_on', case when n = 2 then null else today + 10 end)));
+    if n = 3 then perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'finish_at', ((today + 10)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'specified')); end if;
+    perform public.agent_timeline_move(t19, 6, null, null);
+    select count(*) into n2 from public.timeline_stages where timeline_id = t19 and stage = 5 and ends_on = today;
+    if n = 3 then
+      CHECK(n2 = 1 and (select timeline_nzday(finish_at) = today + 10 and finish_basis = 'specified' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign: a specified finish stays');
+    elsif n = 2 then
+      CHECK(n2 = 1 and (select method = 'deadline' and finish_at is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign with no end: no finish is proposed for today');
+    else
+      CHECK(n2 = 1 and (select method = 'deadline' and finish_at is null and finish_basis is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'a jump over a started Campaign: its proposed finish is not moved to today');
+    end if;
+  end loop;
+  -- a home still in Campaign, ending today: the swapped template's finish is proposed while that time is still to come, as before
+  insert into public.properties (address) values ('RB 60 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'ends_on', today)));
+  perform public.agent_timeline_segment(t19, 'sale_deadline', true);
+  ok := ((today::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland') > now();
+  CHECK((select (finish_at is not null) = ok from public.timeline_methods where timeline_id = t19 and ended_on is null), 'in Campaign: a deadline today is proposed only while 4pm is still to come');
   -- at Conditions (sold on it): Clear all steps, and taking the segment off, only untie the run; it stays as it ran
   insert into public.properties (address) values ('RB 40 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;

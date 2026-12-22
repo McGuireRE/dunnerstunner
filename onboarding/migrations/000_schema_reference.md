@@ -1628,7 +1628,8 @@ triggers and `agent_set_stage` are untouched.
   timeline_date_steps); a shift moves only Tim's own and changed steps (timeline_shift_steps). Clearing Campaign's end clears a
   proposed finish date (timeline_follow_finish); a specified or agreed one stays, and a run carrying one is kept (no longer tied to
   its segment) when the segment comes off, all steps are cleared or the template is swapped. Giving an undated Campaign an end gives
-  a template's deadline, auction, tender or timed-sale run its proposed finish from the template; the running method takes
+  a template's deadline, auction, tender or timed-sale run its proposed finish from the template, except that from Negotiate on (Campaign's
+  end is then only the day it stopped) none is worked out for today; the running method takes
   Campaign's start when it had none or sat on the old one. A run ends ("next") on its finish day or today, never before it
   started; one not yet started can't be ended. The seller's read blanks step dates on a grey ghost. A forward move follows
   Campaign's changed dates the same way; moving into Campaign starts a run planned later (not a paused one) today and works a

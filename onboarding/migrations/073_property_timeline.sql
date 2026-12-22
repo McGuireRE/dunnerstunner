@@ -420,9 +420,12 @@ create function public.timeline_shift_steps(p_timeline uuid, p_stage int, p_days
 -- start. A proposed finish date that sat on the end follows it; when the end is cleared ("No date yet", a grey ghost), a proposed
 -- finish date goes too; when the end had no date and now has one, a run from a template with a deadline, auction, tender or timed sale
 -- and no finish date takes one from the template (its day, counted from the start or the end, and its time), as timeline_segment_put
--- does. A specified or agreed finish date is never touched.
-create function public.timeline_follow_finish(p_timeline uuid, p_old date, p_new date, p_old_start date default null) returns void language plpgsql security definer set search_path = public as $$
-declare c public.timeline_stages; m public.timeline_methods; g public.timeline_templates; d int; tm text; fin timestamptz;
+-- does. A specified or agreed finish date is never touched. From Negotiate on, Campaign's end can be only the day the campaign stopped, so
+-- no finish is worked out from it that lands today (or before it): the seller would read a sale planned for this morning, or not, by the
+-- hour. A finish worked out for a campaign that ended on an earlier day is Tim's record and stays. p_stage: the stage a move is going
+-- to (the timeline still holds the one it leaves); a jump over a Campaign that had started ends it today, and its proposed finish goes.
+create function public.timeline_follow_finish(p_timeline uuid, p_old date, p_new date, p_old_start date default null, p_stage int default null) returns void language plpgsql security definer set search_path = public as $$
+declare c public.timeline_stages; m public.timeline_methods; g public.timeline_templates; d int; tm text; fin timestamptz; td date := public.timeline_today(); st int;
 begin
   select * into c from public.timeline_stages where timeline_id = p_timeline and stage = 5;
   -- never on or before the day an earlier run ended (timeline_run_start), so no two runs overlap
@@ -432,6 +435,9 @@ begin
   if p_new is not distinct from p_old then return; end if;
   if p_new is null then
     update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed';
+  elsif p_old is not null and p_stage >= 6 and p_new = td then
+    update public.timeline_methods set finish_at = null, finish_basis = null
+      where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed' and finish_at is not null and timeline_nzday(finish_at) = p_old;
   elsif p_old is not null then
     update public.timeline_methods set finish_at = ((finish_at at time zone 'Pacific/Auckland') + make_interval(days => p_new - p_old)) at time zone 'Pacific/Auckland'
       where timeline_id = p_timeline and ended_on is null and finish_basis = 'proposed' and finish_at is not null and timeline_nzday(finish_at) = p_old;
@@ -446,6 +452,8 @@ begin
     elsif c.starts_on is not null then fin := ((c.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
     -- a proposed finish never comes before the run started
     if fin is not null and m.starts_on is not null and timeline_nzday(fin) < m.starts_on then fin := null; end if;
+    st := coalesce(p_stage, (select stage from public.property_timelines where id = p_timeline));
+    if fin is not null and st >= 6 and timeline_nzday(fin) <= td and td in (p_new, timeline_nzday(fin)) then fin := null; end if;
     if fin is not null then update public.timeline_methods set finish_at = fin, finish_basis = 'proposed' where id = m.id; end if;
   end if;
 end $$;
@@ -515,9 +523,10 @@ begin
       elsif coalesce(g.method->>'from', 'end') = 'start' and sr.starts_on is not null then fin := ((sr.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
     end if;
     -- a new run's proposed finish is still to come and never before the run starts (after a swap at Negotiate the template's day can
-    -- already be gone)
+    -- already be gone). From Negotiate on, Campaign's end is only the day the campaign stopped, so a finish landing today is not
+    -- proposed either, whatever the hour
     so := public.timeline_run_start(t.id, sr.starts_on);
-    if fin is not null and (fin <= now() or (so is not null and timeline_nzday(fin) < so)) then fin := null; end if;
+    if fin is not null and (fin <= now() or (t.stage >= 6 and timeline_nzday(fin) <= timeline_today()) or (so is not null and timeline_nzday(fin) < so)) then fin := null; end if;
     insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, segment, created_by)
       values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, so, fin,
         case when fin is not null then 'proposed' end, p_key, p_by);
@@ -629,7 +638,7 @@ begin
     -- Negotiate, often before the deadline) never moves the method: its finish date stays where it was set
     select * into c1 from public.timeline_stages where timeline_id = t.id and stage = 5;
     if t.stage < 5 and (c1.starts_on is distinct from c0.starts_on or c1.ends_on is distinct from c0.ends_on) then
-      perform public.timeline_follow_finish(t.id, c0.ends_on, c1.ends_on, c0.starts_on);
+      perform public.timeline_follow_finish(t.id, c0.ends_on, c1.ends_on, c0.starts_on, p_to);
     end if;
     -- a jump over Campaign: a template's run that never started and that Tim hasn't touched (no start, no finish he set) comes off, so the
     -- seller sees no method "running" that never ran
@@ -1171,7 +1180,7 @@ do $$ declare f text; begin
     'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer)',
     'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)',
     'timeline_bool(jsonb,text)', 'timeline_int(jsonb,integer,integer,text)', 'timeline_len(jsonb)', 'timeline_party(uuid)', 'timeline_shift_steps(uuid,integer,integer)',
-    'timeline_follow_finish(uuid,date,date,date)', 'timeline_run_off(uuid,text)', 'timeline_run_start(uuid,date,boolean)'] loop
+    'timeline_follow_finish(uuid,date,date,date,integer)', 'timeline_run_off(uuid,text)', 'timeline_run_start(uuid,date,boolean)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['agent_timeline_get(uuid,uuid)', 'agent_timelines_brief(uuid[])', 'agent_timeline_move(uuid,integer,text,text)', 'agent_timeline_snooze(uuid,text)',
