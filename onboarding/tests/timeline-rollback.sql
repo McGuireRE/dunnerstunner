@@ -482,14 +482,23 @@ begin
   perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'priced', 'starts_on', today + 25));
   perform public.agent_timeline_move(t19, 5, null, null);
   CHECK((select starts_on from public.timeline_methods where timeline_id = t19 and ended_on is null) = today, 'early: a run planned to start later starts with the campaign');
-  -- leaving Campaign forward: the proposed deadline on its old end follows the end to today
+  -- leaving Campaign forward (review round 4): Tim moves to Negotiate when the first offer comes, often before the deadline; Campaign
+  -- ends today but the proposed deadline stays where it was, so the seller never sees a second deadline of today
   insert into public.properties (address) values ('RB 20 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
   perform public.agent_timeline_whole(t19, 'residential');
   perform public.agent_timeline_move(t19, 5, null, null);
   perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today, 'ends_on', today + 20)));
   perform public.agent_timeline_move(t19, 6, null, null);
-  CHECK((select ends_on from public.timeline_stages where timeline_id = t19 and stage = 5) = today and (select timeline_nzday(finish_at) from public.timeline_methods where timeline_id = t19 and ended_on is null) = today, 'leaving Campaign: the proposed deadline follows its end');
+  CHECK((select ends_on from public.timeline_stages where timeline_id = t19 and stage = 5) = today and (select timeline_nzday(finish_at) = today + 20 and finish_basis = 'proposed' and starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null), 'leaving Campaign: the proposed deadline is unchanged');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK((select count(*) from jsonb_array_elements(j->'methods') m where m->>'finish_at' is not null) = 1 and not exists (select 1 from jsonb_array_elements(j->'methods') m where timeline_nzday((m->>'finish_at')::timestamptz) = today), 'leaving Campaign: the seller sees one deadline, not today');
+  perform set_config('request.jwt.claims', agent, true);
+  -- a jump from List to Conditions leaves Campaign behind the same way: a run that had started keeps its finish
+  perform public.agent_timeline_move(t19, 7, null, null);
+  CHECK((select timeline_nzday(finish_at) = today + 20 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'leaving Negotiate: the deadline still unchanged');
   -- a jump from Warm to Campaign: Appraise and List never started, so they lose their planned dates; one that had started ends today
   insert into public.properties (address) values ('RB 21 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;
@@ -536,6 +545,107 @@ begin
   perform public.agent_timeline_from_schedule(t19);
   CHECK((select not (k19 = any (segments)) and 'sale_deadline' = any (segments) and 'signed_schedule' = any (segments) from public.property_timelines where id = t19), 'the schedule: a segment with no steps left comes off, one with steps left stays');
   CHECK((public.agent_timeline_segment(t19, k19, true)->>'steps')::int = 1, 'and it can be added again');
+
+  -- 20. review round 4: a paused run brought forward; a template run that has really run is ended, not deleted; a jump over Campaign
+  -- leaves no untouched run with no start; a template can't take the signed schedule's key
+  -- a paused run: the first run ended three days ago, the next one waits for a pause ten days ahead; Tim moves the home into Campaign
+  insert into public.properties (address) values ('RB 25 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today + 20)));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'starts_on', today - 20, 'finish_at', ((today - 3)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'specified'));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'next', 'method', 'priced', 'pause_until', today + 10));
+  CHECK((select starts_on = today + 10 and pause_until = today + 10 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'paused: the next run waits ten days');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  CHECK((select starts_on = today and pause_until = today from public.timeline_methods where timeline_id = t19 and ended_on is null), 'paused: moved into Campaign, the run starts today and the pause ends today');
+  CHECK((select ended_on = today - 3 and ended_how = 'no_sale' from public.timeline_methods where timeline_id = t19 and ended_on is not null), 'paused: the first run stays as it ran');
+  -- swapping the template at Campaign: the deadline run that started ten days ago is ended today, changed, its proposed finish to come
+  -- gone; the section's priced sale starts tomorrow; Clear all steps then deletes that priced sale, which hasn't started
+  insert into public.properties (address) values ('RB 26 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  CHECK((select starts_on = today - 10 and timeline_nzday(finish_at) = today + 10 and segment = 'sale_deadline' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'ran: the deadline run started ten days ago');
+  perform public.agent_timeline_whole(t19, 'section');
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 2
+    and (select method = 'deadline' and starts_on = today - 10 and ended_on = today and ended_how = 'changed' and finish_at is null and segment is null from public.timeline_methods where timeline_id = t19 and ended_on is not null)
+    and (select method = 'priced' and starts_on = today + 1 from public.timeline_methods where timeline_id = t19 and ended_on is null), 'ran: a swap ends the run today as changed, and the next starts tomorrow');
+  perform public.agent_timeline_clear_steps(t19);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and exists (select 1 from public.timeline_methods where timeline_id = t19 and method = 'deadline' and ended_on = today), 'ran: Clear all steps deletes the run not started, keeps the one that ran');
+  -- Clear all steps and taking a segment off at Campaign: a run that has really run is ended today; one with a deadline Tim agreed stays
+  insert into public.properties (address) values ('RB 27 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_clear_steps(t19);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19), 'ran: Clear all steps ends it today');
+  insert into public.properties (address) values ('RB 28 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_segment(t19, 'sale_deadline', false);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19), 'ran: taking its segment off ends it today');
+  insert into public.properties (address) values ('RB 29 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'finish_at', ((today + 10)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'agreed'));
+  perform public.agent_timeline_clear_steps(t19);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select ended_on is null and finish_basis = 'agreed' from public.timeline_methods where timeline_id = t19), 'ran: an agreed deadline stays running');
+  -- starting from the signed schedule at Campaign: the template's run that ran is ended today; the schedule's agreed deadline starts after
+  -- it; starting from the schedule again updates the schedule's own run in place
+  insert into public.properties (address) values ('RB 34 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.agreements (property_id, address, status, countersigned_at, config) values (p19, 'RB 34 Rbtimeline Street, Rbvale', 'countersigned', now(),
+    '{"method":"Deadline sale","schedule":{"phases":[{"title":"Pre-listing period","start":"2027-01-11","items":[]},{"title":"Pre-marketing period","start":"2027-01-12","items":[]},{"title":"Marketing period","start":"2027-01-20","items":[]},{"title":"Offer phase","start":"2027-02-09","items":[]}],"events":[{"date":"2027-02-09","time":"4:00pm","title":"Deadline closes"}]}}');
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_from_schedule(t19);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 2
+    and exists (select 1 from public.timeline_methods where timeline_id = t19 and ended_on = today and ended_how = 'changed' and starts_on = today - 10)
+    and (select finish_basis = 'agreed' and segment = 'signed_schedule' and starts_on = greatest('2027-01-20'::date, today + 1) from public.timeline_methods where timeline_id = t19 and ended_on is null), 'ran: the signed schedule ends the template''s run today and its own starts after');
+  perform public.agent_timeline_from_schedule(t19);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 2 and (select finish_basis = 'agreed' from public.timeline_methods where timeline_id = t19 and ended_on is null), 'ran: the schedule again updates its own run in place');
+  -- before Campaign, a swap still deletes the template's run (it hasn't run)
+  insert into public.properties (address) values ('RB 30 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_whole(t19, 'section');
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select method = 'priced' and ended_on is null from public.timeline_methods where timeline_id = t19), 'not at Campaign yet: a swap deletes the run');
+  -- a jump from Capture to Conditions: the residential run never started, so it comes off and the seller sees no method
+  insert into public.properties (address) values ('RB 31 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_whole(t19, 'residential');
+  CHECK((select starts_on is null and finish_at is null from public.timeline_methods where timeline_id = t19 and ended_on is null), 'jump: an undated run before the jump');
+  perform public.agent_timeline_move(t19, 7, null, null);
+  CHECK(not exists (select 1 from public.timeline_methods where timeline_id = t19), 'jump over Campaign: the untouched run with no start comes off');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK(jsonb_array_length(coalesce(j->'methods', '[]'::jsonb)) = 0, 'jump over Campaign: the seller sees no method running');
+  perform set_config('request.jwt.claims', agent, true);
+  -- a jump over a Campaign planned ahead: the run loses its start with Campaign's dates, and comes off too; one Tim set himself stays
+  insert into public.properties (address) values ('RB 32 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today + 20, 'ends_on', today + 40)));
+  perform public.agent_timeline_move(t19, 6, null, null);
+  CHECK(not exists (select 1 from public.timeline_methods where timeline_id = t19), 'jump over a planned Campaign: its run comes off');
+  insert into public.properties (address) values ('RB 33 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_method(t19, '{"action":"set","method":"priced"}');
+  perform public.agent_timeline_move(t19, 7, null, null);
+  CHECK((select count(*) from public.timeline_methods where timeline_id = t19 and ended_on is null) = 1, 'jump over Campaign: a run Tim set himself stays');
+  -- a template named "Signed schedule" takes another key
+  k19 := public.agent_timeline_template_save(null, '{"kind":"segment","name":"Signed schedule","steps":[{"stage":5,"title":"Rb step","day":1}]}')->>'key';
+  CHECK(k19 is not null and k19 <> 'signed_schedule', 'a template named Signed schedule takes another key');
 
   -- 14. nothing else changed: the signing guard, every existing function, trigger and policy, signatures, the legal stage
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before, 'the signing guard is unchanged');

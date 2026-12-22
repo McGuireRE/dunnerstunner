@@ -433,6 +433,27 @@ begin
   end if;
 end $$;
 
+create function public.timeline_run_off(p_timeline uuid, p_segment text) returns void language plpgsql security definer set search_path = public as $$
+declare m public.timeline_methods; st int; td date := public.timeline_today(); endd date;
+begin
+  select * into m from public.timeline_methods where timeline_id = p_timeline and ended_on is null and segment is not null
+    and (p_segment is null or segment = p_segment) and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed' for update;
+  if not found then return; end if;
+  select stage into st from public.property_timelines where id = p_timeline;
+  if m.starts_on < td and st >= 5 then
+    endd := least(coalesce(timeline_nzday(m.finish_at), td), td);
+    if endd < m.starts_on then endd := m.starts_on; end if;
+    update public.timeline_methods set ended_on = endd, ended_how = 'changed', segment = null,
+        finish_at = case when finish_at > now() then null else finish_at end, finish_basis = case when finish_at > now() then null else finish_basis end
+      where id = m.id;
+  else
+    delete from public.timeline_methods where id = m.id;
+  end if;
+end $$;
+
+create function public.timeline_run_start(p_timeline uuid, p_day date) returns date language sql stable security definer set search_path = public as $$
+  select case when p_day is null then null else greatest(p_day, (select max(ended_on) + 1 from public.timeline_methods where timeline_id = p_timeline)) end $$;
+
 create function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
 declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int;
 begin
@@ -459,7 +480,7 @@ begin
       elsif coalesce(g.method->>'from', 'end') = 'start' and sr.starts_on is not null then fin := ((sr.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
     end if;
     insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, segment, created_by)
-      values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, sr.starts_on, fin,
+      values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, public.timeline_run_start(t.id, sr.starts_on), fin,
         case when fin is not null then 'proposed' end, p_key, p_by);
   end if;
   update public.property_timelines set segments = segments || p_key where id = t.id;
@@ -472,7 +493,7 @@ begin
   delete from public.timeline_steps where timeline_id = p_timeline and segment = p_key and done_at is null and not edited;
   get diagnostics n = row_count;
   update public.timeline_methods set segment = null where timeline_id = p_timeline and segment = p_key and ended_on is null and finish_basis in ('specified', 'agreed');
-  delete from public.timeline_methods where timeline_id = p_timeline and segment = p_key and ended_on is null;
+  perform public.timeline_run_off(p_timeline, p_key);
   update public.property_timelines set segments = array_remove(segments, p_key) where id = p_timeline;
   return n;
 end $$;
@@ -555,11 +576,18 @@ begin
       where timeline_id = t.id and stage = p_to and p_to <> 6;
     if p_to <> 6 then perform public.timeline_date_steps(t.id, p_to); end if;
     select * into c1 from public.timeline_stages where timeline_id = t.id and stage = 5;
-    if c1.starts_on is distinct from c0.starts_on or c1.ends_on is distinct from c0.ends_on then
+    if t.stage < 5 and (c1.starts_on is distinct from c0.starts_on or c1.ends_on is distinct from c0.ends_on) then
       perform public.timeline_follow_finish(t.id, c0.ends_on, c1.ends_on, c0.starts_on);
     end if;
+    if t.stage < 5 and p_to > 5 then
+      delete from public.timeline_methods where timeline_id = t.id and ended_on is null and segment is not null and starts_on is null
+        and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed';
+    end if;
     if p_to = 5 then
-      update public.timeline_methods set starts_on = td where timeline_id = t.id and ended_on is null and starts_on > td and pause_until is null;
+      update public.timeline_methods x set starts_on = td,
+          pause_until = case when x.pause_until is null or x.pause_until <= td then x.pause_until
+            when exists (select 1 from public.timeline_methods e where e.timeline_id = t.id and e.ended_on >= td) then null else td end
+        where x.timeline_id = t.id and x.ended_on is null and x.starts_on > td;
       update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
       if c1.ends_on is not null then perform public.timeline_follow_finish(t.id, null, c1.ends_on); end if;
       update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
@@ -767,10 +795,7 @@ begin
   t := public.timeline_take(p_timeline);
   select * into g from public.timeline_templates where key = p_key and kind = 'whole' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
-  if t.template_key is not null then
-    delete from public.timeline_methods where timeline_id = t.id and segment = t.template_key and ended_on is null
-      and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed';
-  end if;
+  if t.template_key is not null then perform public.timeline_run_off(t.id, t.template_key); end if;
   foreach k in array t.segments loop
     if not (k = any (g.parts)) and k <> 'signed_schedule' then perform public.timeline_segment_off(t.id, k); end if;
   end loop;
@@ -781,7 +806,7 @@ begin
   if g.method ? 'method' and g.method->>'method' in ('priced', 'negotiation') and not exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
     insert into public.timeline_methods (timeline_id, position, method, starts_on, segment, created_by)
       values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, g.method->>'method',
-        (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), p_key, me);
+        public.timeline_run_start(t.id, (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5)), p_key, me);
   end if;
   update public.property_timelines set template_key = p_key where id = t.id;
   return jsonb_build_object('ok', true, 'steps', n);
@@ -795,7 +820,7 @@ begin
   delete from public.timeline_steps where timeline_id = t.id and segment is not null and done_at is null and not edited;
   get diagnostics n = row_count;
   update public.timeline_methods set segment = null where timeline_id = t.id and segment is not null and ended_on is null and finish_basis in ('specified', 'agreed');
-  delete from public.timeline_methods where timeline_id = t.id and segment is not null and ended_on is null;
+  perform public.timeline_run_off(t.id, null);
   update public.property_timelines set segments = '{}', template_key = null where id = t.id;
   return jsonb_build_object('ok', true, 'steps', n);
 end $$;
@@ -852,12 +877,14 @@ begin
         exception when others then fin := null; end;
       end if;
     end if;
-    delete from public.timeline_methods where timeline_id = t.id and ended_on is null and segment is not null;
+    if exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null and segment is not null and segment <> 'signed_schedule') then
+      perform public.timeline_run_off(t.id, null);
+    end if;
     if exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
-      update public.timeline_methods set method = m, finish_at = fin, finish_basis = case when fin is not null then 'agreed' end, starts_on = cs where timeline_id = t.id and ended_on is null;
+      update public.timeline_methods set method = m, finish_at = fin, finish_basis = case when fin is not null then 'agreed' end, starts_on = public.timeline_run_start(t.id, cs) where timeline_id = t.id and ended_on is null;
     else
       insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, segment, created_by)
-        values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, cs, fin, case when fin is not null then 'agreed' end, 'signed_schedule', me);
+        values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, public.timeline_run_start(t.id, cs), fin, case when fin is not null then 'agreed' end, 'signed_schedule', me);
     end if;
   end if;
   update public.property_timelines x set segments = coalesce((select array_agg(k order by o) from unnest(x.segments) with ordinality as u(k, o)
@@ -907,6 +934,7 @@ begin
   end if;
   if k is null then
     base := left(regexp_replace(lower(nm), '[^a-z0-9]+', '_', 'g'), 30); base := btrim(base, '_'); if length(base) < 2 then base := 'template'; end if;
+    if base = 'signed_schedule' then base := 'signed_schedule_template'; end if;
     k := base;
     while exists (select 1 from public.timeline_templates where key = k) loop i := i + 1; k := base || '_' || i; end loop;
     if tkind = 'whole' and prt is null then raise exception 'Choose at least one segment from your list'; end if;
@@ -997,7 +1025,7 @@ do $$ declare f text; begin
     'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer)',
     'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)',
     'timeline_bool(jsonb,text)', 'timeline_int(jsonb,integer,integer,text)', 'timeline_len(jsonb)', 'timeline_party(uuid)', 'timeline_shift_steps(uuid,integer,integer)',
-    'timeline_follow_finish(uuid,date,date,date)'] loop
+    'timeline_follow_finish(uuid,date,date,date)', 'timeline_run_off(uuid,text)', 'timeline_run_start(uuid,date)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['agent_timeline_get(uuid,uuid)', 'agent_timelines_brief(uuid[])', 'agent_timeline_move(uuid,integer,text,text)', 'agent_timeline_snooze(uuid,text)',
@@ -1495,14 +1523,23 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'priced', 'starts_on', today + 25));
   perform public.agent_timeline_move(t19, 5, null, null);
   if coalesce(((select starts_on from public.timeline_methods where timeline_id = t19 and ended_on is null) = today), false) then out := out || 'early: a run planned to start later starts with the campaign; '; else bad := bad + 1; out := out || 'EARLY: A RUN PLANNED TO START LATER STARTS WITH THE CAMPAIGN IS WRONG; '; end if;
-  -- leaving Campaign forward: the proposed deadline on its old end follows the end to today
+  -- leaving Campaign forward (review round 4): Tim moves to Negotiate when the first offer comes, often before the deadline; Campaign
+  -- ends today but the proposed deadline stays where it was, so the seller never sees a second deadline of today
   insert into public.properties (address) values ('RB 20 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
   perform public.agent_timeline_whole(t19, 'residential');
   perform public.agent_timeline_move(t19, 5, null, null);
   perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today, 'ends_on', today + 20)));
   perform public.agent_timeline_move(t19, 6, null, null);
-  if coalesce(((select ends_on from public.timeline_stages where timeline_id = t19 and stage = 5) = today and (select timeline_nzday(finish_at) from public.timeline_methods where timeline_id = t19 and ended_on is null) = today), false) then out := out || 'leaving campaign: the proposed deadline follows its end; '; else bad := bad + 1; out := out || 'LEAVING CAMPAIGN: THE PROPOSED DEADLINE FOLLOWS ITS END IS WRONG; '; end if;
+  if coalesce(((select ends_on from public.timeline_stages where timeline_id = t19 and stage = 5) = today and (select timeline_nzday(finish_at) = today + 20 and finish_basis = 'proposed' and starts_on = today from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'leaving campaign: the proposed deadline is unchanged; '; else bad := bad + 1; out := out || 'LEAVING CAMPAIGN: THE PROPOSED DEADLINE IS UNCHANGED IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  if coalesce(((select count(*) from jsonb_array_elements(j->'methods') m where m->>'finish_at' is not null) = 1 and not exists (select 1 from jsonb_array_elements(j->'methods') m where timeline_nzday((m->>'finish_at')::timestamptz) = today)), false) then out := out || 'leaving campaign: the seller sees one deadline, not today; '; else bad := bad + 1; out := out || 'LEAVING CAMPAIGN: THE SELLER SEES ONE DEADLINE, NOT TODAY IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- a jump from List to Conditions leaves Campaign behind the same way: a run that had started keeps its finish
+  perform public.agent_timeline_move(t19, 7, null, null);
+  if coalesce(((select timeline_nzday(finish_at) = today + 20 from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'leaving negotiate: the deadline still unchanged; '; else bad := bad + 1; out := out || 'LEAVING NEGOTIATE: THE DEADLINE STILL UNCHANGED IS WRONG; '; end if;
   -- a jump from Warm to Campaign: Appraise and List never started, so they lose their planned dates; one that had started ends today
   insert into public.properties (address) values ('RB 21 Rbtimeline Street, Rbvale') returning id into p19;
   select id into t19 from public.property_timelines where property_id = p19;
@@ -1549,6 +1586,107 @@ select public.timeline_start(p.id, 'migration 073') from public.properties p
   perform public.agent_timeline_from_schedule(t19);
   if coalesce(((select not (k19 = any (segments)) and 'sale_deadline' = any (segments) and 'signed_schedule' = any (segments) from public.property_timelines where id = t19)), false) then out := out || 'the schedule: a segment with no steps left comes off, one with steps left stays; '; else bad := bad + 1; out := out || 'THE SCHEDULE: A SEGMENT WITH NO STEPS LEFT COMES OFF, ONE WITH STEPS LEFT STAYS IS WRONG; '; end if;
   if coalesce(((public.agent_timeline_segment(t19, k19, true)->>'steps')::int = 1), false) then out := out || 'and it can be added again; '; else bad := bad + 1; out := out || 'AND IT CAN BE ADDED AGAIN IS WRONG; '; end if;
+
+  -- 20. review round 4: a paused run brought forward; a template run that has really run is ended, not deleted; a jump over Campaign
+  -- leaves no untouched run with no start; a template can't take the signed schedule's key
+  -- a paused run: the first run ended three days ago, the next one waits for a pause ten days ahead; Tim moves the home into Campaign
+  insert into public.properties (address) values ('RB 25 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 20, 'ends_on', today + 20)));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'starts_on', today - 20, 'finish_at', ((today - 3)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'specified'));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'next', 'method', 'priced', 'pause_until', today + 10));
+  if coalesce(((select starts_on = today + 10 and pause_until = today + 10 from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'paused: the next run waits ten days; '; else bad := bad + 1; out := out || 'PAUSED: THE NEXT RUN WAITS TEN DAYS IS WRONG; '; end if;
+  perform public.agent_timeline_move(t19, 5, null, null);
+  if coalesce(((select starts_on = today and pause_until = today from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'paused: moved into campaign, the run starts today and the pause ends today; '; else bad := bad + 1; out := out || 'PAUSED: MOVED INTO CAMPAIGN, THE RUN STARTS TODAY AND THE PAUSE ENDS TODAY IS WRONG; '; end if;
+  if coalesce(((select ended_on = today - 3 and ended_how = 'no_sale' from public.timeline_methods where timeline_id = t19 and ended_on is not null)), false) then out := out || 'paused: the first run stays as it ran; '; else bad := bad + 1; out := out || 'PAUSED: THE FIRST RUN STAYS AS IT RAN IS WRONG; '; end if;
+  -- swapping the template at Campaign: the deadline run that started ten days ago is ended today, changed, its proposed finish to come
+  -- gone; the section's priced sale starts tomorrow; Clear all steps then deletes that priced sale, which hasn't started
+  insert into public.properties (address) values ('RB 26 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  if coalesce(((select starts_on = today - 10 and timeline_nzday(finish_at) = today + 10 and segment = 'sale_deadline' from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'ran: the deadline run started ten days ago; '; else bad := bad + 1; out := out || 'RAN: THE DEADLINE RUN STARTED TEN DAYS AGO IS WRONG; '; end if;
+  perform public.agent_timeline_whole(t19, 'section');
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 2
+    and (select method = 'deadline' and starts_on = today - 10 and ended_on = today and ended_how = 'changed' and finish_at is null and segment is null from public.timeline_methods where timeline_id = t19 and ended_on is not null)
+    and (select method = 'priced' and starts_on = today + 1 from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'ran: a swap ends the run today as changed, and the next starts tomorrow; '; else bad := bad + 1; out := out || 'RAN: A SWAP ENDS THE RUN TODAY AS CHANGED, AND THE NEXT STARTS TOMORROW IS WRONG; '; end if;
+  perform public.agent_timeline_clear_steps(t19);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and exists (select 1 from public.timeline_methods where timeline_id = t19 and method = 'deadline' and ended_on = today)), false) then out := out || 'ran: clear all steps deletes the run not started, keeps the one that ran; '; else bad := bad + 1; out := out || 'RAN: CLEAR ALL STEPS DELETES THE RUN NOT STARTED, KEEPS THE ONE THAT RAN IS WRONG; '; end if;
+  -- Clear all steps and taking a segment off at Campaign: a run that has really run is ended today; one with a deadline Tim agreed stays
+  insert into public.properties (address) values ('RB 27 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_clear_steps(t19);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'ran: clear all steps ends it today; '; else bad := bad + 1; out := out || 'RAN: CLEAR ALL STEPS ENDS IT TODAY IS WRONG; '; end if;
+  insert into public.properties (address) values ('RB 28 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_segment(t19, 'sale_deadline', false);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select ended_on = today and ended_how = 'changed' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'ran: taking its segment off ends it today; '; else bad := bad + 1; out := out || 'RAN: TAKING ITS SEGMENT OFF ENDS IT TODAY IS WRONG; '; end if;
+  insert into public.properties (address) values ('RB 29 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_method(t19, jsonb_build_object('action', 'set', 'method', 'deadline', 'finish_at', ((today + 10)::text || ' 16:00')::timestamp at time zone 'Pacific/Auckland', 'finish_basis', 'agreed'));
+  perform public.agent_timeline_clear_steps(t19);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select ended_on is null and finish_basis = 'agreed' from public.timeline_methods where timeline_id = t19)), false) then out := out || 'ran: an agreed deadline stays running; '; else bad := bad + 1; out := out || 'RAN: AN AGREED DEADLINE STAYS RUNNING IS WRONG; '; end if;
+  -- starting from the signed schedule at Campaign: the template's run that ran is ended today; the schedule's agreed deadline starts after
+  -- it; starting from the schedule again updates the schedule's own run in place
+  insert into public.properties (address) values ('RB 34 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.agreements (property_id, address, status, countersigned_at, config) values (p19, 'RB 34 Rbtimeline Street, Rbvale', 'countersigned', now(),
+    '{"method":"Deadline sale","schedule":{"phases":[{"title":"Pre-listing period","start":"2027-01-11","items":[]},{"title":"Pre-marketing period","start":"2027-01-12","items":[]},{"title":"Marketing period","start":"2027-01-20","items":[]},{"title":"Offer phase","start":"2027-02-09","items":[]}],"events":[{"date":"2027-02-09","time":"4:00pm","title":"Deadline closes"}]}}');
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 5, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_from_schedule(t19);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 2
+    and exists (select 1 from public.timeline_methods where timeline_id = t19 and ended_on = today and ended_how = 'changed' and starts_on = today - 10)
+    and (select finish_basis = 'agreed' and segment = 'signed_schedule' and starts_on = greatest('2027-01-20'::date, today + 1) from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'ran: the signed schedule ends the template''s run today and its own starts after; '; else bad := bad + 1; out := out || 'RAN: THE SIGNED SCHEDULE ENDS THE TEMPLATE''S RUN TODAY AND ITS OWN STARTS AFTER IS WRONG; '; end if;
+  perform public.agent_timeline_from_schedule(t19);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 2 and (select finish_basis = 'agreed' from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'ran: the schedule again updates its own run in place; '; else bad := bad + 1; out := out || 'RAN: THE SCHEDULE AGAIN UPDATES ITS OWN RUN IN PLACE IS WRONG; '; end if;
+  -- before Campaign, a swap still deletes the template's run (it hasn't run)
+  insert into public.properties (address) values ('RB 30 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_move(t19, 4, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today - 10, 'ends_on', today + 10)));
+  perform public.agent_timeline_whole(t19, 'section');
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19) = 1 and (select method = 'priced' and ended_on is null from public.timeline_methods where timeline_id = t19)), false) then out := out || 'not at campaign yet: a swap deletes the run; '; else bad := bad + 1; out := out || 'NOT AT CAMPAIGN YET: A SWAP DELETES THE RUN IS WRONG; '; end if;
+  -- a jump from Capture to Conditions: the residential run never started, so it comes off and the seller sees no method
+  insert into public.properties (address) values ('RB 31 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_whole(t19, 'residential');
+  if coalesce(((select starts_on is null and finish_at is null from public.timeline_methods where timeline_id = t19 and ended_on is null)), false) then out := out || 'jump: an undated run before the jump; '; else bad := bad + 1; out := out || 'JUMP: AN UNDATED RUN BEFORE THE JUMP IS WRONG; '; end if;
+  perform public.agent_timeline_move(t19, 7, null, null);
+  if coalesce((not exists (select 1 from public.timeline_methods where timeline_id = t19)), false) then out := out || 'jump over campaign: the untouched run with no start comes off; '; else bad := bad + 1; out := out || 'JUMP OVER CAMPAIGN: THE UNTOUCHED RUN WITH NO START COMES OFF IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  if coalesce((jsonb_array_length(coalesce(j->'methods', '[]'::jsonb)) = 0), false) then out := out || 'jump over campaign: the seller sees no method running; '; else bad := bad + 1; out := out || 'JUMP OVER CAMPAIGN: THE SELLER SEES NO METHOD RUNNING IS WRONG; '; end if;
+  perform set_config('request.jwt.claims', agent, true);
+  -- a jump over a Campaign planned ahead: the run loses its start with Campaign's dates, and comes off too; one Tim set himself stays
+  insert into public.properties (address) values ('RB 32 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_whole(t19, 'residential');
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 5, 'starts_on', today + 20, 'ends_on', today + 40)));
+  perform public.agent_timeline_move(t19, 6, null, null);
+  if coalesce((not exists (select 1 from public.timeline_methods where timeline_id = t19)), false) then out := out || 'jump over a planned campaign: its run comes off; '; else bad := bad + 1; out := out || 'JUMP OVER A PLANNED CAMPAIGN: ITS RUN COMES OFF IS WRONG; '; end if;
+  insert into public.properties (address) values ('RB 33 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  perform public.agent_timeline_method(t19, '{"action":"set","method":"priced"}');
+  perform public.agent_timeline_move(t19, 7, null, null);
+  if coalesce(((select count(*) from public.timeline_methods where timeline_id = t19 and ended_on is null) = 1), false) then out := out || 'jump over campaign: a run tim set himself stays; '; else bad := bad + 1; out := out || 'JUMP OVER CAMPAIGN: A RUN TIM SET HIMSELF STAYS IS WRONG; '; end if;
+  -- a template named "Signed schedule" takes another key
+  k19 := public.agent_timeline_template_save(null, '{"kind":"segment","name":"Signed schedule","steps":[{"stage":5,"title":"Rb step","day":1}]}')->>'key';
+  if coalesce((k19 is not null and k19 <> 'signed_schedule'), false) then out := out || 'a template named signed schedule takes another key; '; else bad := bad + 1; out := out || 'A TEMPLATE NAMED SIGNED SCHEDULE TAKES ANOTHER KEY IS WRONG; '; end if;
 
   -- 14. nothing else changed: the signing guard, every existing function, trigger and policy, signatures, the legal stage
   if coalesce((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = guard_before), false) then out := out || 'the signing guard is unchanged; '; else bad := bad + 1; out := out || 'THE SIGNING GUARD IS UNCHANGED IS WRONG; '; end if;

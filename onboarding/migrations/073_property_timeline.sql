@@ -446,6 +446,33 @@ begin
   end if;
 end $$;
 
+-- a template's open sale method comes off (a swap, a segment taken off, Clear all steps, the signed schedule; p_segment null: whichever
+-- template it came from). One that has really run (started before today, the home at Campaign or later) is ended, not deleted, so the
+-- line keeps it as it ran: it ends on its finish day or today, whichever is first, never before it started, marked as changed, and a
+-- proposed finish still to come goes with it. One that hasn't started is deleted. A run with a finish date Tim specified or agreed is
+-- never touched here.
+create function public.timeline_run_off(p_timeline uuid, p_segment text) returns void language plpgsql security definer set search_path = public as $$
+declare m public.timeline_methods; st int; td date := public.timeline_today(); endd date;
+begin
+  select * into m from public.timeline_methods where timeline_id = p_timeline and ended_on is null and segment is not null
+    and (p_segment is null or segment = p_segment) and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed' for update;
+  if not found then return; end if;
+  select stage into st from public.property_timelines where id = p_timeline;
+  if m.starts_on < td and st >= 5 then
+    endd := least(coalesce(timeline_nzday(m.finish_at), td), td);
+    if endd < m.starts_on then endd := m.starts_on; end if;
+    update public.timeline_methods set ended_on = endd, ended_how = 'changed', segment = null,
+        finish_at = case when finish_at > now() then null else finish_at end, finish_basis = case when finish_at > now() then null else finish_basis end
+      where id = m.id;
+  else
+    delete from public.timeline_methods where id = m.id;
+  end if;
+end $$;
+
+-- a new run's start: never on or before the day an earlier run ended (as "What next" starts the next one the day after)
+create function public.timeline_run_start(p_timeline uuid, p_day date) returns date language sql stable security definer set search_path = public as $$
+  select case when p_day is null then null else greatest(p_day, (select max(ended_on) + 1 from public.timeline_methods where timeline_id = p_timeline)) end $$;
+
 -- put a segment's steps (and its sale method, when the campaign has none running) on a timeline
 create function public.timeline_segment_put(t public.property_timelines, p_key text, p_by text) returns int language plpgsql security definer set search_path = public as $$
 declare g public.timeline_templates; s jsonb; st int; n int := 0; sr public.timeline_stages; m text; fin timestamptz; d int; tm text; sd int;
@@ -474,7 +501,7 @@ begin
       elsif coalesce(g.method->>'from', 'end') = 'start' and sr.starts_on is not null then fin := ((sr.starts_on + d)::text || ' ' || tm)::timestamp at time zone 'Pacific/Auckland'; end if;
     end if;
     insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, segment, created_by)
-      values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, sr.starts_on, fin,
+      values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, public.timeline_run_start(t.id, sr.starts_on), fin,
         case when fin is not null then 'proposed' end, p_key, p_by);
   end if;
   update public.property_timelines set segments = segments || p_key where id = t.id;
@@ -489,7 +516,7 @@ begin
   delete from public.timeline_steps where timeline_id = p_timeline and segment = p_key and done_at is null and not edited;
   get diagnostics n = row_count;
   update public.timeline_methods set segment = null where timeline_id = p_timeline and segment = p_key and ended_on is null and finish_basis in ('specified', 'agreed');
-  delete from public.timeline_methods where timeline_id = p_timeline and segment = p_key and ended_on is null;
+  perform public.timeline_run_off(p_timeline, p_key);
   update public.property_timelines set segments = array_remove(segments, p_key) where id = p_timeline;
   return n;
 end $$;
@@ -580,15 +607,26 @@ begin
       where timeline_id = t.id and stage = p_to and p_to <> 6;
     -- the stage it enters starts today, so its template steps take their days from that (the stage it left keeps its steps as they were)
     if p_to <> 6 then perform public.timeline_date_steps(t.id, p_to); end if;
-    -- Campaign's dates changed (entered, left or jumped over): the sale method follows them as a drag would
+    -- Campaign's dates changed on the way into it or over it: the sale method follows them as a drag would. Leaving Campaign (for
+    -- Negotiate, often before the deadline) never moves the method: its finish date stays where it was set
     select * into c1 from public.timeline_stages where timeline_id = t.id and stage = 5;
-    if c1.starts_on is distinct from c0.starts_on or c1.ends_on is distinct from c0.ends_on then
+    if t.stage < 5 and (c1.starts_on is distinct from c0.starts_on or c1.ends_on is distinct from c0.ends_on) then
       perform public.timeline_follow_finish(t.id, c0.ends_on, c1.ends_on, c0.starts_on);
     end if;
+    -- a jump over Campaign: a template's run that never started and that Tim hasn't touched (no start, no finish he set) comes off, so the
+    -- seller sees no method "running" that never ran
+    if t.stage < 5 and p_to > 5 then
+      delete from public.timeline_methods where timeline_id = t.id and ended_on is null and segment is not null and starts_on is null
+        and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed';
+    end if;
     if p_to = 5 then
-      -- the campaign runs from today: a method planned to start later starts now (a pause Tim chose stays), and a proposed finish date
-      -- already gone by is not shown as one to come: it is worked out again from its template when Campaign has an end, or cleared
-      update public.timeline_methods set starts_on = td where timeline_id = t.id and ended_on is null and starts_on > td and pause_until is null;
+      -- the campaign runs from today: a method planned to start later starts now, and a pause still ahead ends today (Tim's move says
+      -- the home is back on the market); a proposed finish date already gone by is not shown as one to come: it is worked out again from
+      -- its template when Campaign has an end, or cleared
+      update public.timeline_methods x set starts_on = td,
+          pause_until = case when x.pause_until is null or x.pause_until <= td then x.pause_until
+            when exists (select 1 from public.timeline_methods e where e.timeline_id = t.id and e.ended_on >= td) then null else td end
+        where x.timeline_id = t.id and x.ended_on is null and x.starts_on > td;
       update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
       if c1.ends_on is not null then perform public.timeline_follow_finish(t.id, null, c1.ends_on); end if;
       update public.timeline_methods set finish_at = null, finish_basis = null where timeline_id = t.id and ended_on is null and finish_basis = 'proposed' and finish_at < now();
@@ -812,11 +850,9 @@ begin
   t := public.timeline_take(p_timeline);
   select * into g from public.timeline_templates where key = p_key and kind = 'whole' and archived_at is null;
   if not found then raise exception 'That template isn''t on your list'; end if;
-  -- the method the template it replaces brought itself (a section's priced sale) goes, unless Tim specified or agreed a finish date for it
-  if t.template_key is not null then
-    delete from public.timeline_methods where timeline_id = t.id and segment = t.template_key and ended_on is null
-      and finish_basis is distinct from 'specified' and finish_basis is distinct from 'agreed';
-  end if;
+  -- the method the template it replaces brought itself (a section's priced sale) comes off (ended as it ran when it has really run),
+  -- unless Tim specified or agreed a finish date for it
+  if t.template_key is not null then perform public.timeline_run_off(t.id, t.template_key); end if;
   foreach k in array t.segments loop
     if not (k = any (g.parts)) and k <> 'signed_schedule' then perform public.timeline_segment_off(t.id, k); end if;
   end loop;
@@ -829,7 +865,7 @@ begin
   if g.method ? 'method' and g.method->>'method' in ('priced', 'negotiation') and not exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
     insert into public.timeline_methods (timeline_id, position, method, starts_on, segment, created_by)
       values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, g.method->>'method',
-        (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5), p_key, me);
+        public.timeline_run_start(t.id, (select starts_on from public.timeline_stages where timeline_id = t.id and stage = 5)), p_key, me);
   end if;
   update public.property_timelines set template_key = p_key where id = t.id;
   return jsonb_build_object('ok', true, 'steps', n);
@@ -844,9 +880,10 @@ begin
   t := public.timeline_take(p_timeline);
   delete from public.timeline_steps where timeline_id = t.id and segment is not null and done_at is null and not edited;
   get diagnostics n = row_count;
-  -- a running method with a finish date Tim specified or agreed stays (no longer tied to a template); the template's own runs go
+  -- a running method with a finish date Tim specified or agreed stays (no longer tied to a template); the template's own run comes off
+  -- (ended as it ran when it has really run, timeline_run_off)
   update public.timeline_methods set segment = null where timeline_id = t.id and segment is not null and ended_on is null and finish_basis in ('specified', 'agreed');
-  delete from public.timeline_methods where timeline_id = t.id and segment is not null and ended_on is null;
+  perform public.timeline_run_off(t.id, null);
   update public.property_timelines set segments = '{}', template_key = null where id = t.id;
   return jsonb_build_object('ok', true, 'steps', n);
 end $$;
@@ -908,12 +945,15 @@ begin
         exception when others then fin := null; end;
       end if;
     end if;
-    delete from public.timeline_methods where timeline_id = t.id and ended_on is null and segment is not null;
+    -- a template's own run makes way (ended as it ran, if it has run); the schedule's own run, from an earlier start, is updated below
+    if exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null and segment is not null and segment <> 'signed_schedule') then
+      perform public.timeline_run_off(t.id, null);
+    end if;
     if exists (select 1 from public.timeline_methods where timeline_id = t.id and ended_on is null) then
-      update public.timeline_methods set method = m, finish_at = fin, finish_basis = case when fin is not null then 'agreed' end, starts_on = cs where timeline_id = t.id and ended_on is null;
+      update public.timeline_methods set method = m, finish_at = fin, finish_basis = case when fin is not null then 'agreed' end, starts_on = public.timeline_run_start(t.id, cs) where timeline_id = t.id and ended_on is null;
     else
       insert into public.timeline_methods (timeline_id, position, method, starts_on, finish_at, finish_basis, segment, created_by)
-        values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, cs, fin, case when fin is not null then 'agreed' end, 'signed_schedule', me);
+        values (t.id, coalesce((select max(position) from public.timeline_methods where timeline_id = t.id), 0) + 1, m, public.timeline_run_start(t.id, cs), fin, case when fin is not null then 'agreed' end, 'signed_schedule', me);
     end if;
   end if;
   -- a template with none of its steps left here (and no method running from it) is no longer on this home, so the Templates list can
@@ -967,6 +1007,8 @@ begin
   end if;
   if k is null then
     base := left(regexp_replace(lower(nm), '[^a-z0-9]+', '_', 'g'), 30); base := btrim(base, '_'); if length(base) < 2 then base := 'template'; end if;
+    -- signed_schedule marks the steps and run copied from the signed schedule, so a template never takes it
+    if base = 'signed_schedule' then base := 'signed_schedule_template'; end if;
     k := base;
     while exists (select 1 from public.timeline_templates where key = k) loop i := i + 1; k := base || '_' || i; end loop;
     if tkind = 'whole' and prt is null then raise exception 'Choose at least one segment from your list'; end if;
@@ -1065,7 +1107,7 @@ do $$ declare f text; begin
     'timeline_start(uuid,text)', 'timeline_on_property()', 'timeline_on_lead()', 'timeline_json(public.property_timelines)', 'timeline_take(uuid)', 'timeline_date_steps(uuid,integer)',
     'timeline_segment_put(public.property_timelines,text,text)', 'timeline_segment_off(uuid,text)', 'timeline_template_check(text,jsonb)',
     'timeline_bool(jsonb,text)', 'timeline_int(jsonb,integer,integer,text)', 'timeline_len(jsonb)', 'timeline_party(uuid)', 'timeline_shift_steps(uuid,integer,integer)',
-    'timeline_follow_finish(uuid,date,date,date)'] loop
+    'timeline_follow_finish(uuid,date,date,date)', 'timeline_run_off(uuid,text)', 'timeline_run_start(uuid,date)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
   foreach f in array array['agent_timeline_get(uuid,uuid)', 'agent_timelines_brief(uuid[])', 'agent_timeline_move(uuid,integer,text,text)', 'agent_timeline_snooze(uuid,text)',
