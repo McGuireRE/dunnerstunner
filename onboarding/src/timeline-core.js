@@ -2,7 +2,8 @@
 // timeline card, the one-home Gantt, the stage calendar, the seller's view and (later) Pipeline views' all-homes Gantt read the same
 // rules. It knows nothing about the database: the page hands it the rows that agent_timeline_get or vendor_timeline_read return.
 //
-//   TLC.STAGES                  the nine stages: [{ n, key, name, seller }], Capture to Re-circle; the seller sees 3 to 8.
+//   TLC.STAGES                  the nine stages: [{ n, key, name, seller }], Capture to Re-circle; the seller sees 3 to 8.  Stage 4 is
+//                               Preparation (075), the pre-marketing period; its key stays 'list'.
 //   TLC.METHODS                 the sale methods: { key: { name, ult, finish } }; ult (deadline, auction, tender, timed sale) has a
 //                               finish date; a priced sale and one by negotiation never do.
 //   TLC.day helpers             iso(d), parse(iso), add(iso, n), diff(a, b), fmt(iso) "Wed 20 Jan", short(iso) "20 Jan",
@@ -31,9 +32,9 @@
 (function (root) {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const STAGES = [[1, 'capture', 'Capture'], [2, 'warm', 'Warm'], [3, 'appraise', 'Appraise'], [4, 'list', 'List'], [5, 'campaign', 'Campaign'],
+  const STAGES = [[1, 'capture', 'Capture'], [2, 'warm', 'Warm'], [3, 'appraise', 'Appraise'], [4, 'list', 'Preparation'], [5, 'campaign', 'Campaign'],
     [6, 'negotiate', 'Negotiate'], [7, 'conditions', 'Conditions'], [8, 'settle', 'Settle'], [9, 'recircle', 'Re-circle']].map(([n, key, name]) => ({ n, key, name, seller: n >= 3 && n <= 8 }));
-  const SELLER_NAMES = { 3: 'Appraisal', 4: 'Listing', 5: 'Your campaign', 6: 'Offers', 7: 'Conditions', 8: 'Settlement' };
+  const SELLER_NAMES = { 3: 'Appraisal', 4: 'Preparation', 5: 'Your campaign', 6: 'Offers', 7: 'Conditions', 8: 'Settlement' };
   const METHODS = {
     deadline: { name: 'Deadline', ult: true, finish: 'Deadline for offers' },
     auction: { name: 'Auction', ult: true, finish: 'Auction' },

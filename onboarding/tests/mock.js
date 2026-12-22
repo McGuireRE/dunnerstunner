@@ -2726,21 +2726,22 @@ function apNotifyInvoke(b){ const me=S&&S.user, res=(d,st)=>st&&st>=400?Promise.
 // ── 073: one timeline per property (mirrors migrations/073_property_timeline.sql). The database's triggers start a timeline when a file
 // is made, a seller lead names a place, or a place becomes a file, and close it for new owners (cycle_at); here tlSync does the same
 // before every timeline call or read, which is what the page can see. Tim reads the six tables; nobody writes them directly; a seller
-// reads only through vendor_timeline_read. Every stage move is a property_events row of kind 'timeline_stage'.
+// reads only through vendor_timeline_read. Every stage move is a property_events row of kind 'timeline_stage'. 075 (the second pass): stage 4
+// is Preparation, one reading for the seller and for Show the campaign (tlSellerView), a batch of steps off and back, "Offer fell over".
 const TL_TABLES=['property_timelines','timeline_stages','timeline_methods','timeline_steps','timeline_templates','timeline_comments'];
-const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment'];
+const TL_RPCS=['agent_timeline_get','agent_timelines_brief','agent_timeline_move','agent_timeline_snooze','agent_timeline_stage_set','agent_timeline_dates','agent_timeline_step','agent_timeline_method','agent_timeline_segment','agent_timeline_whole','agent_timeline_clear_steps','agent_timeline_from_schedule','agent_timeline_comments_seen','agent_timeline_template_save','agent_timeline_template_archive','agent_timeline_show','agent_timeline_steps_remove','agent_timeline_steps_restore','agent_timeline_offer_fell','vendor_timeline_read','vendor_timelines_mine','vendor_timeline_comment'];
 const TLT=()=>(DB.property_timelines||=[]), TLS=()=>(DB.timeline_stages||=[]), TLM=()=>(DB.timeline_methods||=[]), TLX=()=>(DB.timeline_steps||=[]), TLK=()=>(DB.timeline_comments||=[]);
 const TL_ULT=['deadline','auction','tender','timed'], TL_METHODS=TL_ULT.concat(['priced','negotiation']);
 const TL_SEED=[
   {key:'nurture',kind:'segment',name:'Nurture',blurb:'Capture and Warm: a follow-up every 4 to 6 weeks',stages:[1,2],parts:[],lengths:{},method:null,position:1,steps:[{stage:1,title:'Note how you met and what they said',day:0},{stage:2,title:'Follow-up call or text',day:0},{stage:2,title:'Follow-up: a recent sale near them',day:35},{stage:2,title:'Follow-up call or text',day:70},{stage:2,title:'Follow-up: how the market is going',day:105},{stage:2,title:'Follow-up call or text',day:140},{stage:2,title:'Check in on their timing',day:175}]},
-  {key:'sale_deadline',kind:'segment',name:'Sale by deadline',blurb:'Campaign and Negotiate: a deadline 20 days after going live',stages:[5,6],parts:[],lengths:{5:20},method:{method:'deadline',from:'end',day:0,time:'16:00'},position:2,steps:[{stage:5,title:'Photos and media',day:-5},{stage:5,title:'Your listing words and proofs, approved by you',day:-2},{stage:5,title:'Goes live online',day:0},{stage:5,title:'First open home',day:3,time:'11am'},{stage:5,title:'Your weekly report',day:5},{stage:5,title:'Second open home',day:10,time:'11am'},{stage:5,title:'Your weekly report',day:12},{stage:5,title:'Every buyer who came through followed up for an offer',day:-3,from:'end'},{stage:5,title:'Deadline closes',day:0,from:'end',time:'4pm'},{stage:6,title:'All offers presented: you decide to accept, decline or counter'}]},
-  {key:'auction',kind:'segment',name:'Auction campaign',blurb:'Campaign and Negotiate: auction at the end of the campaign',stages:[5,6],parts:[],lengths:{5:28},method:{method:'auction',from:'end',day:0,time:'11:00'},position:3,steps:[{stage:5,title:'Photos and media',day:-5},{stage:5,title:'Your listing words and proofs, approved by you',day:-2},{stage:5,title:'Goes live online',day:0},{stage:5,title:'First open home',day:3,time:'11am'},{stage:5,title:'Your weekly report',day:5},{stage:5,title:'Second open home',day:10,time:'11am'},{stage:5,title:'Your weekly report',day:12},{stage:5,title:'Pre-auction offers explained to you',day:-14,from:'end'},{stage:5,title:'Final open home',day:-4,from:'end',time:'11am'},{stage:5,title:'Auction day',day:0,from:'end',time:'11am'},{stage:6,title:'Bids and offers presented: you decide'}]},
+  {key:'sale_deadline',kind:'segment',name:'Sale by deadline',blurb:'Preparation to Negotiate: a deadline 20 days after going live',updated_by:'migration 075',stages:[4,5,6],parts:[],lengths:{5:20},method:{method:'deadline',from:'end',day:0,time:'16:00'},position:2,steps:[{stage:4,title:'Photos and media',day:-5,from:'end'},{stage:4,title:'Your listing words and proofs, approved by you',day:-2,from:'end'},{stage:5,title:'Goes live online',day:0},{stage:5,title:'First open home',day:3,time:'11am'},{stage:5,title:'Your weekly report',day:5},{stage:5,title:'Second open home',day:10,time:'11am'},{stage:5,title:'Your weekly report',day:12},{stage:5,title:'Every buyer who came through followed up for an offer',day:-3,from:'end'},{stage:5,title:'Deadline closes',day:0,from:'end',time:'4pm'},{stage:6,title:'All offers presented: you decide to accept, decline or counter'}]},
+  {key:'auction',kind:'segment',name:'Auction campaign',blurb:'Preparation to Negotiate: auction at the end of the campaign',updated_by:'migration 075',stages:[4,5,6],parts:[],lengths:{5:28},method:{method:'auction',from:'end',day:0,time:'11:00'},position:3,steps:[{stage:4,title:'Photos and media',day:-5,from:'end'},{stage:4,title:'Your listing words and proofs, approved by you',day:-2,from:'end'},{stage:5,title:'Goes live online',day:0},{stage:5,title:'First open home',day:3,time:'11am'},{stage:5,title:'Your weekly report',day:5},{stage:5,title:'Second open home',day:10,time:'11am'},{stage:5,title:'Your weekly report',day:12},{stage:5,title:'Pre-auction offers explained to you',day:-14,from:'end'},{stage:5,title:'Final open home',day:-4,from:'end',time:'11am'},{stage:5,title:'Auction day',day:0,from:'end',time:'11am'},{stage:6,title:'Bids and offers presented: you decide'}]},
   {key:'conditions',kind:'segment',name:'Conditions',blurb:"The buyers' conditions, to unconditional",stages:[7],parts:[],lengths:{7:14},method:null,position:4,steps:[{stage:7,title:'Agreement sent to both lawyers',day:0},{stage:7,title:"The buyers' building inspection",day:5},{stage:7,title:"The buyers' finance and LIM checked",day:-4,from:'end'},{stage:7,title:"The buyers' conditions met or waived: your sale is unconditional",day:0,from:'end'}]},
   {key:'settlement',kind:'segment',name:'Settlement',blurb:'Your settlement checklist, unconditional to commission received',stages:[8],parts:[],lengths:{8:42},method:null,position:5,steps:[{stage:8,title:'At unconditional: SOLD sign up, the sellers thanked, both lawyers told',day:0,hidden:true},{stage:8,title:'Two weeks out: check in with both lawyers',day:-14,from:'end',hidden:true},{stage:8,title:"About a week out: the buyers' pre-settlement inspection",day:-7,from:'end'},{stage:8,title:'Settlement day: your sale is complete',day:0,from:'end'},{stage:8,title:'Keys handed to the buyers',day:0,from:'end'},{stage:8,title:'Commission received',day:1,from:'end',hidden:true}]},
   {key:'residential',kind:'whole',name:'Residential home',blurb:'Nurture, Sale by deadline, Conditions, Settlement',stages:[],parts:['nurture','sale_deadline','conditions','settlement'],lengths:{3:14,4:21,5:20,7:14,8:42},method:null,position:6,steps:[]},
   {key:'larger',kind:'whole',name:'Larger or high-end',blurb:'6 to 8 week campaign, auction or tender',stages:[],parts:['nurture','auction','conditions','settlement'],lengths:{3:14,4:28,5:49,7:14,8:56},method:null,position:7,steps:[]},
   {key:'section',kind:'whole',name:'Section',blurb:'Campaign up to 6 months',stages:[],parts:['nurture','conditions','settlement'],lengths:{3:14,4:21,5:180,7:14,8:42},method:{method:'priced'},position:8,steps:[]}];
-const TLG=()=>{ if(!DB.timeline_templates){ DB.timeline_templates=TL_SEED.map(x=>Object.assign(JSON.parse(JSON.stringify(x)),{archived_at:null,updated_at:now(),updated_by:'migration 073'})); } return DB.timeline_templates; };
+const TLG=()=>{ if(!DB.timeline_templates){ DB.timeline_templates=TL_SEED.map(x=>Object.assign({updated_by:'migration 073'},JSON.parse(JSON.stringify(x)),{archived_at:null,updated_at:now()})); } return DB.timeline_templates; };
 const tlToday=()=>nzDay(now()), tlAdd=(d,n)=>{ const x=new Date(d+'T12:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }, tlDiff=(a,b)=>Math.round((Date.parse(b+'T12:00:00Z')-Date.parse(a+'T12:00:00Z'))/864e5);
 const tlWord=iso=>{ const d=nzDay(iso); return +d.slice(8,10)+' '+['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'][+d.slice(5,7)-1]; };
 const tlDate=v=>{ if(v==null||v==='') return null; if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||isNaN(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v) throw new Error("That date doesn't look right"); return v; };
@@ -2753,14 +2754,15 @@ function tlParty(pid){ if(!propParty(pid)) return false; const me=S&&S.user, em=
     ||(DB.agreements||[]).some(a=>a.property_id===pid&&!['ended','cancelled'].includes(a.status)&&tlInCycle(pid,a.created_at)&&partyOf(a.id))
     ||(DB.prelistings||[]).some(l=>l.property_id===pid&&l.status!=='closed'&&tlInCycle(pid,l.created_at)&&(l.user_id===me.id||(l.contact_email||'').toLowerCase()===em)); }
 function tlSigns(pid){ const p=PT().find(x=>x.id===pid); if(!p) return []; const inC=t=>!!t&&tlInCycle(pid,t), out=[], first=(arr,k)=>arr.filter(x=>inC(x[k])).sort((a,b)=>a[k]<b[k]?-1:1)[0];
-  const ep=t=>Math.floor(Date.parse(t)/1000);
+  const ep=t=>Math.floor(Date.parse(t)/1000), after=t=>tlAfterFall(TLT().find(o=>o.property_id===pid&&!o.closed_at),t);   // 075: nothing from before an offer fell over
   if(tlStageNow(p)&&p.stage==='settled') out.push({to:9,sign:'settled:'+ep(p.stage_at),words:'Settled '+tlWord(p.stage_at),at:p.stage_at});
-  if(tlStageNow(p)&&p.stage==='sold') out.push({to:8,sign:'sold:'+ep(p.stage_at),words:'Sold (unconditional) '+tlWord(p.stage_at),at:p.stage_at});
-  if(tlStageNow(p)&&p.stage==='under_offer') out.push({to:7,sign:'under_offer:'+ep(p.stage_at),words:'Under offer with conditions since '+tlWord(p.stage_at),at:p.stage_at});
-  let x=first((DB.property_offers||[]).filter(o=>o.property_id===pid&&!o.suspected_spam),'created_at'); if(x) out.push({to:6,sign:'offer:'+x.id,words:'First offer in '+tlWord(x.created_at),at:x.created_at});
-  x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&a.countersigned_at&&!['ended','cancelled'].includes(a.status)&&inC(a.created_at)),'countersigned_at'); if(x) out.push({to:5,sign:'countersigned:'+x.id,words:'Agency agreement countersigned '+tlWord(x.countersigned_at),at:x.countersigned_at});
-  x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&!['ended','cancelled'].includes(a.status)),'created_at'); if(x) out.push({to:4,sign:'agreement:'+x.id,words:'Agency agreement drafted '+tlWord(x.created_at),at:x.created_at});
-  x=first((DB.prelistings||[]).filter(l=>l.property_id===pid&&l.status!=='closed'),'created_at'); if(x) out.push({to:4,sign:'prelisting:'+x.id,words:'Questions before we meet started '+tlWord(x.created_at),at:x.created_at});
+  if(tlStageNow(p)&&p.stage==='live') out.push({to:5,sign:'live:'+ep(p.stage_at),words:'On the market since '+tlWord(p.stage_at),at:p.stage_at});
+  if(tlStageNow(p)&&p.stage==='sold'&&after(p.stage_at)) out.push({to:8,sign:'sold:'+ep(p.stage_at),words:'Sold (unconditional) '+tlWord(p.stage_at),at:p.stage_at});
+  if(tlStageNow(p)&&p.stage==='under_offer'&&after(p.stage_at)) out.push({to:7,sign:'under_offer:'+ep(p.stage_at),words:'Under offer with conditions since '+tlWord(p.stage_at),at:p.stage_at});
+  let x=first((DB.property_offers||[]).filter(o=>o.property_id===pid&&!o.suspected_spam&&after(o.created_at)),'created_at'); if(x) out.push({to:6,sign:'offer:'+x.id,words:'First offer in '+tlWord(x.created_at),at:x.created_at});
+  x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&a.countersigned_at&&!['ended','cancelled'].includes(a.status)&&inC(a.created_at)),'countersigned_at'); if(x) out.push({to:4,sign:'countersigned:'+x.id,words:'Agency agreement countersigned '+tlWord(x.countersigned_at),at:x.countersigned_at});
+  x=first((DB.agreements||[]).filter(a=>a.property_id===pid&&!['ended','cancelled'].includes(a.status)),'created_at'); if(x) out.push({to:3,sign:'agreement:'+x.id,words:'Agency agreement drafted '+tlWord(x.created_at),at:x.created_at});
+  x=first((DB.prelistings||[]).filter(l=>l.property_id===pid&&l.status!=='closed'),'created_at'); if(x) out.push({to:3,sign:'prelisting:'+x.id,words:'Questions before we meet started '+tlWord(x.created_at),at:x.created_at});
   x=first((DB.first_visits||[]).filter(f=>f.property_id===pid),'started_at'); if(x) out.push({to:3,sign:'first_visit:'+x.id,words:'First visit '+tlWord(x.started_at),at:x.started_at});
   x=first((DB.appraisal_views||[]).filter(v=>v.property_id===pid),'created_at'); if(x) out.push({to:3,sign:'appraisal:'+x.id,words:'Appraisal started '+tlWord(x.created_at),at:x.created_at});
   x=first((DB.leads||[]).filter(l=>l.property_id===pid&&l.kind==='seller'&&l.connected_at),'connected_at'); if(x) out.push({to:2,sign:'connected:'+x.id,words:'Marked connected '+tlWord(x.connected_at),at:x.connected_at});
@@ -2768,7 +2770,7 @@ function tlSigns(pid){ const p=PT().find(x=>x.id===pid); if(!p) return []; const
 const tlReal=pid=>{ const p=PT().find(x=>x.id===pid)||{}; if(p.stage==='withdrawn'&&tlStageNow(p)) return 2; return Math.max(1,...tlSigns(pid).map(s=>s.to)); };
 function tlSuggest(t){ if(t.closed_at) return null; const p=PT().find(x=>x.id===t.property_id)||{};
   if(p.stage==='withdrawn'&&tlStageNow(p)){ if(t.stage>=3&&t.stage<=8){ const k='withdrawn:'+Math.floor(Date.parse(p.stage_at)/1000); if(k!==t.snoozed) return {to:2,sign:k,words:'Withdrawn '+tlWord(p.stage_at),back:true,reason:'withdrawn'}; } return null; }
-  const s=tlSigns(t.property_id).sort((a,b)=>b.to-a.to||(a.at<b.at?-1:1))[0]; if(!s||s.to<=t.stage||s.sign===t.snoozed) return null; return {to:s.to,sign:s.sign,words:s.words,at:s.at,back:false}; }
+  const s=tlSigns(t.property_id).sort((a,b)=>b.to-a.to||(a.at>b.at?-1:a.at<b.at?1:a.sign<b.sign?-1:1))[0]; /* of several for one stage, the newest */ if(!s||s.to<=t.stage||s.sign===t.snoozed) return null; return {to:s.to,sign:s.sign,words:s.words,at:s.at,back:false}; }
 const tlStage=(tid,n)=>TLS().find(s=>s.timeline_id===tid&&s.stage===n);
 function tlStart(pid,by){ let t=TLT().find(x=>x.property_id===pid&&!x.closed_at); if(t) return t; const p=PT().find(x=>x.id===pid); if(!p) return null;
   const st=tlReal(pid), cyc=Math.max(0,...TLT().filter(x=>x.property_id===pid).map(x=>x.cycle))+1;
@@ -2788,9 +2790,12 @@ function tlSync(){ let ch=false; PT().forEach(p=>{ const open=TLT().find(x=>x.pr
     if(!open&&(!p.profile_only||(DB.leads||[]).some(l=>l.property_id===p.id&&l.kind==='seller'))){ tlStart(p.id,meEmail()); ch=true; } });
   // like the triggers, this touches the timeline tables only: the stored copy takes just those, nothing else held in memory
   if(ch){ let ls={}; try{ ls=JSON.parse(localStorage.getItem('mockdb')||'{}')||{}; }catch(_){ ls={}; } ['property_timelines','timeline_stages','timeline_steps','timeline_methods','timeline_templates'].forEach(k=>{ if(DB[k]) ls[k]=DB[k]; }); localStorage.setItem('mockdb',JSON.stringify(ls)); } }
-function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({},o); delete c._cycle_at; return c; };
+// 075: is this time after the last offer on that timeline fell over? (always, when none has)
+const tlAfterFall=(t,at)=>!t||!t.offer_fell_at||Date.parse(at)>Date.parse(t.offer_fell_at);
+const tlTime=(a,b)=>(a.on_date||'9')<(b.on_date||'9')?-1:(a.on_date||'9')>(b.on_date||'9')?1:0;
+function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=o=>{ const c=Object.assign({offer_fell_at:null},o); delete c._cycle_at; delete c.removed_batch; return c; };
   const sch=(DB.agreements||[]).filter(a=>a.property_id===t.property_id&&a.status==='countersigned'&&tlInCycle(t.property_id,a.created_at)&&Array.isArray(((a.config||{}).schedule||{}).phases)&&a.config.schedule.phases.length>=3).sort((a,b)=>(a.countersigned_at||'')<(b.countersigned_at||'')?1:-1)[0];
-  const acc=(DB.offer_agreements||[]).filter(g=>g.property_id===t.property_id&&tlInCycle(t.property_id,g.accepted_at)).sort((a,b)=>a.accepted_at<b.accepted_at?1:-1)[0];
+  const acc=(DB.offer_agreements||[]).filter(g=>g.property_id===t.property_id&&tlInCycle(t.property_id,g.accepted_at)&&tlAfterFall(t,g.accepted_at)).sort((a,b)=>a.accepted_at<b.accepted_at?1:-1)[0];
   return {timeline:clean(t),address:p.address,profile_only:!!p.profile_only,property_stage:p.stage,today:tlToday(),
     stages:TLS().filter(s=>s.timeline_id===t.id).sort((a,b)=>a.stage-b.stage).map(s=>Object.assign({},s)),
     steps:TLX().filter(x=>x.timeline_id===t.id).sort((a,b)=>a.stage-b.stage||((a.on_date||'9')<(b.on_date||'9')?-1:(a.on_date||'9')>(b.on_date||'9')?1:0)||a.position-b.position||(a.created_at<b.created_at?-1:1)).map(x=>Object.assign({},x)),
@@ -2799,6 +2804,7 @@ function tlJson(t){ const p=PT().find(x=>x.id===t.property_id)||{}; const clean=
     suggestion:tlSuggest(t),
     cycles:TLT().filter(o=>o.property_id===t.property_id).sort((a,b)=>a.cycle-b.cycle).map(o=>({id:o.id,cycle:o.cycle,stage:o.stage,closed_at:o.closed_at,created_at:o.created_at})),
     schedule:sch?{agreement_id:sch.id,ref:sch.ref,countersigned_at:sch.countersigned_at,method:(sch.config||{}).method||null,phases:sch.config.schedule.phases.length,events:(sch.config.schedule.events||[]).length}:null,
+    removed:t.removed_batch?{at:t.removed_batch.at,why:t.removed_batch.why,steps:t.removed_batch.steps.length}:null,
     accepted:acc?{agreement_date:acc.agreement_date,accepted_at:acc.accepted_at,settlement:(acc.terms||{}).settlement||null}:null}; }
 const tlStepDay=(n,s,e,d,f)=>n===6||d==null?null:(f||'start')==='end'?(e?tlAdd(e,d):null):(s?tlAdd(s,d):null);
 // template steps take their days from the bar again (none when the bar has none); Tim's own and changed steps move by the shift. A Campaign
@@ -2828,7 +2834,7 @@ const tlInt=(v,lo,hi,w)=>{ if(v==null) return null; if(typeof v!=='number'||Math
 const tlFinish=(day,time)=>{ const [h,m]=(time||'16:00').split(':').map(Number); const guess=Date.parse(day+'T'+String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')+':00Z'); for(const off of [13,12]){ const t=new Date(guess-off*36e5).toISOString(); if(nzDay(t)===day&&new Date(t).toLocaleTimeString('en-NZ',{timeZone:'Pacific/Auckland',hour:'2-digit',minute:'2-digit',hour12:false}).replace(/^24/,'00')===String(h).padStart(2,'0')+':'+String(m||0).padStart(2,'0')) return t; } return new Date(guess-13*36e5).toISOString(); };
 function tlSegPut(t,key,by){ const g=TLG().find(x=>x.key===key&&x.kind==='segment'&&!x.archived_at); if(!g) throw new Error("That template isn't on your list"); if(t.segments.includes(key)) return 0; let n=0; tlTplCheck({steps:g.steps,method:g.method});
   // from Negotiate on the campaign has stopped: a Campaign step put in now that would land today or earlier never happened, so no date
-  g.steps.forEach(s=>{ const r=tlStage(t.id,s.stage), late=s.stage===5&&t.stage>=6; let dy=tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from); if(late&&dy&&dy<=tlToday()) dy=null;
+  g.steps.forEach(s=>{ const r=tlStage(t.id,s.stage), late=(s.stage===4||s.stage===5)&&t.stage>=6; let dy=tlStepDay(s.stage,r.starts_on,r.ends_on,s.day,s.from); if(late&&dy&&dy<=tlToday()) dy=null;
     TLX().push({id:uid(),timeline_id:t.id,stage:s.stage,title:String(s.title).trim().slice(0,200),on_date:dy,after_campaign:late,at_time:s.time||'',done_at:null,done_by:null,hidden:!!s.hidden&&s.stage>=3&&s.stage<=8,segment:key,tpl_day:s.day==null?null:s.day,tpl_from:s.from||'start',edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
   const m=g.method&&g.method.method; if(m&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)){ const r=tlStage(t.id,5); let fin=null; const d=g.method.day||0, from=g.method.from||'end';
     if(TL_ULT.includes(m)){ if(from==='end'&&r.ends_on) fin=tlFinish(tlAdd(r.ends_on,d),g.method.time); else if(from==='start'&&r.starts_on) fin=tlFinish(tlAdd(r.starts_on,d),g.method.time); }
@@ -2864,8 +2870,28 @@ function tlTplCheck(p){ const steps=p.steps||[]; if(!Array.isArray(steps)||steps
     tlInt(m.day,-400,400,"The method's day is a whole number of days, up to 400");
     if('from' in m&&!['start','end'].includes(m.from)) throw new Error('The finish counts from the start or the end of the campaign');
     if('time' in m&&(typeof m.time!=='string'||!/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(m.time))) throw new Error('The finish time looks like 16:00'); } }
+// 075: these steps off, kept exactly as they were as the timeline's last batch (timeline_steps_off); all or nothing
+function tlStepsOff(t,list,why,segs,by){ if(!Array.isArray(list)||!list.length) throw new Error('Choose the steps to remove'); const ids=[...new Set(list)], mine=TLX().filter(x=>x.timeline_id===t.id&&ids.includes(x.id));
+  if(mine.length!==ids.length) throw new Error("One of those steps isn't on this timeline, so nothing was removed");
+  t.removed_batch={at:now(),by,why,steps:mine.slice().sort((x,y)=>x.stage-y.stage||tlTime(x,y)||x.position-y.position).map(x=>JSON.parse(JSON.stringify(x))),segments:segs}; DB.timeline_steps=TLX().filter(x=>!mine.includes(x)); return mine.length; }
+// what a seller may see (timeline_seller_view), one rule for vendor_timeline_read and agent_timeline_show: stages 3 to 8, no notes, nothing
+// hidden, no date on Negotiate, and Conditions and Settlement dates only while an offer that hasn't fallen over is accepted
+function tlSellerView(t){ const td=tlToday(), pid=t.property_id, p=PT().find(x=>x.id===pid)||{}, h5=tlStage(t.id,5).hidden;
+  const acc=t.stage>=7&&(DB.offer_agreements||[]).some(g=>g.property_id===pid&&tlInCycle(pid,g.accepted_at)&&tlAfterFall(t,g.accepted_at));
+  return {property_id:pid,address:p.address,today:td,offer_accepted:acc,stage:Math.max(3,Math.min(t.stage,8)),at_stage:t.stage>=3&&t.stage<=8?t.stage:null,
+    stages:TLS().filter(s=>s.timeline_id===t.id&&s.stage>=3&&s.stage<=8&&!s.hidden).sort((x,y)=>x.stage-y.stage).map(s=>{ const deal=s.stage===7||s.stage===8, off=deal&&!acc;
+      // a grey ghost's steps show no date; with "No date yet", a later stage whose unconfirmed date has gone by reads as a ghost too
+      // (at Conditions with an accepted offer, Settle loses only the past start and the day of a step not done that has gone by). An
+      // accepted offer counts only at Conditions or later: one that fell over shows none of its dates (old_offer: a step whose day was its)
+      const late=!!t.open_ended&&acc&&s.stage>t.stage&&deal&&!!s.starts_on&&s.starts_on<td&&!s.start_confirmed&&!!s.ends_on&&s.ends_on>=td;
+      const gh=!late&&s.stage>t.stage&&((!s.starts_on&&!s.ends_on)||(!!t.open_ended&&(s.starts_on||s.ends_on)<td&&!(s.starts_on?s.start_confirmed:s.end_confirmed)));
+      return {stage:s.stage,starts_on:off||gh||late?null:s.starts_on,ends_on:off||gh?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
+        steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>tlTime(x,y)||x.position-y.position).map(x=>{ const no=x.stage===6||off||gh||(late&&!x.done_at&&!!x.on_date&&x.on_date<td)||(deal&&!!x.old_offer); return {title:x.title,on_date:no?null:x.on_date,at_time:no||!x.on_date?'':x.at_time,done:!!x.done_at}; })}; }),
+    methods:h5?[]:TLM().filter(m=>m.timeline_id===t.id).sort((x,y)=>x.position-y.position).map(m=>({method:m.method,starts_on:m.starts_on,finish_at:TL_ULT.includes(m.method)?m.finish_at:null,ended_on:m.ended_on,pause_until:m.pause_until}))}; }
 async function tlRpc(name,a,me){
   const agent=isAgentMe(); tlSync(); TLG();
+  // the database's trigger (timeline_steps_redated), seen at the next call: a step given another day no longer carries a fallen offer's
+  TLX().forEach(x=>{ if(x.old_offer&&'_old_day' in x&&x.on_date!==x._old_day){ x.old_offer=false; delete x._old_day; } });
   try{
   if(name.startsWith('agent_')&&!agent) return bad('Agent only');
   const by=meEmail(), td=tlToday();
@@ -2895,7 +2921,7 @@ async function tlRpc(name,a,me){
       TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; });
       const land=tlStage(t.id,to), nostart=!land.starts_on&&to!==6; Object.assign(land,{ends_on:null,end_confirmed:false}); if(nostart) Object.assign(land,{starts_on:td,start_confirmed:true});
       // back to Campaign or earlier: Campaign steps put in after it stopped are ordinary steps again; onto Campaign, they take their days now
-      if(t.stage>=6&&to<=5) TLX().filter(x=>x.timeline_id===t.id&&x.after_campaign).forEach(x=>{ x.after_campaign=false; if(to===5&&!x.done_at&&x.tpl_day!=null&&!x.edited) x.on_date=tlStepDay(5,land.starts_on,land.ends_on,x.tpl_day,x.tpl_from); });
+      if(t.stage>=6&&to<=5) TLX().filter(x=>x.timeline_id===t.id&&x.after_campaign).forEach(x=>{ x.after_campaign=false; if(to===5&&!x.done_at&&x.tpl_day!=null&&!x.edited) { const own=tlStage(t.id,x.stage); x.on_date=tlStepDay(x.stage,own.starts_on,own.ends_on,x.tpl_day,x.tpl_from); } });   // each from its own stage (Preparation or Campaign)
       if(nostart){ tlDateSteps(t.id,to);
         if(to===5) tlFollowFinish(t.id,null,null,null); }   // back onto Campaign, dated just now: a running method with no start takes its start
       // "No date yet": a later stage that only started today (a mis-tap) is a dateless ghost again, its steps too; back below Campaign, a run
@@ -2982,8 +3008,11 @@ async function tlRpc(name,a,me){
     const ls=ph[0].start, cs=ph[2].start; let ce=ev.map(e=>e.date).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d||'')).sort().pop()||null; if(!ce||ce<cs) ce=(ph[3]||{}).start||null; if(ce&&ce<cs) ce=cs;
     if(ls&&cs&&ls<=cs){ const l=tlStage(t.id,4), sc=l.starts_on!==ls, ec=l.ends_on!==cs; Object.assign(l,{starts_on:ls,ends_on:cs,start_confirmed:true,end_confirmed:true}); tlDateSteps(t.id,4,sc,ec); }
     Object.assign(tlStage(t.id,5),{starts_on:cs,ends_on:ce,start_confirmed:true,end_confirmed:!!ce});
-    DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.stage===5&&x.segment&&x.segment!=='signed_schedule'&&!x.done_at&&!x.edited)); let n=0;
-    if(!TLX().some(x=>x.timeline_id===t.id&&x.segment==='signed_schedule')){ ev.forEach(e=>{ const ti=String(e.title||'').trim(); if(ti&&ti.length<=200) TLX().push({id:uid(),timeline_id:t.id,stage:5,title:ti,on_date:/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')?e.date:null,at_time:String(e.time||'').slice(0,20),done_at:null,done_by:null,hidden:false,segment:'signed_schedule',tpl_day:null,tpl_from:null,edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
+    // the template's campaign steps make way, and the Preparation ones of a template that brought campaign steps; an entry before the
+    // campaign starts goes to Preparation, the rest to Campaign (075)
+    const camp=k=>TLG().some(g=>g.key===k&&(g.stages||[]).includes(5));
+    DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&(x.stage===5||(x.stage===4&&camp(x.segment)))&&x.segment&&x.segment!=='signed_schedule'&&!x.done_at&&!x.edited)); let n=0;
+    if(!TLX().some(x=>x.timeline_id===t.id&&x.segment==='signed_schedule')){ ev.forEach(e=>{ const ti=String(e.title||'').trim(); if(ti&&ti.length<=200) TLX().push({id:uid(),timeline_id:t.id,stage:/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')&&cs&&e.date<cs?4:5,title:ti,on_date:/^\d{4}-\d{2}-\d{2}$/.test(e.date||'')?e.date:null,at_time:String(e.time||'').slice(0,20),done_at:null,done_by:null,hidden:false,segment:'signed_schedule',tpl_day:null,tpl_from:null,edited:false,position:n++,created_at:now(),updated_at:now(),created_by:by}); });
       if(!t.segments.includes('signed_schedule')) t.segments=t.segments.concat(['signed_schedule']); }
     const mt=String((ag.config||{}).method||'').toLowerCase(); const m=/deadline/.test(mt)?'deadline':/auction/.test(mt)?'auction':/tender/.test(mt)?'tender':/timed/.test(mt)?'timed':/negotiat/.test(mt)?'negotiation':/price|asking/.test(mt)?'priced':null;
     if(m){ let fin=null; if(TL_ULT.includes(m)){ const re=new RegExp(m==='timed'?'timed|ends':m); const e=ev.filter(x=>re.test(String(x.title||'').toLowerCase())).sort((x,y)=>(x.date||'')<(y.date||'')?1:-1)[0];
@@ -3007,18 +3036,27 @@ async function tlRpc(name,a,me){
     save(); return ok(JSON.parse(JSON.stringify(g))); }
   if(name==='agent_timeline_template_archive'){ const g=TLG().find(x=>x.key===a.p_key); if(!g) return bad("That template isn't on your list"); g.archived_at=a.p_on?(g.archived_at||now()):null; g.updated_at=now(); save(); return ok(null); }
   // the seller's side: is_property_party, stages 3 to 8 only, no notes, nothing hidden, no date on Negotiate, Conditions and Settlement by the offer
-  if(name==='vendor_timeline_read'){ if(!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
-    const p=PT().find(x=>x.id===a.p_property)||{}, acc=t.stage>=7&&(DB.offer_agreements||[]).some(g=>g.property_id===a.p_property&&tlInCycle(a.p_property,g.accepted_at)), h5=tlStage(t.id,5).hidden;
-    return ok({property_id:a.p_property,address:p.address,today:td,offer_accepted:acc,stage:Math.max(3,Math.min(t.stage,8)),at_stage:t.stage>=3&&t.stage<=8?t.stage:null,
-      stages:TLS().filter(s=>s.timeline_id===t.id&&s.stage>=3&&s.stage<=8&&!s.hidden).sort((x,y)=>x.stage-y.stage).map(s=>{ const off=(s.stage===7||s.stage===8)&&!acc;
-        // a grey ghost's steps show no date; with "No date yet", a later stage whose unconfirmed date has gone by reads as a ghost too
-        // (at Conditions with an accepted offer, Settle loses only the past start and the day of a step not done that has gone by). An
-        // accepted offer counts only at Conditions or later: one that fell over shows none of its dates
-        const late=!!t.open_ended&&acc&&s.stage>t.stage&&(s.stage===7||s.stage===8)&&!!s.starts_on&&s.starts_on<td&&!s.start_confirmed&&!!s.ends_on&&s.ends_on>=td;
-        const gh=!late&&s.stage>t.stage&&((!s.starts_on&&!s.ends_on)||(!!t.open_ended&&(s.starts_on||s.ends_on)<td&&!(s.starts_on?s.start_confirmed:s.end_confirmed)));
-        return {stage:s.stage,starts_on:off||gh||late?null:s.starts_on,ends_on:off||gh?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
-          steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>((x.on_date||'9')<(y.on_date||'9')?-1:(x.on_date||'9')>(y.on_date||'9')?1:0)||x.position-y.position).map(x=>{ const no=x.stage===6||off||gh||(late&&!x.done_at&&!!x.on_date&&x.on_date<td); return {title:x.title,on_date:no?null:x.on_date,at_time:no||!x.on_date?'':x.at_time,done:!!x.done_at}; })}; }),
-      methods:h5?[]:TLM().filter(m=>m.timeline_id===t.id).sort((x,y)=>x.position-y.position).map(m=>({method:m.method,starts_on:m.starts_on,finish_at:TL_ULT.includes(m.method)?m.finish_at:null,ended_on:m.ended_on,pause_until:m.pause_until}))}); }
+  if(name==='vendor_timeline_read'){ if(!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found'); return ok(tlSellerView(t)); }
+  // 075: Show the campaign, the same answer for Tim (null: no timeline)
+  if(name==='agent_timeline_show'){ const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?tlSellerView(t):null); }
+  // 075: several steps off at once, all or nothing, and the last batch back exactly as it was
+  if(name==='agent_timeline_steps_remove'){ const t=tlTake(a.p_timeline); const n=tlStepsOff(t,a.p_ids||[],'removed',[],by); t.updated_at=now(); save(); return ok({ok:true,removed:n}); }
+  if(name==='agent_timeline_steps_restore'){ const t=tlTake(a.p_timeline), b=t.removed_batch; if(!b||!b.steps.length) return bad('There are no removed steps to put back');
+    b.steps.forEach(s=>TLX().push(Object.assign({},s,b.offer_gone&&(s.stage===7||s.stage===8)&&s.on_date?{old_offer:true,_old_day:s.on_date}:{})));
+    t.segments=t.segments.concat((b.segments||[]).filter(k=>!t.segments.includes(k))); t.removed_batch=null; t.updated_at=now(); save(); return ok({ok:true,restored:b.steps.length}); }
+  // 075: "Offer fell over". Anything refused, the file's own stage included, leaves everything as it was
+  if(name==='agent_timeline_offer_fell'){ const t=tlTake(a.p_timeline), p=PT().find(x=>x.id===t.property_id)||{}, w=String(a.p_words||'').trim(), ids=[...new Set(a.p_remove||[])], to=a.p_to;
+    if(t.stage!==7&&t.stage!==8) return bad('An offer can only fall over once the home is at Conditions or Settle'); if(to!==5&&to!==6) return bad('Choose Campaign or Negotiate'); if(w.length>200) return bad('Keep the words short (up to 200 letters)');
+    if(ids.some(i=>!TLX().some(x=>x.id===i&&x.timeline_id===t.id&&(x.stage===7||x.stage===8)))) return bad("One of those steps isn't a Conditions or Settle step on this timeline, so nothing was changed");
+    let file=null; if(a.p_file_live&&p.stage!=='live'){ if(p.stage!=='under_offer') return bad("The file isn't marked Under offer, so it can't go back to On the market here. Nothing was changed");
+      const r=await rpcInner('agent_set_stage',{pid:p.id,p_stage:'live',p_reason:'Offer fell over',p_confirmed:true}); if(r&&r.error) return bad("The file couldn't go back to On the market, so nothing was changed. "+r.error.message); file={from:'under_offer',to:'live'}; }
+    const segs=t.segments.filter(k=>k==='conditions'||k==='settlement'||TLG().some(g=>g.key===k&&(g.stages||[]).length&&g.stages.every(n=>n===7||n===8)));
+    t.offer_fell_at=now(); let n=0; if(ids.length) n=tlStepsOff(t,ids,'offer_fell',segs,by);
+    const mv=await tlRpc('agent_timeline_move',{p_timeline:t.id,p_to:to,p_reason:'Offer fell over'+(w?': '+w:''),p_sign:null},me); if(mv&&mv.error) return mv;
+    if(t.removed_batch) t.removed_batch=Object.assign({},t.removed_batch,{offer_gone:true}); t.segments=t.segments.filter(k=>!segs.includes(k));
+    [7,8].forEach(k=>Object.assign(tlStage(t.id,k),{starts_on:null,ends_on:null,start_confirmed:false,end_confirmed:false}));
+    const left=TLX().filter(x=>x.timeline_id===t.id&&(x.stage===7||x.stage===8)); left.forEach(x=>{ x.old_offer=!!x.done_at&&!!x.on_date; if(x.old_offer) x._old_day=x.on_date; if(!x.done_at) x.on_date=null; });
+    save(); return ok({ok:true,stage:to,removed:n,kept:left.length,file}); }
   if(name==='vendor_timelines_mine'){ if(!(me&&me.id)) return ok([]); return ok(PT().filter(p=>TLT().some(t=>t.property_id===p.id&&!t.closed_at)&&tlParty(p.id)).map(p=>({property_id:p.id,address:p.address})).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
   if(name==='vendor_timeline_comment'){ const em=String((me&&me.email)||'').toLowerCase(); if(!em||!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found');
     const w=String(a.p_words||'').trim(); if(!w||w.length>1000) return bad('Write your comment (up to 1,000 letters)'); const n=a.p_stage;

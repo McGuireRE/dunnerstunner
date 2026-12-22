@@ -102,7 +102,7 @@ let B = null;
     ['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 3, starts_on: day(5), ends_on: day(19) }, { stage: 4, starts_on: day(19), ends_on: day(40) }, { stage: 5, starts_on: day(40), ends_on: day(60) }], p_target: null }]]) { r = await rpc(n, a); expect(!r.err, n + ': ' + r.err); }
   await asTim(); await moveTo(5);
   d = await db();
-  expect([3, 4].every(n => !ST(d, n).starts_on && !ST(d, n).ends_on) && ST(d, 5).starts_on === day(0), 'a jump: Appraise and List lose their planned dates');
+  expect([3, 4].every(n => !ST(d, n).starts_on && !ST(d, n).ends_on) && ST(d, 5).starts_on === day(0), 'a jump: Appraise and Preparation lose their planned dates');
   await asSeller();
   r = await rpc('vendor_timeline_read', { p_property: P1 });
   expect(!r.err && !r.data.stages.some(s => +s.stage < 5 && ((s.starts_on && s.starts_on > day(0)) || (s.ends_on && s.ends_on > day(0)))), 'a jump: the seller sees nothing planned in the future behind Campaign');

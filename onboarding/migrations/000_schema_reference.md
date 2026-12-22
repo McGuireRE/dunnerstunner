@@ -1723,4 +1723,4 @@ seven of 073's functions replaced with the same arguments and grants. `agent_set
 - Correction in the migration: a home at stage 4 with no countersigned agreement in this round and no timeline_stage event goes back to 3,
   Appraise open again, stage 4 not started; only the dates 073's start wrote come off; no event is written.
 Tests: tests/timeline2-rollback.js/.sql (the live practice run reads tests/timeline2-practice.sql, built from it),
-tests/timeline2-standin.sql (agent_set_stage, agent_end_agency, appraisal_expires_at and email_log for the stand-in).
+tests/timeline-second.test.js (the functions against the mock), tests/timeline2-standin.sql (agent_set_stage, agent_end_agency, appraisal_expires_at and email_log for the stand-in).

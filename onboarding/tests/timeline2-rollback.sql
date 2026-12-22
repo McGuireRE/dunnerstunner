@@ -355,7 +355,7 @@ begin
   REFUSED(perform public.agent_timeline_offer_fell(t, 5, ids, repeat('x', 201)), 'up to 200 letters', 'too many words');
   -- the file can't go back (no countersigned agreement in force): all refused, in words that say so
   begin
-    update public.agreements set status = 'ended' where id = ag;
+    update public.agreements set status = 'ended' where id = ag; update public.properties set stage = 'under_offer' where id = p;
     REFUSED(perform public.agent_timeline_offer_fell(t, 5, ids, null, true), 'so nothing was changed. There is no agreement in force', 'a file that can''t go back to on the market');
     raise exception 'rb undo' using errcode = 'RB001';
   exception when sqlstate 'RB001' then null; end;
@@ -420,6 +420,11 @@ begin
   CHECK((select detail->>'reason' from public.property_events where property_id = p and kind = 'timeline_stage' order by id desc limit 1) = 'Offer fell over', 'with no words of his, the reason is just that');
   CHECK((select stage from public.property_timelines where id = t) = 6 and (select segments from public.property_timelines where id = t) = '{nurture,sale_deadline}' and not exists (select 1 from public.timeline_steps where timeline_id = t and stage in (7, 8) and on_date is not null) and (select bool_and(starts_on is null and ends_on is null) from public.timeline_stages where timeline_id = t and stage in (7, 8)), 'from Settle to Negotiate, no date yet on: segments off, no dates left');
   CHECK(public.agent_timeline_get(p)->'suggestion' = 'null'::jsonb, 'a file still marked Under offer doesn''t suggest Conditions again');
+  begin
+    update public.property_timelines set snoozed = null where id = t;   -- going back also says "Not yet" to that sign; the rule must hold without it
+    CHECK(public.agent_timeline_get(p)->'suggestion' = 'null'::jsonb, 'nor once that "Not yet" has moved on to another sign');
+    raise exception 'rb undo' using errcode = 'RB001';
+  exception when sqlstate 'RB001' then null; end;
   CHECK((select removed_batch->'offer_gone' = 'true'::jsonb and removed_batch->>'why' = 'removed' from public.property_timelines where id = t), 'steps taken off before it fell over carry that offer''s days too');
   REFUSED(perform public.agent_timeline_offer_fell(t, 5), 'once the home is at Conditions or Settle', 'the same offer falling over twice');
   perform public.agent_timeline_move(t, 7, null, null); update public.properties set stage = 'sold' where id = p;

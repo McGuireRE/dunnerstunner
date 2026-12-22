@@ -149,7 +149,7 @@ let B = null;
   const vp = await txt('#tvPage'); out.seller = vp.slice(0, 400);
   expect(/Your timeline/.test(vp) && vp.includes(ADDR), 'the seller sees their timeline');
   const names = await p.$$eval('#tvPage .tl-vlist > li .tl-n', l => l.map(x => x.textContent));
-  expect(JSON.stringify(names) === JSON.stringify(['Appraisal', 'Listing', 'Your campaign', 'Offers', 'Conditions', 'Settlement']), 'Appraisal to Settlement only: ' + JSON.stringify(names));
+  expect(JSON.stringify(names) === JSON.stringify(['Appraisal', 'Preparation', 'Your campaign', 'Offers', 'Conditions', 'Settlement']), 'Appraisal to Settlement only: ' + JSON.stringify(names));
   expect(!/Capture|Warm|Re-circle|RB secret note|RB list note|RB hidden step|RB warm step/.test(vp), 'never Capture, Warm, Re-circle, a note, or a hidden step');
   const vrow = async n => txt(`#tvPage [data-tvstage="${n}"] summary`);
   expect(/as they come in/.test(await vrow(6)), 'Offers: as they come in: ' + await vrow(6));
