@@ -1654,7 +1654,7 @@ triggers and `agent_set_stage` are untouched.
   vendor_timeline_read (timeline_party: is_property_party and this round's sellers only, so past owners who are still party to
   their own agreement never see it; stages 3 to 8 only, no notes, nothing hidden, no date on 6, Conditions and Settle dateless
   until an offer_agreements row in the round; with open_ended on, a later stage whose unconfirmed date has gone by reads dateless,
-  its stored dates kept), vendor_timelines_mine, vendor_timeline_comment (10 a day; also calls contact_send, so
+  its stored dates kept, except that from Negotiate on with an accepted offer Conditions and Settle keep an end still to come), vendor_timelines_mine, vendor_timeline_comment (10 a day; also calls contact_send, so
   Tim is emailed by the existing notify 'contact' path with no function change). Values of the wrong kind (a stage of 5.5, a hide
   or tick that isn't true or false) are refused in plain words (timeline_int, timeline_bool); a schedule that isn't a list is read
   safely (timeline_len).

@@ -22,6 +22,7 @@ declare out text := ''; bad int := 0; j jsonb; j2 jsonb; n int; n2 int; x text; 
   s1 uuid; s2 uuid; s3 uuid; own uuid; cid uuid; mid uuid; today date := (now() at time zone 'Pacific/Auckland')::date; addr text;
   p19 uuid; t19 uuid; k19 text; pq uuid; tq uuid; tq2 uuid; pr uuid; px uuid; tx uuid; s4 uuid; ag2 uuid; py uuid; ty uuid;
   owner_sub uuid := '44444444-4444-4444-4444-444444444401';
+  o1 uuid; o2 uuid; o3 uuid; o4 uuid; o5 uuid; o6 uuid; o7 uuid; o8 uuid; h64 text := repeat('a1', 32);
   new_c text := '{"email":"rb-tl-new@example.com","sub":"44444444-4444-4444-4444-444444444403","role":"authenticated"}';
   eight_c text := '{"email":"rb-tl-eight@example.com","sub":"44444444-4444-4444-4444-444444444404","role":"authenticated"}';
 begin
@@ -864,6 +865,70 @@ begin
   perform public.agent_timeline_move(t19, 5, null, null);
   perform public.agent_timeline_move(t19, 3, 'Rb tapped the wrong stage', null);
   CHECK((select starts_on = today from public.timeline_stages where timeline_id = t19 and stage = 5), 'with a date: a same-day undo keeps Campaign''s start');
+
+  -- 26. review round 9: "No date yet", at Conditions with an accepted offer, Settle planned with a confirmed end and dated steps. A mis-tap
+  -- into Settle, undone the same day: Settle keeps its end (an estimate again, as every back move leaves it) and the step counted from it;
+  -- the start and the step counted from it go. The offer falling over the same day (back to Campaign) still leaves a dateless ghost
+  insert into public.properties (address) values ('RB 48 Rbtimeline Street, Rbvale') returning id into p19;
+  select id into t19 from public.property_timelines where property_id = p19;
+  insert into public.property_people (property_id, position, legal_name, pref_name, email, role) values (p19, 1, 'Rb Owner Eight', 'Rb', 'rb-tl-eight@example.com', 'owner');
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 8, 'starts_on', today + 3, 'ends_on', today + 30)), '{"kind":"none","date":null,"open_ended":true}');
+  perform public.agent_timeline_stage_set(t19, 8, '{"end_confirmed":true}');
+  insert into public.timeline_steps (timeline_id, stage, title, on_date, segment, tpl_day, tpl_from) values
+    (t19, 8, 'Rb solicitor check', today + 3, 'rb_nine', 0, 'start'), (t19, 8, 'Rb final inspection', today + 28, 'rb_nine', -2, 'end');
+  -- the accepted offer, written in the normal way with every guard and key live
+  perform set_config('offers.fn', 'on', true);
+  insert into public.property_documents (property_id, kind, name, path) values (p19, 'Other', 'Rb blank.pdf', 'rb-tl/blank.pdf') returning id into o1;
+  insert into public.offer_blanks (property_id, document_id, sha256, size_bytes, file_name, pages, sizes, edition_checked, created_by) values (p19, o1, h64, 1, 'Rb blank.pdf', 1, '[]', true, 'rb') returning id into o2;
+  insert into public.offer_blank_maps (blank_id, version, places, created_by) values (o2, 1, '[{"id":"chattels","page":1,"x":10,"y":10,"w":100,"h":40}]', 'rb') returning id into o3;
+  insert into public.property_offers (property_id, source, status) values (p19, 'manual', 'accepted') returning id into o4;
+  insert into public.offer_drafts (offer_id, property_id, number, blank_id, blank_sha256, map_id, details, placed, needs, path, sha256, size_bytes, created_by) values (o4, p19, 1, o2, h64, o3, '{}', '[]', '[]', 'rb-tl/draft.pdf', h64, 1, 'rb') returning id into o5;
+  insert into public.offer_signings (offer_id, property_id, draft_id, draft_sha256, method, pages, places, places_sha256, released_by) values (o4, p19, o5, h64, 'in_person', '[]', '[]', h64, 'rb') returning id into o6;
+  insert into public.offer_documents (offer_id, property_id, number, draft_id, draft_sha256) values (o4, p19, 1, o5, h64) returning id into o7;
+  insert into public.offer_rounds (offer_id, property_id, signing_id, number, draft_id, draft_sha256, places_sha256, path, sha256, size_bytes, execution, chain_last, locked_by) values (o4, p19, o6, 1, o5, h64, h64, 'rb-tl/round.pdf', h64, 1, '{}', h64, 'rb') returning id into o8;
+  insert into public.offer_agreements (offer_id, property_id, document_id, round_id, path, sha256, size_bytes, agreement_date, date_text, accepted_at, round_sha256, draw_version, terms, record, chain_last, confirmed_by)
+    values (o4, p19, o7, o8, 'rb-tl/agreed.pdf', h64, 1, today, '22 December 2026', now(), h64, 'v1.0', '{}', '{}', h64, 'rb');
+  perform set_config('offers.fn', '', true);
+  perform public.agent_timeline_move(t19, 8, null, null);
+  perform public.agent_timeline_move(t19, 7, 'Rb tapped the wrong stage', null);
+  CHECK((select starts_on is null and ends_on = today + 30 and not end_confirmed from public.timeline_stages where timeline_id = t19 and stage = 8), 'no date yet, settle undone the same day: its end is kept, as an estimate, with no start');
+  CHECK((select on_date = today + 28 from public.timeline_steps where timeline_id = t19 and title = 'Rb final inspection') and (select on_date is null from public.timeline_steps where timeline_id = t19 and title = 'Rb solicitor check'), 'no date yet, settle undone: the step counted from the end keeps its day');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' = (today + 30)::text and not (s->>'end_confirmed')::boolean
+    and exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' = (today + 28)::text) from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, settle undone: the seller still reads the settlement date');
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_timeline_move(t19, 8, null, null);
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  CHECK((select starts_on is null and ends_on is null from public.timeline_stages where timeline_id = t19 and stage = 8), 'no date yet, the offer fell over that day: settle is a dateless ghost');
+  -- 27. review round 9: the same home at Conditions again, Settle's estimated start yesterday and its end confirmed: the seller loses only
+  -- the past start; at Negotiate the same; an end gone by, a fall back to Campaign, or no accepted offer shows no date
+  perform public.agent_timeline_move(t19, 7, null, null);
+  perform public.agent_timeline_dates(t19, jsonb_build_array(jsonb_build_object('stage', 8, 'starts_on', today - 1, 'ends_on', today + 30)));
+  perform public.agent_timeline_stage_set(t19, 8, '{"end_confirmed":true}');
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' = (today + 30)::text and (s->>'end_confirmed')::boolean
+    and exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' = (today + 28)::text) from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, settle''s estimated start gone by: the seller keeps the confirmed settlement date, not the past start');
+  CHECK((select starts_on = today - 1 from public.timeline_stages where timeline_id = t19 and stage = 8), 'no date yet, start gone by: tim''s stored start is kept');
+  update public.timeline_stages set ends_on = today - 1 where timeline_id = t19 and stage = 8;
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' is null from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, the end gone by too: a ghost');
+  update public.timeline_stages set ends_on = today where timeline_id = t19 and stage = 8;
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' = today::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, the end today: still shown');
+  update public.timeline_stages set ends_on = today + 30 where timeline_id = t19 and stage = 8;
+  update public.property_timelines set stage = 6 where id = t19;
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' = (today + 30)::text from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, at negotiate with an accepted offer: the end is kept');
+  update public.property_timelines set stage = 7 where id = t19;
+  perform set_config('request.jwt.claims', agent, true);
+  perform public.agent_timeline_move(t19, 5, 'Rb the offer fell over', null);
+  perform set_config('request.jwt.claims', eight_c, true);
+  j := public.vendor_timeline_read(p19);
+  CHECK((select s->>'starts_on' is null and s->>'ends_on' is null and not exists (select 1 from jsonb_array_elements(s->'steps') y where y->>'on_date' is not null) from jsonb_array_elements(j->'stages') s where (s->>'stage')::int = 8), 'no date yet, back at campaign: settle is a ghost, its steps too');
+  perform set_config('request.jwt.claims', agent, true);
   -- every scenario above: no timeline ever has two runs that overlap
   CHECK(not exists (select 1 from public.timeline_methods a join public.timeline_methods b on b.timeline_id = a.timeline_id and b.id <> a.id
     where a.starts_on is not null and b.starts_on is not null and (a.starts_on, a.id::text) <= (b.starts_on, b.id::text) and b.starts_on <= coalesce(a.ended_on, 'infinity'::date)), 'no timeline has two runs that overlap');

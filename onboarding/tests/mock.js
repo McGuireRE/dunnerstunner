@@ -2878,8 +2878,9 @@ async function tlRpc(name,a,me){
       const land=tlStage(t.id,to), nostart=!land.starts_on&&to!==6; Object.assign(land,{ends_on:null,end_confirmed:false}); if(nostart){ Object.assign(land,{starts_on:td,start_confirmed:true}); tlDateSteps(t.id,to);
         if(to===5) tlFollowFinish(t.id,null,null,null); }   // back onto Campaign, dated just now: a running method with no start takes its start
       // "No date yet": a later stage that only started today (a mis-tap) is a dateless ghost again, its steps too; back below Campaign, a run
-      // that only started today loses its start, keeping its template and finish. One that started before today keeps its dates
-      if(t.open_ended){ TLS().filter(s=>s.timeline_id===t.id&&s.stage>to&&s.starts_on===td).forEach(s=>{ Object.assign(s,{starts_on:null,ends_on:null}); tlDateSteps(t.id,s.stage); });
+      // that only started today loses its start, keeping its template and finish. One that started before today keeps its dates. Back to
+      // Negotiate or Conditions, Conditions and Settle keep an end still to come and the steps counted from it
+      if(t.open_ended){ TLS().filter(s=>s.timeline_id===t.id&&s.stage>to&&s.starts_on===td).forEach(s=>{ Object.assign(s,{starts_on:null,ends_on:to>=6&&(s.stage===7||s.stage===8)&&s.ends_on&&s.ends_on>td?s.ends_on:null}); tlDateSteps(t.id,s.stage); });
         if(to<5) TLM().filter(m=>m.timeline_id===t.id&&!m.ended_on&&m.starts_on===td).forEach(m=>{ m.starts_on=null; }); } }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
@@ -2980,8 +2981,10 @@ async function tlRpc(name,a,me){
     return ok({property_id:a.p_property,address:p.address,today:td,offer_accepted:acc,stage:Math.max(3,Math.min(t.stage,8)),at_stage:t.stage>=3&&t.stage<=8?t.stage:null,
       stages:TLS().filter(s=>s.timeline_id===t.id&&s.stage>=3&&s.stage<=8&&!s.hidden).sort((x,y)=>x.stage-y.stage).map(s=>{ const off=(s.stage===7||s.stage===8)&&!acc;
         // a grey ghost's steps show no date; with "No date yet", a later stage whose unconfirmed date has gone by reads as a ghost too
-        const gh=s.stage>t.stage&&((!s.starts_on&&!s.ends_on)||(!!t.open_ended&&(s.starts_on||s.ends_on)<td&&!(s.starts_on?s.start_confirmed:s.end_confirmed)));
-        return {stage:s.stage,starts_on:off||gh?null:s.starts_on,ends_on:off||gh?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
+        // (from Negotiate on with an accepted offer, Conditions and Settle lose only the past start: an end still to come and the steps stay)
+        const late=!!t.open_ended&&acc&&t.stage>=6&&s.stage>t.stage&&(s.stage===7||s.stage===8)&&!!s.starts_on&&s.starts_on<td&&!s.start_confirmed&&!!s.ends_on&&s.ends_on>=td;
+        const gh=!late&&s.stage>t.stage&&((!s.starts_on&&!s.ends_on)||(!!t.open_ended&&(s.starts_on||s.ends_on)<td&&!(s.starts_on?s.start_confirmed:s.end_confirmed)));
+        return {stage:s.stage,starts_on:off||gh||late?null:s.starts_on,ends_on:off||gh?null:s.ends_on,start_confirmed:s.start_confirmed,end_confirmed:s.end_confirmed,happened:s.stage<=t.stage,by_offer:off,
           steps:TLX().filter(x=>x.timeline_id===t.id&&x.stage===s.stage&&!x.hidden).sort((x,y)=>((x.on_date||'9')<(y.on_date||'9')?-1:(x.on_date||'9')>(y.on_date||'9')?1:0)||x.position-y.position).map(x=>({title:x.title,on_date:x.stage===6||off||gh?null:x.on_date,at_time:x.stage===6||off||gh?'':x.at_time,done:!!x.done_at}))}; }),
       methods:h5?[]:TLM().filter(m=>m.timeline_id===t.id).sort((x,y)=>x.position-y.position).map(m=>({method:m.method,starts_on:m.starts_on,finish_at:TL_ULT.includes(m.method)?m.finish_at:null,ended_on:m.ended_on,pause_until:m.pause_until}))}); }
   if(name==='vendor_timelines_mine'){ if(!(me&&me.id)) return ok([]); return ok(PT().filter(p=>TLT().some(t=>t.property_id===p.id&&!t.closed_at)&&tlParty(p.id)).map(p=>({property_id:p.id,address:p.address})).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }

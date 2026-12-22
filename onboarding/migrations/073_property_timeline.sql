@@ -674,11 +674,13 @@ begin
     if nostart and p_to = 5 then perform public.timeline_follow_finish(t.id, null, null, null); end if;
     -- "No date yet" (rule 12): a stage after it that only started today (a mis-tap, undone the same day) hasn't really happened, so it is a
     -- dateless grey ghost again, its template steps with it; back below Campaign, a run that only started today loses its start and keeps
-    -- its template and finish. A stage that started before today keeps its dates, Tim's record of what ran (vendor_timeline_read shows the
-    -- seller no such date). A timeline with a date is left as above
+    -- its template and finish. Back to Negotiate or Conditions, where the offer still stands, Conditions and Settle keep an end still to
+    -- come (the date the offer set), as an estimate, and the steps counted from it. A stage that started before today keeps its dates,
+    -- Tim's record of what ran (vendor_timeline_read shows the seller no such date). A timeline with a date is left as above
     if t.open_ended then
       for k in select stage from public.timeline_stages where timeline_id = t.id and stage > p_to and starts_on = td loop
-        update public.timeline_stages set starts_on = null, ends_on = null where timeline_id = t.id and stage = k;
+        update public.timeline_stages set starts_on = null, ends_on = case when p_to >= 6 and k in (7, 8) and ends_on > td then ends_on end
+          where timeline_id = t.id and stage = k;
         perform public.timeline_date_steps(t.id, k);
       end loop;
       if p_to < 5 then update public.timeline_methods set starts_on = null where timeline_id = t.id and ended_on is null and starts_on = td; end if;
@@ -1091,7 +1093,9 @@ end $$;
 -- their timeline, Appraise to Settle only: no Capture, Warm or Re-circle, no notes, nothing Tim hid, no date on Negotiate, and Conditions
 -- and Settlement dates only once an offer is accepted. A grey ghost (a stage not reached, with no start and no end) shows its steps with no
 -- date, even Tim's own or changed ones that kept theirs. With "No date yet" (rule 12), a stage after where the home is whose unconfirmed
--- date has gone by (it ran before a withdrawal) reads as a grey ghost too: never "from around" a day already past. Its dates stay stored
+-- date has gone by (it ran before a withdrawal) reads as a grey ghost too: never "from around" a day already past. Its dates stay stored.
+-- From Negotiate on with an accepted offer, Conditions and Settle whose unconfirmed start has gone by lose only that start: an end still to
+-- come (the settlement date) and the steps stay
 create function public.vendor_timeline_read(p_property uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare t public.property_timelines; acc boolean; p public.properties;
 begin
@@ -1103,7 +1107,7 @@ begin
   return jsonb_build_object('property_id', p_property, 'address', p.address, 'today', timeline_today(), 'offer_accepted', acc,
     'stage', greatest(least(t.stage, 8), 3), 'at_stage', case when t.stage between 3 and 8 then t.stage end,
     'stages', (select coalesce(jsonb_agg(jsonb_build_object('stage', s.stage,
-        'starts_on', case when g.ghost or (s.stage in (7, 8) and not acc) then null else s.starts_on end,
+        'starts_on', case when g.ghost or l0.late or (s.stage in (7, 8) and not acc) then null else s.starts_on end,
         'ends_on', case when g.ghost or (s.stage in (7, 8) and not acc) then null else s.ends_on end,
         'start_confirmed', s.start_confirmed, 'end_confirmed', s.end_confirmed,
         'happened', s.stage <= t.stage, 'by_offer', s.stage in (7, 8) and not acc,
@@ -1113,7 +1117,9 @@ begin
             order by x.on_date nulls last, x.position, x.created_at), '[]'::jsonb)
           from public.timeline_steps x where x.timeline_id = t.id and x.stage = s.stage and not x.hidden)) order by s.stage), '[]'::jsonb)
       from public.timeline_stages s
-        cross join lateral (select s.stage > t.stage and ((s.starts_on is null and s.ends_on is null)
+        cross join lateral (select coalesce(t.open_ended and acc and t.stage >= 6 and s.stage > t.stage and s.stage in (7, 8)
+          and s.starts_on < timeline_today() and not s.start_confirmed and s.ends_on >= timeline_today(), false) as late) l0
+        cross join lateral (select not l0.late and s.stage > t.stage and ((s.starts_on is null and s.ends_on is null)
           or (t.open_ended and coalesce(s.starts_on, s.ends_on) < timeline_today() and not case when s.starts_on is not null then s.start_confirmed else s.end_confirmed end)) as ghost) g
       where s.timeline_id = t.id and s.stage between 3 and 8 and not s.hidden),
     'methods', (select coalesce(jsonb_agg(jsonb_build_object('method', m.method, 'starts_on', m.starts_on,

@@ -12,7 +12,9 @@
 //   reads "Now, since", never "done", and Tim's Gantt has its bar; no two runs ever overlap; review round 8: back onto Campaign
 //   from Conditions (on the page) dates the sale method too, so a withdrawal 20 days later ends it, also for a home that starts at
 //   Conditions; with "No date yet", a mis-tap into Campaign undone the same day (on the page) leaves Campaign a grey ghost for Tim and
-//   the seller, and after a real withdrawal the seller reads no past date as still to come while Tim keeps his bar.
+//   the seller, and after a real withdrawal the seller reads no past date as still to come while Tim keeps his bar; review
+//   round 9: with "No date yet" and an accepted offer, a mis-tap from Conditions into Settle undone the same day (on the page) keeps the
+//   settlement date, and an estimated start that goes by overnight takes only itself away: the seller reads "by Thu 21 Jan".
 // Pictures: /tmp/shots-timeline-round5.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -274,6 +276,39 @@ let B = null;
   await asTim(); await seq([['agent_timeline_dates', { p_timeline: tid, p_stages: [], p_target: { kind: 'sold', date: day(90) } }]]);
   await asSeller(); r = await rpc('vendor_timeline_read', { p_property: P1 });
   expect(!r.err && r.data.stages.find(s => +s.stage === 5).starts_on === day(0), 'with a date: the seller\'s read keeps Campaign\'s start, as before');
+  await p.clock.setFixedTime(at(0));
+
+  // ── 5g. review round 9: "No date yet", at Conditions with an accepted offer, Settle 25 Dec to 21 Jan with a confirmed end and dated
+  // steps. A mis-tap into Settle undone the same day (on the page) keeps the end: an estimate again, as after every back move ──
+  const step8 = (title, on, tplDay, from) => ({ id: '66666666-ffff-4fff-8fff-00000000080' + (from === 'end' ? 1 : 2), stage: 8, title, on_date: on, at_time: '', done_at: null, done_by: null, hidden: false, segment: 'rb_nine', tpl_day: tplDay, tpl_from: from, edited: false, position: 0, created_at: at(0).toISOString() });
+  const conditions = async () => {
+    const s = SEED(); s.offer_agreements = [{ id: '55555555-eeee-4eee-8eee-0000000007f1', property_id: P1, accepted_at: at(-60).toISOString(), agreement_date: day(0), terms: {} }]; s.properties[0].stage = 'under_offer';
+    tid = await fresh(s);
+    await seq([['agent_timeline_dates', { p_timeline: tid, p_stages: [{ stage: 8, starts_on: day(3), ends_on: day(30) }], p_target: { kind: 'none', date: null, open_ended: true } }],
+      ['agent_timeline_stage_set', { p_timeline: tid, p_stage: 8, p: { end_confirmed: true } }]]);
+    await p.evaluate(([t, rows]) => { const d = JSON.parse(localStorage.getItem('mockdb')); d.timeline_steps = (d.timeline_steps || []).concat(rows.map(x => Object.assign({ timeline_id: t }, x))); localStorage.setItem('mockdb', JSON.stringify(d)); }, [tid, [step8('RB final inspection', day(28), -2, 'end'), step8('RB solicitor check', day(3), 0, 'start')]]);
+    d = await db(); expect(TL(d).stage === 7 && TL(d).open_ended && ST(d, 8).ends_on === '2027-01-21' && ST(d, 8).end_confirmed, 'round 9: at Conditions, Settle ends 21 Jan, confirmed: ' + JSON.stringify(ST(d, 8)));
+  };
+  const settle = async () => (await txt('[data-tvstage="8"] .tl-w')) + ' | ' + await txt('[data-tvstage="8"] .tl-vsteps');
+  await conditions(); await asTim(); await moveTo(8); await back(7, 'Tapped the wrong stage');
+  d = await db(); all.push(d);
+  expect(!ST(d, 8).starts_on && ST(d, 8).ends_on === day(30) && !ST(d, 8).end_confirmed, 'settle undone the same day: the end is kept, as an estimate: ' + JSON.stringify(ST(d, 8)));
+  await asSeller(); tm = await settle(); out.settleUndone = tm;
+  expect(/^by around late January \| /.test(tm) && /RB final inspection Tue 19 Jan/.test(tm) && /RB solicitor check(?! \w{3} \d)/.test(tm), 'settle undone: the seller still reads when it settles, and the step before it: ' + tm);
+  expect(await p.$('.tl-vg .tlg-bar[data-tlg="8"]') && !(await side()), 'settle undone: the seller\'s Gantt keeps Settlement; no sideways scroll');
+  await p.screenshot({ path: path.join(SHOTS, 'seller_settle_undone.png'), fullPage: true });
+  // the offer falls over the same day: Settle is a ghost for the seller
+  await asTim(); await moveTo(8); await back(5, 'The offer fell over');
+  await asSeller(); tm = await txt('[data-tvstage="8"] .tl-w'); out.fellOver = tm; expect(tm === 'no date yet', 'the offer fell over that day: Settlement has no date: ' + tm);
+  // Settle's estimated start goes by overnight, the home still at Conditions: only the past start goes
+  await conditions(); await asSeller(); tm = await settle(); out.settleBefore = tm; expect(/^around late December/.test(tm), 'before: the seller reads the estimated start: ' + tm);
+  await p.clock.setFixedTime(at(4 * 1440)); await asSeller(); tm = await settle(); out.settleStartGone = tm;
+  expect(/^by Thu 21 Jan \| /.test(tm) && /RB final inspection Tue 19 Jan/.test(tm), 'the estimated start gone by: the seller keeps the settlement date, worded as the end: ' + tm);
+  expect(await p.$eval('.tl-vg .tlg-bar[data-tlg="8"]', e => e.getAttribute('aria-label')) === 'Settlement: Thu 21 Jan' && !(await side()), 'the start gone by: the seller\'s Gantt shows the end only; no sideways scroll');
+  await p.screenshot({ path: path.join(SHOTS, 'seller_settle_start_gone.png'), fullPage: true });
+  d = await db(); expect(ST(d, 8).starts_on === day(3), 'the start gone by: Tim\'s stored start is kept');
+  // the offer falls over: a ghost again
+  await back(5, 'The offer fell over'); await asSeller(); tm = await settle(); out.startGoneFellOver = tm; expect(/^no date yet/.test(tm) && !/Jan|Dec/.test(tm), 'then back at Campaign: Settlement has no date: ' + tm);
   await p.clock.setFixedTime(at(0));
 
   // ── 6. never two runs at once ──

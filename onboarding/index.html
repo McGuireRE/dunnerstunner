@@ -11241,7 +11241,8 @@ window.JOURNEY_MEDIA_HINTS = {
 //   TLC.ghost(t, s)             a stage from Appraise on that hasn't happened and has no date: drawn as a dateless grey ghost.
 //   TLC.timWhen(t, s, x)        Tim's words for a stage's dates ({ text, est }): "about 13 Jan" is an estimate; Negotiate "when offers
 //                               come"; Conditions and Settlement "set by the offer" until they have dates; Re-circle "after settlement".
-//   TLC.sellerWhen(v, s)        the seller's words: "Done 18 Dec", "around mid January", "as they come in", "to be set by the offer".
+//   TLC.sellerWhen(v, s)        the seller's words: "Done 18 Dec", "around mid January", "as they come in", "to be set by the offer",
+//                               "by Thu 21 Jan" (Conditions or Settlement with only an end).
 //   TLC.planBack(o)             places every stage BACKWARDS from their date: o { kind 'sold'|'settled', date, lengths {stage: days},
 //                               stages (rows), current, today }. Sold: Conditions ends on the date; settled: Settlement does. Stages
 //                               already reached keep their start. Returns { rows: [{stage, starts_on, ends_on, shift}], listBy, spare }.
@@ -11316,6 +11317,8 @@ window.JOURNEY_MEDIA_HINTS = {
     if (s.happened && n < cur) return { text: `Done ${short(s.starts_on || s.ends_on)}`, est: false };
     if (s.happened) return { text: `Now, since ${short(s.starts_on)}`, est: false };
     const d = s.starts_on || s.ends_on, conf = s.starts_on ? s.start_confirmed : s.end_confirmed;
+    // Conditions and Settlement with only an end (the start isn't known): "by", so the end never reads as the start
+    if (!s.starts_on && (n === 7 || n === 8)) return { text: 'by ' + (conf ? fmt(d) : 'around ' + around(d)), est: !conf };
     if (conf) return { text: n === 5 ? `from ${fmt(d)}` : fmt(d), est: false };
     return { text: (n === 5 ? 'from around ' : 'around ') + (n === 5 ? short(d) : around(d)), est: true };
   }

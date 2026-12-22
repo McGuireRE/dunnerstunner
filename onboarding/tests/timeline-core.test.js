@@ -36,6 +36,7 @@ expect(T.sellerWhen(v, { stage: 4, starts_on: '2027-01-13', start_confirmed: fal
 expect(T.sellerWhen(v, { stage: 5, starts_on: '2027-01-20', start_confirmed: false }).text === 'from around 20 Jan', 'seller: campaign from around');
 expect(T.sellerWhen(v, { stage: 6 }).text === 'as they come in', 'seller: offers as they come in');
 expect(T.sellerWhen(v, { stage: 8, by_offer: true, starts_on: null }).text === 'to be set by the offer', 'seller: set by the offer');
+expect(T.sellerWhen(v, { stage: 8, ends_on: '2027-01-21', end_confirmed: true }).text === 'by Thu 21 Jan' && T.sellerWhen(v, { stage: 7, ends_on: '2027-01-21' }).text === 'by around late January', 'seller: only an end reads "by", never as the start');
 const g = T.sellerWhen(v, { stage: 5 }); expect(g.text === 'no date yet' && g.ghost, 'seller: a ghost has no date');
 
 // plan backwards: sold by 31 March from Appraise
