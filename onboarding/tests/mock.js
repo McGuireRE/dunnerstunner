@@ -2840,7 +2840,15 @@ async function tlRpc(name,a,me){
       return {timeline_id:t.id,property_id:t.property_id,address:p.address,stage:t.stage,profile_only:!!p.profile_only,suggestion:tlSuggest(t),comments:TLK().filter(c=>c.timeline_id===t.id&&!c.seen_at).sort((x,y)=>x.at<y.at?-1:1).map(c=>({id:c.id,name:c.name,words:c.words,stage:c.stage,at:c.at}))}; }).sort((x,y)=>(x.address||'')<(y.address||'')?-1:1)); }
   if(name==='agent_timeline_move'){ const t=tlTake(a.p_timeline), to=a.p_to, r=String(a.p_reason||'').trim(); if(!(to>=1&&to<=9)) return bad('Choose one of the nine stages'); if(to===t.stage) return bad('It is at that stage already');
     const fwd=to>t.stage; if(!fwd&&r.length<3) return bad('Going back needs a reason'); if(r.length>300) return bad('Keep the reason short (up to 300 letters)'); const sug=fwd?null:tlSuggest(Object.assign({},t,{stage:to,snoozed:null}));
-    if(fwd){ const o=tlStage(t.id,t.stage); if(t.stage!==6&&(!o.ends_on||!o.end_confirmed||o.ends_on>td)) Object.assign(o,{ends_on:o.starts_on&&o.starts_on>td?o.starts_on:td,end_confirmed:true}); if(to!==6){ const s=tlStage(t.id,to); Object.assign(s,{starts_on:td,start_confirmed:true}); if(s.ends_on&&s.ends_on<td) s.ends_on=null; tlDateSteps(t.id,to); } }
+    if(fwd){ const c0=Object.assign({},tlStage(t.id,5)); const o=tlStage(t.id,t.stage); if(t.stage!==6&&(!o.ends_on||!o.end_confirmed||o.ends_on>td)) Object.assign(o,{ends_on:o.starts_on&&o.starts_on>td?o.starts_on:td,end_confirmed:true});
+      // a stage jumped over: one that had started ends today; one that never started loses its dates
+      for(let k=t.stage+1;k<to;k++){ if(k===6) continue; const s=tlStage(t.id,k); if(s.starts_on&&s.starts_on<=td){ if(!s.ends_on||s.ends_on>td) Object.assign(s,{ends_on:td,end_confirmed:true}); } else if(s.starts_on||s.ends_on) Object.assign(s,{starts_on:null,ends_on:null,start_confirmed:false,end_confirmed:false}); tlDateSteps(t.id,k); }
+      if(to!==6){ const s=tlStage(t.id,to); Object.assign(s,{starts_on:td,start_confirmed:true}); if(s.ends_on&&s.ends_on<td) s.ends_on=null; tlDateSteps(t.id,to); }
+      // Campaign's dates changed: the sale method follows them; moving into Campaign starts a later run today (not a paused one) and a
+      // proposed finish already gone by is worked out again from its template, or cleared
+      const c1=tlStage(t.id,5); if(c1.starts_on!==c0.starts_on||c1.ends_on!==c0.ends_on) tlFollowFinish(t.id,c0.ends_on||null,c1.ends_on||null,c0.starts_on||null);
+      if(to===5){ const run=TLM().find(z=>z.timeline_id===t.id&&!z.ended_on); const past=()=>{ if(run&&run.finish_basis==='proposed'&&run.finish_at&&Date.parse(run.finish_at)<Date.now()) Object.assign(run,{finish_at:null,finish_basis:null}); };
+        if(run&&run.starts_on&&run.starts_on>td&&!run.pause_until) run.starts_on=td; past(); if(c1.ends_on) tlFollowFinish(t.id,null,c1.ends_on,null); past(); } }
     else { TLS().filter(s=>s.timeline_id===t.id&&s.stage>to).forEach(s=>{ s.start_confirmed=false; s.end_confirmed=false; }); Object.assign(tlStage(t.id,to),{ends_on:null,end_confirmed:false}); }
     t.snoozed=!fwd&&sug&&!sug.back?sug.sign:fwd?null:t.snoozed;
     (DB.property_events||=[]).push({id:(DB.property_events||[]).length+1,property_id:t.property_id,agreement_id:null,at:now(),actor:by,kind:'timeline_stage',detail:{timeline:t.id,cycle:t.cycle,from:t.stage,to,direction:fwd?'forward':'back',reason:r||null,sign:a.p_sign||null}});
@@ -2897,9 +2905,11 @@ async function tlRpc(name,a,me){
     return bad('Choose set or next'); }
   if(name==='agent_timeline_segment'){ const t=tlTake(a.p_timeline); let n; if(a.p_on) n=tlSegPut(t,a.p_key,by); else { if(!t.segments.includes(a.p_key)) return bad("That segment isn't on this home"); n=tlSegOff(t,a.p_key); } t.updated_at=now(); save(); return ok({ok:true,steps:n}); }
   if(name==='agent_timeline_whole'){ const t=tlTake(a.p_timeline), g=TLG().find(x=>x.key===a.p_key&&x.kind==='whole'&&!x.archived_at); if(!g) return bad("That template isn't on your list"); let n=0;
+    // the method the template it replaces brought itself (a section's priced sale) goes, unless its finish date was specified or agreed
+    if(t.template_key) DB.timeline_methods=TLM().filter(m=>!(m.timeline_id===t.id&&m.segment===t.template_key&&!m.ended_on&&!['specified','agreed'].includes(m.finish_basis)));
     t.segments.slice().forEach(k=>{ if(!g.parts.includes(k)&&k!=='signed_schedule') tlSegOff(t,k); });
     g.parts.forEach(k=>{ if(TLG().some(x=>x.key===k&&x.kind==='segment'&&!x.archived_at)) n+=tlSegPut(t,k,by); });
-    if(g.method&&['priced','negotiation'].includes(g.method.method)&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)) TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:g.method.method,starts_on:tlStage(t.id,5).starts_on,finish_at:null,finish_basis:null,ended_on:null,ended_how:null,pause_until:null,segment:null,created_at:now(),created_by:by});
+    if(g.method&&['priced','negotiation'].includes(g.method.method)&&!TLM().some(x=>x.timeline_id===t.id&&!x.ended_on)) TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:g.method.method,starts_on:tlStage(t.id,5).starts_on,finish_at:null,finish_basis:null,ended_on:null,ended_how:null,pause_until:null,segment:a.p_key,created_at:now(),created_by:by});
     t.template_key=a.p_key; t.updated_at=now(); save(); return ok({ok:true,steps:n}); }
   if(name==='agent_timeline_clear_steps'){ const t=tlTake(a.p_timeline), before=TLX().length; DB.timeline_steps=TLX().filter(x=>!(x.timeline_id===t.id&&x.segment&&!x.done_at&&!x.edited));
     TLM().filter(m=>m.timeline_id===t.id&&m.segment&&!m.ended_on&&['specified','agreed'].includes(m.finish_basis)).forEach(m=>{ m.segment=null; });
@@ -2918,6 +2928,8 @@ async function tlRpc(name,a,me){
       DB.timeline_methods=TLM().filter(x=>!(x.timeline_id===t.id&&!x.ended_on&&x.segment)); const cur=TLM().find(x=>x.timeline_id===t.id&&!x.ended_on);
       if(cur) Object.assign(cur,{method:m,finish_at:fin,finish_basis:fin?'agreed':null,starts_on:cs});
       else TLM().push({id:uid(),timeline_id:t.id,position:Math.max(0,...TLM().filter(x=>x.timeline_id===t.id).map(x=>x.position))+1,method:m,starts_on:cs,finish_at:fin,finish_basis:fin?'agreed':null,ended_on:null,ended_how:null,pause_until:null,segment:'signed_schedule',created_at:now(),created_by:by}); }
+    // a template with none of its steps left here (and no method running from it) comes off the list
+    t.segments=t.segments.filter(k=>k==='signed_schedule'||TLX().some(x=>x.timeline_id===t.id&&x.segment===k)||TLM().some(x=>x.timeline_id===t.id&&x.segment===k&&!x.ended_on));
     t.updated_at=now(); save(); return ok({ok:true,steps:n,agreement:ag.ref}); }
   if(name==='agent_timeline_comments_seen'){ let n=0; TLK().filter(c=>(a.p_ids||[]).includes(c.id)&&!c.seen_at).forEach(c=>{ const m=(DB.contact_messages||[]).find(x=>x.id===c.message_id); if(m&&!m.done_at){ m.done_at=now(); m.done_by=by; } c.seen_at=now(); c.seen_by=by; n++; }); save(); return ok(n); }
   if(name==='agent_timeline_template_save'){ const p=a.p||{}; let g=a.p_key?TLG().find(x=>x.key===a.p_key):null; if(a.p_key&&!g) return bad("That template isn't on your list");

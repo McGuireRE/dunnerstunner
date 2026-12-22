@@ -14541,11 +14541,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const tlTpl = key => (TLV && TLV.tpls || []).find(g => g.key === key) || null;
   const tlLengths = () => { const w = tlTpl(TLV.T.timeline.template_key); return (w && w.lengths) || {}; };
-  // the running method's finish day when it falls after Campaign's end (a deadline, auction, tender or timed sale outside the campaign)
+  // the running method's finish day when it falls outside Campaign (a deadline, auction, tender or timed sale): after its end, before its
+  // start, or Campaign has no end at all. { fd, kind: 'after' | 'before' | 'noend', start, end }, or null when it sits inside.
   function tlFinPast(T) {
-    const run = TLC.method(T), M = run && TLC.METHODS[run.method], end = TLC.row(T, 5).ends_on;
+    const run = TLC.method(T), M = run && TLC.METHODS[run.method], c = TLC.row(T, 5), start = c.starts_on || null, end = c.ends_on || null;
     const fd = M && M.ult && run.finish_at ? TLC.dayOf(run.finish_at) : null;
-    return fd && end && fd > end ? fd : null;
+    if (!fd) return null;
+    const kind = !end ? 'noend' : fd > end ? 'after' : start && fd < start ? 'before' : null;
+    return kind ? { fd, kind, start, end } : null;
+  }
+  function tlFinPastHTML(T) {
+    const fp = tlFinPast(T); if (!fp) return '';
+    const what = `${TLC.METHODS[TLC.method(T).method].finish}: ${TLC.fmt(fp.fd)}`;
+    const words = fp.kind === 'after' ? `${what}, after the campaign ends on ${TLC.fmt(fp.end)}.`
+      : fp.kind === 'before' ? `${what}, before the campaign starts on ${TLC.fmt(fp.start)}.`
+      : `${what}, but the campaign has no end date yet. Give Campaign an end on the chart so the two line up.`;
+    const btn = fp.kind === 'after' ? '<button class="btn ghost" type="button" id="tlStretch">Stretch the campaign to it</button>'
+      : fp.kind === 'before' ? '<button class="btn ghost" type="button" id="tlMoveCamp">Move the campaign to it</button>' : '';
+    return `<div class="tl-finpast" id="tlFinPast" data-kind="${fp.kind}"><p class="small" style="margin:0 0 6px">${esc(words)}</p>${btn ? `<div class="toolbar">${btn}</div>` : ''}</div>`;
   }
   function tlGanttHTML(T, editable) {
     const tl = T.timeline;
@@ -14553,7 +14566,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   function tlDraw() {
     const T = TLV.T, tl = T.timeline, ro = !!tl.closed_at, cur = +tl.stage, pid = TLV.pid;
-    const ov = TLC.over(T.stages, T), ms = T.methods || [], run = TLC.method(T), finPast = tlFinPast(T);
+    const ov = TLC.over(T.stages, T), ms = T.methods || [], run = TLC.method(T);
     const segName = k => k === 'signed_schedule' ? 'the signed schedule' : ((tlTpl(k) || {}).name || k);
     const stepsOf = n => (T.steps || []).filter(x => +x.stage === n);
     const finWords = m => { const M = TLC.METHODS[m.method] || {}; return M.ult && m.finish_at ? ` · ${M.finish}: ${TLC.fmt(TLC.dayOf(m.finish_at))}, ${TLC.timeOf(m.finish_at)} (${m.finish_basis || 'proposed'})` : M.ult ? ' · finish date not set yet' : ''; };
@@ -14582,7 +14595,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       </div><div class="tl-side">
       <section class="card tight" id="tlMethods"><h2>Sale method</h2>
         ${ms.length ? `<ul class="needs">${ms.map(runHTML).join('')}</ul>` : '<p class="small" style="margin:0 0 6px">None chosen yet. Choose one on the Campaign stage.</p>'}
-        ${ro || !finPast ? '' : `<div class="tl-finpast" id="tlFinPast"><p class="small" style="margin:0 0 6px">${esc(TLC.METHODS[run.method].finish)}: ${esc(TLC.fmt(finPast))}, after the campaign ends on ${esc(TLC.fmt(TLC.row(T, 5).ends_on))}.</p><div class="toolbar"><button class="btn ghost" type="button" id="tlStretch">Stretch the campaign to it</button></div></div>`}
+        ${ro ? '' : tlFinPastHTML(T)}
         ${ro ? '' : `<div class="toolbar"><button class="btn ghost" type="button" data-tlstage="5">${run ? 'Change the method' : 'Choose the method'}</button>${run && !(run.starts_on && run.starts_on > T.today) ? '<button class="btn ghost" type="button" data-tlnext>No sale? What next</button>' : ''}</div>`}
         ${TLV.signed ? '<p class="small tl-var">The signed agreement says how the home is sold. A change of method here doesn\'t change it: the agreement itself still needs a variation.</p>' : ''}
       </section>
@@ -14615,9 +14628,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-tlnext]', page).forEach(b => b.addEventListener('click', () => tlNextSheet()));
     // the finish falls after the campaign: stretch Campaign's end to it (later bars move with it when that is chosen; Undo puts it back)
     const stb = $('#tlStretch'); if (stb) stb.addEventListener('click', async () => {
-      const fd = tlFinPast(TLV.T), end = TLC.row(TLV.T, 5).ends_on; if (!fd) return;
-      stb.disabled = true; await tlApplyDrag(TLC.drag(TLV.T.stages, 5, 'end', TLC.diff(end, fd), TLV.follow, +TLV.T.timeline.stage));
-      if (TLC.row(TLV.T, 5).ends_on === fd) toast(`The campaign now ends on ${TLC.fmt(fd)}.`);
+      const fp = tlFinPast(TLV.T); if (!fp || fp.kind !== 'after') return;
+      stb.disabled = true; await tlApplyDrag(TLC.drag(TLV.T.stages, 5, 'end', TLC.diff(fp.end, fp.fd), TLV.follow, +TLV.T.timeline.stage));
+      if (TLC.row(TLV.T, 5).ends_on === fp.fd) toast(`The campaign now ends on ${TLC.fmt(fp.fd)}.`);
+    });
+    // the finish falls before the campaign starts: move the whole Campaign bar earlier so it ends on the finish day (same drag path:
+    // later bars move with it when that is chosen; Undo puts it back)
+    const mcb = $('#tlMoveCamp'); if (mcb) mcb.addEventListener('click', async () => {
+      const fp = tlFinPast(TLV.T); if (!fp || fp.kind !== 'before') return;
+      mcb.disabled = true; await tlApplyDrag(TLC.drag(TLV.T.stages, 5, 'move', TLC.diff(fp.end, fp.fd), TLV.follow, +TLV.T.timeline.stage));
+      if (TLC.row(TLV.T, 5).ends_on === fp.fd) toast(`The campaign now runs to ${TLC.fmt(fp.fd)}.`);
     });
     $$('input[name="tlFollow"]', page).forEach(r => r.addEventListener('change', () => { TLV.follow = (page.querySelector('input[name="tlFollow"]:checked') || {}).value !== '0'; }));
     const un = $('#tlUndo'); if (un) un.addEventListener('click', async () => { const last = TLV.undo.pop(); if (!last) return; un.disabled = true; if (!(await tlDates(last))) TLV.undo.push(last); else toast('Undone.'); });
