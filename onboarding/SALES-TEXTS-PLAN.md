@@ -13,6 +13,20 @@ number should be valid. maybe we don't seek their phone number yet ... another a
 Storyboard: https://claude.ai/artifact/NQbbg8iPdVCSVghGd73R3p (screens "Know the moment a home sells near you" and the
 text). Name-check pictures: project files real-names/5 to 7.
 
+**Changed by migration 077 (Tim, 6:00pm 23 Dec 2026, after his own try):** "The first text should not be a sale, just a confirmation
+that they signed up. Also, i do not want the price texted out. It should state the address and invite them to go onto the sales report
+to see it. the user should be able to select text notifications for multiple suburbs." Where the sections below differ, this wins:
+- First text: "You're signed up for home sale texts in Mornington and Roslyn. Tap to confirm: <link> Tim McGuire, McGuire Real Estate.
+  Reply STOP to end." Never a sale. The link still has to be tapped (it proves the number).
+- One sale: "Just sold in Mornington: 21 Example Street. See the price in your sales report: <link> Tim McGuire, ...". More: "3 homes just
+  sold in Mornington and Roslyn: 21 Example Street, Mornington; 4 Sample Lane, Roslyn and 1 more. See the prices in your sales report:
+  <link> ...". Never a price, never days on the market. No function that can write a price into a text is left (report_text_sold dropped).
+- Several suburbs on one request (report_texts.suburbs; suburb stays as the first). Still one text a day at most, covering all of them.
+- The link opens the report on the suburb the text was about (text_log.lands): the first chosen, or the newest sale's.
+- The card: line and consent words speak of "the suburbs you choose"; "Your suburbs" shows the chosen ones as buttons that take them off,
+  and "Add more suburbs" opens a list to tick (a find box past 15). "Change suburbs" when on.
+- A second sign-up with the same number is covered by the day's text only when every suburb of its own was in that text's request.
+
 ## 1. The sign-up form (sales-report page, the door, 071)
 
 - Fields: first name, last name, email, "I'm mainly" (optional), the update tick. **No mobile.** The door and the

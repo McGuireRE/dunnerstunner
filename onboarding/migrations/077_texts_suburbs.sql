@@ -17,7 +17,8 @@
 --   report_public_texts, report_public_text_open (also the suburb to open on), report_texts_run.
 -- The door (fn/sales_report_handler.ts) passes suburbs on and hands the page the suburb to open on: deploy it after this. An older page
 -- or door still works: it sends one suburb.
--- Undo: the six functions and report_text_sold again from 071; the two columns can stay.
+-- Undo: drop the check report_texts_suburbs_check (071's functions write only suburb), then the six functions and report_text_sold again
+-- from 071; the two columns can stay.
 
 alter table public.report_texts add column suburbs text[];
 update public.report_texts set suburbs = array[suburb] where suburb is not null;

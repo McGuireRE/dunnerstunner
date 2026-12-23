@@ -40,7 +40,7 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
 const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see it in your report.', button: 'Text me when a home sells',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
-let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale';
+let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale', rowsNow = null;   // rowsNow (077): other sales for one check
 const txOut = () => Object.assign({ ask: ASK_T }, tx);
 const ASK = { button: "Yes, send me Tim's monthly Dunedin market update", note: 'By email, once a month. Unsubscribe any time.' };
 let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false, busyN = 0;   // busyN: the next answers to report or more are "busy" (seventh review)
@@ -50,7 +50,7 @@ function fake(b) {
   if (b.action === 'signup') return { ok: true };
   if ((b.action === 'report' || b.action === 'more') && busyN > 0) { busyN--; return { ok: false, reason: 'busy' }; }
   if (b.action === 'report' && reportErr) return { ok: false, reason: 'error' };
-  if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows, groups, look, more, consent_ask: ASK, texts: txOut() } : { ok: false, reason: 'closed' };
+  if (b.action === 'report') return b.token === TOK && live ? { ok: true, first_name: 'Robin', from: yearAgo, to: today, rows: rowsNow || rows, groups, look, more, consent_ask: ASK, texts: txOut() } : { ok: false, reason: 'closed' };
   if (b.action === 'texts') {
     if (txReply) { const r = txReply; txReply = null; return r; }
     if (b.stop === true) tx = Object.assign({}, tx, { state: 'stopped', checked: false });
@@ -359,6 +359,20 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     expect(await p.textContent('#txErr') === 'That number has asked us to stop texting it.', '(review) card: a number that asked to stop, said simply');
     expect(!perr.length, '071 card: no page errors: ' + perr.join(' | '));
     await ctx.close();
+    // (077) a long list: a find box; a typed word keeps the ticks made before it, and "st" finds Saint
+    rowsNow = Array.from({ length: 20 }, (_, i) => [`00000000-0000-4000-9000-${String(i).padStart(12, '0')}`, (i + 1) + ' Rb Street', i === 19 ? 'Saint Rbclair' : 'Rbtown ' + String.fromCharCode(65 + i), day(3 + i), 500000 + i, 3, 90, 400, 10, 0]);
+    tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txList');
+    expect(JSON.stringify(await picked(p)) === '[]' && /0 chosen/.test(await p.textContent('#txN')) && !!(await p.$('#txFind')), '077 card: no suburb looked at: none chosen, the list open with a find box');
+    await p.check('#txList input[value="Rbtown C"]'); await p.fill('#txFind', 'st rb');
+    expect(JSON.stringify(await p.$$eval('#txList li:not([hidden]) input', o => o.map(x => x.value))) === '["Saint Rbclair"]', '077 card: "st" finds Saint');
+    await p.check('#txList input[value="Saint Rbclair"]');
+    expect(JSON.stringify(await picked(p)) === '["Rbtown C","Saint Rbclair"]' && await p.inputValue('#txFind') === 'st rb' && await p.$$eval('#txList li:not([hidden])', l => l.length) === 1, '077 card: ticked while finding: both chosen, the find kept');
+    await p.fill('#txFind', 'zzz'); expect(await p.isVisible('#txNone') && !(await side(p)), '077 card: nothing found is said');
+    await p.fill('#txFind', ''); await p.locator('#txCard').screenshot({ path: 'sales_report_texts_find_390.png' });
+    expect(!perr.length, '077 card: no page errors: ' + perr.join(' | '));
+    await ctx.close(); rowsNow = null;
     // (review) the first text didn't go: only the failure, with the form to try again (never "We've texted you" above it)
     tx = { on: true, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }; calls = [];
     ({ ctx, p, perr } = await open({ token: TOK }));
@@ -508,6 +522,12 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
         const low = await lowContrast(p, '#txBox');
         expect(!low.length, `(second review) card ${st}, ${lk} ${scheme}: every piece of text readable (contrast): ` + low.join(' | '));
         await p.locator('#txCard').screenshot({ path: `sales_report_texts_${st}_${lk}_${scheme}_390.png` });
+        if (st === 'none') {   // (077) choosing: the chips and the open list
+          await p.click('#txAdd'); await p.check('#txList input[value="Rbvale"]');
+          const lowL = await lowContrast(p, '#txBox');
+          expect(!(await side(p)) && !lowL.length, `077 card choosing, ${lk} ${scheme} 390: no sideways scroll, readable: ` + lowL.join(' | '));
+          await p.locator('#txCard').screenshot({ path: `sales_report_texts_choosing_${lk}_${scheme}_390.png` });
+        }
         if (st === 'stopped') {
           // the call's mobile field (no checked mobile), under the card
           await p.click('#callMe'); await p.waitForSelector('#callMo'); await p.fill('#callMo', '12'); await p.click('#callGo');
