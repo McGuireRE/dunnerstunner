@@ -765,7 +765,8 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       expect(await p.evaluate(() => !window.WX.state().running), 'weather: the pause button stops it');
       await p.click('#poster .wxpause:not(.wxff)');
       expect(await p.evaluate(() => window.WX.state().running), 'weather: and plays it again');
-      expect(await p.evaluate(() => window.WX.cameo('penguin')) && await p.evaluate(() => window.WX.state().cameos.includes('penguin')), 'weather: a cameo can visit the report header');
+      // (077) asked for, or already here: the visit's own chance may have sent the penguin first, and then asking again answers false
+      expect(await p.evaluate(() => { window.WX.cameo('penguin'); return window.WX.state().cameos.includes('penguin'); }), 'weather: a cameo can visit the report header');
       expect(fun.foot === 'rgb(11, 42, 58)' && fun.footInk === 'rgb(255, 246, 224)' && fun.pw === 'block' && fun.pwLabel === 'Powered by McGuire Real Estate', 'fun: an ink footer with cream text and the Powered by McGuire mark: ' + JSON.stringify([fun.foot, fun.footInk, fun.pw]));
       // badge links (Tim, 20 Dec 2026): McGuire badges to mcguire.co.nz, the dunnerstunner name to dunnerstunner.co.nz carrying the look, all in a new tab
       const bl = await p.evaluate(() => ['.mg-a', 'a.wmk', '.pw-a'].map(q => { const a = document.querySelector(q), b = a.getBoundingClientRect(); return [getComputedStyle(a).display, a.getAttribute('href'), a.target, a.rel, a.getAttribute('aria-label'), b.width > 0].join('|'); }));
