@@ -419,7 +419,8 @@ window.TXF = (function () {
   // (071) a NZ mobile, as the door and the database read one: 02x with 7 to 9 more digits, or +642...
   const nzMobile = v => { const d = String(v).replace(/[ ().-]/g, ''); return /^[0-9 +().-]{1,20}$/.test(String(v)) && (/^02[0-9]{7,9}$/.test(d) || /^\+642[0-9]{7,9}$/.test(d)); };
   const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
-  const OLD_DOOR = 'Bad request';   // (078) what a door that doesn't have an action yet answers (this page can be up before it): never said to anyone
+  // (078) what a door that doesn't have an action yet answers (this page can be up before it): never said to anyone
+  const OLD_DOOR = 'Bad request';
   const sorry = j => j && j.error && j.error !== OLD_DOOR ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
     off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',

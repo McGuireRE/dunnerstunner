@@ -631,7 +631,8 @@
     const j = await call({ action: 'photos', token, ids: h.ph ? [h.id] : [], suburb: slug(inSub() || h.s) });
     P[h.id] = j && j.ok === true && j.photos && Array.isArray(j.photos[h.id]) ? j.photos[h.id] : [];
     if (!$('oneHome')) return;
-    const at = $('oneHome').contains(document.activeElement);   // the heading, after Back: kept on it as the photo arrives
+    // the heading, after Back: kept on it as the photo arrives
+    const at = $('oneHome').contains(document.activeElement);
     $('oneHome').outerHTML = homeTile(h); if (at) $('oneHome').querySelector('h1').focus({ preventScroll: true });
   }
   // "Yes, show me more": their report at once, on that suburb, when it is open to them; else the email step
@@ -729,12 +730,13 @@
     const st = here();
     if (st.s || st.v) {
       if (!Y) { document.body.classList.add('early'); main.innerHTML = '<div class="band"><div class="wrap busy">Loading…</div></div>'; start(); return; }
-      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });   // a screen reader is taken to the page's heading, as on the way there
+      // a screen reader is taken to the page's heading, as on the way there
+      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });
     } else if (mode === 'early') location.reload();   // forward to the report again
   });
   // a text's link that isn't live: it may have expired, or its number may have stopped our texts, which signing up again doesn't undo. The
   // page can't tell which, and doesn't say.
-  const TX_OLD = 'That text link isn\'t working any more. Ask for your report below and it comes straight to your email.';
+  const TX_OLD = 'That text link has expired or been turned off. Ask for your report below and it comes straight to your email.';
   async function open(note) {
     const j = await call({ action: 'open' });
     if (!j || j.ok !== true) { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; return; }
