@@ -162,7 +162,8 @@ text-signup/drawing-2/page/). His answer to its seven questions, 24 Dec 2026, 7:
   On another device, or where another sign-up's link is kept, it is as before.
 - "Turn texts back on" on Tim's lead screen, beside "Stop texts to this number": for a stopped request whose number was checked, after a page
   stop, a STOP reply or his own stop. Two taps ("Only if they've asked you to"), noted with who and when, nothing sent
-  (agent_report_text_start). A number never checked has no button: they sign up again, or change the number on their own page.
+  (agent_report_text_start). A number never checked has no button: they sign up again. If that
+  number replied STOP before it was ever checked, that is refused too, and only 071's database note lifts it.
 - A sign-up that proved an email another sign-up holds counts as having one, wherever the form looks for a waiting sign-up: someone else
   who holds its number gets their own.
 - The refused text's email says what happens by how they asked; its once a day is counted over 23 and a half hours; "Waiting to open" says
