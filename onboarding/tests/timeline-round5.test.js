@@ -239,7 +239,7 @@ let B = null;
   tid = await fresh(); await calls(campaign); await calls([['agent_timeline_move', () => ({ p_to: 6, p_reason: null, p_sign: null })]]); await asTim();
   was = snap(await db()); expect(RUN(await db()).finish_at === fourPm(day(21)), 'at Negotiate: the deadline is still ahead');
   // (days are pulled until the end sits on the deadline)
-  for (let k = 0; k < 12 && ST(await db(), 5).ends_on !== day(21); k++) { const left = (Date.parse(day(21)) - Date.parse(ST(await db(), 5).ends_on)) / 864e5; await pull(Math.max(-40, Math.min(40, left * 2)) || 2); await wait(900); }
+  for (let k = 0; k < 12 && ST(await db(), 5).ends_on !== day(21); k++) { const left = (Date.parse(day(21)) - Date.parse(ST(await db(), 5).ends_on)) / 864e5; const w = await p.evaluate(() => document.querySelector('#tlG .tlg-track').getBoundingClientRect().width / +document.querySelector('#tlG .tlg').dataset.days); await pull(Math.max(-60, Math.min(60, left * w)) || 2); await wait(900); }   // the chart is the whole frame wide, so a day is as wide as it is
   d = await db(); expect(ST(d, 5).ends_on === day(21) && RUN(d).finish_at === fourPm(day(21)), 'at Negotiate: the campaign\'s end is on the deadline: ' + ST(d, 5).ends_on);
   for (let k = 0; k < 14 && await undoOn(); k++) { await tap('#tlUndo'); await wait(700); }
   d = await db(); expect(snap(d) === was && RUN(d).finish_at === fourPm(day(21)), 'Undo at Negotiate: the deadline is as it was, not today: ' + JSON.stringify([ST(d, 5), RUN(d)]));

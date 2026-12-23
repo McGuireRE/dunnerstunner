@@ -139,21 +139,21 @@
 
   /* ── the one-home Gantt ── */
   // m: { stages (rows), current, today, target_kind, target_date, open_ended, method (the running one), lengths, editable, labels }
+  // where the ghosts start: after the last dated stage, or today
+  const ghostsFrom = m => [m.today].concat((m.stages || []).filter(s => s.starts_on || s.ends_on).map(s => s.ends_on || s.starts_on)).filter(ok).sort().slice(-1)[0];
   function range(m) {
     const ds = [m.today]; (m.stages || []).forEach(s => { if (s.starts_on) ds.push(s.starts_on); if (s.ends_on) ds.push(s.ends_on); }); if (m.target_date) ds.push(m.target_date);
     const v = ds.filter(ok).sort(); let a = v[0], b = v[v.length - 1];
     const ghosts = (m.stages || []).filter(s => +s.stage >= 3 && +s.stage > +m.current && !s.starts_on && !s.ends_on && +s.stage !== 9);
-    if (ghosts.length) { const need = ghosts.reduce((t, s) => t + (+s.stage === 6 ? 4 : len(m, +s.stage)), 0); if (diff(a, b) < need + 21) b = add(b, need + 21 - diff(a, b)); }
+    if (ghosts.length) { const need = ghosts.reduce((t, s) => t + (+s.stage === 6 ? 4 : len(m, +s.stage)), 0); if (diff(a, b) < need + 21) b = add(b, need + 21 - diff(a, b));
+      const gx = ghostsFrom(m); if (diff(gx, b) < need) b = add(gx, need); }   // they are drawn one after the other from there: room for the last one too
     if (diff(a, b) < 56) b = add(a, 56);
     a = a.slice(0, 8) + '01'; const e = D(b); b = iso(Date.UTC(e.getUTCFullYear(), e.getUTCMonth() + 1, 1, 12));
     return { from: a, to: b, days: diff(a, b) };
   }
   const pct = (r, d) => Math.max(0, Math.min(100, diff(r.from, d) / r.days * 100));
   function bars(m, r) {
-    const cur = +m.current, out = []; let gx = null;
-    // where the ghosts start: after the last dated stage, or today
-    const dated = (m.stages || []).filter(s => s.starts_on || s.ends_on).map(s => s.ends_on || s.starts_on).sort();
-    gx = [m.today, dated[dated.length - 1]].filter(ok).sort().slice(-1)[0];
+    const cur = +m.current, out = []; let gx = ghostsFrom(m);
     let campEnd = null;
     STAGES.forEach(S => {
       const s = (m.stages || []).find(x => +x.stage === S.n) || { stage: S.n }; const n = S.n;

@@ -36,7 +36,9 @@ const ag=(id,pid,status,extra)=>Object.assign({id,ref:'MRE-2026-'+id,address:'x'
 const aperson=(id,a,pos,name,email,user,signed,verified)=>({id,agreement_id:a,position:pos,legal_name:name,pref_name:'',email,phone:'',user_id:user,signed_at:signed||null,id_verified_at:verified||null});
 const BASE={agreements:[],agreement_people:[],agreement_events:[],signatures:[],lawyer_links:[],aml_files:[],aml_events:[],email_log:[],cancellation_requests:[],prelistings:[],properties:[],property_people:[],property_documents:[]};
 // seed from a blank page of the same site, so the app (which saves its own copy of the data as it runs) cannot write the old data back over it
-const seed=async(p,db)=>{ await p.goto('https://packages.dunnerstunner.co.nz/blank.html'); await p.evaluate(db=>{localStorage.clear();localStorage.setItem('mockdb',JSON.stringify(db));},Object.assign({},BASE,db)); };
+// 075: these homes have no timeline to follow (its read gives nothing), so the marker comes from the property's own stage, as before; with a
+// timeline it follows the confirmed stage: timeline-second-pages.test.js
+const seed=async(p,db)=>{ await p.goto('https://packages.dunnerstunner.co.nz/blank.html'); await p.evaluate(db=>{localStorage.clear();localStorage.setItem('mockdb',JSON.stringify(db));localStorage.setItem('mockFailRpc','vendor_timeline_read');},Object.assign({},BASE,db)); };
 // a fresh load of the page at a hash, optionally signed in; returns the data calls the page made
 async function openAt(p,hash,who){
   await p.evaluate(([who])=>{ localStorage.removeItem('callLog'); localStorage.removeItem('mocksession'); if(who) localStorage.setItem('mocksession',JSON.stringify({user:{id:who[0],email:who[1]}})); },[who||null]);
