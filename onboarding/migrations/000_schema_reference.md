@@ -1689,3 +1689,13 @@ Additive: functions only, no table or column. Plan: onboarding/VALIDITY-PLAN.md.
 Tests: tests/appraisal-validity-rollback.js/.sql (the whole migration in one block, ending in a raise; the live practice run reads
 tests/appraisal-validity-practice.sql, built from it), tests/appraisal-validity.test.js (the screens and the mock),
 tests/appraisal-expiry-dates.test.js (both rules on the page).
+
+## 076_settings_where.sql (Five settings updates that now say which row, 23 December 2026; written and tested on the local stand-in to 071 only, NOT applied)
+Functions only, no table, column or stored row. 075 is another job's. Supabase loads the safeupdate extension for every call through the
+site's API: an UPDATE or DELETE with no WHERE is refused there ("UPDATE requires a WHERE clause"), inside a security definer function
+too, but not in the SQL editor, a migration or a practice run. `report_texts_replies_state` (071, 'clean' and 'starved'),
+`agent_offer_settings` (018), `agent_offer_negotiation_setting` and `agent_offer_link_changes_default` (024) update `offer_settings` (one
+row, `id` always true) and left it out; each now ends in `where id`. So a clean read of the replies is kept and lifts the texts' hold, and
+the three offer settings save. RULE: every UPDATE and DELETE in a function has a WHERE of its own.
+Tests: tests/sql-where.test.js (every function's newest body), tests/settings-where-rollback.js/.sql (the live practice run reads
+tests/settings-where-practice.sql, built from it).
