@@ -141,13 +141,36 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
+/* (078, second part) the pages a text opens: the top bar, then these alone (no header picture, review, about, suburb list or pinned bar) */
+.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin { display: none !important; }
+.own { padding-top: 26px; }
+.own .page { max-width: 34em; }
+.own h1 { font-size: 34px; }
+.own h1:focus { outline: none; }
+.own .lede { margin: 12px 0 0; }
+.own .card { margin-top: 18px; }
+.own .card p { margin: 0; }
+.own .card p + p { margin-top: 10px; }
+.own .card .fine { margin-top: 10px; }
+.own h2.h3 { font-size: 22px; line-height: 1.15; margin: 0 0 6px; }
+[data-look="fun"] .own h2.h3 { font-size: 20px; }
+.own .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.own .wide { width: 100%; margin-top: 12px; }
+.own .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.tile h1 { font-family: var(--body); font-size: 17px !important; font-weight: 600 !important; font-stretch: normal !important; letter-spacing: 0 !important; line-height: 1.3 !important; }
+.inv { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.inv a, .inv .linkbtn { font-weight: 600; color: var(--accent-fill); }   /* as .err: the darker red in light */
+.inv .linkbtn { text-align: left; padding: 6px 0; }
+.inv .ok, .inv .err { margin: 0; }
+[data-look="fun"] .own.band { background: #8ADBE6; }
+[data-look="fun"] .own .page > .small, [data-look="fun"] .own .page > .lede, [data-look="fun"] .own .page > .fine { color: var(--ink); }
+[data-look="fun"] .own .inv a, [data-look="fun"] .own .inv .linkbtn { color: var(--ink); }
 /* (071) the texts card and the name question */
 .txt { margin: 22px 0 0; max-width: 40em; }
 .txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 #callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .txt .ok { margin: 0 0 4px; }
-.txt-top { margin: 0 0 24px; }   /* (078) first on the page, just after a text turned the texts on */
 /* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
 .tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .tx-top .f { font-size: 14.5px; }

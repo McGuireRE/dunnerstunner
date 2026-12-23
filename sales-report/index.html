@@ -307,13 +307,36 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .card { border: 1px solid var(--line); border-radius: 12px; padding: 16px; background: var(--bg); }
 .card.soft { border: 1px dashed var(--accent); background: var(--accent-soft); }
 .upd-first { grid-column: 1 / -1; }
+/* (078, second part) the pages a text opens: the top bar, then these alone (no header picture, review, about, suburb list or pinned bar) */
+.early .hero, .early #reviewBand, .early #aboutBand, .early #whoBox, .early #moreBand, .early .pin { display: none !important; }
+.own { padding-top: 26px; }
+.own .page { max-width: 34em; }
+.own h1 { font-size: 34px; }
+.own h1:focus { outline: none; }
+.own .lede { margin: 12px 0 0; }
+.own .card { margin-top: 18px; }
+.own .card p { margin: 0; }
+.own .card p + p { margin-top: 10px; }
+.own .card .fine { margin-top: 10px; }
+.own h2.h3 { font-size: 22px; line-height: 1.15; margin: 0 0 6px; }
+[data-look="fun"] .own h2.h3 { font-size: 20px; }
+.own .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.own .wide { width: 100%; margin-top: 12px; }
+.own .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.tile h1 { font-family: var(--body); font-size: 17px !important; font-weight: 600 !important; font-stretch: normal !important; letter-spacing: 0 !important; line-height: 1.3 !important; }
+.inv { margin: 22px 0 0; padding-top: 14px; border-top: 1px solid var(--line); }
+.inv a, .inv .linkbtn { font-weight: 600; color: var(--accent-fill); }   /* as .err: the darker red in light */
+.inv .linkbtn { text-align: left; padding: 6px 0; }
+.inv .ok, .inv .err { margin: 0; }
+[data-look="fun"] .own.band { background: #8ADBE6; }
+[data-look="fun"] .own .page > .small, [data-look="fun"] .own .page > .lede, [data-look="fun"] .own .page > .fine { color: var(--ink); }
+[data-look="fun"] .own .inv a, [data-look="fun"] .own .inv .linkbtn { color: var(--ink); }
 /* (071) the texts card and the name question */
 .txt { margin: 22px 0 0; max-width: 40em; }
 .txt .row, .ask .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 #callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .txt .ok { margin: 0 0 4px; }
-.txt-top { margin: 0 0 24px; }   /* (078) first on the page, just after a text turned the texts on */
 /* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
 .tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .tx-top .f { font-size: 14.5px; }
@@ -950,8 +973,11 @@ window.TXF = (function () {
   const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
-    off: 'Texts are not available just now.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
+    off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
     texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+
+  // Tim's public phone and email, as he keeps them (About and contact: off means off), in one phrase; nothing when both are off
+  const reach = c => [c && c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c && c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean).join(', or ');
 
   const PAUSED = 'Texts are paused just now, so nothing was sent and nothing was kept.';   // (078) the door said "off" when they tapped
 
@@ -1031,7 +1057,7 @@ window.TXF = (function () {
         <div class="ask" id="suAsk" hidden><p id="suQ"></p><div class="row"><button class="btn ghost" type="button" id="suFix">Fix my name</button><button class="btn" type="button" id="suYes">Yes, that's my name</button></div></div>
         <button class="btn" type="submit" id="suGo" style="width:100%;margin-top:14px">${esc(o.ask.button)}</button>
         <p class="fine">${esc(o.ask.words)}</p>
-        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts and to follow up about them. They come with a link to the Dunedin Sales Report.</p></form>`;
+        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts and to follow up about them. Each text has a link to the home and its price.</p></form>`;
       p.wire((next, open) => { S.pick = next; S.open = open; S.touched = true; form(); }, keep);
       $('suForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
       $('suFix').addEventListener('click', () => { $('suAsk').hidden = true; $('suFn').focus(); });
@@ -1076,7 +1102,7 @@ window.TXF = (function () {
     return { suggest(name) { if (S.touched || S.done) return; const next = name ? [name] : []; if (next.join() === S.pick.join()) return; keep(); S.pick = next; form(); } };
   }
 
-  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, sorry, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
+  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, sorry, reach, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
 })();
 
 </script>
@@ -1091,7 +1117,11 @@ window.TXF = (function () {
 // Where they came in: ?from=print (the printed QR code) or any other tag (?from=newsletter), online when there is none.
 // (071, onboarding/SALES-TEXTS-PLAN.md) The form asks no mobile; each name needs 2 letters, and a name that looks like initials is
 // asked about once ("Just checking"). Their report carries "Know the moment a home sells near you" (texts of sales in their suburb),
-// a text's link (?s=<code>) opens their report and checks the number, and "Ask Tim to call me" asks for a mobile when none is checked.
+// a text's link (?s=<code>) checks the number, and "Ask Tim to call me" asks for a mobile when none is checked.
+// (078, second part, onboarding/TEXT-SIGNUP-PLAN.md) What a text's link opens: one home with its price, or "Your texts are on", for every
+// reader, then "see more": their report at once when their email is proven, else the email step. The door decides what each of them may
+// see (someone with no proven email is never sent a row of the report). The code is kept only in this tab's history, so a reload shows the
+// same home and Back works, and never in the address bar.
 (function () {
   'use strict';
   const C = window.SR_CONF || {}, MK = window.MKT, LB = window.LBX;
@@ -1108,14 +1138,17 @@ window.TXF = (function () {
   const land = v => v ? (v >= 10000 ? (v / 10000).toFixed(2) + ' ha' : Math.round(v).toLocaleString('en-NZ') + ' m²') : 'n/a';
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   // the person's own link: kept on this device, and taken out of the address bar (so a screenshot or a shared address never carries it)
-  let token = kept.get();
-  { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { token = m[1]; kept.set(token); history.replaceState(null, '', location.pathname + location.search); } }
-  // (071) a code from a text (?s=<code>): read once, and taken out of the address bar at once; start() swaps it for their own link
-  // landOn (077): the suburb the text was about; fromText (078): opened from a text on a device that held no link, so the sale texts
-  // that text turned on are said at the very top
-  let textCode = '', landOn = '', fromText = false;
+  // before: the link this device held before an emailed one was opened (078), kept in case the new one turns out to be closed
+  let token = kept.get(), before = '';
+  { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { before = token === m[1] ? '' : token; token = m[1]; kept.set(token); history.replaceState(null, '', location.pathname + location.search); } }
+  // (071) a code from a text (?s=<code>): taken out of the address bar at once; start() swaps it for their own link
+  // landOn (077): the suburb the text was about
+  // (078) this tab's history says which of a text's pages is showing: {s: the code, v: the page, em: the email just asked for}
+  let landOn = '';
+  const CODE = /^[A-Za-z0-9_-]{12}$/, here = () => { const s = history.state; return s && typeof s === 'object' ? { s: CODE.test(s.s || '') ? s.s : '', v: String(s.v || ''), em: String(s.em || '') } : { s: '', v: '', em: '' }; };
+  const place = (o, push) => history[push ? 'pushState' : 'replaceState'](o, '', location.pathname + location.search);
   { const q = new URLSearchParams(location.search), s = q.get('s');
-    if (s !== null) { if (/^[A-Za-z0-9_-]{12}$/.test(s)) textCode = s; q.delete('s'); const rest = q.toString(); history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
+    if (s !== null) { q.delete('s'); const rest = q.toString(); history.replaceState(CODE.test(s) ? { s } : null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
 
   // one strict email shape, the same as the door's (fn/sales_report_handler.ts EMAIL_RE) and the database's (068), on the lower-cased email
   const EMAIL_OK = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$/;
@@ -1159,7 +1192,7 @@ window.TXF = (function () {
   // the weather layer is asked for the first time the page is in fun (never in elegant), then follows the look by itself
   let wxAsked = false;
   function wxLoad() {
-    if (wxAsked || !isFun() || !C.wx) return;
+    if (wxAsked || !isFun() || !C.wx || document.body.classList.contains('early')) return;   // 078: the pages a text opens have no header
     wxAsked = true;
     const sc = document.createElement('script'); sc.src = C.wx; sc.async = true;
     sc.onload = () => {
@@ -1188,6 +1221,7 @@ window.TXF = (function () {
     }
   }
   document.addEventListener('ds-look', () => { heroMedia(); heroScene(); wxLoad(); });
+  if (here().s) document.body.classList.add('early');   // 078: no header to flash by while a text's link is opened
   heroScene(); wxLoad();
   function look(l) {
     l = l || {};
@@ -1199,10 +1233,10 @@ window.TXF = (function () {
     }
     const c = l.contact || {}, ab = c.about || {};
     const pic = /^(profile|about)\/[A-Za-z0-9._-]{1,80}$/.test(String(ab.image_path || c.photo_path || '')) ? C.pub + (ab.image_path || c.photo_path) : '';
-    const reach = [c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean);
+    const reach = X.reach(c);
     $('aboutMe').innerHTML = `<h2>${esc(ab.heading || 'A bit about me')}</h2>${pic ? `<img class="me-pic" src="${esc(pic)}" alt="${esc(c.name || 'Tim')}" width="84" height="84">` : ''}`
       + String(ab.body || '').split(/\n\s*\n/).map(t => t.trim()).filter(Boolean).map(t => `<p>${esc(t)}</p>`).join('')
-      + (reach.length ? `<p>Any questions? ${reach.join(', or ')}.</p>` : '');
+      + (reach ? `<p>Any questions? ${reach}.</p>` : '');
     $('aboutBand').hidden = false;
     $('foot').textContent = 'Sale figures from REINZ, as held in McGuire Real Estate\'s records' + (D && D.latest ? ', to ' + longDate(D.latest) : '') + '. Homes only. Floor and land areas are as recorded at sale or by the council, and some were not recorded.'
       + (h ? ' Header video: ' + (h.credit || 'DunedinNZ') + '.' : '') + ' Prepared by ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? ', ' + c.licence.replace(/\.$/, '') : '') + '.';
@@ -1331,7 +1365,6 @@ window.TXF = (function () {
     D.R = R; D.latest = R.length ? R[0].d : D.to;
     const c = new Date(D.to + 'T12:00:00'); c.setMonth(c.getMonth() - 3); cutISO = c.toISOString().slice(0, 10);
     E = entries(null, R); DMED = R.length ? med(R.map(x => x.p)) : 0;
-    fromText = fromText && !!D.texts && D.texts.on === true && D.texts.state === 'on';
     // (077) from a text: open on the suburb it was about (a #suburb in the address wins)
     if (landOn) { const e = E.find(x => x.name === landOn); if (e && !hashSlug()) history.replaceState(null, '', location.pathname + location.search + '#' + e.slug); landOn = ''; }
     route();
@@ -1342,9 +1375,9 @@ window.TXF = (function () {
     $('kick').textContent = 'Dunedin Sales Report'; $('h1').textContent = 'A year of home sales, suburb by suburb';
     const days = D.R.filter(x => x.t != null).map(x => x.t);
     const figs = [[D.R.length.toLocaleString('en-NZ'), 'homes sold across Dunedin in the past year'], [money(DMED), 'home median across Dunedin'], [String(E.length), 'suburbs and areas with sales'], [days.length ? Math.round(med(days)) + ' days' : 'n/a', 'median time to sell']];
-    main.innerHTML = `<section class="band"><div class="wrap">${txTop()}<p class="lede">${D.first_name ? 'Hi ' + esc(D.first_name) + '. ' : ''}Pick a suburb to see every home that sold there over the 12 months to ${esc(longDate(D.to))}: the key figures, a chart of prices, the most recent sales with photos, and the full list.</p>
+    main.innerHTML = `<section class="band"><div class="wrap"><p class="lede">${D.first_name ? 'Hi ' + esc(D.first_name) + '. ' : ''}Pick a suburb to see every home that sold there over the 12 months to ${esc(longDate(D.to))}: the key figures, a chart of prices, the most recent sales with photos, and the full list.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      ${txUnder()}
+      <div id="txCard"></div>
       ${subList(e => plural(e.R.length, 'sale', 'sales') + (e.R.length > 2 ? ' · median ' + money(med(e.R.map(x => x.p))) : '') + (e.note ? ' · ' + esc(e.note) : ''))}</div></section>`;
     wireFind(); textsCard();
   }
@@ -1360,10 +1393,10 @@ window.TXF = (function () {
       : th('Bedrooms') + [[1, '1 bedroom'], [2, '2 bedrooms'], [3, '3 bedrooms'], [4, '4 bedrooms'], [5, '5 or more']].map(([n, l]) => [l, R.filter(x => x.b != null && (n === 5 ? x.b >= 5 : x.b === n))]).filter(([, h]) => h.length).map(([l, h]) => tr(l, h)).join('')
         + (R.some(x => x.b == null) ? tr('Not recorded', R.filter(x => x.b == null)) : '') + tr('All homes', R, true) + '</tbody>';
     const ps = R.map(x => x.p);
-    main.innerHTML = `<section class="band"><div class="wrap">${txTop()}
+    main.innerHTML = `<section class="band"><div class="wrap">
       <p class="lede">Every home that sold in ${esc(nm)} over the 12 months to ${esc(longDate(D.to))}${multi ? ' (' + esc(e.subs.join(', ')) + ', counted together because buyers treat them as one market)' : ''}. The most recent sales are picked out, and you can switch to any price band.</p>
       <div class="figs">${figs.map(([v, k]) => `<div class="fg"><div class="v">${esc(v)}</div><div class="k">${esc(k)}</div></div>`).join('')}</div>
-      ${txUnder()}
+      <div id="txCard"></div>
       <div id="chart" style="margin-top:22px"></div><p class="saleat" id="saleAt" role="status" aria-live="polite"></p>
     </div></section>
     <section class="band alt"><div class="wrap">
@@ -1435,8 +1468,6 @@ window.TXF = (function () {
   // typed so far, so it is still there after a change or a message.
   let txEdit = false, txAlready = false, txStoppedNow = false, txPick = null, txList = false, txMob = null;
   const txHas = T => (Array.isArray(T.suburbs) && T.suburbs.length ? T.suburbs : T.suburb ? [T.suburb] : []);
-  // (078) where the card goes: under the figures, or first on the page when a text just turned the texts on (fromText)
-  const TXC = '<div id="txCard"></div>', txTop = () => fromText ? TXC : '', txUnder = () => fromText ? '' : TXC;
   const txDone = () => { txEdit = false; txPick = null; txList = false; txMob = null; };
   function textsCard(msg) {
     const box = $('txCard'), T = D.texts || {};
@@ -1468,7 +1499,7 @@ window.TXF = (function () {
       <p class="fine">${esc(A.words)}</p>`;
     let inner;
     if (st === 'on' && !txEdit) {
-      inner = `<p class="ok" role="status">Texts on for ${esc(andList(txHas(T)))}.</p>${fromText ? '<p class="small">Your sales report is open too: every home sold in the past year, with prices.</p>' : ''}${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+      inner = `<p class="ok" role="status">Texts on for ${esc(andList(txHas(T)))}.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
         <div class="row"><button class="btn ghost" type="button" id="txChange">Change suburbs</button><button class="btn ghost" type="button" id="txStop">Stop texts</button></div>`;
     } else if (st === 'on') {
       inner = `${select}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
@@ -1480,7 +1511,7 @@ window.TXF = (function () {
     } else {
       inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
     }
-    box.innerHTML = `<div class="card txt${fromText ? ' txt-top' : ''}" id="txBox">${fromText && st === 'on' && !txEdit ? '' : `<h3>${esc(A.heading)}</h3>`}${inner}</div>`;
+    box.innerHTML = `<div class="card txt" id="txBox"><h3>${esc(A.heading)}</h3>${inner}</div>`;
     const go = async (body, btn) => {
       if (btn) btn.disabled = true;
       const j = await call(Object.assign({ action: 'texts', token }, body));
@@ -1584,8 +1615,142 @@ window.TXF = (function () {
     return j;
   };
   function wireForget() {
+    if (!$('forget')) return;
     $('forget').addEventListener('click', () => { kept.set(''); token = ''; history.replaceState(null, '', location.pathname + location.search); location.reload(); });
   }
+
+  /* ───────── (078, second part) the pages a text opens ───────── */
+  // Y: what the door gave (a text's link, or a kept link with no report behind it yet). Its views: home (one home with its price, and the
+  // text's other homes by address only), on ("Your texts are on", also with the texts stopped or paused), email and sent.
+  let Y = null, chEdit = false, chPick = null, chList = false;
+  const tim1 = () => esc(privacyName.split(' ')[0]);
+  const orList = a => a.length < 2 ? a.join('') : a.length > 5 ? a.slice(0, 4).join(', ') + ' and ' + (a.length - 4) + ' more suburbs' : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
+  // the suburb they are looking at: the one the text was about, else the first they chose
+  const inSub = () => Y.suburb || txHas(Y.texts || {})[0] || '';
+  function leaveEarly() { document.body.classList.remove('early'); document.title = TITLE; heroMedia(); heroScene(); wxLoad(); }
+  const TITLE = document.title;
+  // "Ask Tim for a free appraisal": the same "Ask Tim to call me" as on the report, one tap with the mobile their text checked. With no
+  // lead to keep it on any more (Tim removed it), Tim's public phone and email instead.
+  function invite() {
+    const m = Y.more || {}, c = (Y.look || {}).contact || {};
+    if (m.off) { const r = X.reach(c); return r ? `<p class="small inv">Thinking about your own home? Ask ${tim1()} for a free appraisal: ${r}.</p>` : ''; }
+    return `<div class="small inv" id="inv">${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `Thinking about your own home? <button class="linkbtn" type="button" id="invGo">Ask ${tim1()} for a free appraisal</button><p class="err" id="invErr" role="alert" hidden></p>`}</div>`;
+  }
+  function wireInvite() {
+    if ($('invGo')) $('invGo').addEventListener('click', async () => {
+      $('invGo').disabled = true; $('invErr').hidden = true;
+      const j = await more({ call: true, about: 'appraisal' });
+      if (!j || j.ok !== true) { $('invGo').disabled = false; $('invErr').textContent = sorry(j); $('invErr').hidden = false; return; }
+      Y.more = Object.assign({}, Y.more, j.more || {}, { call: true });
+      $('inv').outerHTML = invite();
+    });
+  }
+  function early(view, o) {
+    o = o || {}; mode = 'early'; cur = null; document.body.classList.add('early');
+    if (view === 'home' && !Y.home) view = 'on';
+    const T = Y.texts || {}, name = Y.first_name ? ', ' + esc(Y.first_name) : '', sub = inSub(), note = o.note ? `<p class="err" role="status">${esc(o.note)}</p>` : '';
+    const card = Y.others && Y.others.length && view === 'home' ? '' : `<div class="card soft"><h2 class="h3">Would you like to see more?</h2><p>${sub ? `Every home sold in ${esc(sub)} in the past year, with prices. The rest of Dunedin too.` : 'Every home sold in Dunedin in the past year, with prices.'}</p><button class="btn wide" type="button" id="seeMore">Yes, show me more</button></div>`;
+    let html = '';
+    if (view === 'home') {
+      const h = Y.home, n = (Y.others || []).length, same = Y.others.every(x => x.suburb === h.s), show = n > 7 ? Y.others.slice(0, 6) : Y.others;
+      html = `<p class="small" style="margin:0 0 4px">Just sold in ${esc(h.s)}</p>${homeTile(h)}`
+        + (n ? `<div class="card" id="others"><h2 class="h3">${n} more sold${same ? ' in ' + esc(h.s) : ''}</h2><p>${show.map(x => esc(x.address + (same || !x.suburb ? '' : ', ' + x.suburb))).join('<br>')}${n > show.length ? '<br>and ' + (n - show.length) + ' more' : ''}</p><button class="btn wide" type="button" id="seeMore">See these and more</button></div>` : card);
+      document.title = h.a + ', ' + h.s + ' · McGuire Real Estate';
+    } else if (view === 'email') {
+      html = `<h1 tabindex="-1">Where should we send your report?</h1><p class="lede">Every home sold ${sub ? `in ${esc(sub)} and across Dunedin` : 'across Dunedin'} in the past year, with prices.</p>${note}
+        <form class="card" id="mailForm" novalidate><label class="f" for="mailEm" style="margin-top:0">Email</label><input class="t" id="mailEm" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${esc(o.em || '')}">
+        <p class="err" id="mailErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="mailGo">Email me the report</button><p class="fine">Your link arrives by email. We already have your name and mobile.</p></form>`;
+      document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
+    } else if (view === 'sent') {
+      html = `<div role="status"><h1 tabindex="-1">Check your email${name}</h1><p class="lede">We've sent your link${o.em ? ` to <b>${esc(o.em)}</b>` : ''}. It opens the full report on any device, and it keeps working, so you can come back any time.</p></div>
+        <p class="small" style="margin:12px 0 0">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
+        <div class="row">${o.em ? '<button class="btn ghost" type="button" id="mailAgain">Send it again</button>' : ''}<button class="btn ghost" type="button" id="mailOther">Use a different email</button></div><p class="small" id="mailMsg" role="status" style="margin:10px 0 0"></p>`;
+      document.title = 'Check your email · McGuire Real Estate';
+    } else {
+      const has = txHas(T), on = T.state === 'on', A = T.ask || {}, gone = Y.gone ? `<p class="small" style="margin:0 0 10px" id="gone">Sorry, that home isn't on our list any more, so we can't show it.</p>` : '';
+      if (on && chEdit) {
+        const pick = chPick || has, pk = X.picker(E, pick, chList);
+        html = `<h1 tabindex="-1">Change your suburbs</h1><div class="card" id="chCard">${pk.html}<p class="err" id="txErr" role="alert" style="margin-top:10px"${o.err ? '' : ' hidden'}>${esc(o.err || '')}</p>
+          <div class="row"><button class="btn" type="button" id="txSave">Save</button><button class="btn ghost" type="button" id="txCancel">Cancel</button></div><p class="fine">${esc(A.words || '')}</p></div>`;
+        o.wire = () => pk.wire((next, open) => { chPick = next; chList = open; early('on'); }, () => { });
+        o.pick = pick;
+      } else {
+        const paused = on && T.on !== true;
+        html = gone + `<h1 tabindex="-1">${paused ? 'Your texts are paused' : on ? 'Your texts are on' : 'Your texts are off'}${name}</h1>
+          <p class="lede">${paused ? `Texts are paused for everyone just now. Yours${has.length ? ' for ' + esc(andList(has)) : ''} start again by themselves.` : on ? `We'll text you when a home sells in ${esc(orList(has))}. Each text opens that home, with its price.`
+            : T.number_stopped ? `Your number asked us to stop texting it. To turn your texts back on, ${X.reach((Y.look || {}).contact || {}) || 'get in touch with ' + tim1()}.` : 'We won\'t text you when a home sells.'}</p>${o.err ? `<p class="err" role="alert" style="margin:12px 0 0">${esc(o.err)}</p>` : ''}
+          <div class="row">${on && !paused ? '<button class="btn ghost" type="button" id="txChange">Change suburbs</button>' : ''}${on ? '<button class="btn ghost" type="button" id="txStop">Stop texts</button>' : ''}${!on && !T.number_stopped && T.on === true && has.length && A.words ? `<button class="btn ghost" type="button" id="txStart">Turn my texts back on</button>` : ''}</div>
+          ${!on && !T.number_stopped && T.on === true && has.length && A.words ? `<p class="fine">For ${esc(andList(has))}. ${esc(A.words)}</p>` : ''}${note}${card}`;
+      }
+      document.title = 'Your home sale texts · McGuire Real Estate';
+    }
+    // on a shared device, opened with the link kept here (not a text just tapped): a way to put it away, as on the report
+    const away = view === 'on' && !here().s && !chEdit ? `<p class="small forget" style="margin-top:14px">Not ${esc(Y.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>` : '';
+    main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${invite()}${away}</div></div></section>`;
+    wireInvite(); wireForget(); if (o.wire) o.wire();
+    if ($('seeMore')) $('seeMore').addEventListener('click', seeMore);
+    const texts = async (body, btn) => {
+      btn.disabled = true;
+      const j = await call(Object.assign({ action: 'texts', token }, body));
+      if (j && j.texts) Y.texts = j.texts;
+      if (!j || j.ok !== true) return early('on', { err: sorry(j) });
+      chEdit = false; chPick = null; chList = false; early('on', { focus: true });
+    };
+    if ($('txStop')) $('txStop').addEventListener('click', () => texts({ stop: true }, $('txStop')));
+    if ($('txStart')) $('txStart').addEventListener('click', () => { const h = txHas(Y.texts); texts({ suburb: h[0], suburbs: h, mobile: '' }, $('txStart')); });
+    if ($('txChange')) $('txChange').addEventListener('click', () => { chEdit = true; chList = true; chPick = null; early('on', { focus: true }); });
+    if ($('txCancel')) $('txCancel').addEventListener('click', () => { chEdit = false; chPick = null; chList = false; early('on', { focus: true }); });
+    if ($('txSave')) $('txSave').addEventListener('click', () => {
+      if (!o.pick.length) { $('txErr').textContent = 'Please choose at least one suburb.'; $('txErr').hidden = false; return; }
+      chPick = o.pick; texts({ suburb: o.pick[0], suburbs: o.pick, mobile: '' }, $('txSave'));
+    });
+    if ($('mailForm')) $('mailForm').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const em = $('mailEm').value.trim(), err = $('mailErr'), go = $('mailGo');
+      if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { err.textContent = 'Please check your email address'; err.hidden = false; $('mailEm').focus(); return; }
+      err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      const j = await call({ action: 'text_email', token, email: em });
+      if (mode !== 'early' || !$('mailGo')) return;   // they went back meanwhile
+      if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
+      if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Email me the report'; err.textContent = sorry(j); err.hidden = false; return; }
+      place({ s: here().s || undefined, v: 'sent', em }); early('sent', { em, focus: true });
+    });
+    if ($('mailAgain')) $('mailAgain').addEventListener('click', async () => {
+      $('mailAgain').disabled = true;
+      const j = await call({ action: 'text_email', token, email: o.em });
+      if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
+      if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'Sent again.' : sorry(j);
+    });
+    if ($('mailOther')) $('mailOther').addEventListener('click', () => { place({ s: here().s || undefined, v: 'email' }); early('email', { em: o.em, focus: true }); });
+    if (o.focus) { window.scrollTo(0, 0); const h = $('own').querySelector('h1[tabindex]'); if (h) h.focus({ preventScroll: true }); }
+    if (view === 'home') homePhoto();
+  }
+  // one home, as a tile of the report is drawn, with the time to sell in its list
+  function homeTile(x) {
+    const urls = P[x.id];
+    return `<article class="tile" id="oneHome">${x.ph && urls && urls.length ? `<button type="button" class="ph" data-id="${esc(x.id)}" aria-label="${esc('See the ' + plural(urls.length, 'photo', 'photos') + ' of ' + x.a)}"><img src="${esc(urls[0])}" alt="${esc(x.a)}"></button>`
+      : x.ph && !urls ? '<div class="ph none">Loading the photo…</div>' : '<div class="ph none">No photo</div>'}<div class="in"><h1>${esc(x.a)}, ${esc(x.s)}</h1><div class="p">${money(x.p)}</div><div class="small">Sold ${esc(date(x.d))}${urls && urls.length > 1 ? ' · ' + urls.length + ' photos' : ''}</div>
+      <dl><dt>Bedrooms</dt><dd>${x.b ?? 'n/a'}</dd><dt>Floor</dt><dd>${x.f ? Math.round(x.f) + ' m²' : 'n/a'}</dd><dt>Land</dt><dd>${land(x.l)}</dd><dt>Time to sell</dt><dd>${x.t != null ? plural(x.t, 'day', 'days') : 'n/a'}</dd></dl></div></article>`;
+  }
+  async function homePhoto() {
+    const h = Y.home;
+    if (P[h.id] || askedPhotos.has(h.id)) return;
+    askedPhotos.add(h.id);
+    const j = await call({ action: 'photos', token, ids: h.ph ? [h.id] : [], suburb: slug(inSub() || h.s) });
+    P[h.id] = j && j.ok === true && j.photos && Array.isArray(j.photos[h.id]) ? j.photos[h.id] : [];
+    if ($('oneHome')) $('oneHome').outerHTML = homeTile(h);
+  }
+  // "Yes, show me more": their report at once, on that suburb, when it is open to them; else the email step
+  function seeMore() {
+    if (Y.open) { showReport(true); return; }
+    place({ s: here().s || undefined, v: 'email' }, true); early('email', { focus: true });
+  }
+  async function showReport(push) {
+    const was = Y.suburb || '';
+    main.innerHTML = '<div class="band"><div class="wrap busy" id="loading">Loading the sales…</div></div>';
+    place(null, push); landOn = was; await load();
+  }
+
 
   /* ───────── moving about ───────── */
   // a broken link (#%, #%E0) is read as no suburb, never a page error (fourth review)
@@ -1601,10 +1766,10 @@ window.TXF = (function () {
     const b = ev.target.closest('#chips button');
     if (b) { showAll = false; sel = b.dataset.k === 'recent' ? { type: 'recent', key: 'recent' } : Object.assign({ type: 'band', key: b.dataset.k }, bands[+b.dataset.k]); feature(); return; }
     if (ev.target.closest('#moreTiles')) { showAll = true; feature(); return; }
-    const ph = ev.target.closest('#tiles .ph[data-id]');
+    const ph = ev.target.closest('#tiles .ph[data-id], #oneHome .ph[data-id]');   // 078: also the one home a text opens
     if (ph && P[ph.dataset.id] && P[ph.dataset.id].length && LB) {
-      const x = cur.R.find(r => r.id === ph.dataset.id);
-      LB.open({ items: P[ph.dataset.id].map((src, i) => ({ src, alt: x.a + ', photo ' + (i + 1), caption: x.a + ', ' + money(x.p) + ', sold ' + date(x.d) })), start: 0, label: 'Photos of ' + x.a, opener: ph });
+      const x = ph.closest('#oneHome') ? Y && Y.home : cur.R.find(r => r.id === ph.dataset.id);
+      if (x) LB.open({ items: P[ph.dataset.id].map((src, i) => ({ src, alt: x.a + ', photo ' + (i + 1), caption: x.a + ', ' + money(x.p) + ', sold ' + date(x.d) })), start: 0, label: 'Photos of ' + x.a, opener: ph });
       return;
     }
     const dot = ev.target.closest('#chart .mk-sale');
@@ -1621,22 +1786,58 @@ window.TXF = (function () {
   async function start() {
     // (071) a code from a text: swapped for their own link, kept on this device as the emailed link is. A code that isn't live any
     // more: the link already kept here, or the open page.
+    // (078) it opens one of a text's own pages (view). A link this device already holds is not replaced by one with no report behind it.
     let note = '';
-    if (textCode) {
-      const j = await call({ action: 'text_open', code: textCode });
-      if (j && j.ok === true && /^[A-Za-z0-9_-]{43}$/.test(j.token || '')) { fromText = !token; token = j.token; kept.set(token); landOn = typeof j.suburb === 'string' ? j.suburb : ''; }
-      else if (!token) note = j && j.reason === 'closed' ? TX_OLD : sorry(j);
+    const st = here();
+    if (st.s) {
+      let j = await call({ action: 'text_open', code: st.s });
+      if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'text_open', code: st.s }); }
+      if (j && j.ok === true && /^[A-Za-z0-9_-]{43}$/.test(j.token || '')) {
+        const own = kept.get();
+        token = j.token; if (!own || j.open !== false) kept.set(token);
+        if (j.view === 'home' || j.view === 'on') { showEarly(j, st); return; }
+        landOn = typeof j.suburb === 'string' ? j.suburb : ''; place(null);
+      } else if (j && j.reason === 'closed') { place(null); if (!token) note = TX_OLD; }
+      else return failed(j);   // the code stays with this tab, so "Try again" tries the same text
     }
-    if (token) {
-      let j = await call({ action: 'report', token });
-      if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'report', token }); }   // (seventh review) as the steps do
-      if (j && j.ok === true) { D = j; look(j.look); report(); return; }
-      if (j && j.reason === 'closed') { kept.set(''); token = ''; return open('That link isn\'t working any more. Ask for a new one below and it comes straight to your email.'); }
-      main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`;
-      return;
-    }
+    if (token) return load();
+    document.body.classList.remove('early'); wxLoad();
     open(note);
   }
+  const failed = j => { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; };
+  // the report itself, with the link this device has
+  async function load() {
+    const st = here();
+    let j = await call({ action: 'report', token });
+    if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'report', token }); }   // (seventh review) as the steps do
+    if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }   // (078) texts only, so far
+    if (j && j.ok === true) { D = j; Y = null; look(j.look); leaveEarly(); report(); return; }
+    // (078) an emailed link that is closed, on a device that held another before it: that one is put back, and says so if it can
+    if (j && j.reason === 'closed' && before) { token = before; before = ''; kept.set(token); BEFORE = 'That emailed link isn\'t working any more. You can ask for a new one below.'; return load(); }
+    document.body.classList.remove('early'); wxLoad();
+    if (j && j.reason === 'closed') { kept.set(''); token = ''; place(null); return open('That link isn\'t working any more. Ask for a new one below and it comes straight to your email.'); }
+    failed(j);
+  }
+  let BEFORE = '';
+  // (078) one of a text's pages, from what the door gave; a reload shows the page that was showing
+  function showEarly(j, st, note) {
+    Y = j; const h = j.home;
+    Y.home = Array.isArray(h) && h.length >= 10 && +h[4] > 0 ? { id: String(h[0]), a: String(h[1] || ''), s: String(h[2] || ''), d: String(h[3] || '').slice(0, 10), p: +h[4], b: h[5] == null ? null : +h[5], f: h[6] == null ? null : +h[6], l: h[7] == null ? null : +h[7], t: h[8] == null ? null : +h[8], ph: +h[9] || 0 } : null;
+    Y.others = Array.isArray(j.others) ? j.others.filter(x => x && x.address) : [];
+    const n = j.suburbs || {}; E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
+    D = { texts: j.texts, more: j.more, first_name: j.first_name, to: j.to }; look(j.look);
+    if (Y.open && (st.v === 'email' || st.v === 'sent')) return showReport();   // opened on another device since
+    const v = !Y.open && (st.v === 'email' || st.v === 'sent') ? st.v : Y.home ? 'home' : 'on';
+    place({ s: st.s || undefined, v, em: st.em || undefined }); early(v, { em: st.em, note });
+  }
+  // Back and forward between a text's pages, and between them and the report
+  addEventListener('popstate', () => {
+    const st = here();
+    if (st.s || st.v) {
+      if (!Y) { document.body.classList.add('early'); main.innerHTML = '<div class="band"><div class="wrap busy">Loading…</div></div>'; start(); return; }
+      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em });
+    } else if (mode === 'early') location.reload();   // forward to the report again
+  });
   const TX_OLD = 'That text link has expired. Ask for your report below and it comes straight to your email.';
   async function open(note) {
     const j = await call({ action: 'open' });

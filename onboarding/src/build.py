@@ -294,7 +294,7 @@ brand = re.search(r'<div class="hd-brand">.*?</div>\n', src, re.S).group(0).rstr
 assert 'wmk' in brand and '__LOGO_DARK__' in brand, 'sale texts: the top bar moved in sales-report.html'
 rcss = rcss[rcss.index('__SHARED_CSS__'):]
 # the parts only the report draws (its header picture and scenes, the weather, the pinned bar, tiles, tables, suburb list) are left out
-drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|#hero|#poster|\.hs|\.pin|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')
+drop = re.compile(r'^(?:\[data-look="(?:fun|elegant)"\] )?(?:\.hero|\.own|\.early|#hero|#poster|\.hs|\.pin|\.tq|\.tile|\.subs|\.find|\.figs|\.fg|table\.t|\.who|\.scroll|\.saleat|\.me-pic|\.note|\.two|\.more-steps|\.upd-first|\.vbtn|details|\.seg|fieldset|legend|\.chk|#callWords)')
 keep, taking = [], True
 for line in rcss.split('\n'):
     if line[:1] not in (' ', '\t'): taking = not (drop.match(line) and line.count('{') == line.count('}') and ',' not in line.split('{')[0]) if '{' in line else True

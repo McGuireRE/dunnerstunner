@@ -39,8 +39,11 @@ window.TXF = (function () {
   const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
   const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
-    off: 'Texts are not available just now.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
+    off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
     texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+
+  // Tim's public phone and email, as he keeps them (About and contact: off means off), in one phrase; nothing when both are off
+  const reach = c => [c && c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c && c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean).join(', or ');
 
   const PAUSED = 'Texts are paused just now, so nothing was sent and nothing was kept.';   // (078) the door said "off" when they tapped
 
@@ -120,7 +123,7 @@ window.TXF = (function () {
         <div class="ask" id="suAsk" hidden><p id="suQ"></p><div class="row"><button class="btn ghost" type="button" id="suFix">Fix my name</button><button class="btn" type="button" id="suYes">Yes, that's my name</button></div></div>
         <button class="btn" type="submit" id="suGo" style="width:100%;margin-top:14px">${esc(o.ask.button)}</button>
         <p class="fine">${esc(o.ask.words)}</p>
-        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts and to follow up about them. They come with a link to the Dunedin Sales Report.</p></form>`;
+        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts and to follow up about them. Each text has a link to the home and its price.</p></form>`;
       p.wire((next, open) => { S.pick = next; S.open = open; S.touched = true; form(); }, keep);
       $('suForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
       $('suFix').addEventListener('click', () => { $('suAsk').hidden = true; $('suFn').focus(); });
@@ -165,5 +168,5 @@ window.TXF = (function () {
     return { suggest(name) { if (S.touched || S.done) return; const next = name ? [name] : []; if (next.join() === S.pick.join()) return; keep(); S.pick = next; form(); } };
   }
 
-  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, sorry, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
+  return { esc, slug, kept, via, tag, from, call, cleanName, nameMiss, initials, nzMobile, MOBILE_BAD, PAUSED, sorry, reach, setStamp, freshStamp, entries, plainWords, findWords, andList, picker, signup };
 })();

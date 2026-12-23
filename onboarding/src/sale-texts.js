@@ -1,6 +1,7 @@
 // The sale texts' own page (078, onboarding/TEXT-SIGNUP-PLAN.md): sale-texts/. Everything it shows and checks comes from the shared form
 // (sale-texts-form.js); the suburbs, the words, the stamp and whether texts are on come from the sales-report edge function ("open").
-// A device that already holds a report link is pointed to its own report (the texts card is there), never a second sign-up. Texts off or
+// A device that already holds a link of ours is pointed to it (the texts are changed or stopped there), never a second sign-up. It may be a
+// sales report's or a sale texts' only: this page doesn't know, so it says nothing of either. Texts off or
 // held: it says so and points to the emailed report, and nothing is kept.
 (function () {
   'use strict';
@@ -13,7 +14,7 @@
   async function start() {
     if (X.kept.get()) {
       $('sample').hidden = true;
-      shown(`<h2>You already have your sales report</h2><p>It's kept on this device. Turn your texts on there, or change your suburbs, under "Know the moment a home sells near you".</p>${report('Open my sales report')}
+      shown(`<h2>You've signed up on this device already</h2><p>Open your link to turn your texts on or off, or to change your suburbs.</p>${report('Open my link')}
         <p class="small" style="margin:12px 0 0">Not you? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>`);
       $('forget').addEventListener('click', () => { X.kept.set(''); $('sample').hidden = false; box.innerHTML = '<p class="busy" style="padding:0">Loading the suburbs…</p>'; start(); });
       return;
@@ -21,6 +22,8 @@
     const j = await X.call({ action: 'open' });
     if (!j || j.ok !== true) { box.innerHTML = `<p class="err" role="alert">${esc(j && j.reason === 'network' ? 'We couldn\'t load this page. Check your connection and try again.' : X.sorry(j))}</p>${again}`; return; }
     X.setStamp(j.stamp);
+    const r = X.reach((j.look || {}).contact);   // the ways to reach Tim that are public now; none, no line
+    if (r) { $('askTim').innerHTML = `Thinking about your own home? Ask ${esc((((j.look || {}).contact || {}).name || 'Tim').split(' ')[0])} for a free appraisal: ${r}.`; $('askTim').hidden = false; }
     const c = (j.look || {}).contact || {}, T = j.texts || {}, n = j.suburbs || {}, E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
     $('foot').textContent = 'Free, from ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? '. ' + c.licence.replace(/\.$/, '') : '') + '.';
     if (T.on !== true || !T.ask || !T.ask.button || !E.length) return paused();

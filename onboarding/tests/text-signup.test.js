@@ -1,5 +1,5 @@
 // The sale texts' own sign-up in the browser (078, onboarding/TEXT-SIGNUP-PLAN.md): the page sale-texts/index.html, the panel on the public
-// Dunedin Sales Report, the card at the top of a report just opened from a text, and dunnerstunner.co.nz/texts (front/texts/), all built
+// Dunedin Sales Report, the pages a text's link opens (second part), and dunnerstunner.co.nz/texts (front/texts/), all built
 // files against a fake sales-report edge function with invented suburbs, names and mobiles. No text or email is ever sent.
 // Checks: the page (the words the database keeps, the picker short until tapped, "Choose as many as you like", the example text, no price
 // anywhere, the share tags and picture); what is checked before anything is sent (a suburb, both names in full, the initials question, a
@@ -8,7 +8,11 @@
 // the tap, nothing kept, with the way to the emailed report; ?from= kept through a reload; a device that holds a report link is sent to
 // its report and never signs up twice; the panel (the suburb looked at chosen to start with, gone once the emailed form is sent, absent
 // while texts are off, on an older door, and on a device with a link); the report's market update hidden for someone with no email; the
-// forwarding page. 390 px and 360 px with no sideways scroll, light, dark and fun, readable contrast. Pictures: tests/out/text_signup_*.
+// forwarding page. The pages a text opens: one home with its price and photo, a text of several (the others by address only), "Your texts are
+// on" (change, stop, back on, paused, a number that stopped, a home gone since), "Would you like to see more?" straight to the report when the
+// email is proven, else the email step and "Check your email" (send again, a different email, refusals); a reload of each shows it again, Back
+// works, the code is never in the address; a kept link with no report behind it opens "Your texts are on"; an emailed link that is closed
+// leaves the link kept before it; a shared device's own report link is not lost; the free appraisal line, one tap. 390 px and 360 px with no sideways scroll, light, dark and fun, readable contrast. Pictures: tests/out/text_signup_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const pageT = read('sale-texts/index.html'), pageR = read('sales-report/index.html'), pageF = read('front/texts/index.html');
@@ -22,20 +26,37 @@ const NAMES = ['Rbvale', 'Saint Rbclair', 'Rbhill', 'Rbdale'].concat(Array.from(
 const counts = Object.fromEntries(NAMES.map((n, i) => [n, 3 + i])), groups = [{ name: 'Rbhill suburbs', suburbs: ['Rbdale', 'Rbhill'] }];
 const rows = NAMES.flatMap((n, k) => [0, 1, 2].map(i => [`00000000-0000-4000-8000-${String(k * 3 + i + 1).padStart(12, '0')}`, `${i + 1} Rb${k} Street`, n, day(5 + i * 20), 500000 + k * 9000 + i * 20000, 3, 110, 500, 20, 0]));
 const look = { header: null, review: null, contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', about: { heading: 'About Rb', body: 'Rb has sold homes for years.' } } };
-const ASK = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see it in your report.', button: 'Text me when a home sells',
+const ASK = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see the home and its price.', button: 'Text me when a home sells',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
+// what a text's link gives (the fake door keeps the database's wall: nothing but this to someone with no proven email)
+const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code-0001', one: 'Rb_code-0002', first: 'Rb_code-0003', gone: 'Rb_code-0004', call: 'Rb_code-0005', older: 'Rb_code-0006', nophoto: 'Rb_code-0008' };
+const HOME = [rows[0][0], '12 Sample Street', 'Rbvale', day(5), 685000, 3, 120, 506, 24, 2];
+const OTHERS = [{ address: '4 Sample Lane', suburb: 'Rbvale' }, { address: '9 Example Road', suburb: 'Rbvale' }];
+const PIC = 'https://rbpics.example.com/';
+let wall, mailed, busyOnce, mail;
 let calls = [], texts, reply, tx, more, stampN = 0;
-const fresh = () => { calls = []; texts = { on: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
+const fresh = () => { wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
   tx = { on: true, ask: ASK, state: 'on', suburb: 'Rbvale', suburbs: ['Rbvale', 'Saint Rbclair'], mobile: '029 9999 0001', checked: true, call_checked: true }; };
 function fake(b) {
   calls.push(Object.assign({ at: Date.now() }, b));
   if (b.action === 'open') return Object.assign({ ok: true, from: day(365), to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, stamp: String(1797539305950 + stampN++) + '.e8baebe4a3031e63d863a6229527794b' }, texts ? { texts } : {});
   if (b.action === 'text_signup') return reply;
   if (b.action === 'signup') return { ok: true };
-  if (b.action === 'text_open') return b.code === 'Rb_code-0001' ? { ok: true, token: TOK, suburb: 'Rbvale' } : { ok: false, reason: 'closed' };
-  if (b.action === 'texts') { if (b.stop) tx = Object.assign({}, tx, { state: 'stopped', checked: false }); else tx = Object.assign({}, tx, { suburbs: b.suburbs, suburb: b.suburbs[0] }); return { ok: true, texts: tx }; }
-  if (b.action === 'report') return b.token === TOK ? { ok: true, first_name: 'Robin', from: day(365), to: today, rows, groups, look, more, consent_ask: { button: 'Yes, send me the update', note: 'By email.' }, texts: tx } : { ok: false, reason: 'closed' };
-  if (b.action === 'photos') return { ok: true, photos: {} };
+  const own = { first_name: 'Robin', texts: tx, suburbs: counts, groups, look: { contact: look.contact }, more };
+  if (b.action === 'text_open') {
+    const k = Object.keys(CODES).find(x => CODES[x] === b.code); if (!k) return { ok: false, reason: 'closed' };
+    if (busyOnce) { busyOnce = busyOnce === 2 ? true : false; return { ok: false, reason: 'busy' }; }
+    if (k === 'older') return { ok: true, token: TOK, suburb: 'Rbvale' };
+    const view = k === 'first' || k === 'gone' || (k === 'call' && wall) ? 'on' : k === 'call' ? 'report' : 'home';
+    return Object.assign({ ok: true, token: TOK, suburb: 'Rbvale', view, open: !wall, gone: k === 'gone', home: view === 'home' ? k === 'nophoto' ? HOME.slice(0, 9).concat(0) : HOME : null, others: k === 'several' ? OTHERS : [] }, own);
+  }
+  if (b.action === 'text_email') return !wall ? { ok: true, open: true } : mail;
+  if (b.action === 'texts') { if (b.stop) tx = Object.assign({}, tx, { state: 'stopped', checked: false }); else tx = Object.assign({}, tx, { state: 'on', suburbs: b.suburbs, suburb: b.suburbs[0] }); return { ok: true, texts: tx }; }
+  if (b.action === 'report' && b.token === TOK && wall) return Object.assign({ ok: true, limited: true, from: day(365), to: today }, own);
+  if (b.action === 'report' && b.token === ETOK && !mailed) return { ok: false, reason: 'closed' };
+  if (b.action === 'report') return b.token === TOK || b.token === ETOK || b.token === OTHER ? { ok: true, first_name: b.token === OTHER ? 'Otherby' : 'Robin', from: day(365), to: today, rows, groups, look, more, consent_ask: { button: 'Yes, send me the update', note: 'By email.' }, texts: tx } : { ok: false, reason: 'closed' };
+  if (b.action === 'more') { more = Object.assign({}, more, b.call ? { call: true } : {}); return { ok: true, more, mobile: { checked: true, mobile: '029 9999 0001' } }; }
+  if (b.action === 'photos') return { ok: true, photos: Object.fromEntries((b.ids || []).filter(i => i === HOME[0]).map(i => [i, [PIC + 'a.svg', PIC + 'b.svg']])) };
   return { error: 'Bad request' };
 }
 
@@ -74,6 +95,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       if (o.down) return r.abort();
       return r.fulfill({ status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, h), body: JSON.stringify(fake(JSON.parse(r.request().postData() || '{}'))) });
     });
+    await ctx.route(PIC + '**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><path fill="#bcd6df" d="M0 0h300v200H0z"/><path fill="#8fae86" d="M0 142q80-26 160-8t140-10v76H0z"/><path fill="#f5efe4" d="M85 92h130v66H85z"/><path fill="#a5513f" d="M72 94l78-46 78 46z"/></svg>' }));
     const p = await ctx.newPage(), perr = []; p.on('pageerror', e => perr.push(String(e)));
     if (o.token || o.fun) await p.addInitScript(([t, f]) => { try { if (t && !sessionStorage.getItem('once')) { localStorage.setItem('mreSalesReport', t); sessionStorage.setItem('once', '1'); } if (f) localStorage.setItem('ds-look', 'fun'); } catch (e) { } }, [o.token || '', !!o.fun]);
     await p.goto(url);
@@ -121,6 +143,9 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     let t = await words(p);
     expect(t.includes(ASK.heading) && t.includes(ASK.line) && t.includes(ASK.words) && (await p.textContent('#suGo')) === ASK.button, 'page: the heading, the line, the button and the consent words are the database\'s own');
     expect(/Choose as many as you like/.test(t) && /What a text looks like/.test(t) && /Reply STOP to end\./.test(t) && !/\$\s?\d/.test(t), 'page: how many to choose, an example text, and no price anywhere');
+    expect(/Just sold in [A-Z][\w ]+: 12 Sample Street\. See the home and its price: \(your link\)/.test(t), 'page: the example text\'s new words');
+    expect(/Thinking about your own home\? Ask Rb for a free appraisal: call or text 021 000 0000, or email rb-agent@example\.com\./.test(t) && (await p.getAttribute('#askTim a', 'href')) === 'tel:0210000000', 'page: the free appraisal line, with the public ways to reach Tim');
+    expect(/Each text has a link to the home and its price\./.test(t) && !/link to the Dunedin Sales Report|in your (sales )?report/.test(t), 'page: nothing promises the report with the text');
     expect(/Free, from Rb Agent, McGuire Real Estate Limited\. Licensed under the REAA 2008 \(RB\)\./.test(t), 'page: who it is from, with the licence line');
     expect(await p.isVisible('#txFind') && !(await p.isVisible('#txList')), 'page: the list of suburbs stays closed until the find box is tapped');
     expect(await p.evaluate(() => { const r = document.querySelector('#suWeb').getBoundingClientRect(); return r.right < 0 || r.width <= 1; }), 'page: the hidden field is out of sight');
@@ -198,7 +223,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     // a device that already holds a report link
     fresh(); ({ ctx, p, perr } = await open(URLT, { token: TOK }));
     await p.waitForSelector('#toReport');
-    expect(/You already have your sales report/.test(await words(p)) && !(await p.$('#suForm')) && !calls.length && (await p.getAttribute('#toReport', 'href')) === '/sales-report/', 'a device with a report link: pointed to the report, no second sign-up');
+    expect(/You've signed up on this device already/.test(await words(p)) && /Open your link to turn your texts on or off, or to change your suburbs\./.test(await words(p)) && !/sales report/i.test(await p.textContent('#box')) && !(await p.$('#suForm')) && !calls.length && (await p.getAttribute('#toReport', 'href')) === '/sales-report/', 'a device with a link of ours: pointed to it, with nothing said of a report it may not open, and no second sign-up');
     await shot(p, 'page_has_link_390');
     await p.click('#forget'); await p.waitForSelector('#suForm');
     expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null && await p.isVisible('#sample'), 'forget this link: the sign-up is there for someone else');
@@ -232,26 +257,122 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     expect(await p.isVisible('#wallForm') && !(await p.$('#suForm')), 'panel: texts off at the tap, the emailed report still there'); await ctx.close();
     // an older door, and a device with a link
     fresh(); texts = null; ({ ctx, p } = await open(URLR)); await p.waitForSelector('#wallForm'); expect(await p.isHidden('#txPanel'), 'panel: none on an older door'); await ctx.close();
-    fresh(); ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#txBox'); expect(!(await p.$('#txPanel')) && !(await p.$('#suForm')), 'panel: never on a device that holds a report link'); 
+    fresh(); wall = false; ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#txBox'); expect(!(await p.$('#txPanel')) && !(await p.$('#suForm')), 'panel: never on a device that holds a report link'); 
     expect(await p.evaluate(() => { const c = document.querySelector('#txCard'), f = document.querySelector('.figs'); return !!(f.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the card keeps its place under the figures on a later visit');
     expect(!/market update/.test(await p.textContent('#moreSteps')), 'no email on file: the monthly email is not offered');
     await ctx.close();
-    fresh(); more.email = true; ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#moreSteps .card'); expect(await p.isVisible('#updYes'), 'with an email it is offered as before'); await ctx.close();
+    fresh(); wall = false; more.email = true; ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#moreSteps .card'); expect(await p.isVisible('#updYes'), 'with an email it is offered as before'); await ctx.close();
     // an old text's link
     fresh(); ({ ctx, p } = await open(URLR + '?s=Rb_code-0009')); await p.waitForSelector('#suForm');
     expect(/That text link has expired\..*For home sale texts, sign up again under it\./.test(await words(p)), 'an old text\'s link: both ways back in'); await ctx.close();
 
-    // ── the tap: the report opens with the texts said first ──
-    for (const [lk, scheme] of [['elegant', 'light'], ['elegant', 'dark'], ['fun', 'light']]) {
-      fresh(); ({ ctx, p, perr } = await open(URLR + '?s=Rb_code-0001', { scheme, fun: lk === 'fun' })); await p.waitForSelector('#txBox');
-      t = await p.textContent('#txBox');
-      expect(/Texts on for Rbvale and Saint Rbclair\./.test(t) && /Your sales report is open too: every home sold in the past year, with prices\./.test(t) && await p.isVisible('#txChange') && await p.isVisible('#txStop'), lk + ' ' + scheme + ', the tap: what is on, and the ways to change it: ' + t);
-      expect(await p.evaluate(() => { const c = document.querySelector('#txCard'), l = document.querySelector('.lede'); return !!(c.compareDocumentPosition(l) & Node.DOCUMENT_POSITION_FOLLOWING); }) && /in Rbvale/.test(await p.textContent('#h1')) && !/s=Rb_code/.test(p.url()), 'the tap: first on the page, on their suburb, the code out of the address');
-      expect(!(await side(p)), 'the tap: no sideways scroll'); const lc = await lowContrast(p, '#txBox'); expect(!lc.length, lk + ' ' + scheme + ', the tap: readable: ' + lc.join(' | '));
-      await p.screenshot({ path: `text_signup_tap_${lk}_${scheme}_390.png` });
-      if (lk === 'fun') { await p.click('#txChange'); await p.waitForSelector('#txSave'); expect((await p.textContent('#txBox h3')) === ASK.heading, 'the tap: Change suburbs, with its heading'); await p.check('#txList input[value="Rbsub A"]'); await p.click('#txSave'); await p.waitForFunction(() => /Texts on for Rbvale, Saint Rbclair and Rbsub A/.test(document.querySelector('#txBox').textContent)); await p.click('#txStop'); await p.waitForFunction(() => /Texts are off/.test(document.querySelector('#txBox').textContent)); }
-      expect(!perr.length, 'the tap: no page errors: ' + perr.join(' | ')); await ctx.close();
+    // ═══ second part: the pages a text's link opens ═══
+    const go = async (code, o) => { fresh(); if (o && o.set) o.set(); const r = await open(URLR + '?s=' + code, o); await r.p.waitForSelector('#own'); return r; };
+    const view = p => p.getAttribute('#own', 'data-view'), of = a => calls.filter(c => c.action === a), clean = p => !/[?&]s=|Rb_code/.test(p.url());
+    const alone = p => p.evaluate(() => ['.hero', '#reviewBand', '#aboutBand', '#whoBox', '#moreBand', '#pin'].every(s => { const e = document.querySelector(s); return !e || !e.getClientRects().length; }) && !!document.querySelector('footer').getClientRects().length && [...document.querySelectorAll('h1')].filter(h => h.getClientRects().length).length <= 1);
+    const looks = [['elegant', 'light'], ['elegant', 'dark'], ['fun', 'light']];
+    // each page in all three looks, at 390 and 360: alone on the page, no sideways scroll, readable, big enough to tap
+    const pages = {
+      home: [CODES.one, async () => { }], several: [CODES.several, async () => { }], on: [CODES.first, async () => { }], gone: [CODES.gone, async () => { }],
+      change: [CODES.first, async p => { await p.click('#txChange'); await p.waitForSelector('#txSave'); }],
+      email: [CODES.one, async p => { await p.click('#seeMore'); await p.waitForSelector('#mailForm'); await p.click('#mailGo'); }],
+      sent: [CODES.one, async p => { await p.click('#seeMore'); await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForSelector('#mailAgain'); }],
+    };
+    for (const [n, [code, to]] of Object.entries(pages)) for (const [lk, scheme] of looks) for (const w of [390, 360, 1280]) {
+      ({ ctx, p, perr } = await go(code, { w, scheme, fun: lk === 'fun' })); const id = `${n}, ${lk} ${scheme} ${w}`;
+      await to(p); if (n === 'home' || n === 'several') await p.waitForSelector('#oneHome img'); await p.evaluate(() => document.fonts.ready);
+      expect(await alone(p) && clean(p), id + ': only this page under the top bar, with the footer, and no code in the address');
+      expect(!(await side(p)), id + ': no sideways scroll'); const lc = await lowContrast(p, '#own'); expect(!lc.length, id + ': readable: ' + lc.join(' | '));
+      expect(await p.evaluate(() => [...document.querySelectorAll('#own button, #own input:not([type=checkbox])')].filter(e => e.getClientRects().length).every(e => e.getBoundingClientRect().height >= 39.5)), id + ': big enough to tap');
+      if (w !== 360) await p.screenshot({ path: `text_signup_open_${n}_${lk}_${scheme}_${w}.png`, fullPage: true });
+      expect(!perr.length, id + ': no page errors: ' + perr.join(' | ')); await ctx.close();
     }
+
+    // one home: what it says, its photos, a reload
+    ({ ctx, p, perr } = await go(CODES.one)); await p.waitForSelector('#oneHome img');
+    t = (await p.innerText('#own')).replace(/\s+/g, ' ');
+    expect(/^Just sold in Rbvale 12 Sample Street, Rbvale \$685,000 Sold /.test(t) && /Bedrooms 3 Floor 120 m² Land 506 m² Time to sell 24 days/.test(t) && /Would you like to see more\? Every home sold in Rbvale in the past year, with prices\. The rest of Dunedin too\. Yes, show me more/.test(t) && /Thinking about your own home\? Ask Rb for a free appraisal/.test(t), 'one home: its words: ' + t);
+    expect(of('photos').length === 1 && of('photos')[0].ids.join() === HOME[0] && of('photos')[0].token === TOK && of('photos')[0].suburb === 'rbvale' && !of('report').length, 'one home: its own photo is asked for and the report is not');
+    await p.click('#oneHome .ph'); await p.waitForFunction(() => { const l = document.querySelector('.lbx'); return l && !l.hidden && /12 Sample Street, \$685,000, sold/.test(l.textContent); }); await p.keyboard.press('Escape');
+    await p.reload(); await p.waitForSelector('#oneHome img'); expect(await view(p) === 'home' && /12 Sample Street, Rbvale/.test(await p.textContent('#oneHome')) && clean(p) && of('text_open').length === 2, 'one home: a reload shows the same home');
+    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && await p.evaluate(() => !JSON.stringify(localStorage).includes('Rb_code')), 'one home: the link is kept on the device, the code is not');
+    // see more, with no proven email: the email step
+    await p.click('#seeMore'); await p.waitForSelector('#mailForm');
+    expect(/Where should we send your report\?/.test(await p.textContent('#own h1')) && /Every home sold in Rbvale and across Dunedin in the past year, with prices\./.test(await p.textContent('.lede')) && /Your link arrives by email\. We already have your name and mobile\./.test(await p.textContent('#mailForm')) && (await p.$$('#mailForm input')).length === 1 && await p.evaluate(() => document.activeElement.tagName) === 'H1', 'the email step: one field');
+    await p.reload(); await p.waitForSelector('#mailForm'); expect(await view(p) === 'email', 'the email step: a reload shows it again');
+    await p.goBack(); await p.waitForSelector('#oneHome'); expect(await view(p) === 'home', 'the email step: Back shows the home'); await p.goForward(); await p.waitForSelector('#mailForm');
+    for (const bad of ['', 'nope', 'a@example.com, b@example.com']) { await p.fill('#mailEm', bad); await p.click('#mailGo'); expect(await p.textContent('#mailErr') === 'Please check your email address' && await p.isVisible('#mailErr') && !of('text_email').length, 'the email step: checked before anything is sent: ' + bad); }
+    for (const [r, words2] of [[{ ok: false, reason: 'too_many_emails' }, /the most we send in a day/], [{ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." }, /couldn't send the email/]]) { mail = r; await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForFunction(() => !document.querySelector('#mailErr').hidden && !document.querySelector('#mailGo').disabled); expect(words2.test(await p.textContent('#mailErr')) && await p.inputValue('#mailEm') === 'rb-robin@example.com', 'the email step: refused, said plainly, the typing kept'); }
+    mail = { ok: true }; calls = []; await p.click('#mailGo'); await p.waitForSelector('#mailAgain');
+    expect(JSON.stringify(Object.keys(of('text_email')[0]).sort()) === '["action","at","email","token"]' && of('text_email')[0].token === TOK && of('text_email')[0].email === 'rb-robin@example.com', 'the email step: the link and the email only');
+    t = await p.innerText('#own'); expect(/Check your email, Robin/.test(t) && /sent your link to rb-robin@example\.com/.test(t) && /spam or promotions/.test(t), 'check your email: ' + t);
+    await p.click('#mailAgain'); await p.waitForFunction(() => /Sent again\./.test(document.querySelector('#mailMsg').textContent)); expect(of('text_email').length === 2, 'check your email: sent again');
+    await p.reload(); await p.waitForSelector('#mailAgain'); expect(/rb-robin@example\.com/.test(await p.textContent('#own')), 'check your email: a reload shows it again');
+    await p.click('#mailOther'); await p.waitForSelector('#mailForm'); expect(await p.inputValue('#mailEm') === 'rb-robin@example.com', 'a different email: the field again, to correct');
+    // opened on another device meanwhile: this one goes straight to the report
+    wall = false; await p.click('#mailGo'); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && await p.isVisible('.hero') && !(await p.$('#own')), 'proven on another device meanwhile: the report');
+    expect(!perr.length, 'one home and the email step: no page errors: ' + perr.join(' | ')); await ctx.close();
+
+    // the emailed link: opened on the phone, and on another device
+    fresh(); mailed = true; wall = false; more.email = true; tx = Object.assign({}, tx, { mobile: null, call_mobile: null, hidden: true });
+    ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('.figs');
+    expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === ETOK && !/#r=/.test(p.url()) && !/null|undefined/.test(await p.innerText('#main')), 'the emailed link: the report, kept on that device, with no mobile shown');
+    await p.waitForSelector('#callMe'); await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').textContent)); expect(of('more').length === 1 && of('more')[0].mobile === undefined, 'the emailed link: asked to call with the mobile checked by text'); expect(!perr.length, 'the emailed link: ' + perr.join(' | ')); await ctx.close();
+    // closed (another email was asked for since): the link this device held is put back, and says so
+    fresh(); ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK, { token: TOK })); await p.waitForSelector('#own');
+    expect(await view(p) === 'on' && /That emailed link isn't working any more\. You can ask for a new one below\./.test(await p.textContent('#own')) && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK, 'a closed emailed link: the phone\'s own link is not lost'); await ctx.close();
+    fresh(); ({ ctx, p } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('#wallForm'); expect(/isn't working any more/.test(await words(p)) && await p.isVisible('.hero') && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null, 'a closed emailed link on a new device: the open page, as before'); await ctx.close();
+
+    // several homes: the first in full, the others by address, one tap for more
+    ({ ctx, p, perr } = await go(CODES.several)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
+    expect(/12 Sample Street, Rbvale \$685,000/.test(t) && /2 more sold in Rbvale 4 Sample Lane 9 Example Road See these and more/.test(t) && !/Would you like to see more/.test(t) && (t.match(/\$/g) || []).length === 1, 'several homes: one price on the page: ' + t);
+    await p.click('#seeMore'); await p.waitForSelector('#mailForm'); await ctx.close();
+    fresh(); OTHERS.push(...Array.from({ length: 7 }, (_, i) => ({ address: (i + 20) + ' Sample Street', suburb: i ? 'Rbhill' : 'Rbdale' })));
+    ({ ctx, p } = await open(URLR + '?s=' + CODES.several)); await p.waitForSelector('#others'); t = await p.innerText('#others'); expect(/^9 more sold\n/.test(t) && /4 Sample Lane, Rbvale\n9 Example Road, Rbvale\n20 Sample Street, Rbdale/.test(t) && /and 3 more/.test(t) && !(await side(p)), 'many homes in several suburbs: each says which, six named: ' + t); OTHERS.length = 2; await ctx.close();
+    ({ ctx, p } = await go(CODES.nophoto)); await p.waitForFunction(() => /No photo/.test(document.querySelector('#oneHome').textContent)); await ctx.close();
+
+    // a proven email: the same page for everyone, then the report at once, on that suburb; Back shows the home again
+    ({ ctx, p, perr } = await go(CODES.one, { set: () => { wall = false; more.email = true; } })); expect(await view(p) === 'home' && !of('report').length, 'a proven email: the one-home page too');
+    await p.click('#seeMore'); await p.waitForSelector('.figs'); expect(/A year of home sales in Rbvale/.test(await p.textContent('#h1')) && /#rbvale$/.test(p.url()) && await p.isVisible('.hero') && await p.isVisible('#moreSteps') && !of('text_email').length && await p.title() === 'Dunedin Sales Report · McGuire Real Estate', 'a proven email: "Yes, show me more" opens the report at once, on that suburb');
+    expect(await p.evaluate(() => { const c = document.querySelector('#txCard'), f = document.querySelector('.figs'); return !!(f.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the report: the texts card in its usual place');
+    await p.goBack(); await p.waitForSelector('#oneHome'); expect(await view(p) === 'home' && await alone(p), 'Back from the report: the home again'); await p.goForward(); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')), 'and forward to the report');
+    await p.reload(); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && !perr.length, 'a reload of the report stays on it: ' + perr.join(' | ')); await ctx.close();
+    ({ ctx, p } = { ctx: null, p: null }); fresh(); wall = false; ({ ctx, p } = await open(URLR + '?s=' + CODES.call)); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && clean(p), 'a call text\'s link: their report'); await ctx.close();
+    fresh(); wall = false; ({ ctx, p } = await open(URLR + '?s=' + CODES.older)); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && clean(p), 'an older door (no page named): the report, as before'); await ctx.close();
+
+    // "Your texts are on"
+    ({ ctx, p, perr } = await go(CODES.first)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
+    expect(await view(p) === 'on' && /^Your texts are on, Robin We'll text you when a home sells in Rbvale or Saint Rbclair\. Each text opens that home, with its price\. Change suburbs Stop texts Would you like to see more\?/.test(t) && !/isn't on our list/.test(t) && !(await p.$('#forget')), 'texts on: ' + t);
+    await p.click('#txChange'); await p.waitForSelector('#txSave'); expect((await picked(p)).join() === 'Rbvale,Saint Rbclair', 'change suburbs: theirs are chosen');
+    await p.click('#txClear'); await p.click('#txSave'); expect(/at least one suburb/.test(await p.textContent('#txErr')) && !of('texts').length, 'change suburbs: at least one');
+    await p.check('#txList input[value="Rbsub A"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave'); await p.waitForFunction(() => /sells in Rbsub A or Rbhill suburbs\./.test(document.querySelector('#own').textContent));
+    expect(of('texts')[0].suburbs.join() === 'Rbsub A,Rbhill suburbs' && of('texts')[0].mobile === '' && of('texts')[0].token === TOK, 'change suburbs: saved');
+    await p.click('#txStop'); await p.waitForSelector('#txStart'); t = await p.innerText('#own'); expect(/Your texts are off, Robin/.test(t) && t.includes('For Rbsub A and Rbhill suburbs. ' + ASK.words) && await p.isVisible('#seeMore'), 'stopped: off, and how to turn them back on, with the consent words: ' + t);
+    await shot(p, 'open_off_390'); await p.click('#txStart'); await p.waitForSelector('#txStop'); expect(of('texts').length === 3 && of('texts')[2].suburbs.join() === 'Rbsub A,Rbhill suburbs', 'and back on');
+    await p.click('#txChange'); await p.click('#txCancel'); expect(await p.isVisible('#txStop') && of('texts').length === 3, 'cancel: nothing changed');
+    // the free appraisal line: one tap, the same call
+    await p.click('#invGo'); await p.waitForFunction(() => /Thanks\. Rb will call you soon\./.test(document.querySelector('#own').textContent)); expect(of('more').length === 1 && JSON.stringify(Object.assign({}, of('more')[0], { at: 0 })) === JSON.stringify({ at: 0, action: 'more', token: TOK, call: true, about: 'appraisal' }) && !(await p.$('#invGo')), 'the appraisal line: one tap, one call: ' + JSON.stringify(of('more')));
+    expect(!perr.length, 'texts on: no page errors: ' + perr.join(' | ')); await ctx.close();
+    for (const [n, set, want, no] of [['asked already', () => { more.call = true; }, /Thanks\. Rb will call you soon\./, '#invGo'], ['no lead left', () => { more.off = true; }, /Ask Rb for a free appraisal: call or text 021 000 0000, or email rb-agent@example\.com\./, '#invGo'],
+      ['texts paused', () => { tx.on = false; }, /Your texts are paused, Robin\s+Texts are paused for everyone just now\. Yours for Rbvale and Saint Rbclair start again by themselves\./, '#txChange'],
+      ['a number that stopped', () => { tx.state = 'stopped'; tx.number_stopped = true; }, /Your number asked us to stop texting it\. To turn your texts back on, call or text 021 000 0000/, '#txStart'],
+      ['the home gone since', null, /Sorry, that home isn't on our list any more, so we can't show it\.\s+Your texts are on, Robin/, '#oneHome']]) {
+      ({ ctx, p, perr } = await go(n === 'the home gone since' ? CODES.gone : CODES.first, { set })); t = await p.innerText('#own'); expect(want.test(t) && !(await p.$(no)) && await p.isVisible('#seeMore') && !perr.length, n + ': ' + t); await ctx.close();
+    }
+
+    // a device that keeps a link with no report behind it opens /sales-report/
+    fresh(); ({ ctx, p, perr } = await open(URLR, { token: TOK })); await p.waitForSelector('#own');
+    expect(await view(p) === 'on' && await alone(p) && await p.isVisible('#seeMore') && await p.isVisible('#forget') && !of('photos').length && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK, 'a kept link, texts only: "Your texts are on", not an error and not the public page');
+    await p.click('#seeMore'); await p.waitForSelector('#mailForm'); await p.goBack(); await p.waitForFunction(() => document.querySelector('#own').dataset.view === 'on'); await p.goForward(); await p.waitForSelector('#mailForm'); await p.reload(); await p.waitForSelector('#mailForm');
+    wall = false; await p.reload(); await p.waitForSelector('.figs'); expect(!perr.length, 'and once the email is proven, a reload opens the report: ' + perr.join(' | ')); await ctx.close();
+    fresh(); ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#forget'); await p.click('#forget'); await p.waitForSelector('#wallForm'); expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null && await p.isVisible('.hero'), 'forget this link: the open page'); await ctx.close();
+    // a device that already keeps someone's report link: a text's link shows its home and doesn't take that link away
+    ({ ctx, p } = await go(CODES.one, { token: OTHER })); expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === OTHER && of('photos')[0].token === TOK, 'a report link already kept is not replaced by one with no report');
+    await p.goto('about:blank'); await p.goto(URLR); await p.waitForSelector('.figs'); expect(/Hi Otherby/.test(await words(p)), 'and it still opens its own report'); await ctx.close();
+    // busy for a moment, no signal, a code that isn't live
+    fresh(); busyOnce = true; ({ ctx, p } = await open(URLR + '?s=' + CODES.one)); await p.waitForSelector('#oneHome'); expect(of('text_open').length === 2, 'busy for a moment: tried once more by itself'); await ctx.close();
+    fresh(); busyOnce = 2; ({ ctx, p } = await open(URLR + '?s=' + CODES.one)); await p.waitForSelector('#main .err'); expect(/busy for a moment/.test(await words(p)) && clean(p) && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null, 'still busy: said so'); await p.click('#main button'); await p.waitForSelector('#oneHome'); await ctx.close();
+    fresh(); ({ ctx, p } = await open(URLR + '?s=Rb_code-0009', { token: TOK })); await p.waitForSelector('#own'); expect(await view(p) === 'on', 'an old text\'s link on a device with a link: that link\'s own page'); await ctx.close();
 
     // ── every look: the page and the panel, no sideways scroll, readable ──
     for (const w of [390, 360, 1280]) for (const [lk, scheme] of [['elegant', 'light'], ['elegant', 'dark'], ['fun', 'light'], ['fun', 'dark']]) {
