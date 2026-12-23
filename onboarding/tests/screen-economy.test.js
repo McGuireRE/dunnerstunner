@@ -144,11 +144,11 @@ const out = {}; const errs = [];
         h2: Array.from(m.querySelectorAll('h2')).filter(vis).map(h => h.textContent.trim()), limitsShown: /up to 25 MB each/.test(m.innerText), dwellhub: !!Array.from(m.querySelectorAll('#repo h3')).find(h => /^Property file for DwellHub/.test(h.textContent) && h.querySelector('.qm')),
         h: Math.round(m.querySelector('.pf-page').getBoundingClientRect().height), rowH: Math.max(...Array.from(m.querySelectorAll('.pfold:not([open])')).map(f => Math.round(f.getBoundingClientRect().height))) }; });
     o.folds = await folds(); await shot(p, `property_${scheme}`);
-    expect(!o.pf.strip && /^On the market Stop 7 of 9 · since /.test(o.pf.stage) && o.pf.move && o.pf.next, scheme + ' property file: one stage line with Move to, and the next step open: ' + JSON.stringify(o.pf));
+    expect(!o.pf.strip && /^On the market since /.test(o.pf.stage) && o.pf.move && o.pf.next, scheme + ' property file: one stage line with Move to, and the next step open: ' + JSON.stringify(o.pf));
     expect(JSON.stringify(o.pf.chips) === JSON.stringify(['Selling', 'Property', 'Owners', 'Disclosures', 'Files']) && !o.pf.h2.length && !o.pf.limitsShown && o.pf.dwellhub, scheme + ' property file: jump chips, no long headings or explanations: ' + JSON.stringify(o.pf));
     expect(JSON.stringify(o.folds.map(f => f[0])) === JSON.stringify(['tl', 'fv', 'apr', 'off', 'forms', 'prop', 'own', 'insp', 'cr', 'files', 'stage', 'hist']) && o.folds.every(f => f[3] === (f[0] === 'prop')), scheme + ' property file: every tile folds, only Property open: ' + JSON.stringify(o.folds));
     const ff = Object.fromEntries(o.folds.map(f => [f[0], f]));
-    expect(ff.off[2] === 'Form off · no offers' && ff.own[2] === 'Onie' && ff.insp[2] === 'Started, not finished' && ff.cr[2] === 'Not looked up' && ff.files[2] === 'None yet' && /^Stop 7 of 9/.test(ff.stage[2]) && ff.hist[2] === 'Agreement countersigned' && ff.forms[2] === '0 of 1 signed', scheme + ' property file: each folded line carries its key fact: ' + JSON.stringify(o.folds));
+    expect(ff.off[2] === 'Form off · no offers' && ff.own[2] === 'Onie' && ff.insp[2] === 'Started, not finished' && ff.cr[2] === 'Not looked up' && ff.files[2] === 'None yet' && ff.stage[1] === 'Stage' && ff.stage[2] === 'On the market' && ff.hist[2] === 'Agreement countersigned' && ff.forms[2] === '0 of 1 signed', scheme + ' property file: each folded line carries its key fact: ' + JSON.stringify(o.folds));
     expect(ff.prop[4] && ff.cr[4] && ff.files[4], scheme + ' property file: explanations sit on the folded lines: ' + JSON.stringify(o.folds));
     expect(o.pf.h <= 844 * 1.8 && o.pf.rowH <= 60, scheme + ' property file: under two phone screens (it was 6.6), one line per folded tile: ' + JSON.stringify([o.pf.h, o.pf.rowH]));
     // a question mark on a folded line opens its balloon, not the tile
@@ -162,7 +162,7 @@ const out = {}; const errs = [];
     expect(JSON.stringify(o.moves) === JSON.stringify(['Under offer', 'Sold', 'Withdraw it']), scheme + ' Move to opens the stage tile with its moves: ' + JSON.stringify(o.moves));
     await p.click('#pf-stage [data-stg="under_offer"]'); await wait(p, 200); await p.click('#stgYes'); await wait(p, 1200);
     o.afterMove = await p.evaluate(() => ({ stage: document.querySelector('.pf-stage').innerText.replace(/\s+/g, ' '), open: Array.from(document.querySelectorAll('.pfold[open]')).map(f => f.dataset.pfold) }));
-    expect(/^Under offer Stop 8 of 9/.test(o.afterMove.stage) && JSON.stringify(o.afterMove.open) === JSON.stringify(['prop', 'files', 'stage']), scheme + ' after a move the stage line follows and the open tiles stay open: ' + JSON.stringify(o.afterMove));
+    expect(/^Under offer since /.test(o.afterMove.stage) && JSON.stringify(o.afterMove.open) === JSON.stringify(['prop', 'files', 'stage']), scheme + ' after a move the stage line follows and the open tiles stay open: ' + JSON.stringify(o.afterMove));
     // a link to a part of the file opens that part
     await open(p, 'properties/P1/offers', 1100); expect(await p.$eval('#pf-off', f => f.open) && !(await side(p)), scheme + ' the offers link opens the Offers tile');
     // the facts once, in two columns: the profile's value where it has one, else the file's own; empty ones on one line
@@ -178,7 +178,7 @@ const out = {}; const errs = [];
     o.p2 = await p.evaluate(() => ({ edit: document.getElementById('pfEdit').open, save: document.getElementById('pfSave').offsetParent !== null, stage: document.querySelector('.pf-stage').innerText.replace(/\s+/g, ' '), move: !!document.getElementById('pfMove') }));
     await p.fill('#pfd_pBed', '4'); await p.click('#pfSave'); await wait(p, 1200);
     o.p2after = await p.evaluate(() => ({ bed: JSON.parse(localStorage.getItem('mockdb')).properties.find(r => r.id === 'P2').description.pBed, cell: (document.querySelector('#pfProfile [data-prof="pBed"] .v') || {}).textContent || '', edit: document.getElementById('pfEdit').open }));
-    expect(o.p2.edit && o.p2.save && !o.p2.move && /^Questionnaire Stop 2 of 9/.test(o.p2.stage), scheme + ' a new property: the form is open (nothing to show yet), no Move to: ' + JSON.stringify(o.p2));
+    expect(o.p2.edit && o.p2.save && !o.p2.move && /^Questionnaire since /.test(o.p2.stage), scheme + ' a new property: the form is open (nothing to show yet), no Move to: ' + JSON.stringify(o.p2));
     expect(o.p2after.bed === '4' && /^4/.test(o.p2after.cell) && !o.p2after.edit && !(await side(p)), scheme + ' Save keeps what was typed, shows it as a fact and folds the form: ' + JSON.stringify(o.p2after));
     // ── pass 3: the agreement page folds (Tim, 3 December 2026, "yes, let's go") ──
     // the key terms on top, the next step open, every other part on one line with its key fact; a part that needs Tim opens by itself

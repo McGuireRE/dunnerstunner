@@ -1,5 +1,6 @@
 // Phase 3: the journey map. A nine-stop selling pathway drawn as one inline SVG, opened from a Journey button in the
-// vendor's top bar (a panel over the current screen), and shown to Tim as a "Where are they" tile on each property.
+// vendor's top bar (a panel over the current screen). 075: Tim's own road moved from a tile on the property page to his timeline page
+// (timeline-second-pages.test.js), and with a timeline the marker follows its confirmed stage on both.
 // Checks: it fits a phone (390 px) in light and dark mode, the marker follows the property's stage and what the vendor
 // has done, every stop links to a real page or explains itself, the button is on every vendor screen, a person set aside
 // sees nothing, the print version has no personal data unless the vendor is signed in, and colours keep their contrast.
@@ -26,7 +27,9 @@ const ag=(id,pid,status,extra)=>Object.assign({id,ref:'MRE-2026-'+id,address:'x'
 const aperson=(id,a,pos,name,email,user,signed,verified)=>({id,agreement_id:a,position:pos,legal_name:name,pref_name:'',email,phone:'',user_id:user,signed_at:signed||null,id_verified_at:verified||null});
 const pl=(id,pid,status,email,extra)=>Object.assign({id,property_id:pid,address:'x',contact_name:'Jane Smith',contact_email:email,status,appraisal:{method:'Auction',price:'$850,000',start:'',marketing:'',note:''},answers:{},plan:{pairs:[]},created_at:T0,updated_at:T0},extra||{});
 const BASE={agreements:[],agreement_people:[],agreement_events:[],signatures:[],lawyer_links:[],aml_files:[],aml_events:[],email_log:[],cancellation_requests:[],prelistings:[],properties:[],property_people:[],property_documents:[]};
-const seed=(p,db)=>p.evaluate(db=>{localStorage.clear();localStorage.setItem('mockdb',JSON.stringify(db));},Object.assign({},BASE,db));
+// 075: these homes have no timeline to follow (its read gives nothing), so the marker comes from the property's own stage, as before; with a
+// timeline it follows the confirmed stage: timeline-second-pages.test.js
+const seed=(p,db)=>p.evaluate(db=>{localStorage.clear();localStorage.setItem('mockdb',JSON.stringify(db));localStorage.setItem('mockFailRpc','vendor_timeline_read');},Object.assign({},BASE,db));
 const login=async(p,id,email)=>{await p.evaluate(([id,email])=>localStorage.setItem('mocksession',JSON.stringify({user:{id,email}})),[id,email]); await p.goto(URL); await p.waitForTimeout(700);};
 const db=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('mockdb')));
 const edit=(p,fn)=>p.evaluate(s=>{const d=JSON.parse(localStorage.getItem('mockdb')); (new Function('d',s))(d); localStorage.setItem('mockdb',JSON.stringify(d));},fn);
@@ -262,27 +265,11 @@ const world0=(stage,o)=>{ const ver=o.verified?'2026-11-02T00:00:00Z':null, sg=o
   const pdf=fs.readFileSync(path.join(__dirname,'out','journey_print_signedin.pdf')).toString('latin1'); const pages=(pdf.match(/\/Type\s*\/Page[^s]/g)||[]).length; expect(pages===1,'G: the signed-in leaflet is one A4 page (got '+pages+')');
   await ctx.close(); }
 
-// ---------- H. Tim: the "Where are they" tile on the property page ----------
-{ for(const scheme of ['light','dark']){
-    const {ctx,p}=await setup(); await p.emulateMedia({colorScheme:scheme});
-    await p.goto(URL);
-    const tileFor=async(stage,o)=>{ const w=world(stage,o); w.prelistings=[]; await seed(p,w); await login(p,'agent-1','hello@timmcguire.co.nz'); await p.evaluate(()=>{}); await p.click('#navDash'); await p.waitForTimeout(500); await p.click('tr[data-prop="PR1"]'); await p.waitForTimeout(700); };
-    for(const [stage,o,here,done] of [['plan',{},2,[1]],['agreement',{verified:true},4,[1,2,3,5]],['signed',{ag:'signed',signed:true,half:true,verified:true},5,[1,2,3,4]],['live',{ag:'countersigned',signed:true,verified:true},7,[1,2,3,4,5,6]],['withdrawn',{ag:'ended'},0,[]]]){
-      await tileFor(stage,o); await p.click('#jToggle'); await p.waitForTimeout(100);   // on a phone the map is folded until Tim opens it
-      const t=await p.evaluate(()=>{ const tile=document.querySelector('#jTile'); if(!tile) return null; const q=s=>[...tile.querySelectorAll(s)].map(e=>+e.dataset.j); const r=tile.getBoundingClientRect();
-        return {head:tile.querySelector('h3').textContent,here:q('.jstop.here'),done:q('.jstop.done'),interactive:tile.querySelectorAll('.jstop[tabindex],.jgo').length,role:tile.querySelector('svg').getAttribute('role'),text:tile.textContent,w:Math.round(r.width),vw:innerWidth,side:document.documentElement.scrollWidth>innerWidth,svgH:Math.round(tile.querySelector('svg').getBoundingClientRect().height)}; });
-      expect(!!t,'H: '+scheme+' '+stage+': Tim\'s tile is on the property page'); if(!t) continue;
-      expect(t.head==='Where are they','H: the tile is called "Where are they"');
-      expect(here? (t.here.length===1&&t.here[0]===here) : t.here.length===0,`H: ${scheme} ${stage}: Tim's marker at ${here||'none'} (got ${t.here})`);
-      expect(JSON.stringify(t.done)===JSON.stringify(done),`H: ${scheme} ${stage}: ticked ${done} (got ${t.done})`);
-      expect(t.interactive===0&&t.role==='img','H: Tim\'s map is a picture with the list beside it, not a set of links');
-      expect(!t.side&&t.w<=t.vw,'H: '+scheme+' '+stage+': the tile fits 390');
-      expect(t.svgH>300,'H: the map is really drawn');
-      if(stage==='signed') expect(/1 of 2 checked/.test(t.text)&&/Signed by everyone/.test(t.text),'H: Tim\'s tile shows the identity and signing counts');
-      if(here) expect(new RegExp('Stop '+here+' of 9').test(t.text),'H: the tile says which stop');
-    }
-    if(scheme==='dark'){ await p.screenshot({path:path.join(__dirname,'out','journey_h_tim_dark_390.png'),fullPage:true}); } else { await p.screenshot({path:path.join(__dirname,'out','journey_h_tim_light_390.png'),fullPage:true}); }
-    await ctx.close(); } }
+// ---------- H. 075: the tile has left Tim's property page (the road is on his timeline page now); the legal stage tile stays ----------
+{ const {ctx,p}=await setup(); await p.goto(URL); const w=world('live',{ag:'countersigned',signed:true,verified:true}); w.prelistings=[];
+  await seed(p,w); await login(p,'agent-1','hello@timmcguire.co.nz'); await p.click('#navDash'); await p.waitForTimeout(500); await p.click('tr[data-prop="PR1"]'); await p.waitForTimeout(700);
+  const t=await p.evaluate(()=>({tile:!!document.querySelector('#jTile, .jmap'),stage:!!document.querySelector('#stgTile'),tl:!!document.querySelector('#tlCard')}));
+  expect(!t.tile&&t.stage&&t.tl,'H: no map on the property page, the stage tile and the timeline card stay: '+JSON.stringify(t)); await ctx.close(); }
 
 // ---------- I. the stage moves on, so does the map (the panel reads the property fresh each time it opens) ----------
 { const {ctx,p}=await setup();
@@ -374,19 +361,6 @@ const savedStep=async p=>(await db(p)).agreements[0].answers._step;
   const pt=await p.evaluate(()=>document.querySelector('#journey').innerText); expect(!/no page for this stop yet/i.test(pt)&&/On the market/.test(pt),'J5: the print has no "no page yet" sentence');
   await p.emulateMedia({media:'screen'});
   await ctx.close(); }
-{ const {ctx,p}=await setup();   // J6. Tim's tile on a phone: the map and the current stop; the list behind a toggle
-  await p.goto(URL);
-  const w=world('agreement',{}); w.prelistings=[]; await seed(p,w); await login(p,'agent-1','hello@timmcguire.co.nz'); await p.click('#navDash'); await p.waitForTimeout(500); await p.click('tr[data-prop="PR1"]'); await p.waitForTimeout(700);
-  const vis=()=>p.evaluate(()=>({cards:[...document.querySelectorAll('#jListA .jcard')].filter(c=>c.getBoundingClientRect().height>0).length,toggle:(()=>{const b=document.querySelector('#jToggle'); return b&&b.getBoundingClientRect().height>0?b.textContent+'|'+b.getAttribute('aria-expanded'):null})(),owners:Math.round([...document.querySelectorAll('h2')].find(h=>h.textContent==='Owners').getBoundingClientRect().top+scrollY)}));
-  let v=await vis(); out.tileFold=v; expect(v.cards===1&&v.toggle==='Show every stop|false','J6: on a phone the tile shows the current stop only, with a "Show every stop" toggle');
-  const mapH=()=>p.evaluate(()=>document.querySelector('#jTile .jtile-map').getBoundingClientRect().height);
-  expect(await mapH()===0,'J6: on a phone the map is folded too, so Owners stays near the top');
-  await p.click('#jToggle'); await p.waitForTimeout(100); v=await vis(); expect(v.cards===9&&/^Show the current stop only\|true$/.test(v.toggle),'J6: the toggle shows all nine stops');
-  expect(await mapH()>0,'J6: and the map');
-  await p.click('#jToggle'); v=await vis(); expect(v.cards===1,'J6: and folds them again');
-  await p.setViewportSize({width:1024,height:900}); await p.waitForTimeout(150); v=await vis(); expect(v.cards===9&&!v.toggle&&await mapH()>0,'J6: on a wide screen the map and all nine stops show and there is no toggle');
-  await ctx.close(); }
-
 await b.close();
 console.log(JSON.stringify(Object.assign(out,{errs:errs.concat(fail)}),null,1));
 })().catch(e=>{console.log(JSON.stringify({crash:String(e&&e.stack||e),errs:['crash: '+String(e&&e.message||e)]},null,1)); process.exitCode=1;});

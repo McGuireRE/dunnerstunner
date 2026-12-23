@@ -9,7 +9,8 @@ new Function(fs.readFileSync(path.join(__dirname, '..', 'src', 'timeline-core.js
 const T = globalThis.TLC;
 
 // stages and methods
-expect(T.STAGES.map(s => s.name).join(',') === 'Capture,Warm,Appraise,List,Campaign,Negotiate,Conditions,Settle,Re-circle', 'nine stages in order');
+expect(T.STAGES.map(s => s.name).join(',') === 'Capture,Warm,Appraise,Preparation,Campaign,Negotiate,Conditions,Settle,Re-circle', 'nine stages in order');
+expect(T.STAGES[3].n === 4 && T.STAGES[3].key === 'list' && T.SELLER_NAMES[4] === 'Preparation' && T.name(4) === 'Preparation', 'stage 4 keeps its number and key, and is Preparation to Tim and the sellers (075)');
 expect(T.STAGES.filter(s => s.seller).map(s => s.n).join(',') === '3,4,5,6,7,8', 'the seller sees 3 to 8');
 expect(Object.keys(T.METHODS).filter(k => T.METHODS[k].ult).join(',') === 'deadline,auction,tender,timed', 'four ultimatum methods');
 // days

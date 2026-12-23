@@ -27,7 +27,9 @@ const pperson=(id,pid,name,email,user)=>({id,property_id:pid,position:1,legal_na
 const ag=(id,pid,status,extra)=>Object.assign({id,ref:'MRE-2026-'+id,address:'x',property_id:pid,status,config:{appr:'done',ask:'875000',flat:'12000',thr:'250000',pct:'2.95',aml:'Manual',approach:'invited',start:nzDay(-10)},answers:{_step:9,prior:'none'},legal:{choice:'have'},agreement_version:'v3.15-26102026',signed_at:T0,created_at:T0},extra||{});
 const aperson=(id,a,name,email,user)=>({id,agreement_id:a,position:1,legal_name:name,pref_name:'',email,phone:'',user_id:user||null,signed_at:T0,id_verified_at:T0});
 const BASE={agreements:[],agreement_people:[],agreement_events:[],signatures:[],lawyer_links:[],aml_files:[],aml_events:[],email_log:[],cancellation_requests:[],prelistings:[],properties:[],property_people:[],property_documents:[],agreement_variations:[],prior_agency_notices:[],property_events:[]};
-const seed=(p,db)=>p.evaluate(db=>{localStorage.clear();localStorage.setItem('mockdb',JSON.stringify(db));},Object.assign({},BASE,db));
+// 075: these homes have no timeline to follow (its read gives nothing), so the marker comes from the property's own stage, as before; with a
+// timeline it follows the confirmed stage: timeline-second-pages.test.js
+const seed=(p,db)=>p.evaluate(db=>{localStorage.clear();localStorage.setItem('mockdb',JSON.stringify(db));localStorage.setItem('mockFailRpc','vendor_timeline_read');},Object.assign({},BASE,db));
 const login=async(p,id,email)=>{await p.evaluate(([id,email])=>localStorage.setItem('mocksession',JSON.stringify({user:{id,email}})),[id,email]); await p.goto(URL); await p.waitForTimeout(700);};
 const db=p=>p.evaluate(()=>JSON.parse(localStorage.getItem('mockdb')));
 const edit=(p,fn)=>p.evaluate(s=>{const d=JSON.parse(localStorage.getItem('mockdb')); (new Function('d',s))(d); localStorage.setItem('mockdb',JSON.stringify(d));},fn);
@@ -41,7 +43,6 @@ const BAD=/\b(will probably|probably|likely to|expected to|you should expect|wit
 const jinfo=p=>p.evaluate(()=>{ const q=s=>[...document.querySelectorAll('#journey '+s)].map(e=>+e.dataset.j); const ov=document.querySelector('#journey'); return {here:q('.jstop.here'),done:q('.jstop.done'),ahead:q('.jstop.ahead'),pageSide:document.documentElement.scrollWidth>window.innerWidth,ovSide:ov.scrollWidth>ov.clientWidth,text:ov.innerText}; });
 const openJ=async p=>{ await p.click('#journeyBtn'); await p.waitForSelector('#journey:not([hidden]) svg.jmap'); await p.waitForTimeout(250); };
 const closeJ=async p=>{ await p.click('#jClose'); await p.waitForTimeout(150); };
-const tile=p=>p.$eval('#jTile',e=>e.innerText.replace(/\s+/g,' '));
 
 const P1='P1', A1='A1';
 const world=()=>({
@@ -147,7 +148,7 @@ const world=()=>({
     await edit(p,`d.properties[0].stage='${stage}'`);
     await p.evaluate(()=>localStorage.setItem('mocksession',JSON.stringify({user:{id:'v-jane',email:'jane@example.com'}}))); await p.setViewportSize({width:390,height:844}); await p.goto(URL); await p.waitForTimeout(700);
     await openJ(p); const i=await jinfo(p); await closeJ(p); return i; };
-  const timAt=async()=>{ await p.evaluate(()=>localStorage.setItem('mocksession',JSON.stringify({user:{id:'agent-1',email:'hello@timmcguire.co.nz'}}))); await p.setViewportSize({width:1024,height:900}); await p.goto(URL); await p.waitForTimeout(600); await openProp(p,P1); return tile(p); };
+  const timAt=async()=>{ await p.evaluate(()=>localStorage.setItem('mocksession',JSON.stringify({user:{id:'agent-1',email:'hello@timmcguire.co.nz'}}))); await p.setViewportSize({width:1024,height:900}); await p.goto(URL); await p.waitForTimeout(600); await openProp(p,P1); return pill(p); };   // 075: Tim's road is on his timeline page (timeline-second-pages.test.js); the file says its legal stage
   const steps=[['signed',[6],null,null],['live',[7],[1,2,3,4,5,6],'Your property is on the market.'],['under_offer',[8],[1,2,3,4,5,6,7],'Your property is under offer.'],['sold',[9],[1,2,3,4,5,6,7,8],'Your property has sold.'],['settled',[],[1,2,3,4,5,6,7,8,9],'Settlement is done.']];
   for (const [stage,here,done,say] of steps) {
     const i=await vendorAt(stage); out['vendor_'+stage]={here:i.here,done:i.done};
@@ -160,8 +161,7 @@ const world=()=>({
     expect(!BAD.test(i.text)&&!/offer (of|for|at)|\$\d|asking|price/i.test(i.text.replace(/Questions at any stage/,'')),'G: nothing predictive or about offers in the wording at '+stage);
     expect(!/—|–/.test(i.text),'G: no long dashes at '+stage);
     const t=await timAt();
-    if (stage==='settled') expect(/All nine stops are done/.test(t),'G: Tim\'s tile: all nine done once settled');
-    else if (stage!=='signed') expect(new RegExp('Stop '+here[0]+' of 9').test(t),'G: Tim\'s tile follows the same stage ('+stage+'): '+t.slice(0,80));
+    expect(t==={signed:'Signed',live:'On the market',under_offer:'Under offer',sold:'Sold',settled:'Settled'}[stage],'G: Tim\'s file says the same stage ('+stage+'): '+t);
   }
   // an offer that falls through moves the marker back for both
   await edit(p,`d.properties[0].stage='live'; d.agreements[0].status='countersigned'; d.agreements[0].ended_at=null; d.property_events.push({id:99,property_id:'P1',at:'${T0}',actor:'hello@timmcguire.co.nz',kind:'stage_back',detail:{from:'under_offer',to:'live',reason:'Offer fell through, finance declined'}});`);

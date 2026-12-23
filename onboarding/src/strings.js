@@ -68,6 +68,7 @@ window.I18N_STRINGS = {
     "You are here",
     "Here now",
     "Still ahead",
+    "Not done yet",
     "Opens this page.",
     "Shows what happens at this stop.",
     "You have typed something on this page that is not saved yet. If you go to another page it will be lost. Go anyway?"

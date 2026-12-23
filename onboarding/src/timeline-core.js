@@ -2,7 +2,8 @@
 // timeline card, the one-home Gantt, the stage calendar, the seller's view and (later) Pipeline views' all-homes Gantt read the same
 // rules. It knows nothing about the database: the page hands it the rows that agent_timeline_get or vendor_timeline_read return.
 //
-//   TLC.STAGES                  the nine stages: [{ n, key, name, seller }], Capture to Re-circle; the seller sees 3 to 8.
+//   TLC.STAGES                  the nine stages: [{ n, key, name, seller }], Capture to Re-circle; the seller sees 3 to 8.  Stage 4 is
+//                               Preparation (075), the pre-marketing period; its key stays 'list'.
 //   TLC.METHODS                 the sale methods: { key: { name, ult, finish } }; ult (deadline, auction, tender, timed sale) has a
 //                               finish date; a priced sale and one by negotiation never do.
 //   TLC.day helpers             iso(d), parse(iso), add(iso, n), diff(a, b), fmt(iso) "Wed 20 Jan", short(iso) "20 Jan",
@@ -31,9 +32,9 @@
 (function (root) {
   'use strict';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const STAGES = [[1, 'capture', 'Capture'], [2, 'warm', 'Warm'], [3, 'appraise', 'Appraise'], [4, 'list', 'List'], [5, 'campaign', 'Campaign'],
+  const STAGES = [[1, 'capture', 'Capture'], [2, 'warm', 'Warm'], [3, 'appraise', 'Appraise'], [4, 'list', 'Preparation'], [5, 'campaign', 'Campaign'],
     [6, 'negotiate', 'Negotiate'], [7, 'conditions', 'Conditions'], [8, 'settle', 'Settle'], [9, 'recircle', 'Re-circle']].map(([n, key, name]) => ({ n, key, name, seller: n >= 3 && n <= 8 }));
-  const SELLER_NAMES = { 3: 'Appraisal', 4: 'Listing', 5: 'Your campaign', 6: 'Offers', 7: 'Conditions', 8: 'Settlement' };
+  const SELLER_NAMES = { 3: 'Appraisal', 4: 'Preparation', 5: 'Your campaign', 6: 'Offers', 7: 'Conditions', 8: 'Settlement' };
   const METHODS = {
     deadline: { name: 'Deadline', ult: true, finish: 'Deadline for offers' },
     auction: { name: 'Auction', ult: true, finish: 'Auction' },
@@ -138,21 +139,21 @@
 
   /* ── the one-home Gantt ── */
   // m: { stages (rows), current, today, target_kind, target_date, open_ended, method (the running one), lengths, editable, labels }
+  // where the ghosts start: after the last dated stage, or today
+  const ghostsFrom = m => [m.today].concat((m.stages || []).filter(s => s.starts_on || s.ends_on).map(s => s.ends_on || s.starts_on)).filter(ok).sort().slice(-1)[0];
   function range(m) {
     const ds = [m.today]; (m.stages || []).forEach(s => { if (s.starts_on) ds.push(s.starts_on); if (s.ends_on) ds.push(s.ends_on); }); if (m.target_date) ds.push(m.target_date);
     const v = ds.filter(ok).sort(); let a = v[0], b = v[v.length - 1];
     const ghosts = (m.stages || []).filter(s => +s.stage >= 3 && +s.stage > +m.current && !s.starts_on && !s.ends_on && +s.stage !== 9);
-    if (ghosts.length) { const need = ghosts.reduce((t, s) => t + (+s.stage === 6 ? 4 : len(m, +s.stage)), 0); if (diff(a, b) < need + 21) b = add(b, need + 21 - diff(a, b)); }
+    if (ghosts.length) { const need = ghosts.reduce((t, s) => t + (+s.stage === 6 ? 4 : len(m, +s.stage)), 0); if (diff(a, b) < need + 21) b = add(b, need + 21 - diff(a, b));
+      const gx = ghostsFrom(m); if (diff(gx, b) < need) b = add(gx, need); }   // they are drawn one after the other from there: room for the last one too
     if (diff(a, b) < 56) b = add(a, 56);
     a = a.slice(0, 8) + '01'; const e = D(b); b = iso(Date.UTC(e.getUTCFullYear(), e.getUTCMonth() + 1, 1, 12));
     return { from: a, to: b, days: diff(a, b) };
   }
   const pct = (r, d) => Math.max(0, Math.min(100, diff(r.from, d) / r.days * 100));
   function bars(m, r) {
-    const cur = +m.current, out = []; let gx = null;
-    // where the ghosts start: after the last dated stage, or today
-    const dated = (m.stages || []).filter(s => s.starts_on || s.ends_on).map(s => s.ends_on || s.starts_on).sort();
-    gx = [m.today, dated[dated.length - 1]].filter(ok).sort().slice(-1)[0];
+    const cur = +m.current, out = []; let gx = ghostsFrom(m);
     let campEnd = null;
     STAGES.forEach(S => {
       const s = (m.stages || []).find(x => +x.stage === S.n) || { stage: S.n }; const n = S.n;

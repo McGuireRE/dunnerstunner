@@ -1,5 +1,6 @@
 // 073: one timeline per property, Tim's side (job 2(a), Tim 22 December 2026; storyboard screens 1, 2, 3, 5, 7, 8, 9, 10). Against the
-// mock database (its agent_timeline_* functions mirror migrations/073_property_timeline.sql), invented homes and people only (RB homes
+// mock database (its agent_timeline_* functions mirror migrations/073_property_timeline.sql
+// and 075_timeline_preparation.sql: stage 4 is Preparation), invented homes and people only (RB homes
 // in Rbvale, emails at example.com). Covers:
 //   the card on the property file (the nine-part strip, the nine rows, Negotiate "when offers come", Conditions and Settle "set by the
 //   offer", ghosts), the suggestion with Move and Not yet (Not yet hides it until a new sign), Home's Needs you line with Move, every
@@ -84,35 +85,38 @@ let B = null;
   expect(rows.length === 9, 'nine rows: ' + rows.length);
   expect(/^Negotiate when offers come$/.test(rows[5] || ''), 'Negotiate has no date: ' + rows[5]);
   expect(/^Conditions set by the offer$/.test(rows[6] || '') && /^Settle set by the offer$/.test(rows[7] || ''), 'Conditions and Settle wait for the offer: ' + rows[6] + ' / ' + rows[7]);
-  expect((await p.$$('#tlCard .tl-rows li.gh')).length === 5, 'List, Campaign, Negotiate, Conditions and Settle are ghosts (no date yet)');
+  expect((await p.$$('#tlCard .tl-rows li.gh')).length === 5, 'Preparation, Campaign, Negotiate, Conditions and Settle are ghosts (no date yet)');
   expect(/Stage 3 of 9/.test(await txt('#pf-tl > summary')), 'the fold line carries the stage: ' + await txt('#pf-tl > summary'));
   expect(!(await side()), 'the property file with the card: no sideways scroll at 390 px');
   await p.evaluate(() => { const f = document.querySelector('#pf-tl'); if (f) f.open = true; }); await shot('#pf-tl', 'card_light');
 
-  // ── 2. a sign: an agreement drafted. The card suggests List; Not yet hides it until a new sign ──
+  // ── 2. a sign: an agreement drafted belongs to the appraisal, so nothing is suggested; countersigned, the card suggests Preparation;
+  // Not yet hides it until a new sign ──
   await put(`d.agreements.push({ id: '${AG}', ref: 'RB-TL1', property_id: '${P1}', address: '${ADDR}', status: 'draft', config: {}, answers: {}, created_at: '${at(-60).toISOString()}', updated_at: '${at(-60).toISOString()}' });`);
   await p.reload(); await wait(1600);
-  expect(/Move to List\? Agency agreement drafted/.test(await txt('#tlCard .tl-sug')), 'the card suggests List: ' + await txt('#tlCard .tl-sug'));
+  expect((await txt('#tlCard')) && !(await p.$('#tlCard .tl-sug')), 'an agreement drafted at Appraise suggests nothing: ' + await txt('#tlCard .tl-sug'));
+  await put(`const a = d.agreements.find(x => x.id === '${AG}'); a.status = 'countersigned'; a.countersigned_at = '${at(-30).toISOString()}';`); await p.reload(); await wait(1600);
+  expect(/Move to Preparation\? Agency agreement countersigned/.test(await txt('#tlCard .tl-sug')), 'countersigned: the card suggests Preparation: ' + await txt('#tlCard .tl-sug'));
   await p.evaluate(() => { const f = document.querySelector('#pf-tl'); if (f) f.open = true; });
   await tap('#tlCard [data-tlsnooze]'); await wait(600);
-  d = await db(); expect(TL(d).stage === 3 && /^agreement:/.test(TL(d).snoozed || ''), 'Not yet: no move, the sign remembered: ' + TL(d).snoozed);
+  d = await db(); expect(TL(d).stage === 3 && /^countersigned:/.test(TL(d).snoozed || ''), 'Not yet: no move, the sign remembered: ' + TL(d).snoozed);
   expect(!(await p.$('#tlCard .tl-sug')), 'Not yet: the suggestion has gone from the card');
   await p.goto(PB); await wait(1800);
-  expect(!/Move to List\?/.test(await txt('#pNeeds')), 'Not yet: no Needs you line either');
+  expect(!/Move to Preparation\?/.test(await txt('#pNeeds')), 'Not yet: no Needs you line either');
 
-  // ── 3. the timeline page: move to List by hand; going back needs a reason ──
+  // ── 3. the timeline page: move to Preparation by hand; going back needs a reason ──
   await p.goto(PB + 'properties/' + P1 + '/timeline'); await wait(1600);
   expect(/Timeline/.test(await txt('#tlPage h1')) && (await txt('#tlPage .lede')) === ADDR, 'the timeline page opens at its own address');
   expect((await p.$$('#tlG .tlg-row:not(.tlg-axis)')).length === 9, 'the Gantt has nine rows');
-  expect((await p.$$('#tlG .tlg-ghost')).length === 4 && (await p.$$('#tlG .tlg-dot.gh')).length === 1, 'ghosts: List, Campaign, Conditions, Settle, and Negotiate a dashed dot');
+  expect((await p.$$('#tlG .tlg-ghost')).length === 4 && (await p.$$('#tlG .tlg-dot.gh')).length === 1, 'ghosts: Preparation, Campaign, Conditions, Settle, and Negotiate a dashed dot');
   await p.selectOption('#tlTo', '4'); await tap('#tlMoveGo'); await wait(600);
-  d = await db(); expect(TL(d).stage === 4, 'moved to List: ' + TL(d).stage);
+  d = await db(); expect(TL(d).stage === 4, 'moved to Preparation: ' + TL(d).stage);
   let ev = EV(d); expect(ev.length === 1 && ev[0].detail.from === 3 && ev[0].detail.to === 4 && ev[0].detail.direction === 'forward' && ev[0].actor === TIM, 'the move is a property event: ' + JSON.stringify(ev[0]));
-  expect(ST(d, 3).ends_on === day(0) && ST(d, 4).starts_on === day(0) && ST(d, 4).start_confirmed, 'Appraise ends today and List starts today, confirmed');
+  expect(ST(d, 3).ends_on === day(0) && ST(d, 4).starts_on === day(0) && ST(d, 4).start_confirmed, 'Appraise ends today and Preparation starts today, confirmed');
   await p.selectOption('#tlTo', '2'); await tap('#tlMoveGo');
   expect(/Going back needs a reason/.test(await txt('#tlMove')), 'going back with no reason is refused: ' + await txt('#tlMove'));
-  d = await db(); expect(TL(d).stage === 4 && EV(d).length === 1, 'still at List, nothing written');
-  expect(/Appraise to List/.test(await txt('#tlHist')), 'the move shows under Moves');
+  d = await db(); expect(TL(d).stage === 4 && EV(d).length === 1, 'still at Preparation, nothing written');
+  expect(/Appraise to Preparation/.test(await txt('#tlHist')), 'the move shows under Moves');
 
   // ── 4. Plan from a date (screen 9): sold by a date 75 days away, Residential home ──
   const SOLD = day(75);
@@ -130,7 +134,7 @@ let B = null;
   expect(ST(d, 6).starts_on == null && ST(d, 6).ends_on == null, 'Negotiate still has no date');
   expect(['nurture', 'sale_deadline', 'conditions', 'settlement'].every(k => TL(d).segments.includes(k)), 'the whole template put its four segments on: ' + TL(d).segments);
   const steps0 = (d.timeline_steps || []).filter(x => x.timeline_id === TL(d).id);
-  expect(steps0.length > 20 && steps0.filter(x => x.stage === 5 && x.on_date).length >= 8, 'its steps are on, the campaign ones dated: ' + steps0.length);
+  expect(steps0.length > 20 && steps0.filter(x => x.stage === 4 && x.on_date).length === 2 && steps0.filter(x => x.stage === 5 && x.on_date).length === 7, 'its steps are on, the Preparation and campaign ones dated: ' + steps0.length);
   expect(steps0.filter(x => x.stage === 6).every(x => !x.on_date), 'no Negotiate step has a date');
   expect(await p.$('#tlG .tlg-target'), 'the red target line is on the Gantt');
   expect(/Sold \(unconditional\) by/.test(await txt('#tlTarget')), 'their date shows: ' + await txt('#tlTarget'));
@@ -149,7 +153,7 @@ let B = null;
   const shift5 = Math.round((Date.parse(ST(d, 5).starts_on) - Date.parse(c5.starts_on)) / 864e5), shift7 = Math.round((Date.parse(ST(d, 7).starts_on) - Date.parse(c7.starts_on)) / 864e5);
   out.dragShift = [shift5, shift7];
   expect(shift5 === 7 && shift7 === 7, 'a move of Campaign by a week, and Conditions after it moved too: ' + [shift5, shift7]);
-  expect(ST(d, 4).starts_on === c4.starts_on, 'List (already reached) stayed');
+  expect(ST(d, 4).starts_on === c4.starts_on, 'Preparation (already reached) stayed');
   const s5After = (d.timeline_steps || []).filter(x => x.timeline_id === TL(d).id && x.stage === 5 && x.on_date).map(x => x.on_date).sort()[0];
   expect(Math.round((Date.parse(s5After) - Date.parse(s5Before)) / 864e5) === 7, 'the steps inside the bar moved with it: ' + s5Before + ' to ' + s5After);
   const ov = await txt('#tlOver'); out.over = ov;
@@ -198,29 +202,30 @@ let B = null;
   expect((d.timeline_steps.find(x => x.id === sid) || {}).edited === true, 'a moved step is marked as changed (it stays if the segment comes off)');
   await tap('#tlSheet [data-tlclose]');
 
-  // ── 7. Start from the signed schedule (rule 13): countersigned with a Schedule 7; Needs you's Move takes it to Campaign ──
+  // ── 7. Start from the signed schedule (rule 13): countersigned with a Schedule 7; the file marked live, Needs you's Move takes it to Campaign;
+  // an entry dated before the campaign starts is a Preparation step (075) ──
   const sched = { phases: [{ title: 'Prepare', start: day(10), items: [] }, { title: 'Pre-market', start: day(14), items: [] }, { title: 'Campaign', start: day(17), items: [] }, { title: 'Deadline', start: day(37), items: [] }],
-    events: [{ date: day(17), time: '', title: 'RB goes live online' }, { date: day(20), time: '11am', title: 'RB first open home' }, { date: day(37), time: '4pm', title: 'RB deadline closes' }] };
-  await put(`const a = d.agreements.find(x => x.id === '${AG}'); a.status = 'countersigned'; a.countersigned_at = '${at(-30).toISOString()}'; a.config = { method: 'Deadline sale', schedule: ${JSON.stringify(sched)} };`);
+    events: [{ date: day(14), time: '10am', title: 'RB photography' }, { date: day(17), time: '', title: 'RB goes live online' }, { date: day(20), time: '11am', title: 'RB first open home' }, { date: day(37), time: '4pm', title: 'RB deadline closes' }] };
+  await put(`const a = d.agreements.find(x => x.id === '${AG}'); a.status = 'countersigned'; a.countersigned_at = '${at(-30).toISOString()}'; a.config = { method: 'Deadline sale', schedule: ${JSON.stringify(sched)} }; const h = d.properties.find(x => x.id === '${P1}'); h.stage = 'live'; h.stage_at = '${at(-20).toISOString()}';`);
   const agBefore = JSON.stringify((await db()).agreements.find(x => x.id === AG));
   await p.goto(PB); await wait(1800);
   const needs = await p.$$eval('#pNeeds li', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   const nl = needs.find(x => /Move to Campaign\?/.test(x)); out.needsLine = nl;
-  expect(nl && nl.includes(ADDR) && /countersigned/.test(nl), 'Needs you: one line for the home, Move to Campaign?: ' + JSON.stringify(needs.slice(0, 4)));
+  expect(nl && nl.includes(ADDR) && /On the market since 22 Dec/.test(nl), 'Needs you: one line for the home, Move to Campaign?: ' + JSON.stringify(needs.slice(0, 4)));
   expect(needs.filter(x => x.includes(ADDR) && /Move to/.test(x)).length === 1, 'one line per home');
   await shot('#pNeeds', 'needs_move_light');
   const mvBtn = await p.$$('#pNeeds [data-needact]'); let clicked = false;
   for (const bb of mvBtn) { const li = await bb.evaluate(e => e.closest('li').textContent); if (/Move to Campaign/.test(li) && (await bb.textContent()) === 'Move') { await bb.click(); clicked = true; break; } }
   expect(clicked, 'Needs you has Move'); await wait(1200);
   d = await db(); expect(TL(d).stage === 5, 'Move from Needs you: at Campaign: ' + TL(d).stage);
-  ev = EV(d); expect(ev.length === 2 && ev[1].detail.to === 5 && /^countersigned:/.test(ev[1].detail.sign || ''), 'the move and its sign are recorded: ' + JSON.stringify(ev[1] && ev[1].detail));
+  ev = EV(d); expect(ev.length === 2 && ev[1].detail.to === 5 && /^live:/.test(ev[1].detail.sign || ''), 'the move and its sign are recorded: ' + JSON.stringify(ev[1] && ev[1].detail));
   expect(!(await p.$$eval('#pNeeds li', l => l.some(x => /Move to Campaign/.test(x.textContent)))), 'the line has gone');
   await p.goto(PB + 'properties/' + P1 + '/timeline'); await wait(1500);
   expect(/Start from the signed schedule\?/.test(await txt('.tl-sched')), 'the timeline offers the signed schedule');
   await tap('[data-tlsched]'); await wait(600);
   d = await db();
   expect(ST(d, 5).starts_on === day(17) && ST(d, 5).ends_on === day(37) && ST(d, 5).start_confirmed, 'Campaign takes the schedule\'s dates: ' + ST(d, 5).starts_on + ' to ' + ST(d, 5).ends_on);
-  expect(TL(d).segments.includes('signed_schedule') && d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.segment === 'signed_schedule').length === 3, 'its three dated events are steps');
+  expect(TL(d).segments.includes('signed_schedule') && d.timeline_steps.filter(x => x.timeline_id === TL(d).id && x.segment === 'signed_schedule').map(x => x.title + ':' + x.stage).join() === 'RB photography:4,RB goes live online:5,RB first open home:5,RB deadline closes:5', 'its four dated events are steps, the one before the campaign in Preparation');
   const run = (d.timeline_methods || []).find(m => m.timeline_id === TL(d).id && !m.ended_on);
   expect(run && run.method === 'deadline' && run.finish_basis === 'agreed' && run.finish_at === '2027-01-28T03:00:00.000Z', 'the method: deadline, agreed, 4pm on the last day: ' + JSON.stringify(run));
   expect(JSON.stringify(d.agreements.find(x => x.id === AG)) === agBefore, 'the signed agreement (its Schedule 7) is unchanged');
@@ -297,13 +302,13 @@ let B = null;
   // ── 11. going back, with a reason ──
   await p.selectOption('#tlTo', '4'); await p.fill('#tlWhy', 'RB the sellers paused the campaign'); await tap('#tlMoveGo'); await wait(600);
   d = await db(); ev = EV(d);
-  expect(TL(d).stage === 4 && ev.length === 3 && ev[2].detail.direction === 'back' && ev[2].detail.reason === 'RB the sellers paused the campaign', 'back to List, with its reason: ' + JSON.stringify(ev[2] && ev[2].detail));
+  expect(TL(d).stage === 4 && ev.length === 3 && ev[2].detail.direction === 'back' && ev[2].detail.reason === 'RB the sellers paused the campaign', 'back to Preparation, with its reason: ' + JSON.stringify(ev[2] && ev[2].detail));
   expect(!ST(d, 5).start_confirmed, 'going back makes the later dates estimates again');
   expect(!(await p.$('.tl-sug')), 'the forward sign is snoozed after going back');
 
   // ── 12. the appraisal set-up shows the card ──
   await p.goto(PB + 'appraisals/' + AV + '/setup'); await wait(1800);
-  expect(/Stage 4 of 9: List/.test(await txt('#apsPage #tlCard')), 'the appraisal set-up has the card: ' + (await txt('#apsPage #tlCard')).slice(0, 80));
+  expect(/Stage 4 of 9: Preparation/.test(await txt('#apsPage #tlCard')), 'the appraisal set-up has the card: ' + (await txt('#apsPage #tlCard')).slice(0, 80));
   expect(!(await side()), 'the appraisal set-up with the card: no sideways scroll');
 
   // ── 13. dark mode, the page and a sheet ──
