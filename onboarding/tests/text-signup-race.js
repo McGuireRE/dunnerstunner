@@ -19,6 +19,8 @@
 //   k   the morning's run holds a sign-up owed its first text while that number turns its texts on through another sign-up: none goes.
 //   l   "Ask Tim to call me" tapped twice at once, once the last ask is finished: Tim is told once, one step.
 //   m   asked again while Tim is ticking the last ask's step: no deadlock, Tim is told, one step.
+//   n   Tim turns texts back on while a STOP reply from that number comes in, either first, and while the reader changes suburbs on their page:
+//       no deadlock, and whichever was last stands.
 // Controls: a without the number's lock must fail (the table's own rule refuses the second), and b with the form waiting for the row and
 // asking for the limit first must deadlock, and g with waits instead of tries must deadlock, so the test sees each when there is one.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default tx077: the chain with 068, 069, 071, 072, 076 and 077), applies 078,
@@ -215,6 +217,20 @@ const counts = async num => (await one(`select (select count(*) from public.repo
     rs = await race(`begin; select 1 from public.leads where id = '${p.lead}' for update; update public.crm_tasks set done_at = clock_timestamp() where lead_id = '${p.lead}' and done_at is null; select pg_sleep(0.8); commit;`, asks);
     out.cases.m = { deadlock: dl(rs), told: rs[1].o, open: await one(`select count(*) from public.crm_tasks where lead_id = '${p.lead}' and done_at is null`) };
     ok(!dl(rs) && rs.every(r => r.c === 0) && out.cases.m.told === 'true' && out.cases.m.open === '1', 'm: asked again while Tim ticks the last one: told, one step: ' + JSON.stringify(out.cases.m) + rs.map(r => r.e).join(' '));
+
+    // n: Tim turns texts back on while a STOP reply comes in
+    p = await reader('Casen');
+    const to = await one(`select mobile_e164 from public.report_texts where signup_id = '${p.id}'`), on = fn => `select set_config('request.jwt.claims', '${agent}', false); select public.${fn}('${p.id}')->>'ok';`, stop = fn => `select public.${fn}('${to}', 'reply', 'Replied: STOP');`;
+    const now_ = async () => one(`select (select status from public.report_texts where signup_id = '${p.id}') || ',' || public.text_stopped('${to}')`);
+    await copyFn('public.agent_report_text_start(uuid)', 'rbrace_start_slow', [['where id = r.id for update;', 'where id = r.id for update; perform pg_sleep(0.8);']]);
+    await copyFn('public.text_stop_number(text,text,text)', 'rbrace_stop_slow', [["perform pg_advisory_xact_lock(hashtext('text-stop:' || p_to));", "perform pg_advisory_xact_lock(hashtext('text-stop:' || p_to)); perform pg_sleep(0.8);"]]);
+    await one(stop('text_stop_number'));
+    rs = await race(on('rbrace_start_slow'), stop('text_stop_number')); out.cases.n = { stopLast: [dl(rs), rs.map(r => r.c).join(), await now_()] };
+    await one(on('agent_report_text_start'));
+    rs = await race(stop('rbrace_stop_slow'), on('agent_report_text_start')); out.cases.n.startLast = [dl(rs), rs.map(r => r.c).join(), await now_()];
+    await one(stop('text_stop_number'));
+    rs = await race(on('rbrace_start_slow'), `select public.report_public_texts('${p.phone}', 'rb-n', '{"suburbs": ["Rbvale"]}')->>'ok';`); out.cases.n.card = [dl(rs), rs.map(r => r.c).join(), await now_()];
+    ok(JSON.stringify(out.cases.n) === '{"stopLast":[false,"0,0","stopped,true"],"startLast":[false,"0,0","checked,false"],"card":[false,"0,0","checked,false"]}', 'n: turned back on while a STOP comes in, or the card is used: ' + JSON.stringify(out.cases.n) + rs.map(r => r.e).join(' '));
   } catch (e) { errs.push('threw: ' + String(e && e.stack || e)); }
   finally { try { execFileSync(D0, [...DA, '--if-exists', '--force', DB], { cwd: '/tmp' }); } catch (e) { errs.push('drop: ' + e.message); } }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));

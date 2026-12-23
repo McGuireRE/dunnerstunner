@@ -620,7 +620,7 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   // 069
   'agent_report_waiting','agent_report_relab_waiting','agent_report_relab_fill','agent_report_relab_tick','agent_report_follow','agent_report_moves',
   // 071 (review)
-  'agent_report_text_stop',
+  'agent_report_text_stop','agent_report_text_start',
   // 072
   'agent_person_around','agent_person_change_undo','agent_person_pick'];
 // 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
@@ -1261,13 +1261,20 @@ function leadRpc(name,a,me){
     let n=0; nums.forEach(v=>{ (DB.text_log||=[]).push({id:uid(),to_norm:v,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
       (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===v&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } }); });
     save(); return ok({ok:true,stopped:n}); }
+  // 078 agent_report_text_start: Tim's "Turn texts back on": the sold request with a checked number, a 'stop_lifted' note just after the stop it lifts, nothing sent
+  if(name==='agent_report_text_start'){ const t=(DB.report_texts||[]).find(x=>x.signup_id===a.p_signup&&(x.kind||'sold')==='sold');
+    if(!t||!t.checked_at) return bad('Their number was never checked, so there are no texts to turn back on');
+    if(t.status!=='stopped') return ok({ok:true,again:true});
+    const last=Math.max(0,...(DB.text_log||[]).filter(g=>g.to_norm===t.mobile_e164&&g.status==='note'&&g.purpose==='stop').map(g=>Date.parse(g.created_at)));
+    (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim turned texts back on for this number on the lead, as they asked him to ('+me.email+')',purpose:'stop_lifted',status:'note',ref_kind:null,ref_id:null,error:null,created_at:new Date(Math.max(Date.now(),last+1)).toISOString()});
+    t.status='checked'; t.stopped_at=null; t.stop_how=null; t.seen_to=now(); t.pending_to=null; save(); return ok({ok:true}); }
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
   if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
     .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString(),
-      // 078: no first text of theirs has gone, and why (owed, refused, gave_up)
+      // 078: no first text of theirs has gone, and why (owed, refused, gave_up, stopped)
       first_text:s.email?null:(()=>{ const t=(DB.report_texts||[]).find(x=>x.signup_id===s.id&&x.kind==='sold')||{}, g=(DB.text_log||[]).filter(x=>x.ref_kind==='report_texts'&&x.ref_id===t.id&&x.purpose==='report_first'), n=g.filter(x=>x.status==='failed'&&!/^Not sent:/.test(x.error||'')).length;
-        return g.some(x=>x.status!=='failed')?null:n>=3?'gave_up':n?'refused':'owed'; })()})));
+        return g.some(x=>x.status!=='failed')?null:textStopped(t.mobile_e164)||(DB.report_texts||[]).some(x=>x.kind==='sold'&&x.mobile_e164===t.mobile_e164&&x.status==='stopped'&&x.checked_at)?'stopped':n>=3?'gave_up':n?'refused':'owed'; })()})));
   if(name==='agent_report_relab_waiting') return ok(RSU().filter(s=>!s.relab_state&&s.opened_at&&!s.dismissed_at&&LD().some(l=>l.id===s.lead_id&&l.status==='open'&&!l.became_file_at))
     .sort((x,y)=>x.opened_at<y.opened_at?-1:1).slice(0,20).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,address:s.address||'',suburb:reportAddrSuburb(s.address),looked_at:s.suburbs_viewed||[]})));
   if(name==='agent_report_relab_fill'){ const f=a.p_finds; if(!Array.isArray(f)) return bad('The finds must be a list (an empty list for none found)'); if(f.length>5) return bad('At most 5 homes: if more owners have this name, send the 5 that fit best');
