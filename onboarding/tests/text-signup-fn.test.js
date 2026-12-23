@@ -104,6 +104,8 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
     // let go for want of time, or all sent: not refused
     reset(); { const TOKEN = 'a'.repeat(40); answer.report_texts_secret = { data: TOKEN, error: null }; answer.report_texts_refused = REF; answer.report_texts_run = { data: { on: true, texts: [SEND] }, error: null }; h = make({ runBudgetMs: 1 }); r = await ask({ action: 'texts_run' }, { 'x-texts-secret': TOKEN }); h = make(); expect(r.j.later === 1 && !refusedAsks(), 'out of time is not refused'); }
     reset(); mode = 'fail'; answer.report_public_text_signup = ok(); answer.report_texts_refused = { data: null, error: { message: 'no such function' } }; r = await ask(F); expect(r.j.ok === true && !mails.length, 'an older database: the sign-up stands');
+    // the email is true for both ways of asking: the texts' own sign-up (not told, tried again, in Waiting to open), and inside the report (told, asks again)
+    { const e = H.textsRefusedEmail(2).html; expect(/signed up on the home sale texts' own form is tried again the next morning, until it has been refused 3 times\. They are not told, and Leads, Sales report, Waiting to open shows them\./.test(e) && /asked for the texts from inside their report was told it didn't go, and can ask again\./.test(e) && !/The person is not told|A first text is tried again/.test(e), 'what happens next, by how they asked: ' + e); }
     const one = H.textsRefusedEmail(1), odd = H.textsRefusedEmail('x'); expect(/refused 1 text from .* so it did not go\./.test(one.html) && odd.html === one.html && !/[\u2014\u2013]|undefined|NaN/.test(one.subject + one.html + H.textsRefusedEmail(4).html), 'the email reads well for one: ' + one.html);
   }
   // a text's link opens on portal, where the sign-up page is: a site this door answers, and emails links for
@@ -162,6 +164,13 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   // behind the wall the door passes on what the database gives and adds nothing
   reset(); answer.report_public_report = { data: { ok: true, limited: true, first_name: 'Rbtest', texts: { on: true, state: 'on' }, suburbs: {}, groups: [], look: { contact: { name: 'Tim McGuire' } }, more: {} }, error: null };
   r = await ask({ action: 'report', token: TK }); expect(r.j.limited === true && !('rows' in r.j) && r.j.look.contact.name === 'Tim McGuire' && !r.j.look.review && !r.j.look.header, 'behind the wall: ' + r.text);
+
+  // an emailed link opened where a code is kept already: the database is asked whether it is the same sign-up's own; a code that can't be one, or the same one, is not sent on
+  { const REP = m => ({ data: Object.assign({ ok: true, first_name: 'Rbtest', rows: [], look: {}, texts: { on: true, state: 'stopped' } }, m || {}), error: null });
+    reset(); answer.report_public_report_kept = REP({ mine: true }); r = await ask({ action: 'report', token: ETK, mine: TK });
+    expect(calls.length === 1 && calls[0][0] === 'report_public_report_kept' && calls[0][1].p_token === ETK && calls[0][1].p_kept === TK && r.j.mine === true && r.j.texts.on === true, 'an emailed link on a phone that keeps a code: both asked about, and told when it is its own: ' + JSON.stringify([calls, r.j]));
+    reset(); answer.report_public_report_kept = REP(); r = await ask({ action: 'report', token: ETK, mine: TK }); expect(r.j.ok === true && !('mine' in r.j), 'another sign-up\'s code: nothing said');
+    for (const mine of ['', undefined, 'short', ETK, 5, { a: 1 }]) { reset(); answer.report_public_report = REP(); r = await ask({ action: 'report', token: ETK, mine }); expect(r.j.ok === true && calls.length === 1 && calls[0][0] === 'report_public_report' && !('p_kept' in calls[0][1]), 'no other code of ours: the report as before: ' + JSON.stringify(mine)); } }
 
   // ---- "Email me the report"
   const asked = more => ({ data: Object.assign({ ok: true, send: true, id: 'rb-id', token: ETK, first_name: 'Rbtest', email: 'reader@example.com', contact: { name: 'Tim McGuire' } }, more || {}), error: null });

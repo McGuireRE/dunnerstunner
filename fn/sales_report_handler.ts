@@ -258,13 +258,13 @@ export function textsWarnEmail(used: unknown, limit?: unknown): { subject: strin
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
-// (078) and his one email of a day when the texting company refuses a text, which the page never says. No name and no number.
+// (078) and his one email of a day when the texting company refuses a text. No name and no number.
 export function textsRefusedEmail(refused?: unknown): { subject: string; html: string } {
   const n = count(refused, 1), one = n === 1;
   return {
     subject: "Sales report: a text was refused by the texting company",
-    html: box(`<p>The texting company (MessageNet) refused ${one ? "1 text" : n + " texts"} from the Dunedin Sales Report in the last 24 hours, so ${one ? "it" : "they"} did not go. The person is not told.</p>
-<p>A first text is tried again in the morning, until it has been refused 3 times. The sales in a refused home sale text go in that person's next one. Leads, Sales report, Waiting to open says whose first text was not sent.</p>
+    html: box(`<p>The texting company (MessageNet) refused ${one ? "1 text" : n + " texts"} from the Dunedin Sales Report in the last 24 hours, so ${one ? "it" : "they"} did not go.</p>
+<p>A first text to someone who signed up on the home sale texts' own form is tried again the next morning, until it has been refused 3 times. They are not told, and Leads, Sales report, Waiting to open shows them. Someone who asked for the texts from inside their report was told it didn't go, and can ask again. The sales in a refused home sale text go in that person's next one.</p>
 <p>One or two can be a wrong number. If it is more than that, check your MessageNet account (its credit, and that the portal's key still works). This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
@@ -653,7 +653,10 @@ export function makeHandler(d: Deps) {
     }
 
     if (action === "report") {
-      const { data, error } = await rpc("report_public_report", { p_token: token, p_net: net });
+      // 078: mine: the code this browser kept before the emailed link was opened. The database says (mine: true) when it is the same sign-up's
+      // own, and the page goes on with it; any other is as if none was sent
+      const kept = str(body.mine, 60), two = TOKEN_RE.test(kept) && kept !== token;
+      const { data, error } = await (two ? rpc("report_public_report_kept", { p_token: token, p_net: net, p_kept: kept }) : rpc("report_public_report", { p_token: token, p_net: net }));
       // only the database's own "closed" means the link isn't live; an error keeps the person's link (they try again)
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" });
