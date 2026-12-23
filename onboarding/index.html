@@ -24041,8 +24041,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return (t ? t + (s.via === 'print' ? ', printed QR code' : '') : s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : ''); };
   function rsReportPartHTML(wait, moves) {
     const max = Math.max(1, ...moves.map(m => +m.n || 0));
+    // 078: a first text that has not gone, and what happens next (the morning's run)
+    const TX = { owed: 'First text not sent yet: it should go in the morning.', refused: 'First text not sent: the texting company refused it. It is tried again in the morning.', gave_up: 'First text not sent: the texting company refused it 3 times, so it is not tried again.' };
     const w = x => `<li class="ld-wait" data-rswait="${esc(x.id)}"><strong translate="no">${esc(((x.first_name || '') + ' ' + (x.last_name || '')).trim())}</strong><span class="ld-waittag">Waiting to open</span>
-      <span class="small">Signed up ${esc(shortDay(x.created_at))} · ${esc(rsCameIn(x))}</span>
+      <span class="small">Signed up ${esc(shortDay(x.created_at))} · ${esc(rsCameIn(x))}</span>${TX[x.first_text] ? `
+      <span class="small"><b>${TX[x.first_text]}</b></span>` : ''}
       <span class="small">Not proven yet: anyone can type ${/^texts_/.test(x.way_in || '') ? 'a mobile' : 'an email'}. Nothing is made from it until the link is opened. Goes ${esc(rsDay(x.goes_at))} if never opened.</span></li>`;
     return `${wait.length ? `<h2 class="ld-rshead">Waiting to open <span class="small">${wait.length}</span></h2><div class="card tight"><ul class="needs ld-waits" id="ldWaits">${wait.map(w).join('')}</ul></div>` : ''}
       <section class="card tight" id="ldMoves"><h2>Where people look from <span class="small">Last 90 days</span></h2>

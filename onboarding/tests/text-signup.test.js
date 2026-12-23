@@ -61,6 +61,9 @@ function fake(b) {
   return { error: 'Bad request' };
 }
 
+// a text's link, as the newest migration writes it (078): never typed here
+const PACK = 'https://packages.dunnerstunner.co.nz', LINK = [...read('onboarding/migrations/078_text_signup.sql').matchAll(/select '(https:\/\/[^']+\?s=)' \|\| p_code/g)].map(m => m[1]).join();
+
 // ── the built files on their own ──
 expect(SB, 'the page knows the database address');
 expect(!/portal\.js|sw\.js|serviceWorker|supabase-js|fonts\.googleapis/.test(pageT) && !/__[A-Z_]{3,}__/.test(pageT), 'no portal script, offline helper, database library or Google fonts, nothing left unbuilt');
@@ -87,11 +90,13 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await ctx.route('**/*', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route(URLT + '**', r => r.fulfill({ contentType: 'text/html', body: pageT }));
     await ctx.route(URLR + '**', r => r.fulfill({ contentType: 'text/html', body: pageR }));
+    // the same two pages at packages, where links sent before 078 open
+    await ctx.route(PACK + '/sale-texts/**', r => r.fulfill({ contentType: 'text/html', body: pageT })); await ctx.route(PACK + '/sales-report/**', r => r.fulfill({ contentType: 'text/html', body: pageR }));
     await ctx.route('https://dunnerstunner.co.nz/texts/**', r => r.fulfill({ contentType: 'text/html', body: pageF }));
     for (const [from, dir] of [['https://packages.dunnerstunner.co.nz/onboarding/assets/fonts/', 'onboarding/assets/fonts/'], ['https://packages.dunnerstunner.co.nz/front/fonts/', 'front/fonts/'], ['https://packages.dunnerstunner.co.nz/onboarding/src/logo', 'onboarding/src/logo']])
       await ctx.route(from + '*', r => { const f = path.join(ROOT, dir.replace(/logo$/, ''), path.basename(new URL(r.request().url()).pathname)); return fs.existsSync(f) ? r.fulfill({ headers: { 'Access-Control-Allow-Origin': '*' }, contentType: f.endsWith('.png') ? 'image/png' : 'font/woff2', body: fs.readFileSync(f) }) : r.fulfill({ status: 404, body: '' }); });
     await ctx.route(SB + '/functions/v1/sales-report', async r => {
-      const h = { 'Access-Control-Allow-Origin': HOST, 'Access-Control-Allow-Headers': 'apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
+      const h = { 'Access-Control-Allow-Origin': r.request().headers().origin === PACK ? PACK : HOST, 'Access-Control-Allow-Headers': 'apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: h, body: 'ok' });
       if (o.down) return r.abort();
       if (photoWait && /"photos"/.test(r.request().postData() || '')) await new Promise(f => setTimeout(f, photoWait));
@@ -191,7 +196,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await p.click('#suGo'); await p.click('#suYes'); await p.waitForSelector('#suDone');
     expect(sent()[0].tag === 'facebook' && sent()[0].first_name === 'TJ' && sent()[0].last_name === "O'Rbneill", 'the tag is kept through a reload, and "Yes, that\'s my name" sends it');
     t = await words(p);
-    expect(/Your text is on its way, TJ/.test(t) && /goes to \+64 29 9999 0002 in the morning/.test(t) && !/We've texted/.test(t) && !/minute or two/.test(t) && /If you signed up in the last 30 days/.test(t), 'the day\'s texts used up: it goes in the morning, and the page says so');
+    expect(/Your text is on its way, TJ/.test(t) && /yours should come to \+64 29 9999 0002 in the morning\./.test(t) && !/goes to/.test(t) && !/We've texted/.test(t) && !/minute or two/.test(t) && /If you signed up in the last 30 days/.test(t), 'the day\'s texts used up: it goes in the morning, and the page says so');
     await shot(p, 'page_later_390');
     expect(!perr.length && !asked.some(u => /googleapis|gstatic|portal\.js/.test(u)), 'page: no page errors, nothing from Google or the portal: ' + perr.join(' | '));
     await ctx.close();
@@ -329,8 +334,14 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('.figs');
     expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === ETOK && !/#r=/.test(p.url()) && !/null|undefined/.test(await p.innerText('#main')), 'the emailed link: the report, kept on that device, with no mobile shown');
     await p.waitForSelector('#callMe'); await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').textContent)); expect(of('more').length === 1 && of('more')[0].mobile === undefined, 'the emailed link: asked to call with the mobile checked by text'); expect(!perr.length, 'the emailed link: ' + perr.join(' | ')); await ctx.close();
-    // the emailed link never changes the number: with no mobile checked just now it asks for none, and texts turned on again go to the one that signed up
-    fresh(); mailed = true; wall = false; tx = Object.assign({}, tx, { state: 'stopped', checked: false, call_checked: false, mobile: null, call_mobile: null, hidden: true });
+    // the emailed link can stop the texts and never turn them back on: no form, and who to ask instead
+    for (const stopped of [false, true]) {
+      fresh(); mailed = true; wall = false; tx = Object.assign({}, tx, { mobile: null, call_mobile: null, hidden: true }, stopped ? { state: 'stopped', checked: false } : {});
+      ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector(stopped ? '#txOff' : '#txStop'); if (!stopped) { await p.click('#txStop'); await p.waitForSelector('#txOff'); }
+      expect((await p.textContent('#txOff')) === "Texts are off. This link can't turn them back on: call or text 021 000 0000, or email rb-agent@example.com." && !(await p.$('#txGo')) && !(await p.$('#txBox input')) && !of('texts').some(c => !c.stop) && !(await side(p)) && !perr.length, 'the emailed link, ' + (stopped ? 'stopped' : 'its own stop') + ': no way to turn them on, and who to ask: ' + await p.textContent('#txBox')); await ctx.close();
+    }
+    // the emailed link never changes the number: with no mobile checked just now it asks for none, and a text that didn't go is asked for again for the one that signed up
+    fresh(); mailed = true; wall = false; tx = Object.assign({}, tx, { state: 'waiting', texted: false, checked: false, call_checked: false, mobile: null, call_mobile: null, hidden: true });
     ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('#txGo');
     expect(!(await p.$('#txMo')) && /Texts go to the mobile that signed up\. To change it, open the link in one of our texts on that phone\./.test(await p.textContent('#txBox')) && !(await side(p)), 'the emailed link: no mobile to type, and where it can be changed');
     await p.click('#txGo'); await p.waitForSelector('#txStop'); await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').textContent));
@@ -364,6 +375,25 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await p.reload(); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && !perr.length, 'a reload of the report stays on it: ' + perr.join(' | ')); await ctx.close();
     ({ ctx, p } = { ctx: null, p: null }); fresh(); wall = false; ({ ctx, p } = await open(URLR + '?s=' + CODES.call)); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && clean(p), 'a call text\'s link: their report'); await ctx.close();
     fresh(); wall = false; ({ ctx, p } = await open(URLR + '?s=' + CODES.older)); await p.waitForSelector('.figs'); expect(/in Rbvale/.test(await p.textContent('#h1')) && clean(p), 'an older door (no page named): the report, as before'); await ctx.close();
+
+    // the new page and database with the door put back to the one before 078 (it names no page): someone with no email sees "Your texts are on", never the report and never a broken page
+    fresh(); ({ ctx, p, perr } = await open(URLR + '?s=' + CODES.older)); await p.waitForSelector('#own'); expect(await view(p) === 'on' && clean(p) && await alone(p) && !(await p.$('.figs')) && !/\$\s?\d/.test(await words(p)) && !perr.length, 'an older door, no email behind the link: "Your texts are on": ' + perr.join(' | ')); await ctx.close();
+
+    // ── one text's link across the two addresses ──
+    expect(LINK === HOST + '/sales-report/?s=', 'a text\'s link opens on the site the sign-up page is on: ' + LINK);
+    const keeps = p => p.evaluate(() => localStorage.getItem('mreSalesReport'));
+    // a text's link, then the short address, the front page's button and the panel's page: they know this device
+    fresh(); ({ ctx, p, perr } = await open(LINK + CODES.first)); await p.waitForSelector('#own'); expect(new URL(p.url()).origin === HOST && await keeps(p) === TOK, 'the link opens on portal and is kept there');
+    for (const from of ['https://dunnerstunner.co.nz/texts/?from=card', URLT + '?from=front']) { await p.goto(from); await p.waitForSelector('#toReport'); expect(/You've signed up on this device already/.test(await words(p)) && !(await p.$('#suForm')), 'signed up already, from ' + from); }
+    await p.click('#toReport'); await p.waitForSelector('#own'); expect(await view(p) === 'on' && p.url().startsWith(URLR) && !sent().length && !perr.length, 'and "Open my link" opens their texts: ' + p.url() + perr.join(' | '));
+    // a link sent before 078, to packages: it opens the same page there and is kept there; the other site is another site, so it offers the form, and the link in that text brings them to portal for good
+    await p.goto('about:blank'); await p.evaluate(() => 0); await ctx.close(); fresh(); ({ ctx, p, perr } = await open(PACK + '/sales-report/?s=' + CODES.one)); await p.waitForSelector('#oneHome img');
+    expect(/12 Sample Street/.test(await p.textContent('#oneHome')) && new URL(p.url()).origin === PACK && clean(p) && await keeps(p) === TOK, 'a link already sent to packages works as it did');
+    await p.reload(); await p.waitForSelector('#oneHome'); await p.goto(PACK + '/sale-texts/'); await p.waitForSelector('#toReport'); await p.goto(URLT); await p.waitForSelector('#suForm'); expect(await keeps(p) === null, 'each address keeps its own');
+    await p.goto(LINK + CODES.first); await p.waitForSelector('#own'); await p.goto(URLT); await p.waitForSelector('#toReport'); expect(await keeps(p) === TOK && !perr.length, 'and the next text\'s link settles it on portal: ' + perr.join(' | ')); await ctx.close();
+    // the report page not on portal (yet, or put back): the portal's shell takes the text's link to packages with its code, and it opens
+    fresh(); ({ ctx, p, perr } = await open('about:blank')); { const shell = read('404.html'); await ctx.route(HOST + '/**', r => r.fulfill({ status: 404, contentType: 'text/html', body: shell })); }
+    await p.goto(LINK + CODES.one); await p.waitForSelector('#oneHome img'); expect(new URL(p.url()).origin === PACK && clean(p) && of('text_open').length === 1 && of('text_open')[0].code === CODES.one && !perr.length, 'the shell passes a text\'s link on, its code with it: ' + p.url() + perr.join(' | ')); await ctx.close();
 
     // "Your texts are on"
     ({ ctx, p, perr } = await go(CODES.first)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
@@ -411,10 +441,13 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       expect(!(await side(p)), 'page ' + n + ', filled: no sideways scroll'); let lc = await lowContrast(p, 'body'); expect(!lc.length, 'page ' + n + ': readable: ' + lc.join(' | '));
       expect(await p.evaluate(() => [...document.querySelectorAll('#suForm button, #suForm input:not([type=checkbox]):not(#suWeb), #txList label')].filter(e => e.getClientRects().length && !e.closest('[hidden]')).every(e => e.getBoundingClientRect().height >= 39.5)), 'page ' + n + ': big enough to tap');
       if (w === 390) await shot(p, 'page_filled_' + n);
+      if (w !== 360) { await p.fill('#txMo', '029 9999 0001'); await p.click('#suGo'); await p.waitForSelector('#suDone a'); lc = await lowContrast(p, 'body'); expect(!lc.length, 'check your phone, page ' + n + ': readable, Tim\'s phone link too: ' + lc.join(' | '));
+        if (lk === 'fun') expect(await p.evaluate(() => getComputedStyle(document.querySelector('#suDone a')).color === getComputedStyle(document.querySelector('#suDone h1')).color), 'check your phone, page ' + n + ': the phone link is the dark ink'); if (w === 390) await shot(p, 'page_sent_' + n); }
       expect(!perr.length, 'page ' + n + ': no page errors: ' + perr.join(' | ')); await ctx.close();
       fresh(); ({ ctx, p, perr } = await open(URLR + '#rbvale', { w, scheme, fun: lk === 'fun' })); await p.waitForSelector('#txPanel #suForm'); await p.evaluate(() => document.fonts.ready);
       expect(!(await side(p)), 'panel ' + n + ': no sideways scroll'); lc = await lowContrast(p, '#txPanel'); expect(!lc.length, 'panel ' + n + ': readable: ' + lc.join(' | '));
       if (w !== 360) await p.locator('#wallBand').screenshot({ path: 'text_signup_panel_' + n + '.png' });
+      if (w === 390) { await fill(p, 'Robin', 'Rbtest', '029 9999 0001'); await p.click('#suGo'); await p.waitForSelector('#suDone a'); lc = await lowContrast(p, '#txPanel'); expect(!lc.length, 'check your phone, panel ' + n + ': readable: ' + lc.join(' | ')); }
       expect(!perr.length, 'panel ' + n + ': no page errors: ' + perr.join(' | ')); await ctx.close();
     }
     // the look button, and the look carried to the report

@@ -1264,7 +1264,10 @@ function leadRpc(name,a,me){
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
   if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
-    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString()})));
+    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString(),
+      // 078: no first text of theirs has gone, and why (owed, refused, gave_up)
+      first_text:s.email?null:(()=>{ const t=(DB.report_texts||[]).find(x=>x.signup_id===s.id&&x.kind==='sold')||{}, g=(DB.text_log||[]).filter(x=>x.ref_kind==='report_texts'&&x.ref_id===t.id&&x.purpose==='report_first'), n=g.filter(x=>x.status==='failed'&&!/^Not sent:/.test(x.error||'')).length;
+        return g.some(x=>x.status!=='failed')?null:n>=3?'gave_up':n?'refused':'owed'; })()})));
   if(name==='agent_report_relab_waiting') return ok(RSU().filter(s=>!s.relab_state&&s.opened_at&&!s.dismissed_at&&LD().some(l=>l.id===s.lead_id&&l.status==='open'&&!l.became_file_at))
     .sort((x,y)=>x.opened_at<y.opened_at?-1:1).slice(0,20).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,address:s.address||'',suburb:reportAddrSuburb(s.address),looked_at:s.suburbs_viewed||[]})));
   if(name==='agent_report_relab_fill'){ const f=a.p_finds; if(!Array.isArray(f)) return bad('The finds must be a list (an empty list for none found)'); if(f.length>5) return bad('At most 5 homes: if more owners have this name, send the 5 that fit best');

@@ -400,6 +400,9 @@
     } else if (st === 'waiting' && !txEdit && !failed) {
       inner = `<p class="ok" role="status">${txAlready ? esc(TX_AGAIN) : 'We\'ve texted you. Tap the link in the text to turn it on.'}</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
         ${own ? '' : '<p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>'}`;
+    } else if (own && st === 'stopped') {
+      // (078) the emailed link can stop the texts, never turn them back on
+      inner = `<p class="small" role="status" id="txOff">Texts are off. This link can't turn them back on: ${X.reach((D.look || {}).contact) || 'get in touch with ' + tim1()}.</p>`;
     } else {
       inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
     }

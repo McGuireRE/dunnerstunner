@@ -240,6 +240,16 @@ const seed = () => ({
       await p.goto(PB + 'leads'); await p.waitForTimeout(800); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits');
       const w78 = await txt(p, '#ldWaits');
       expect(/Morgan Rbtexter/.test(w78) && /Sale texts panel on the report, printed QR code \(sign\)/.test(w78) && /anyone can type a mobile\./.test(w78), scheme + ': 078 waiting to open, from the panel: ' + w78);
+      // a first text that has not gone: said, with what happens next; one that went: nothing said
+      const RT = { id: 'RT9', signup_id: 'S9', kind: 'sold', suburb: 'Rbhill', suburbs: ['Rbhill'], mobile: '029 9999 9919', mobile_e164: '+642999999919', status: 'waiting' }, G = (id, status, error) => ({ id, to_norm: '+642999999919', body: 'Rb', purpose: 'report_first', ref_kind: 'report_texts', ref_id: 'RT9', status, error, created_at: ago(1) });
+      const NO = 'MessageMedia said 403: rb';
+      for (const [logs, want] of [[[], /First text not sent yet: it should go in the morning\./], [[G('a', 'failed', 'Not sent: rb')], /First text not sent yet/], [[G('a', 'failed', NO)], /First text not sent: the texting company refused it\. It is tried again in the morning\./],
+        [[G('a', 'failed', NO), G('b', 'failed', NO), G('c', 'failed', NO)], /refused it 3 times, so it is not tried again\./], [[G('a', 'failed', NO), G('b', 'sent', null)], null], [[G('a', 'unknown', 'Rb')], null]]) {
+        await p.evaluate(([t, l]) => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts = d.report_texts.filter(x => x.id !== t.id).concat(t); d.text_log = d.text_log.filter(x => x.ref_id !== 'RT9').concat(l); localStorage.setItem('mockdb', JSON.stringify(d)); }, [RT, logs]);
+        await p.goto(PB + 'leads'); await p.waitForTimeout(600); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits [data-rswait="S9"]'); const w = await txt(p, '#ldWaits [data-rswait="S9"]');
+        expect(want ? want.test(w) : !/First text/.test(w), scheme + ': 078 waiting to open, its first text ' + JSON.stringify(logs.map(x => x.status)) + ': ' + w); expect(!(await side(p)), scheme + ': 078 waiting to open: no sideways scroll');
+        if (logs.length === 3) await p.locator('#ldWaits').screenshot({ path: 'sales_report_waiting_unsent_' + scheme + '.png' });
+      }
       // nobody but Tim reads the sign-ups
       await p.evaluate(() => localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'v-1', email: 'rb-vendor@example.com' } }))); await p.goto(PB); await p.waitForTimeout(600);
       const r = await p.evaluate(async () => { const sb = window.supabase.createClient('x', 'y'); return sb.rpc('agent_report_signups', { p_lead: 'L1' }); });

@@ -200,6 +200,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.55 var(
 img { max-width: 100%; }
 [hidden] { display: none !important; }
 a { color: var(--accent); }
+#suDone a { color: var(--ink); }
 h1, h2, h3 { font-family: var(--display); font-weight: 500; text-wrap: balance; }
 h1 { font-size: clamp(34px, 7vw, 50px); line-height: 1.06; margin: 0; }
 h2 { font-size: clamp(26px, 4.5vw, 32px); line-height: 1.12; margin: 0 0 8px; }
@@ -855,13 +856,12 @@ html { scroll-padding-top: 56px; }
 </script>
 <script>
 window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sales-report', key: 'sb_publishable_luFnpeEPhaXWotpQiwVcVw_Yhkii6-1', pub: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/storage/v1/object/public/site-public/', wx: 'https://packages.dunnerstunner.co.nz/front/weather.js' };
-// The sale texts' own form (078, onboarding/TEXT-SIGNUP-PLAN.md), shared: built by build.py into the Dunedin Sales Report and the sale texts'
-// page (sale-texts/), so there is one suburb picker, one set of checks and one sign-up form. window.TXF holds
-//   the small things both pages use: the calls to the sales-report edge function, where someone came in (?from=), the kept link, names and
-//     mobiles as the door reads them, what a refusal says, the suburbs and areas, the form stamp;
-//   picker: 077's suburb picker (chips to take off, a find box, a list to tick), used by the report's card and by
-//   signup: the sign-up form (suburbs, first and last name, mobile) and "Check your phone", used by the page and by the panel on the public
-//     report. Its words are the database's own (report_texts_ask).
+// The sale texts' own form (078, onboarding/TEXT-SIGNUP-PLAN.md), built by build.py into the Dunedin Sales Report and the sale texts' page
+// (sale-texts/). window.TXF holds
+//   what both pages use: the calls to the sales-report edge function, where someone came in (?from=), the kept link, names and
+//     mobiles as the door reads them, what a refusal says, the suburbs, the form stamp;
+//   picker: 077's suburb picker, used by the report's card and by
+//   signup: the sign-up form and "Check your phone", used by the page and by the panel on the public report.
 window.TXF = (function () {
   'use strict';
   const C = window.SR_CONF || {}, $ = id => document.getElementById(id);
@@ -899,7 +899,7 @@ window.TXF = (function () {
   const sorry = j => j && j.error && j.error !== OLD_DOOR ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
     off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
-    texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
+    texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', phone_only: 'This link can\'t turn texts back on.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
 
   // Tim's public phone and email, as he keeps them (About and contact: off means off), in one phrase; nothing when both are off
   const reach = c => [c && c.phone ? `call or text <a href="tel:${esc(String(c.phone).replace(/[^0-9+]/g, ''))}">${esc(c.phone)}</a>` : '', c && c.email ? `email <a href="mailto:${esc(c.email)}">${esc(c.email)}</a>` : ''].filter(Boolean).join(', or ');
@@ -1016,7 +1016,7 @@ window.TXF = (function () {
       const d = S.done, H = o.panel ? 'h2' : 'h1';
       if (o.sent) o.sent(true);
       box.innerHTML = `<div id="suDone" role="status"><${H} tabindex="-1" id="suDoneH">${d.later ? 'Your text is on its way, ' + esc(d.first) : 'Check your phone, ' + esc(d.first)}</${H}>
-        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours goes to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `A text is on its way to <b>${esc(d.mobile)}</b>. Tap the link in it to turn your texts on.`}</p>
+        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours should come to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `A text is on its way to <b>${esc(d.mobile)}</b>. Tap the link in it to turn your texts on.`}</p>
         <div class="card"><p><b>Your suburbs:</b> ${esc(andList(d.pick))}</p><p class="small">Nothing more is sent until you tap it.${d.later ? '' : ' It can take a minute or two.'}</p>
         <button class="btn ghost" type="button" id="suChange">Change my number</button></div>
         <p class="small" style="margin:14px 0 0">Nothing there? Check the number is right. If you signed up in the last 30 days, the link in that text still works, and another may not come. If you've stopped our texts, none will come and that link is off: ${tel} to turn them back on.</p></div>`;
@@ -1385,6 +1385,8 @@ window.TXF = (function () {
     } else if (st === 'waiting' && !txEdit && !failed) {
       inner = `<p class="ok" role="status">${txAlready ? esc(TX_AGAIN) : 'We\'ve texted you. Tap the link in the text to turn it on.'}</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
         ${own ? '' : '<p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>'}`;
+    } else if (own && st === 'stopped') {
+      inner = `<p class="small" role="status" id="txOff">Texts are off. This link can't turn them back on: ${X.reach((D.look || {}).contact) || 'get in touch with ' + tim1()}.</p>`;
     } else {
       inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
     }
