@@ -12,7 +12,7 @@
 // on" (change, stop, back on, paused, a number that stopped, a home gone since), "Would you like to see more?" straight to the report when the
 // email is proven, else the email step and "Check your email" (send again, a different email, refusals); a reload of each shows it again, Back
 // works, the code is never in the address; a kept link with no report behind it opens "Your texts are on"; an emailed link that is closed
-// leaves the link kept before it; a shared device's own report link is not lost; the free appraisal line, one tap. 390 px and 360 px with no sideways scroll, light, dark and fun, readable contrast. Pictures: tests/out/text_signup_*.
+// leaves the link kept before it, and one of the same sign-up leaves the phone its own code; a shared device's own report link is not lost; the free appraisal line, one tap. 390 px and 360 px with no sideways scroll, light, dark and fun, readable contrast. Pictures: tests/out/text_signup_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
 const pageT = read('sale-texts/index.html'), pageR = read('sales-report/index.html'), pageF = read('front/texts/index.html');
@@ -33,9 +33,9 @@ const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code
 const HOME = [rows[0][0], '12 Sample Street', 'Rbvale', day(5), 685000, 3, 120, 506, 24, 2];
 const OTHERS = [{ address: '4 Sample Lane', suburb: 'Rbvale' }, { address: '9 Example Road', suburb: 'Rbvale' }];
 const PIC = 'https://rbpics.example.com/';
-let wall, mailed, busyOnce, mail, oldDoor, photoWait;
+let wall, mailed, busyOnce, mail, oldDoor, photoWait, own78, errOnce;
 let calls = [], texts, reply, tx, more, stampN = 0;
-const fresh = () => { oldDoor = false; photoWait = 0; wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, signup: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
+const fresh = () => { own78 = errOnce = false; oldDoor = false; photoWait = 0; wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, signup: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
   tx = { on: true, ask: ASK, state: 'on', suburb: 'Rbvale', suburbs: ['Rbvale', 'Saint Rbclair'], mobile: '029 9999 0001', checked: true, call_checked: true }; };
 function fake(b) {
   calls.push(Object.assign({ at: Date.now() }, b));
@@ -52,6 +52,11 @@ function fake(b) {
     return Object.assign({ ok: true, token: TOK, suburb: 'Rbvale', view, open: !wall, gone: k === 'gone', home: view === 'home' ? k === 'nophoto' ? HOME.slice(0, 9).concat(0) : HOME : null, others: k === 'several' ? OTHERS : [] }, own);
   }
   if (b.action === 'text_email') return !wall ? { ok: true, open: true } : mail;
+  // own78: as the database keeps the two codes of one sign-up apart: the phone's own (TOK) and the emailed link's (ETOK: no mobile, never on again)
+  const as = c => own78 && c === ETOK ? Object.assign({}, tx, { mobile: null, call_mobile: null, hidden: true }) : tx;
+  if (own78 && b.action === 'texts' && b.token === ETOK) { if (b.stop) { tx = Object.assign({}, tx, { state: 'stopped', checked: false }); return { ok: true, texts: as(ETOK) }; } if (tx.state === 'stopped') return { ok: false, reason: 'phone_only' }; }
+  if (b.action === 'report' && errOnce) { errOnce = false; return { ok: false, reason: 'error' }; }
+  if (own78 && b.action === 'report' && b.token === ETOK && mailed) { const mine = b.mine === TOK; return Object.assign({ ok: true, first_name: 'Robin', from: day(365), to: today, rows, groups, look, more, texts: as(mine ? TOK : ETOK) }, mine ? { mine: true } : {}); }
   if (b.action === 'texts') { if (b.stop) tx = Object.assign({}, tx, { state: 'stopped', checked: false }); else tx = Object.assign({}, tx, { state: 'on', suburbs: b.suburbs, suburb: b.suburbs[0] }); return { ok: true, texts: tx }; }
   if (b.action === 'report' && b.token === TOK && wall) return Object.assign({ ok: true, limited: true, from: day(365), to: today }, own);
   if (b.action === 'report' && b.token === ETOK && !mailed) return { ok: false, reason: 'closed' };
@@ -340,6 +345,23 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector(stopped ? '#txOff' : '#txStop'); if (!stopped) { await p.click('#txStop'); await p.waitForSelector('#txOff'); }
       expect((await p.textContent('#txOff')) === "Texts are off. This link can't turn them back on: call or text 021 000 0000, or email rb-agent@example.com." && !(await p.$('#txGo')) && !(await p.$('#txBox input')) && !of('texts').some(c => !c.stop) && !(await side(p)) && !perr.length, 'the emailed link, ' + (stopped ? 'stopped' : 'its own stop') + ': no way to turn them on, and who to ask: ' + await p.textContent('#txBox')); await ctx.close();
     }
+    // on the phone whose text it was: both links in one browser. The phone goes on with its own code, so everything there works, on again too
+    const keptNow = q => q.evaluate(() => localStorage.getItem('mreSalesReport'));
+    for (const [n, from] of [['on', 'on'], ['stopped before it', 'stopped'], ['the first try fails', 'error']]) {
+      fresh(); own78 = true; ({ ctx, p, perr } = await open(URLR + '?s=' + CODES.first)); await p.waitForSelector('#own'); await p.close();
+      mailed = true; wall = false; more.email = true; errOnce = from === 'error'; if (from === 'stopped') tx = Object.assign({}, tx, { state: 'stopped', checked: false }); calls = [];
+      p = await ctx.newPage(); p.on('pageerror', e => perr.push(String(e))); await p.goto(URLR + '#r=' + ETOK);
+      if (from === 'error') { await p.waitForSelector('#main .btn'); await p.click('#main .btn'); }
+      await p.waitForSelector('#txBox'); expect(await keptNow(p) === TOK && !/#r=/.test(p.url()) && of('report')[0].token === ETOK && of('report')[0].mine === TOK && !(await p.$('#txOff')), 'both links on one phone, ' + n + ': the phone keeps its own code: ' + await keptNow(p));
+      if (from !== 'stopped') { await p.click('#txStop'); await p.waitForSelector('#txGo'); }
+      expect(/Texts are off\./.test(await p.textContent('#txBox')) && !/can't turn them back on/.test(await p.textContent('#txBox')) && await p.inputValue('#txMo') === '029 9999 0001' && !(await side(p)), 'both links on one phone, ' + n + ': stopped, and the way back on is there: ' + await p.textContent('#txBox'));
+      await p.click('#txGo'); await p.waitForSelector('#txStop'); expect(of('texts').every(c => c.token === TOK) && of('texts').some(c => c.suburbs) && tx.state === 'on', 'both links on one phone, ' + n + ': on again, with the phone\'s own code');
+      await p.reload(); await p.waitForSelector('#txStop'); expect(await keptNow(p) === TOK && of('report').pop().token === TOK && !perr.length, 'both links on one phone, ' + n + ': the same after a reload: ' + perr.join(' | ')); await ctx.close();
+    }
+    // a different sign-up's emailed link in that browser: its own code never stands in for the one kept before, nor that one for it
+    fresh(); own78 = true; mailed = true; wall = false; ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK, { token: OTHER })); await p.waitForSelector('#txStop'); await p.click('#txStop'); await p.waitForSelector('#txOff');
+    expect(await keptNow(p) === ETOK && of('report')[0].mine === OTHER && !calls.some(c => c.token === OTHER) && !(await p.$('#txGo')) && !perr.length, 'another sign-up\'s emailed link in one browser: as on any other device, never with the code kept before: ' + await p.textContent('#txBox'));
+    await p.reload(); await p.waitForSelector('#txOff'); expect(await keptNow(p) === ETOK && !calls.some(c => c.token === OTHER), 'another sign-up\'s emailed link: the same after a reload'); await ctx.close();
     // the emailed link never changes the number: with no mobile checked just now it asks for none, and a text that didn't go is asked for again for the one that signed up
     fresh(); mailed = true; wall = false; tx = Object.assign({}, tx, { state: 'waiting', texted: false, checked: false, call_checked: false, mobile: null, call_mobile: null, hidden: true });
     ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('#txGo');

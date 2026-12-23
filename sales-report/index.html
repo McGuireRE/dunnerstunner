@@ -1047,11 +1047,11 @@ window.TXF = (function () {
   const qtl = (a, q) => { const s = a.slice().sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.max(0, Math.round(q * (s.length - 1))))]; };
   const land = v => v ? (v >= 10000 ? (v / 10000).toFixed(2) + ' ha' : Math.round(v).toLocaleString('en-NZ') + ' m²') : 'n/a';
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
-  let token = kept.get(), before = '';
-  { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { before = token === m[1] ? '' : token; token = m[1]; kept.set(token); history.replaceState(null, '', location.pathname + location.search); } }
+  let token = kept.get(), before = (history.state || {}).b || '';
   let landOn = '';
-  const CODE = /^[A-Za-z0-9_-]{12}$/, here = () => { const s = history.state; return s && typeof s === 'object' ? { s: CODE.test(s.s || '') ? s.s : '', v: String(s.v || ''), em: String(s.em || '') } : { s: '', v: '', em: '' }; };
+  const CODE = /^[A-Za-z0-9_-]{12}$/, here = () => { const s = history.state || {}; return { s: CODE.test(s.s || '') ? s.s : '', v: String(s.v || ''), em: String(s.em || '') }; };
   const place = (o, push) => history[push ? 'pushState' : 'replaceState'](o, '', location.pathname + location.search);
+  { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { before = token === m[1] ? '' : token; token = m[1]; kept.set(token); place({ b: before }); } }
   { const q = new URLSearchParams(location.search), s = q.get('s');
     if (s !== null) { q.delete('s'); const rest = q.toString(); history.replaceState(CODE.test(s) ? { s } : null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
 
@@ -1484,7 +1484,7 @@ window.TXF = (function () {
   };
   function wireForget() {
     if (!$('forget')) return;
-    $('forget').addEventListener('click', () => { kept.set(''); token = ''; history.replaceState(null, '', location.pathname + location.search); location.reload(); });
+    $('forget').addEventListener('click', () => { kept.set(''); token = ''; place(null); location.reload(); });
   }
 
   /* ───────── (078, second part) the pages a text opens ───────── */
@@ -1665,8 +1665,10 @@ window.TXF = (function () {
   const failed = j => { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; };
   async function load() {
     const st = here();
-    let j = await call({ action: 'report', token });
-    if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'report', token }); }   // (seventh review) as the steps do
+    const ask = { action: 'report', token, mine: before };
+    let j = await call(ask);
+    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }   // (seventh review) as the steps do
+    if (j && j.mine === true) { token = before; kept.set(token); }
     if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }   // (078) texts only, so far
     if (j && j.ok === true) { D = j; Y = null; look(j.look); leaveEarly(); report(); return; }
     if (j && j.reason === 'closed' && before) { token = before; before = ''; kept.set(token); BEFORE = 'That emailed link isn\'t working any more. You can ask for a new one below.'; return load(); }

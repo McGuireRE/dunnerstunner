@@ -9,10 +9,9 @@
 // (071, onboarding/SALES-TEXTS-PLAN.md) The form asks no mobile; each name needs 2 letters, and a name that looks like initials is
 // asked about once ("Just checking"). Their report carries "Know the moment a home sells near you" (texts of sales in their suburb),
 // a text's link (?s=<code>) checks the number, and "Ask Tim to call me" asks for a mobile when none is checked.
-// (078, second part, onboarding/TEXT-SIGNUP-PLAN.md) What a text's link opens: one home with its price, or "Your texts are on", for every
-// reader, then "see more": their report at once when their email is proven, else the email step. The door decides what each of them may
-// see (someone with no proven email is never sent a row of the report). The code is kept only in this tab's history, so a reload shows the
-// same home and Back works, and never in the address bar.
+// (078, onboarding/TEXT-SIGNUP-PLAN.md) What a text's link opens: one home with its price, or "Your texts are on", then "see more": their
+// report at once when their email is proven, else the email step. The door decides what each may see (with no proven email, never a row of
+// the report). The code is kept only in this tab's history, never in the address bar, so a reload shows the same home and Back works.
 (function () {
   'use strict';
   const C = window.SR_CONF || {}, MK = window.MKT, LB = window.LBX;
@@ -29,15 +28,16 @@
   const land = v => v ? (v >= 10000 ? (v / 10000).toFixed(2) + ' ha' : Math.round(v).toLocaleString('en-NZ') + ' m²') : 'n/a';
   const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
   // the person's own link: kept on this device, and taken out of the address bar (so a screenshot or a shared address never carries it)
-  // before: the link this device held before an emailed one was opened (078), kept in case the new one turns out to be closed
-  let token = kept.get(), before = '';
-  { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { before = token === m[1] ? '' : token; token = m[1]; kept.set(token); history.replaceState(null, '', location.pathname + location.search); } }
+  // before: the link this device held before an emailed one was opened (078), kept with this tab: put back if the new one is closed, or if
+  // the door says it is the same sign-up's own (mine: only the phone's own can turn texts back on)
+  let token = kept.get(), before = (history.state || {}).b || '';
   // (071) a code from a text (?s=<code>): taken out of the address bar at once; start() swaps it for their own link
   // landOn (077): the suburb the text was about
   // (078) this tab's history says which of a text's pages is showing: {s: the code, v: the page, em: the email just asked for}
   let landOn = '';
-  const CODE = /^[A-Za-z0-9_-]{12}$/, here = () => { const s = history.state; return s && typeof s === 'object' ? { s: CODE.test(s.s || '') ? s.s : '', v: String(s.v || ''), em: String(s.em || '') } : { s: '', v: '', em: '' }; };
+  const CODE = /^[A-Za-z0-9_-]{12}$/, here = () => { const s = history.state || {}; return { s: CODE.test(s.s || '') ? s.s : '', v: String(s.v || ''), em: String(s.em || '') }; };
   const place = (o, push) => history[push ? 'pushState' : 'replaceState'](o, '', location.pathname + location.search);
+  { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { before = token === m[1] ? '' : token; token = m[1]; kept.set(token); place({ b: before }); } }
   { const q = new URLSearchParams(location.search), s = q.get('s');
     if (s !== null) { q.delete('s'); const rest = q.toString(); history.replaceState(CODE.test(s) ? { s } : null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
 
@@ -354,9 +354,8 @@
   // texted before (already texted): no second text, "We've already texted that number. Tap the link in that text to turn it on." A number
   // that asked us to stop says so on the card.
   const TX_RETRY = 'We couldn\'t send the text. Please try again.', TX_AGAIN = 'We\'ve already texted that number. Tap the link in that text to turn it on.';
-  // (077) One or more suburbs: the one looked at is chosen to start with; the rest are ticked in a list that opens under "Add more
-  // suburbs". txPick: what they have chosen so far and not sent yet (null: nothing touched); txList: the list is open; txMob: the mobile
-  // typed so far, so it is still there after a change or a message.
+  // (077) One or more suburbs: the one looked at is chosen to start with; the rest are ticked under "Add more suburbs". txPick: chosen and
+  // not sent yet (null: nothing touched); txList: the list is open; txMob: the mobile typed so far, kept after a change or a message.
   let txEdit = false, txAlready = false, txStoppedNow = false, txPick = null, txList = false, txMob = null;
   const txHas = T => (Array.isArray(T.suburbs) && T.suburbs.length ? T.suburbs : T.suburb ? [T.suburb] : []);
   const txDone = () => { txEdit = false; txPick = null; txList = false; txMob = null; };
@@ -511,7 +510,7 @@
   };
   function wireForget() {
     if (!$('forget')) return;
-    $('forget').addEventListener('click', () => { kept.set(''); token = ''; history.replaceState(null, '', location.pathname + location.search); location.reload(); });
+    $('forget').addEventListener('click', () => { kept.set(''); token = ''; place(null); location.reload(); });
   }
 
   /* ───────── (078, second part) the pages a text opens ───────── */
@@ -706,8 +705,10 @@
   // the report itself, with the link this device has
   async function load() {
     const st = here();
-    let j = await call({ action: 'report', token });
-    if (j && j.reason === 'busy') { await pause(1500); j = await call({ action: 'report', token }); }   // (seventh review) as the steps do
+    const ask = { action: 'report', token, mine: before };
+    let j = await call(ask);
+    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }   // (seventh review) as the steps do
+    if (j && j.mine === true) { token = before; kept.set(token); }
     if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }   // (078) texts only, so far
     if (j && j.ok === true) { D = j; Y = null; look(j.look); leaveEarly(); report(); return; }
     // (078) an emailed link that is closed, on a device that held another before it: that one is put back, and says so if it can
