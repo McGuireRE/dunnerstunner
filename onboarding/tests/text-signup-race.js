@@ -9,9 +9,15 @@
 //   d   the tap while the same number's form is being filled in again: no deadlock, one text in all.
 //   e   a checked number written onto one sign-up (report_text_proven) while the form makes a sign-up with that number: no deadlock and no
 //       error, one sign-up a number.
-//   f   the report opened twice at once for the first time: one person, one lead.
+//   f   the first text's link opened twice at once for the first time: one person, one lead.
+//   g   the emailed link opened while Tim has that lead and person open and then changes both, in either order; while he says "Same person";
+//       and while he keeps them longer than the tries last (told "busy", nothing kept, and the next open does it).
+//   h   the emailed link opened twice at once: proven once, one email row, both get the report.
+//   i   two sign-ups' links to one email opened at once: one has it, both reports open, Tim is asked "Same person?" once.
+//   j   the emailed link opened while another email is asked for from the phone; and while the emailed report's own sign-up with that
+//       email is opened for the first time: no deadlock.
 // Controls: a without the number's lock must fail (the table's own rule refuses the second), and b with the form waiting for the row and
-// asking for the limit first must deadlock, so the test sees each when there is one.
+// asking for the limit first must deadlock, and g with waits instead of tries must deadlock, so the test sees each when there is one.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default tx077: the chain with 068, 069, 071, 072, 076 and 077), applies 078,
 // then invented sign-ups (Rbrace names, 029 9999 0xxx mobiles). Nothing is texted or emailed.
 // Run: TZ=Pacific/Auckland node onboarding/tests/text-signup-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
@@ -52,8 +58,16 @@ const counts = async num => (await one(`select (select count(*) from public.repo
     await copyFn(SIG, 'rbrace_form_nolock', [[NUMLOCK, ''], [MADE, "act := 'first'; perform pg_sleep(0.8);\n      end if;\n      -- 071:"]]);
     await copyFn(SIG, 'rbrace_form_waits', [[NUMLOCK, NUMLOCK + ' cap := public.report_text_cap();'], ['x.opened_at is null for update skip locked;', 'x.opened_at is null for update;']]);
     await copyFn('public.report_texts_run()', 'rbrace_run_slow', [["  if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if;", "  if not pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then continue; end if; perform pg_sleep(0.8);"]]);
-    await copyFn('public.report_public_text_open(text,text)', 'rbrace_open_slow', [['perform 1 from public.report_signups where id = s.id for update;', 'perform 1 from public.report_signups where id = s.id for update; perform pg_sleep(0.8);']]);
+    await copyFn('public.report_public_text_open(text,text)', 'rbrace_open_slow', [['select * into r from public.report_texts where id = r.id; select * into s', 'perform pg_sleep(0.8); select * into r from public.report_texts where id = r.id; select * into s']]);
     await copyFn('public.report_public_report(text,text)', 'rbrace_report_slow', [['perform public.report_signup_join(s.id);', 'perform public.report_signup_join(s.id); perform pg_sleep(0.8);']]);
+    // the emailed link's first open, holding what it took for 0.8 s; and, for the control, waiting for Tim's rows instead of trying again
+    const HELD = "      em := s.email_ask;";
+    await copyFn('public.report_email_proven(uuid,text)', 'rbrace_proven_slow', [['\n  -- on the sign-up: unless', '\n  perform pg_sleep(0.8);\n  -- on the sign-up: unless']]);
+    await copyFn('public.report_public_report(text,text)', 'rbrace_email_slow', [['public.report_email_proven(', 'public.rbrace_proven_slow(']]);
+    let waits = (await one("select pg_get_functiondef('public.report_email_proven(uuid,text)'::regprocedure)")).replace('public.report_email_proven(', 'public.rbrace_proven_waits(').replace(/ nowait/g, '');
+    if (waits.split(HELD).length !== 2) throw new Error('not found once: ' + HELD);
+    await one(waits + ';');
+    await copyFn('public.report_public_report(text,text)', 'rbrace_email_waits', [['public.report_email_proven(', 'public.rbrace_proven_waits(']]);
     const same = rs => rs.every(r => { const j = JSON.parse(r.o || '{}'); return r.c === 0 && j.ok === true; });
 
     // a: two sends at once
@@ -96,10 +110,10 @@ const counts = async num => (await one(`select (select count(*) from public.repo
     out.cases.d = { deadlock: dl(rs), rows: await counts('029 9999 0105') };
     ok(!dl(rs) && same(rs) && out.cases.d.rows === '1,1', 'd: the tap and the form together: ' + JSON.stringify(out.cases.d) + rs.map(r => r.e).join(' '));
 
-    // f: opened twice at once for the first time
-    const tk = JSON.parse(rs[0].o).token;
-    rs = await race(`select public.rbrace_report_slow('${tk}', 'rb-su-f1')->>'ok';`, `select public.report_public_report('${tk}', 'rb-su-f2')->>'ok';`);
-    out.cases.f = { deadlock: dl(rs), ok: rs.map(r => r.o).join(), made: await one("select (select count(*) from public.crm_contacts where display_name = 'Rbrace Casetwice') || ',' || (select count(*) from public.leads l join public.crm_contacts c on c.id = l.contact_id where c.display_name = 'Rbrace Casetwice')") };
+    // f: the first text's link opened twice at once, for the first time
+    const s6 = JSON.parse(await one(form('report_public_text_signup', '029 9999 0108', 'rb-su-f1', 'Caseboth'))), code6 = /\?s=([A-Za-z0-9_-]{12}) /.exec(s6.send.body)[1];
+    rs = await race(`select public.rbrace_open_slow('${code6}', 'rb-su-f1')->>'ok';`, `select public.report_public_text_open('${code6}', 'rb-su-f2')->>'ok';`);
+    out.cases.f = { deadlock: dl(rs), ok: rs.map(r => r.o).join(), made: await one("select (select count(*) from public.crm_contacts where display_name = 'Rbrace Caseboth') || ',' || (select count(*) from public.leads l join public.crm_contacts c on c.id = l.contact_id where c.display_name = 'Rbrace Caseboth')") };
     ok(!dl(rs) && out.cases.f.ok === 'true,true' && out.cases.f.made === '1,1', 'f: opened twice at once: ' + JSON.stringify(out.cases.f) + rs.map(r => r.e).join(' '));
 
     // e: a checked number written onto one sign-up while the form makes another with it
@@ -109,6 +123,69 @@ const counts = async num => (await one(`select (select count(*) from public.repo
     rs = await race(form('rbrace_form_slow', '029 9999 0106', 'rb-su-e1', 'Casemove'), `select public.report_text_proven('${req}');`);
     out.cases.e = { deadlock: dl(rs), proven: rs[1].o, rows: await counts('029 9999 0106'), kept: await one("select count(*) from public.report_signups where mobile_norm = '02999990105'") };
     ok(!dl(rs) && same([rs[0]]) && rs[1].c === 0 && rs[1].o === 't' && out.cases.e.rows === '1,1' && out.cases.e.kept === '1', 'e: a number moved onto one the form is making: ' + JSON.stringify(out.cases.e) + rs.map(r => r.e).join(' '));
+
+    // ── the emailed link ──
+    let nth = 0;
+    const reader = async (name, email) => {   // someone whose texts are on, who has asked for the report by email
+      const num = '029 9999 02' + String(++nth).padStart(2, '0'), s = JSON.parse(await one(form('report_public_text_signup', num, 'rb-em-' + nth, name)));
+      const r = JSON.parse(await one(`select public.report_public_text_open('${/\?s=([A-Za-z0-9_-]{12}) /.exec(s.send.body)[1]}', 'rb-em-${nth}');`));
+      const e = email && JSON.parse(await one(`select public.report_public_text_email('${r.token}', 'rb-em-${nth}', '${email}');`));
+      const [id, contact, lead] = (await one(`select id || ',' || contact_id || ',' || lead_id from public.report_signups where mobile_norm = '${norm(num)}'`)).split(',');
+      return { id, contact, lead, phone: r.token, mail: e && e.token };
+    };
+    const open = (tk, fn = 'report_public_report') => `select j->>'ok' || ',' || coalesce(jsonb_typeof(j->'rows'), '-') || ',' || coalesce(j->>'reason', '-') from public.${fn}('${tk}', 'rb-em') j;`;
+    const state = async (p, em) => one(`select coalesce(s.email, '-') || ',' || (s.email_proven_at is not null) || ',' || (select count(*) from public.crm_contact_methods m where m.contact_id = s.contact_id and m.kind = 'email' and m.value_norm = '${em}')
+      || ',' || (select count(*) from public.leads l where l.id = s.lead_id and l.said like '%opened it: ${em}.') from public.report_signups s where s.id = '${p.id}'`);
+    const lead = p => `select 1 from public.leads where id = '${p.lead}' for update;`, person = p => `select 1 from public.crm_contacts where id = '${p.contact}' for update;`;
+    const change = p => `update public.crm_contacts set notes = 'Rb changed' where id = '${p.contact}'; update public.leads set notes = 'Rb changed' where id = '${p.lead}';`;
+
+    // g: Tim has the lead, or the person, first
+    out.cases.g = {};
+    for (const [k, first] of [['lead', lead], ['person', person]]) {
+      const p = await reader('Caseg' + k, `rb-g-${k}@example.com`);
+      rs = await race(`begin; ${first(p)} select pg_sleep(1); ${change(p)} commit;`, open(p.mail));
+      out.cases.g[k] = { deadlock: dl(rs), codes: rs.map(r => r.c).join(), open: rs[1].o, state: await state(p, `rb-g-${k}@example.com`) };
+      ok(!dl(rs) && out.cases.g[k].codes === '0,0' && rs[1].o === 'true,array,-' && out.cases.g[k].state === `rb-g-${k}@example.com,true,1,1`, 'g: Tim has the ' + k + ' first: ' + JSON.stringify(out.cases.g[k]) + rs.map(r => r.e).join(' '));
+    }
+    let p = await reader('Caseglong', 'rb-g-long@example.com');
+    rs = await race(`begin; ${lead(p)} select pg_sleep(4.5); ${change(p)} commit;`, open(p.mail));
+    out.cases.g.long = { deadlock: dl(rs), open: rs[1].o, ms: rs[1].ms, state: await state(p, 'rb-g-long@example.com'), again: await one(open(p.mail)), after: await state(p, 'rb-g-long@example.com') };
+    ok(!dl(rs) && rs[1].o === 'false,-,busy' && rs[1].ms < 4000 && out.cases.g.long.state === '-,false,0,0' && out.cases.g.long.again === 'true,array,-' && out.cases.g.long.after === 'rb-g-long@example.com,true,1,1', 'g: kept longer than the tries: ' + JSON.stringify(out.cases.g.long) + rs.map(r => r.e).join(' '));
+    // "Same person": yes, said while it is opened
+    p = await reader('Casegsame', 'rb-g-same@example.com');
+    const kept = await one(`insert into public.crm_contacts (kind, display_name, relationship) values ('person', 'Rbrace Kept', 'lead') returning id;`);
+    const lk = await one(`update public.person_links set doubt = 'Rb', doubt_contact_id = '${kept}' where source = 'lead' and source_id = '${p.lead}' returning id;`);
+    const agent = await one("select json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text");
+    rs = await race(`begin; select set_config('request.jwt.claims', '${agent}', true); select 1 from public.person_links where id = '${lk}' for update; select pg_sleep(1); select 1 from public.agent_person_link_resolve('${lk}', true); commit;`, open(p.mail));
+    out.cases.g.same = { deadlock: dl(rs), codes: rs.map(r => r.c).join(), open: rs[1].o, on: await one(`select (s.contact_id = '${kept}') || ',' || (select count(*) from public.crm_contact_methods m where m.contact_id = '${kept}' and m.value_norm = 'rb-g-same@example.com') from public.report_signups s where s.id = '${p.id}'`) };
+    ok(!dl(rs) && out.cases.g.same.codes === '0,0' && rs[1].o === 'true,array,-' && out.cases.g.same.on === 'true,1', 'g: "Same person" at the same moment: ' + JSON.stringify(out.cases.g.same) + rs.map(r => r.e).join(' '));
+    p = await reader('Casegctl', 'rb-g-ctl@example.com');
+    rs = await race(`begin; ${person(p)} select pg_sleep(1); ${change(p)} commit;`, open(p.mail, 'rbrace_email_waits'));
+    out.controls.g = dl(rs) ? 'deadlock' : 'none';
+    ok(out.controls.g === 'deadlock', 'control g: waiting for Tim\'s rows deadlocks: ' + JSON.stringify(rs.map(r => [r.c, r.e.slice(0, 200)])));
+
+    // h: the same link twice at once
+    p = await reader('Caseh', 'rb-h@example.com');
+    rs = await race(open(p.mail, 'rbrace_email_slow'), open(p.mail));
+    out.cases.h = { deadlock: dl(rs), open: rs.map(r => r.o), state: await state(p, 'rb-h@example.com') };
+    ok(!dl(rs) && rs.every(r => r.o === 'true,array,-') && out.cases.h.state === 'rb-h@example.com,true,1,1', 'h: opened twice at once: ' + JSON.stringify(out.cases.h) + rs.map(r => r.e).join(' '));
+
+    // i: two sign-ups, one email
+    const a = await reader('Caseione', 'rb-i@example.com'), b = await reader('Caseitwo', 'rb-i@example.com');
+    rs = await race(open(a.mail, 'rbrace_email_slow'), open(b.mail));
+    out.cases.i = { deadlock: dl(rs), open: rs.map(r => r.o), a: await state(a, 'rb-i@example.com'), b: await state(b, 'rb-i@example.com'), asked: await one(`select string_agg(source_id || '>' || doubt_contact_id, ' ') from public.person_links where doubt is not null and source_id in ('${a.lead}', '${b.lead}')`) };
+    ok(!dl(rs) && rs.every(r => r.o === 'true,array,-') && out.cases.i.a === 'rb-i@example.com,true,1,1' && out.cases.i.b === '-,true,1,1' && out.cases.i.asked === b.lead + '>' + a.contact, 'i: two sign-ups, one email: ' + JSON.stringify(out.cases.i) + rs.map(r => r.e).join(' '));
+
+    // j: another email asked for from the phone while the first is opened; and the emailed report's own sign-up with that email
+    p = await reader('Casej', 'rb-j@example.com');
+    rs = await race(open(p.mail, 'rbrace_email_slow'), `select public.report_public_text_email('${p.phone}', 'rb-em', 'rb-j2@example.com')->>'open';`);
+    out.cases.j = { deadlock: dl(rs), open: rs.map(r => r.o), state: await state(p, 'rb-j@example.com') };
+    ok(!dl(rs) && rs[0].o === 'true,array,-' && rs[1].o === 'true' && out.cases.j.state === 'rb-j@example.com,true,1,1', 'j: another email asked for meanwhile: ' + JSON.stringify(out.cases.j) + rs.map(r => r.e).join(' '));
+    p = await reader('Casejform', 'rb-j3@example.com');
+    const mailed = JSON.parse(await one(`select public.report_public_signup(jsonb_build_object('first_name', 'Rbrace', 'last_name', 'Casejother', 'email', 'rb-j3@example.com', 'stamp', public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint)), 'rb-em-j');`));
+    rs = await race(open(mailed.token, 'rbrace_report_slow'), open(p.mail));
+    out.cases.j2 = { deadlock: dl(rs), open: rs.map(r => r.o), state: await state(p, 'rb-j3@example.com'), asked: await one(`select count(*) from public.person_links where source_id = '${p.lead}' and doubt like 'Same email as Rbrace Casejother%'`) };
+    ok(!dl(rs) && rs.every(r => r.o === 'true,array,-') && out.cases.j2.state === '-,true,1,1' && out.cases.j2.asked === '1', 'j: the emailed sign-up opened meanwhile: ' + JSON.stringify(out.cases.j2) + rs.map(r => r.e).join(' '));
   } catch (e) { errs.push('threw: ' + String(e && e.stack || e)); }
   finally { try { execFileSync(D0, [...DA, '--if-exists', '--force', DB], { cwd: '/tmp' }); } catch (e) { errs.push('drop: ' + e.message); } }
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
