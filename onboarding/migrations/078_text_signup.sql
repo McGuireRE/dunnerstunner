@@ -21,7 +21,8 @@
 -- New columns:
 --   report_signups.way_in      report (the emailed report, as before), texts_page (/sale-texts/), texts_panel (the panel on the public report).
 --                              via (print, online) stays what it was.
---   report_signups.email       may now be empty, only with a mobile and one of the two new ways in. One sign-up a mobile among those.
+--   report_signups.email       may now be empty, only with a mobile and one of the two new ways in. One sign-up a mobile among those that have
+--                              proven none either (behind the wall).
 --   report_signups.email_ask, email_token_hash, email_asked_at   the email last asked for from the texts' pages, its link's code (scrambled)
 --                              and when. Cleared after 30 days when never opened.
 --   report_signups.email_proven_at   when that link was opened.
@@ -29,6 +30,9 @@
 --   report_public_text_signup  the sign-up (service role only; the door's action text_signup)
 --   report_texts_tell          tells Tim once a day at 160 texts and once at 200 (service role only; the door asks after it has sent)
 --   report_texts_refused       tells Tim once a day when the texting company refuses a text (service role only; the door asks when one is refused)
+--   report_public_report_kept  the report, opened with an emailed link on a phone that keeps that same sign-up's own code (service role only;
+--                              the door's action report, when the page says which code it keeps): the phone goes on with its own code
+--   agent_report_text_start    Tim's "Turn texts back on" on the lead, for a checked number that stopped (is_agent; noted with who tapped it)
 --   report_text_page_stopped   has this number's own holder stopped the texts on their report (a number never checked: anyone may have typed it)
 --   report_signup_guard, report_names_check, report_tag_clean, report_text_pick   068's, 071's and 077's own checks, moved out of
 --                              report_public_signup and report_public_texts word for word, so the new sign-up asks the same ones
@@ -54,7 +58,7 @@
 --   new                                                             sign-up, request and first text                     Check your phone
 --   waiting, its first text's link still works (30 days)            one more first text once the last is a day old, at most 3 in 30 days    the same
 --   waiting, its first text failed or is still owed, never opened   a first text on the same sign-up, its words kept    the same
---   waiting only on the emailed report of someone with another name  a sign-up of their own (never put into that person's)  the same
+--   waiting only on the report of someone with an email and another name  a sign-up of their own (never put into that person's)  the same
 --   already on                                                      one text in 7 days at most, carrying their own link the same
 --   stopped (a STOP reply, Tim, or on their report)                 nothing                                             the same
 --   stopped on a report that never checked it                       as new: whoever typed it there may not hold it      the same
@@ -84,12 +88,12 @@ alter table public.report_signups add constraint report_signups_way_in_check che
 alter table public.report_signups alter column email drop not null;
 alter table public.report_signups drop constraint if exists report_signups_reach_check;
 alter table public.report_signups add constraint report_signups_reach_check check (email is not null or (way_in <> 'report' and mobile is not null and mobile_norm is not null));
-create unique index if not exists report_signups_mobile_no_email on public.report_signups (mobile_norm) where email is null;
 -- the email asked for from the texts' pages: the same strict shape as email's own check, its link's code only scrambled
 alter table public.report_signups add column if not exists email_ask text;
 alter table public.report_signups add column if not exists email_token_hash text;
 alter table public.report_signups add column if not exists email_asked_at timestamptz;
 alter table public.report_signups add column if not exists email_proven_at timestamptz;
+create unique index if not exists report_signups_mobile_no_email on public.report_signups (mobile_norm) where email is null and email_proven_at is null;
 alter table public.report_signups drop constraint if exists report_signups_email_ask_check;
 alter table public.report_signups add constraint report_signups_email_ask_check check (length(email_ask) <= 254 and email_ask = lower(email_ask)
   and email_ask ~ '^[a-z0-9.!#$%&''*+/=?^_`{|}~-]+@[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*\.[a-z]{2,}$');
@@ -269,7 +273,8 @@ create or replace function public.report_texts_mark(p_kind text) returns jsonb l
 declare k text := case p_kind when 'warn' then 'report_text_warn' when 'refused' then 'report_text_refused' else 'report_text_cap' end;
 begin
   perform pg_advisory_xact_lock(hashtext('report-text-cap'));
-  if public.offer_hit_count(k, null, null, interval '1 day') > 0
+  -- a text refused: 23 and a half hours, as the morning's run goes at the same minute every day (report_text_cap)
+  if public.offer_hit_count(k, null, null, case when p_kind = 'refused' then interval '23 hours 30 minutes' else interval '1 day' end) > 0
      or (p_kind = 'warn' and public.offer_hit_count('report_text_cap', null, null, interval '1 day') > 0) then return null; end if;
   perform public.report_hit(k, 'site');
   return jsonb_build_object('tell_tim', true, 'tell', p_kind, 'limit', public.report_texts_limit(), 'used', public.report_texts_used(interval '1 day'),
@@ -300,6 +305,28 @@ $$;
 create or replace function public.report_text_page_stopped(p_e164 text) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.report_texts x where x.kind = 'sold' and x.mobile_e164 = p_e164 and x.status = 'stopped' and x.checked_at is not null)
 $$;
+
+-- Tim's "Turn texts back on" on the lead, for someone who has asked him to: that sign-up's own request, only when its number was checked. It
+-- lifts a stop from the page, a STOP reply and Tim's own stop, as 071 says to (a 'stop_lifted' note for the number, just after the stop it
+-- lifts, with who tapped it), and sends nothing. Sales since the stop are not texted. Another sign-up stopped with the same number stays so.
+-- The lock order at the top of this file, with the number's own stop lock (text_stop_number) before the request row, as a stop takes them.
+create or replace function public.agent_report_text_start(p_signup uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.report_texts;
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  perform 1 from public.report_signups where id = p_signup for update;
+  perform pg_advisory_xact_lock(hashtext('report-texts:' || p_signup::text));
+  select * into r from public.report_texts where signup_id = p_signup and kind = 'sold';
+  perform pg_advisory_xact_lock(hashtext('text-stop:' || r.mobile_e164));
+  select * into r from public.report_texts where id = r.id for update;
+  if r.checked_at is null then raise exception 'Their number was never checked, so there are no texts to turn back on'; end if;
+  if r.status <> 'stopped' then return jsonb_build_object('ok', true, 'again', true); end if;
+  insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
+    'Tim turned texts back on for this number on the lead, as they asked him to (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')', 'stop_lifted', 'note',
+    greatest(now(), (select max(g.created_at) + interval '1 microsecond' from public.text_log g where g.to_norm = r.mobile_e164 and g.status = 'note' and g.purpose = 'stop')));
+  update public.report_texts set status = 'checked', stopped_at = null, stop_how = null, seen_to = now(), pending_to = null where id = r.id;
+  return jsonb_build_object('ok', true);
+end $$;
 
 -- the card in the report: the same as before, asking the shared suburb checks
 CREATE OR REPLACE FUNCTION public.report_public_texts(p_token text, p_net text, p jsonb)
@@ -482,11 +509,12 @@ begin
     else
       -- still waiting, with a first text whose link works (30 days): one more, on the same request, with what was first given
       -- (report_text_first_ok, below: a day after the last, 3 in 30 days). Theirs is taken without waiting, as below. A sign-up with an
-      -- email only when the name is the same, and only when the number has none without one: its report is that person's
+      -- email, its own or one it has proven (report_signup_wall), only when the name is the same, and only when the number has none
+      -- without one: its report is that person's
       select x.* into r from public.report_texts x join public.report_signups y on y.id = x.signup_id where x.kind = 'sold' and x.mobile_e164 = e164 and x.status in ('waiting', 'unchecked')
           and exists (select 1 from public.text_log l where l.ref_kind = 'report_texts' and l.ref_id = x.id and l.to_norm = e164 and l.purpose = 'report_first' and l.status <> 'failed' and l.created_at > now() - interval '30 days')
-          and (y.email is null or (lower(y.first_name) = lower(fn) and lower(y.last_name) = lower(ln) and not exists (select 1 from public.report_signups z where z.email is null and z.mobile_norm = mn)))
-        order by y.email is null desc, x.asked_at desc, x.id limit 1;
+          and (public.report_signup_wall(y) or (lower(y.first_name) = lower(fn) and lower(y.last_name) = lower(ln) and not exists (select 1 from public.report_signups z where public.report_signup_wall(z) and z.mobile_norm = mn)))
+        order by public.report_signup_wall(y) desc, x.asked_at desc, x.id limit 1;
       if r.id is not null then
         if public.report_text_first_ok(e164, interval '1 day') then
           select * into s from public.report_signups x where x.id = r.signup_id for update skip locked;
@@ -496,11 +524,11 @@ begin
           end if;
         end if;
       else
-        select * into s from public.report_signups x where x.email is null and x.mobile_norm = mn;
+        select * into s from public.report_signups x where public.report_signup_wall(x) and x.mobile_norm = mn;
         if s.id is not null then
           -- signed up this way before, and no first text of theirs has gone: it failed, or it is owed since a day the texts were used up.
           -- Theirs is taken without waiting (held just now: the morning's run is sending it); nothing they gave is changed.
-          select * into s from public.report_signups x where x.id = s.id and x.email is null and x.mobile_norm = mn and x.opened_at is null for update skip locked;
+          select * into s from public.report_signups x where x.id = s.id and public.report_signup_wall(x) and x.mobile_norm = mn and x.opened_at is null for update skip locked;
           if s.id is not null and pg_try_advisory_xact_lock(hashtext('report-texts:' || s.id::text)) then
             select * into r from public.report_texts x where x.signup_id = s.id and x.kind = 'sold' and x.mobile_e164 = e164 and x.status in ('waiting', 'unchecked') for update skip locked;
             if r.id is not null then act := 'first'; end if;
@@ -1063,6 +1091,16 @@ begin
     'texts', public.report_texts_shown(p_token, s));   -- 071: the card "Know the moment a home sells near you"
 end $function$;
 
+-- the same, for a phone that keeps a code already (p_kept) and has just opened an emailed link. When that code is this same sign-up's own, the
+-- page is told so (mine) and keeps it: once the email is proven it opens the same report, and only it can turn the texts back on. Any other
+-- code (another sign-up's, or none of ours) changes nothing and nothing is said of it.
+create or replace function public.report_public_report_kept(p_token text, p_net text, p_kept text) returns jsonb language plpgsql security definer set search_path = public as $$
+declare j jsonb := public.report_public_report(p_token, p_net); s public.report_signups := public.report_by_token(p_token);
+begin
+  if j->>'ok' = 'true' and s.token_hash = public.report_token_hash(p_kept) then j := j || jsonb_build_object('mine', true, 'texts', public.report_texts_shown(p_kept, s)); end if;
+  return j;
+end $$;
+
 -- what the texts' own pages need, behind the wall or not: their texts, the suburbs there are to choose from (with the public page's counts),
 -- Tim's contact card, and whether a call has been asked for. Nothing of any sale.
 create or replace function public.report_texts_page(s public.report_signups) returns jsonb language sql stable security definer set search_path = public as $$
@@ -1346,7 +1384,8 @@ begin
 end $function$;
 
 -- Waiting to open: also which way they came in, and when no first text of theirs has gone, why (first_text): owed (the day's texts were used
--- up, or the run ran out of time: the morning's run sends it), refused (by the texting company: the run tries again) or gave_up (3 refusals)
+-- up, or the run ran out of time: the morning's run sends it), refused (by the texting company: the run tries again), gave_up (3 refusals)
+-- or stopped (the number has stopped since, so none goes)
 CREATE OR REPLACE FUNCTION public.agent_report_waiting()
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -1357,9 +1396,9 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', s.id, 'first_name', s.first_name, 'last_name', s.last_name, 'created_at', s.created_at,
       'last_sent_at', s.last_sent_at, 'via', s.via, 'way_in', s.way_in, 'tag', s.tag, 'goes_at', coalesce(s.last_sent_at, s.created_at) + interval '30 days',
-      'first_text', case when s.email is null then (select case when bool_or(g.status <> 'failed') then null when count(*) filter (where coalesce(g.error, '') not like 'Not sent:%') >= 3 then 'gave_up'
-          when bool_or(coalesce(g.error, '') not like 'Not sent:%') then 'refused' else 'owed' end   -- 078
-        from public.report_texts t join public.text_log g on g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' where t.signup_id = s.id and t.kind = 'sold') end) order by s.created_at desc), '[]'::jsonb)
+      'first_text', case when s.email is null then (select case when bool_or(g.status <> 'failed') then null when bool_or(public.text_stopped(t.mobile_e164) or public.report_text_page_stopped(t.mobile_e164)) then 'stopped'   -- 078
+          when count(*) filter (where g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') >= 3 then 'gave_up' when bool_or(g.status = 'failed' and coalesce(g.error, '') not like 'Not sent:%') then 'refused' else 'owed' end   -- 078
+        from public.report_texts t left join public.text_log g on g.ref_kind = 'report_texts' and g.ref_id = t.id and g.purpose = 'report_first' where t.signup_id = s.id and t.kind = 'sold') end) order by s.created_at desc), '[]'::jsonb)
     from public.report_signups s where s.opened_at is null and coalesce(s.last_sent_at, s.created_at) >= now() - interval '30 days');
 end $function$;
 
@@ -1553,5 +1592,7 @@ revoke all on function public.report_signup_guard(text, text, text, boolean), pu
   public.report_text_first(uuid, uuid), public.report_signup_reach(public.report_signups, uuid), public.report_signup_wall(public.report_signups),
   public.report_signup_email(public.report_signups), public.report_email_ok(text), public.report_email_token(uuid, text), public.report_texts_shown(text, public.report_signups),
   public.report_call_open(public.report_signups), public.report_text_first_ok(text, interval), public.report_text_page_stopped(text), public.report_texts_page(public.report_signups), public.report_email_proven(uuid, text), public.report_text_checked(uuid, uuid) from public, anon, authenticated, service_role;
-revoke all on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text) from public, anon, authenticated;
-grant execute on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text) to service_role;
+revoke all on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text), public.report_public_report_kept(text, text, text) from public, anon, authenticated;
+grant execute on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text), public.report_public_report_kept(text, text, text) to service_role;
+revoke all on function public.agent_report_text_start(uuid) from public, anon;
+grant execute on function public.agent_report_text_start(uuid) to authenticated;
