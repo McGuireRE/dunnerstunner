@@ -147,6 +147,7 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 #callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .txt .ok { margin: 0 0 4px; }
+.txt-top { margin: 0 0 24px; }   /* (078) first on the page, just after a text turned the texts on */
 /* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
 .tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .tx-top .f { font-size: 14.5px; }
@@ -309,6 +310,9 @@ __MKT__
 </script>
 <script>
 window.SR_CONF = { fn: '__SB_URL__/functions/v1/sales-report', key: '__SB_KEY__', pub: '__SB_URL__/storage/v1/object/public/site-public/', wx: 'https://packages.dunnerstunner.co.nz/front/weather.js' };
+__FORM_JS__
+</script>
+<script>
 __PAGE_JS__
 </script>
 </body>

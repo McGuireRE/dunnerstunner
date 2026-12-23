@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Know the moment a home sells near you · McGuire Real Estate</title>
+<meta name="description" content="A short text when a home sells in the Dunedin suburbs you choose, with a link to see the price. Free, from Tim McGuire, McGuire Real Estate.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Know the moment a home sells near you">
+<meta property="og:description" content="A short text when a home sells in the Dunedin suburbs you choose, with a link to see the price. Free, from Tim McGuire.">
+<meta property="og:url" content="__PERMALINK__">
+<meta property="og:image" content="__PERMALINK__share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Know the moment a home sells near you: an example text over an aerial photo of Dunedin city and harbour">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="__PERMALINK__">
+<link rel="preconnect" href="__SB_URL__" crossorigin>
+__THEME_JS__
+<script data-default="elegant">
+__LOOK_JS__
+</script>
+<style>
+/* The sale texts' own page (078): built by onboarding/src/build.py from sale-texts.html, sale-texts-form.js and sale-texts.js. The styles below,
+   down to "this page", are the Dunedin Sales Report's own (sales-report.html), taken in by build.py so the two stay one look. Do not edit
+   sale-texts/index.html by hand. */
+__REPORT_CSS__
+/* this page */
+.page { max-width: 34em; margin: 0; }
+#intro { margin: 0 0 20px; }
+#intro .lede, #suDone .lede { margin: 10px 0 0; }
+#suDone .lede { margin-bottom: 20px; }
+#suDone h1:focus { outline: none; }
+.wall h2 { margin-bottom: 8px; }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
+.fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.bub { max-width: 21em; margin: 6px 0 0; padding: 12px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); font: 16px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
+.bub u { color: inherit; }
+#sample { margin: 26px 0 0; }
+[data-look="fun"] .band.top-band { background: #8ADBE6; }
+[data-look="fun"] .top-band .small { color: var(--ink); }
+[data-look="fun"] .bub { border: 2px solid var(--ink); }
+[data-look="fun"] .top-band .lede { color: var(--ink); }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap band" style="padding-top:12px;padding-bottom:12px">
+  __BRAND__
+  <div class="bar-r">
+    <button type="button" class="mood-btn" data-look-btn><span class="lk-fun">Less fun please</span><span class="lk-el">More fun please</span></button>
+  </div>
+</div></header>
+<main class="band top-band" id="main"><div class="wrap"><div class="page">
+  <div id="intro"><h1 id="h1">Know the moment a home sells near you</h1>
+  <p class="lede" id="line">A short text when a home sells in the suburbs you choose, with a link to see it in your report.</p></div>
+  <div class="wall" id="box"><p class="busy" style="padding:0">Loading the suburbs…</p><noscript><p>This page needs JavaScript turned on to work.</p></noscript></div>
+  <div id="sample"><p class="small" style="margin:0">What a text looks like</p>
+    <p class="bub">Just sold in <span id="eg">Roslyn</span>: 12 Sample Street. See the price in your sales report: <u>(your link)</u> Tim McGuire, McGuire Real Estate. Reply STOP to end.</p></div>
+</div></div></main>
+<footer class="band" style="padding-top:22px"><div class="wrap"><a class="pw-a" href="https://mcguire.co.nz/" target="_blank" rel="noopener" aria-label="Powered by McGuire Real Estate (opens in a new tab)">__POWERED__</a><div id="foot">Free, from Tim McGuire, McGuire Real Estate Limited.</div></div></footer>
+<script>
+window.SR_CONF = { fn: '__SB_URL__/functions/v1/sales-report', key: '__SB_KEY__' };
+__FORM_JS__
+</script>
+<script>
+__PAGE_JS__
+</script>
+</body>
+</html>
