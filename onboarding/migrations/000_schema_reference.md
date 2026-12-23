@@ -1730,3 +1730,13 @@ seven of 073's functions replaced with the same arguments and grants. `agent_set
   Appraise open again, stage 4 not started; only the dates 073's start wrote come off; no event is written.
 Tests: tests/timeline2-rollback.js/.sql (the live practice run reads tests/timeline2-practice.sql, built from it),
 tests/timeline-second.test.js (the functions against the mock), tests/timeline2-standin.sql (agent_set_stage, agent_end_agency, appraisal_expires_at and email_log for the stand-in).
+
+## 076_settings_where.sql (Five settings updates that now say which row, 23 December 2026; written and tested on the local stand-in to 071 only, NOT applied)
+Functions only, no table, column or stored row. 075 is another job's. Supabase loads the safeupdate extension for every call through the
+site's API: an UPDATE or DELETE with no WHERE is refused there ("UPDATE requires a WHERE clause"), inside a security definer function
+too, but not in the SQL editor, a migration or a practice run. `report_texts_replies_state` (071, 'clean' and 'starved'),
+`agent_offer_settings` (018), `agent_offer_negotiation_setting` and `agent_offer_link_changes_default` (024) update `offer_settings` (one
+row, `id` always true) and left it out; each now ends in `where id`. So a clean read of the replies is kept and lifts the texts' hold, and
+the three offer settings save. RULE: every UPDATE and DELETE in a function has a WHERE of its own.
+Tests: tests/sql-where.test.js (every function's newest body), tests/settings-where-rollback.js/.sql (the live practice run reads
+tests/settings-where-practice.sql, built from it).
