@@ -1238,7 +1238,7 @@ function leadRpc(name,a,me){
       relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null,came_from:l.came_from||''}; }));   // 061; 063: card_doc_id while the pick still fits (lead_card_doc); 068: came_from
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
   if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
-    wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
+    wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
     suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
     dismissed_at:s.dismissed_at||null,
     // 069: Relab's finds and Tim's tick, and Lives in
@@ -1264,7 +1264,7 @@ function leadRpc(name,a,me){
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
   if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
-    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString()})));
+    .map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,created_at:s.created_at,last_sent_at:s.last_sent_at||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',goes_at:new Date(Date.parse(s.last_sent_at||s.created_at)+30*864e5).toISOString()})));
   if(name==='agent_report_relab_waiting') return ok(RSU().filter(s=>!s.relab_state&&s.opened_at&&!s.dismissed_at&&LD().some(l=>l.id===s.lead_id&&l.status==='open'&&!l.became_file_at))
     .sort((x,y)=>x.opened_at<y.opened_at?-1:1).slice(0,20).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,address:s.address||'',suburb:reportAddrSuburb(s.address),looked_at:s.suburbs_viewed||[]})));
   if(name==='agent_report_relab_fill'){ const f=a.p_finds; if(!Array.isArray(f)) return bad('The finds must be a list (an empty list for none found)'); if(f.length>5) return bad('At most 5 homes: if more owners have this name, send the 5 that fit best');

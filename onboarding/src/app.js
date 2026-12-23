@@ -12465,11 +12465,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return [where, look].filter(Boolean).join(', '); };
   // 069: the Sales report chip on Leads, under the cards: the sign-ups never opened (dashed, nothing made from them) and where people
   // look from (lives-in suburb to looked-at suburb, last 90 days; a tap on a line shows who)
+  // where a sign-up came in (078: also the sale texts' own page, or its panel on the public report), with the tag on its link
+  const rsCameIn = s => { const t = { texts_page: 'Sale texts page', texts_panel: 'Sale texts panel on the report' }[s.way_in];
+    return (t ? t + (s.via === 'print' ? ', printed QR code' : '') : s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : ''); };
   function rsReportPartHTML(wait, moves) {
     const max = Math.max(1, ...moves.map(m => +m.n || 0));
     const w = x => `<li class="ld-wait" data-rswait="${esc(x.id)}"><strong translate="no">${esc(((x.first_name || '') + ' ' + (x.last_name || '')).trim())}</strong><span class="ld-waittag">Waiting to open</span>
-      <span class="small">Signed up ${esc(shortDay(x.created_at))} · ${esc((x.via === 'print' ? 'Printed QR code' : 'Online') + (x.tag ? ' (' + x.tag + ')' : ''))}</span>
-      <span class="small">Not proven yet: anyone can type an email. Nothing is made from it until the link is opened. Goes ${esc(rsDay(x.goes_at))} if never opened.</span></li>`;
+      <span class="small">Signed up ${esc(shortDay(x.created_at))} · ${esc(rsCameIn(x))}</span>
+      <span class="small">Not proven yet: anyone can type ${/^texts_/.test(x.way_in || '') ? 'a mobile' : 'an email'}. Nothing is made from it until the link is opened. Goes ${esc(rsDay(x.goes_at))} if never opened.</span></li>`;
     return `${wait.length ? `<h2 class="ld-rshead">Waiting to open <span class="small">${wait.length}</span></h2><div class="card tight"><ul class="needs ld-waits" id="ldWaits">${wait.map(w).join('')}</ul></div>` : ''}
       <section class="card tight" id="ldMoves"><h2>Where people look from <span class="small">Last 90 days</span></h2>
       ${moves.length ? `<ul class="ld-moves">${moves.map((m, i) => `<li><button type="button" class="ld-mv" data-mv="${i}" aria-expanded="false"><span class="t" translate="no">${esc(m.from)} to ${esc(rsSuburb(m.to))}</span><span class="bar" aria-hidden="true"><i style="width:${Math.max(4, Math.round(100 * (+m.n || 0) / max))}%"></i></span><span class="n">${esc(String(m.n))}</span></button>
@@ -12502,7 +12505,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const subs = Array.isArray(t.suburbs) && t.suburbs.length ? t.suburbs : [t.suburb];
     return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN;
   };
-  const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text' };
+  const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text', report_again: 'Signed up again' };   // report_again (078): asked again while already on; the text only carries their own link
   const rsSentV = t => {
     const list = t && Array.isArray(t.sent) ? t.sent.slice(0, 5) : [];
     if (!list.length) return '';
@@ -12528,9 +12531,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Lives in', livesV, true)
       + (lv.other ? f('Relab', `<span class="ld-relabnote">Relab shows a different home: <span translate="no">${esc(lv.other)}</span></span>`, true) : f('Relab', relabV, true))
       + f('Asked for it', esc(rsDay(s.created_at)))
-      + f('Came in', esc((s.via === 'print' ? 'Printed QR code' : 'Online') + (s.tag ? ' (' + s.tag + ')' : '')))
+      + f('Came in', esc(rsCameIn(s)))
       + f('Name', esc(((s.first_name || '') + ' ' + (s.last_name || '')).trim()))
-      + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : '', true)
+      + f('Email', s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : 'Not given: they signed up for the sale texts with a mobile only', true)
       + f('Mobile', mob ? `<a href="tel:${esc(String(mob).replace(/[^0-9+]/g, ''))}">${esc(mob)}</a>${mx ? ` <span class="small">(${mx.checked_at ? 'checked by text' : 'not checked yet'})</span>` : ''}` : '')
       + f('Texts', rsTextsV(t && Object.assign({ sid: okId(s.id) ? s.id : '' }, t)), true)
       + f('Texts sent', rsSentV(t), true)
