@@ -17,26 +17,32 @@
 --   report_public_texts, report_public_text_open (also the suburb to open on), report_texts_run.
 -- The door (fn/sales_report_handler.ts) passes suburbs on and hands the page the suburb to open on: deploy it after this. An older page
 -- or door still works: it sends one suburb.
--- Undo: drop the check report_texts_suburbs_check (071's functions write only suburb), then the six functions and report_text_sold again
--- from 071; the two columns can stay.
+-- Undo: first drop the check report_texts_suburbs_check (071's functions write only suburb), then the six functions (as create or replace)
+-- and report_text_sold from 071, with report_text_sold's revoke; the two columns can stay, and this file can be applied again later.
 
-alter table public.report_texts add column suburbs text[];
-update public.report_texts set suburbs = array[suburb] where suburb is not null;
+-- (written so that it can be applied again after an undo: a list left behind by an undo is filled again where the one suburb has moved on)
+alter table public.report_texts add column if not exists suburbs text[];
+update public.report_texts set suburbs = array[suburb] where suburb is not null and suburbs[1] is distinct from suburb;
+-- (review) the one suburb may be as long as an area's name can be (120, 071 said 60), so whichever is chosen first is taken
+alter table public.report_texts drop constraint report_texts_suburb_check;
+alter table public.report_texts add constraint report_texts_suburb_check check (length(suburb) between 1 and 120);
+alter table public.report_texts drop constraint if exists report_texts_suburbs_check;
 alter table public.report_texts add constraint report_texts_suburbs_check
   check ((suburb is null) = (suburbs is null) and (suburbs is null or (cardinality(suburbs) between 1 and 200 and suburbs[1] = suburb and array_position(suburbs, null) is null)));
-alter table public.text_log add column lands text check (length(lands) between 1 and 60);
+alter table public.text_log add column if not exists lands text check (length(lands) between 1 and 120);   -- 120: the longest an area's name can be
 
 -- the suburbs (as the Sales library names them) that these entries of the report cover
-create function public.report_text_subs_all(p_entries text[]) returns text[] language sql stable security definer set search_path = public as $$
+create or replace function public.report_text_subs_all(p_entries text[]) returns text[] language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(distinct z), '{}') from unnest(p_entries) y, unnest(public.report_text_subs(y)) z
 $$;
 -- the entries, in their order, that these sales (report rows) are in
-create function public.report_text_hit(p_entries text[], p_sales jsonb) returns text[] language sql stable security definer set search_path = public as $$
-  select coalesce(array_agg(u.y order by u.o), '{}') from unnest(p_entries) with ordinality u(y, o)
-   where exists (select 1 from jsonb_array_elements(coalesce(p_sales, '[]'::jsonb)) e where e->>2 = any (public.report_text_subs(u.y)))
+create or replace function public.report_text_hit(p_entries text[], p_sales jsonb) returns text[] language sql stable security definer set search_path = public as $$
+  -- (review) each entry's suburbs are worked out once, never once a sale
+  select coalesce(array_agg(u.y order by u.o), '{}') from (select x.y, x.o, public.report_text_subs(x.y) subs from unnest(p_entries) with ordinality x(y, o) offset 0) u
+   where u.subs && (select coalesce(array_agg(e->>2), '{}') from jsonb_array_elements(coalesce(p_sales, '[]'::jsonb)) e)
 $$;
 -- "Mornington", "Mornington and Roslyn", "Mornington, Roslyn and Maori Hill", "Mornington, Roslyn and 4 more": at most 100 characters, plain
-create function public.report_text_names(p_entries text[]) returns text language plpgsql stable set search_path = public as $$
+create or replace function public.report_text_names(p_entries text[]) returns text language plpgsql stable set search_path = public as $$
 declare n int := coalesce(cardinality(p_entries), 0); a text[]; t text;
 begin
   if n = 0 then return ''; end if;
@@ -48,7 +54,7 @@ begin
   return t;
 end $$;
 -- the first text: the sign-up confirmed, nothing about a sale
-create function public.report_text_confirm(p_entries text[], p_link text) returns text language sql stable set search_path = public as $$
+create or replace function public.report_text_confirm(p_entries text[], p_link text) returns text language sql stable set search_path = public as $$
   select 'You''re signed up for home sale texts in ' || public.report_text_names(p_entries) || '. Tap to confirm: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $$;
 -- a sale text: p_sales are report rows ([id, address, suburb, date, price, ...]), newest first, at least one. The address and an
@@ -56,7 +62,7 @@ $$;
 -- More: "3 homes just sold in Mornington and Roslyn: 21 Example Street, Mornington; 4 Sample Lane, Roslyn and 1 more. See the prices in
 -- your sales report: <link>". Only the suburbs with a sale in this text are named. At most two SMS parts (306 GSM characters): an address
 -- is cut at 40 characters, and fewer are named when it is still longer.
-create function public.report_text_sales(p_entries text[], p_sales jsonb, p_link text) returns text language plpgsql stable set search_path = public as $$
+create or replace function public.report_text_sales(p_entries text[], p_sales jsonb, p_link text) returns text language plpgsql stable set search_path = public as $$
 declare n int := jsonb_array_length(coalesce(p_sales, '[]'::jsonb)); hit text[] := public.report_text_hit(p_entries, p_sales); en text; many boolean;
   tail text; t text; k int; ad text[] := '{}';
 begin
@@ -75,7 +81,7 @@ begin
   end loop;
   return t || tail;
 end $$;
-drop function public.report_text_sold(text, jsonb, text, boolean);
+drop function if exists public.report_text_sold(text, jsonb, text, boolean);
 
 -- the card's words (the page shows them exactly), and the consent words kept with a yes
 create or replace function public.report_texts_ask() returns jsonb language sql immutable set search_path = public as $$
@@ -226,7 +232,9 @@ begin
       asked_at = case when proven then asked_at else now() end, stopped_at = null, stop_how = null, consent_words = w->>'words', consent_at = now(),
       seen_to = now(), pending_to = null where id = r.id returning * into r;
   else
-    update public.report_texts set suburb = ent, suburbs = ents where id = r.id returning * into r;   -- a new suburb only: no new first text
+    -- a change of suburbs only: no new first text. 077 (review): one added is a fresh yes to the words now on the card, kept with its time
+    update public.report_texts set suburb = ent, suburbs = ents, consent_words = case when ents <@ suburbs then consent_words else w->>'words' end,
+      consent_at = case when ents <@ suburbs then consent_at else now() end where id = r.id returning * into r;
   end if;
   if first_ then
     -- 077: the first text only confirms the sign-up (no sale and no price); its link proves the number and opens their first suburb
@@ -283,7 +291,7 @@ end $$;
 -- the daily run (071): one text for every suburb chosen, with no price
 create or replace function public.report_texts_run() returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.report_texts; rows_ jsonb; built timestamptz; sales jsonb; code text; out jsonb := '[]'::jsonb; cap jsonb; tell jsonb; nproven int := 0; nunchecked int;
-  snd jsonb;   -- 077
+  snd jsonb; subs text[]; twin record;   -- 077
 begin
   if not coalesce((select texts_on from public.offer_settings limit 1), false) then return jsonb_build_object('on', false, 'texts', '[]'::jsonb); end if;
   -- (fourth review) the lock order (the top of this file): the run never waits for a row. Each update takes only the rows nobody holds
@@ -322,10 +330,18 @@ begin
       continue;
     end if;
     if exists (select 1 from public.text_log g where g.to_norm = r.mobile_e164 and g.purpose = 'report_sold' and g.status <> 'failed' and g.created_at > now() - interval '20 hours') then continue; end if;
+    subs := public.report_text_subs_all(r.suburbs);   -- 077 (review): every suburb they chose, worked out once (in the query below it ran again for every sale)
     select coalesce(jsonb_agg(q.e order by (q.e->>3) desc, q.e->>1), '[]'::jsonb) into sales from (
       select e from jsonb_array_elements(coalesce(rows_, '[]'::jsonb)) e join public.market_sales m on m.id = (e->>0)::uuid
-       where e->>2 = any (public.report_text_subs_all(r.suburbs)) and   -- 077: every suburb they chose, in the one text
+       where e->>2 = any (subs) and   -- 077: every suburb they chose, in the one text
              m.created_at > r.seen_to and m.created_at <= built) q;
+    -- 077 (review): another sign-up with this number whose suburbs overlap: a sale already in a text that number had from it is left out
+    for twin in select x.id, public.report_text_subs_all(x.suburbs) subs from public.report_texts x where x.mobile_e164 = r.mobile_e164 and x.kind = 'sold' and x.id <> r.id and x.suburbs is not null loop
+      exit when jsonb_array_length(sales) = 0;
+      select coalesce(jsonb_agg(z.e order by z.n), '[]'::jsonb) into sales from jsonb_array_elements(sales) with ordinality z(e, n) join public.market_sales m on m.id = (z.e->>0)::uuid
+       where not (z.e->>2 = any (twin.subs) and exists (select 1 from public.text_log g where g.ref_kind = 'report_texts' and g.ref_id = twin.id and g.to_norm = r.mobile_e164
+                    and g.purpose = 'report_sold' and g.status <> 'failed' and g.created_at > m.created_at));
+    end loop;
     if jsonb_array_length(sales) = 0 then
       update public.report_texts set seen_to = greatest(seen_to, built) where id = r.id;
       continue;

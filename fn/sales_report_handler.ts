@@ -498,7 +498,7 @@ export function makeHandler(d: Deps) {
       const { data, error } = await rpc("report_public_text_open", { p_code: code, p_net: net });
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true || typeof data.token !== "string" || !TOKEN_RE.test(data.token)) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "closed" });
-      return json(typeof data.suburb === "string" && data.suburb ? { ok: true, token: data.token, suburb: data.suburb.slice(0, 80) } : { ok: true, token: data.token });   // 077: the suburb to open on
+      return json(typeof data.suburb === "string" && data.suburb ? { ok: true, token: data.token, suburb: data.suburb.slice(0, 120) } : { ok: true, token: data.token });   // 077: the suburb to open on
     }
 
     // (071) the cron jobs: only with the database's own secret in the x-texts-secret header
@@ -529,9 +529,9 @@ export function makeHandler(d: Deps) {
       if (body.stop === true) p.stop = "true";
       else {
         if (!textsReady()) return json({ ok: false, reason: "off" });
-        p.suburb = str(body.suburb, 80);
+        p.suburb = str(body.suburb, 120);
         // 077: every suburb they chose (an older page sends only suburb); the database checks each against the report's own list
-        if (Array.isArray(body.suburbs)) p.suburbs = body.suburbs.slice(0, 201).map((x: unknown) => str(x, 80));
+        if (Array.isArray(body.suburbs)) p.suburbs = body.suburbs.slice(0, 201).map((x: unknown) => str(x, 120));
         p.mobile = str(body.mobile, 40);
       }
       const { data, error } = await rpc("report_public_texts", { p_token: token, p_net: net, p });

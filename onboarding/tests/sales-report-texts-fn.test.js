@@ -240,8 +240,8 @@ const path = require('path'), fs = require('fs');
   expect(j.ok === true && j.texts.state === 'waiting' && !('send' in j) && sent.length === 1 && sent[0].log_id === 'rb-log-1' && sent[0].to === '+642999999901' && sent[0].purpose === 'report_first' && sent[0].ref_kind === 'report_texts',
     'texts: the first text sent at once with its log row; the answer never carries the text or its code');
   // 077: several suburbs: a list, each cut as text, a flood cut to one past the database's limit (which refuses it)
-  reset(); await post({ action: 'texts', token: TOK, suburb: 'Rbvale', suburbs: ['Rbvale', ' Rbhill ', 7, null, { a: 1 }, 'x'.repeat(90)], mobile: '029 9999 9901' });
-  { const s = calls.find(c => c[0] === 'report_public_texts')[1].p.suburbs; expect(Array.isArray(s) && s.length === 6 && s[0] === 'Rbvale' && s[1].trim() === 'Rbhill' && s.every(x => typeof x === 'string' && x.length <= 80), '077: every suburb passed on, as text: ' + JSON.stringify(s)); }
+  reset(); await post({ action: 'texts', token: TOK, suburb: 'Rbvale', suburbs: ['Rbvale', ' Rbhill ', 7, null, { a: 1 }, 'x'.repeat(130)], mobile: '029 9999 9901' });
+  { const s = calls.find(c => c[0] === 'report_public_texts')[1].p.suburbs; expect(Array.isArray(s) && s.length === 6 && s[0] === 'Rbvale' && s[1].trim() === 'Rbhill' && s.every(x => typeof x === 'string' && x.length <= 120), '077: every suburb passed on, as text: ' + JSON.stringify(s)); }
   reset(); await post({ action: 'texts', token: TOK, suburb: 'Rbvale', suburbs: Array(300).fill('Rbvale'), mobile: '029 9999 9901' });
   expect(calls.find(c => c[0] === 'report_public_texts')[1].p.suburbs.length === 201, '077: a flood of suburbs is cut');
   reset(); sendOk = false; r = await post({ action: 'texts', token: TOK, suburb: 'Rbvale', mobile: '029 9999 9901' }); j = await r.json(); sendOk = true;

@@ -369,6 +369,14 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     expect(JSON.stringify(await p.$$eval('#txList li:not([hidden]) input', o => o.map(x => x.value))) === '["Saint Rbclair"]', '077 card: "st" finds Saint');
     await p.check('#txList input[value="Saint Rbclair"]');
     expect(JSON.stringify(await picked(p)) === '["Rbtown C","Saint Rbclair"]' && await p.inputValue('#txFind') === 'st rb' && await p.$$eval('#txList li:not([hidden])', l => l.length) === 1, '077 card: ticked while finding: both chosen, the find kept');
+    // (review) the list stays where it is while the chosen ones above it take more lines; many chosen keep to a few lines
+    await p.fill('#txFind', ''); await p.locator('#txList').scrollIntoViewIfNeeded();
+    { const tops = []; const at = () => p.evaluate(() => Math.round(document.querySelector('#txList').getBoundingClientRect().top)); const t0 = await at();
+      for (const v of ['Rbtown A', 'Rbtown B', 'Rbtown D', 'Rbtown E', 'Rbtown F']) { await p.evaluate(v => document.querySelector(`#txList input[value="${v}"]`).click(), v); tops.push(await at() - t0); }
+      expect(tops.every(t => Math.abs(t) <= 1), '077 (review) card: the list does not move under the thumb: ' + tops);
+      expect(await p.evaluate(() => document.querySelector('#txGot').getBoundingClientRect().height) <= 140, '077 (review) card: many chosen keep to a few lines'); }
+    await p.fill('#txMo', '029 9999 9907'); await p.evaluate(() => { location.hash = 'rbtown-c'; }); await p.waitForFunction(() => /Rbtown C/.test(document.querySelector('#h1').textContent));
+    expect(await p.inputValue('#txMo') === '029 9999 9907' && (await picked(p)).length === 7, '077 (review) card: another suburb opened: the mobile typed and the suburbs chosen are still there');
     await p.fill('#txFind', 'zzz'); expect(await p.isVisible('#txNone') && !(await side(p)), '077 card: nothing found is said');
     await p.fill('#txFind', ''); await p.locator('#txCard').screenshot({ path: 'sales_report_texts_find_390.png' });
     expect(!perr.length, '077 card: no page errors: ' + perr.join(' | '));
@@ -399,7 +407,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       expect(!(await p.$('#callMo')) && calls.some(c => c.action === 'more' && c.call === true && !('mobile' in c)), '071 call: a checked mobile, no field: the call goes as before'); }
     calls = [];
     await p.click('#txChange'); await p.waitForSelector('#txSave');
-    expect(JSON.stringify(await picked(p)) === '["Rbvale"]' && !!(await p.$('#txList')) && !(await p.$('#txMo')), '077 card: change suburbs: the suburbs only, their own chosen (kept as the one suburb before 077), the list open');
+    expect(JSON.stringify(await picked(p)) === '["Rbvale"]' && !!(await p.$('#txList')) && !(await p.$('#txMo')) && await p.textContent('#txBox .fine') === ASK_T.words, '077 card: change suburbs: the suburbs only, their own chosen (kept as the one suburb before 077), the list open, the consent words under Save');
     await p.check('#txList input[value="Saint Rbclair"]'); await p.click('#txCancel');
     expect(await p.textContent('#txBox [role="status"]') === 'Texts on for Rbvale.' && !calls.some(c => c.action === 'texts'), '077 card: Cancel changes nothing');
     await p.click('#txChange'); await p.waitForSelector('#txSave');

@@ -4,22 +4,31 @@
 -- and Rbdale, mobiles 029 9999 96xx). It turns texting on inside the block only. Nothing is texted or emailed: the database only hands
 -- texts to the door, which never sees these. It prints true or false only.
 do $t$
-declare out text := ''; j jsonb; j2 jsonb; ok boolean; v text; body text; code text; code2 text; good text; tka text; tkb text; sa uuid; sb uuid; la uuid; r record; q public.report_texts; b public.report_texts;
+declare out text := ''; j jsonb; j2 jsonb; ok boolean; v text; body text; code text; code2 text; good text; tka text; tkb text; tkc text; tkd text; sa uuid; sb uuid; la uuid; r record; q public.report_texts; b public.report_texts;
   today date := (now() at time zone 'Pacific/Auckland')::date; other text;
   six text[] := array['agent_report_signups', 'report_public_text_open', 'report_public_texts', 'report_texts_ask', 'report_texts_run', 'report_texts_state'];
   fresh text[] := array['report_text_subs_all', 'report_text_hit', 'report_text_names', 'report_text_confirm', 'report_text_sales'];
   link text := 'https://packages.dunnerstunner.co.nz/sales-report/?s=abcdefghijkl'; tail text := ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';
-  others_before text; others_after text; meta_before text; meta_after text; tab_before text; tab_after text; log_before text; log_after text; counts_before text; counts_after text;
+  ents text[]; others_before text; others_after text; t0 timestamptz; sc uuid; sd uuid; meta_before text; meta_after text; tab_before text; tab_after text; log_before text; log_after text; counts_before text; counts_after text;
 begin
   -- the six, and the one dropped, must be exactly the bodies 077 was written from: stop at once if not
   if exists (select 1 from (values __MD5S__) x(n, m)
       where (select string_agg(md5(p.prosrc), ',') from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = x.n) is distinct from x.m) then
     raise exception 'STOPPED: one of the functions is not the body 077 was written from, so nothing was run'; end if;
   if exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(fresh)) then raise exception 'STOPPED: 077 is here already'; end if;
+  -- requests as 071 left them, one of each kind, so the change is seen over rows that are there
+  good := public.report_stamp(((extract(epoch from clock_timestamp()) - 10) * 1000)::bigint);
+  for r in select n, s, k from (values (1, 'checked', 'sold'), (2, 'stopped', 'sold'), (3, 'waiting', 'call')) x(n, s, k) loop
+    j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbbefore', 'email', 'rb-ts-old' || r.n || '@example.com', 'stamp', good), 'rb-ts-net-o' || r.n);
+    insert into public.report_texts (signup_id, kind, suburb, mobile, mobile_e164, status, checked_at, stopped_at, stop_how, consent_words, consent_at, updated_at)
+    values ((j->>'id')::uuid, r.k, case when r.k = 'sold' then 'Rbvale' end, '029 9999 961' || r.n, '+64299999961' || r.n, r.s, case when r.s = 'checked' then now() - interval '1 day' end, case when r.s = 'stopped' then now() end, case when r.s = 'stopped' then 'page' end,
+      case when r.k = 'sold' then 'Rb words' end, case when r.k = 'sold' then now() - interval '1 day' end, now() - interval '1 day');
+    if r.n = 1 then sc := (j->>'id')::uuid; tkc := j->>'token'; perform public.report_public_report(tkc, 'rb-ts-net-o1'); end if;
+  end loop;
   select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all(six || 'report_text_sold'::text);
   select string_agg(p.oid::regprocedure::text || p.proowner || coalesce(p.proacl::text, '') || p.prosecdef || coalesce(p.proconfig::text, '') || p.provolatile::text, ',' order by p.oid) into meta_before
     from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(six);
-  select md5(coalesce(string_agg((to_jsonb(t) - 'suburbs')::text, '|' order by t.id), '')) into tab_before from public.report_texts t;
+  select md5(coalesce(string_agg((to_jsonb(t) - 'suburbs' - 'updated_at')::text, '|' order by t.id), '')) into tab_before from public.report_texts t;
   select md5(coalesce(string_agg((to_jsonb(t) - 'lands')::text, '|' order by t.id), '')) into log_before from public.text_log t;
 
   $mig$__MIGRATION__$mig$;
@@ -32,7 +41,7 @@ begin
   out := out || 'the words with a price are gone from the database: ' || (not exists (select 1 from pg_proc p where p.pronamespace = 'public'::regnamespace and (p.proname = 'report_text_sold' or p.prosrc like '%report_text_sold(%'))) || '; ';
   out := out || 'the five new functions are nobody''s to call: ' || (select count(*) = 5 and not bool_or(has_function_privilege('anon', p.oid, 'execute') or has_function_privilege('authenticated', p.oid, 'execute')
     or has_function_privilege('service_role', p.oid, 'execute')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(fresh)) || '; ';
-  select md5(coalesce(string_agg((to_jsonb(t) - 'suburbs')::text, '|' order by t.id), '')) into tab_after from public.report_texts t;
+  select md5(coalesce(string_agg((to_jsonb(t) - 'suburbs' - 'updated_at')::text, '|' order by t.id), '')) into tab_after from public.report_texts t;
   select md5(coalesce(string_agg((to_jsonb(t) - 'lands')::text, '|' order by t.id), '')) into log_after from public.text_log t;
   out := out || 'the requests and the texts there now are untouched but for the new list, filled from their one suburb: ' || (tab_before = tab_after and log_before = log_after
     and not exists (select 1 from public.report_texts where suburbs is distinct from case when suburb is not null then array[suburb] end) and not exists (select 1 from public.text_log where lands is not null)) || E';\n';
@@ -94,7 +103,14 @@ begin
   out := out || 'changed to three: kept, still on, no new text: ' || (j->>'ok' = 'true' and j->'send' = 'null'::jsonb and j->'texts'->>'state' = 'on' and j->'texts'->'suburbs' = '["Rbhill", "Rbvale", "Rbdale"]'::jsonb
     and (select suburb = 'Rbhill' and suburbs = array['Rbhill', 'Rbvale', 'Rbdale'] from public.report_texts where id = q.id)) || '; ';
   ok := false; begin update public.report_texts set suburbs = array['Rbvale'] where id = q.id; exception when check_violation then ok := true; end;
-  out := out || 'the table keeps the one suburb and the list in step: ' || ok || E';\n';
+  out := out || 'the table keeps the one suburb and the list in step: ' || ok || '; ';
+
+  j := public.report_public_texts(tkc, 'rb-ts-net-o1', '{"suburbs": ["Rbvale", "Rbhill"]}'); select * into b from public.report_texts where signup_id = sc;
+  ok := b.consent_words like '%in the suburbs you choose.%' and b.consent_at = now() and b.suburbs = array['Rbvale', 'Rbhill'] and j->'send' = 'null'::jsonb;
+  update public.report_texts set consent_words = 'Rb words', consent_at = now() - interval '1 day' where signup_id = sc;
+  j := public.report_public_texts(tkc, 'rb-ts-net-o1', '{"suburbs": ["Rbhill"]}'); select * into b from public.report_texts where signup_id = sc;
+  out := out || 'a suburb added to an older request keeps the new words and time with it; one taken off leaves them: ' || (ok and b.consent_words = 'Rb words' and b.consent_at = now() - interval '1 day' and b.suburbs = array['Rbhill']) || E';\n';
+  update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'page' where signup_id = sc;
 
   -- ── the daily text ──
   update public.report_texts set seen_to = now() - interval '2 hours', last_text_at = now() - interval '1 day' where signup_id in (sa, sb);
@@ -122,6 +138,40 @@ begin
   update public.report_texts set suburb = 'Rbhill', suburbs = array['Rbhill', 'Rbvale'] where signup_id = sa;
   j := public.report_texts_run(); select * into b from public.report_texts where signup_id = sb;
   out := out || 'a second sign-up with that number: no second text that day, and its mark moves on only when all its suburbs were covered: ' || (ok and j->'texts' = '[]'::jsonb and b.seen_to < now() - interval '90 minutes') || '; ';
+
+  -- (review) the next day: a sale already in a text to that number is not texted again from the second sign-up; a new one in its own suburb is
+  update public.text_log set created_at = created_at - interval '1 day' where to_norm = '+642999999601' and purpose = 'report_sold';
+  update public.market_sales set created_at = now() - interval '26 hours' where suburb in ('Rbvale', 'Rbhill') and address in ('9 Rbsample Road', '4 Rbsample Lane');
+  update public.market_sales set created_at = now() - interval '5 days' where suburb in ('Rbvale', 'Rbhill', 'Rbdale') and address in ('21 Rbexample Street', '1 Rbhill Road', '2 Rbdale Road');
+  update public.report_texts set seen_to = now() - interval '27 hours', last_text_at = null, pending_to = null where signup_id = sb;
+  update public.report_texts set last_text_at = now() where signup_id = sa;
+  insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values ('Rbdale', today - 1, 599000, 'other', '7 Rbdale Road', 9, now() - interval '1 hour');
+  delete from public.report_cache where id = 1;
+  j := public.report_texts_run();
+  out := out || 'the next day that number gets only the sale it has not had: ' || coalesce((select count(*) = 1 and min(e->>'body') like 'Just sold in Rbdale: 7 Rbdale Road. See the price in your sales report: %' from jsonb_array_elements(j->'texts') e where e->>'to' = '+642999999601'), false) || '; ';
+
+  -- (review) a long area name chosen second, with the newest sale: the run still goes
+  insert into public.suburb_groups (name, suburbs, mode) values ('Rbarea ' || repeat('x', 66), array['Rblong One', 'Rblong Two'], 'one_suburb');
+  insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at) values ('Rblong One', today, 599000, 'other', '1 Rblong Road', 9, now() - interval '1 hour');
+  delete from public.report_cache where id = 1;
+  j := public.report_public_texts(tka, 'rb-ts-net-a', jsonb_build_object('suburbs', jsonb_build_array('Rbvale', 'Rbarea ' || repeat('x', 66))));
+  update public.report_texts set seen_to = now() - interval '2 hours', last_text_at = null, pending_to = null where signup_id = sa;
+  update public.text_log set created_at = created_at - interval '1 day' where to_norm = '+642999999601' and purpose = 'report_sold';
+  ok := false; begin j := public.report_texts_run(); ok := (select count(*) = 1 from jsonb_array_elements(j->'texts') e where e->>'to' = '+642999999601' and e->>'body' like '%1 Rblong Road%'); exception when check_violation then ok := false; end;
+  out := out || 'an area with a long name goes too: ' || ok || '; ';
+
+  -- (review) many sales and many suburbs: quick (the live project has its own thousands; a copy with few gets invented ones)
+  if (select count(*) from public.market_sales) < 2000 then
+    insert into public.market_sales (suburb, sold_on, price, source, address, days_to_sell, created_at)
+      select 'Rbtown ' || (n % 60), today - (n % 300), 500000 + n, 'other', n || ' Rbmany Street', 9, now() - interval '3 hours' from generate_series(1, 2500) n;
+  end if;
+  delete from public.report_cache where id = 1; perform public.report_cache_fresh();
+  select array_agg(x) into ents from (select unnest(public.report_text_entries((select c.rows from public.report_cache c where c.id = 1))) x limit 60) q;
+  update public.report_texts set suburb = ents[1], suburbs = ents, seen_to = now() - interval '4 hours', last_text_at = null, pending_to = null where signup_id = sa;
+  update public.text_log set created_at = created_at - interval '1 day' where to_norm = '+642999999601' and purpose = 'report_sold';
+  t0 := clock_timestamp(); perform public.report_texts_run();
+  out := out || 'the run with ' || cardinality(ents) || ' suburbs and thousands of sales, under 3 seconds: ' || (cardinality(ents) >= 50 and clock_timestamp() - t0 < interval '3 seconds') || '; ';
+  update public.report_texts set suburb = 'Rbhill', suburbs = array['Rbhill', 'Rbvale'] where signup_id = sa;
 
   -- ── Tim's lead page ──
   perform set_config('request.jwt.claims', json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, true);

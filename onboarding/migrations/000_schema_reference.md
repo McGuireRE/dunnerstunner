@@ -1743,12 +1743,14 @@ tests/settings-where-practice.sql, built from it).
 
 ## 077_texts_suburbs.sql (Sale alert texts: a confirmation first, no price, several suburbs, 23 December 2026; written and tested on the local stand-in to 071 and 076 only, NOT applied)
 - `report_texts.suburbs text[]`: every suburb entry chosen, in order; `suburb` stays and is always the first (check `report_texts_suburbs_check`
-  keeps them in step: write both). `text_log.lands`: the suburb a text's link opens the report on.
+  keeps them in step: write both). Both may hold an area's whole name (120). `text_log.lands`: the suburb a text's link opens the report on.
 - New, called only by other functions: `report_text_subs_all`, `report_text_hit`, `report_text_names`, `report_text_confirm` (the first text: the
   sign-up confirmed, no sale), `report_text_sales` (address and an invitation, never a price). `report_text_sold` (071) is DROPPED.
 - Changed from 071: `report_texts_ask` (card line, consent words), `report_texts_state` and `agent_report_signups` (also `suburbs`),
   `report_public_texts` (`suburbs`, a list, or the older `suburb`), `report_public_text_open` (also `suburb`, to open on), `report_texts_run`
   (one text a day covering every suburb chosen).
-- Undo: drop `report_texts_suburbs_check`, then the six functions and `report_text_sold` again from 071; the columns can stay.
+- Undo: drop `report_texts_suburbs_check` first, then the six functions (as create or replace) and `report_text_sold` (with its revoke) from
+  071; the columns can stay, and 077 can be applied again.
+- A second sign-up with the same number and overlapping suburbs never gets a sale that number was already texted.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
