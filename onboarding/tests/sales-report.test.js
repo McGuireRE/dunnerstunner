@@ -38,9 +38,9 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
-const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text each time a home in your suburb sells, with the price.', button: 'Text me when a home sells',
-  words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
-let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null;
+const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see it in your report.', button: 'Text me when a home sells',
+  words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
+let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale';
 const txOut = () => Object.assign({ ask: ASK_T }, tx);
 const ASK = { button: "Yes, send me Tim's monthly Dunedin market update", note: 'By email, once a month. Unsubscribe any time.' };
 let calls = [], live = true, more = { address: false, timing: null, call: false }, stampN = 0, reportErr = false, busyN = 0;   // busyN: the next answers to report or more are "busy" (seventh review)
@@ -54,11 +54,11 @@ function fake(b) {
   if (b.action === 'texts') {
     if (txReply) { const r = txReply; txReply = null; return r; }
     if (b.stop === true) tx = Object.assign({}, tx, { state: 'stopped', checked: false });
-    else if (tx.state === 'on' && b.mobile === '') tx = Object.assign({}, tx, { suburb: b.suburb });
-    else tx = Object.assign({}, tx, { state: 'waiting', suburb: b.suburb, mobile: b.mobile, checked: false, unchecked: false });
+    else if (tx.state === 'on' && b.mobile === '') tx = Object.assign({}, tx, { suburb: b.suburbs[0], suburbs: b.suburbs });
+    else tx = Object.assign({}, tx, { state: 'waiting', suburb: b.suburbs[0], suburbs: b.suburbs, mobile: b.mobile, checked: false, unchecked: false });
     return { ok: true, texts: txOut() };
   }
-  if (b.action === 'text_open') return b.code === 'Rb_code-0001' ? { ok: true, token: TOK } : { ok: false, reason: 'closed' };
+  if (b.action === 'text_open') return b.code === 'Rb_code-0001' ? { ok: true, token: TOK, suburb: landSub } : { ok: false, reason: 'closed' };
   if (b.action === 'photos') { const p = {}; (b.ids || []).forEach(id => { p[id] = [SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/a.jpg?token=t', SB + '/storage/v1/object/sign/sales-library/sales/' + id + '/b.jpg?token=t']; }); return { ok: true, photos: p }; }
   if (b.action === 'more') { if (b.address) more.address = true; if (b.timing) more.timing = b.timing; if (b.call) more.call = true; if (b.consent === true) more.consent = true;
     return Object.assign({ ok: true, more }, b.call ? { mobile: { mobile: b.mobile || tx.call_mobile || tx.mobile, checked: !b.mobile && tx.call_checked === true } } : {}); }
@@ -99,12 +99,14 @@ expect(/<link rel="canonical" href="https:\/\/portal\.dunnerstunner\.co\.nz\/sal
   expect(img[0] === 0xFF && img[1] === 0xD8 && sof.w === 1200 && sof.h === 630 && img.length < 400000, 'the share picture is a 1200 x 630 JPEG under 400 KB: ' + JSON.stringify(sof) + ' ' + img.length);
   expect(/<meta property="og:image" content="https:\/\/portal\.dunnerstunner\.co\.nz\/sales-report\/share\.jpg">/.test(page0) && /og:image:width" content="1200"/.test(page0) && /og:image:height" content="630"/.test(page0) && /twitter:card" content="summary_large_image"/.test(page0), 'the link preview names the share picture by its full address, with its size'); }
 expect(!/[A-Za-z0-9._-]+@[A-Za-z0-9-]+\.[a-z]/.test(page0) && !/\u2014|\u2013/.test(page0), 'no email address written into the page, no dashes');
-expect(page0.length < 175000, 'the page is light (it carries the three fun scenes, the sun mark kept once, and 071\'s texts card): ' + page0.length + ' bytes');
+expect(page0.length < 182000, 'the page is light (it carries the three fun scenes, the sun mark kept once, and the texts card with 077\'s suburb picker): ' + page0.length + ' bytes');
 expect(/\.lbx-img/.test(page0) && /--accent-fill/.test(page0) && /barlow-latin-400-normal\.woff2/.test(page0), 'the portal\'s own photo viewer, colours and fonts');
 
 const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an instant, by the New Zealand clock (December: UTC+13)
 (async () => {
   const b = await chromium.launch();
+  const picked = p => p.evaluate(() => [...document.querySelectorAll('#txGot button')].map(b => b.dataset.off));   // 077: the suburbs chosen on the card
+  const only = async (p, n) => { if (await p.$('#txAdd')) await p.click('#txAdd'); if (await p.$('#txClear')) await p.click('#txClear'); for (const v of await picked(p)) if (v !== n) await p.click(`#txGot button[data-off="${v}"]`); await p.check(`#txList input[value="${n}"]`); };
   async function open(o) {
     o = o || {};
     const ctx = await b.newContext({ viewport: { width: o.w || 390, height: 860 }, colorScheme: o.scheme || 'light', hasTouch: (o.w || 390) < 500, isMobile: (o.w || 390) < 500 }); ctx.setDefaultTimeout(10000);
@@ -314,8 +316,24 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       '071 card: under the headline figures, above the chart');
     expect(await p.textContent('#txBox h3') === ASK_T.heading && (await p.textContent('#txBox')).includes(ASK_T.line) && await p.textContent('#txGo') === ASK_T.button && await p.textContent('#txBox .fine') === ASK_T.words,
       '071 card: the heading, the line, the button and the consent words, exactly as the door gives them');
-    expect(JSON.stringify(await p.$$eval('#txSub option', o => o.map(x => x.value))) === JSON.stringify(['Rbhill suburbs', 'Rbvale', 'Saint Rbclair']) && await p.inputValue('#txSub') === 'Saint Rbclair',
-      '071 card: the report\'s own suburb entries (an area as one), the one looked at chosen');
+    expect(JSON.stringify(await picked(p)) === '["Saint Rbclair"]' && !(await p.$('#txList')) && /1 chosen/.test(await p.textContent('#txN')), '077 card: the suburb looked at chosen, the list folded away');
+    await p.click('#txAdd'); await p.waitForSelector('#txList');
+    expect(JSON.stringify(await p.$$eval('#txList input', o => o.map(x => [x.value, x.checked]))) === JSON.stringify([['Rbhill suburbs', false], ['Rbvale', false], ['Saint Rbclair', true]]) && !(await p.$('#txFind')),
+      '077 card: the report\'s own suburb entries (an area as one) to tick; no find box for a short list');
+    // tick another, take the first off; nothing left: said plainly, nothing sent
+    await p.fill('#txMo', '029 9999 9901');
+    await p.check('#txList input[value="Rbvale"]');
+    expect(JSON.stringify(await picked(p)) === '["Saint Rbclair","Rbvale"]' && /2 chosen/.test(await p.textContent('#txN')) && await p.inputValue('#txMo') === '029 9999 9901'
+      && await p.evaluate(() => document.activeElement.value) === 'Rbvale', '077 card: a second suburb ticked: both shown, counted, the mobile typed so far kept, the focus where it was');
+    expect(!(await side(p)), '077 card: choosing, no sideways scroll at 390');
+    await p.locator('#txCard').screenshot({ path: 'sales_report_texts_choosing_390.png' });
+    await p.click('#txGot button[data-off="Saint Rbclair"]');
+    expect(JSON.stringify(await picked(p)) === '["Rbvale"]' && !(await p.isChecked('#txList input[value="Saint Rbclair"]')), '077 card: a chosen suburb tapped comes off, its tick too');
+    await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txClear');
+    expect(JSON.stringify(await picked(p)) === '[]' && /0 chosen/.test(await p.textContent('#txN')), '077 card: Clear takes them all off');
+    await p.click('#txGo');
+    expect(await p.textContent('#txErr') === 'Please choose at least one suburb.' && !calls.some(c => c.action === 'texts'), '077 card: none chosen: said, nothing sent');
+    await p.check('#txList input[value="Saint Rbclair"]'); await p.fill('#txMo', '');
     expect(await p.getAttribute('#txMo', 'type') === 'tel' && await p.inputValue('#txMo') === '', '071 card: a mobile field, empty');
     expect(!(await side(p)), '071 card: not asked, no sideways scroll at 390');
     await p.screenshot({ path: 'sales_report_texts_ask_390.png', fullPage: true });
@@ -323,10 +341,10 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       await p.fill('#txMo', bad); await p.click('#txGo');
       expect(/^Please check your mobile number/.test(await p.textContent('#txErr')) && !calls.some(c => c.action === 'texts'), '071 card: not a NZ mobile, checked on the page: ' + JSON.stringify(bad));
     }
-    await p.selectOption('#txSub', 'Rbvale'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
+    await only(p, 'Rbvale'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
     await p.waitForFunction(() => /We've texted you/.test(document.querySelector('#txBox').innerText));
     { const c = calls.filter(x => x.action === 'texts');
-      expect(c.length === 1 && c[0].token === TOK && c[0].suburb === 'Rbvale' && c[0].mobile === '029 9999 9901' && !('stop' in c[0]), '071 card: the tap sends the suburb and mobile with their token: ' + JSON.stringify(c)); }
+      expect(c.length === 1 && c[0].token === TOK && c[0].suburb === 'Rbvale' && JSON.stringify(c[0].suburbs) === '["Rbvale","Rbhill suburbs"]' && c[0].mobile === '029 9999 9901' && !('stop' in c[0]), '077 card: the tap sends every suburb chosen (and the first, for an older door) and mobile with their token: ' + JSON.stringify(c)); }
     expect((await p.textContent('#txBox [role="status"]')) === "We've texted you. Tap the link in the text to turn it on." && !(await p.$('#txGo')), '071 card: waiting');
     expect(!(await side(p)), '071 card: waiting, no sideways scroll at 390');
     await p.screenshot({ path: 'sales_report_texts_waiting_390.png' });
@@ -346,7 +364,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     ({ ctx, p, perr } = await open({ token: TOK }));
     await p.waitForSelector('#txGo');
     txReply = { ok: false, error: "We couldn't send the text just now. Please try again in a few minutes.", texts: Object.assign({ ask: ASK_T }, tx, { state: 'waiting', suburb: 'Rbvale', mobile: '029 9999 9901' }) };
-    await p.selectOption('#txSub', 'Rbvale'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
+    await only(p, 'Rbvale'); await p.fill('#txMo', '029 9999 9901'); await p.click('#txGo');
     await p.waitForFunction(() => /couldn't send/.test(document.querySelector('#txBox').innerText));
     expect(!/We've texted you/.test(await p.textContent('#txBox')) && await p.textContent('#txErr') === "We couldn't send the text just now. Please try again in a few minutes."
       && !(await p.isDisabled('#txGo')) && await p.inputValue('#txMo') === '029 9999 9901', '(review) card: a failed first text shows only the failure, the form again with their number: ' + await p.textContent('#txBox'));
@@ -359,7 +377,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     const keepOn = more; more = { address: false, timing: null, call: false };
     ({ ctx, p, perr } = await open({ token: TOK }));
     await p.waitForSelector('#txBox');
-    expect(await p.textContent('#txBox [role="status"]') === 'Texts on for Rbvale.' && await p.textContent('#txChange') === 'Change suburb' && await p.textContent('#txStop') === 'Stop texts', '071 card: on, with "Change suburb" and "Stop texts"');
+    expect(await p.textContent('#txBox [role="status"]') === 'Texts on for Rbvale.' && await p.textContent('#txChange') === 'Change suburbs' && await p.textContent('#txStop') === 'Stop texts', '071 card: on, with "Change suburbs" and "Stop texts"');
     expect(!(await side(p)), '071 card: on, no sideways scroll at 390');
     await p.screenshot({ path: 'sales_report_texts_on_390.png' });
     // a checked mobile: "Ask Tim to call me" behaves as it always has
@@ -367,10 +385,15 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       expect(!(await p.$('#callMo')) && calls.some(c => c.action === 'more' && c.call === true && !('mobile' in c)), '071 call: a checked mobile, no field: the call goes as before'); }
     calls = [];
     await p.click('#txChange'); await p.waitForSelector('#txSave');
-    expect(await p.inputValue('#txSub') === 'Rbvale' && !(await p.$('#txMo')), '071 card: change suburb: the suburb only, their own one chosen');
-    await p.selectOption('#txSub', 'Rbhill suburbs'); await p.click('#txSave');
-    await p.waitForFunction(() => /Texts on for Rbhill suburbs\./.test(document.querySelector('#txBox').innerText));
-    expect(calls.some(c => c.action === 'texts' && c.suburb === 'Rbhill suburbs' && c.mobile === ''), '071 card: the new suburb sent (the number kept)');
+    expect(JSON.stringify(await picked(p)) === '["Rbvale"]' && !!(await p.$('#txList')) && !(await p.$('#txMo')), '077 card: change suburbs: the suburbs only, their own chosen (kept as the one suburb before 077), the list open');
+    await p.check('#txList input[value="Saint Rbclair"]'); await p.click('#txCancel');
+    expect(await p.textContent('#txBox [role="status"]') === 'Texts on for Rbvale.' && !calls.some(c => c.action === 'texts'), '077 card: Cancel changes nothing');
+    await p.click('#txChange'); await p.waitForSelector('#txSave');
+    expect(JSON.stringify(await picked(p)) === '["Rbvale"]', '077 card: and nothing of it is remembered');
+    await p.check('#txList input[value="Saint Rbclair"]'); await p.check('#txList input[value="Rbhill suburbs"]'); await p.click('#txSave');
+    await p.waitForFunction(() => /Texts on for Rbvale, Saint Rbclair and Rbhill suburbs\./.test(document.querySelector('#txBox').innerText));
+    expect(calls.some(c => c.action === 'texts' && JSON.stringify(c.suburbs) === '["Rbvale","Saint Rbclair","Rbhill suburbs"]' && c.suburb === 'Rbvale' && c.mobile === ''), '077 card: all three sent (the number kept)');
+    await p.locator('#txCard').screenshot({ path: 'sales_report_texts_on_three_390.png' });
     await p.click('#txStop'); await p.waitForFunction(() => /Texts are off\./.test(document.querySelector('#txBox').innerText));
     expect(calls.some(c => c.action === 'texts' && c.stop === true && !('suburb' in c)) && await p.textContent('#txGo') === ASK_T.button && await p.inputValue('#txMo') === '029 9999 9901', '071 card: stop: "Texts are off." and the button again, their number kept');
     expect(!(await side(p)), '071 card: stopped, no sideways scroll at 390');
@@ -405,7 +428,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
       ({ ctx, p, perr } = await open({ token: TOK }));
       await p.waitForSelector('#txBox');
       const bt = await p.$$eval('#txBox button', bs => bs.map(x => x.textContent));
-      expect(JSON.stringify(bt) === '["Stop texts"]' && await p.textContent('#txBox h3') === ASK_T.heading && !(await p.$('#txBox p')) && !(await p.$('#txSub')) && !(await p.$('#txMo')),
+      expect(JSON.stringify(bt) === '["Stop texts"]' && await p.textContent('#txBox h3') === ASK_T.heading && !(await p.$('#txBox p')) && !(await p.$('#txSubH')) && !(await p.$('#txMo')),
         '(second review) card: texts off, ' + st + ': only "Stop texts" (nothing else): ' + JSON.stringify(bt) + ' ' + await p.textContent('#txBox'));
       await p.click('#txStop'); await p.waitForFunction(() => /Texts are off\./.test(document.querySelector('#txBox').innerText));
       expect(calls.some(c => c.action === 'texts' && c.stop === true) && !(await p.$('#txStop')), '(second review) card: texts off, ' + st + ': the stop is sent, and said');
@@ -418,7 +441,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     ({ ctx, p, perr } = await open({ token: TOK }));
     await p.waitForSelector('#txBox');
     expect(!/We've texted you/.test(await p.textContent('#txBox')) && await p.textContent('#txErr') === "We couldn't send the text. Please try again." && !(await p.$eval('#txErr', e => e.hidden))
-      && await p.inputValue('#txMo') === '029 9999 9901' && await p.inputValue('#txSub') === 'Rbvale' && !!(await p.$('#txGo')), '(second review) card: a reload after a failed text offers the form again: ' + await p.textContent('#txBox'));
+      && await p.inputValue('#txMo') === '029 9999 9901' && JSON.stringify(await picked(p)) === '["Rbvale"]' && !!(await p.$('#txGo')), '(second review) card: a reload after a failed text offers the form again: ' + await p.textContent('#txBox'));
     // a number this request texted before: no second text, "We've already texted that number. Tap the link in that text to turn it on."
     txReply = { ok: true, already_texted: true, texts: Object.assign({ ask: ASK_T }, tx, { state: 'waiting', texted: true, mobile: '029 9999 9901' }) };
     await p.click('#txGo'); await p.waitForFunction(() => /already texted/.test(document.querySelector('#txBox').innerText));
@@ -449,6 +472,7 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     expect(calls[0].action === 'text_open' && calls[0].code === 'Rb_code-0001' && calls[1].action === 'report' && calls[1].token === TOK, '071 code link: swapped for their own link, then the report: ' + calls.map(c => c.action).join(','));
     expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK && await p.evaluate(() => location.search) === '?from=sms', '071 code link: the link kept on this device, ?s= taken out of the address bar (the tag stays)');
     expect(/Texts on for Rbvale\./.test(await p.textContent('#txBox')), '071 code link: the card says texts are on');
+    expect(await p.evaluate(() => location.hash) === '#rbvale' && await p.textContent('#h1') !== 'A year of home sales, suburb by suburb', '077 code link: opens on the suburb the text was about: ' + await p.textContent('#h1'));
     await ctx.close();
     calls = [];
     ({ ctx, p, perr } = await open({ url: URL0 + '?s=Rb_code-0009' }));

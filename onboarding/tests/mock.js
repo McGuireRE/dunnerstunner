@@ -1246,7 +1246,7 @@ function leadRpc(name,a,me){
     // 071 (mirrors migrations/071_sales_texts.sql): the sold-near-me request (report_texts, one a sign-up) and its 5 newest texts (text_log), newest first
     // (second review) two kinds a sign-up: the sold request (kind 'sold', the default here) and the call's mobile (kind 'call', under call); the 5 newest texts of both
     texts:(()=>{ const rs=(DB.report_texts||[]).filter(x=>x.signup_id===s.id), t=rs.find(x=>(x.kind||'sold')==='sold')||{}, c=rs.find(x=>x.kind==='call'); if(!t.id&&!c) return null;
-      return {suburb:t.suburb||null,status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
+      return {suburb:t.suburb||null,suburbs:t.suburbs||(t.suburb?[t.suburb]:null),status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
         texts_on:(()=>{ const os=Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings; return !!(os&&os.texts_on); })(),   // 071 (third review): the off switch (offer_settings.texts_on, default off)
         // 071 (fourth review) report_texts_held: the replies read last were starved, or texting is on and no clean read of the replies in 2 hours (or none yet)

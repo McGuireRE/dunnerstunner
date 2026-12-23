@@ -14,7 +14,7 @@ const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/';
 const out = {}; const errs = [];
 const now = new Date().toISOString(), ago = h => new Date(Date.now() - h * 3600e3).toISOString();
 const AGENT = 'agent-test@example.com';
-const TXW = 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in that suburb. Reply STOP to end, free.';
+const TXW = 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.';
 const dayShort = t => new Date(t).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' });
 const WORDS = "Yes, send me Tim's monthly Dunedin market update. By email, once a month. Unsubscribe any time.";
 const seed = () => ({
@@ -132,6 +132,11 @@ const seed = () => ({
       }
       // 071: waiting, unchecked, and a call's text only (no suburb)
       if (scheme === 'light') {
+        // 077: several suburbs: every one shown
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); d.report_texts.find(x => x.id === 'RT1').suburbs = ['Rbvale', 'Rbhill', 'Rbdale']; localStorage.setItem('mockdb', JSON.stringify(d)); });
+        await p.goto(PB + 'leads/L1'); await p.waitForTimeout(1000);
+        { const fx = await txt(p, '#ldReport'); expect(/Rbvale, Rbhill, Rbdale, on since /.test(fx), '077 the fold: every suburb they chose: ' + fx); }
+        await p.evaluate(() => { const d = JSON.parse(localStorage.getItem('mockdb')); delete d.report_texts.find(x => x.id === 'RT1').suburbs; localStorage.setItem('mockdb', JSON.stringify(d)); });
         for (const [chg, want] of [[{ status: 'waiting', checked_at: null }, 'Rbvale, waiting (texted, not tapped yet)'], [{ status: 'unchecked', checked_at: null }, 'Rbvale, unchecked (the text was not tapped within 7 days; nothing more goes)'],
           [{ status: 'stopped', stop_how: 'page', stopped_at: ago(2) }, 'Rbvale, stopped (stopped on their report ' + dayShort(ago(2)) + ')'], [{ kind: 'call', status: 'waiting', suburb: null, consent_at: null, consent_words: null, checked_at: null }, 'No sold texts asked for. waiting (the call text, not tapped yet)']]) {
           await p.evaluate(c => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_texts.find(x => x.id === 'RT1'), c); localStorage.setItem('mockdb', JSON.stringify(d)); }, chg);
