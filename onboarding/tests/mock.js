@@ -3045,7 +3045,7 @@ async function tlRpc(name,a,me){
   // the seller's side: is_property_party, stages 3 to 8 only, no notes, nothing hidden, no date on Negotiate, Conditions and Settlement by the offer
   if(name==='vendor_timeline_read'){ if(!a.p_property||!tlParty(a.p_property)) return bad('Not found'); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); if(!t) return bad('Not found'); return ok(tlSellerView(t)); }
   // 075: Show the campaign, the same answer for Tim (null: no timeline)
-  if(name==='agent_timeline_show'){ const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?tlSellerView(t):null); }
+  if(name==='agent_timeline_show'){ if(localStorage.getItem('mockShowBad')) return ok({}); const t=TLT().find(x=>x.property_id===a.p_property&&!x.closed_at); return ok(t?tlSellerView(t):null); }
   // 075: several steps off at once, all or nothing, and the last batch back exactly as it was
   if(name==='agent_timeline_steps_remove'){ const t=tlTake(a.p_timeline); const n=tlStepsOff(t,a.p_ids||[],'removed',[],by); t.updated_at=now(); save(); return ok({ok:true,removed:n}); }
   if(name==='agent_timeline_steps_restore'){ const t=tlTake(a.p_timeline), b=t.removed_batch; if(!b||!(b.steps||[]).length) return bad('There are no removed steps to put back');
