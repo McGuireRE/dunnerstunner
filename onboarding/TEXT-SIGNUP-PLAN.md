@@ -1,0 +1,79 @@
+# Sale texts: a sign-up page of their own (build brief)
+
+Technical notes only. The one plan is Tim's central build plan (see CLAUDE.md): Tim's decisions, 23 Dec 2026, 8:32pm.
+Thread "Text sign-up 23Dec". Storyboard: https://claude.ai/artifact/1vVi3fZk7Xbdx5h4ZNo7t1 (project files text-signup/).
+
+Tim's words: 8:25pm "make this an onboarding process of its very own ... stand independently and I can put it out to
+people"; 8:26pm "I also do want that same panel inviting people to do it via the web page as well"; 8:32pm "1-6 as
+recommended. Build it". That is a build only: his "ready" (practice run) and "put it live" are still to come.
+
+**Start only when 077 is live and checked.** Live is read only for every builder and reviewer.
+
+## What he agreed
+
+1. Name and mobile, no email. 2. The text's link also opens the full report. 3. dunnerstunner.co.nz/texts.
+4. A front page button, and the panel on the public sales report as well as inside it. 5. 200 texts a day, not 50.
+6. Built before job 2(b).
+
+## Order of events
+
+1. The page (or the panel): suburbs (077's picker), first and last name, NZ mobile, the consent words. Hidden field and
+   form stamp as the report's form has.
+2. One text: 077's report_text_confirm, unchanged. The page says "Check your phone".
+3. The tap: the number is checked, texts are on, the report opens with "Texts on for ..." at the top. The person and
+   lead are made here, never before.
+4. Daily sale texts, STOP, change suburbs and stop: as 071 and 077, nothing new.
+
+## Database (the next free migration number; additive; full review, practice run)
+
+- report_signups.email may be empty, but only on a sign-up made by this way in (a check: an email, or a mobile and the
+  new way in). One sign-up a mobile among those with no email (partial unique index). The email index stays.
+- New function report_public_text_signup, service role only. In one step: the guards, the sign-up, the 'sold' request
+  (waiting, every suburb, consent words and time) and the first text queued. Reuse 068's limits and bot guard, 071's
+  number rules and 077's suburb checks by calling or sharing them, not by copying them.
+- **An anonymous form never changes anything already on record.** When the number already has a request, the answer on
+  the page is the same as for a new one, so it gives nothing away. A number still waiting gets no second text while its
+  link works (071's 30 day rule). For a number already on, nothing changes and the text only carries its own link,
+  within the once a day rule. A stopped number is not texted.
+- A stopped number has to be told something useful without revealing it to a stranger. Settle the wording in review.
+- The first open: report_signup_join matches by the proven email today. With no email it always makes a NEW person with
+  the checked mobile, then lead_possible_same asks "Same person?". A mobile match never joins people by itself. Keep
+  the lock order and no-wait retry (project memory, portal-db-locking).
+- The lead's came_from says the sale texts page, with its tag. report_signup_join, 069's trail and others find leads by
+  came_from like 'Dunedin sales report%': check every reader before choosing the words.
+- Read every use of the sign-up's email and allow for none: 069 (Relab lookup, trail), 071 and 077's
+  agent_report_signups, the door's call email, the lead page, "Email it to me".
+- The cap: 200 in 24 hours, in one place. Tim is emailed once at 160 and once at 200, and both emails say the right
+  number. Over the cap a sign-up is kept and its first text goes with the next morning's run, before that day's sale
+  texts, and the page says so. The confirm text's 7 day and 30 day clocks start when it is sent.
+- An untapped sign-up is cleared after 30 days, as 068 does.
+
+## The door (fn/sales_report_handler.ts)
+
+One new action. The same CORS, body limit, network keys and spam answer as signup; the text goes through fn/texts.ts.
+Texts off or held: the page says texts are paused and points to the emailed report, and nothing is kept.
+
+## Pages
+
+- Take 077's picker and form out of sales-report.js into one shared file, used by the card in the report, the new panel
+  on the public report and the new page. One set of words (report_texts_ask).
+- New page sale-texts/index.html, built by build.py, in the report's look with the same look button. Share preview tags.
+- The public report: the panel under the emailed-report form. Someone whose device already holds a report link never
+  sees a second sign-up.
+- ?from= is kept through a reload and saved with the sign-up, as on the report.
+- dunnerstunner.co.nz/texts: a small page in McGuireRE/dunnerstunner-home that keeps ?from= and forwards to the new
+  page. It carries the share preview tags itself. The kept link and the door's allowed sites then need no change.
+- The front page: a third button between the two there now, "Text me when a home sells", ?from=front. Built and tested
+  in front/, then copied to dunnerstunner-home.
+- Copy the report page and the new page to McGuireRE/portal at go-live.
+
+## Tests
+
+A new browser test for the page and both panels (390 px, light, dark and fun, no sideways scroll); the door with fakes;
+the front page button; a rollback block for the database; a race test (two sends at once for one number; the tap while
+Tim has the lead open); the practice block. No test sends a text or an email. Whole suite on the final commit.
+
+## Not in this job
+
+The texted code for the report, Save my contact, a market update yes, adding an email later, and STOP by type of text.
+The texted code should reuse this job's number check.
