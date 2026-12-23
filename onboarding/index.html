@@ -2509,7 +2509,7 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .tl-show .tl-shm { margin: 0; font-size: 20px; font-weight: 600; }
 .tl-show .tl-vsteps li { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 17px; }
 .tl-show .tl-vsteps li .small { flex: none; max-width: 45%; text-align: right; }
-.tl-show .tl-shdone { justify-content: center; margin-top: 22px; }
+#tlShowHost .tl-shdone { justify-content: center; margin-top: 22px; }
 /* the one-home Gantt */
 .tlg { position: relative; font-size: 13px; margin: 4px 0; user-select: none; -webkit-user-select: none; }
 .tlg-row { display: grid; grid-template-columns: 84px minmax(0, 1fr); align-items: center; min-height: 32px; }
@@ -22934,7 +22934,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     window.addEventListener('popstate', async () => {
       if (!IS_AGENT || !SESSION) return;
-      const path = portalPath(); if (path === CUR) return;
+      const path = portalPath(); if (path === CUR && !$('#tlShowHost')) return;   // (a page finishing late behind Show the campaign may have set its own address: Back still leaves)
       // in person (a vendor may be holding the tablet): back and forward never leave the page. Its own buttons are the way out.
       // (Show the campaign has its own Done, and a page that finished late behind it must not hold it open.)
       if (!$('#tlShowHost') && portalInPerson()) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } toast('Use the buttons on this page to finish or to save and close.'); return; }

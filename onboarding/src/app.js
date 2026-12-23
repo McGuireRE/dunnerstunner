@@ -11363,7 +11363,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     });
     window.addEventListener('popstate', async () => {
       if (!IS_AGENT || !SESSION) return;
-      const path = portalPath(); if (path === CUR) return;
+      const path = portalPath(); if (path === CUR && !$('#tlShowHost')) return;   // (a page finishing late behind Show the campaign may have set its own address: Back still leaves)
       // in person (a vendor may be holding the tablet): back and forward never leave the page. Its own buttons are the way out.
       // (Show the campaign has its own Done, and a page that finished late behind it must not hold it open.)
       if (!$('#tlShowHost') && portalInPerson()) { try { history.pushState({ portal: CUR }, '', PORTAL_BASE + CUR); } catch (_) { } toast('Use the buttons on this page to finish or to save and close.'); return; }
