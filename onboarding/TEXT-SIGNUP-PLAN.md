@@ -151,8 +151,22 @@ text-signup/drawing-2/page/). His answer to its seven questions, 24 Dec 2026, 7:
   business: the number's holder can still sign up. A STOP reply still blocks the number everywhere.
 - A new person is never put into a waiting sign-up that has an email and another name: they get their own. A waiting one with no email is
   preferred.
-- The emailed link can stop the texts and change suburbs, but never turns stopped texts back on: the page gives Tim's number and email.
+- The emailed link can stop the texts and change suburbs, but never turns stopped texts back on: the page gives Tim's number and email
+  (except on the phone itself: see the third review).
 - "Check your phone": Tim's phone link is the dark ink in every look (it was under 4.5 to 1 in the fun look and in the elegant light one).
+
+# After the third review
+
+- The emailed link opened on the phone whose text it was: the phone keeps its own code, so everything there works, turning texts back on too.
+  The page sends the code it kept (mine) with the emailed one; the database says when both are one sign-up's (report_public_report_kept).
+  On another device, or where another sign-up's link is kept, it is as before.
+- "Turn texts back on" on Tim's lead screen, beside "Stop texts to this number": for a stopped request whose number was checked, after a page
+  stop, a STOP reply or his own stop. Two taps ("Only if they've asked you to"), noted with who and when, nothing sent
+  (agent_report_text_start). A number never checked has no button: they sign up again, or change the number on their own page.
+- A sign-up that proved an email another sign-up holds counts as having one, wherever the form looks for a waiting sign-up: someone else
+  who holds its number gets their own.
+- The refused text's email says what happens by how they asked; its once a day is counted over 23 and a half hours; "Waiting to open" says
+  so when the number has stopped, and promises no text.
 
 # Go-live
 
@@ -167,7 +181,7 @@ between 9:45 and 10:30am (the morning's texts go at 10am NZDT; 9am in winter tim
 | Step | What is done | Until the next step, with texts on |
 |---|---|---|
 | 1 | Push the branch. McGuireRE/portal, from that commit: sales-report/index.html, sale-texts/ (index.html and share.jpg), portal/index.html as index.html and as 404.html, portal/sw.js as sw.js | As today. Texts still link to packages. The new report page on portal works with today's door and shows no panel. /sale-texts/ says texts are paused and keeps nothing. Nobody is sent there. |
-| 2 | Merge to main: packages.dunnerstunner.co.nz gets the same two pages, Tim's portal screens and the shell | As today. Then wait 10 minutes, so no browser or site cache still holds the older page, and check both addresses show the new one. |
+| 2 | Merge to main: packages.dunnerstunner.co.nz gets the same two pages, Tim's portal screens and the shell | As today, except that "Turn texts back on" on a stopped lead gives an error until step 3. Then wait 10 minutes, so no browser or site cache still holds the older page, and check both addresses show the new one. |
 | 3 | Database: 078 | Minutes only. Texts go to portal links from now. Today's door passes on no home, so a link opens the full report on that suburb, as today, though the text says "See the home and its price". No one can sign up without an email: today's door has no such action, so no link can meet the wrong page. The limit is 200 at once, but the door's email to Tim still says 50. If 10am came round here, texts would go and work the same way. |
 | 4 | Door: sales-report deployed at the merged commit (JWT check off, as now) | Live. Links open the one home. The panel and /sale-texts/ take sign-ups. Check with Tim's own mobile: sign up, open the link, then /sale-texts/ on the same phone says "You've signed up on this device already". |
 | 5 | McGuireRE/dunnerstunner-home: front/index.html, and front/texts/index.html as texts/index.html | Done. Last, so the button and /texts never lead to "paused". |

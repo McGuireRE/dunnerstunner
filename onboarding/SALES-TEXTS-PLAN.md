@@ -154,7 +154,8 @@ to see it. the user should be able to select text notifications for multiple sub
   texts or a LockedOn campaign too, so he stops that number there as well. A stop stops that number for good: a 'stop' note in text_log, every
   request with it stopped, and no first, call or daily text to it again from any sign-up (the card says "That number has
   asked us to stop texting it."). Tim's "Stop texts to this number" on the lead does the same, for every number of that
-  sign-up. Only Tim lifts it, by a database note ('stop_lifted'). A stop that holds anything more than the bare word
+  sign-up. Only Tim lifts it, by a database note ('stop_lifted') or, from 078, "Turn texts
+  back on" on the lead (which writes that note). A stop that holds anything more than the bare word
   ("Please stop texting me thanks") is also emailed to Tim with the words, once. A reply with no usable sender is logged
   with the number we texted. Any other reply is emailed to Tim once (from the one email sender), with the number and the
   words, and logged. A STOP is always honoured even when the off switch is on.

@@ -1760,7 +1760,9 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 ## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
 - `report_signups.way_in`: `report` (the emailed report, every sign-up before 078), `texts_page` (/sale-texts/), `texts_panel` (the panel on
   the public report). `via` (print, online) is as it was. `report_signups.email` MAY BE EMPTY, only with a mobile and one of the two new ways
-  in (check `report_signups_reach_check`): every reader must allow for none. One such sign-up a mobile (`report_signups_mobile_no_email`).
+  in (check `report_signups_reach_check`): every reader must allow for none. One a mobile among those that have proven no email either
+  (`report_signups_mobile_no_email`). To ask "has this sign-up an email?", ask `report_signup_wall`, never `email is null`: one that proved an
+  email another sign-up holds has `email` empty.
 - `report_public_text_signup` (service role only; the door's `text_signup`): the guards, the sign-up, its 'sold' request (waiting) and the
   first text (077's `report_text_confirm`), in one step. An anonymous form never changes anything on record and its answer is the same for
   every number: the table at the top of the migration says what happens for a new, waiting, on or stopped number. A number still waiting gets
@@ -1778,7 +1780,8 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   run asks over 23 and a half hours, so yesterday's run never counts against today's. `report_texts_tell` (service role only; the door asks
   after it sends) tells Tim once a day at 160 (mark `report_text_warn`) and once at 200 (`report_text_cap`, shared with the first refusal).
 - A text the texting company refused (`text_log.status` failed): `report_texts_refused` (service role only) tells Tim once a day at most
-  (mark `report_text_refused`; the count only). `agent_report_waiting` gives `first_text`: null, `owed`, `refused` or `gave_up` (3 refusals).
+  (mark `report_text_refused`, read over 23 and a half hours, as the morning's run goes at the same minute; the count only). `agent_report_waiting`
+  gives `first_text`: null, `owed`, `refused`, `gave_up` (3 refusals) or `stopped` (the number has stopped since, so none goes).
   A send lost midway is `unknown`, may have gone, and is never sent again by itself.
 - `report_text_link` (071's) gives https://portal.dunnerstunner.co.nz/sales-report/?s= from 078. Links sent to packages work as before.
 - `report_text_page_stopped(number)`: a stop on a page holds the number for everyone only when that request had checked it. A STOP reply
@@ -1802,6 +1805,12 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   (`lead_method`) while they are still on the lead; a second person with the same email asks "Same person?", and nothing joins by itself.
   `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown, and one typed is not looked at (no number change); a stop is honoured and never undone
   with it (`report_public_texts` answers `phone_only`).
+- `report_public_report_kept` (service role only; the door's `report`, when the page sends `mine`, the code that browser kept before): the report
+  as `report_public_report` gives it, and `mine: true` with the phone's own texts when that code is this same sign-up's own. The page then goes
+  on with the phone's code. Any other code: nothing said, nothing changed.
+- `agent_report_text_start(signup)` (is_agent): Tim's "Turn texts back on" on the lead, for a stopped 'sold' request whose number was checked. It
+  writes a `stop_lifted` note for the number (who and when), sets the request `checked` with `seen_to` now, and sends nothing. A number never
+  checked is refused. Other sign-ups stopped with that number stay stopped.
 - `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address).
 - LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
   rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,
