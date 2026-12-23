@@ -24069,7 +24069,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const allStopped = [sold ? t.number_stopped : null, c ? c.number_stopped : null].filter(x => x !== null).every(Boolean);
     const stopN = allStopped ? ' <span class="small ld-txstopped">This number has asked us to stop texting it. Nothing more goes to it.</span>'
       : t.sid ? ` <button class="btn link" type="button" data-rstxstop="${esc(t.sid)}">Stop texts to this number</button>` : '';
-    return (sold ? `<b translate="no">${esc(t.suburb)}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN;
+    // 077: every suburb they chose (a page still on the older database: the one)
+    const subs = Array.isArray(t.suburbs) && t.suburbs.length ? t.suburbs : [t.suburb];
+    return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN;
   };
   const RS_TXT = { report_first: 'First text', report_sold: 'Sold text', report_call: 'Call text' };
   const rsSentV = t => {

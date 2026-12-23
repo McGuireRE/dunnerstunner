@@ -147,6 +147,19 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 #callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .txt .ok { margin: 0 0 4px; }
+/* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
+.tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.tx-top .f { font-size: 14.5px; }
+.tx-got { margin: 6px 0 0; max-height: 158px; overflow-y: auto; }   /* three lines and a bit of the next, so it is plain there is more */
+.tx-list + .small { margin: 6px 0 0; }
+#txFind { margin-top: 8px; }
+.tx-got button { display: inline-flex; align-items: center; gap: 8px; }
+.tx-got .x { font-size: 17px; line-height: 1; color: var(--muted); }
+.tx-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 236px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.tx-list label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; font-size: 16px; cursor: pointer; }
+.tx-list li + li { border-top: 1px solid var(--line); }
+.tx-list input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--accent); }
+[data-look="fun"] .tx-list { background: #FFFFFF; border: 2px solid var(--ink); }
 .ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
 .ask p { margin: 0; }
 [data-look="fun"] .ask { border: 2px solid var(--ink); }

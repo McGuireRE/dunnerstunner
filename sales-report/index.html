@@ -313,6 +313,19 @@ details summary { cursor: pointer; font-weight: 600; margin: 14px 0 4px; min-hei
 .txt .fine { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
 #callWords { font-size: 13px; color: var(--muted); margin: 8px 0 0; }
 .txt .ok { margin: 0 0 4px; }
+/* (077) several suburbs: the chosen ones as buttons that take them off, then a find box and a list to tick */
+.tx-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.tx-top .f { font-size: 14.5px; }
+.tx-got { margin: 6px 0 0; max-height: 158px; overflow-y: auto; }   /* three lines and a bit of the next, so it is plain there is more */
+.tx-list + .small { margin: 6px 0 0; }
+#txFind { margin-top: 8px; }
+.tx-got button { display: inline-flex; align-items: center; gap: 8px; }
+.tx-got .x { font-size: 17px; line-height: 1; color: var(--muted); }
+.tx-list { list-style: none; margin: 8px 0 0; padding: 0; max-height: 236px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+.tx-list label { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px; font-size: 16px; cursor: pointer; }
+.tx-list li + li { border-top: 1px solid var(--line); }
+.tx-list input { width: 22px; height: 22px; margin: 0; flex: none; accent-color: var(--accent); }
+[data-look="fun"] .tx-list { background: #FFFFFF; border: 2px solid var(--ink); }
 .ask { border: 1px solid var(--accent); border-radius: 10px; padding: 12px; margin: 12px 0; background: var(--accent-soft); }
 .ask p { margin: 0; }
 [data-look="fun"] .ask { border: 2px solid var(--ink); }
@@ -932,7 +945,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   let token = kept.get();
   { const m = /^#r=([A-Za-z0-9_-]{43})$/.exec(location.hash); if (m) { token = m[1]; kept.set(token); history.replaceState(null, '', location.pathname + location.search); } }
   // (071) a code from a text (?s=<code>): read once, and taken out of the address bar at once; start() swaps it for their own link
-  let textCode = '';
+  let textCode = '', landOn = '';   // landOn (077): the suburb the text was about
   { const q = new URLSearchParams(location.search), s = q.get('s');
     if (s !== null) { if (/^[A-Za-z0-9_-]{12}$/.test(s)) textCode = s; q.delete('s'); const rest = q.toString(); history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash); } }
 
@@ -1080,12 +1093,14 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
     $('whoBox').hidden = false;
     return list;
   }
+  const plainWords = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();   // "maori" finds a name with a macron
+  const findWords = e => plainWords(e.name + ' ' + e.subs.join(' ') + (e.name.startsWith('Saint ') ? ' st ' + e.name.slice(6) : ''));   // "st clair" finds Saint Clair
   const subList = line => `<div class="find"><label for="q" class="small">Find a suburb</label><input id="q" type="search" placeholder="Start typing a suburb" autocomplete="off"></div>
-    <ul class="subs" id="subList">${E.map(e => `<li data-n="${esc((e.name + ' ' + e.subs.join(' ') + (e.name.startsWith('Saint ') ? ' st ' + e.name.slice(6) : '')).toLowerCase())}"><a href="#${esc(e.slug)}"><b>${esc(e.name)}</b><span>${line(e)}</span></a></li>`).join('')}</ul>
+    <ul class="subs" id="subList">${E.map(e => `<li data-n="${esc(findWords(e))}"><a href="#${esc(e.slug)}"><b>${esc(e.name)}</b><span>${line(e)}</span></a></li>`).join('')}</ul>
     <p class="small" id="noMatch" hidden>No suburb matches that. Suburbs with no home sales in the past year are not listed.</p>`;
   function wireFind() {
     const q = $('q'); if (!q) return;
-    q.addEventListener('input', () => { const v = q.value.trim().toLowerCase(); let n = 0; document.querySelectorAll('#subList li').forEach(li => { const ok = !v || li.dataset.n.includes(v); li.hidden = !ok; n += ok; }); $('noMatch').hidden = n > 0; });
+    q.addEventListener('input', () => { const v = plainWords(q.value.trim()); let n = 0; document.querySelectorAll('#subList li').forEach(li => { const ok = !v || li.dataset.n.includes(v); li.hidden = !ok; n += ok; }); $('noMatch').hidden = n > 0; });
   }
 
   /* ───────── the teaser and the wall ───────── */
@@ -1183,6 +1198,8 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
     D.R = R; D.latest = R.length ? R[0].d : D.to;
     const c = new Date(D.to + 'T12:00:00'); c.setMonth(c.getMonth() - 3); cutISO = c.toISOString().slice(0, 10);
     E = entries(null, R); DMED = R.length ? med(R.map(x => x.p)) : 0;
+    // (077) from a text: open on the suburb it was about (a #suburb in the address wins)
+    if (landOn) { const e = E.find(x => x.name === landOn); if (e && !hashSlug()) history.replaceState(null, '', location.pathname + location.search + '#' + e.slug); landOn = ''; }
     route();
     moreSteps();
   }
@@ -1271,15 +1288,21 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
   }
 
   /* ───────── (071) "Know the moment a home sells near you" ───────── */
-  // The card under the headline figures: not asked (a suburb, their mobile, the button and the consent words the database keeps),
-  // waiting (texted, the link in the text turns it on), on (with "Change suburb" and "Stop texts"), stopped (the button again).
+  // The card under the headline figures: not asked (their suburbs, their mobile, the button and the consent words the database keeps),
+  // waiting (texted, the link in the text turns it on), on (with "Change suburbs" and "Stop texts"), stopped (the button again).
   // Shown only when the door says texts are on (the switch, and texting set up). Nothing here is ever sent without their tap.
   // (second review) While texts are off, someone whose texts are on or waiting still sees the card's "Stop texts" (only that). A first
   // text that didn't go (texted false): the form again, with "We couldn't send the text. Please try again." A number this request
   // texted before (already texted): no second text, "We've already texted that number. Tap the link in that text to turn it on." A number
   // that asked us to stop says so on the card.
   const TX_RETRY = 'We couldn\'t send the text. Please try again.', TX_AGAIN = 'We\'ve already texted that number. Tap the link in that text to turn it on.';
-  let txEdit = false, txAlready = false, txStoppedNow = false;
+  // (077) One or more suburbs: the one looked at is chosen to start with; the rest are ticked in a list that opens under "Add more
+  // suburbs". txPick: what they have chosen so far and not sent yet (null: nothing touched); txList: the list is open; txMob: the mobile
+  // typed so far, so it is still there after a change or a message.
+  let txEdit = false, txAlready = false, txStoppedNow = false, txPick = null, txList = false, txMob = null;
+  const txHas = T => (Array.isArray(T.suburbs) && T.suburbs.length ? T.suburbs : T.suburb ? [T.suburb] : []);
+  const andList = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+  const txDone = () => { txEdit = false; txPick = null; txList = false; txMob = null; };
   function textsCard(msg) {
     const box = $('txCard'), T = D.texts || {};
     if (!box) return;
@@ -1299,21 +1322,28 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       return;
     }
     if (!T.ask || !T.ask.button) { box.innerHTML = ''; return; }
-    const A = T.ask, failed = st === 'waiting' && T.texted === false, pickFor = T.suburb || (cur && cur.name) || '';
+    const A = T.ask, failed = st === 'waiting' && T.texted === false;
     if (failed && !msg) msg = TX_RETRY;
-    const select = `<label class="f" for="txSub">Your suburb</label><select class="t" id="txSub">${E.map(e => `<option value="${esc(e.name)}"${e.name === pickFor ? ' selected' : ''}>${esc(e.name)}</option>`).join('')}</select>`;
+    const had = txHas(T);   // (second review) one with no sale left in the year stays chosen until they take it off
+    const pick = txPick || (had.length ? had : cur ? [cur.name] : []), listOpen = txList || !pick.length;
+    const select = `<div role="group" aria-labelledby="txSubH"><div class="tx-top"><span class="f" id="txSubH">Your suburbs</span><span class="small" id="txN">${pick.length} chosen${pick.length > 1 ? ' <button class="linkbtn" type="button" id="txClear">Clear</button>' : ''}</span></div>
+      ${pick.length ? `<div class="chips tx-got" id="txGot">${pick.map(n => `<button type="button" data-off="${esc(n)}" aria-label="${esc('Take off ' + n)}">${esc(n)}<span class="x" aria-hidden="true">×</span></button>`).join('')}</div>` : ''}
+      ${listOpen ? `${E.length > 15 ? '<input class="t" id="txFind" type="search" aria-label="Find a suburb" placeholder="Find a suburb" autocomplete="off">' : ''}
+        <ul class="tx-list" id="txList">${E.map(e => `<li data-n="${esc(findWords(e))}"><label><input type="checkbox" value="${esc(e.name)}"${pick.includes(e.name) ? ' checked' : ''}>${esc(e.name)}</label></li>`).join('')}</ul><p class="small" id="txNone" hidden>No suburb matches that.</p>`
+        : '<button class="linkbtn" type="button" id="txAdd">Add more suburbs</button>'}</div>`;
     const ask = (more) => `${select}
-      <label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.mobile || '')}">
+      <label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(txMob != null ? txMob : T.mobile || '')}">
       ${more || ''}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
       <div class="row"><button class="btn" type="button" id="txGo">${esc(A.button)}</button></div>
       <p class="fine">${esc(A.words)}</p>`;
     let inner;
     if (st === 'on' && !txEdit) {
-      inner = `<p class="ok" role="status">Texts on for ${esc(T.suburb)}.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
-        <div class="row"><button class="btn ghost" type="button" id="txChange">Change suburb</button><button class="btn ghost" type="button" id="txStop">Stop texts</button></div>`;
+      inner = `<p class="ok" role="status">Texts on for ${esc(andList(txHas(T)))}.</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+        <div class="row"><button class="btn ghost" type="button" id="txChange">Change suburbs</button><button class="btn ghost" type="button" id="txStop">Stop texts</button></div>`;
     } else if (st === 'on') {
       inner = `${select}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
-        <div class="row"><button class="btn" type="button" id="txSave">Save</button><button class="btn ghost" type="button" id="txCancel">Cancel</button></div>`;
+        <div class="row"><button class="btn" type="button" id="txSave">Save</button><button class="btn ghost" type="button" id="txCancel">Cancel</button></div>
+        <p class="fine">${esc(A.words)}</p>`;
     } else if (st === 'waiting' && !txEdit && !failed) {
       inner = `<p class="ok" role="status">${txAlready ? esc(TX_AGAIN) : 'We\'ve texted you. Tap the link in the text to turn it on.'}</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
         <p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>`;
@@ -1328,17 +1358,37 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
       txAlready = !!(j && j.ok === true && j.already_texted === true);
       // (review) a first text that didn't go: only the failure, with the form to try again (never "We've texted you" above it)
       if (!j || j.ok !== true) { if (btn) btn.disabled = false; if (D.texts && D.texts.state === 'waiting') txEdit = true; textsCard(sorry(j)); return; }
-      txEdit = false; textsCard();
+      txDone(); textsCard();
       const h = $('txBox'); if (h) h.querySelector('[role="status"]')?.setAttribute('tabindex', '-1');
     };
+    // (077) the picker: a tick or a chip changes only what is chosen here; nothing is sent before the button
+    if ($('txMo')) $('txMo').addEventListener('input', () => { txMob = $('txMo').value; });   // (review) kept when they open another suburb too
+    const keepMo = () => { if ($('txMo')) txMob = $('txMo').value; };
+    const redraw = (next, focus, ticked) => { keepMo(); txPick = next; const l = $('txList'), at = l ? l.scrollTop : 0, top = l ? l.getBoundingClientRect().top : null, q = $('txFind') ? $('txFind').value : '', got = $('txGot') ? $('txGot').scrollTop : 0, more = next.length > pick.length; textsCard();
+      if ($('txGot')) $('txGot').scrollTop = more ? $('txGot').scrollHeight : got;   // (second review) one added is in view; one taken off leaves the rest where they were
+      if ($('txFind') && q) { $('txFind').value = q; find(); } if ($('txList')) { $('txList').scrollTop = at;
+        // (review) the chosen ones above it may take one more line or one less: the page moves with it, so the list stays under the thumb
+        if (top != null && ticked) window.scrollBy(0, $('txList').getBoundingClientRect().top - top); }
+      if (focus) { const f = focus(); if (f) f.focus({ preventScroll: true }); } };
+    const find = () => { const v = plainWords($('txFind').value.trim()); let n = 0; $('txList').querySelectorAll('li').forEach(li => { const ok = !v || li.dataset.n.includes(v); li.hidden = !ok; n += ok; }); $('txNone').hidden = n > 0; };
+    if ($('txFind')) $('txFind').addEventListener('input', find);
+    if ($('txList')) $('txList').addEventListener('change', ev => { const n = ev.target.value; txList = true;
+      redraw(ev.target.checked ? pick.concat(n) : pick.filter(x => x !== n), () => $('txList').querySelector(`input[value="${CSS.escape(n)}"]`), true); });
+    if ($('txGot')) $('txGot').addEventListener('click', ev => { const b = ev.target.closest('button[data-off]'); if (!b) return; const i = pick.indexOf(b.dataset.off); redraw(pick.filter(x => x !== b.dataset.off), () => { const bs = document.querySelectorAll('#txGot button'); return bs[Math.min(i, bs.length - 1)] || $('txFind') || $('txList').querySelector('input'); }); });
+    if ($('txClear')) $('txClear').addEventListener('click', () => redraw([], () => $('txFind') || $('txList').querySelector('input')));
+    if ($('txAdd')) $('txAdd').addEventListener('click', () => { txList = true; redraw(pick, () => $('txFind') || $('txList').querySelector('input')); });
+    const some = () => { if (pick.length) return true; const e = $('txErr'); e.textContent = 'Please choose at least one suburb.'; e.hidden = false; return false; };
+    // suburb: the first, for a door that takes only one (the moment between this page and the door going live)
+    const chosen = () => { keepMo(); txPick = pick; return { suburb: pick[0], suburbs: pick }; };
     if ($('txGo')) $('txGo').addEventListener('click', () => {
+      if (!some()) return;
       const mo = $('txMo').value.trim();
       if (!nzMobile(mo)) { const e = $('txErr'); e.textContent = MOBILE_BAD; e.hidden = false; $('txMo').focus(); return; }
-      go({ suburb: $('txSub').value, mobile: mo }, $('txGo'));
+      go(Object.assign(chosen(), { mobile: mo }), $('txGo'));
     });
-    if ($('txSave')) $('txSave').addEventListener('click', () => go({ suburb: $('txSub').value, mobile: '' }, $('txSave')));
-    if ($('txChange')) $('txChange').addEventListener('click', () => { txEdit = true; textsCard(); $('txSub').focus(); });
-    if ($('txCancel')) $('txCancel').addEventListener('click', () => { txEdit = false; textsCard(); });
+    if ($('txSave')) $('txSave').addEventListener('click', () => { if (some()) go(Object.assign(chosen(), { mobile: '' }), $('txSave')); });
+    if ($('txChange')) $('txChange').addEventListener('click', () => { txEdit = true; txList = true; textsCard(); ($('txFind') || $('txList').querySelector('input')).focus(); });
+    if ($('txCancel')) $('txCancel').addEventListener('click', () => { txDone(); textsCard(); });
     if ($('txAgain')) $('txAgain').addEventListener('click', () => { txEdit = true; textsCard(); $('txMo').focus(); });
     if ($('txStop')) $('txStop').addEventListener('click', () => go({ stop: true }, $('txStop')));
   }
@@ -1455,7 +1505,7 @@ window.SR_CONF = { fn: 'https://hwpwyjxhdvlqrjwzxzqz.supabase.co/functions/v1/sa
     let note = '';
     if (textCode) {
       const j = await call({ action: 'text_open', code: textCode });
-      if (j && j.ok === true && /^[A-Za-z0-9_-]{43}$/.test(j.token || '')) { token = j.token; kept.set(token); }
+      if (j && j.ok === true && /^[A-Za-z0-9_-]{43}$/.test(j.token || '')) { token = j.token; kept.set(token); landOn = typeof j.suburb === 'string' ? j.suburb : ''; }
       else if (!token) note = j && j.reason === 'closed' ? 'That text link has expired. Ask for your report below and it comes straight to your email.' : sorry(j);
     }
     if (token) {

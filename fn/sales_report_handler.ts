@@ -15,10 +15,10 @@
 //            button on their report, with their token). The first call request emails Tim once. (071) A call from someone with no
 //            checked mobile carries the mobile they type: it is kept (report_public_texts, call), texted once with their report's
 //            code link (opening it checks the number), and Tim's email says "checked by text" or "not checked yet".
-//   texts:   (071, onboarding/SALES-TEXTS-PLAN.md) "Know the moment a home sells near you" on their report: ask (suburb, mobile),
-//            change the suburb, or stop. The first text goes at once through the Texting engine (fn/texts.ts). Off (texts_on false,
+//   texts:   (071, onboarding/SALES-TEXTS-PLAN.md) "Know the moment a home sells near you" on their report: ask (suburbs, mobile),
+//            change the suburbs (077: one or more), or stop. The first text goes at once through the Texting engine (fn/texts.ts). Off (texts_on false,
 //            or the texting secrets missing): only a stop is taken.
-//   text_open: a code from a text (?s=): the person's own link (the token), and the number is checked.
+//   text_open: a code from a text (?s=): the person's own link (the token), the number is checked, and (077) the suburb the text was about.
 //   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
 //            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts
 //            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
@@ -498,7 +498,7 @@ export function makeHandler(d: Deps) {
       const { data, error } = await rpc("report_public_text_open", { p_code: code, p_net: net });
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true || typeof data.token !== "string" || !TOKEN_RE.test(data.token)) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "closed" });
-      return json({ ok: true, token: data.token });
+      return json(typeof data.suburb === "string" && data.suburb ? { ok: true, token: data.token, suburb: data.suburb.slice(0, 120) } : { ok: true, token: data.token });   // 077: the suburb to open on
     }
 
     // (071) the cron jobs: only with the database's own secret in the x-texts-secret header
@@ -523,13 +523,15 @@ export function makeHandler(d: Deps) {
       return json(Object.assign({}, data, { look: await lookOut(data.look), texts: textsOut(data.texts) }));   // 071: the card only when texting is set up
     }
 
-    // (071) the card: ask (suburb, mobile), change the suburb, or stop
+    // (071) the card: ask (suburbs, mobile), change the suburbs, or stop
     if (action === "texts") {
-      const p: Record<string, string> = {};
+      const p: Record<string, string | string[]> = {};
       if (body.stop === true) p.stop = "true";
       else {
         if (!textsReady()) return json({ ok: false, reason: "off" });
-        p.suburb = str(body.suburb, 80);
+        p.suburb = str(body.suburb, 120);
+        // 077: every suburb they chose (an older page sends only suburb); the database checks each against the report's own list
+        if (Array.isArray(body.suburbs)) p.suburbs = body.suburbs.slice(0, 201).map((x: unknown) => str(x, 120));
         p.mobile = str(body.mobile, 40);
       }
       const { data, error } = await rpc("report_public_texts", { p_token: token, p_net: net, p });
