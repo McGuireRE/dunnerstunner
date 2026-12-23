@@ -3,7 +3,8 @@
 // email), one text sent with its log row, the same answer whatever became of the number, the shortest time an answer takes, the robot's
 // answer, names and body size refused before the database, texting not set up or off or held (nothing asked of the database, or "off"),
 // the site's sign-up cap and the day's texts (Tim emailed with the database's own numbers, once at 160 and once at 200, never in the
-// answer), a text that failed, the public page told whether texts are on, the morning's run sending owed first texts as first texts, and
+// answer), a text or an email that failed (never told to the page, always recorded), the sending carried on after the answer (or waited for
+// where the runtime can't) and the answer at one fixed time however long it takes, the public page told whether texts are on, the morning's run sending owed first texts as first texts, and
 // that the practice block is the builder's output. Second part: what a text's link opens (view, the one home, the others by address only,
 // nothing else passed on), the report behind the wall, "Email me the report" (one email, the same answer and time, never its link), and the
 // appraisal line's call.
@@ -77,13 +78,32 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   for (const m of [H.textsCapEmail(200), H.textsWarnEmail(160, 200), H.capEmail()]) expect(!/[\u2014\u2013]|undefined|NaN|\b50\b/.test(m.subject + m.html), 'Tim\'s emails: no dashes, no wrong number: ' + m.subject);
 
   // ---- the text did not go, or may have
-  reset(); answer.report_public_text_signup = ok(); mode = 'fail'; r = await ask(F); expect(r.j.ok === false && r.j.error === H.TEXT_FAILED, 'a failed text is said plainly');
+  reset(); answer.report_public_text_signup = ok(); mode = 'fail'; r = await ask(F); expect(r.status === 200 && JSON.stringify(r.j) === '{"ok":true,"later":false}' && sent.length === 1, 'a failed text: the same answer as any number (the morning\'s run sends it): ' + JSON.stringify(r.j));
   reset(); answer.report_public_text_signup = ok(); mode = 'unknown'; r = await ask(F); expect(r.j.ok === true, 'one that timed out may have gone');
+
+  // ---- the send after the answer, which goes at one fixed time whatever the send does
+  const slow = ms => new Promise(f => setTimeout(f, ms)), wait = [], bg = p => { wait.push(p); };
+  const timed = async b => { const t = Date.now(), x = await ask(b); return { ms: Date.now() - t, j: JSON.stringify(x.j), sent: sent.length, done: calls.map(c => c[0]) }; };
+  const slowTexts = Object.assign({}, texts, { send: async m => { await slow(500); return texts.send(m); } });
+  { const seen = [];
+    for (const [n, a, how] of [['new', ok(), 'ok'], ['waiting or stopped', ok({ send: null }), 'ok'], ['the send fails', ok(), 'fail'], ['the send throws', ok(), 'throw'], ['a robot', { data: { ok: true, send: false, reason: 'spam' }, error: null }, 'ok']]) {
+      reset(); mode = how; h = make({ signupMs: 200, background: bg, texts: how === 'throw' ? Object.assign({}, texts, { send: async () => { await slow(500); throw new Error('rb'); } }) : slowTexts }); answer.report_public_text_signup = a; const x = await timed(F); seen.push([n, x.ms, x.j]);
+      if (n === 'new') { expect(x.sent === 0, 'the answer goes before the slow sender has finished'); await Promise.all(wait); expect(sent.length === 1 && calls.some(c => c[0] === 'report_texts_tell'), 'and the send, and what follows it, is finished after the answer'); }
+      await Promise.all(wait);
+    }
+    expect(seen.every(s => s[1] >= 195 && s[1] < 330 && s[2] === '{"ok":true,"later":false}'), 'one time and one answer for every number, a slow or failed send too: ' + JSON.stringify(seen));
+    // the database itself slower than that: the next full step, never as soon as it is done
+    reset(); h = make({ signupMs: 200, background: bg, rpc: async (f, x) => { if (f === 'report_public_text_signup') await slow(240); return rpc(f, x); } }); answer.report_public_text_signup = ok(); const late = await timed(F); expect(late.ms >= 395 && late.ms < 530, 'a slow database: answered at the next full step: ' + late.ms);
+    // no background in the runtime, or one that refuses: the answer waits, so the send is always finished and recorded
+    for (const b of [{}, { background: () => { throw new Error('rb'); } }]) { reset(); h = make(Object.assign({ signupMs: 0, texts: slowTexts }, b)); answer.report_public_text_signup = ok(); const x = await timed(F); expect(x.sent === 1 && x.done.includes('report_texts_tell') && x.j === '{"ok":true,"later":false}', 'nowhere to carry on: waited for: ' + JSON.stringify(x)); }
+    h = make();
+    const entry = fs.readFileSync(path.join(__dirname, '..', '..', 'fn', 'sales_report.ts'), 'utf8'); expect(/EdgeRuntime\.waitUntil === "function"\) \? \{ background: /.test(entry), 'the deployed door carries the send on with the runtime\'s waitUntil when it has it');
+  }
 
   // ---- the public page, and the other doors
   reset(); answer.report_public_open = { data: { ok: true, homes: 1, look: {}, texts: { on: true, ask: { button: 'b' } } }, error: null };
   r = await ask({ action: 'open' }); const on = r.j.texts; ready = false; r = await ask({ action: 'open' });
-  expect(on.on === true && on.ask.button === 'b' && r.j.texts.on === false, 'the page is told texts are on only when texting is set up here too');
+  expect(on.on === true && on.signup === true && on.ask.button === 'b' && r.j.texts.on === false, 'the page is told texts are on only when texting is set up here too, and that this door takes the sign-up');
   reset(); answer.report_public_open = { data: { ok: true, homes: 1, look: {} }, error: null }; r = await ask({ action: 'open' }); expect(!('texts' in r.j), 'an older database: nothing said of texts');
 
   // ---- the morning's run
@@ -126,7 +146,11 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   for (const e of ['', 'nope', 'a@b', 'a@example.com,b@example.com', 'a@example.com;b@example.com', 'A <a@example.com>', 'x'.repeat(300) + '@example.com', { a: 1 }, null]) { reset(); r = await ask({ action: 'text_email', token: TK, email: e }); expect(r.status === 400 && r.j.error === 'Please check your email address' && !calls.length, 'not an email: refused before the database: ' + JSON.stringify(e)); }
   reset(); r = await ask({ action: 'text_email', token: 'short', email: 'reader@example.com' }); expect(r.j.reason === 'closed' && !calls.length, 'no link of theirs: closed');
   reset(); answer.report_public_text_email = asked(); h = make({ mail: async () => { throw new Error('down'); } }); r = await ask({ action: 'text_email', token: TK, email: 'reader@example.com' }); h = make();
-  expect(r.j.ok === false && /couldn't send the email/.test(r.j.error) && calls[1][1].p_error === 'down', 'the email failed: said, and kept on record: ' + r.text);
+  expect(JSON.stringify(r.j) === '{"ok":true}' && calls[1][0] === 'report_public_mailed' && calls[1][1].p_error === 'down', 'the email failed: the same answer, and kept on record: ' + JSON.stringify(r.j));
+  { const seen = []; for (const [n, a, fails] of [['sent', asked(), false], ['fails', asked(), true], ['nothing to send', { data: { ok: true, send: false }, error: null }, false]]) {
+      reset(); h = make({ signupMs: 200, background: bg, mail: async (k, m) => { await slow(500); if (fails) throw new Error('down'); mails.push([k, m]); } }); answer.report_public_text_email = a; const x = await timed({ action: 'text_email', token: TK, email: 'reader@example.com' }); seen.push([n, x.ms, x.j]); await Promise.all(wait);
+      expect(n === 'nothing to send' ? calls.length === 1 : x.done.length === 1 && calls[1][0] === 'report_public_mailed' && calls[1][1].p_error === (fails ? 'down' : null), 'an email, ' + n + ': recorded after the answer: ' + JSON.stringify(calls)); }
+    expect(seen.every(s => s[1] >= 195 && s[1] < 330 && s[2] === '{"ok":true}'), 'an email: one time and one answer, sent, failed or not: ' + JSON.stringify(seen)); h = make(); }
 
   // ---- "Ask Tim for a free appraisal": the call as it is, said in Tim's email
   const call = person => { reset(); answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9901', checked: true, send: null }, error: null }; answer.report_public_more = { data: { ok: true, more: { call: true }, call_new: true, id: 'rb-id', tim_email: 'rb-agent@example.com', person: Object.assign({ name: 'Rbtest Rbdoor', email: null, via: 'online', way_in: 'texts_page', step: true }, person) }, error: null }; };

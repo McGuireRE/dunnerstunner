@@ -10,11 +10,13 @@
 //            as "wants" only: a tick typed into this anonymous form is never consent.
 //   text_signup: (078, onboarding/TEXT-SIGNUP-PLAN.md) the sale texts' own sign-up, from its page or the panel on the public report: name,
 //            mobile and suburbs, no email. The same bot guard, limits and spam answer as signup. One text goes (its link checks the number
-//            and opens "Your texts are on"). The page is told the same whatever the number: new, waiting, on or stopped, and never sooner than
-//            SIGNUP_MS, so neither the answer nor its speed says whether a number is known. Texts off, held or not set up: "off", nothing kept.
+//            and opens "Your texts are on"). The page is told the same whatever the number: new, waiting, on or stopped, and always SIGNUP_MS
+//            after it asked: the text goes, and its result is recorded, in the background. So neither the answer nor its speed says whether a
+//            number is known. A text that failed is never told to the page: the next morning's run sends it. Texts off, held or not set up:
+//            "off", nothing kept.
 //   text_email: (078) "Email me the report", from the pages a text opens: one email, with the person's own token. The database keeps it as
 //            asked for only; it becomes theirs when the link in that email is opened. The answer is the same whether or not the email is
-//            known, never sooner than SIGNUP_MS, and never carries the emailed link. open: their report is open already, nothing sent.
+//            known, at the same fixed time, with the email sent (and a failure recorded) in the background, and never carries the emailed link. open: their report is open already, nothing sent.
 //   report:  the whole report, with the person's own link (the token). (078) Someone with no proven email (limited: true) gets who they
 //            are, their texts and the public counts, and no row of it: the database decides that, for every action here. The first open makes the person and the lead, or joins them
 //            to someone on record by the proven email only.
@@ -133,8 +135,12 @@ export type Deps = {
   repliesBudgetMs?: number;
   batchSize?: number;
   now?: () => number;
-  // (078) the shortest time the answer to a text sign-up, or to an email asked for from the texts' pages, takes (SIGNUP_MS), so one that sent a text and one that didn't look alike. Tests: 0.
+  // (078) when the answer to a text sign-up, or to an email asked for from the texts' pages, goes (SIGNUP_MS after it was asked), so one
+  // that sent a text and one that didn't look alike. Tests: 0.
   signupMs?: number;
+  // (078) work carried on after the answer (EdgeRuntime.waitUntil, as offer-sign has it). Missing: the answer waits for the work, so its
+  // result is always recorded.
+  background?: (work: Promise<unknown>) => void;
 };
 
 // (071) each name at least 2 letters (letters counted, not characters: "Jo", "Ng", "O'Neill" pass; "J", "J." fail), as the page and
@@ -369,6 +375,19 @@ export function makeHandler(d: Deps) {
     const warn = a.tell === "warn", m = warn ? textsWarnEmail(a.used, a.limit) : textsCapEmail(a.limit);   // 078: the database's own numbers
     try { await d.mail(warn ? "sales_report_texts_warn" : "sales_report_texts_cap", { to, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender */ }
   };
+  // (078) the answer at one fixed time: signupMs after it was asked, or, when the database itself took longer than that, at the next full
+  // step of it (never "as soon as it's done", which would say how much there was to do)
+  const onTheDot = async (t0: number) => {
+    const ms = d.signupMs ?? SIGNUP_MS, took = Date.now() - t0;
+    if (ms > 0) await new Promise((r) => setTimeout(r, Math.max(1, Math.ceil(took / ms)) * ms - took));
+  };
+  // (078) the sending, after the answer where the runtime can; else before it, so what became of it is always written down. A fault in it
+  // never reaches the page.
+  const afterwards = async (work: () => Promise<unknown>) => {
+    const p = work().catch(() => {});
+    if (d.background) { try { d.background(p); return; } catch (_) { /* wait for it here */ } }
+    await p;
+  };
   // (078) after a text has gone: is this the 160th or the 200th of the day? The database says so once a day each
   const tellTexts = async () => {
     const { data } = await rpc("report_texts_tell", {});
@@ -501,7 +520,7 @@ export function makeHandler(d: Deps) {
       const { data, error } = await rpc("report_public_open", { p_net: net });
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "error" });
-      return json(Object.assign({}, data, { look: await lookOut(data.look) }, data.texts ? { texts: textsOut(data.texts) } : {}));   // 078: whether texts are on (texting set up here too), and the words to ask with
+      return json(Object.assign({}, data, { look: await lookOut(data.look) }, data.texts ? { texts: Object.assign(textsOut(data.texts), { signup: true }) } : {}));   // 078: whether texts are on (texting set up here too), the words to ask with, and that this door has text_signup (an older one passes the database's texts on without it)
     }
 
     if (action === "signup") {
@@ -549,12 +568,12 @@ export function makeHandler(d: Deps) {
         return json({ ok: false, reason: data?.reason === "off" ? "off" : REASONS.includes(data?.reason) ? data.reason : "error" });
       }
       const send = data.send && typeof data.send === "object" ? data.send : null;
-      const sent = await sendQueued(send, send?.purpose === "report_again" ? "report_again" : "report_first");
-      if (data.tell_tim === true) await tellTextsCap(data);
-      else if (sent) await tellTexts();
-      if (sent === "failed") return json({ ok: false, error: TEXT_FAILED });
-      const left = (d.signupMs ?? SIGNUP_MS) - (Date.now() - t0);
-      if (left > 0) await new Promise((r) => setTimeout(r, left));
+      await afterwards(async () => {
+        const sent = await sendQueued(send, send?.purpose === "report_again" ? "report_again" : "report_first");
+        if (data.tell_tim === true) await tellTextsCap(data);
+        else if (sent) await tellTexts();
+      });
+      await onTheDot(t0);
       return json({ ok: true, later: data.later === true });   // the same words whatever the number: never the token, and never whether it is known
     }
 
@@ -601,14 +620,14 @@ export function makeHandler(d: Deps) {
       if (data.ok !== true) return json({ ok: false, reason: data.reason === "too_many_emails" || REASONS.includes(data.reason) ? data.reason : "closed" });
       if (data.open === true) return json({ ok: true, open: true });   // their report is open already (the link was opened on another device)
       if (data.send === true) {
-        const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
-        let mailError: string | null = null;
-        try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
-        await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });
-        if (mailError) return json({ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." });
+        await afterwards(async () => {
+          const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
+          let mailError: string | null = null;
+          try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
+          await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });
+        });
       }
-      const left = (d.signupMs ?? SIGNUP_MS) - (Date.now() - t0);
-      if (left > 0) await new Promise((r) => setTimeout(r, left));
+      await onTheDot(t0);
       return json({ ok: true });   // never the emailed link: only the email has it
     }
 

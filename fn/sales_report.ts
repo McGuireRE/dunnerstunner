@@ -30,6 +30,8 @@ Deno.serve(makeHandler({
     return out;
   },
   mail: async (kind, msg) => { await sendMail(admin(), null, kind, msg); },
+  // (078) only where the runtime can carry work on after the answer (EdgeRuntime.waitUntil); otherwise the handler waits for it
+  ...(((globalThis as any).EdgeRuntime && typeof (globalThis as any).EdgeRuntime.waitUntil === "function") ? { background: (work: Promise<unknown>) => (globalThis as any).EdgeRuntime.waitUntil(work) } : {}),
   texts: {
     ready: () => textsReady(textClient.env),
     send: (m) => sendText(textClient, m),
