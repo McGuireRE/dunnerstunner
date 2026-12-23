@@ -1,6 +1,6 @@
 // The sales-report edge function's request handling (fn/sales_report.ts is the deployed entry). The Dunedin Sales Report's only door:
 // people with no account never reach a table or a database function themselves (the report_public_* functions of migration 068 can
-// be run by the service role only). Ten actions, all POST with a small JSON body:
+// be run by the service role only). Its actions, all POST with a small JSON body:
 //   open:    the teaser for anyone: city figures, the suburbs and their sale counts, the areas that open as one, the header (a short-lived
 //            signed link to Tim's chosen clip and its still), the review, Tim's public contact and a form stamp. No address, price or
 //            photo of any sale.
@@ -10,9 +10,13 @@
 //            as "wants" only: a tick typed into this anonymous form is never consent.
 //   text_signup: (078, onboarding/TEXT-SIGNUP-PLAN.md) the sale texts' own sign-up, from its page or the panel on the public report: name,
 //            mobile and suburbs, no email. The same bot guard, limits and spam answer as signup. One text goes (its link checks the number
-//            and opens the report). The page is told the same whatever the number: new, waiting, on or stopped, and never sooner than
+//            and opens "Your texts are on"). The page is told the same whatever the number: new, waiting, on or stopped, and never sooner than
 //            SIGNUP_MS, so neither the answer nor its speed says whether a number is known. Texts off, held or not set up: "off", nothing kept.
-//   report:  the whole report, with the person's own link (the token). The first open makes the person and the lead, or joins them
+//   text_email: (078) "Email me the report", from the pages a text opens: one email, with the person's own token. The database keeps it as
+//            asked for only; it becomes theirs when the link in that email is opened. The answer is the same whether or not the email is
+//            known, never sooner than SIGNUP_MS, and never carries the emailed link. open: their report is open already, nothing sent.
+//   report:  the whole report, with the person's own link (the token). (078) Someone with no proven email (limited: true) gets who they
+//            are, their texts and the public counts, and no row of it: the database decides that, for every action here. The first open makes the person and the lead, or joins them
 //            to someone on record by the proven email only.
 //   photos:  short-lived signed links to the stored photos of up to 24 of the report's sales, and the suburb being looked at.
 //   more:    the optional steps (address, timing, "Ask Tim to call me") and the market update yes (consent: their own tap on the
@@ -23,6 +27,7 @@
 //            change the suburbs (077: one or more), or stop. The first text goes at once through the Texting engine (fn/texts.ts). Off (texts_on false,
 //            or the texting secrets missing): only a stop is taken.
 //   text_open: a code from a text (?s=): the person's own link (the token), the number is checked, and (077) the suburb the text was about.
+//            (078) And the page it opens (view): one home with its price and the text's other homes by address only, or "Your texts are on".
 //   texts_run, texts_replies: (071) only from the database's own cron jobs, with the x-texts-secret header (the secret is made by
 //            the database and read here with report_texts_secret; it is never in a file). texts_run sends the day's sold texts
 //            (second review: in batches of up to 100, stopping before the function's time limit; the rest are let go, so the next
@@ -128,7 +133,7 @@ export type Deps = {
   repliesBudgetMs?: number;
   batchSize?: number;
   now?: () => number;
-  // (078) the shortest time a text sign-up's answer takes (SIGNUP_MS), so one that sent a text and one that didn't look alike. Tests: 0.
+  // (078) the shortest time the answer to a text sign-up, or to an email asked for from the texts' pages, takes (SIGNUP_MS), so one that sent a text and one that didn't look alike. Tests: 0.
   signupMs?: number;
 };
 
@@ -182,10 +187,13 @@ export function linkEmail(firstName: string, link: string, contact: any): { subj
 }
 
 const VIA: Record<string, string> = { print: "the printed QR code", online: "online" };
+const WAY_IN: Record<string, string> = { texts_page: "the sale texts page", texts_panel: "the sale texts panel on the report" };   // 078
+const cameIn = (p: any) => (WAY_IN[p.way_in] ? WAY_IN[p.way_in] + (p.via === "print" ? ", from " + VIA.print : "") : VIA[p.via] || "online") + (p.tag ? ` (${p.tag})` : "");
 const MAINLY: Record<string, string> = { buying: "Mainly buying", selling: "Mainly selling", curious: "Just curious" };
 const TIMING: Record<string, string> = { soon: "In the next 6 months", year: "In 6 to 12 months", watching: "Just keeping an eye on things" };
 // the one email to Tim when someone asks him to call. It says what happened (fourth review): step (a call step on Needs you, made or
 // brought forward; false on a lead he closed or made a file) and connected (he has already connected with them), from report_public_more
+// (078) appraisal: they tapped "Ask Tim for a free appraisal" on a page their sale text opens
 // (071) mobile_checked: true, the number was checked by a text link; false, not yet; missing, not said (a mobile given on the old form)
 export function callEmail(p: any): { subject: string; html: string } {
   p = p && typeof p === "object" ? p : {};
@@ -193,15 +201,15 @@ export function callEmail(p: any): { subject: string; html: string } {
   const rows: [string, string][] = [
     ["Mobile", p.mobile ? `<a href="tel:${esc(String(p.mobile).replace(/[^0-9+]/g, ""))}">${esc(p.mobile)}</a>${checked}` : ""],
     ["Email", p.email ? `<a href="mailto:${esc(p.email)}">${esc(p.email)}</a>` : ""],
-    ["Came in", esc((VIA[p.via] || "online") + (p.tag ? ` (${p.tag})` : ""))],
+    ["Came in", esc(cameIn(p))],   // 078
     ["Says", esc(MAINLY[p.mainly] || "")],
     ["Address", esc(p.address || "")],
     ["Moving", esc(TIMING[p.timing] || "")],
     ["Market update", p.consent ? "Said yes on their report" : p.wants ? "Ticked on the form, not said yes on their report yet" : "Not asked for"],
   ].filter(([, v]) => v) as [string, string][];
   return {
-    subject: `Sales report: ${String(p.name || "Someone")} asked you to call`,
-    html: box(`<p>${esc(p.name || "Someone")} asked you to call them from the Dunedin Sales Report.</p>
+    subject: `${p.appraisal === true ? "Sale texts" : "Sales report"}: ${String(p.name || "Someone")} asked you to call`,
+    html: box(`<p>${esc(p.name || "Someone")} asked you to call them ${p.appraisal === true ? "about a free appraisal, from your home sale texts." : "from the Dunedin Sales Report."}</p>
 <table style="border-collapse:collapse;width:100%">${rows.map(([k, v]) => `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA;color:#6E6A65;vertical-align:top;white-space:nowrap">${k}</td><td style="padding:6px 0;border-bottom:1px solid #E4E0DA">${v}</td></tr>`).join("")}</table>
 <p>${p.step === true ? "They are on Needs you, with the call as their next step." : "No step was made, because you have closed this lead or made it a file."} Open Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>
 <p style="color:#6E6A65;font-size:13.5px">${p.connected === true ? "You have already connected with them." : "They are a lead until you tap \"I've connected\"."} Nothing has gone to LockedOn or ActivePipe from the report.</p>`),
@@ -487,7 +495,7 @@ export function makeHandler(d: Deps) {
     let body: any = null; try { body = JSON.parse(text); } catch (_) { body = null; }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Bad request" }, 400);
     const action = String(body.action || ""), net = reportNet(req);
-    if (!["open", "signup", "report", "photos", "more", "texts", "text_open", "text_signup", "texts_run", "texts_replies"].includes(action)) return json({ error: "Bad request" }, 400);
+    if (!["open", "signup", "report", "photos", "more", "texts", "text_open", "text_signup", "text_email", "texts_run", "texts_replies"].includes(action)) return json({ error: "Bad request" }, 400);
 
     if (action === "open") {
       const { data, error } = await rpc("report_public_open", { p_net: net });
@@ -556,8 +564,17 @@ export function makeHandler(d: Deps) {
       if (!CODE_RE.test(code)) return json({ ok: false, reason: "closed" });
       const { data, error } = await rpc("report_public_text_open", { p_code: code, p_net: net });
       if (error || !data) return json({ ok: false, reason: "error" });
-      if (data.ok !== true || typeof data.token !== "string" || !TOKEN_RE.test(data.token)) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "closed" });
-      return json(typeof data.suburb === "string" && data.suburb ? { ok: true, token: data.token, suburb: data.suburb.slice(0, 120) } : { ok: true, token: data.token });   // 077: the suburb to open on
+      if (data.ok !== true || typeof data.token !== "string" || !TOKEN_RE.test(data.token)) return json({ ok: false, reason: ["busy_network", "busy"].includes(data.reason) ? data.reason : "closed" });
+      const out: Record<string, unknown> = typeof data.suburb === "string" && data.suburb ? { ok: true, token: data.token, suburb: data.suburb.slice(0, 120) } : { ok: true, token: data.token };   // 077: the suburb to open on
+      // 078: the page it opens. The home is one row of the report; the others only ever carry an address and a suburb, whatever comes here
+      if (["home", "on", "report"].includes(data.view)) {
+        Object.assign(out, {
+          view: data.view, open: data.open === true, gone: data.gone === true, first_name: String(data.first_name || ""), home: data.view === "home" && Array.isArray(data.home) ? data.home : null,
+          others: data.view === "home" && Array.isArray(data.others) ? data.others.map((o: any) => ({ address: String(o?.address || ""), suburb: String(o?.suburb || "") })) : [],
+          texts: textsOut(data.texts), suburbs: data.suburbs || {}, groups: data.groups || [], more: data.more || {}, look: { contact: data.look?.contact || null },
+        });
+      }
+      return json(out);
     }
 
     // (071) the cron jobs: only with the database's own secret in the x-texts-secret header
@@ -573,6 +590,27 @@ export function makeHandler(d: Deps) {
 
     const token = typeof body.token === "string" ? body.token : "";
     if (!TOKEN_RE.test(token)) return json({ ok: false, reason: "closed" });
+
+    // (078) "Email me the report", from the pages a text opens
+    if (action === "text_email") {
+      const t0 = Date.now(), em = str(body.email, 300);
+      if (!emailOk(em)) return json({ ok: false, error: "Please check your email address" }, 400);
+      const { data, error } = await rpc("report_public_text_email", { p_token: token, p_net: net, p_email: em.trim() });
+      if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
+      if (!data) return json({ ok: false, reason: "error" });
+      if (data.ok !== true) return json({ ok: false, reason: data.reason === "too_many_emails" || REASONS.includes(data.reason) ? data.reason : "closed" });
+      if (data.open === true) return json({ ok: true, open: true });   // their report is open already (the link was opened on another device)
+      if (data.send === true) {
+        const m = linkEmail(String(data.first_name || ""), linkFor(req, String(data.token)), data.contact);
+        let mailError: string | null = null;
+        try { await d.mail("sales_report_link", { to: String(data.email), subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
+        await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });
+        if (mailError) return json({ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." });
+      }
+      const left = (d.signupMs ?? SIGNUP_MS) - (Date.now() - t0);
+      if (left > 0) await new Promise((r) => setTimeout(r, left));
+      return json({ ok: true });   // never the emailed link: only the email has it
+    }
 
     if (action === "report") {
       const { data, error } = await rpc("report_public_report", { p_token: token, p_net: net });
@@ -656,12 +694,12 @@ export function makeHandler(d: Deps) {
         if (!to) mailError = "No email address on Tim's profile";
         else {
           // 071: checked or not yet; (review) nothing said about checking for a mobile given on the old form (checked null)
-          const m = callEmail(Object.assign({}, data.person, call ? { mobile: call.mobile, mobile_checked: call.checked === true ? true : call.checked === false ? false : undefined } : {}));
+          const m = callEmail(Object.assign({}, data.person, { appraisal: body.about === "appraisal" }, call ? { mobile: call.mobile, mobile_checked: call.checked === true ? true : call.checked === false ? false : undefined } : {}));
           try { await d.mail("sales_report_call", { to, subject: m.subject, html: m.html }); } catch (e: any) { mailError = String(e?.message || e).slice(0, 300) || "failed"; }
         }
         await rpc("report_public_mailed", { p_id: data.id, p_kind: "call", p_error: mailError });   // Needs you shows it either way
       }
-      return json({ ok: true, more: data.more || {}, mobile: call ? { mobile: call.mobile, checked: call.checked === true } : undefined });
+      return json({ ok: true, more: data.more || {}, mobile: call ? Object.assign({ checked: call.checked === true }, call.hidden === true ? { hidden: true } : { mobile: call.mobile }) : undefined });   // 078: hidden: asked with an emailed link, never told the mobile
     }
 
     return json({ error: "Bad request" }, 400);

@@ -4,7 +4,9 @@
 // answer, names and body size refused before the database, texting not set up or off or held (nothing asked of the database, or "off"),
 // the site's sign-up cap and the day's texts (Tim emailed with the database's own numbers, once at 160 and once at 200, never in the
 // answer), a text that failed, the public page told whether texts are on, the morning's run sending owed first texts as first texts, and
-// that the practice block is the builder's output.
+// that the practice block is the builder's output. Second part: what a text's link opens (view, the one home, the others by address only,
+// nothing else passed on), the report behind the wall, "Email me the report" (one email, the same answer and time, never its link), and the
+// appraisal line's call.
 const path = require('path'), fs = require('fs'), { execFileSync } = require('child_process');
 (async () => {
   const errs = [], out = {}; const expect = (ok, msg) => { if (!ok) errs.push(msg); };
@@ -90,6 +92,49 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   const many = []; h = make({ texts: Object.assign({}, texts, { sendMany: async ms => { many.push(...ms); return ms.map(() => ({ ok: true, provider_id: 'x' })); } }) });
   r = await ask({ action: 'texts_run' }, { 'x-texts-secret': TOKEN }); h = make();
   expect(r.j.sent === 2 && many.map(m => m.purpose).join() === 'report_first,report_sold' && calls.some(c => c[0] === 'report_texts_tell'), 'owed first texts go as first texts, then the day\'s: ' + many.map(m => m.purpose));
+
+  // ---- a text's link: the page it opens
+  const TK = 'T'.repeat(43), ETK = 'E'.repeat(43), CODE = 'abcdefghijkl', HOME = ['11111111-1111-4111-8111-111111111111', '12 Sample Street', 'Rbvale', '2026-12-18', 640000, 3, 110, 500, 24, 2];
+  const opened = more => ({ data: Object.assign({ ok: true, token: TK, suburb: 'Rbvale', view: 'home', open: false, gone: false, first_name: 'Rbtest', home: HOME, others: [{ address: '3 Sample Road', suburb: 'Rbvale' }],
+    texts: { on: true, state: 'on', suburbs: ['Rbvale'], mobile: '029 9999 9901' }, suburbs: { Rbvale: 4 }, groups: [], more: { call: false, off: false, email: false }, look: { contact: { name: 'Tim McGuire' } } }, more || {}), error: null });
+  reset(); answer.report_public_text_open = opened(); r = await ask({ action: 'text_open', code: CODE });
+  expect(r.j.ok && r.j.token === TK && r.j.view === 'home' && r.j.open === false && JSON.stringify(r.j.home) === JSON.stringify(HOME) && JSON.stringify(r.j.others) === '[{"address":"3 Sample Road","suburb":"Rbvale"}]' && r.j.texts.on === true && r.j.suburbs.Rbvale === 4
+    && r.j.look.contact.name === 'Tim McGuire' && r.j.first_name === 'Rbtest' && r.j.more.off === false, 'one home: ' + JSON.stringify(r.j));
+  reset(); ready = false; answer.report_public_text_open = opened({ others: [{ address: '3 Sample Road', suburb: 'Rbvale', price: 812812, id: 'x' }], rows: [HOME], secret: 1, look: { contact: null, review: { body: 'x' } } }); r = await ask({ action: 'text_open', code: CODE });
+  expect(!/812812|"rows"|secret|review|"id"/.test(r.text) && r.j.texts.on === false, 'whatever the database hands over, the other homes carry an address and a suburb only, and nothing else goes: ' + r.text);
+  reset(); answer.report_public_text_open = opened({ view: 'on', gone: true }); r = await ask({ action: 'text_open', code: CODE }); expect(r.j.view === 'on' && r.j.gone === true && r.j.home === null && r.j.others.length === 0, 'the home gone since: neither it nor the others: ' + r.text);
+  reset(); answer.report_public_text_open = { data: { ok: true, token: TK, suburb: 'Rbvale' }, error: null }; r = await ask({ action: 'text_open', code: CODE }); expect(JSON.stringify(r.j) === JSON.stringify({ ok: true, token: TK, suburb: 'Rbvale' }), 'an older database: as before');
+  for (const [a, want] of [[{ data: { ok: false, reason: 'busy' } }, 'busy'], [{ data: { ok: false, reason: 'busy_network' } }, 'busy_network'], [{ data: { ok: false, reason: 'closed' } }, 'closed'], [{ data: null, error: { message: 'x' } }, 'error']]) {
+    reset(); answer.report_public_text_open = a; r = await ask({ action: 'text_open', code: CODE }); expect(r.j.ok === false && r.j.reason === want && !r.j.token, 'a text\'s link, ' + want + ': ' + r.text);
+  }
+  // behind the wall the door passes on what the database gives and adds nothing
+  reset(); answer.report_public_report = { data: { ok: true, limited: true, first_name: 'Rbtest', texts: { on: true, state: 'on' }, suburbs: {}, groups: [], look: { contact: { name: 'Tim McGuire' } }, more: {} }, error: null };
+  r = await ask({ action: 'report', token: TK }); expect(r.j.limited === true && !('rows' in r.j) && r.j.look.contact.name === 'Tim McGuire' && !r.j.look.review && !r.j.look.header, 'behind the wall: ' + r.text);
+
+  // ---- "Email me the report"
+  const asked = more => ({ data: Object.assign({ ok: true, send: true, id: 'rb-id', token: ETK, first_name: 'Rbtest', email: 'reader@example.com', contact: { name: 'Tim McGuire' } }, more || {}), error: null });
+  reset(); answer.report_public_text_email = asked(); r = await ask({ action: 'text_email', token: TK, email: ' Reader@example.com ', name: 'x' });
+  expect(JSON.stringify(calls[0]) === JSON.stringify(['report_public_text_email', Object.assign({}, calls[0][1], { p_token: TK, p_email: 'Reader@example.com' })]) && Object.keys(calls[0][1]).sort().join() === 'p_email,p_net,p_token', 'the token and the email only: ' + JSON.stringify(calls[0]));
+  expect(JSON.stringify(r.j) === '{"ok":true}' && mails.length === 1 && mails[0][0] === 'sales_report_link' && mails[0][1].to === 'reader@example.com' && mails[0][1].subject === 'Your Dunedin Sales Report' && mails[0][1].html.includes('https://packages.dunnerstunner.co.nz/sales-report/#r=' + ETK) && !mails[0][1].html.includes(TK)
+    && calls[1][0] === 'report_public_mailed' && calls[1][1].p_kind === 'link' && calls[1][1].p_error === null, 'the report\'s usual email with the email\'s own link, never in the answer: ' + JSON.stringify([r.j, mails]));
+  reset(); answer.report_public_text_email = { data: { ok: true, send: false, reason: 'already_sent' }, error: null }; r = await ask({ action: 'text_email', token: TK, email: 'reader@example.com' });
+  expect(JSON.stringify(r.j) === '{"ok":true}' && !mails.length, 'nothing sent (three today to that address): the same answer');
+  reset(); h = make({ signupMs: 250 }); const et = []; for (const a of [asked(), { data: { ok: true, send: false }, error: null }]) { answer.report_public_text_email = a; const t = Date.now(); await ask({ action: 'text_email', token: TK, email: 'reader@example.com' }); et.push(Date.now() - t); } h = make();
+  expect(et.every(t => t >= 245 && t < 600), 'and in the same time: ' + et);
+  reset(); answer.report_public_text_email = { data: { ok: true, open: true, send: false }, error: null }; r = await ask({ action: 'text_email', token: TK, email: 'reader@example.com' }); expect(JSON.stringify(r.j) === '{"ok":true,"open":true}' && !mails.length, 'open already: told so, nothing sent');
+  reset(); answer.report_public_text_email = { data: { ok: false, reason: 'too_many_emails' }, error: null }; r = await ask({ action: 'text_email', token: TK, email: 'reader@example.com' }); expect(r.j.reason === 'too_many_emails' && !mails.length, 'asked three times today: said');
+  for (const e of ['', 'nope', 'a@b', 'a@example.com,b@example.com', 'a@example.com;b@example.com', 'A <a@example.com>', 'x'.repeat(300) + '@example.com', { a: 1 }, null]) { reset(); r = await ask({ action: 'text_email', token: TK, email: e }); expect(r.status === 400 && r.j.error === 'Please check your email address' && !calls.length, 'not an email: refused before the database: ' + JSON.stringify(e)); }
+  reset(); r = await ask({ action: 'text_email', token: 'short', email: 'reader@example.com' }); expect(r.j.reason === 'closed' && !calls.length, 'no link of theirs: closed');
+  reset(); answer.report_public_text_email = asked(); h = make({ mail: async () => { throw new Error('down'); } }); r = await ask({ action: 'text_email', token: TK, email: 'reader@example.com' }); h = make();
+  expect(r.j.ok === false && /couldn't send the email/.test(r.j.error) && calls[1][1].p_error === 'down', 'the email failed: said, and kept on record: ' + r.text);
+
+  // ---- "Ask Tim for a free appraisal": the call as it is, said in Tim's email
+  const call = person => { reset(); answer.report_public_texts = { data: { ok: true, mobile: '029 9999 9901', checked: true, send: null }, error: null }; answer.report_public_more = { data: { ok: true, more: { call: true }, call_new: true, id: 'rb-id', tim_email: 'rb-agent@example.com', person: Object.assign({ name: 'Rbtest Rbdoor', email: null, via: 'online', way_in: 'texts_page', step: true }, person) }, error: null }; };
+  call(); r = await ask({ action: 'more', token: TK, call: true, about: 'appraisal' });
+  expect(mails.length === 1 && mails[0][0] === 'sales_report_call' && mails[0][1].subject === 'Sale texts: Rbtest Rbdoor asked you to call' && /about a free appraisal, from your home sale texts/.test(mails[0][1].html) && /029 9999 9901<\/a> \(checked by text\)/.test(mails[0][1].html) && /Came in<\/td><td[^>]*>the sale texts page</.test(mails[0][1].html)
+    && !/>Email</.test(mails[0][1].html) && !sent.length && !('about' in calls[1][1].p) && JSON.stringify(calls[1][1].p) === '{"call":"true"}', 'an appraisal: one tap, one email, the same records: ' + JSON.stringify([mails, calls]));
+  call({ way_in: 'texts_panel', via: 'print', tag: 'flyer' }); await ask({ action: 'more', token: TK, call: true }); expect(mails[0][1].subject === 'Sales report: Rbtest Rbdoor asked you to call' && /the sale texts panel on the report, from the printed QR code \(flyer\)/.test(mails[0][1].html) && /from the Dunedin Sales Report\./.test(mails[0][1].html), 'a call from the report: as before, with their way in: ' + mails[0][1].html);
+  call(); answer.report_public_texts.data.hidden = true; r = await ask({ action: 'more', token: ETK, call: true }); expect(!/9901/.test(r.text) && r.j.mobile.checked === true && r.j.mobile.hidden === true && /9901/.test(mails[0][1].html), 'asked with an emailed link: the page is not told the mobile, Tim is: ' + r.text);
 
   // ---- the practice block is the builder's output
   const built = execFileSync('node', [path.join(__dirname, 'text-signup-rollback.js')], { encoding: 'utf8', maxBuffer: 1 << 26 });
