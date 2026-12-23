@@ -1757,7 +1757,7 @@ tests/settings-where-practice.sql, built from it).
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
 
-## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email, 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
+## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
 - `report_signups.way_in`: `report` (the emailed report, every sign-up before 078), `texts_page` (/sale-texts/), `texts_panel` (the panel on
   the public report). `via` (print, online) is as it was. `report_signups.email` MAY BE EMPTY, only with a mobile and one of the two new ways
   in (check `report_signups_reach_check`): every reader must allow for none. One such sign-up a mobile (`report_signups_mobile_no_email`).
@@ -1776,8 +1776,24 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   answer). `report_text_first` starts its clocks (`asked_at` 7 days, `last_sent_at` 30 days) when the text is queued.
 - 068's, 071's and 077's checks are shared, moved out word for word: `report_signup_guard`, `report_names_check`, `report_tag_clean`,
   `report_text_pick`. The site's 100 sign-ups a day (068) counts both ways in together.
+- THE WALL (second part): a sign-up with no email of theirs (`report_signup_wall`: `email` and `email_proven_at` both empty) never gets the
+  report. `report_public_report` answers it with `limited` and no sales, `report_public_photos` gives only the first home of a sale text
+  sent to it in the last 30 days, `report_public_more` keeps
+  their own answers and says nothing of any sale, and a call is asked for on the mobile their text proved. Every new door
+  action that takes a report link must ask `report_signup_wall`.
+- What a text's link opens (`report_texts_page`, in `report_public_text_open`'s answer, for every reader): the first home it names in full,
+  the others by address only, or "Your texts are on" when the text named no home or the home is gone. `text_log.sale_ids` keeps the text's
+  own order, so the first is the home.
+- "Email me the report": `email_ask`, `email_token_hash` (only the hash is kept), `email_asked_at`. `report_public_text_email` (service role
+  only; the door's `text_email`) gives the emailed link's own code (`report_email_token`), never the phone's. The last email asked for wins,
+  for 30 days. Its first open (`report_email_proven`, called by `report_public_report`) sets `email_proven_at` and, when no other sign-up
+  holds that email, `email`. When another does, it stays theirs and this one is only marked proven. The lead's person gets the email added
+  (`lead_method`) while they are still on the lead; a second person with the same email asks "Same person?", and nothing joins by itself.
+  `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown.
+- `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address).
 - LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
-  rows, then `report-text-cap` last. The form never waits for a sign-up or request row.
+  rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,
+  `report_email_proven`) take leads, people and links with nowait inside a block, try again up to 8 times, then answer `busy`.
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.

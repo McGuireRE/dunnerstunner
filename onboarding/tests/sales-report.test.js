@@ -38,7 +38,7 @@ const look = { header: { video: SB + '/storage/v1/object/sign/header-library/cli
   review: { reviewer: 'Rb T.', rating: 5, on: day(30), body: 'Rb was a pleasure to deal with. Invented words for a test.' },
   contact: { name: 'Rb Agent', licence: 'Licensed under the REAA 2008 (RB)', phone: '021 000 0000', email: 'rb-agent@example.com', photo_path: 'profile/rb.jpg', about: { heading: 'About Rb', body: 'Rb has sold homes in Rbvale for years.\n\nA second paragraph.', image_path: null } } };
 // (071) the texts card: its words as the database gives them; tx is the request's state as the door answers it
-const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see it in your report.', button: 'Text me when a home sells',
+const ASK_T = { heading: 'Know the moment a home sells near you', line: 'A short text when a home sells in the suburbs you choose, with a link to see the home and its price.', button: 'Text me when a home sells',
   words: 'By tapping, you agree to texts from Tim McGuire, McGuire Real Estate about home sales in the suburbs you choose. Reply STOP to end, free.', call_words: "We'll text you to confirm. Reply STOP to end." };
 let tx = { on: false, state: 'none', unchecked: false, suburb: null, mobile: null, checked: false }, txReply = null, landSub = 'Rbvale', rowsNow = null;   // rowsNow (077): other sales for one check
 const txOut = () => Object.assign({ ask: ASK_T }, tx);

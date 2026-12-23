@@ -229,12 +229,13 @@ const seed = () => ({
         expect(!(await side(p)), scheme + ': name: the person page, no sideways scroll at 390');
       }
       // 078: a sign-up from the sale texts' own page: no email, where it came in, its texts named; and one not opened yet, among Waiting to open
-      await p.evaluate(at => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_signups.find(x => x.id === 'S2'), { email: null, way_in: 'texts_page', tag: 'facebook', wants_update: false });
+      await p.evaluate(at => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_signups.find(x => x.id === 'S2'), { email: null, way_in: 'texts_page', tag: 'facebook', wants_update: false, email_ask: 'rbasked@example.com', email_asked_at: at, email_proven_at: null });
         d.report_signups.push({ id: 'S9', first_name: 'Morgan', last_name: 'Rbtexter', email: null, mobile: '029 9999 9919', way_in: 'texts_panel', via: 'print', tag: 'sign', created_at: at, last_sent_at: at, opened_at: null, open_count: 0, suburbs_viewed: [], wants_update: false, consent: false });
         d.text_log.push({ id: 'TL78', to_norm: '+642999999903', body: 'You\'re already getting home sale texts in Rbhill.', purpose: 'report_again', ref_kind: 'report_texts', ref_id: 'RT2', status: 'sent', error: null, created_at: at }); localStorage.setItem('mockdb', JSON.stringify(d)); }, ago(1));
       await p.goto(PB + 'leads/L3'); await p.waitForSelector('#ldReport'); await p.waitForTimeout(400);
       const f78 = await txt(p, '#ldReport');
       expect(/Sale texts page \(facebook\)/.test(f78) && /Not given: they signed up for the sale texts with a mobile only/.test(f78) && !/mailto:|null/.test(await p.innerHTML('#ldReport')) && /Signed up again · sent/.test(f78), scheme + ': 078 a sign-up with no email: ' + f78);
+      expect(/Asked for the full report by email \d+ \w+( \d{4})?, not opened yet/.test(f78) && !/rbasked/.test(await p.innerHTML('#ldReport')) && /Opened their link/.test(f78), scheme + ': 078 the full report asked for by email, not opened yet: said, without the email itself: ' + f78);
       expect(!(await side(p)), scheme + ': 078 no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_texts_page_' + scheme + '.png' });
       await p.goto(PB + 'leads'); await p.waitForTimeout(800); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits');
       const w78 = await txt(p, '#ldWaits');

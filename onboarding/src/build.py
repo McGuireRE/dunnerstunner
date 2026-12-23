@@ -273,10 +273,16 @@ assert pin_g and pin_g.group(0).count('fill="#FFF6E0"') == 1, 'sales report: the
 pin_logo = ('<svg class="pin-svg" viewBox="35.94 0 70.73 19.66" role="img" aria-hidden="true" focusable="false">'
             + pin_g.group(0).replace('fill="#FFF6E0"', 'fill="currentColor"') + '</svg>')
 assert 'look.js' in look_js or 'ds-look' in look_js
+# The builders' own notes (whole lines that start with //) stay in the source and are not sent to a reader's phone. The
+# sign-up form is left word for word, because this page and /sales/texts are checked to carry the very same one.
+def no_notes(js):
+    return '\n'.join(l for l in js.split('\n') if not l.lstrip().startswith('//'))
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__PERMALINK__', PERMALINK), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),
              ('__LOGO_LIGHT__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png'), ('__LOGO_DARK__', 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png'),
              ('__LOOK_JS__', look_js), ('__SCENES__', scenes), ('__WX_CSS__', wx_css), ('__SUNDEFS__', sun_defs), ('__POWERED__', powered), ('__PIN_LOGO__', pin_logo), ('__LBX__', lbx), ('__MKT__', mkt), ('__FORM_JS__', read('sale-texts-form.js')), ('__PAGE_JS__', read('sales-report.js'))]:
     assert k in srp, 'sales report: no ' + k
+    if k.endswith('JS__') and k != '__FORM_JS__' or k in ('__SCENES__', '__LBX__', '__MKT__'):
+        v = no_notes(v)
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
 os.makedirs(os.path.join(root, 'sales-report'), exist_ok=True)
