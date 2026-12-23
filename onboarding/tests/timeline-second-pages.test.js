@@ -159,6 +159,21 @@ let B = null;
   await tap('#tlFellUndo', 1400); d = await db(); expect(d.property_timelines.find(t => t.id === tid).stage === 7 && d.properties[0].stage === 'live' && /change the file's own stage back to Under offer/.test(await txt('#tlFileNote')) && !(await vis('#tlFell')), 'It didn\'t fall over: all back, and Tim is told about the file: ' + await txt('#tlFileNote'));
   await put("d.properties[0].stage = 'live'", false); await tap('[data-tlfell]'); expect(!(await vis('#tlFfile')), 'the file isn\'t Under offer: no tick box for it'); await p.click('input[name="tlFto"][value="6"]'); await tap('#tlFgo', 1300); expect((await bar()).n === 6 && !(await vis('[data-tlfell]')), 'back to Negotiate'); await put(`d.property_timelines.find(t => t.id === '${tid}').stage = 5`, false); expect(!(await vis('#tlFell')) && await vis('#tlBack'), 'changed since: only Put them back is left');
 
+  // ── 7b. what the review of 23 December found ──
+  // the file is marked Sold: the sheet and the page say it stays so, and the sellers never read "has sold" on a stop still ahead
+  await restore(under); await put("d.properties[0].stage = 'sold'"); await tap('[data-tlfell]'); expect(!(await vis('#tlFfile')) && /stays marked Sold/.test(await txt('#tlFsold')), 'Sold: said on the sheet, no tick box');
+  await tap('#tlFgo', 1400); expect(/The file is still marked Sold/.test(await txt('#tlFell')), 'and afterwards: ' + await txt('#tlFell')); const fellSold = await save();
+  const seller = async (dbs, src) => { await restore(dbs, OWNER); if (src) await put(src, true); await p.goto(OB); await wait(1500); await p.click('#journeyBtn'); await wait(1200); return p.$$eval('#journey .jcard', l => l.map(e => [e.className.replace('jcard ', '').trim(), e.querySelector('.jc-st') ? e.querySelector('.jc-st').textContent : '', (e.querySelector('.jdetail') || {}).textContent || ''])); };
+  let sj = await seller(fellSold); expect(sj.length === 9 && sj[6][0] === 'here' && sj[8][0] === 'ahead' && !sj[8][2] && !sj[7][2], 'the sellers: on the market, nothing about sold: ' + J(sj));
+  // an owner who can't read the agreement is not told an identity check wasn't done
+  sj = await seller(fellSold, "d.agreements = []; d.agreement_people = []; d.properties[0].stage = 'live'"); expect(sj[3][0] === 'done' && sj[4][0] === 'plain' && !sj[4][1], 'the agreement can\'t be read: stop 5 says neither: ' + J(sj));
+  // a slow timeline finishing after Show the campaign has opened never draws on it (Done, then the browser's Forward)
+  await mk('light', false, planned); await go(TLP, 1500); await tap('#tlRoad [data-tlshow]', 1200);
+  await p.evaluate(() => localStorage.setItem('mockSlowRpc', JSON.stringify({ agent_timeline_get: 900, agent_timeline_show: 1500 }))); await p.click('#twDone'); await wait(300); await p.goForward(); await wait(1150);
+  expect(!(await vis('#tlPage')) && !/Capture|Re-circle/.test(await txt('main')), 'Forward while the timeline loads: nothing of Tim\'s is drawn'); await wait(900); expect(await vis('#tlShow') && !(await vis('#tlPage')) && !(await vis('#pNav')), 'then the campaign itself'); await p.evaluate(() => localStorage.removeItem('mockSlowRpc'));
+  // a double tap on Remove is one tap: it asks, and removes nothing
+  await go(TLP, 1400); await tap('#tlRmv'); await p.check('[data-tlpall="5"]'); { const n = (await db()).timeline_steps.length; await p.dblclick('#tlRmvGo'); await wait(700); expect((await db()).timeline_steps.length === n && /^Tap again/.test(await txt('#tlRmvGo')), 'a double tap removes nothing: ' + await txt('#tlRmvGo')); }
+
   // ── 8. pictures and sideways scroll, on a phone, light and dark ──
   for (const scheme of ['light', 'dark']) { await mk(scheme, false, planned); const s = scheme === 'dark' ? '-dark' : ''; await go(TLP, 1500); await side('timeline ' + scheme); await shot('timeline-phone' + s, true);
     await stop(1); await tap('#tlRoad [data-tlshow]', 1200); await side('Show the campaign ' + scheme); await shot('show-phone' + s, true); await p.goBack(); await wait(1200); await tap('#tlRmv'); await p.check('[data-tlpall="5"]'); await side('Remove several ' + scheme); await shot('remove-several-phone' + s);
