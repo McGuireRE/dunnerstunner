@@ -163,11 +163,23 @@ text-signup/drawing-2/page/). His answer to its seven questions, 24 Dec 2026, 7:
 - "Turn texts back on" on Tim's lead screen, beside "Stop texts to this number": for a stopped request whose number was checked, after a page
   stop, a STOP reply or his own stop. Two taps ("Only if they've asked you to"), noted with who and when, nothing sent
   (agent_report_text_start). A number never checked has no button: they sign up again. If that
-  number replied STOP before it was ever checked, that is refused too, and only 071's database note lifts it.
+  number replied STOP before it was ever checked, signing up again sends nothing either. Two things undo it, both by hand in the database
+  and only when they have asked Tim: 071's 'stop_lifted' note for the number, and their unopened request (report_texts: status 'stopped',
+  checked_at empty) set back to 'waiting' with stopped_at and stop_how emptied. With the note alone, signing up again does nothing until
+  that unopened sign-up is cleared, 30 days after its last text; from then it works as new.
 - A sign-up that proved an email another sign-up holds counts as having one, wherever the form looks for a waiting sign-up: someone else
   who holds its number gets their own.
 - The refused text's email says what happens by how they asked; its once a day is counted over 23 and a half hours; "Waiting to open" says
   so when the number has stopped, and promises no text.
+
+# After the fourth review
+
+- "Turn texts back on" lifts only the stop Tim's page was showing. The page is given that stop as one value (agent_report_signups' stop_mark)
+  and hands it back. If they have stopped again since, even by one more STOP while stopped already, or while his tap was waiting, he is told
+  to reload the page and nothing is lifted. An older page, with no value, is told to reload too.
+- The lift is dated a microsecond after the stop it lifts, never at the time of his tap, so a STOP that arrives in the same moment is always
+  the newer. The real time is in the note's words.
+- While texting is off or held he is told their texts are back on but none go; no next text is promised.
 
 # Go-live
 

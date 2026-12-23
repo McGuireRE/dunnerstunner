@@ -32,7 +32,8 @@
 --   report_texts_refused       tells Tim once a day when the texting company refuses a text (service role only; the door asks when one is refused)
 --   report_public_report_kept  the report, opened with an emailed link on a phone that keeps that same sign-up's own code (service role only;
 --                              the door's action report, when the page says which code it keeps): the phone goes on with its own code
---   agent_report_text_start    Tim's "Turn texts back on" on the lead, for a checked number that stopped (is_agent; noted with who tapped it)
+--   agent_report_text_start    Tim's "Turn texts back on" on the lead, for a checked number that stopped (is_agent; noted with who tapped it).
+--                              It lifts only the stop his page was showing: agent_report_signups' stop_mark (report_text_stop_mark)
 --   report_text_page_stopped   has this number's own holder stopped the texts on their report (a number never checked: anyone may have typed it)
 --   report_signup_guard, report_names_check, report_tag_clean, report_text_pick   068's, 071's and 077's own checks, moved out of
 --                              report_public_signup and report_public_texts word for word, so the new sign-up asks the same ones
@@ -306,12 +307,26 @@ create or replace function public.report_text_page_stopped(p_e164 text) returns 
   select exists (select 1 from public.report_texts x where x.kind = 'sold' and x.mobile_e164 = p_e164 and x.status = 'stopped' and x.checked_at is not null)
 $$;
 
+-- which stops stand behind a request now, as one value for Tim's lead page to hand back: every STOP kept for its number (its notes, and each
+-- STOP reply, as one sent while the number is stopped already makes no new note) and when the request was stopped, to the microsecond. Any
+-- stop since makes another value. Only ever compared whole.
+create or replace function public.report_text_stop_mark(p_e164 text, p_stopped_at timestamptz) returns text language sql stable security definer set search_path = public as $$
+  select md5(coalesce(extract(epoch from p_stopped_at)::text, '') || ':' || coalesce((select string_agg(g.id::text, ',' order by g.id) from public.text_log g
+    where (g.status = 'note' and g.purpose = 'stop' and g.to_norm = p_e164)
+       or (g.status = 'reply' and public.report_text_stop_words(g.body) is not null
+           and (g.to_norm = p_e164 or g.reply_to in (select o.id from public.text_log o where o.to_norm = p_e164)))), ''))
+$$;
+
 -- Tim's "Turn texts back on" on the lead, for someone who has asked him to: that sign-up's own request, only when its number was checked. It
--- lifts a stop from the page, a STOP reply and Tim's own stop, as 071 says to (a 'stop_lifted' note for the number, just after the stop it
--- lifts, with who tapped it), and sends nothing. Sales since the stop are not texted. Another sign-up stopped with the same number stays so.
+-- lifts a stop from the page, a STOP reply and Tim's own stop, as 071 says to (a 'stop_lifted' note for the number, with who tapped it and
+-- when), and sends nothing. Sales since the stop are not texted. Another sign-up stopped with the same number stays so.
+-- Only the stop his page was showing is lifted: p_stop is agent_report_signups' stop_mark, compared once every lock is held. A stop he had not
+-- seen, or no value, is refused. The note is dated a microsecond after the stop it lifts, never now: a STOP that began before his tap and
+-- comes after it is dated before now, and must still be the newest (text_stopped). The real time is in the note's words.
 -- The lock order at the top of this file, with the number's own stop lock (text_stop_number) before the request row, as a stop takes them.
-create or replace function public.agent_report_text_start(p_signup uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare r public.report_texts;
+-- going: false while texting is off or held, so his page doesn't promise a text.
+create or replace function public.agent_report_text_start(p_signup uuid, p_stop text default null) returns jsonb language plpgsql security definer set search_path = public as $$
+declare r public.report_texts; going boolean := coalesce((select texts_on from public.offer_settings limit 1), false) and not public.report_texts_held();
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   perform 1 from public.report_signups where id = p_signup for update;
@@ -320,12 +335,15 @@ begin
   perform pg_advisory_xact_lock(hashtext('text-stop:' || r.mobile_e164));
   select * into r from public.report_texts where id = r.id for update;
   if r.checked_at is null then raise exception 'Their number was never checked, so there are no texts to turn back on'; end if;
-  if r.status <> 'stopped' then return jsonb_build_object('ok', true, 'again', true); end if;
+  if r.status <> 'stopped' then return jsonb_build_object('ok', true, 'again', true, 'going', going); end if;
+  if coalesce(p_stop, '') = '' then raise exception 'This page is out of date. Reload it, then try again.'; end if;
+  if p_stop is distinct from public.report_text_stop_mark(r.mobile_e164, r.stopped_at) then raise exception 'They''ve stopped again since you opened this. Reload the page to see it.'; end if;
   insert into public.text_log (to_norm, body, purpose, status, created_at) values (r.mobile_e164,
-    'Tim turned texts back on for this number on the lead, as they asked him to (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')', 'stop_lifted', 'note',
-    greatest(now(), (select max(g.created_at) + interval '1 microsecond' from public.text_log g where g.to_norm = r.mobile_e164 and g.status = 'note' and g.purpose = 'stop')));
+    'Tim turned texts back on for this number on the lead at ' || to_char(clock_timestamp() at time zone 'Pacific/Auckland', 'FMHH12:MIam, FMDD Mon YYYY')
+      || ', as they asked him to (' || left(coalesce(auth.jwt()->>'email', 'agent'), 254) || ')', 'stop_lifted', 'note',
+    greatest(r.stopped_at, (select max(g.created_at) from public.text_log g where g.to_norm = r.mobile_e164 and g.status = 'note' and g.purpose = 'stop')) + interval '1 microsecond');
   update public.report_texts set status = 'checked', stopped_at = null, stop_how = null, seen_to = now(), pending_to = null where id = r.id;
-  return jsonb_build_object('ok', true);
+  return jsonb_build_object('ok', true, 'going', going);
 end $$;
 
 -- the card in the report: the same as before, asking the shared suburb checks
@@ -1372,6 +1390,7 @@ begin
       || jsonb_build_object('texts', (select case when t.id is not null or c.id is not null then jsonb_build_object('suburb', t.suburb, 'suburbs', to_jsonb(t.suburbs), 'status', t.status, 'mobile', t.mobile,   -- 071
            'asked_at', t.asked_at, 'checked_at', t.checked_at, 'stopped_at', t.stopped_at, 'stop_how', t.stop_how, 'consent_at', t.consent_at, 'consent_words', t.consent_words,   -- 071
            'number_stopped', public.text_stopped(t.mobile_e164),   -- 071 (review): the number asked to stop
+           'stop_mark', case when t.status = 'stopped' then public.report_text_stop_mark(t.mobile_e164, t.stopped_at) end,   -- 078: the stop shown, for "Turn texts back on"
            'texts_on', coalesce((select x.texts_on from public.offer_settings x limit 1), false),   -- 071 (third review): the off switch, so "on" says texting is off
            'held', public.report_texts_held(),   -- 071 (fourth review): texts held (replies starved, or not read cleanly lately), so "on" says texting is paused
            'call', case when c.id is not null then jsonb_build_object('mobile', c.mobile, 'status', c.status, 'asked_at', c.asked_at, 'checked_at', c.checked_at, 'stopped_at', c.stopped_at,   -- 071
@@ -1591,8 +1610,8 @@ revoke all on function public.report_signup_guard(text, text, text, boolean), pu
   public.report_texts_limit(), public.report_texts_used(interval), public.report_text_cap(interval), public.report_texts_mark(text), public.report_text_already(text[], text),
   public.report_text_first(uuid, uuid), public.report_signup_reach(public.report_signups, uuid), public.report_signup_wall(public.report_signups),
   public.report_signup_email(public.report_signups), public.report_email_ok(text), public.report_email_token(uuid, text), public.report_texts_shown(text, public.report_signups),
-  public.report_call_open(public.report_signups), public.report_text_first_ok(text, interval), public.report_text_page_stopped(text), public.report_texts_page(public.report_signups), public.report_email_proven(uuid, text), public.report_text_checked(uuid, uuid) from public, anon, authenticated, service_role;
+  public.report_call_open(public.report_signups), public.report_text_first_ok(text, interval), public.report_text_page_stopped(text), public.report_text_stop_mark(text, timestamptz), public.report_texts_page(public.report_signups), public.report_email_proven(uuid, text), public.report_text_checked(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text), public.report_public_report_kept(text, text, text) from public, anon, authenticated;
 grant execute on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text), public.report_public_report_kept(text, text, text) to service_role;
-revoke all on function public.agent_report_text_start(uuid) from public, anon;
-grant execute on function public.agent_report_text_start(uuid) to authenticated;
+revoke all on function public.agent_report_text_start(uuid, text) from public, anon;
+grant execute on function public.agent_report_text_start(uuid, text) to authenticated;

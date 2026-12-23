@@ -1808,10 +1808,14 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 - `report_public_report_kept` (service role only; the door's `report`, when the page sends `mine`, the code that browser kept before): the report
   as `report_public_report` gives it, and `mine: true` with the phone's own texts when that code is this same sign-up's own. The page then goes
   on with the phone's code. Any other code: nothing said, nothing changed.
-- `agent_report_text_start(signup)` (is_agent): Tim's "Turn texts back on" on the lead, for a stopped 'sold' request whose number was checked. It
+- `agent_report_text_start(signup, stop)` (is_agent): Tim's "Turn texts back on" on the lead, for a stopped 'sold' request whose number was checked. It
   writes a `stop_lifted` note for the number (who and when), sets the request `checked` with `seen_to` now, and sends nothing. A number never
-  checked is refused. Other sign-ups stopped with that number stay stopped.
-- `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address).
+  checked is refused. Other sign-ups stopped with that number stay stopped. `stop` is the `stop_mark` his page was given: compared once every
+  lock is held, and refused when it differs or is missing. The note's `created_at` is a microsecond after the stop it lifts, not the time of
+  the tap (that is in `body`), so a STOP begun before the tap and kept after it is still the newest. The answer's `going` is false while texts
+  are off or held.
+- `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address), and `texts.stop_mark` while the sold
+  request is stopped (`report_text_stop_mark`: a hash of `stopped_at` and the ids of the number's stop notes and STOP replies).
 - LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
   rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,
   `report_email_proven`) take leads, people and links with nowait inside a block, try again up to 8 times, then answer `busy`.

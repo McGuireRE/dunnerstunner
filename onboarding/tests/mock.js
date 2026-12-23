@@ -626,6 +626,9 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
 // 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
 function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
   .sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:(x.purpose==='stop'?-1:1))[0]; return !!n&&n.purpose==='stop'; }
+// 078 report_text_stop_mark: which stops stand behind a request (the number's stop notes and STOP replies, and when it was stopped), as one value
+function textStopMark(to,at){ const L=DB.text_log||[], w=b=>{ const s=String(b||'').trim().toLowerCase(); return /^(stop|stop all|unsubscribe|end|cancel|quit|opt[ -]?out)[^a-z0-9]*$/.test(s)||(s.length<=40&&/\b(stop|unsubscribe)\b/.test(s))||/stop texting|stop sending|no more texts/.test(s); };
+  return 'mark:'+[at||'',...L.filter(g=>(g.status==='note'&&g.purpose==='stop'&&g.to_norm===to)||(g.status==='reply'&&w(g.body)&&(g.to_norm===to||L.some(o=>o.id===g.reply_to&&o.to_norm===to)))).map(g=>g.id).sort()].join('|'); }
 // 069 report_trail_stop (the trigger on leads): a lead closed, made a file or connected has its open trail step ticked done
 function reportTrailStop(){ (DB.crm_tasks||[]).forEach(t=>{ if(t.done_at||!/^report_trail:/.test(t.source||'')) return; const l=(DB.leads||[]).find(x=>x.id===t.lead_id);
   if(l&&(l.status!=='open'||l.became_file_at||l.connected_at)){ t.done_at=new Date().toISOString(); t.updated_at=t.done_at; } }); }
@@ -1248,6 +1251,7 @@ function leadRpc(name,a,me){
     texts:(()=>{ const rs=(DB.report_texts||[]).filter(x=>x.signup_id===s.id), t=rs.find(x=>(x.kind||'sold')==='sold')||{}, c=rs.find(x=>x.kind==='call'); if(!t.id&&!c) return null;
       return {suburb:t.suburb||null,suburbs:t.suburbs||(t.suburb?[t.suburb]:null),status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
+        stop_mark:t.status==='stopped'?textStopMark(t.mobile_e164,t.stopped_at):null,   // 078: the stop shown, for "Turn texts back on"
         texts_on:(()=>{ const os=Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings; return !!(os&&os.texts_on); })(),   // 071 (third review): the off switch (offer_settings.texts_on, default off)
         // 071 (fourth review) report_texts_held: the replies read last were starved, or texting is on and no clean read of the replies in 2 hours (or none yet)
         held:(()=>{ const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}; return !!os.texts_replies_starved_at
@@ -1261,13 +1265,17 @@ function leadRpc(name,a,me){
     let n=0; nums.forEach(v=>{ (DB.text_log||=[]).push({id:uid(),to_norm:v,body:'Tim stopped texts to this number on the lead ('+me.email+')',purpose:'stop',status:'note',ref_kind:null,ref_id:null,error:null,created_at:now()});
       (DB.report_texts||[]).forEach(x=>{ if(x.mobile_e164===v&&x.status!=='stopped'){ x.status='stopped'; x.stopped_at=now(); x.stop_how='tim'; x.pending_to=null; n++; } }); });
     save(); return ok({ok:true,stopped:n}); }
-  // 078 agent_report_text_start: Tim's "Turn texts back on": the sold request with a checked number, a 'stop_lifted' note just after the stop it lifts, nothing sent
+  // 078 agent_report_text_start: Tim's "Turn texts back on": the sold request with a checked number, a 'stop_lifted' note just after the stop it lifts, nothing sent.
+  // Only the stop his page was showing (p_stop, the stop_mark above); going: false while texting is off or held
   if(name==='agent_report_text_start'){ const t=(DB.report_texts||[]).find(x=>x.signup_id===a.p_signup&&(x.kind||'sold')==='sold');
     if(!t||!t.checked_at) return bad('Their number was never checked, so there are no texts to turn back on');
-    if(t.status!=='stopped') return ok({ok:true,again:true});
-    const last=Math.max(0,...(DB.text_log||[]).filter(g=>g.to_norm===t.mobile_e164&&g.status==='note'&&g.purpose==='stop').map(g=>Date.parse(g.created_at)));
-    (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim turned texts back on for this number on the lead, as they asked him to ('+me.email+')',purpose:'stop_lifted',status:'note',ref_kind:null,ref_id:null,error:null,created_at:new Date(Math.max(Date.now(),last+1)).toISOString()});
-    t.status='checked'; t.stopped_at=null; t.stop_how=null; t.seen_to=now(); t.pending_to=null; save(); return ok({ok:true}); }
+    const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}, going=!!os.texts_on&&!os.texts_replies_starved_at&&!!os.texts_replies_clean_at&&Date.now()-Date.parse(os.texts_replies_clean_at)<=2*3600e3;
+    if(t.status!=='stopped') return ok({ok:true,again:true,going});
+    if(!a.p_stop) return bad('This page is out of date. Reload it, then try again.');
+    if(a.p_stop!==textStopMark(t.mobile_e164,t.stopped_at)) return bad("They've stopped again since you opened this. Reload the page to see it.");
+    const last=Math.max(Date.parse(t.stopped_at),...(DB.text_log||[]).filter(g=>g.to_norm===t.mobile_e164&&g.status==='note'&&g.purpose==='stop').map(g=>Date.parse(g.created_at)));
+    (DB.text_log||=[]).push({id:uid(),to_norm:t.mobile_e164,body:'Tim turned texts back on for this number on the lead at '+new Date().toLocaleString('en-NZ',{timeZone:'Pacific/Auckland'})+', as they asked him to ('+me.email+')',purpose:'stop_lifted',status:'note',ref_kind:null,ref_id:null,error:null,created_at:new Date(last+1).toISOString()});
+    t.status='checked'; t.stopped_at=null; t.stop_how=null; t.seen_to=now(); t.pending_to=null; save(); return ok({ok:true,going}); }
   // 069 (mirrors migrations/069_report_follow_up.sql): Waiting to open, Relab once per person, Lives in, where people look from
   const RSU=()=>(DB.report_signups||=[]);
   if(name==='agent_report_waiting') return ok(RSU().filter(s=>!s.opened_at&&Date.parse(s.last_sent_at||s.created_at)>=Date.now()-30*864e5).sort((x,y)=>x.created_at<y.created_at?1:-1)
