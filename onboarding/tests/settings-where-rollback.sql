@@ -12,6 +12,9 @@ begin
   -- the four must be exactly the bodies 076 was written from: stop at once if not
   select jsonb_object_agg(p.proname, p.prosrc) into four_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(four);
   if (select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any(four)) <> 4 then raise exception 'STOPPED: the four functions are not all here once'; end if;
+  if exists (select 1 from (values ('report_texts_replies_state', '7a81d7da4d2ea03e9431487d2743f667'), ('agent_offer_settings', '5a25b11455204a40df079a1324746be9'),
+      ('agent_offer_negotiation_setting', 'bfc35d24ccae30f789ac6967b50d2d0d'), ('agent_offer_link_changes_default', '5b7bff6bdf7d253470903e8c2d6c7686')) x(n, m)
+      where md5(four_before->>x.n) is distinct from x.m) then raise exception 'STOPPED: one of the four is not the body 076 was written from, so nothing was run'; end if;
   if (select count(*) from public.offer_settings) <> 1 or not (select id from public.offer_settings) then raise exception 'STOPPED: the settings are not one row'; end if;
   select * into b from public.offer_settings where id;
   select md5(string_agg(md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into others_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all(four);
@@ -42,7 +45,7 @@ begin
   ok := false; begin perform public.agent_offer_settings(0); exception when others then ok := sqlerrm = 'Choose 1 to 60 working days'; end;
   out := out || 'a silly number is still refused: ' || ok || '; ';
   ok := false; perform set_config('request.jwt.claims', '{"email":"rb-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}', true);
-  begin perform public.agent_offer_settings(9); exception when others then ok := true; end;
+  begin perform public.agent_offer_settings(9); exception when others then ok := sqlerrm = 'Only Tim can do this'; end;
   out := out || 'nobody else can save them: ' || ok || '; ';
   perform set_config('request.jwt.claims', '', true);
 
