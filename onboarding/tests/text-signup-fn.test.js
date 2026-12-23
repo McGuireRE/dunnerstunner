@@ -81,6 +81,38 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   reset(); answer.report_public_text_signup = ok(); mode = 'fail'; r = await ask(F); expect(r.status === 200 && JSON.stringify(r.j) === '{"ok":true,"later":false}' && sent.length === 1, 'a failed text: the same answer as any number (the morning\'s run sends it): ' + JSON.stringify(r.j));
   reset(); answer.report_public_text_signup = ok(); mode = 'unknown'; r = await ask(F); expect(r.j.ok === true, 'one that timed out may have gone');
 
+  // ---- a text the texting company refused: the page is told nothing, Tim is told once a day (the database keeps the mark)
+  { const REF = { data: { tell_tim: true, tell: 'refused', refused: 3, limit: 200, used: 9, tim_email: 'rb-agent@example.com' }, error: null }, TK2 = 'T'.repeat(43), told = () => mails.filter(m => m[0] === 'sales_report_texts_refused'), refusedAsks = () => calls.filter(c => c[0] === 'report_texts_refused').length;
+    for (const purpose of ['report_first', 'report_again']) {
+      reset(); mode = 'fail'; answer.report_public_text_signup = ok({ send: Object.assign({}, SEND, { purpose }) }); answer.report_texts_refused = REF; r = await ask(F);
+      expect(told().length === 1 && told()[0][1].to === 'rb-agent@example.com' && /refused 3 texts from/.test(told()[0][1].html) && JSON.stringify(r.j) === '{"ok":true,"later":false}', 'refused, ' + purpose + ': Tim told, the page not: ' + JSON.stringify([r.j, mails]));
+      expect(!/9901|Rbtest|Rbdoor|Rbvale/.test(JSON.stringify(told())), 'refused: no mobile, name or suburb in Tim\'s email');
+    }
+    reset(); mode = 'fail'; answer.report_public_text_signup = ok(); await ask(F); expect(refusedAsks() === 1 && !mails.length, 'refused again that day: nothing more to Tim');
+    for (const m of ['ok', 'unknown']) { reset(); mode = m; answer.report_public_text_signup = ok(); answer.report_texts_refused = REF; await ask(F); expect(!refusedAsks() && !mails.length, 'not refused (' + m + '): Tim is not told'); }
+    // the limit's email and this one are apart: both can go for the same text
+    reset(); mode = 'fail'; answer.report_public_text_signup = ok(); answer.report_texts_refused = REF; answer.report_texts_tell = { data: { tell_tim: true, tell: 'warn', limit: 200, used: 160, tim_email: 'rb-agent@example.com' }, error: null }; await ask(F);
+    expect(mails.map(m => m[0]).join() === 'sales_report_texts_warn,sales_report_texts_refused', 'both of the day\'s emails: ' + mails.map(m => m[0]));
+    // the card in the report, which does tell its reader
+    reset(); mode = 'fail'; answer.report_public_texts = { data: { ok: true, texts: { on: true, state: 'waiting' }, send: SEND }, error: null }; answer.report_texts_refused = REF; r = await ask({ action: 'texts', token: TK2, suburbs: ['Rbvale'], mobile: '029 9999 9901' }); expect(told().length === 1 && r.j.ok === false, 'refused, from the card: Tim told too');
+    // the morning's run: one email for the lot, with the limit's own beside it
+    for (const capped of [false, true]) {
+      reset(); mode = 'fail'; const TOKEN = 'a'.repeat(40); answer.report_texts_secret = { data: TOKEN, error: null }; answer.report_texts_refused = REF;
+      answer.report_texts_run = { data: Object.assign({ on: true, texts: [SEND, { log_id: 'rb-log-2', to: '+642999999902', body: 'Just sold in Rbvale' }] }, capped ? { tell_tim: true, tell: 'cap', limit: 200, tim_email: 'rb-agent@example.com' } : {}), error: null };
+      r = await ask({ action: 'texts_run' }, { 'x-texts-secret': TOKEN }); expect(r.j.failed === 2 && told().length === 1 && refusedAsks() === 1 && mails.length === (capped ? 2 : 1), 'the morning\'s run, two refused' + (capped ? ', the limit reached' : '') + ': one email: ' + JSON.stringify(mails.map(m => m[0])));
+    }
+    // let go for want of time, or all sent: not refused
+    reset(); { const TOKEN = 'a'.repeat(40); answer.report_texts_secret = { data: TOKEN, error: null }; answer.report_texts_refused = REF; answer.report_texts_run = { data: { on: true, texts: [SEND] }, error: null }; h = make({ runBudgetMs: 1 }); r = await ask({ action: 'texts_run' }, { 'x-texts-secret': TOKEN }); h = make(); expect(r.j.later === 1 && !refusedAsks(), 'out of time is not refused'); }
+    reset(); mode = 'fail'; answer.report_public_text_signup = ok(); answer.report_texts_refused = { data: null, error: { message: 'no such function' } }; r = await ask(F); expect(r.j.ok === true && !mails.length, 'an older database: the sign-up stands');
+    const one = H.textsRefusedEmail(1), odd = H.textsRefusedEmail('x'); expect(/refused 1 text from .* so it did not go\./.test(one.html) && odd.html === one.html && !/[\u2014\u2013]|undefined|NaN/.test(one.subject + one.html + H.textsRefusedEmail(4).html), 'the email reads well for one: ' + one.html);
+  }
+  // a text's link opens on portal, where the sign-up page is: a site this door answers, and emails links for
+  { const def = [...fs.readFileSync(path.join(__dirname, '..', 'migrations', '078_text_signup.sql'), 'utf8').matchAll(/select '(https:\/\/[^/']+)(\/sales-report\/)\?s=' \|\| p_code/g)].map(m => m.slice(1, 3)); const C = await import(path.join(__dirname, '..', '..', 'fn', 'cors_app.ts'));
+    expect(def.length === 1 && def[0][0] === 'https://portal.dunnerstunner.co.nz' && def[0][1] === H.REPORT_PATH && C.APP_ORIGINS.includes(def[0][0]) && C.APP_ORIGINS.includes('https://packages.dunnerstunner.co.nz'), 'the text\'s link: a site of ours: ' + JSON.stringify(def));
+    const from = o => new Request('https://x.example.com/', { method: 'POST', headers: { Origin: o } }); for (const o of C.APP_ORIGINS) expect(C.corsFor(from(o))['Access-Control-Allow-Origin'] === o && H.linkFor(from(o), 'x') === o + '/sales-report/#r=x', 'the door answers ' + o + ' and its emailed links stay there'); }
+  // the emailed link can't turn stopped texts back on: the page is told why
+  reset(); answer.report_public_texts = { data: { ok: false, reason: 'phone_only' }, error: null }; r = await ask({ action: 'texts', token: 'E'.repeat(43), suburbs: ['Rbvale'] }); expect(JSON.stringify(r.j) === '{"ok":false,"reason":"phone_only"}' && !sent.length, 'turned on from the emailed link: refused, with why: ' + JSON.stringify(r.j));
+
   // ---- the send after the answer, which goes at one fixed time whatever the send does
   const slow = ms => new Promise(f => setTimeout(f, ms)), wait = [], bg = p => { wait.push(p); };
   const timed = async b => { const t = Date.now(), x = await ask(b); return { ms: Date.now() - t, j: JSON.stringify(x.j), sent: sent.length, done: calls.map(c => c[0]) }; };

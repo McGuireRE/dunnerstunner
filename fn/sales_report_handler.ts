@@ -12,8 +12,9 @@
 //            mobile and suburbs, no email. The same bot guard, limits and spam answer as signup. One text goes (its link checks the number
 //            and opens "Your texts are on"). The page is told the same whatever the number: new, waiting, on or stopped, and always SIGNUP_MS
 //            after it asked: the text goes, and its result is recorded, in the background. So neither the answer nor its speed says whether a
-//            number is known. A text that failed is never told to the page: the next morning's run sends it. Texts off, held or not set up:
-//            "off", nothing kept.
+//            number is known. A text the texting company refused is never told to the page: the next morning's run tries again (3 refusals at most), and Tim is
+//            emailed once a day (report_texts_refused). One whose send was lost midway is "unknown" and not sent again: it may have gone.
+//            Texts off, held or not set up: "off", nothing kept.
 //   text_email: (078) "Email me the report", from the pages a text opens: one email, with the person's own token. The database keeps it as
 //            asked for only; it becomes theirs when the link in that email is opened. The answer is the same whether or not the email is
 //            known, at the same fixed time, with the email sent (and a failure recorded) in the background, and never carries the emailed link. open: their report is open already, nothing sent.
@@ -257,6 +258,17 @@ export function textsWarnEmail(used: unknown, limit?: unknown): { subject: strin
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
+// (078) and his one email of a day when the texting company refuses a text, which the page never says. No name and no number.
+export function textsRefusedEmail(refused?: unknown): { subject: string; html: string } {
+  const n = count(refused, 1), one = n === 1;
+  return {
+    subject: "Sales report: a text was refused by the texting company",
+    html: box(`<p>The texting company (MessageNet) refused ${one ? "1 text" : n + " texts"} from the Dunedin Sales Report in the last 24 hours, so ${one ? "it" : "they"} did not go. The person is not told.</p>
+<p>A first text is tried again in the morning, until it has been refused 3 times. The sales in a refused home sale text go in that person's next one. Leads, Sales report, Waiting to open says whose first text was not sent.</p>
+<p>One or two can be a wrong number. If it is more than that, check your MessageNet account (its credit, and that the portal's key still works). This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
 // (third review) Tim's one email of a day when the replies to the portal's texts may be buried among other replies on the MessageNet
 // account (starved): a STOP may be missed, so no new text goes until the replies read cleanly again; a sub-account just for the portal fixes it
 export function starvedEmail(): { subject: string; html: string } {
@@ -308,7 +320,7 @@ ${named ? `<tr><td style="padding:6px 10px 6px 0;border-bottom:1px solid #E4E0DA
 // (seventh review) "busy": report and more could not take the rows of Tim's records they change within about 2 seconds (Tim working on
 // the same lead), so nothing was kept; the page tries once more, then asks the person to try again. Never a dead link.
 const REASONS = ["busy_network", "busy_site", "busy", "closed", "too_many"];
-const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed"];   // 071
+const TEXT_REASONS = ["off", "too_many_texts", "texted_today", "number_stopped", "busy_texts", "busy_network", "closed", "phone_only"];   // 071; 078: phone_only, the emailed link can't turn stopped texts back on
 export const TEXT_FAILED = "We couldn't send the text just now. Please try again in a few minutes.";   // 071
 // (second review) a daily text the run had no time left to send: let go (its row says so), so the next run picks its sales up again
 export const RUN_LATER = "Not sent: the day's run ran out of time, so the next run sends it";
@@ -393,6 +405,13 @@ export function makeHandler(d: Deps) {
     const { data } = await rpc("report_texts_tell", {});
     if (data && data.tell_tim === true) await tellTextsCap(data);
   };
+  // (078) the texting company refused one: Tim is told, once a day (the database keeps the mark)
+  const tellRefused = async () => {
+    const { data } = await rpc("report_texts_refused", {}), to = data?.tell_tim === true ? data.tim_email : null;
+    if (typeof to !== "string" || !to) return;
+    const m = textsRefusedEmail(data.refused);
+    try { await d.mail("sales_report_texts_refused", { to, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender */ }
+  };
   // the site's cap of sign-ups reached: the first refusal of the day tells Tim (the database marks it, so the next ones don't)
   const tellCap = async (a: any) => {
     if (a?.tell_tim !== true || typeof a.tim_email !== "string" || !a.tim_email) return;
@@ -434,6 +453,7 @@ export function makeHandler(d: Deps) {
     await Promise.all(later.map((q: any) => rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: RUN_LATER })));
     if (data.tell_tim === true) await tellTextsCap(data);
     else if (list.length > later.length) await tellTexts();   // 078
+    if (failed) await tellRefused();   // 078
     return { ok: true, on: true, held, hold: held ? data.hold ?? null : null, told_stale: toldStale, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
   };
   // replies: each logged once; a stop is done in the database; a stop with more than the bare word, (sixth review) a stop matched only by
@@ -572,6 +592,7 @@ export function makeHandler(d: Deps) {
         const sent = await sendQueued(send, send?.purpose === "report_again" ? "report_again" : "report_first");
         if (data.tell_tim === true) await tellTextsCap(data);
         else if (sent) await tellTexts();
+        if (sent === "failed") await tellRefused();
       });
       await onTheDot(t0);
       return json({ ok: true, later: data.later === true });   // the same words whatever the number: never the token, and never whether it is known
@@ -659,6 +680,7 @@ export function makeHandler(d: Deps) {
       }
       const sent = await sendQueued(data.send, "report_first");   // unknown (a timeout): shown as texted, never sent again by itself
       if (sent) await tellTexts();   // 078
+      if (sent === "failed") await tellRefused();   // 078
       const texts = textsOut(data.texts);
       if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts: Object.assign(texts, { texted: false }) });   // (second review) as a reload says it
       // (second review) a number this request has texted before: no second text; the page asks them to tap the link in that text
@@ -706,7 +728,9 @@ export function makeHandler(d: Deps) {
       if (error) { await unsent(); return json({ ok: false, error: plain(error.message || "") }, 400); }
       if (!data) { await unsent(); return json({ ok: false, reason: "error" }); }
       if (data.ok !== true) { await unsent(); return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" }); }
-      if (call && await sendQueued(call.send, "report_call")) await tellTexts();   // 071, 078
+      const texted = call ? await sendQueued(call.send, "report_call") : null;   // 071
+      if (texted) await tellTexts();   // 078
+      if (texted === "failed") await tellRefused();   // 078
       if (data.call_new === true) {
         let mailError: string | null = null;
         const to = typeof data.tim_email === "string" ? data.tim_email : "";
