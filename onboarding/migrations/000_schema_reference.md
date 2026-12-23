@@ -1375,7 +1375,7 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   only), `token_hash` (SHA-256 of the link's token; the token itself is never stored: it is base64url(hmac(id, offer_settings.net_salt)),
   so the same link can be sent again), `sent_count`, `last_sent_at`, `send_error`, `opened_at`, `last_opened_at`, `open_count`,
   `contact_id`, `lead_id`, `suburbs_viewed`, the optional `address` and `timing` (soon | year | watching) with `more_at`, and
-  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once) and `dismissed_at` (its lead is gone; never made again).
+  `call_asked_at`, `call_mailed_at`, `call_mail_error` (Tim is emailed once for each ask; from 078 they can ask again once it is finished) and `dismissed_at` (its lead is gone; never made again).
   Names are stored plain (curly apostrophes and other hyphens made ' and -). A row never opened is deleted 30 days after its last email
   (in report_public_signup's cleanup).
 - `report_cache` (RLS on, no policies; anon and authenticated nothing): one row (id 1) with `to_on`, `built_at`, `teaser` (city figures
@@ -1397,7 +1397,7 @@ signed-record guard, trigger or existing policy changes (the rollback test check
   in the window from the cache, `consent_ask`, and `more` with address, timing, call, consent, wants and `off` when the lead is gone),
   `report_public_photos`, `report_public_more(token, net, p)` (address, timing, the market update yes (`consent`), "Ask Tim to call me":
   on an open lead that is not a file its step due now, named for the lead's `contact_id` (Tim's task on the lead, not data about the
-  sign-up's person); `call_new` once, Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
+  sign-up's person); `call_new` once an ask (078: again once the last is finished), Tim's email whatever the lead's state, with `person.step` (a step made or brought forward) and
   `person.connected` (the lead's `connected_at` is set) so the email says which). The yes, the owner link and the goal's want go only
   to the sign-up's own person, never to the lead's person to connect with first: `report_signups.contact_id` while that record is not
   archived; when it is archived (Tim's "Same person" join archives the record it joins away), the record the join kept, found by
@@ -1763,8 +1763,13 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   in (check `report_signups_reach_check`): every reader must allow for none. One such sign-up a mobile (`report_signups_mobile_no_email`).
 - `report_public_text_signup` (service role only; the door's `text_signup`): the guards, the sign-up, its 'sold' request (waiting) and the
   first text (077's `report_text_confirm`), in one step. An anonymous form never changes anything on record and its answer is the same for
-  every number: the table at the top of the migration says what happens for a new, waiting, on or stopped number. A number already on gets
-  at most one text a day with its own link (`report_text_already`, purpose `report_again`; `text_log_result` leaves the request alone for it).
+  every number: the table at the top of the migration says what happens for a new, waiting, on or stopped number. A number still waiting gets
+  one more first text once the last is a day old, at most 3 in 30 days (`report_text_first_ok`, asked by the morning's run too). A number
+  already on gets at most one text in 7 days with its own link (`report_text_already`, purpose `report_again`; `text_log_result` leaves the
+  request alone for it).
+- `report_call_open` (078): `report_signups.call_asked_at` is the LAST ask to be called, and counts while the lead's step made no later than it
+  is open (on an open lead that is not a file), or for 14 days with no such step; ticked done, it is finished and they can ask again (a new
+  time, step and email; `call_mailed_at` and `call_mail_error` are about that last ask). `more.call` on every page is this, not the time.
 - The first open (`report_signup_join`) with no email always makes a NEW person with the checked mobile and asks "Same person?"
   (`lead_possible_same`). The lead's `came_from` is `Dunedin sales report, sale texts page` or `..., sale texts panel` (then `, printed QR
   code`, then the tag in brackets): it must keep starting `Dunedin sales report`, which agent_leads, the trail and the portal look for.
@@ -1789,7 +1794,7 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   for 30 days. Its first open (`report_email_proven`, called by `report_public_report`) sets `email_proven_at` and, when no other sign-up
   holds that email, `email`. When another does, it stays theirs and this one is only marked proven. The lead's person gets the email added
   (`lead_method`) while they are still on the lead; a second person with the same email asks "Same person?", and nothing joins by itself.
-  `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown.
+  `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown, and one typed is not looked at (no number change); a stop is honoured.
 - `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address).
 - LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
   rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,
