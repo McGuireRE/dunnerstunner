@@ -9,7 +9,8 @@
 -- New columns:
 --   report_texts.suburbs   every suburb entry they chose, in their order. suburb (071) stays and is always the first of them, so what reads
 --                          only suburb still works. Filled from suburb for the requests there now.
---   text_log.sale_ids      the sales a sale text covered (Sales library ids), so no number is ever texted the same sale twice.
+--   text_log.sale_ids      the sales a sale text covered (Sales library ids), so no number is texted the same sale twice
+--                          (one taken out of the library and added again counts as new, as in 071).
 --   text_log.lands         the suburb a text's link opens their report on (the first chosen, or the newest sale's). Null: as before.
 -- New functions (nobody may call them directly): report_text_subs_all, report_text_hit, report_text_names, report_text_confirm,
 --   report_text_sales. report_text_sold (071, the words with the price) is dropped, so nothing can write a price into a text.
@@ -19,7 +20,9 @@
 -- The door (fn/sales_report_handler.ts) passes suburbs on and hands the page the suburb to open on: deploy it after this. An older page
 -- or door still works: it sends one suburb.
 -- Undo: first drop the check report_texts_suburbs_check (071's functions write only suburb), then the six functions (as create or replace)
--- and report_text_sold from 071, with report_text_sold's revoke; the two columns can stay, and this file can be applied again later.
+-- and report_text_sold from 071, with report_text_sold's revoke; the three columns can stay. Before
+-- applying this file again later: update public.report_texts set suburbs = array[suburb] where suburb is not null (someone may have asked
+-- again since, for one suburb only).
 
 -- (written so that it can be applied again after an undo: a list left behind by an undo is filled again where the one suburb has moved on)
 alter table public.report_texts add column if not exists suburbs text[];

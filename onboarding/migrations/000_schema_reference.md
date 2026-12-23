@@ -1750,8 +1750,9 @@ tests/settings-where-practice.sql, built from it).
   `report_public_texts` (`suburbs`, a list, or the older `suburb`), `report_public_text_open` (also `suburb`, to open on), `report_texts_run`
   (one text a day covering every suburb chosen).
 - Undo: drop `report_texts_suburbs_check` first, then the six functions (as create or replace) and `report_text_sold` (with its revoke) from
-  071; the columns can stay, and 077 can be applied again.
-- `text_log.sale_ids uuid[]`: the sales a sale text covered. A number is never texted the same sale twice, from any sign-up; 071's shortcut (a
+  071; the columns can stay. Before 077 is applied again, set `suburbs = array[suburb]` on every request with a suburb.
+- `text_log.sale_ids uuid[]`: the sales a sale text covered. A number is never texted the same sale twice, from any sign-up
+  (one taken out of the library and added again counts as new); 071's shortcut (a
   second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
