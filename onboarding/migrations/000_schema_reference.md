@@ -1777,6 +1777,12 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 - The day's limit: `report_texts_limit()` = 200 in 24 hours, the only place it is written. `report_text_cap(window)` asks it; the morning's
   run asks over 23 and a half hours, so yesterday's run never counts against today's. `report_texts_tell` (service role only; the door asks
   after it sends) tells Tim once a day at 160 (mark `report_text_warn`) and once at 200 (`report_text_cap`, shared with the first refusal).
+- A text the texting company refused (`text_log.status` failed): `report_texts_refused` (service role only) tells Tim once a day at most
+  (mark `report_text_refused`; the count only). `agent_report_waiting` gives `first_text`: null, `owed`, `refused` or `gave_up` (3 refusals).
+  A send lost midway is `unknown`, may have gone, and is never sent again by itself.
+- `report_text_link` (071's) gives https://portal.dunnerstunner.co.nz/sales-report/?s= from 078. Links sent to packages work as before.
+- `report_text_page_stopped(number)`: a stop on a page holds the number for everyone only when that request had checked it. A STOP reply
+  (`text_stopped`) always does. A waiting sign-up with an email is used again only when the name is the same; else they get their own.
 - Over the limit a sign-up is kept and `report_texts_run` sends its first text before that day's sale texts (`purpose: report_first` in its
   answer). `report_text_first` starts its clocks (`asked_at` 7 days, `last_sent_at` 30 days) when the text is queued.
 - 068's, 071's and 077's checks are shared, moved out word for word: `report_signup_guard`, `report_names_check`, `report_tag_clean`,
@@ -1794,7 +1800,8 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   for 30 days. Its first open (`report_email_proven`, called by `report_public_report`) sets `email_proven_at` and, when no other sign-up
   holds that email, `email`. When another does, it stays theirs and this one is only marked proven. The lead's person gets the email added
   (`lead_method`) while they are still on the lead; a second person with the same email asks "Same person?", and nothing joins by itself.
-  `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown, and one typed is not looked at (no number change); a stop is honoured.
+  `report_signup_email` is the one way to read "the email they have shown is theirs". With the emailed code no mobile is ever shown, and one typed is not looked at (no number change); a stop is honoured and never undone
+  with it (`report_public_texts` answers `phone_only`).
 - `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address).
 - LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
   rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,

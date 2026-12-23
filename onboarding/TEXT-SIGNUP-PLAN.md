@@ -132,35 +132,64 @@ text-signup/drawing-2/page/). His answer to its seven questions, 24 Dec 2026, 7:
   read, for 14 days (report_call_open). Then the line is back, and asking again sets the time, makes a step and emails Tim. A repeat while
   it is open stays silent, so he gets at most one email for each step he finishes, or one in 14 days where there is no step.
 - The page says a text is on its way, never that one was sent. The answer comes at one fixed time (1.5 seconds) for every number, the text
-  or email goes in the background, and one that failed is never told to the page: a first text goes with the next morning's run, an email can
-  be asked for again.
+  or email goes in the background, and one that failed is never told to the page. A first text the texting company refused ("failed") goes
+  with the next morning's run, until it has been refused 3 times. One lost midway (a time-out, or no clear answer) becomes "unknown": it may
+  have gone, so it is not sent again by itself, and they can ask again a day later. An email can be asked for again.
 - The morning's run skips a number whose texts are stopped or on through any other sign-up.
 - With the emailed link the mobile is neither shown nor changed. Changing suburbs and stopping stay open to it: a stop is always honoured.
 
+# After the second review
+
+- Tim hears of a refused text: one plain email a day at most (report_texts_refused, the door's tellRefused), whether it was a first text, a
+  sale text, "already on" or a call text, from a page or the morning run. It gives how many in the last day and nothing about whom. "Waiting
+  to open" says when a person's first text was not sent, and what happens next. The page still says nothing.
+- A text's link opens on portal.dunnerstunner.co.nz, the site the sign-up page, the front page's button and /texts use: a browser keeps a
+  link for one site only, so on packages "You've signed up on this device already" never showed. Links already sent to packages work as
+  before; a device that opened one there is known on portal once it opens its next text.
+- At the limit the page says the text "should come to (mobile) in the morning".
+- A page stop holds a number only when that sign-up had checked it. A stop typed against a number nobody checked is that report's own
+  business: the number's holder can still sign up. A STOP reply still blocks the number everywhere.
+- A new person is never put into a waiting sign-up that has an email and another name: they get their own. A waiting one with no email is
+  preferred.
+- The emailed link can stop the texts and change suburbs, but never turns stopped texts back on: the page gives Tim's number and email.
+- "Check your phone": Tim's phone link is the dark ink in every look (it was under 4.5 to 1 in the fun look and in the elegant light one).
+
 # Go-live
 
-Only on Tim's "put it live", after the practice run on live (tests/text-signup-practice.sql: eight minutes past an hour is a good time; never
-near 10am, nor on the quarter hour when the replies are read). Turning texts on is its own step (SALES-TEXTS-PLAN.md section 8), and the
-safest order is this one with texts still off, then texts on. Each step waits for the one before to be checked.
+Texts are already ON on live, so nothing here can lean on "no one can use it yet". Only on Tim's "put it live", each step checked before the
+next. First, on its own, the practice run on live (tests/text-signup-practice.sql, which undoes itself): start about 8 minutes past an hour.
 
-| Step | What is done | Until the next step |
+The switch is step 4, the door. The pages go first because the older report page doesn't know a sign-up with no email: with the new door it
+would show them a report with no homes in it. The new pages with today's door are harmless: no panel, and /sale-texts/ says texts are paused.
+Steps 3 and 4 go back to back: start 3 minutes past a quarter hour and be done before the next (replies are read every 15 minutes), never
+between 9:45 and 10:30am (the morning's texts go at 10am NZDT; 9am in winter time, when the hour to stay clear of is 8:45 to 9:30am).
+
+| Step | What is done | Until the next step, with texts on |
 |---|---|---|
-| 1 | Database: 078 | Everything works as it does today. The live door has no sign-up, so no one can be on record without an email. Sale texts say "See the home and its price" at once; the link opens the full report on that suburb. The day's limit is 200, but the live door's email to Tim still says 50. |
-| 2 | Door: push, then sales-report deployed at that commit (JWT check off, as now) | The pages do not use the new actions yet, so readers see no change. Tim's emails have the right numbers. |
-| 3 | Merge to main: packages.dunnerstunner.co.nz gets /sales-report/, /sale-texts/, Tim's portal screens and the forwarding for the new address | Every sale text's link points here, so from now it opens the one home. The panel and /sale-texts/ take sign-ups while texts are on. Nobody is sent there yet. portal.dunnerstunner.co.nz still has the old report page, which works with the new door as before, with no panel. |
-| 4 | McGuireRE/portal: sales-report/index.html, sale-texts/ (index.html and share.jpg), portal/index.html as index.html and 404.html, and sw.js | Both addresses are the same. Only the front page and /texts are missing. |
-| 5 | McGuireRE/dunnerstunner-home: front/index.html, and front/texts/index.html as texts/index.html | Done. Step 5 is last because its links go to portal.dunnerstunner.co.nz/sale-texts/, which is not there before step 4. |
+| 1 | Push the branch. McGuireRE/portal, from that commit: sales-report/index.html, sale-texts/ (index.html and share.jpg), portal/index.html as index.html and as 404.html, portal/sw.js as sw.js | As today. Texts still link to packages. The new report page on portal works with today's door and shows no panel. /sale-texts/ says texts are paused and keeps nothing. Nobody is sent there. |
+| 2 | Merge to main: packages.dunnerstunner.co.nz gets the same two pages, Tim's portal screens and the shell | As today. Then wait 10 minutes, so no browser or site cache still holds the older page, and check both addresses show the new one. |
+| 3 | Database: 078 | Minutes only. Texts go to portal links from now. Today's door passes on no home, so a link opens the full report on that suburb, as today, though the text says "See the home and its price". No one can sign up without an email: today's door has no such action, so no link can meet the wrong page. The limit is 200 at once, but the door's email to Tim still says 50. If 10am came round here, texts would go and work the same way. |
+| 4 | Door: sales-report deployed at the merged commit (JWT check off, as now) | Live. Links open the one home. The panel and /sale-texts/ take sign-ups. Check with Tim's own mobile: sign up, open the link, then /sale-texts/ on the same phone says "You've signed up on this device already". |
+| 5 | McGuireRE/dunnerstunner-home: front/index.html, and front/texts/index.html as texts/index.html | Done. Last, so the button and /texts never lead to "paused". |
 
-A new page that meets an older door (a step out of order, or the door put back) shows no panel, and /sale-texts/ says texts are paused: the
-new door says it takes the sign-up (texts.signup) and an older one never does. The email step then says something went wrong.
+Why not another order: database or door before the pages lets a link with no email behind it meet the older page (above). Door before
+database gives a sign-up form that fails, as its function is not there. Portal after the database sends texts to an older page or, where
+there is none, by way of the shell to packages. If step 4 fails, stay at step 3 and try again, or, before anyone has signed up without an
+email, put the older functions back.
 
-Undo, the other way round, texts off first (offer_settings.texts_on), and only as far as needed:
+Proven by tests: the new pages on an older door (no panel, "paused", a sale text's link opens the report, a no-email link opens "Your texts
+are on", "see more" says to try again) and the shell passing a text's link to packages, in tests/text-signup.test.js; the older jobs' own
+database tests with 078 on top (--all-of-071, --all-of-077). By reading only: today's door (commit a00b1d1) with the new database. Not
+seen from the build: what McGuireRE/portal serves today, so look at its files before step 1.
 
-| Step | What is undone | Until the next step |
+Undo, only as far as needed. Putting the door back (step 2) is what closes the sign-up, and texts can stay on for it:
+
+| Step | What is undone | Then, with texts on |
 |---|---|---|
-| 1 | Texts off | No new sign-ups; the page says texts are paused. No texts go. A stop on a page and a STOP reply still work (replies are read every 15 minutes once any text has gone). |
-| 2 | dunnerstunner-home: the button taken off, and /texts made to forward to the sales report (never removed: the address is on printed things) | No one new is sent to the page. |
-| 3 | McGuireRE/portal: the older report page and shell; sale-texts/ left (it says paused) | The packages pages still have everything. |
-| 4 | The merge undone on main: the older report page | A sale text's link opens the full report again for anyone with an email. Someone with only a mobile sees a report with no homes in it. |
-| 5 | Door: sales-report at the commit it had before | The same; the texts' limit email says 50 again. |
-| 6 | Database: best left as it is. It works with the older door and pages, and it is what keeps the report from people with no email | If it must go, follow the notes at the top of 078: the older functions have no wall, so anyone with a mobile only opens the whole report. |
+| 1 | Front page button off, and /texts made to forward to the sales report (never removed: the address is on printed things) | No one new is sent to the page. |
+| 2 | Door: sales-report back at a00b1d1 | Sign-ups close at once. Everyone with an email: the full report from a text's link, as before. Someone with only a mobile: "Your texts are on", with no home and no report, and "see more" says something went wrong. Their sale texts still go, so if this will last past a morning, turn texts off (offer_settings.texts_on). |
+| 3 | Leave the pages and the database | They work with the older door, as above. |
+
+Going further needs texts off first. A link already sent still works for 30 days, so until no one is left with only a mobile: the older
+pages show them a report with no homes in it, and the database's older functions (the notes at the top of 078) have no wall, so they would
+open the whole report. Pages first if at all, on both sites; the database last, and best left as it is.
