@@ -320,10 +320,11 @@ begin
   perform public.agent_timeline_steps_remove(t, array[s1]); perform public.agent_timeline_steps_remove(t, array[s2]); perform public.agent_timeline_steps_restore(t);
   CHECK(exists (select 1 from public.timeline_steps where id = s2) and not exists (select 1 from public.timeline_steps where id = s1), 'only the last batch goes back');
   CHECK((select count(*) from public.property_events where property_id = p and kind <> 'timeline_stage') = 0, 'removing steps writes no event');
-  -- a template taken off and put on again meanwhile: its untouched steps aren't put back twice, a ticked one still goes back
-  perform public.agent_timeline_steps_remove(t, array[s2, s4]); perform public.agent_timeline_segment(t, 'sale_deadline', false); perform public.agent_timeline_segment(t, 'sale_deadline', true);
-  j := public.agent_timeline_steps_restore(t);
-  CHECK((j->>'restored')::int = 1 and (select count(*) from public.timeline_steps where timeline_id = t and title = 'Photos and media') = 1 and exists (select 1 from public.timeline_steps where id = s2 and done_at is not null), 'no step put back twice after its template came back');
+  -- two steps alike, but for their day: both come back
+  s4 := (public.agent_timeline_step(t, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb twin', 'on_date', today + 33))->>'id')::uuid;
+  s5 := (public.agent_timeline_step(t, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb twin', 'on_date', today + 40))->>'id')::uuid;
+  update public.timeline_steps set segment = 'signed_schedule' where id in (s4, s5); perform public.agent_timeline_steps_remove(t, array[s4]);
+  j := public.agent_timeline_steps_restore(t); CHECK((j->>'restored')::int = 1 and (select count(*) from public.timeline_steps where id in (s4, s5)) = 2, 'a step with a twin still on the timeline goes back too');
   -- an old round of owners is kept as it was
   perform public.agent_timeline_steps_remove(t, array[s2]);
   update public.properties set stage = 'settled' where id = p; perform public.agent_reopen_property(p, true);

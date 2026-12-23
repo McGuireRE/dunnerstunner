@@ -2489,6 +2489,7 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .tl-pall { font-weight: 600; }
 .tl-pgo { position: sticky; bottom: -24px; margin: 10px 0 0; padding: 10px 0; background: var(--surface); }
 /* 075: Show the campaign: a clean page for the sellers in the room */
+body.tl-showing #main { display: none !important; }   /* it has its own place on the page (viewTimelineShow), so nothing of Tim's that loads late can be seen */
 body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px; }
 .tl-shload { padding: 40px 0; text-align: center; color: var(--muted); }
 #tlPage .tl-two .card > h2:first-child { margin-top: 0; }

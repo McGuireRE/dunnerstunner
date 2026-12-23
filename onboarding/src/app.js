@@ -347,7 +347,7 @@
   }
   function header(name, count, pct) {
     const wasPitch = PITCH_ON; PITCH_ON = false; document.title = DEFAULT_TITLE;   // every other screen leaves the journey page and its title behind
-    document.body.classList.remove('apv-present', 'tl-showing');   // an appraisal's presentation mode, and Show the campaign, end with any other screen
+    document.body.classList.remove('apv-present');   // an appraisal's presentation mode ends with any other screen (Show the campaign: tlShowEnd)
     if (IS_AGENT) { try { localStorage.removeItem('inspOpen'); } catch (_) { } inspTidy(); }
     if (IS_AGENT || wasPitch) setAgentNav(); $('#stepName').textContent = name || ''; JDIRTY = false; $('#stepName').dataset.count = count || ''; $('#stepCount').textContent = count || ''; $('#barFill').style.width = (pct || 0) + '%'; }
   function actions(show, backLabel, nextLabel) {
@@ -787,6 +787,7 @@
   }
   function agentEnglish() { if (I18N.lang !== 'en') { LAYERS = {}; I18N.setLang('en'); } const w = $('#langWrap'); if (w) w.hidden = true; }
   async function boot() {
+    tlShowEnd();
     // 060: no signal, and this phone holds the sign-in last confirmed here as the agent: the portal opens from the phone (portalOffline)
     if (PORTAL && !OFF.on && navigator.onLine === false && offSession()) return portalOffline();
     // a phone that says it has signal but gets no answer: after 12 seconds the same, rather than a wait that never ends
@@ -3183,7 +3184,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function tlBackWire() {
     const T = TLV.T, b = $('#tlBack'), u = $('#tlFellUndo'), rs = $('#tlRmv');
     if (rs) rs.addEventListener('click', () => tlRemoveSheet());
-    if (b) b.addEventListener('click', () => tlOnce(b, async () => { const r = await tlCall(b, 'agent_timeline_steps_restore', { p_timeline: T.timeline.id }, 'Putting them back...'); if (r) await tlRefresh(+r.restored ? `Put back ${TL_NTH(+r.restored, 'step')}.` : 'They were already back.', '#tlRmv'); }));
+    if (b) b.addEventListener('click', () => tlOnce(b, async () => { const r = await tlCall(b, 'agent_timeline_steps_restore', { p_timeline: T.timeline.id }, 'Putting them back...'); if (r) await tlRefresh(`Put back ${TL_NTH(+r.restored || 0, 'step')}.`, '#tlRmv'); }));
     if (u) u.addEventListener('click', () => tlOnce(u, async () => { const r = await tlCall(u, 'agent_timeline_offer_fell_undo', { p_timeline: T.timeline.id }, 'Putting it back...'); if (!r) return;
       TLV.fileNote = !!r.file; await tlRefresh(`All back as it was, at ${TLC.name(+r.stage)}.`, r.file ? '#tlFileNote a' : null); }));
   }
@@ -3609,24 +3610,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const tlSellerSteps = steps => steps.length ? `<ul class="tl-vsteps">${steps.map(x => `<li class="${x.done ? 'done' : ''}"><span>${x.done ? '✓ ' : ''}${esc(x.title)}</span>${x.on_date ? ` <span class="small">${esc(TLC.fmt(x.on_date))}${x.at_time ? ', ' + esc(x.at_time) : ''}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small">Nothing listed for this part yet.</p>';
   /* 075: Show the campaign (properties/<id>/timeline/show): a clean page for Tim to go through with the sellers in the room. Drawn only from
      agent_timeline_show, the answer the sellers' own page reads, so there is nothing private in it. Done goes back to the page it came from */
+  // Its own place on the page, beside #main, which is out of sight while it shows: a page of Tim's that finishes loading late still draws in
+  // #main, where nobody can see it. It ends only when another address opens (portalOpen), at sign-in or out (boot), or here
+  function tlShowEnd() { const h = $('#tlShowHost'); if (h) h.remove(); document.body.classList.remove('tl-showing'); }
   async function viewTimelineShow(pid) {
-    header('', '', 0); actions(false);
+    if (PORTAL && CUR !== `properties/${pid}/timeline/show`) return;   // Tim has moved on while it was opening
+    tlShowEnd(); header('', '', 0); actions(false);
     if (!IS_AGENT || !okId(pid)) return PORTAL ? viewPortalMissing() : viewVendorHome();
     document.body.classList.add('tl-showing'); { const t = $('#toast'); t.hidden = true; t.textContent = ''; }   // (and none lands while it shows: toastOnly)
     if (PORTAL) portalChrome();
-    // its own marker, never the other pages' .loading: a slow page of Tim's that finishes now must not take this for its own and draw here
-    const wait = document.createElement('div'); wait.className = 'tl-shload'; wait.textContent = 'Loading...'; main().replaceChildren(wait);
+    main().replaceChildren(); const host = document.createElement('main'); host.id = 'tlShowHost'; host.innerHTML = '<div class="tl-shload">Loading...</div>'; main().before(host);
     let v = null; try { const { data, error } = await sb.rpc('agent_timeline_show', { p_property: pid }); if (!error && data) v = data; } catch (_) { }
-    if (!wait.isConnected || !document.body.classList.contains('tl-showing')) return;
-    if (!v) { document.body.classList.remove('tl-showing'); if (PORTAL) { viewPortalMissing('The campaign didn\'t open. Check you have signal, then try again.'); return portalChrome(); } return viewTimeline(pid); }
+    if (!host.isConnected) return;
+    if (!v) { tlShowEnd(); if (PORTAL) { viewPortalMissing('The campaign didn\'t open. Check you have signal, then try again.'); return portalChrome(); } return viewTimeline(pid); }
     const st = n => v.stages.find(s => +s.stage === n), part = n => { const s = st(n); if (!s) return ''; const w = TLC.sellerWhen(v, s); return `<section class="card" data-tws="${n}"><h2>${esc(TLC.SELLER_NAMES[n])}</h2><p class="small tl-shw">${esc(w.text.replace(/^./, c => c.toUpperCase()))}</p>${tlSellerSteps(s.steps || [])}</section>`; };
-    main().innerHTML = `<div class="tl-show" id="tlShow"><h1 tabindex="-1">${nt(v.address || 'Your home')}</h1>
+    host.innerHTML = `<div class="tl-show" id="tlShow"><h1 tabindex="-1">${nt(v.address || 'Your home')}</h1>
       <section class="card tl-vg">${tlSellerGantt(v)}<p class="small tl-shn">${TL_VSAYS}</p></section>
       ${st(5) ? `<section class="card" id="twMethod"><h2>How it will be sold</h2><p class="tl-shm">${tlSellerMethods(v) || 'Still to be chosen together.'}</p></section>` : ''}
       <div class="tl-shtwo">${part(4)}${part(5)}</div>
       <div class="toolbar tl-shdone"><button class="btn ghost" type="button" id="twDone">Done</button></div></div>`;
     $('#twDone').addEventListener('click', () => { const from = TL_SHOW_FROM; TL_SHOW_FROM = false;
-      if (!PORTAL) return viewTimeline(pid); if (from) return history.back();
+      if (!PORTAL) { tlShowEnd(); return viewTimeline(pid); } if (from) return history.back();
       const to = `properties/${pid}/timeline`; try { history.replaceState({ portal: to }, '', PORTAL_BASE + to); } catch (_) { } portalOpen(to); });
     top();
   }
@@ -7020,8 +7024,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // done = passed, or (identity check only) already finished even though the marker is earlier. With a timeline the stage can be ahead of the
   // paperwork, so a passed stop 4 is done only when the agreement is fully signed (f.agDone) and a passed stop 5 only when every seller's
   // identity is checked (f.idOk): otherwise it reads "Not done yet". An owner who isn't on the agreement can't read whose identity is checked
-  // (f.idOk is not known), so once it is signed stop 5 says neither
-  const jStateOf = (st, f, k) => !st.cur ? 'plain' : k === st.cur ? 'here' : k < st.cur ? (st.tl && k === 5 && f.idOk == null && f.agDone ? 'plain' : st.tl && ((k === 4 && !f.agDone) || (k === 5 && !f.idOk)) ? 'late' : 'done') : k === 5 && f && f.idAll ? 'done' : 'ahead';
+  // (f.idOk is not known), so for them stop 5 says neither
+  const jStateOf = (st, f, k) => !st.cur ? 'plain' : k === st.cur ? 'here' : k < st.cur ? (st.tl && k === 5 && f.idOk == null ? 'plain' : st.tl && ((k === 4 && !f.agDone) || (k === 5 && !f.idOk)) ? 'late' : 'done') : k === 5 && f && f.idAll ? 'done' : 'ahead';
   const J_STATE_TEXT = { done: 'Done', here: 'You are here', ahead: 'Still ahead', late: 'Not done yet', plain: '' };
   let JSEQ = 0;
   // Tim's road: the stage each stop belongs to, and a stop as a button he can pick (the line under the road says what is planned there)
@@ -11198,6 +11202,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   ];
   // open the page for an address (after sign-in, a typed or saved address, back and forward, the menu and links)
   async function portalOpen(path) {
+    tlShowEnd();   // Show the campaign ends when an address opens, and only then
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
     if (!hit) { portalChrome(); return viewPortalMissing(); }

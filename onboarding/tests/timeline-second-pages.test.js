@@ -171,6 +171,11 @@ let B = null;
   await mk('light', false, planned); await go(TLP, 1500); await tap('#tlRoad [data-tlshow]', 1200);
   await p.evaluate(() => localStorage.setItem('mockSlowRpc', JSON.stringify({ agent_timeline_get: 900, agent_timeline_show: 1500 }))); await p.click('#twDone'); await wait(300); await p.goForward(); await wait(1150);
   expect(!(await vis('#tlPage')) && !/Capture|Re-circle/.test(await txt('main')), 'Forward while the timeline loads: nothing of Tim\'s is drawn'); await wait(900); expect(await vis('#tlShow') && !(await vis('#tlPage')) && !(await vis('#pNav')), 'then the campaign itself'); await p.evaluate(() => localStorage.removeItem('mockSlowRpc'));
+  // nor does a slow property file, which doesn't look to see whether it is still wanted (up link, Back, Show the campaign)
+  await go(TLP, 1400); await p.evaluate(() => localStorage.setItem('mockSlowRpc', JSON.stringify({ agent_property_removable: 2600 }))); await p.click('#pUp'); await wait(400); await p.goBack(); await wait(1000); await tap('#tlRoad [data-tlshow]', 700);
+  expect(await vis('#tlShow'), 'the campaign is open while the file still loads'); await wait(2400);
+  expect(await p.evaluate(() => !!document.querySelector('.pf-page')), 'the file did finish late'); expect(await vis('#tlShow') && await vis('#twDone') && !(await vis('.pf-page')) && !(await vis('#main')) && !(await vis('#pNav')), 'and none of it can be seen, with Done still there');
+  await tap('#twDone', 1400); expect(await vis('#tlPage') && await vis('#pNav') && !(await p.$('#tlShowHost')), 'Done goes back to the timeline'); await p.evaluate(() => localStorage.removeItem('mockSlowRpc'));
   // a double tap on Remove is one tap: it asks, and removes nothing
   await go(TLP, 1400); await tap('#tlRmv'); await p.check('[data-tlpall="5"]'); { const n = (await db()).timeline_steps.length; await p.dblclick('#tlRmvGo'); await wait(700); expect((await db()).timeline_steps.length === n && /^Tap again/.test(await txt('#tlRmvGo')), 'a double tap removes nothing: ' + await txt('#tlRmvGo')); }
 

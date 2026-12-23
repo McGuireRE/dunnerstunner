@@ -592,11 +592,7 @@ begin
   gone := b->>'why' = 'offer_fell' or coalesce((b->>'at')::timestamptz < t.offer_fell_at, false);
   insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps,
       e || case when gone and e->'stage' in ('7'::jsonb, '8'::jsonb) and e->'on_date' <> 'null'::jsonb then '{"old_offer": true}'::jsonb else '{}'::jsonb end)).*
-    from jsonb_array_elements(b->'steps') e
-    -- after Remove several, an untouched template step that has come back meanwhile (the template taken off and put on again) isn't put
-    -- back twice; a fallen offer's steps go back exactly as they were, beside the next offer's
-    where b->>'why' = 'offer_fell' or e->>'done_at' is not null or coalesce((e->>'edited')::boolean, false) or not exists (select 1 from public.timeline_steps s where s.timeline_id = t.id and s.segment is not null and s.segment = e->>'segment'
-      and to_jsonb(s.stage) = e->'stage' and s.title = e->>'title' and to_jsonb(s)->'tpl_day' is not distinct from e->'tpl_day' and to_jsonb(s)->'tpl_from' is not distinct from e->'tpl_from');
+    from jsonb_array_elements(b->'steps') e;
   get diagnostics n = row_count;
   update public.property_timelines x set removed_batch = null,
       segments = x.segments || coalesce((select array_agg(k order by o) from jsonb_array_elements_text(b->'segments') with ordinality as u(k, o) where not (k = any (x.segments))), '{}')
@@ -617,9 +613,10 @@ create function public.agent_timeline_offer_fell(p_timeline uuid, p_to int, p_re
 declare t public.property_timelines; ps text; w text := btrim(coalesce(p_words, '')); ids uuid[] := coalesce(p_remove, '{}'); segs text[]; n int := 0; kept int; fil jsonb; was jsonb; batch jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  -- the timeline first, then its file: the order a move takes them in (its event row needs the file), so the two never wait on each other
+  -- the file first, then its timeline, the order new owners (agent_reopen_property) take them in; a no key lock, so a move's event row,
+  -- which only needs the file to be there, never waits on it
+  select p.stage into ps from public.properties p join public.property_timelines x on x.property_id = p.id where x.id = p_timeline for no key update of p;
   t := public.timeline_take(p_timeline);
-  select p.stage into ps from public.properties p where p.id = t.property_id for update;
   if t.stage not in (7, 8) then raise exception 'An offer can only fall over once the home is at Conditions or Settle'; end if;
   if p_to is null or p_to not in (5, 6) then raise exception 'Choose Campaign or Negotiate'; end if;
   if length(w) > 200 then raise exception 'Keep the words short (up to 200 letters)'; end if;
@@ -1320,11 +1317,7 @@ begin
   gone := b->>'why' = 'offer_fell' or coalesce((b->>'at')::timestamptz < t.offer_fell_at, false);
   insert into public.timeline_steps select (jsonb_populate_record(null::public.timeline_steps,
       e || case when gone and e->'stage' in ('7'::jsonb, '8'::jsonb) and e->'on_date' <> 'null'::jsonb then '{"old_offer": true}'::jsonb else '{}'::jsonb end)).*
-    from jsonb_array_elements(b->'steps') e
-    -- after Remove several, an untouched template step that has come back meanwhile (the template taken off and put on again) isn't put
-    -- back twice; a fallen offer's steps go back exactly as they were, beside the next offer's
-    where b->>'why' = 'offer_fell' or e->>'done_at' is not null or coalesce((e->>'edited')::boolean, false) or not exists (select 1 from public.timeline_steps s where s.timeline_id = t.id and s.segment is not null and s.segment = e->>'segment'
-      and to_jsonb(s.stage) = e->'stage' and s.title = e->>'title' and to_jsonb(s)->'tpl_day' is not distinct from e->'tpl_day' and to_jsonb(s)->'tpl_from' is not distinct from e->'tpl_from');
+    from jsonb_array_elements(b->'steps') e;
   get diagnostics n = row_count;
   update public.property_timelines x set removed_batch = null,
       segments = x.segments || coalesce((select array_agg(k order by o) from jsonb_array_elements_text(b->'segments') with ordinality as u(k, o) where not (k = any (x.segments))), '{}')
@@ -1345,9 +1338,10 @@ create function public.agent_timeline_offer_fell(p_timeline uuid, p_to int, p_re
 declare t public.property_timelines; ps text; w text := btrim(coalesce(p_words, '')); ids uuid[] := coalesce(p_remove, '{}'); segs text[]; n int := 0; kept int; fil jsonb; was jsonb; batch jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
-  -- the timeline first, then its file: the order a move takes them in (its event row needs the file), so the two never wait on each other
+  -- the file first, then its timeline, the order new owners (agent_reopen_property) take them in; a no key lock, so a move's event row,
+  -- which only needs the file to be there, never waits on it
+  select p.stage into ps from public.properties p join public.property_timelines x on x.property_id = p.id where x.id = p_timeline for no key update of p;
   t := public.timeline_take(p_timeline);
-  select p.stage into ps from public.properties p where p.id = t.property_id for update;
   if t.stage not in (7, 8) then raise exception 'An offer can only fall over once the home is at Conditions or Settle'; end if;
   if p_to is null or p_to not in (5, 6) then raise exception 'Choose Campaign or Negotiate'; end if;
   if length(w) > 200 then raise exception 'Keep the words short (up to 200 letters)'; end if;
@@ -1598,10 +1592,11 @@ end $$;$mig$ from '(update public\.timeline_templates set stages.*)-- ── 8\.
   perform public.agent_timeline_steps_remove(t, array[s1]); perform public.agent_timeline_steps_remove(t, array[s2]); perform public.agent_timeline_steps_restore(t);
   if coalesce((exists (select 1 from public.timeline_steps where id = s2) and not exists (select 1 from public.timeline_steps where id = s1)), false) then out := out || 'only the last batch goes back; '; else bad := bad + 1; out := out || 'ONLY THE LAST BATCH GOES BACK IS WRONG; '; end if;
   if coalesce(((select count(*) from public.property_events where property_id = p and kind <> 'timeline_stage') = 0), false) then out := out || 'removing steps writes no event; '; else bad := bad + 1; out := out || 'REMOVING STEPS WRITES NO EVENT IS WRONG; '; end if;
-  -- a template taken off and put on again meanwhile: its untouched steps aren't put back twice, a ticked one still goes back
-  perform public.agent_timeline_steps_remove(t, array[s2, s4]); perform public.agent_timeline_segment(t, 'sale_deadline', false); perform public.agent_timeline_segment(t, 'sale_deadline', true);
-  j := public.agent_timeline_steps_restore(t);
-  if coalesce(((j->>'restored')::int = 1 and (select count(*) from public.timeline_steps where timeline_id = t and title = 'Photos and media') = 1 and exists (select 1 from public.timeline_steps where id = s2 and done_at is not null)), false) then out := out || 'no step put back twice after its template came back; '; else bad := bad + 1; out := out || 'NO STEP PUT BACK TWICE AFTER ITS TEMPLATE CAME BACK IS WRONG; '; end if;
+  -- two steps alike, but for their day: both come back
+  s4 := (public.agent_timeline_step(t, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb twin', 'on_date', today + 33))->>'id')::uuid;
+  s5 := (public.agent_timeline_step(t, jsonb_build_object('action', 'add', 'stage', 5, 'title', 'Rb twin', 'on_date', today + 40))->>'id')::uuid;
+  update public.timeline_steps set segment = 'signed_schedule' where id in (s4, s5); perform public.agent_timeline_steps_remove(t, array[s4]);
+  j := public.agent_timeline_steps_restore(t); if coalesce(((j->>'restored')::int = 1 and (select count(*) from public.timeline_steps where id in (s4, s5)) = 2), false) then out := out || 'a step with a twin still on the timeline goes back too; '; else bad := bad + 1; out := out || 'A STEP WITH A TWIN STILL ON THE TIMELINE GOES BACK TOO IS WRONG; '; end if;
   -- an old round of owners is kept as it was
   perform public.agent_timeline_steps_remove(t, array[s2]);
   update public.properties set stage = 'settled' where id = p; perform public.agent_reopen_property(p, true);

@@ -1387,9 +1387,9 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   try{ const f=(localStorage.getItem('mockFailNth')||'').split(':'); if(f[0]===name){ const c=(+localStorage.getItem('mockFailNthSeen')||0)+1; localStorage.setItem('mockFailNthSeen',String(c)); if(c===+f[1]){ localStorage.removeItem('mockFailNth'); localStorage.removeItem('mockFailNthSeen'); return bad('Failed to fetch'); } } }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
   // mockRpcError = {name, message}: calling that function fails with that message (a refusal, not a lost connection)
   try{ const fe=JSON.parse(localStorage.getItem('mockRpcError')||'null'); if(fe&&fe.name===name) return bad(fe.message); }catch(_){}
+  // mockSlowRpc = {name: ms}: that function answers late (a slow connection)
+  try{ const w=(JSON.parse(localStorage.getItem('mockSlowRpc')||'null')||{})[name]; if(w&&!(o&&o._late)) return new Promise(r=>setTimeout(r,w)).then(()=>rpc(name,a,Object.assign({},o,{_late:true}))); }catch(_){}
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
-  // mockSlowRpc = {name: ms}: that timeline function answers late (a slow connection)
-  try{ const w=(JSON.parse(localStorage.getItem('mockSlowRpc')||'null')||{})[name]; if(w&&TL_RPCS.includes(name)) return new Promise(r=>setTimeout(r,w)).then(()=>tlRpc(name,a||{},S&&S.user)); }catch(_){}
   if(TL_RPCS.includes(name)) return tlRpc(name,a||{},S&&S.user);   // 073: its writers save for themselves; a read stores nothing else
   if(LEAD_RPCS.includes(name)){ if(offline()) return bad('Failed to fetch');   // 060: no signal, the lead functions fail as they would
     const r=leadRpc(name,a||{},S&&S.user);   // 059
@@ -3050,9 +3050,8 @@ async function tlRpc(name,a,me){
   if(name==='agent_timeline_steps_remove'){ const t=tlTake(a.p_timeline); const n=tlStepsOff(t,a.p_ids||[],'removed',[],by); t.updated_at=now(); save(); return ok({ok:true,removed:n}); }
   if(name==='agent_timeline_steps_restore'){ const t=tlTake(a.p_timeline), b=t.removed_batch; if(!b||!(b.steps||[]).length) return bad('There are no removed steps to put back');
     const gone=b.why==='offer_fell'||(!!t.offer_fell_at&&Date.parse(b.at)<Date.parse(t.offer_fell_at));
-    const here=TLX().filter(x=>x.timeline_id===t.id&&x.segment), nul=v=>v==null?null:v, put=b.steps.filter(s=>b.why==='offer_fell'||s.done_at||s.edited||!here.some(x=>x.segment===s.segment&&x.stage===s.stage&&x.title===s.title&&nul(x.tpl_day)===nul(s.tpl_day)&&nul(x.tpl_from)===nul(s.tpl_from)));
-    put.forEach(s=>TLX().push(Object.assign({},s,gone&&(s.stage===7||s.stage===8)&&s.on_date?{old_offer:true,_old_day:s.on_date}:{})));
-    t.segments=t.segments.concat((b.segments||[]).filter(k=>!t.segments.includes(k))); t.removed_batch=null; t.updated_at=now(); save(); return ok({ok:true,restored:put.length}); }
+    b.steps.forEach(s=>TLX().push(Object.assign({},s,gone&&(s.stage===7||s.stage===8)&&s.on_date?{old_offer:true,_old_day:s.on_date}:{})));
+    t.segments=t.segments.concat((b.segments||[]).filter(k=>!t.segments.includes(k))); t.removed_batch=null; t.updated_at=now(); save(); return ok({ok:true,restored:b.steps.length}); }
   // 075: "Offer fell over". Anything refused, the file's own stage included, leaves everything as it was
   if(name==='agent_timeline_offer_fell'){ const t=tlTake(a.p_timeline), p=PT().find(x=>x.id===t.property_id)||{}, w=String(a.p_words||'').trim(), ids=[...new Set(a.p_remove||[])], to=a.p_to;
     if(t.stage!==7&&t.stage!==8) return bad('An offer can only fall over once the home is at Conditions or Settle'); if(to!==5&&to!==6) return bad('Choose Campaign or Negotiate'); if(w.length>200) return bad('Keep the words short (up to 200 letters)');
