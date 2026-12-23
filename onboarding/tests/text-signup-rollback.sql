@@ -171,13 +171,18 @@ begin
   out := out || 'the record must hold what they proved: ' || (public.report_signup_reach(s2, cid) and not public.report_signup_reach(s2, cid2)) || E';\n';
 
   -- ── a number already on ──
+  ok := true;
+  for r in select x, y from generate_series(1, 6) x, unnest(array[5, 30, 60]) y loop
+    ok := ok and length(public.report_text_already((select array_agg(repeat(chr(64 + z), r.y)) from generate_series(1, r.x) z), link || 'abcdefghijkl')) <= 306;
+  end loop;
+  out := out || 'its words within two parts (306) whatever they chose: ' || ok || '; ';
   update public.text_log set created_at = created_at - interval '2 days' where to_norm in ('+642999999801', '+642999999802');
   select * into q from public.report_texts where signup_id = s.id; update public.report_texts set last_text_at = now() - interval '2 days', seen_to = now() - interval '2 days', pending_to = now() - interval '1 minute' where id = q.id;
   select to_jsonb(x)::text into snap2 from public.report_texts x where x.id = q.id; select to_jsonb(x)::text into snap from public.report_signups x where x.id = s.id; n := (select count(*) from public.report_signups);
   j := public.report_public_text_signup(jsonb_build_object('first_name', 'Other', 'last_name', 'Person', 'mobile', '029 9999 9802', 'suburbs', jsonb_build_array('Rbdale', 'Rbhill'), 'stamp', good), 'rb-su-net-7');
   code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) ');
   out := out || 'already on: the same answer, one text with their own suburbs and link: ' || (j->>'ok' = 'true' and j->>'later' = 'false'
-    and j->'send'->>'body' = 'You''re already getting home sale texts in Rbvale. Change your suburbs in your sales report: ' || link || code || tail and (select purpose = 'report_again' from public.text_log where id = (j->'send'->>'log_id')::uuid)) || '; ';
+    and j->'send'->>'body' = 'You''re already getting home sale texts in Rbvale. Change your suburbs in your report: ' || link || code || tail and (select purpose = 'report_again' from public.text_log where id = (j->'send'->>'log_id')::uuid)) || '; ';
   perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-3', null);
   out := out || 'nothing of theirs changed, even once it is sent (their next sale text is not put off): ' || ((select to_jsonb(x)::text from public.report_texts x where x.id = q.id) = snap2 and (select to_jsonb(x)::text from public.report_signups x where x.id = s.id) = snap
     and (select count(*) from public.report_signups) = n) || '; ';

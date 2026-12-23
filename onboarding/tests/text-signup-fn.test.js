@@ -1,0 +1,98 @@
+// Tests of the sale texts' own sign-up at the door (migration 078, onboarding/TEXT-SIGNUP-PLAN.md): the sales-report door's text_signup
+// action with fakes for the database, email and texting (no network, nothing is ever sent). Covers: only the form's fields passed (never an
+// email), one text sent with its log row, the same answer whatever became of the number, the shortest time an answer takes, the robot's
+// answer, names and body size refused before the database, texting not set up or off or held (nothing asked of the database, or "off"),
+// the site's sign-up cap and the day's texts (Tim emailed with the database's own numbers, once at 160 and once at 200, never in the
+// answer), a text that failed, the public page told whether texts are on, the morning's run sending owed first texts as first texts, and
+// that the practice block is the builder's output.
+const path = require('path'), fs = require('fs'), { execFileSync } = require('child_process');
+(async () => {
+  const errs = [], out = {}; const expect = (ok, msg) => { if (!ok) errs.push(msg); };
+  const H = await import(path.join(__dirname, '..', '..', 'fn', 'sales_report_handler.ts'));
+  let calls = [], mails = [], sent = [], answer = {}, mode = 'ok', ready = true;
+  const rpc = async (fn, args) => { calls.push([fn, args]); const a = answer[fn]; return typeof a === 'function' ? a(args) : a || { data: { tell_tim: false }, error: null }; };
+  const texts = { ready: () => ready, replies: async () => [], confirm: async () => true, send: async m => { sent.push(m); return mode === 'ok' ? { ok: true, provider_id: 'x' } : mode === 'unknown' ? { ok: false, unknown: true } : { ok: false, error: 'no' }; } };
+  const make = o => H.makeHandler(Object.assign({ cors: { 'Access-Control-Allow-Origin': '*' }, rpc, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); }, texts, signupMs: 0 }, o || {}));
+  let h = make();
+  const ask = async (body, hdr) => { const r = await h(new Request('https://x.example.com/', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', Origin: 'https://packages.dunnerstunner.co.nz', 'x-forwarded-for': '203.0.113.9' }, hdr || {}), body: typeof body === 'string' ? body : JSON.stringify(body) })); return { status: r.status, j: await r.json(), text: JSON.stringify(r) }; };
+  const reset = () => { calls = []; mails = []; sent = []; mode = 'ok'; ready = true; answer = {}; };
+  const F = { action: 'text_signup', first_name: 'Rbtest', last_name: 'Rbdoor', mobile: '029 9999 9901', suburbs: ['Rbvale', 'Rbhill'], stamp: 'stamp', tag: 'facebook', via: 'online', website: '' };
+  const SEND = { log_id: 'rb-log-1', to: '+642999999901', body: 'You\'re signed up for home sale texts in Rbvale and Rbhill. Tap to confirm: https://x', purpose: 'report_first' };
+  const ok = (more) => ({ data: Object.assign({ ok: true, later: false, send: SEND }, more || {}), error: null });
+
+  // ---- a sign-up
+  reset(); answer.report_public_text_signup = ok();
+  let r = await ask(Object.assign({}, F, { email: 'x@example.com', wants: true, token: 'x', id: 'y' }));
+  const p = calls[0][1];
+  expect(calls[0][0] === 'report_public_text_signup' && JSON.stringify(p.p) === JSON.stringify({ first_name: 'Rbtest', last_name: 'Rbdoor', mobile: '029 9999 9901', suburbs: ['Rbvale', 'Rbhill'], via: 'online', panel: 'false', tag: 'facebook', stamp: 'stamp' })
+    && p.p_spam === false && typeof p.p_net === 'string' && p.p_net && p.p_wide === null, 'only the form\'s own fields go to the database: ' + JSON.stringify(p));
+  expect(sent.length === 1 && sent[0].log_id === 'rb-log-1' && sent[0].to === '+642999999901' && sent[0].purpose === 'report_first' && sent[0].ref_kind === 'report_texts', 'one text, with its log row');
+  expect(r.status === 200 && JSON.stringify(r.j) === '{"ok":true,"later":false}' && !mails.length && calls[1][0] === 'report_texts_tell', 'the answer says only that it went: ' + JSON.stringify(r.j));
+  // the same answer for every number: known, on, stopped (nothing to send), or a robot
+  for (const [name, a] of [['already on', ok({ send: Object.assign({}, SEND, { purpose: 'report_again' }) })], ['waiting or stopped', ok({ send: null })], ['a robot', { data: { ok: true, send: false, reason: 'spam' }, error: null }]]) {
+    reset(); answer.report_public_text_signup = a; r = await ask(F);
+    expect(JSON.stringify(r.j) === '{"ok":true,"later":false}' && r.status === 200, name + ': the same answer: ' + JSON.stringify(r.j));
+    expect(name === 'already on' ? sent.length === 1 && sent[0].purpose === 'report_again' : !sent.length && calls.length === 1, name + ': ' + sent.length + ' texts');
+  }
+  // the same time too: an answer never comes sooner than the shortest
+  reset(); h = make({ signupMs: 250 });
+  const times = [];
+  for (const a of [ok(), ok({ send: null }), { data: { ok: true, send: false, reason: 'spam' }, error: null }]) { answer.report_public_text_signup = a; const t = Date.now(); await ask(F); times.push(Date.now() - t); }
+  expect(times.every(t => t >= 245 && t < 600) && H.SIGNUP_MS === 1500, 'answers take the same shortest time: ' + times); h = make();
+  // the hidden field: told it went; the database only counts it
+  reset(); answer.report_public_text_signup = { data: { ok: true, send: false, reason: 'spam' }, error: null };
+  r = await ask(Object.assign({}, F, { website: 'https://spam.example.com', first_name: '' }));
+  expect(r.j.ok === true && calls[0][1].p_spam === true && !sent.length, 'the hidden field: told it went, nothing sent');
+  // an IPv6 caller's wider key, the panel, a printed code, junk
+  reset(); answer.report_public_text_signup = ok();
+  await ask(Object.assign({}, F, { panel: true, via: 'print', suburbs: ['Rbvale', 5, null, 'x'.repeat(200)], tag: 'x'.repeat(90) }), { 'x-forwarded-for': '2001:db8:1:2::9' });
+  expect(calls[0][1].p.panel === 'true' && calls[0][1].p.via === 'print' && JSON.stringify(calls[0][1].p.suburbs) === JSON.stringify(['Rbvale', '', '', 'x'.repeat(120)]) && calls[0][1].p.tag.length === 40 && calls[0][1].p_wide, 'the panel, a printed code and junk: ' + JSON.stringify(calls[0][1]));
+  reset(); answer.report_public_text_signup = ok(); await ask(Object.assign({}, F, { suburbs: Array.from({ length: 900 }, () => 'x') })); expect(calls[0][1].p.suburbs.length === 201, 'a flood of suburbs cut at 201 (the database refuses over 200)');
+  reset(); await ask(Object.assign({}, F, { suburbs: 'Rbvale' })); expect(JSON.stringify(calls[0][1].p.suburbs) === '[]', 'suburbs that are not a list: none');
+
+  // ---- refused before the database
+  reset(); r = await ask(Object.assign({}, F, { first_name: 'R' })); expect(r.status === 400 && r.j.error === H.NAME_SHORT && !calls.length, 'one letter: refused at the door');
+  reset(); r = await ask(JSON.stringify(Object.assign({}, F, { first_name: 'x'.repeat(5000) }))); expect(r.status === 413 && !calls.length, 'too big: refused at the door');
+  reset(); ready = false; r = await ask(F); expect(r.j.ok === false && r.j.reason === 'off' && !calls.length && !sent.length, 'texting not set up: off, the database not asked');
+  reset(); h = make({ texts: undefined }); r = await ask(F); expect(r.j.reason === 'off' && !calls.length, 'no texting at all: off'); h = make();
+  // ---- refused by the database
+  reset(); answer.report_public_text_signup = { data: { ok: false, reason: 'off' }, error: null }; r = await ask(F); expect(JSON.stringify(r.j) === '{"ok":false,"reason":"off"}' && !sent.length, 'off or held: said so');
+  for (const [m, want] of [['Please check your mobile number (a New Zealand mobile, for example 021 123 4567)', 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)'], ['relation "x" does not exist', 'Something went wrong. Please try again in a minute.']]) {
+    reset(); answer.report_public_text_signup = { data: null, error: { message: m } }; r = await ask(F); expect(r.status === 400 && r.j.error === want && !sent.length, 'a plain refusal passed on, anything else hidden: ' + r.j.error);
+  }
+  reset(); answer.report_public_text_signup = { data: { ok: false, reason: 'busy_network' }, error: null }; r = await ask(F); expect(r.j.reason === 'busy_network' && !mails.length, 'busy network');
+  reset(); answer.report_public_text_signup = { data: { ok: false, reason: 'busy_site', tell_tim: true, tim_email: 'rb-agent@example.com' }, error: null }; r = await ask(F);
+  expect(JSON.stringify(r.j) === '{"ok":false,"reason":"busy_site"}' && mails.length === 1 && mails[0][0] === 'sales_report_cap' && /100 sign-ups/.test(mails[0][1].html) && /home sale texts together/.test(mails[0][1].html), 'the site\'s cap: Tim emailed, his address never in the answer');
+
+  // ---- the day's texts
+  reset(); answer.report_public_text_signup = ok({ later: true, send: null, tell_tim: true, tell: 'cap', limit: 200, used: 200, tim_email: 'rb-agent@example.com' }); r = await ask(F);
+  expect(JSON.stringify(r.j) === '{"ok":true,"later":true}' && !sent.length && mails.length === 1 && mails[0][0] === 'sales_report_texts_cap' && mails[0][1].to === 'rb-agent@example.com' && /sent 200 texts/.test(mails[0][1].html) && /in the morning/.test(mails[0][1].html), 'the day\'s 200 used: kept, "in the morning", Tim told once: ' + JSON.stringify([r.j, mails.length]));
+  reset(); answer.report_public_text_signup = ok(); answer.report_texts_tell = { data: { tell_tim: true, tell: 'warn', limit: 200, used: 160, tim_email: 'rb-agent@example.com' }, error: null }; r = await ask(F);
+  expect(JSON.stringify(r.j) === '{"ok":true,"later":false}' && mails.length === 1 && mails[0][0] === 'sales_report_texts_warn' && mails[0][1].subject === "Sales report: 160 of the day's 200 texts have gone" && /sent 160 texts/.test(mails[0][1].html) && /in a day is 200/.test(mails[0][1].html), 'the 160th: Tim told: ' + JSON.stringify(mails));
+  reset(); answer.report_public_text_signup = ok(); answer.report_texts_tell = { data: { tell_tim: true, tell: 'cap', limit: 200, used: 200, tim_email: 'rb-agent@example.com' }, error: null }; await ask(F);
+  expect(mails.length === 1 && mails[0][0] === 'sales_report_texts_cap' && /sent 200 texts/.test(mails[0][1].html), 'the 200th: Tim told');
+  reset(); answer.report_public_text_signup = ok(); answer.report_texts_tell = { data: null, error: { message: 'no such function' } }; r = await ask(F); expect(r.j.ok === true && !mails.length, 'the telling fails: the sign-up stands');
+  for (const m of [H.textsCapEmail(200), H.textsWarnEmail(160, 200), H.capEmail()]) expect(!/[\u2014\u2013]|undefined|NaN|\b50\b/.test(m.subject + m.html), 'Tim\'s emails: no dashes, no wrong number: ' + m.subject);
+
+  // ---- the text did not go, or may have
+  reset(); answer.report_public_text_signup = ok(); mode = 'fail'; r = await ask(F); expect(r.j.ok === false && r.j.error === H.TEXT_FAILED, 'a failed text is said plainly');
+  reset(); answer.report_public_text_signup = ok(); mode = 'unknown'; r = await ask(F); expect(r.j.ok === true, 'one that timed out may have gone');
+
+  // ---- the public page, and the other doors
+  reset(); answer.report_public_open = { data: { ok: true, homes: 1, look: {}, texts: { on: true, ask: { button: 'b' } } }, error: null };
+  r = await ask({ action: 'open' }); const on = r.j.texts; ready = false; r = await ask({ action: 'open' });
+  expect(on.on === true && on.ask.button === 'b' && r.j.texts.on === false, 'the page is told texts are on only when texting is set up here too');
+  reset(); answer.report_public_open = { data: { ok: true, homes: 1, look: {} }, error: null }; r = await ask({ action: 'open' }); expect(!('texts' in r.j), 'an older database: nothing said of texts');
+
+  // ---- the morning's run
+  reset(); const TOKEN = 'a'.repeat(40); answer.report_texts_secret = { data: TOKEN, error: null };
+  answer.report_texts_run = { data: { on: true, texts: [SEND, { log_id: 'rb-log-2', to: '+642999999902', body: 'Just sold in Rbvale' }], unchecked: 0, proven: 0 }, error: null };
+  const many = []; h = make({ texts: Object.assign({}, texts, { sendMany: async ms => { many.push(...ms); return ms.map(() => ({ ok: true, provider_id: 'x' })); } }) });
+  r = await ask({ action: 'texts_run' }, { 'x-texts-secret': TOKEN }); h = make();
+  expect(r.j.sent === 2 && many.map(m => m.purpose).join() === 'report_first,report_sold' && calls.some(c => c[0] === 'report_texts_tell'), 'owed first texts go as first texts, then the day\'s: ' + many.map(m => m.purpose));
+
+  // ---- the practice block is the builder's output
+  const built = execFileSync('node', [path.join(__dirname, 'text-signup-rollback.js')], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  expect(built === fs.readFileSync(path.join(__dirname, 'text-signup-practice.sql'), 'utf8') && /raise exception 'ROLLBACK %', out;\s*end \$t\$;\s*$/.test(built), 'the practice block is up to date and raises at the end');
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+})();

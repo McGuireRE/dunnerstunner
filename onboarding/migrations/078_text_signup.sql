@@ -331,7 +331,7 @@ end $function$;
 
 -- the text to a number whose texts are already on, when someone fills in the form with it: their own link and nothing else
 create or replace function public.report_text_already(p_entries text[], p_link text) returns text language sql stable set search_path = public as $$
-  select 'You''re already getting home sale texts in ' || public.report_text_names(p_entries) || '. Change your suburbs in your sales report: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
+  select 'You''re already getting home sale texts in ' || public.report_text_names(p_entries) || '. Change your suburbs in your report: ' || p_link || ' Tim McGuire, McGuire Real Estate. Reply STOP to end.'
 $$;
 
 -- the sale texts' own sign-up: first and last name, a New Zealand mobile and the suburbs. p: first_name, last_name, mobile, suburbs (a list),
@@ -395,7 +395,7 @@ begin
   if cap is null and act <> 'none' then
     code := public.report_text_code();
     if act = 'again' then
-      snd := public.report_text_queue(r.id, e164, public.report_text_already(r.suburbs, public.report_text_link(code)), 'report_again', code, null);
+      snd := public.report_text_queue(r.id, e164, public.report_text_already(r.suburbs, public.report_text_link(code)), 'report_again', code, null) || jsonb_build_object('purpose', 'report_again');
     else
       snd := public.report_text_first(s.id, r.id);
     end if;

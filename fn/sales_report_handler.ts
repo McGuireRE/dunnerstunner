@@ -1,6 +1,6 @@
 // The sales-report edge function's request handling (fn/sales_report.ts is the deployed entry). The Dunedin Sales Report's only door:
 // people with no account never reach a table or a database function themselves (the report_public_* functions of migration 068 can
-// be run by the service role only). Nine actions, all POST with a small JSON body:
+// be run by the service role only). Ten actions, all POST with a small JSON body:
 //   open:    the teaser for anyone: city figures, the suburbs and their sale counts, the areas that open as one, the header (a short-lived
 //            signed link to Tim's chosen clip and its still), the review, Tim's public contact and a form stamp. No address, price or
 //            photo of any sale.
@@ -8,6 +8,10 @@
 //            sign-up; this function then emails the person their own link (sendMail: logged in email_log) and records the send. A robot,
 //            or an address already sent three links today, is told it went and nothing is sent. The form's market update tick is passed
 //            as "wants" only: a tick typed into this anonymous form is never consent.
+//   text_signup: (078, onboarding/TEXT-SIGNUP-PLAN.md) the sale texts' own sign-up, from its page or the panel on the public report: name,
+//            mobile and suburbs, no email. The same bot guard, limits and spam answer as signup. One text goes (its link checks the number
+//            and opens the report). The page is told the same whatever the number: new, waiting, on or stopped, and never sooner than
+//            SIGNUP_MS, so neither the answer nor its speed says whether a number is known. Texts off, held or not set up: "off", nothing kept.
 //   report:  the whole report, with the person's own link (the token). The first open makes the person and the lead, or joins them
 //            to someone on record by the proven email only.
 //   photos:  short-lived signed links to the stored photos of up to 24 of the report's sales, and the suburb being looked at.
@@ -124,6 +128,8 @@ export type Deps = {
   repliesBudgetMs?: number;
   batchSize?: number;
   now?: () => number;
+  // (078) the shortest time a text sign-up's answer takes (SIGNUP_MS), so one that sent a text and one that didn't look alike. Tests: 0.
+  signupMs?: number;
 };
 
 // (071) each name at least 2 letters (letters counted, not characters: "Jo", "Ng", "O'Neill" pass; "J", "J." fail), as the page and
@@ -206,19 +212,34 @@ export function callEmail(p: any): { subject: string; html: string } {
 export function capEmail(): { subject: string; html: string } {
   return {
     subject: "Sales report: the day's sign-up limit was reached",
-    html: box(`<p>The Dunedin Sales Report has had 100 sign-ups in the last 24 hours, so new sign-ups are being turned away for now. People who try see "The report is very busy just now. Please try again later today."</p>
+    html: box(`<p>The Dunedin Sales Report has had 100 sign-ups in the last 24 hours (the emailed report and home sale texts together), so new sign-ups are being turned away for now. People who try are asked to try again later today.</p>
 <p>It opens again by itself as the day's sign-ups age. A busy day (a letterbox drop, a post that took off) can do this, and so can a robot.</p>
 <p>Nothing needs doing. If it keeps happening, ask for the limit to be looked at. This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
 
-// (071) Tim's one email of a day when the site's 50 texts a day is reached
-export function textsCapEmail(): { subject: string; html: string } {
+// (071) Tim's one email of a day when the day's limit of texts is reached. (078) The number is the database's own (report_texts_limit)
+export const TEXTS_LIMIT = 200;   // 078: only for an answer that carries no number
+const count = (v: unknown, or: number) => Number.isInteger(v) && (v as number) > 0 ? v as number : or;
+export function textsCapEmail(limit?: unknown): { subject: string; html: string } {
+  const n = count(limit, TEXTS_LIMIT);
   return {
     subject: "Sales report: the day's texts limit was reached",
-    html: box(`<p>The Dunedin Sales Report has sent 50 texts in the last 24 hours, so no more texts go out for now. People asking for texts see "Texts are very busy just now. Please try again tomorrow."</p>
+    html: box(`<p>The Dunedin Sales Report has sent ${n} texts in the last 24 hours, the most it sends in a day, so no more go out for now.</p>
+<p>New sign-ups for home sale texts are kept, and their first text goes in the morning. Someone asking for texts inside their report sees "Texts are very busy just now. Please try again tomorrow." If some of today's home sale texts were still to go, those people get them tomorrow.</p>
 <p>It opens again by itself as the day's texts age. Nothing needs doing. If it keeps happening, ask for the limit to be looked at. This email is sent once a day at most.</p>
+<p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
+  };
+}
+// (078) and his one email of a day when it is close: four fifths of the limit
+export function textsWarnEmail(used: unknown, limit?: unknown): { subject: string; html: string } {
+  const n = count(limit, TEXTS_LIMIT), u = count(used, Math.round(n * 4 / 5));
+  return {
+    subject: `Sales report: ${u} of the day's ${n} texts have gone`,
+    html: box(`<p>The Dunedin Sales Report has sent ${u} texts in the last 24 hours. The most it sends in a day is ${n}.</p>
+<p>At ${n}, new sign-ups for home sale texts are kept and get their first text in the morning, and you get one more email.</p>
+<p>Nothing needs doing. If you are putting the sale texts out to a lot of people, ask for the limit to be looked at. This email is sent once a day at most.</p>
 <p>Leads in your portal: <a href="${PORTAL_URL}">${PORTAL_URL}</a></p>`),
   };
 }
@@ -278,6 +299,7 @@ export const TEXT_FAILED = "We couldn't send the text just now. Please try again
 // (second review) a daily text the run had no time left to send: let go (its row says so), so the next run picks its sales up again
 export const RUN_LATER = "Not sent: the day's run ran out of time, so the next run sends it";
 export const REPLY_PAGES = 10;   // (second review) at most 10 pages of 100 replies a run
+export const SIGNUP_MS = 1500;   // 078
 export const REPLIES_BUDGET_MS = 50000;   // (fourth review) the replies read stops before 50 seconds (the cron waits 60)
 const SORRY = "Something went wrong. Please try again in a minute.";
 // a refusal from the database is a plain message for the person; anything else stays hidden
@@ -333,15 +355,29 @@ export function makeHandler(d: Deps) {
     if (!sent) await rpc("report_texts_replies_state", { p_state: "stale_unsent" });
     return sent;
   };
-  const tellTextsCap = async (to: unknown) => {
+  const tellTextsCap = async (a: any) => {
+    const to = a?.tim_email;
     if (typeof to !== "string" || !to) return;
-    const m = textsCapEmail();
-    try { await d.mail("sales_report_texts_cap", { to, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender */ }
+    const warn = a.tell === "warn", m = warn ? textsWarnEmail(a.used, a.limit) : textsCapEmail(a.limit);   // 078: the database's own numbers
+    try { await d.mail(warn ? "sales_report_texts_warn" : "sales_report_texts_cap", { to, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender */ }
+  };
+  // (078) after a text has gone: is this the 160th or the 200th of the day? The database says so once a day each
+  const tellTexts = async () => {
+    const { data } = await rpc("report_texts_tell", {});
+    if (data && data.tell_tim === true) await tellTextsCap(data);
+  };
+  // the site's cap of sign-ups reached: the first refusal of the day tells Tim (the database marks it, so the next ones don't)
+  const tellCap = async (a: any) => {
+    if (a?.tell_tim !== true || typeof a.tim_email !== "string" || !a.tim_email) return;
+    const m = capEmail();
+    try { await d.mail("sales_report_cap", { to: a.tim_email, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender; the refusal stands */ }
   };
   // the day's run: the database picks the texts (and the checks it owes), this sends them. (second review) In batches (sendMany: up to
   // 100 in one POST; without it, one at a time), each batch started only while its longest wait still ends inside the run's time; the
   // rest are let go (their rows say why, and their library marks are not moved), so the next run picks their sales up again, never
   // marked unknown.
+  // (078) first texts the day's limit held back come first in the list, and say so
+  const runPurpose = (q: any) => q.purpose === "report_first" ? "report_first" : "report_sold";
   const runTexts = async () => {
     const now = d.now || (() => Date.now()), t0 = now();
     const budget = d.runBudgetMs ?? 100000, wait = d.sendWaitMs ?? 15000, size = Math.max(1, Math.min(100, d.batchSize ?? 100));
@@ -359,17 +395,18 @@ export function makeHandler(d: Deps) {
       let rs: ("sent" | "failed" | "unknown" | null)[];
       if (d.texts && d.texts.sendMany) {
         let res: SendResult[] = [];
-        try { res = await d.texts.sendMany(part.map((q: any) => ({ to: String(q.to || ""), body: String(q.body || ""), purpose: "report_sold", ref_kind: "report_texts", log_id: q.log_id }))); } catch (_) { res = []; }
+        try { res = await d.texts.sendMany(part.map((q: any) => ({ to: String(q.to || ""), body: String(q.body || ""), purpose: runPurpose(q), ref_kind: "report_texts", log_id: q.log_id }))); } catch (_) { res = []; }
         rs = part.map((_: any, n: number) => { const r = res[n]; return r && r.ok === true ? "sent" : r && r.unknown === true ? "unknown" : "failed"; });
       } else {
         rs = [];
-        for (const q of part) rs.push(await sendQueued(q, "report_sold"));
+        for (const q of part) rs.push(await sendQueued(q, runPurpose(q)));
       }
       for (const r of rs) { if (r === "sent") sent++; else if (r === "unknown") unknown++; else failed++; }
     }
     const later = list.slice(k);
     await Promise.all(later.map((q: any) => rpc("text_log_result", { p_id: q.log_id, p_provider: null, p_error: RUN_LATER })));
-    if (data.tell_tim === true) await tellTextsCap(data.tim_email);
+    if (data.tell_tim === true) await tellTextsCap(data);
+    else if (list.length > later.length) await tellTexts();   // 078
     return { ok: true, on: true, held, hold: held ? data.hold ?? null : null, told_stale: toldStale, sent, failed, unknown, later: later.length, unchecked: Number(data.unchecked) || 0, proven: Number(data.proven) || 0, capped: data.tell_tim !== undefined };
   };
   // replies: each logged once; a stop is done in the database; a stop with more than the bare word, (sixth review) a stop matched only by
@@ -450,13 +487,13 @@ export function makeHandler(d: Deps) {
     let body: any = null; try { body = JSON.parse(text); } catch (_) { body = null; }
     if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Bad request" }, 400);
     const action = String(body.action || ""), net = reportNet(req);
-    if (!["open", "signup", "report", "photos", "more", "texts", "text_open", "texts_run", "texts_replies"].includes(action)) return json({ error: "Bad request" }, 400);
+    if (!["open", "signup", "report", "photos", "more", "texts", "text_open", "text_signup", "texts_run", "texts_replies"].includes(action)) return json({ error: "Bad request" }, 400);
 
     if (action === "open") {
       const { data, error } = await rpc("report_public_open", { p_net: net });
       if (error || !data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) return json({ ok: false, reason: data.reason === "busy_network" ? "busy_network" : "error" });
-      return json(Object.assign({}, data, { look: await lookOut(data.look) }));
+      return json(Object.assign({}, data, { look: await lookOut(data.look) }, data.texts ? { texts: textsOut(data.texts) } : {}));   // 078: whether texts are on (texting set up here too), and the words to ask with
     }
 
     if (action === "signup") {
@@ -475,11 +512,7 @@ export function makeHandler(d: Deps) {
       const { data, error } = await rpc("report_public_signup", { p, p_net: net, p_spam: spam, p_wide: wide || null });
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
       if (!data || data.ok !== true) {
-        // the site's cap reached: the first refusal of the day tells Tim (the database marks it, so the next ones don't)
-        if (data?.tell_tim === true && typeof data.tim_email === "string" && data.tim_email) {
-          const m = capEmail();
-          try { await d.mail("sales_report_cap", { to: data.tim_email, subject: m.subject, html: m.html }); } catch (_) { /* logged by the sender; the refusal stands */ }
-        }
+        await tellCap(data);
         return json({ ok: false, reason: REASONS.includes(data?.reason) ? data.reason : "busy_site" });
       }
       if (data.send !== true) return json({ ok: true });   // spam, or three links today already: nothing more is said
@@ -489,6 +522,32 @@ export function makeHandler(d: Deps) {
       await rpc("report_public_mailed", { p_id: data.id, p_kind: "link", p_error: mailError });   // the sign-up is kept either way
       if (mailError) return json({ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." });
       return json({ ok: true });   // never the token: only the email has it
+    }
+
+    // (078) the sale texts' own sign-up
+    if (action === "text_signup") {
+      const t0 = Date.now(), spam = typeof body.website === "string" && body.website.trim() !== "";
+      if (!spam && (!nameFull(str(body.first_name, 100)) || !nameFull(str(body.last_name, 100)))) return json({ ok: false, error: NAME_SHORT }, 400);
+      if (!textsReady()) return json({ ok: false, reason: "off" });
+      const p = {
+        first_name: str(body.first_name, 100), last_name: str(body.last_name, 100), mobile: str(body.mobile, 40),
+        suburbs: Array.isArray(body.suburbs) ? body.suburbs.slice(0, 201).map((x: unknown) => str(x, 120)) : [],
+        via: body.via === "print" ? "print" : "online", panel: body.panel === true ? "true" : "false", tag: str(body.tag, 40), stamp: str(body.stamp, 60),
+      };
+      const { data, error } = await rpc("report_public_text_signup", { p, p_net: net, p_spam: spam, p_wide: reportWide(req) || null });
+      if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
+      if (!data || data.ok !== true) {
+        await tellCap(data);
+        return json({ ok: false, reason: data?.reason === "off" ? "off" : REASONS.includes(data?.reason) ? data.reason : "error" });
+      }
+      const send = data.send && typeof data.send === "object" ? data.send : null;
+      const sent = await sendQueued(send, send?.purpose === "report_again" ? "report_again" : "report_first");
+      if (data.tell_tim === true) await tellTextsCap(data);
+      else if (sent) await tellTexts();
+      if (sent === "failed") return json({ ok: false, error: TEXT_FAILED });
+      const left = (d.signupMs ?? SIGNUP_MS) - (Date.now() - t0);
+      if (left > 0) await new Promise((r) => setTimeout(r, left));
+      return json({ ok: true, later: data.later === true });   // the same words whatever the number: never the token, and never whether it is known
     }
 
     // (071) a code from a text: the person's own link back, and the number checked
@@ -538,10 +597,11 @@ export function makeHandler(d: Deps) {
       if (error) return json({ ok: false, error: plain(error.message || "") }, 400);
       if (!data) return json({ ok: false, reason: "error" });
       if (data.ok !== true) {
-        if (data.tell_tim === true) await tellTextsCap(data.tim_email);
+        if (data.tell_tim === true) await tellTextsCap(data);
         return json({ ok: false, reason: TEXT_REASONS.includes(data.reason) ? data.reason : "closed" });
       }
       const sent = await sendQueued(data.send, "report_first");   // unknown (a timeout): shown as texted, never sent again by itself
+      if (sent) await tellTexts();   // 078
       const texts = textsOut(data.texts);
       if (sent === "failed") return json({ ok: false, error: TEXT_FAILED, texts: Object.assign(texts, { texted: false }) });   // (second review) as a reload says it
       // (second review) a number this request has texted before: no second text; the page asks them to tap the link in that text
@@ -580,7 +640,7 @@ export function makeHandler(d: Deps) {
         if (c.data.ok !== true) return json({ ok: false, reason: REASONS.includes(c.data.reason) ? c.data.reason : "closed" });
         call = c.data;
         // (fifth review) the site's texts cap reached by this call's text: the day's first refusal tells Tim (the database marks it once)
-        if (call.tell_tim === true) await tellTextsCap(call.tim_email);
+        if (call.tell_tim === true) await tellTextsCap(call);
         if (!call.mobile) return json({ ok: false, error: "Please add your mobile number, so Tim can call you" }, 400);
       }
       const { data, error } = await rpc("report_public_more", { p_token: token, p_net: net, p });
@@ -589,7 +649,7 @@ export function makeHandler(d: Deps) {
       if (error) { await unsent(); return json({ ok: false, error: plain(error.message || "") }, 400); }
       if (!data) { await unsent(); return json({ ok: false, reason: "error" }); }
       if (data.ok !== true) { await unsent(); return json({ ok: false, reason: REASONS.includes(data.reason) ? data.reason : "closed" }); }
-      if (call) await sendQueued(call.send, "report_call");   // 071
+      if (call && await sendQueued(call.send, "report_call")) await tellTexts();   // 071, 078
       if (data.call_new === true) {
         let mailError: string | null = null;
         const to = typeof data.tim_email === "string" ? data.tim_email : "";
