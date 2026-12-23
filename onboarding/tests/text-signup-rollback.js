@@ -5,6 +5,9 @@
 // For the local stand-in only, the older jobs' own whole rollback tests with 078 on top, so every rule they settled is proven to hold:
 //   node onboarding/tests/text-signup-rollback.js --all-of-071 > <file>.sql   (before 071: 071, 076, 077 and 078 inside the block)
 //   node onboarding/tests/text-signup-rollback.js --all-of-077 > <file>.sql   (before 077: 077 and 078 inside the block)
+//   node onboarding/tests/text-signup-rollback.js --since-068 [--without-078] > <file>.sql   (before 068, with tests/sales-texts-standin.sql
+//   run; --since-069 the same, before 069)   068's or 069's own test with every later migration of the report inside the block. The later
+//   jobs changed some of what they expected, so the proof is that the output with 078 is the same, line for line, as without it.
 // Only words 078 changes are swapped. (Named .js, not .test.js, so run-all.js doesn't run it.)
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const mig = n => fs.readFileSync(path.join(__dirname, '..', 'migrations', n + '.sql'), 'utf8').split('\n').filter(l => !/^\s*--/.test(l)).join('\n').trim().replace(/;\s*$/, '').replace(/^select cron\./gm, 'perform cron.');
@@ -36,6 +39,10 @@ if (process.argv.includes('--all-of-071')) {
   swap("p.proname <> all(six || 'report_text_sold'::text)", `p.proname <> all(six || 'report_text_sold'::text || array[${quoted(CHANGED)}])`);
   swap('p.proname <> all(six || fresh)', `p.proname <> all(six || fresh || array[${quoted(NEW.concat(CHANGED))}])`);
   process.stdout.write(t);
+} else if (process.argv.includes('--since-068') || process.argv.includes('--since-069')) {
+  const first = process.argv.includes('--since-068');
+  const all = ['068_sales_report', '069_report_follow_up', '071_sales_texts', '076_settings_where', '077_texts_suburbs', '078_text_signup'].slice(first ? 0 : 1, process.argv.includes('--without-078') ? -1 : undefined);
+  process.stdout.write(read(first ? 'sales-report-rollback.sql' : 'report-follow-up-rollback.sql').replace('$mig$__MIGRATION__$mig$', () => all.map(mig).join(';\n')));
 } else {
   process.stdout.write(read('text-signup-rollback.sql').replace('__MD5S__', () => MD5S).replace('$mig$__MIGRATION__$mig$', () => m));
 }

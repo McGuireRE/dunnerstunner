@@ -31,10 +31,10 @@
 -- LOCK ORDER (071's, with one more in front): the number's advisory lock (report-text-signup:<number>), then the sign-up row, the advisory
 -- lock report-texts:<sign-up>, the request rows, the log rows, and the day's limit (report-text-cap) last. The sign-up form never waits for
 -- a row: one held just now is being opened or sent, and is left to that.
--- Undo: first delete nothing. Put back the thirteen functions above from 068, 069, 071 and 077 (077 has the newest of report_public_texts,
--- report_texts_run and agent_report_signups; 071 the rest it changed), drop the ones new here, and leave the columns. Sign-ups with no
--- email must be left as they are: 071's and 077's functions read them without error except report_signup_join, which would refuse one
--- opened for the first time ("No person"), so turn texts off first if any are waiting. The not null on email can only come back once none are left.
+-- Undo: put back the thirteen functions above from the last migration that wrote each (077: report_public_texts, report_texts_run,
+-- agent_report_signups; 071: report_public_signup, report_public_report, report_text_cap, report_text_proven, text_log_result; 069:
+-- agent_report_relab_tick; 068: the rest), then drop the ones new here. Leave the columns, the checks and every row: a sign-up with no
+-- email still opens under the older functions (tried on the stand-in). Email can only be made not null again once none has none.
 
 alter table public.report_signups add column if not exists way_in text not null default 'report';
 alter table public.report_signups drop constraint if exists report_signups_way_in_check;

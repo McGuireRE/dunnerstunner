@@ -1731,7 +1731,7 @@ seven of 073's functions replaced with the same arguments and grants. `agent_set
 Tests: tests/timeline2-rollback.js/.sql (the live practice run reads tests/timeline2-practice.sql, built from it),
 tests/timeline-second.test.js (the functions against the mock), tests/timeline2-standin.sql (agent_set_stage, agent_end_agency, appraisal_expires_at and email_log for the stand-in).
 
-## 076_settings_where.sql (Five settings updates that now say which row, 23 December 2026; written and tested on the local stand-in to 071 only, NOT applied)
+## 076_settings_where.sql (Five settings updates that now say which row, 23 December 2026; applied to live 23 December 2026)
 Functions only, no table, column or stored row. 075 is another job's. Supabase loads the safeupdate extension for every call through the
 site's API: an UPDATE or DELETE with no WHERE is refused there ("UPDATE requires a WHERE clause"), inside a security definer function
 too, but not in the SQL editor, a migration or a practice run. `report_texts_replies_state` (071, 'clean' and 'starved'),
@@ -1741,7 +1741,7 @@ the three offer settings save. RULE: every UPDATE and DELETE in a function has a
 Tests: tests/sql-where.test.js (every function's newest body), tests/settings-where-rollback.js/.sql (the live practice run reads
 tests/settings-where-practice.sql, built from it).
 
-## 077_texts_suburbs.sql (Sale alert texts: a confirmation first, no price, several suburbs, 23 December 2026; written and tested on the local stand-in to 071 and 076 only, NOT applied)
+## 077_texts_suburbs.sql (Sale alert texts: a confirmation first, no price, several suburbs, 23 December 2026; applied to live 23 December 2026, 8:36pm NZDT, version 20261223073118)
 - `report_texts.suburbs text[]`: every suburb entry chosen, in order; `suburb` stays and is always the first (check `report_texts_suburbs_check`
   keeps them in step: write both). Both may hold an area's whole name (120). `text_log.lands`: the suburb a text's link opens the report on.
 - New, called only by other functions: `report_text_subs_all`, `report_text_hit`, `report_text_names`, `report_text_confirm` (the first text: the
@@ -1756,3 +1756,28 @@ tests/settings-where-practice.sql, built from it).
   second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
+
+## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email, 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
+- `report_signups.way_in`: `report` (the emailed report, every sign-up before 078), `texts_page` (/sale-texts/), `texts_panel` (the panel on
+  the public report). `via` (print, online) is as it was. `report_signups.email` MAY BE EMPTY, only with a mobile and one of the two new ways
+  in (check `report_signups_reach_check`): every reader must allow for none. One such sign-up a mobile (`report_signups_mobile_no_email`).
+- `report_public_text_signup` (service role only; the door's `text_signup`): the guards, the sign-up, its 'sold' request (waiting) and the
+  first text (077's `report_text_confirm`), in one step. An anonymous form never changes anything on record and its answer is the same for
+  every number: the table at the top of the migration says what happens for a new, waiting, on or stopped number. A number already on gets
+  at most one text a day with its own link (`report_text_already`, purpose `report_again`; `text_log_result` leaves the request alone for it).
+- The first open (`report_signup_join`) with no email always makes a NEW person with the checked mobile and asks "Same person?"
+  (`lead_possible_same`). The lead's `came_from` is `Dunedin sales report, sale texts page` or `..., sale texts panel` (then `, printed QR
+  code`, then the tag in brackets): it must keep starting `Dunedin sales report`, which agent_leads, the trail and the portal look for.
+  After a "Same person", the record kept is found by the proven email, or the proven mobile when there is none (`report_signup_reach`).
+- The day's limit: `report_texts_limit()` = 200 in 24 hours, the only place it is written. `report_text_cap(window)` asks it; the morning's
+  run asks over 23 and a half hours, so yesterday's run never counts against today's. `report_texts_tell` (service role only; the door asks
+  after it sends) tells Tim once a day at 160 (mark `report_text_warn`) and once at 200 (`report_text_cap`, shared with the first refusal).
+- Over the limit a sign-up is kept and `report_texts_run` sends its first text before that day's sale texts (`purpose: report_first` in its
+  answer). `report_text_first` starts its clocks (`asked_at` 7 days, `last_sent_at` 30 days) when the text is queued.
+- 068's, 071's and 077's checks are shared, moved out word for word: `report_signup_guard`, `report_names_check`, `report_tag_clean`,
+  `report_text_pick`. The site's 100 sign-ups a day (068) counts both ways in together.
+- LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
+  rows, then `report-text-cap` last. The form never waits for a sign-up or request row.
+Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
+`--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
+tests/text-signup.test.js, text-signup-fn.test.js.
