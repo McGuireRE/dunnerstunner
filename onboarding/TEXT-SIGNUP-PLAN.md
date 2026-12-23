@@ -7,11 +7,11 @@ Tim's words: 8:25pm "make this an onboarding process of its very own ... stand i
 people"; 8:26pm "I also do want that same panel inviting people to do it via the web page as well"; 8:32pm "1-6 as
 recommended. Build it". That is a build only: his "ready" (practice run) and "put it live" are still to come.
 
-**Start only when 077 is live and checked.** Live is read only for every builder and reviewer.
+Live is read only for every builder and reviewer.
 
 ## What he agreed
 
-1. Name and mobile, no email. 2. The text's link also opens the full report. 3. dunnerstunner.co.nz/texts.
+1. Name and mobile, no email. 2. (Replaced, see "Second part" below.) 3. dunnerstunner.co.nz/texts.
 4. A front page button, and the panel on the public sales report as well as inside it. 5. 200 texts a day, not 50.
 6. Built before job 2(b).
 
@@ -20,8 +20,8 @@ recommended. Build it". That is a build only: his "ready" (practice run) and "pu
 1. The page (or the panel): suburbs (077's picker), first and last name, NZ mobile, the consent words. Hidden field and
    form stamp as the report's form has.
 2. One text: 077's report_text_confirm, unchanged. The page says "Check your phone".
-3. The tap: the number is checked, texts are on, the report opens with "Texts on for ..." at the top. The person and
-   lead are made here, never before.
+3. The tap: the number is checked and texts are on. The person and lead are made here, never before. What opens is in
+   "Second part" below.
 4. Daily sale texts, STOP, change suburbs and stop: as 071 and 077, nothing new.
 
 ## Database (the next free migration number; additive; full review, practice run)
@@ -77,3 +77,51 @@ Tim has the lead open); the practice block. No test sends a text or an email. Wh
 
 The texted code for the report, Save my contact, a market update yes, adding an email later, and STOP by type of text.
 The texted code should reuse this job's number check.
+
+# Second part: one home per link, then "see more" for an email
+
+Tim, 23 Dec 2026, 9:03pm to 9:04pm (spoken): "I'd like to have the text message bring up a specific property when the link is
+tapped. And nothing more. And then an offer of, do you want to see a complete sales report for the suburb? And that's when
+their email goes in." ... "every time they click through, they should be asked, would you like to be able to see more?" ...
+"I don't want to be giving away the whole report without having their details. And I'd like to make sure that I've married up
+their name and texts and emails all into one profile." Drawing: https://claude.ai/artifact/DHZgph2hR46JrRZef65Egz (project files
+text-signup/drawing-2/page/). His answer to its seven questions, 24 Dec 2026, 7:15am: "Yes to all seven".
+
+## What he agreed
+
+1. A text covering several sales: one home in full (the first one named in the text). The others by address only.
+2. The price shows on that one home's page.
+3. The full report arrives by email, so the email is proven by opening it.
+4. A match on mobile alone, or a second record that already exists, asks "Same person?". Nothing joins those by itself.
+5 and 7. The address questions are a second job. Not built here.
+6. A small "Ask Tim for a free appraisal" line on the early pages.
+
+## Rules
+
+- **The database holds the wall, not the page.** A sign-up with no proven email gets no report rows, no price and no photo
+  except for the one home of a text that was sent to it. The other homes in that text come back as addresses only. Test
+  every door action with such a sign-up's link, not only the one the page calls.
+- Every sale text's link, for every reader, opens the one-home page. The home is read from the text's own log row
+  (text_log.sale_ids). For someone whose email is proven, "Yes, show me more" opens their report at once, on that suburb.
+- The first text's link (and "already on") opens "Your texts are on", with change suburbs, stop, and "see more".
+- An older text with no homes in its log row, or a home since left out or gone, opens the "texts are on" page kindly.
+- A reload of the one-home page shows the same home. The code never stays in the address bar.
+- The email step: one field. The name and mobile are already known. It sends the report's usual email and says "Check
+  your email". The sign-up's email is set only when that link is opened. The same answer is given whether or not the
+  email is already known here. 068's limits on emails sent to one address and from one sign-up apply.
+- One profile: opening that link puts the email on the same sign-up, person and lead as the mobile, with texts still on.
+  When the email already belongs to another sign-up or person, the reader gets their report, nothing of the other
+  record's is shown on the phone, and Tim is asked "Same person?" through the existing question.
+- A device that keeps a no-email link and opens /sales-report/ sees the "texts are on" page with "see more", not an error.
+- The appraisal line, for someone known: the existing "Ask Tim to call me" (same records, same email to Tim), one tap with
+  their checked mobile. On the public sign-up page, where nobody is known yet: whatever public way to reach Tim exists
+  now. No new table and no new kind of request.
+
+## Words
+
+- Sale text, one home: "Just sold in Roslyn: 12 Sample Street. See the home and its price: (link) Tim McGuire, McGuire
+  Real Estate. Reply STOP to end." Several: the same start as 077, then "See the first one and its price: (link)".
+- The offer line on the page and panel: "A short text when a home sells in the suburbs you choose, with a link to see the
+  home and its price." The privacy line, the "already on" text and anything else that promises the report with the text
+  must change to match.
+- Never a price in a text. The first text is unchanged.
