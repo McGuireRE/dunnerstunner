@@ -894,7 +894,8 @@ window.TXF = (function () {
   // (071) a NZ mobile, as the door and the database read one: 02x with 7 to 9 more digits, or +642...
   const nzMobile = v => { const d = String(v).replace(/[ ().-]/g, ''); return /^[0-9 +().-]{1,20}$/.test(String(v)) && (/^02[0-9]{7,9}$/.test(d) || /^\+642[0-9]{7,9}$/.test(d)); };
   const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
-  const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
+  const OLD_DOOR = 'Bad request';   // (078) what a door that doesn't have an action yet answers (this page can be up before it): never said to anyone
+  const sorry = j => j && j.error && j.error !== OLD_DOOR ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
     off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
     texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
@@ -980,7 +981,7 @@ window.TXF = (function () {
         <div class="ask" id="suAsk" hidden><p id="suQ"></p><div class="row"><button class="btn ghost" type="button" id="suFix">Fix my name</button><button class="btn" type="button" id="suYes">Yes, that's my name</button></div></div>
         <button class="btn" type="submit" id="suGo" style="width:100%;margin-top:14px">${esc(o.ask.button)}</button>
         <p class="fine">${esc(o.ask.words)}</p>
-        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts and to follow up about them. Each text has a link to the home and its price.</p></form>`;
+        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts, and may call you to follow up. Each text has a link to the home and its price.</p></form>`;
       p.wire((next, open) => { S.pick = next; S.open = open; S.touched = true; form(); }, keep);
       $('suForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
       $('suFix').addEventListener('click', () => { $('suAsk').hidden = true; $('suFn').focus(); });
@@ -1004,19 +1005,20 @@ window.TXF = (function () {
       go.disabled = true; go.textContent = 'Sending…'; box.querySelectorAll('#suForm input, #suForm button').forEach(b => { b.disabled = true; });
       const j = await call({ action: 'text_signup', first_name: v.first, last_name: v.last, mobile: v.mobile, suburbs: picked, via, tag, panel: !!o.panel, stamp: await freshStamp(), website: web });
       if (j && j.ok === true) { S.done = { first: v.first, mobile: v.mobile, pick: picked, later: j.later === true }; done(); return; }
-      if (j && j.reason === 'off' && o.off) return o.off();
+      if (j && (j.reason === 'off' || j.error === OLD_DOOR) && o.off) return o.off();
       form(j && j.reason === 'busy_site' ? 'We\'re very busy just now. Please try again later today.' : sorry(j));
     }
     // the same words whatever the number (new, waiting, on already, or stopped), so the page never says whether a number is known. The last
-    // line is there for everyone too: it is what helps someone who has stopped the texts, and tells a stranger nothing.
+    // line is there for everyone too: it helps someone whose number gets no new text (signed up lately: a first text's link works for 30 days,
+    // and another is not always sent; or stopped: none is ever sent, and no earlier link works), and tells a stranger nothing.
     function done() {
       const d = S.done, H = o.panel ? 'h2' : 'h1';
       if (o.sent) o.sent(true);
       box.innerHTML = `<div id="suDone" role="status"><${H} tabindex="-1" id="suDoneH">${d.later ? 'Your text is on its way, ' + esc(d.first) : 'Check your phone, ' + esc(d.first)}</${H}>
-        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours goes to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `We've texted <b>${esc(d.mobile)}</b>. Tap the link in the text to turn your texts on.`}</p>
+        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours goes to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `A text is on its way to <b>${esc(d.mobile)}</b>. Tap the link in it to turn your texts on.`}</p>
         <div class="card"><p><b>Your suburbs:</b> ${esc(andList(d.pick))}</p><p class="small">Nothing more is sent until you tap it.${d.later ? '' : ' It can take a minute or two.'}</p>
         <button class="btn ghost" type="button" id="suChange">Change my number</button></div>
-        <p class="small" style="margin:14px 0 0">Nothing there? Check the number is right. If you've stopped our texts before, none will come: ${tel} to turn them back on.</p></div>`;
+        <p class="small" style="margin:14px 0 0">Nothing there? Check the number is right. If you signed up in the last 30 days, the link in that text still works, and another may not come. If you've stopped our texts, none will come and that link is off: ${tel} to turn them back on.</p></div>`;
       $('suChange').addEventListener('click', () => { S.done = null; form(); if (o.sent) o.sent(false); $('txMo').focus(); });
       $('suDoneH').focus();
     }
@@ -1169,7 +1171,7 @@ window.TXF = (function () {
     <section class="band alt" id="wallBand"><div class="wrap"><div class="wall" id="wall"></div><div class="wall txt" id="txPanel" hidden></div></div></section>`;
     wireFind();
     const T = D.texts || {};
-    if (T.on === true && T.ask && T.ask.button && E.length && !kept.get()) {
+    if (T.on === true && T.signup === true && T.ask && T.ask.button && E.length && !kept.get()) {
       panel = X.signup($('txPanel'), { E, ask: T.ask, panel: true, contact: (D.look || {}).contact, off: () => { panel = null; $('txPanel').innerHTML = `<p class="err" role="alert">${esc(X.PAUSED)}</p><p style="margin:0">The emailed report above is still open to you.</p>`; } });
       $('txPanel').hidden = false;
     }
@@ -1366,8 +1368,8 @@ window.TXF = (function () {
     if (failed && !msg) msg = TX_RETRY;
     const had = txHas(T);   // (second review) one with no sale left in the year stays chosen until they take it off
     const pick = txPick || (had.length ? had : cur ? [cur.name] : []), PK = X.picker(E, pick, txList), select = PK.html;
-    const ask = (more) => `${select}
-      <label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(txMob != null ? txMob : T.mobile || '')}">
+    const own = T.hidden === true, ask = (more) => `${select}
+      ${own ? '<p class="small" id="txOwn">Texts go to the mobile that signed up. To change it, open the link in one of our texts on that phone.</p>' : `<label class="f" for="txMo">Your mobile</label><input class="t" id="txMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(txMob != null ? txMob : T.mobile || '')}">`}
       ${more || ''}<p class="err" id="txErr" role="alert"${msg ? '' : ' hidden'}>${esc(msg || '')}</p>
       <div class="row"><button class="btn" type="button" id="txGo">${esc(A.button)}</button></div>
       <p class="fine">${esc(A.words)}</p>`;
@@ -1381,7 +1383,7 @@ window.TXF = (function () {
         <p class="fine">${esc(A.words)}</p>`;
     } else if (st === 'waiting' && !txEdit && !failed) {
       inner = `<p class="ok" role="status">${txAlready ? esc(TX_AGAIN) : 'We\'ve texted you. Tap the link in the text to turn it on.'}</p>${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
-        <p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>`;
+        ${own ? '' : '<p class="small">Not the right number? <button class="linkbtn" type="button" id="txAgain">Use a different number</button></p>'}`;
     } else {
       inner = (st === 'stopped' ? `<p class="small" role="status">${T.number_stopped ? 'That number has asked us to stop texting it.' : 'Texts are off.'}</p>` : `<p>${esc(A.line)}</p>`) + ask();
     }
@@ -1402,8 +1404,8 @@ window.TXF = (function () {
     const chosen = () => { keepMo(); txPick = pick; return { suburb: pick[0], suburbs: pick }; };
     if ($('txGo')) $('txGo').addEventListener('click', () => {
       if (!some()) return;
-      const mo = $('txMo').value.trim();
-      if (!nzMobile(mo)) { const e = $('txErr'); e.textContent = MOBILE_BAD; e.hidden = false; $('txMo').focus(); return; }
+      const mo = own ? '' : $('txMo').value.trim();
+      if (!own && !nzMobile(mo)) { const e = $('txErr'); e.textContent = MOBILE_BAD; e.hidden = false; $('txMo').focus(); return; }
       go(Object.assign(chosen(), { mobile: mo }), $('txGo'));
     });
     if ($('txSave')) $('txSave').addEventListener('click', () => { if (some()) go(Object.assign(chosen(), { mobile: '' }), $('txSave')); });
@@ -1457,7 +1459,7 @@ window.TXF = (function () {
     };
     if ($('callMe')) $('callMe').addEventListener('click', () => {
       const T = D.texts || {};
-      if (T.call_checked === true) return callGo();
+      if (T.call_checked === true || T.hidden === true) return callGo();   // 078: hidden, a mobile typed here is not looked at
       $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${esc(privacyName.split(' ')[0])} can call you</label>
         <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.call_mobile || T.mobile || '')}">
         ${T.on === true && T.ask && T.ask.call_words ? `<p class="fine" id="callWords">${esc(T.ask.call_words)}</p>` : ''}
@@ -1520,7 +1522,7 @@ window.TXF = (function () {
         <p class="err" id="mailErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="mailGo">Email me the report</button><p class="fine">Your link arrives by email. We already have your name and mobile.</p></form>`;
       document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     } else if (view === 'sent') {
-      html = `<div role="status"><h1 tabindex="-1">Check your email${name}</h1><p class="lede">We've sent your link${o.em ? ` to <b>${esc(o.em)}</b>` : ''}. It opens the full report on any device, and it keeps working, so you can come back any time.</p></div>
+      html = `<div role="status"><h1 tabindex="-1">Check your email${name}</h1><p class="lede">Your link is on its way${o.em ? ` to <b>${esc(o.em)}</b>` : ''}. It opens the full report on any device, and it keeps working, so you can come back any time.</p></div>
         <p class="small" style="margin:12px 0 0">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
         <div class="row">${o.em ? '<button class="btn ghost" type="button" id="mailAgain">Send it again</button>' : ''}<button class="btn ghost" type="button" id="mailOther">Use a different email</button></div><p class="small" id="mailMsg" role="status" style="margin:10px 0 0"></p>`;
       document.title = 'Check your email · McGuire Real Estate';
@@ -1576,7 +1578,7 @@ window.TXF = (function () {
       $('mailAgain').disabled = true;
       const j = await call({ action: 'text_email', token, email: o.em });
       if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
-      if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'Sent again.' : sorry(j);
+      if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'On its way again.' : sorry(j);
     });
     if ($('mailOther')) $('mailOther').addEventListener('click', () => { place({ s: here().s || undefined, v: 'email' }); early('email', { em: o.em, focus: true }); });
     if (o.focus) { window.scrollTo(0, 0); const h = $('own').querySelector('h1[tabindex]'); if (h) h.focus({ preventScroll: true }); }
@@ -1585,7 +1587,7 @@ window.TXF = (function () {
   function homeTile(x) {
     const urls = P[x.id];
     return `<article class="tile" id="oneHome">${x.ph && urls && urls.length ? `<button type="button" class="ph" data-id="${esc(x.id)}" aria-label="${esc('See the ' + plural(urls.length, 'photo', 'photos') + ' of ' + x.a)}"><img src="${esc(urls[0])}" alt="${esc(x.a)}"></button>`
-      : x.ph && !urls ? '<div class="ph none">Loading the photo…</div>' : '<div class="ph none">No photo</div>'}<div class="in"><h1>${esc(x.a)}, ${esc(x.s)}</h1><div class="p">${money(x.p)}</div><div class="small">Sold ${esc(date(x.d))}${urls && urls.length > 1 ? ' · ' + urls.length + ' photos' : ''}</div>
+      : x.ph && !urls ? '<div class="ph none">Loading the photo…</div>' : '<div class="ph none">No photo</div>'}<div class="in"><h1 tabindex="-1">${esc(x.a)}, ${esc(x.s)}</h1><div class="p">${money(x.p)}</div><div class="small">Sold ${esc(date(x.d))}${urls && urls.length > 1 ? ' · ' + urls.length + ' photos' : ''}</div>
       <dl><dt>Bedrooms</dt><dd>${x.b ?? 'n/a'}</dd><dt>Floor</dt><dd>${x.f ? Math.round(x.f) + ' m²' : 'n/a'}</dd><dt>Land</dt><dd>${land(x.l)}</dd><dt>Time to sell</dt><dd>${x.t != null ? plural(x.t, 'day', 'days') : 'n/a'}</dd></dl></div></article>`;
   }
   async function homePhoto() {
@@ -1594,7 +1596,9 @@ window.TXF = (function () {
     askedPhotos.add(h.id);
     const j = await call({ action: 'photos', token, ids: h.ph ? [h.id] : [], suburb: slug(inSub() || h.s) });
     P[h.id] = j && j.ok === true && j.photos && Array.isArray(j.photos[h.id]) ? j.photos[h.id] : [];
-    if ($('oneHome')) $('oneHome').outerHTML = homeTile(h);
+    if (!$('oneHome')) return;
+    const at = $('oneHome').contains(document.activeElement);   // the heading, after Back: kept on it as the photo arrives
+    $('oneHome').outerHTML = homeTile(h); if (at) $('oneHome').querySelector('h1').focus({ preventScroll: true });
   }
   function seeMore() {
     if (Y.open) { showReport(true); return; }
@@ -1682,15 +1686,18 @@ window.TXF = (function () {
     const st = here();
     if (st.s || st.v) {
       if (!Y) { document.body.classList.add('early'); main.innerHTML = '<div class="band"><div class="wrap busy">Loading…</div></div>'; start(); return; }
-      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em });
+      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });   // a screen reader is taken to the page's heading, as on the way there
     } else if (mode === 'early') location.reload();   // forward to the report again
   });
-  const TX_OLD = 'That text link has expired. Ask for your report below and it comes straight to your email.';
+  const TX_OLD = 'That text link isn\'t working any more. Ask for your report below and it comes straight to your email.';
   async function open(note) {
     const j = await call({ action: 'open' });
     if (!j || j.ok !== true) { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; return; }
     D = j; X.setStamp(j.stamp); look(j.look);
-    if (note === TX_OLD && D.texts && D.texts.on === true) note += ' For home sale texts, sign up again under it.';
+    if (note === TX_OLD && D.texts && D.texts.on === true) {
+      const c = (D.look || {}).contact || {}, nm = String(c.name || 'Tim').split(' ')[0];
+      note += (D.texts.signup === true ? ' For home sale texts, sign up under it.' : '') + ' If you\'ve stopped our texts, signing up won\'t turn them back on: ' + (c.phone ? 'call or text ' + nm + ' on ' + c.phone : 'get in touch with ' + nm) + '.';
+    }
     teaser(note); route(true);
   }
   (function () { const pin = $('pin'), hd = document.querySelector('header.top'); if (!pin || !hd || !('IntersectionObserver' in window)) return;

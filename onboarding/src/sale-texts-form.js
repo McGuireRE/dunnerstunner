@@ -37,7 +37,8 @@ window.TXF = (function () {
   // (071) a NZ mobile, as the door and the database read one: 02x with 7 to 9 more digits, or +642...
   const nzMobile = v => { const d = String(v).replace(/[ ().-]/g, ''); return /^[0-9 +().-]{1,20}$/.test(String(v)) && (/^02[0-9]{7,9}$/.test(d) || /^\+642[0-9]{7,9}$/.test(d)); };
   const MOBILE_BAD = 'Please check your mobile number (a New Zealand mobile, for example 021 123 4567)';
-  const sorry = j => j && j.error ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
+  const OLD_DOOR = 'Bad request';   // (078) what a door that doesn't have an action yet answers (this page can be up before it): never said to anyone
+  const sorry = j => j && j.error && j.error !== OLD_DOOR ? j.error : ({ error: 'Something went wrong. Please try again.', busy_network: 'There have been a lot of requests from your network just now. Please try again in a few minutes.',
     busy_site: 'The report is very busy just now. Please try again later today.',
     off: 'Texts are not available just now.', too_many_emails: 'That\'s the most we send in a day. Check your inbox and your spam folder, or try again tomorrow.', too_many_texts: 'That is a lot of changes for one day. Please try again tomorrow.',
     texted_today: 'We can only text a number once a day. Please try again tomorrow.', number_stopped: 'That number has asked us to stop texting it.', busy_texts: 'Texts are very busy just now. Please try again tomorrow.', busy: 'That didn\'t go through because it was busy for a moment. Please try again.', network: 'We couldn\'t reach the report. Check your connection and try again.' }[j && j.reason] || 'Something went wrong. Please try again in a minute.');
@@ -123,7 +124,7 @@ window.TXF = (function () {
         <div class="ask" id="suAsk" hidden><p id="suQ"></p><div class="row"><button class="btn ghost" type="button" id="suFix">Fix my name</button><button class="btn" type="button" id="suYes">Yes, that's my name</button></div></div>
         <button class="btn" type="submit" id="suGo" style="width:100%;margin-top:14px">${esc(o.ask.button)}</button>
         <p class="fine">${esc(o.ask.words)}</p>
-        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts and to follow up about them. Each text has a link to the home and its price.</p></form>`;
+        <p class="fine">${esc(tim)} at McGuire Real Estate keeps your details to send you these texts, and may call you to follow up. Each text has a link to the home and its price.</p></form>`;
       p.wire((next, open) => { S.pick = next; S.open = open; S.touched = true; form(); }, keep);
       $('suForm').addEventListener('submit', ev => { ev.preventDefault(); send(); });
       $('suFix').addEventListener('click', () => { $('suAsk').hidden = true; $('suFn').focus(); });
@@ -147,19 +148,20 @@ window.TXF = (function () {
       go.disabled = true; go.textContent = 'Sending…'; box.querySelectorAll('#suForm input, #suForm button').forEach(b => { b.disabled = true; });
       const j = await call({ action: 'text_signup', first_name: v.first, last_name: v.last, mobile: v.mobile, suburbs: picked, via, tag, panel: !!o.panel, stamp: await freshStamp(), website: web });
       if (j && j.ok === true) { S.done = { first: v.first, mobile: v.mobile, pick: picked, later: j.later === true }; done(); return; }
-      if (j && j.reason === 'off' && o.off) return o.off();
+      if (j && (j.reason === 'off' || j.error === OLD_DOOR) && o.off) return o.off();
       form(j && j.reason === 'busy_site' ? 'We\'re very busy just now. Please try again later today.' : sorry(j));
     }
     // the same words whatever the number (new, waiting, on already, or stopped), so the page never says whether a number is known. The last
-    // line is there for everyone too: it is what helps someone who has stopped the texts, and tells a stranger nothing.
+    // line is there for everyone too: it helps someone whose number gets no new text (signed up lately: a first text's link works for 30 days,
+    // and another is not always sent; or stopped: none is ever sent, and no earlier link works), and tells a stranger nothing.
     function done() {
       const d = S.done, H = o.panel ? 'h2' : 'h1';
       if (o.sent) o.sent(true);
       box.innerHTML = `<div id="suDone" role="status"><${H} tabindex="-1" id="suDoneH">${d.later ? 'Your text is on its way, ' + esc(d.first) : 'Check your phone, ' + esc(d.first)}</${H}>
-        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours goes to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `We've texted <b>${esc(d.mobile)}</b>. Tap the link in the text to turn your texts on.`}</p>
+        <p${o.panel ? '' : ' class="lede"'}>${d.later ? `Texts are very busy today, so yours goes to <b>${esc(d.mobile)}</b> in the morning. Tap the link in it to turn your texts on.` : `A text is on its way to <b>${esc(d.mobile)}</b>. Tap the link in it to turn your texts on.`}</p>
         <div class="card"><p><b>Your suburbs:</b> ${esc(andList(d.pick))}</p><p class="small">Nothing more is sent until you tap it.${d.later ? '' : ' It can take a minute or two.'}</p>
         <button class="btn ghost" type="button" id="suChange">Change my number</button></div>
-        <p class="small" style="margin:14px 0 0">Nothing there? Check the number is right. If you've stopped our texts before, none will come: ${tel} to turn them back on.</p></div>`;
+        <p class="small" style="margin:14px 0 0">Nothing there? Check the number is right. If you signed up in the last 30 days, the link in that text still works, and another may not come. If you've stopped our texts, none will come and that link is off: ${tel} to turn them back on.</p></div>`;
       $('suChange').addEventListener('click', () => { S.done = null; form(); if (o.sent) o.sent(false); $('txMo').focus(); });
       $('suDoneH').focus();
     }

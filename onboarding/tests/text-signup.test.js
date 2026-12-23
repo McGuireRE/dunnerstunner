@@ -33,13 +33,14 @@ const ETOK = 'E'.repeat(43), OTHER = 'O'.repeat(43), CODES = { several: 'Rb_code
 const HOME = [rows[0][0], '12 Sample Street', 'Rbvale', day(5), 685000, 3, 120, 506, 24, 2];
 const OTHERS = [{ address: '4 Sample Lane', suburb: 'Rbvale' }, { address: '9 Example Road', suburb: 'Rbvale' }];
 const PIC = 'https://rbpics.example.com/';
-let wall, mailed, busyOnce, mail;
+let wall, mailed, busyOnce, mail, oldDoor, photoWait;
 let calls = [], texts, reply, tx, more, stampN = 0;
-const fresh = () => { wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
+const fresh = () => { oldDoor = false; photoWait = 0; wall = true; mailed = false; busyOnce = false; mail = { ok: true }; calls = []; texts = { on: true, signup: true, ask: ASK }; reply = { ok: true, later: false }; more = { address: false, timing: null, call: false, email: false };
   tx = { on: true, ask: ASK, state: 'on', suburb: 'Rbvale', suburbs: ['Rbvale', 'Saint Rbclair'], mobile: '029 9999 0001', checked: true, call_checked: true }; };
 function fake(b) {
   calls.push(Object.assign({ at: Date.now() }, b));
   if (b.action === 'open') return Object.assign({ ok: true, from: day(365), to: today, homes: rows.length, median: 600000, days: 21, latest: rows[0][3], suburbs: counts, groups, look, stamp: String(1797539305950 + stampN++) + '.e8baebe4a3031e63d863a6229527794b' }, texts ? { texts } : {});
+  if (oldDoor && /^text_(signup|email)$/.test(b.action)) return { error: 'Bad request' };   // live's door before 078: it has neither
   if (b.action === 'text_signup') return reply;
   if (b.action === 'signup') return { ok: true };
   const own = { first_name: 'Robin', texts: tx, suburbs: counts, groups, look: { contact: look.contact }, more };
@@ -93,6 +94,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       const h = { 'Access-Control-Allow-Origin': HOST, 'Access-Control-Allow-Headers': 'apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: h, body: 'ok' });
       if (o.down) return r.abort();
+      if (photoWait && /"photos"/.test(r.request().postData() || '')) await new Promise(f => setTimeout(f, photoWait));
       return r.fulfill({ status: 200, headers: Object.assign({ 'Content-Type': 'application/json' }, h), body: JSON.stringify(fake(JSON.parse(r.request().postData() || '{}'))) });
     });
     await ctx.route(PIC + '**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><path fill="#bcd6df" d="M0 0h300v200H0z"/><path fill="#8fae86" d="M0 142q80-26 160-8t140-10v76H0z"/><path fill="#f5efe4" d="M85 92h130v66H85z"/><path fill="#a5513f" d="M72 94l78-46 78 46z"/></svg>' }));
@@ -146,6 +148,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     expect(/Just sold in [A-Z][\w ]+: 12 Sample Street\. See the home and its price: \(your link\)/.test(t), 'page: the example text\'s new words');
     expect(/Thinking about your own home\? Ask Rb for a free appraisal: call or text 021 000 0000, or email rb-agent@example\.com\./.test(t) && (await p.getAttribute('#askTim a', 'href')) === 'tel:0210000000', 'page: the free appraisal line, with the public ways to reach Tim');
     expect(/Each text has a link to the home and its price\./.test(t) && !/link to the Dunedin Sales Report|in your (sales )?report/.test(t), 'page: nothing promises the report with the text');
+    expect(t.includes('Rb Agent at McGuire Real Estate keeps your details to send you these texts, and may call you to follow up.'), 'page: said plainly that Tim may call');
     expect(/Free, from Rb Agent, McGuire Real Estate Limited\. Licensed under the REAA 2008 \(RB\)\./.test(t), 'page: who it is from, with the licence line');
     expect(await p.isVisible('#txFind') && !(await p.isVisible('#txList')), 'page: the list of suburbs stays closed until the find box is tapped');
     expect(await p.evaluate(() => { const r = document.querySelector('#suWeb').getBoundingClientRect(); return r.right < 0 || r.width <= 1; }), 'page: the hidden field is out of sight');
@@ -170,8 +173,8 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     expect(s1 && JSON.stringify(Object.keys(s1).filter(k => k !== 'at').sort()) === JSON.stringify(['action', 'first_name', 'last_name', 'mobile', 'panel', 'stamp', 'suburbs', 'tag', 'via', 'website']), 'page: only the form\'s fields are sent: ' + JSON.stringify(Object.keys(s1 || {})));
     expect(s1 && s1.first_name === 'Robin' && s1.last_name === 'Rbtest' && s1.mobile === '029 9999 0001' && s1.suburbs.join() === 'Saint Rbclair' && s1.tag === 'facebook' && s1.via === 'online' && s1.panel === false && s1.website === '' && /^\d{13}\./.test(s1.stamp), 'page: what is sent: ' + JSON.stringify(s1));
     t = await words(p);
-    expect(/Check your phone, Robin/.test(t) && t.includes("We've texted 029 9999 0001. Tap the link in the text to turn your texts on.") && /Your suburbs: Saint Rbclair/.test(t) && /Nothing more is sent until you tap it\. It can take a minute or two\./.test(t), 'page: check your phone');
-    expect(/If you've stopped our texts before, none will come: call or text Rb on 021 000 0000/.test(t) && !/What a text looks like/.test(t) && !t.includes(ASK.line), 'page: the one line for a stopped number, shown to everyone, and the rest of the page put away');
+    expect(/Check your phone, Robin/.test(t) && t.includes('A text is on its way to 029 9999 0001. Tap the link in it to turn your texts on.') && !/We've texted|We've sent/.test(t) && /Your suburbs: Saint Rbclair/.test(t) && /Nothing more is sent until you tap it\. It can take a minute or two\./.test(t), 'page: check your phone');
+    expect(/If you signed up in the last 30 days, the link in that text still works, and another may not come\. If you've stopped our texts, none will come and that link is off: call or text Rb on 021 000 0000 to turn them back on\./.test(t) && !/What a text looks like/.test(t) && !t.includes(ASK.line), 'page: the lines for a number that gets no new text (signed up lately, or stopped), shown to everyone, and the rest of the page put away');
     expect(await p.evaluate(() => document.activeElement && document.activeElement.id) === 'suDoneH' && await p.evaluate(() => [...document.querySelectorAll('h1')].filter(h => h.getClientRects().length).length) === 1, 'page: a screen reader is taken to the one heading');
     expect(!(await side(p)), 'check your phone: no sideways scroll'); await shot(p, 'page_sent_elegant_light_390');
     const doneWords = await p.textContent('#suDone');
@@ -188,7 +191,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await p.click('#suGo'); await p.click('#suYes'); await p.waitForSelector('#suDone');
     expect(sent()[0].tag === 'facebook' && sent()[0].first_name === 'TJ' && sent()[0].last_name === "O'Rbneill", 'the tag is kept through a reload, and "Yes, that\'s my name" sends it');
     t = await words(p);
-    expect(/Your text is on its way, TJ/.test(t) && /goes to \+64 29 9999 0002 in the morning/.test(t) && !/We've texted/.test(t) && !/minute or two/.test(t), 'the day\'s texts used up: it goes in the morning, and the page says so');
+    expect(/Your text is on its way, TJ/.test(t) && /goes to \+64 29 9999 0002 in the morning/.test(t) && !/We've texted/.test(t) && !/minute or two/.test(t) && /If you signed up in the last 30 days/.test(t), 'the day\'s texts used up: it goes in the morning, and the page says so');
     await shot(p, 'page_later_390');
     expect(!perr.length && !asked.some(u => /googleapis|gstatic|portal\.js/.test(u)), 'page: no page errors, nothing from Google or the portal: ' + perr.join(' | '));
     await ctx.close();
@@ -196,7 +199,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     // refusals: said plainly, the typing kept, and it can be sent again
     fresh(); ({ ctx, p, perr } = await open(URLT + '?from=print-flyer'));
     await p.waitForSelector('#suForm'); await p.focus('#txFind'); await p.check('#txList input[value="Rbvale"]'); await fill(p, 'Robin', 'Rbtest', '029 9999 0003');
-    for (const [r, w] of [[{ ok: false, reason: 'busy_network' }, /from your network/], [{ ok: false, reason: 'busy_site' }, /very busy just now/], [{ ok: false, error: 'Please choose at least one suburb' }, /at least one suburb/], [{ ok: false, reason: 'error' }, /Something went wrong/], [{ error: 'Bad request' }, /Bad request|Something went wrong/]]) {
+    for (const [r, w] of [[{ ok: false, reason: 'busy_network' }, /from your network/], [{ ok: false, reason: 'busy_site' }, /very busy just now/], [{ ok: false, error: 'Please choose at least one suburb' }, /at least one suburb/], [{ ok: false, reason: 'error' }, /Something went wrong/]]) {
       reply = r; await p.click('#suGo'); await p.waitForFunction(() => { const e = document.querySelector('#suErr'), g = document.querySelector('#suGo'); return e && !e.hidden && g && !g.disabled; });
       expect(w.test(await err(p)) && await p.inputValue('#txMo') === '029 9999 0003' && (await picked(p)).join() === 'Rbvale', 'refused, said plainly, the typing kept: ' + JSON.stringify(r) + ' ' + await err(p));
     }
@@ -209,13 +212,16 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await ctx.close();
 
     // texts off, held, or an older door: paused from the start, nothing asked for
-    for (const [n, v] of [['off', { on: false, ask: ASK }], ['an older door', null]]) {
+    for (const [n, v] of [['off', { on: false, signup: true, ask: ASK }], ['an older door', null], ['an older door on the new database', { on: true, ask: ASK }]]) {
       fresh(); texts = v; ({ ctx, p, perr } = await open(URLT));
       await p.waitForSelector('#toReport');
       expect(/Texts are paused just now/.test(await words(p)) && /Dunedin Sales Report by email/.test(await words(p)) && !(await p.$('#suForm')) && !(await p.isVisible('#sample')) && calls.length === 1, 'page, ' + n + ': paused, pointing to the emailed report, no form');
       if (n === 'off') { await p.click('#toReport'); await p.waitForSelector('#wallForm'); expect(await p.isHidden('#txPanel'), 'the report, texts off: no panel'); }
       expect(!perr.length, 'page, ' + n + ': no page errors: ' + perr.join(' | ')); await ctx.close();
     }
+    // the door put back while the page was open: paused at the tap, never "Bad request"
+    fresh(); oldDoor = true; ({ ctx, p } = await open(URLT)); await p.waitForSelector('#suForm'); await p.focus('#txFind'); await p.check('#txList input[value="Rbvale"]'); await fill(p, 'Robin', 'Rbtest', '029 9999 0006'); await p.click('#suGo'); await p.waitForSelector('#toReport');
+    expect(/Texts are paused/.test(await words(p)) && /nothing was kept/.test(await words(p)) && !/Bad request/.test(await words(p)) && !(await p.$('#suForm')), 'the page, an older door at the tap: paused'); await ctx.close();
     // no signal
     fresh(); ({ ctx, p } = await open(URLT, { down: true })); await p.waitForSelector('#box .err');
     expect(/couldn't load this page/.test(await words(p)) && await p.isVisible('#box button'), 'no signal: said so, with Try again'); await ctx.close();
@@ -257,6 +263,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     expect(await p.isVisible('#wallForm') && !(await p.$('#suForm')), 'panel: texts off at the tap, the emailed report still there'); await ctx.close();
     // an older door, and a device with a link
     fresh(); texts = null; ({ ctx, p } = await open(URLR)); await p.waitForSelector('#wallForm'); expect(await p.isHidden('#txPanel'), 'panel: none on an older door'); await ctx.close();
+    fresh(); texts = { on: true, ask: ASK }; ({ ctx, p } = await open(URLR)); await p.waitForSelector('#wallForm'); expect(await p.isHidden('#txPanel'), 'panel: none on an older door that passes the new database\'s texts on'); await ctx.close();
     fresh(); wall = false; ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#txBox'); expect(!(await p.$('#txPanel')) && !(await p.$('#suForm')), 'panel: never on a device that holds a report link'); 
     expect(await p.evaluate(() => { const c = document.querySelector('#txCard'), f = document.querySelector('.figs'); return !!(f.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }), 'the card keeps its place under the figures on a later visit');
     expect(!/market update/.test(await p.textContent('#moreSteps')), 'no email on file: the monthly email is not offered');
@@ -264,7 +271,8 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     fresh(); wall = false; more.email = true; ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#moreSteps .card'); expect(await p.isVisible('#updYes'), 'with an email it is offered as before'); await ctx.close();
     // an old text's link
     fresh(); ({ ctx, p } = await open(URLR + '?s=Rb_code-0009')); await p.waitForSelector('#suForm');
-    expect(/That text link has expired\..*For home sale texts, sign up again under it\./.test(await words(p)), 'an old text\'s link: both ways back in'); await ctx.close();
+    expect(/That text link isn't working any more\. Ask for your report below and it comes straight to your email\. For home sale texts, sign up under it\. If you've stopped our texts, signing up won't turn them back on: call or text Rb on 021 000 0000\./.test(await words(p)) && !/sign up again|expired/.test(await words(p)), 'a text\'s link that isn\'t live: both ways back in, and nothing promised to someone who stopped'); await ctx.close();
+    for (const [n, v, want, no] of [['texts off', { on: false, signup: true, ask: ASK }, /straight to your email\./, /sale texts, sign up|stopped our texts/], ['an older door', { on: true, ask: ASK }, /call or text Rb on 021 000 0000\./, /sale texts, sign up/]]) { fresh(); texts = v; ({ ctx, p } = await open(URLR + '?s=Rb_code-0009')); await p.waitForSelector('#wallForm'); const w = await p.textContent('#main [role=status]'); expect(want.test(w) && !no.test(w), 'a text\'s link that isn\'t live, ' + n + ': ' + w); await ctx.close(); }
 
     // ═══ second part: the pages a text's link opens ═══
     const go = async (code, o) => { fresh(); if (o && o.set) o.set(); const r = await open(URLR + '?s=' + code, o); await r.p.waitForSelector('#own'); return r; };
@@ -300,13 +308,16 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await p.click('#seeMore'); await p.waitForSelector('#mailForm');
     expect(/Where should we send your report\?/.test(await p.textContent('#own h1')) && /Every home sold in Rbvale and across Dunedin in the past year, with prices\./.test(await p.textContent('.lede')) && /Your link arrives by email\. We already have your name and mobile\./.test(await p.textContent('#mailForm')) && (await p.$$('#mailForm input')).length === 1 && await p.evaluate(() => document.activeElement.tagName) === 'H1', 'the email step: one field');
     await p.reload(); await p.waitForSelector('#mailForm'); expect(await view(p) === 'email', 'the email step: a reload shows it again');
-    await p.goBack(); await p.waitForSelector('#oneHome'); expect(await view(p) === 'home', 'the email step: Back shows the home'); await p.goForward(); await p.waitForSelector('#mailForm');
+    await p.goBack(); await p.waitForSelector('#oneHome'); expect(await view(p) === 'home', 'the email step: Back shows the home');
+    const at = () => p.evaluate(() => { const e = document.activeElement; return e.tagName + ': ' + e.textContent; });
+    await p.waitForFunction(() => document.activeElement.tagName === 'H1').catch(() => {}); expect(await at() === 'H1: 12 Sample Street, Rbvale', 'the email step: Back takes a screen reader to the home\'s heading: ' + await at());
+    await p.goForward(); await p.waitForSelector('#mailForm'); expect(await at() === 'H1: Where should we send your report?', 'and forward to the email step\'s: ' + await at());
     for (const bad of ['', 'nope', 'a@example.com, b@example.com']) { await p.fill('#mailEm', bad); await p.click('#mailGo'); expect(await p.textContent('#mailErr') === 'Please check your email address' && await p.isVisible('#mailErr') && !of('text_email').length, 'the email step: checked before anything is sent: ' + bad); }
     for (const [r, words2] of [[{ ok: false, reason: 'too_many_emails' }, /the most we send in a day/], [{ ok: false, error: "We couldn't send the email just now. Please try again in a few minutes." }, /couldn't send the email/]]) { mail = r; await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForFunction(() => !document.querySelector('#mailErr').hidden && !document.querySelector('#mailGo').disabled); expect(words2.test(await p.textContent('#mailErr')) && await p.inputValue('#mailEm') === 'rb-robin@example.com', 'the email step: refused, said plainly, the typing kept'); }
     mail = { ok: true }; calls = []; await p.click('#mailGo'); await p.waitForSelector('#mailAgain');
     expect(JSON.stringify(Object.keys(of('text_email')[0]).sort()) === '["action","at","email","token"]' && of('text_email')[0].token === TOK && of('text_email')[0].email === 'rb-robin@example.com', 'the email step: the link and the email only');
-    t = await p.innerText('#own'); expect(/Check your email, Robin/.test(t) && /sent your link to rb-robin@example\.com/.test(t) && /spam or promotions/.test(t), 'check your email: ' + t);
-    await p.click('#mailAgain'); await p.waitForFunction(() => /Sent again\./.test(document.querySelector('#mailMsg').textContent)); expect(of('text_email').length === 2, 'check your email: sent again');
+    t = await p.innerText('#own'); expect(/Check your email, Robin/.test(t) && /Your link is on its way to rb-robin@example\.com\./.test(t) && !/We've sent/.test(t) && /spam or promotions/.test(t), 'check your email: ' + t);
+    await p.click('#mailAgain'); await p.waitForFunction(() => /On its way again\./.test(document.querySelector('#mailMsg').textContent)); expect(of('text_email').length === 2, 'check your email: sent again');
     await p.reload(); await p.waitForSelector('#mailAgain'); expect(/rb-robin@example\.com/.test(await p.textContent('#own')), 'check your email: a reload shows it again');
     await p.click('#mailOther'); await p.waitForSelector('#mailForm'); expect(await p.inputValue('#mailEm') === 'rb-robin@example.com', 'a different email: the field again, to correct');
     // opened on another device meanwhile: this one goes straight to the report
@@ -318,10 +329,24 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('.figs');
     expect(await p.evaluate(() => localStorage.getItem('mreSalesReport')) === ETOK && !/#r=/.test(p.url()) && !/null|undefined/.test(await p.innerText('#main')), 'the emailed link: the report, kept on that device, with no mobile shown');
     await p.waitForSelector('#callMe'); await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').textContent)); expect(of('more').length === 1 && of('more')[0].mobile === undefined, 'the emailed link: asked to call with the mobile checked by text'); expect(!perr.length, 'the emailed link: ' + perr.join(' | ')); await ctx.close();
+    // the emailed link never changes the number: with no mobile checked just now it asks for none, and texts turned on again go to the one that signed up
+    fresh(); mailed = true; wall = false; tx = Object.assign({}, tx, { state: 'stopped', checked: false, call_checked: false, mobile: null, call_mobile: null, hidden: true });
+    ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('#txGo');
+    expect(!(await p.$('#txMo')) && /Texts go to the mobile that signed up\. To change it, open the link in one of our texts on that phone\./.test(await p.textContent('#txBox')) && !(await side(p)), 'the emailed link: no mobile to type, and where it can be changed');
+    await p.click('#txGo'); await p.waitForSelector('#txStop'); await p.click('#callMe'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#moreSteps').textContent));
+    expect(of('texts')[0].mobile === '' && of('more')[0].mobile === undefined && !perr.length, 'the emailed link: on again and asked to call, with no number sent: ' + perr.join(' | ')); await ctx.close();
+    fresh(); wall = false; tx = Object.assign({}, tx, { state: 'waiting', hidden: true, mobile: null }); mailed = true; ({ ctx, p } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('#txBox'); expect(!(await p.$('#txAgain')), 'the emailed link: no "Use a different number"'); await ctx.close();
     // closed (another email was asked for since): the link this device held is put back, and says so
     fresh(); ({ ctx, p, perr } = await open(URLR + '#r=' + ETOK, { token: TOK })); await p.waitForSelector('#own');
     expect(await view(p) === 'on' && /That emailed link isn't working any more\. You can ask for a new one below\./.test(await p.textContent('#own')) && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === TOK, 'a closed emailed link: the phone\'s own link is not lost'); await ctx.close();
     fresh(); ({ ctx, p } = await open(URLR + '#r=' + ETOK)); await p.waitForSelector('#wallForm'); expect(/isn't working any more/.test(await words(p)) && await p.isVisible('.hero') && await p.evaluate(() => localStorage.getItem('mreSalesReport')) === null, 'a closed emailed link on a new device: the open page, as before'); await ctx.close();
+
+    // the photo arriving after Back keeps the heading
+    fresh(); photoWait = 900; ({ ctx, p } = await open(URLR + '?s=' + CODES.one)); await p.waitForSelector('#oneHome'); await p.click('#seeMore'); await p.waitForSelector('#mailForm'); await p.goBack(); await p.waitForSelector('#oneHome'); await p.waitForSelector('#oneHome img');
+    expect(await p.evaluate(() => document.activeElement.tagName) === 'H1', 'Back before the photo has come: the heading keeps the place once it has'); await ctx.close();
+    // an older door behind the new page: the email step says so plainly
+    fresh(); oldDoor = true; ({ ctx, p } = await open(URLR, { token: TOK })); await p.waitForSelector('#own'); await p.click('#seeMore'); await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForFunction(() => !document.querySelector('#mailErr').hidden);
+    expect(/Something went wrong\. Please try again in a minute\./.test(await p.textContent('#mailErr')), 'the email step on an older door: plain words, never "Bad request"'); await ctx.close();
 
     // several homes: the first in full, the others by address, one tap for more
     ({ ctx, p, perr } = await go(CODES.several)); t = (await p.innerText('#own')).replace(/\s+/g, ' ');
@@ -353,6 +378,8 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     // the free appraisal line: one tap, the same call
     await p.click('#invGo'); await p.waitForFunction(() => /Thanks\. Rb will call you soon\./.test(document.querySelector('#own').textContent)); expect(of('more').length === 1 && JSON.stringify(Object.assign({}, of('more')[0], { at: 0 })) === JSON.stringify({ at: 0, action: 'more', token: TOK, call: true, about: 'appraisal' }) && !(await p.$('#invGo')), 'the appraisal line: one tap, one call: ' + JSON.stringify(of('more')));
     expect(!perr.length, 'texts on: no page errors: ' + perr.join(' | ')); await ctx.close();
+    // that ask finished since (the door says so on the next open): the line is back, and asking again asks again
+    ({ ctx, p } = await go(CODES.first, { set: () => { more.call = true; } })); expect(!(await p.$('#invGo')), 'asked, and still with Tim: no button'); more.call = false; await p.reload(); await p.waitForSelector('#invGo'); await p.click('#invGo'); await p.waitForFunction(() => /will call you soon/.test(document.querySelector('#own').textContent)); expect(of('more').length === 1, 'the ask finished: the line is back, and one more tap asks again'); await ctx.close();
     for (const [n, set, want, no] of [['asked already', () => { more.call = true; }, /Thanks\. Rb will call you soon\./, '#invGo'], ['no lead left', () => { more.off = true; }, /Ask Rb for a free appraisal: call or text 021 000 0000, or email rb-agent@example\.com\./, '#invGo'],
       ['texts paused', () => { tx.on = false; }, /Your texts are paused, Robin\s+Texts are paused for everyone just now\. Yours for Rbvale and Saint Rbclair start again by themselves\./, '#txChange'],
       ['a number that stopped', () => { tx.state = 'stopped'; tx.number_stopped = true; }, /Your number asked us to stop texting it\. To turn your texts back on, call or text 021 000 0000/, '#txStart'],

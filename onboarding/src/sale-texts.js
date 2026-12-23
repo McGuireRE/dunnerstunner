@@ -2,7 +2,7 @@
 // (sale-texts-form.js); the suburbs, the words, the stamp and whether texts are on come from the sales-report edge function ("open").
 // A device that already holds a link of ours is pointed to it (the texts are changed or stopped there), never a second sign-up. It may be a
 // sales report's or a sale texts' only: this page doesn't know, so it says nothing of either. Texts off or
-// held: it says so and points to the emailed report, and nothing is kept.
+// held, or a door that doesn't take the sign-up yet (signup): it says so and points to the emailed report, and nothing is kept.
 (function () {
   'use strict';
   const X = window.TXF, esc = X.esc, $ = id => document.getElementById(id), box = $('box'), REPORT = '/sales-report/';
@@ -26,7 +26,7 @@
     if (r) { $('askTim').innerHTML = `Thinking about your own home? Ask ${esc((((j.look || {}).contact || {}).name || 'Tim').split(' ')[0])} for a free appraisal: ${r}.`; $('askTim').hidden = false; }
     const c = (j.look || {}).contact || {}, T = j.texts || {}, n = j.suburbs || {}, E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
     $('foot').textContent = 'Free, from ' + (c.name || 'Tim McGuire') + ', McGuire Real Estate Limited' + (c.licence ? '. ' + c.licence.replace(/\.$/, '') : '') + '.';
-    if (T.on !== true || !T.ask || !T.ask.button || !E.length) return paused();
+    if (T.on !== true || T.signup !== true || !T.ask || !T.ask.button || !E.length) return paused();
     $('h1').textContent = T.ask.heading; $('line').textContent = T.ask.line;
     // the example is in one of the suburbs on the list, never a real sale
     $('eg').textContent = (E.find(e => e.name === 'Roslyn') || E[0]).name;
