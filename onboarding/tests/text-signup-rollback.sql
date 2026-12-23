@@ -3,19 +3,22 @@
 -- wrong; the first line counts them. Everything it adds is invented (people named Rbtest, emails at example.com, suburbs Rbvale, Rbhill
 -- and Rbdale, mobiles 029 9999 98xx). It turns texting on inside the block only. Nothing is texted or emailed: the database only hands
 -- texts to the door, which never sees these. It prints true or false only. It locks the sign-ups' table and the settings row while it
--- runs (a few seconds), so on live it is run at a quiet time and never near 10am, when the day's texts go.
+-- runs (a few seconds). On live: run it at a quiet time, away from 10am (when the day's texts go) and from each quarter hour (:00, :15, :30
+-- and :45, when the replies are read and a STOP is taken): five minutes past one is a good time. It waits at most 3 seconds for any lock,
+-- then stops with everything as it was ("canceling statement due to lock timeout"): run it again a few minutes later.
 do $t$
 declare out text := ''; j jsonb; j2 jsonb; ok boolean; v text; good text; code text; r record; s public.report_signups; s2 public.report_signups; q public.report_texts; q2 public.report_texts; l public.leads; c public.crm_contacts;
   today date := (now() at time zone 'Pacific/Auckland')::date; n int; t0 timestamptz; sid uuid; cid uuid; cid2 uuid; lid uuid; tk text; snap text; snap2 text; pl text; pl2 public.person_links; h1 uuid; h2 uuid; h3 uuid; tk2 text; tk3 text;
   eighteen text[] := array['report_public_signup', 'report_public_texts', 'report_signup_join', 'report_public_more', 'report_public_open', 'report_public_report', 'report_text_cap', 'report_text_proven',
     'report_texts_run', 'text_log_result', 'agent_report_relab_tick', 'agent_report_signups', 'agent_report_waiting', 'report_by_token', 'report_public_photos', 'report_public_text_open', 'report_text_sales', 'report_texts_ask'];
   helpers text[] := array['report_signup_guard', 'report_names_check', 'report_tag_clean', 'report_text_pick', 'report_texts_limit', 'report_texts_used', 'report_texts_mark', 'report_text_already',
-    'report_text_first', 'report_signup_reach', 'report_email_proven', 'report_text_checked', 'report_signup_wall', 'report_signup_email', 'report_email_token', 'report_texts_shown', 'report_texts_page', 'report_email_ok'];
+    'report_text_first', 'report_text_first_ok', 'report_call_open', 'report_signup_reach', 'report_email_proven', 'report_text_checked', 'report_signup_wall', 'report_signup_email', 'report_email_token', 'report_texts_shown', 'report_texts_page', 'report_email_ok'];
   doors text[] := array['report_public_text_signup', 'report_texts_tell', 'report_public_text_email'];
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   link text := 'https://packages.dunnerstunner.co.nz/sales-report/?s='; tail text := ' Tim McGuire, McGuire Real Estate. Reply STOP to end.';
   others_before text; others_after text; meta_before text; meta_after text; trg_before text; trg_after text; pol_before text; pol_after text; signups_before text; signups_after text; rows_before text; rows_after text;
 begin
+  perform set_config('lock_timeout', '3s', true);   -- first, for this block only: never sit in front of a sign-up, a STOP or Tim
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected, so nothing was run'; end if;
   -- the eighteen it changes must be exactly the bodies 078 was written from: stop at once if not
@@ -413,6 +416,101 @@ begin
   begin update public.report_signups set email_proven_at = now(), email_ask = null, email_token_hash = null, email_asked_at = null where id = s.id; ok := false; exception when check_violation then null; end;
   begin update public.report_signups set email_ask = 'Not An Email' where id = s.id; ok := false; exception when check_violation then null; end;
   out := out || 'the table keeps the pair together and the email''s shape: ' || ok || E';\n';
+
+  -- ═══ after the independent review ═══
+  -- ── still waiting: one more first text, a day apart, 3 in 30 days, with what was first given ──
+  delete from public.offer_hits where kind like 'report%'; update public.text_log set created_at = created_at - interval '2 days' where created_at > now() - interval '2 days';
+  j := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbagain', 'mobile', '029 9999 9850', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-50');
+  code := substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) '); perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-r1', null);
+  select * into s from public.report_signups where mobile_norm = '02999999850'; ok := true; n := 0; v := '';
+  for i in 1 .. 4 loop
+    -- 23 hours after the last: nothing; 25 hours after: one more, until three have gone in 30 days
+    update public.text_log set created_at = created_at - interval '23 hours' where to_norm = '+642999999850';
+    j := public.report_public_text_signup(jsonb_build_object('first_name', 'Other', 'last_name', 'Person', 'mobile', '029 9999 9850', 'suburbs', jsonb_build_array('Rbdale'), 'stamp', good), 'rb-su-net-5' || i);
+    ok := ok and j = '{"ok": true, "later": false, "send": null}'::jsonb;
+    update public.text_log set created_at = created_at - interval '2 hours' where to_norm = '+642999999850'; update public.report_texts set status = 'unchecked', asked_at = now() - interval '8 days' where signup_id = s.id;
+    j := public.report_public_text_signup(jsonb_build_object('first_name', 'Other', 'last_name', 'Person', 'mobile', '029 9999 9850', 'suburbs', jsonb_build_array('Rbdale'), 'stamp', good), 'rb-su-net-5' || i);
+    ok := ok and j->>'ok' = 'true' and j->>'later' = 'false' and (select array_agg(k order by k) from jsonb_object_keys(j) k) = array['later', 'ok', 'send'];
+    if j->'send'->>'log_id' is not null then
+      n := n + 1; v := v || i; perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-r' || i, null);
+      ok := ok and j->'send'->>'body' like 'You''re signed up for home sale texts in Rbvale. Tap to confirm: %' and j->'send'->>'purpose' = 'report_first' and (select x.status = 'waiting' and x.asked_at = now() from public.report_texts x where x.signup_id = s.id);
+    end if;
+  end loop;
+  out := out || 'still waiting, asked for again: one more a day after the last, three in 30 days and no fourth, the same answer: ' || (ok and n = 2 and v = '12') || '; ';
+  update public.text_log set created_at = created_at - interval '26 days' where id = (select x.id from public.text_log x where x.to_norm = '+642999999850' order by x.created_at limit 1);
+  j := public.report_public_text_signup(jsonb_build_object('first_name', 'Other', 'last_name', 'Person', 'mobile', '029 9999 9850', 'suburbs', jsonb_build_array('Rbdale'), 'stamp', good), 'rb-su-net-55');
+  select * into s2 from public.report_signups where mobile_norm = '02999999850'; perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-r9', null);
+  out := out || 'the first 30 days old: one more; the name and suburbs first given kept throughout, one sign-up: ' || (j->'send'->>'log_id' is not null and s2.id = s.id and s2.first_name = 'Rbtest' and s2.last_sent_at = now() and (select suburbs = array['Rbvale'] from public.report_texts where signup_id = s.id)
+    and not exists (select 1 from public.report_signups where first_name = 'Other')) || '; ';
+  j2 := public.report_public_text_open(substring(j->'send'->>'body' from '\?s=([A-Za-z0-9_-]{12}) '), 'rb-su-net-55');
+  out := out || 'the newest link opens it: ' || (j2->>'ok' = 'true' and j2->'texts'->>'state' = 'on') || '; ';
+  -- waiting, then STOP; and the day's 200 used
+  j := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbhalt', 'mobile', '029 9999 9851', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-56'); perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-h1', null);
+  j := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbfull', 'mobile', '029 9999 9852', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-56'); perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-h2', null);
+  update public.text_log set created_at = created_at - interval '25 hours' where to_norm in ('+642999999851', '+642999999852'); perform public.text_stop_number('+642999999851', 'reply', 'Replied: STOP');
+  j := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbhalt', 'mobile', '029 9999 9851', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-57');
+  insert into public.text_log (to_norm, body, purpose, status) select '+642999999000', 'rb', 'rb_spare', 'queued' from generate_series(1, 200);
+  j2 := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbfull', 'mobile', '029 9999 9852', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-57');
+  delete from public.text_log where purpose = 'rb_spare'; delete from public.offer_hits where kind like 'report%';
+  out := out || 'not to a number that stopped, nor past the day''s 200: ' || (j = '{"ok": true, "later": false, "send": null}'::jsonb and j2->'send' = 'null'::jsonb and j2->>'later' = 'true') || '; ';
+  -- already on: at most once in 7 days
+  update public.text_log set created_at = created_at - interval '3 days' where to_norm = '+642999999850'; n := 0;
+  for i in 1 .. 4 loop
+    j := public.report_public_text_signup(jsonb_build_object('first_name', 'Other', 'last_name', 'Person', 'mobile', '029 9999 9850', 'suburbs', jsonb_build_array('Rbdale'), 'stamp', good), 'rb-su-net-58');
+    if j->'send'->>'log_id' is not null then n := n * 10 + i; perform public.text_log_result((j->'send'->>'log_id')::uuid, 'rb-su-a' || i, null); end if;
+    update public.text_log set created_at = created_at - case i when 3 then interval '4 days 1 hour' else interval '36 hours' end where to_norm = '+642999999850';
+  end loop;
+  out := out || 'already on: that text once in 7 days, not daily: ' || (n = 14) || '; ';
+
+  -- ── the morning's run: a number stopped or on through another sign-up is never sent a first text ──
+  delete from public.offer_hits where kind like 'report%';
+  insert into public.report_signups (token_hash, first_name, last_name, mobile, mobile_norm, via, way_in, net_hash) values (repeat('e', 63) || '1', 'Rbtest', 'Rbtwo', '029 9999 9853', '02999999853', 'online', 'texts_page', repeat('b', 64)) returning id into sid;
+  insert into public.report_texts (signup_id, suburb, suburbs, mobile, mobile_e164, status, consent_words, consent_at) values (sid, 'Rbvale', array['Rbvale'], '029 9999 9853', '+642999999853', 'waiting', 'Rb words', now());
+  j := public.report_public_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbother', 'email', 'rb-su-other@example.com', 'stamp', good), 'rb-su-net-59');
+  insert into public.report_texts (signup_id, suburb, suburbs, mobile, mobile_e164, status, consent_words, consent_at, stopped_at, stop_how) values ((j->>'id')::uuid, 'Rbvale', array['Rbvale'], '029 9999 9853', '+642999999853', 'stopped', 'Rb words', now(), now(), 'page') returning * into q;
+  ok := not exists (select 1 from jsonb_array_elements(public.report_texts_run()->'texts') e where e->>'to' = '+642999999853');
+  update public.report_texts set status = 'checked', checked_at = now(), proven_at = now(), stopped_at = null, stop_how = null, seen_to = now() where id = q.id;
+  out := out || 'owed a first text, but stopped on another sign-up of that number, or on there: none goes: ' || (ok and not exists (select 1 from jsonb_array_elements(public.report_texts_run()->'texts') e where e->>'to' = '+642999999853')) || '; ';
+  update public.report_texts set status = 'unchecked' where id = q.id;
+  out := out || 'neither any more: it goes: ' || exists (select 1 from jsonb_array_elements(public.report_texts_run()->'texts') e where e->>'to' = '+642999999853' and e->>'purpose' = 'report_first') || '; ';
+  -- one more asked for whose text failed: the run sends that too (the page never says it failed)
+  j := public.report_public_text_signup(jsonb_build_object('first_name', 'Rbtest', 'last_name', 'Rbfull', 'mobile', '029 9999 9852', 'suburbs', jsonb_build_array('Rbvale'), 'stamp', good), 'rb-su-net-60'); perform public.text_log_result((j->'send'->>'log_id')::uuid, null, 'MessageMedia said 500');
+  out := out || 'one more that failed goes in the morning too: ' || (j->'send'->>'log_id' is not null and exists (select 1 from jsonb_array_elements(public.report_texts_run()->'texts') e where e->>'to' = '+642999999852')) || E';\n';
+
+  -- ── "Ask Tim to call me", more than once ──
+  select * into s from public.report_signups where mobile_norm = '02999999850'; tk := public.report_token(s.id); select * into l from public.leads where id = s.lead_id;
+  perform public.report_public_more(tk, 'rb-su-net-50', '{"address": ""}');
+  out := out || 'the follow-up trail''s own step is not an ask: ' || (public.report_public_report(tk, 'rb-su-net-50')->'more'->>'call' = 'false' and exists (select 1 from public.crm_tasks where lead_id = l.id and done_at is null)) || '; ';
+  j := public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}'); perform public.report_public_mailed(s.id, 'call', null); j2 := public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}');
+  out := out || 'asked: Tim told once, a repeat while his step is open is silent: ' || (j->>'call_new' = 'true' and j->'more'->>'call' = 'true' and not j2 ? 'call_new' and j2->'more'->>'call' = 'true') || '; ';
+  -- long ago, and the step still open: still with Tim, on every page
+  update public.report_signups set call_asked_at = now() - interval '20 days', call_mailed_at = now() - interval '20 days' where id = s.id; update public.crm_tasks set created_at = now() - interval '21 days' where lead_id = l.id and done_at is null;
+  out := out || 'three weeks on with the step still open: still asked, and silent: ' || (public.report_public_report(tk, 'rb-su-net-50')->'more'->>'call' = 'true' and not public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}') ? 'call_new') || '; ';
+  -- Tim ticks it: the line is back at once, though the trail's next step is already there
+  perform set_config('request.jwt.claims', agent, true); perform public.agent_lead_step(l.id, jsonb_build_object('done', true, 'title', 'Rb next', 'due_on', (today + 5)::text)); perform set_config('request.jwt.claims', '', true);
+  out := out || 'the step ticked, with another after it: the line is back: ' || (public.report_public_report(tk, 'rb-su-net-50')->'more'->>'call' = 'false' and exists (select 1 from public.crm_tasks where lead_id = l.id and done_at is null)) || '; ';
+  update public.crm_tasks set done_at = now() where lead_id = l.id and done_at is null; n := (select count(*) from public.crm_tasks where lead_id = l.id);
+  j := public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}'); select * into s from public.report_signups where id = s.id;
+  out := out || 'asked again: the time set, a new step due now, Tim emailed again, the last email''s mark let go: ' || (j->>'call_new' = 'true' and j->>'tim_email' is not null and j->'person'->>'step' = 'true' and s.call_asked_at = now() and s.call_mailed_at is null and (select count(*) from public.crm_tasks where lead_id = l.id) = n + 1
+    and exists (select 1 from public.crm_tasks where lead_id = l.id and done_at is null and due_at = now()) and not public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}') ? 'call_new') || '; ';
+  -- no step to read (Tim took it off, or the lead is closed): 14 days
+  delete from public.crm_tasks where lead_id = l.id; update public.report_signups set call_asked_at = now() - interval '13 days' where id = s.id; ok := public.report_public_report(tk, 'rb-su-net-50')->'more'->>'call' = 'true';
+  update public.report_signups set call_asked_at = now() - interval '14 days 1 minute' where id = s.id; ok := ok and public.report_public_report(tk, 'rb-su-net-50')->'more'->>'call' = 'false';
+  update public.leads set status = 'closed', closed_at = now(), closed_reason = 'other' where id = l.id; insert into public.crm_tasks (title, due_at, contact_id, source, lead_id, created_at) values ('Rb left open', now(), l.contact_id, 'lead', l.id, now() - interval '30 days');
+  j := public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}'); j2 := public.report_public_more(tk, 'rb-su-net-50', '{"call": "true"}');
+  out := out || 'no step to read: for 14 days; a closed lead: Tim told once in 14 days, with no step: ' || (ok and j->>'call_new' = 'true' and j->'person'->>'step' = 'false' and not j2 ? 'call_new' and j2->'more'->>'call' = 'true') || '; ';
+  update public.leads set status = 'open', closed_at = null, closed_reason = null where id = l.id;
+  out := out || 'the pages a text opens say the same: ' || (public.report_texts_page((select x from public.report_signups x where x.id = s.id))->'more'->>'call' = 'true') || E';\n';
+
+  -- ── the emailed code never moves the texts, or Tim's call, to another number ──
+  update public.text_log set created_at = created_at - interval '2 days' where to_norm = '+642999999850'; tk3 := public.report_public_text_email(tk, 'rb-su-net-50', 'rb-su-again@example.com')->>'token'; perform public.report_public_report(tk3, 'rb-su-net-61'); n := (select count(*) from public.text_log);
+  j := public.report_public_texts(tk3, 'rb-su-net-61', '{"suburbs": ["Rbhill"], "mobile": "029 9999 9897"}'); j2 := public.report_public_texts(tk3, 'rb-su-net-61', '{"call": "true", "mobile": "029 9999 9897"}');
+  out := out || 'a mobile typed with the emailed link is not looked at: the texts and the call stay with the checked number, nothing is texted: ' || (j->>'ok' = 'true' and j->'send' = 'null'::jsonb and j->'texts'->>'state' = 'on' and j2->>'mobile' = '029 9999 9850' and j2->>'checked' = 'true' and j2->>'hidden' = 'true'
+    and n = (select count(*) from public.text_log) and (select bool_and(mobile_e164 = '+642999999850') from public.report_texts where signup_id = s.id)) || '; ';
+  j := public.report_public_texts(tk3, 'rb-su-net-61', '{"stop": "true"}'); j2 := public.report_public_texts(tk3, 'rb-su-net-61', '{"suburbs": ["Rbvale"], "mobile": "029 9999 9897"}');
+  out := out || 'a stop from it is honoured, and turning them on again is for the same number: ' || (j->'texts'->>'state' = 'stopped' and j2->'texts'->>'state' = 'on' and (select mobile_e164 = '+642999999850' from public.report_texts where signup_id = s.id and kind = 'sold')) || '; ';
+  j := public.report_public_texts(tk, 'rb-su-net-50', '{"stop": "true"}'); j := public.report_public_texts(tk, 'rb-su-net-50', '{"suburbs": ["Rbvale"], "mobile": "029 9999 9896"}');
+  out := out || 'the phone''s own link can, once their email is proven: ' || (j->'send'->>'to' = '+642999999896' and (select mobile_e164 = '+642999999896' and status = 'waiting' from public.report_texts where signup_id = s.id and kind = 'sold')) || E';\n';
 
   -- ── 068's limits, shared ──
   delete from public.offer_hits where kind like 'report%'; ok := true;
