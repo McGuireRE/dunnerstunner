@@ -627,8 +627,11 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
 function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
   .sort((x,y)=>x.created_at<y.created_at?1:x.created_at>y.created_at?-1:(x.purpose==='stop'?-1:1))[0]; return !!n&&n.purpose==='stop'; }
 // 078 report_text_stop_mark: which stops stand behind a request (the number's stop notes and STOP replies, and when it was stopped), as one value
-function textStopMark(to,at){ const L=DB.text_log||[], w=b=>{ const s=String(b||'').trim().toLowerCase(); return /^(stop|stop all|unsubscribe|end|cancel|quit|opt[ -]?out)[^a-z0-9]*$/.test(s)||(s.length<=40&&/\b(stop|unsubscribe)\b/.test(s))||/stop texting|stop sending|no more texts/.test(s); };
-  return 'mark:'+[at||'',...L.filter(g=>(g.status==='note'&&g.purpose==='stop'&&g.to_norm===to)||(g.status==='reply'&&w(g.body)&&(g.to_norm===to||L.some(o=>o.id===g.reply_to&&o.to_norm===to)))).map(g=>g.id).sort()].join('|'); }
+function textStops(to){ const L=DB.text_log||[], w=b=>{ const s=String(b||'').trim().toLowerCase(); return /^(stop|stop all|unsubscribe|end|cancel|quit|opt[ -]?out)[^a-z0-9]*$/.test(s)||(s.length<=40&&/\b(stop|unsubscribe)\b/.test(s))||/stop texting|stop sending|no more texts/.test(s); };
+  return L.filter(g=>(g.status==='note'&&g.purpose==='stop'&&g.to_norm===to)||(g.status==='reply'&&w(g.body)&&(g.to_norm===to||L.some(o=>o.id===g.reply_to&&o.to_norm===to)))); }
+function textStopMark(to,at){ return 'mark:'+[at||'',...textStops(to).map(g=>g.id).sort()].join('|'); }
+// 078 report_text_last_stop: when the newest of them came
+function textLastStop(to,at){ return [at,...textStops(to).map(g=>g.created_at)].filter(Boolean).sort((x,y)=>new Date(y)-new Date(x))[0]||null; }
 // 069 report_trail_stop (the trigger on leads): a lead closed, made a file or connected has its open trail step ticked done
 function reportTrailStop(){ (DB.crm_tasks||[]).forEach(t=>{ if(t.done_at||!/^report_trail:/.test(t.source||'')) return; const l=(DB.leads||[]).find(x=>x.id===t.lead_id);
   if(l&&(l.status!=='open'||l.became_file_at||l.connected_at)){ t.done_at=new Date().toISOString(); t.updated_at=t.done_at; } }); }
@@ -1252,6 +1255,7 @@ function leadRpc(name,a,me){
       return {suburb:t.suburb||null,suburbs:t.suburbs||(t.suburb?[t.suburb]:null),status:t.status||null,mobile:t.mobile||null,asked_at:t.asked_at||null,checked_at:t.checked_at||null,stopped_at:t.stopped_at||null,stop_how:t.stop_how||null,consent_at:t.consent_at||null,consent_words:t.consent_words||null,
         number_stopped:t.id?textStopped(t.mobile_e164):null,   // 071 (review)
         stop_mark:t.status==='stopped'?textStopMark(t.mobile_e164,t.stopped_at):null,   // 078: the stop shown, for "Turn texts back on"
+        last_stop_at:t.status==='stopped'?textLastStop(t.mobile_e164,t.stopped_at):null,   // 078: and when they last asked
         texts_on:(()=>{ const os=Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings; return !!(os&&os.texts_on); })(),   // 071 (third review): the off switch (offer_settings.texts_on, default off)
         // 071 (fourth review) report_texts_held: the replies read last were starved, or texting is on and no clean read of the replies in 2 hours (or none yet)
         held:(()=>{ const os=(Array.isArray(DB.offer_settings)?DB.offer_settings[0]:DB.offer_settings)||{}; return !!os.texts_replies_starved_at

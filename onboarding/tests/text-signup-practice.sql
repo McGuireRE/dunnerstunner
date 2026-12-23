@@ -12,7 +12,7 @@ declare out text := ''; j jsonb; j2 jsonb; ok boolean; v text; good text; code t
   nineteen text[] := array['report_public_signup', 'report_public_texts', 'report_signup_join', 'report_public_more', 'report_public_open', 'report_public_report', 'report_text_cap', 'report_text_proven',
     'report_texts_run', 'text_log_result', 'agent_report_relab_tick', 'agent_report_signups', 'agent_report_waiting', 'report_by_token', 'report_public_photos', 'report_public_text_open', 'report_text_sales', 'report_texts_ask', 'report_text_link'];
   helpers text[] := array['report_signup_guard', 'report_names_check', 'report_tag_clean', 'report_text_pick', 'report_texts_limit', 'report_texts_used', 'report_texts_mark', 'report_text_already',
-    'report_text_first', 'report_text_first_ok', 'report_call_open', 'report_signup_reach', 'report_email_proven', 'report_text_checked', 'report_signup_wall', 'report_signup_email', 'report_email_token', 'report_texts_shown', 'report_texts_page', 'report_email_ok', 'report_text_page_stopped', 'report_text_stop_mark'];
+    'report_text_first', 'report_text_first_ok', 'report_call_open', 'report_signup_reach', 'report_email_proven', 'report_text_checked', 'report_signup_wall', 'report_signup_email', 'report_email_token', 'report_texts_shown', 'report_texts_page', 'report_email_ok', 'report_text_page_stopped', 'report_text_stop_mark', 'report_text_last_stop'];
   doors text[] := array['report_public_text_signup', 'report_texts_tell', 'report_public_text_email', 'report_texts_refused', 'report_public_report_kept'];
   tims text[] := array['agent_report_text_start'];
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
@@ -226,6 +226,13 @@ create or replace function public.report_text_stop_mark(p_e164 text, p_stopped_a
            and (g.to_norm = p_e164 or g.reply_to in (select o.id from public.text_log o where o.to_norm = p_e164)))), ''))
 $$;
 
+create or replace function public.report_text_last_stop(p_e164 text, p_stopped_at timestamptz) returns timestamptz language sql stable security definer set search_path = public as $$
+  select greatest(p_stopped_at, (select max(g.created_at) from public.text_log g
+    where (g.status = 'note' and g.purpose = 'stop' and g.to_norm = p_e164)
+       or (g.status = 'reply' and public.report_text_stop_words(g.body) is not null
+           and (g.to_norm = p_e164 or g.reply_to in (select o.id from public.text_log o where o.to_norm = p_e164)))))
+$$;
+
 create or replace function public.agent_report_text_start(p_signup uuid, p_stop text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.report_texts; going boolean := coalesce((select texts_on from public.offer_settings limit 1), false) and not public.report_texts_held();
 begin
@@ -269,7 +276,7 @@ begin
   on_ := coalesce((select texts_on from public.offer_settings limit 1), false) and not public.report_texts_held();   -- (third review) held: as off
   if s.token_hash is distinct from public.report_token_hash(p_token) then hid := jsonb_build_object('hidden', true); end if;   -- 078
   if coalesce(p->>'stop', '') = 'true' then
-    if r.id is not null and r.status <> 'stopped' then
+    if r.id is not null then
       update public.report_texts set status = 'stopped', stopped_at = now(), stop_how = 'page', pending_to = null where id = r.id;
     end if;
     return jsonb_build_object('ok', true, 'texts', public.report_texts_shown(p_token, s), 'send', null);   -- 078
@@ -1112,6 +1119,7 @@ begin
            'asked_at', t.asked_at, 'checked_at', t.checked_at, 'stopped_at', t.stopped_at, 'stop_how', t.stop_how, 'consent_at', t.consent_at, 'consent_words', t.consent_words,   -- 071
            'number_stopped', public.text_stopped(t.mobile_e164),   -- 071 (review): the number asked to stop
            'stop_mark', case when t.status = 'stopped' then public.report_text_stop_mark(t.mobile_e164, t.stopped_at) end,   -- 078: the stop shown, for "Turn texts back on"
+           'last_stop_at', case when t.status = 'stopped' then public.report_text_last_stop(t.mobile_e164, t.stopped_at) end,   -- 078: and when they last asked
            'texts_on', coalesce((select x.texts_on from public.offer_settings x limit 1), false),   -- 071 (third review): the off switch, so "on" says texting is off
            'held', public.report_texts_held(),   -- 071 (fourth review): texts held (replies starved, or not read cleanly lately), so "on" says texting is paused
            'call', case when c.id is not null then jsonb_build_object('mobile', c.mobile, 'status', c.status, 'asked_at', c.asked_at, 'checked_at', c.checked_at, 'stopped_at', c.stopped_at,   -- 071
@@ -1298,7 +1306,7 @@ revoke all on function public.report_signup_guard(text, text, text, boolean), pu
   public.report_texts_limit(), public.report_texts_used(interval), public.report_text_cap(interval), public.report_texts_mark(text), public.report_text_already(text[], text),
   public.report_text_first(uuid, uuid), public.report_signup_reach(public.report_signups, uuid), public.report_signup_wall(public.report_signups),
   public.report_signup_email(public.report_signups), public.report_email_ok(text), public.report_email_token(uuid, text), public.report_texts_shown(text, public.report_signups),
-  public.report_call_open(public.report_signups), public.report_text_first_ok(text, interval), public.report_text_page_stopped(text), public.report_text_stop_mark(text, timestamptz), public.report_texts_page(public.report_signups), public.report_email_proven(uuid, text), public.report_text_checked(uuid, uuid) from public, anon, authenticated, service_role;
+  public.report_call_open(public.report_signups), public.report_text_first_ok(text, interval), public.report_text_page_stopped(text), public.report_text_stop_mark(text, timestamptz), public.report_text_last_stop(text, timestamptz), public.report_texts_page(public.report_signups), public.report_email_proven(uuid, text), public.report_text_checked(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text), public.report_public_report_kept(text, text, text) from public, anon, authenticated;
 grant execute on function public.report_public_text_signup(jsonb, text, boolean, text), public.report_texts_tell(), public.report_texts_refused(), public.report_public_text_email(text, text, text), public.report_public_report_kept(text, text, text) to service_role;
 revoke all on function public.agent_report_text_start(uuid, text) from public, anon;
@@ -1855,6 +1863,12 @@ grant execute on function public.agent_report_text_start(uuid, text) to authenti
     and g.status = 'note' and g.ref_id is null and g.created_at = now() - interval '2 minutes') into ok from public.text_log g where g.to_norm = '+642999999865' and g.purpose = 'stop_lifted';
   out := out || 'a stop on the page: on again, with who and when noted (dated just after that stop), and no sale from before texted: ' || (ok and j = '{"ok": true, "going": true}'::jsonb and q.status = 'checked' and q.checked_at is not null and q.stopped_at is null and q.stop_how is null and q.seen_to = now() and q.suburbs = array['Rbvale']) || '; ';
   update public.text_log set created_at = created_at - interval '1 hour' where to_norm = '+642999999865' and status = 'note'; perform public.text_stop_number('+642999999865', 'reply', 'Replied: STOP'); ok := public.text_stopped('+642999999865');
+  -- the newest stop's time is what his page shows; and a stop on their page while stopped already is a new one
+  out := out || 'his page says when they last asked: ' || ((public.agent_report_signups(s2.lead_id)->0->'texts'->>'last_stop_at')::timestamptz = (select greatest(t.stopped_at, (select max(g.created_at) from public.text_log g where g.to_norm = t.mobile_e164 and g.purpose = 'stop')) from public.report_texts t where t.signup_id = s2.id)) || '; ';
+  update public.report_texts set stopped_at = now() - interval '3 days' where signup_id = s2.id; v := public.agent_report_signups(s2.lead_id)->0->'texts'->>'stop_mark';
+  perform public.report_public_texts(tk2, 'rb-su-net-81', '{"stop": "true"}');
+  begin perform public.agent_report_text_start(s2.id, v); j := '"lifted"'::jsonb; exception when others then j := to_jsonb(sqlerrm); end;
+  out := out || 'a stop on their page while stopped already is not lifted by an older screen: ' || (j #>> '{}' like 'They''ve stopped again since you opened this.%' and (select stopped_at = now() and stop_how = 'page' from public.report_texts where signup_id = s2.id)) || '; ';
   -- a stop his page wasn't showing is never lifted: this STOP came after the page stop it showed; then no value, and another
   foreach v in array array[mark, null, '', 'x'] loop
     begin perform public.agent_report_text_start(s2.id, v); ok := false; exception when others then ok := ok and sqlerrm = case when coalesce(v, '') = '' then 'This page is out of date. Reload it, then try again.' else 'They''ve stopped again since you opened this. Reload the page to see it.' end; end;
@@ -1863,7 +1877,10 @@ grant execute on function public.agent_report_text_start(uuid, text) to authenti
   -- and a second STOP while it is stopped already, which makes no new note: only their reply is kept
   j2 := public.report_texts_reply('rb-su-stop-2', '+642999999865', 'Stop.', 'rb-su-b3');
   begin perform public.agent_report_text_start(s2.id, mark); ok := false; exception when others then ok := ok and sqlerrm like 'They''ve stopped again since you opened this.%'; end;
-  perform public.report_texts_reply('rb-su-reply-3', '+642999999865', 'Thanks Tim', 'rb-su-b3'); v := mark; mark := public.agent_report_signups(s2.lead_id)->0->'texts'->>'stop_mark';
+  perform public.report_texts_reply('rb-su-reply-3', '+642999999865', 'Thanks Tim', 'rb-su-b3'); v := mark;
+  update public.text_log set created_at = now() + interval '1 second' where provider_id = 'rb-su-stop-2';
+  out := out || 'nor hidden behind an older date: ' || (exists (select 1 from public.text_log where provider_id = 'rb-su-stop-2') and (public.agent_report_signups(s2.lead_id)->0->'texts'->>'last_stop_at')::timestamptz = now() + interval '1 second') || '; ';
+  mark := public.agent_report_signups(s2.lead_id)->0->'texts'->>'stop_mark';
   out := out || 'a stop his page was not showing is not lifted, nor with no value: ' || (ok and j2->>'stop' = 'true' and v ~ '^[0-9a-f]{32}$' and mark ~ '^[0-9a-f]{32}$' and mark <> v and public.text_stopped('+642999999865')
     and (select count(*) = 1 from public.text_log where to_norm = '+642999999865' and purpose = 'stop_lifted') and (select status = 'stopped' from public.report_texts where signup_id = s2.id)) || '; ';
   update public.offer_settings set texts_on = false where id; ok := public.text_stopped('+642999999865');

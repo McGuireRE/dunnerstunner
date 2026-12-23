@@ -24077,7 +24077,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       : t.sid ? ` <button class="btn link" type="button" data-rstxstop="${esc(t.sid)}">Stop texts to this number</button>` : '';
     // 078: stopped, however it was, and the number was checked: Tim can turn them back on for someone who asks him. stop_mark: the stop
     // shown here, handed back with his tap, so one that came since is never undone
-    const startN = sold && t.sid && t.status === 'stopped' && t.checked_at ? ` <button class="btn link" type="button" data-rstxstart="${esc(t.sid)}" data-rstxmark="${esc(t.stop_mark || '')}">Turn texts back on</button>` : '';
+    const startN = sold && t.sid && t.status === 'stopped' && t.checked_at ? ` <button class="btn link" type="button" data-rstxstart="${esc(t.sid)}" data-rstxmark="${esc(t.stop_mark || '')}">Turn texts back on</button>${t.last_stop_at ? ` <span class="small" data-rslast>Last stopped ${esc(rsDayShort(t.last_stop_at))}, ${esc(new Date(t.last_stop_at).toLocaleTimeString('en-NZ', { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Pacific/Auckland' }).replace(/\s/g, '').toLowerCase())}.</span>` : ''}` : '';
     // 077: every suburb they chose (a page still on the older database: the one)
     const subs = Array.isArray(t.suburbs) && t.suburbs.length ? t.suburbs : [t.suburb];
     return (sold ? `<b translate="no">${esc(subs.join(', '))}</b>, ` + esc(rsTxSt(t, false, t.texts_on === false, t.held === true)) + said : '<span class="small">No sold texts asked for.</span> ') + callV + stopN + startN;

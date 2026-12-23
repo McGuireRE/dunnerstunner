@@ -177,6 +177,8 @@ text-signup/drawing-2/page/). His answer to its seven questions, 24 Dec 2026, 7:
 - "Turn texts back on" lifts only the stop Tim's page was showing. The page is given that stop as one value (agent_report_signups' stop_mark)
   and hands it back. If they have stopped again since, even by one more STOP while stopped already, or while his tap was waiting, he is told
   to reload the page and nothing is lifted. An older page, with no value, is told to reload too.
+- His page says when they last asked to stop, with the time, so a newer STOP is never behind an older date. A stop on their report counts
+  again even when they are stopped already.
 - The lift is dated a microsecond after the stop it lifts, never at the time of his tap, so a STOP that arrives in the same moment is always
   the newer. The real time is in the note's words.
 - While texting is off or held he is told their texts are back on but none go; no next text is promised.

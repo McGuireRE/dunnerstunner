@@ -1815,7 +1815,8 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
   the tap (that is in `body`), so a STOP begun before the tap and kept after it is still the newest. The answer's `going` is false while texts
   are off or held.
 - `agent_report_signups` also gives `email_asked_at` while it waits to be opened (never the address), and `texts.stop_mark` while the sold
-  request is stopped (`report_text_stop_mark`: a hash of `stopped_at` and the ids of the number's stop notes and STOP replies).
+  request is stopped (`report_text_stop_mark`: a hash of `stopped_at` and the ids of the number's stop notes and STOP replies)
+  and `texts.last_stop_at` (`report_text_last_stop`: when the newest of them came). A stop on their report while stopped already renews `stopped_at`.
 - LOCK ORDER: the number's advisory lock (`report-text-signup:<number>`), the sign-up row, `report-texts:<sign-up>`, the request rows, the log
   rows, then `report-text-cap` last. The form never waits for a sign-up or request row. The two opened links (`report_public_text_open`,
   `report_email_proven`) take leads, people and links with nowait inside a block, try again up to 8 times, then answer `busy`.

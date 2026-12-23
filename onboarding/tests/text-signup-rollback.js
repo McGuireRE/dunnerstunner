@@ -19,7 +19,7 @@ const MD5S = "('agent_report_relab_tick', '4c27699405eb9ad62f502b4b977d5bc6'), (
 // the functions 078 adds or changes, which the older tests' "no other function changed" must leave out
 const NEW = ['report_public_text_signup', 'report_texts_tell', 'report_signup_guard', 'report_names_check', 'report_tag_clean', 'report_text_pick', 'report_texts_limit', 'report_texts_used', 'report_texts_mark',
   'report_text_already', 'report_text_first', 'report_text_first_ok', 'report_call_open', 'report_signup_reach', 'report_public_text_email', 'report_email_proven', 'report_text_checked', 'report_signup_wall', 'report_signup_email', 'report_email_token',
-  'report_texts_shown', 'report_texts_page', 'report_email_ok', 'report_texts_refused', 'report_text_page_stopped', 'report_text_stop_mark', 'report_public_report_kept', 'agent_report_text_start'];
+  'report_texts_shown', 'report_texts_page', 'report_email_ok', 'report_texts_refused', 'report_text_page_stopped', 'report_text_stop_mark', 'report_text_last_stop', 'report_public_report_kept', 'agent_report_text_start'];
 const CHANGED = ['report_signup_join', 'report_public_more', 'report_public_open', 'report_text_cap', 'report_text_proven', 'text_log_result', 'agent_report_relab_tick', 'agent_report_waiting', 'report_public_signup', 'report_public_report',
   'report_by_token', 'report_public_photos', 'report_public_text_open', 'report_text_sales', 'report_texts_ask', 'report_text_link'];
 const quoted = a => a.map(x => `'${x}'`).join(', ');
