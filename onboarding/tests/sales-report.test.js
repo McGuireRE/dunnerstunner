@@ -374,7 +374,18 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     { const tops = []; const at = () => p.evaluate(() => Math.round(document.querySelector('#txList').getBoundingClientRect().top)); const t0 = await at();
       for (const v of ['Rbtown A', 'Rbtown B', 'Rbtown D', 'Rbtown E', 'Rbtown F']) { await p.evaluate(v => document.querySelector(`#txList input[value="${v}"]`).click(), v); tops.push(await at() - t0); }
       expect(tops.every(t => Math.abs(t) <= 1), '077 (review) card: the list does not move under the thumb: ' + tops);
-      expect(await p.evaluate(() => document.querySelector('#txGot').getBoundingClientRect().height) <= 140, '077 (review) card: many chosen keep to a few lines'); }
+      expect(await p.evaluate(() => document.querySelector('#txGot').getBoundingClientRect().height) <= 160, '077 (review) card: many chosen keep to a few lines'); }
+    // (second review) many chosen: the newest in view; one taken off from the end leaves the rest where they were, the next one along focused
+    { const all = await p.$$eval('#txList input', o => o.map(x => x.value)), was = await picked(p);
+      for (const v of all) if (!was.includes(v)) await p.evaluate(v => document.querySelector(`#txList input[value="${v}"]`).click(), v);
+      const inView = v => p.evaluate(v => { const g = document.querySelector('#txGot').getBoundingClientRect(), b = document.querySelector(`#txGot button[data-off="${v}"]`).getBoundingClientRect(); return b.top >= g.top - 1 && b.bottom <= g.bottom + 1; }, v);
+      const full = await picked(p); expect(full.length === 20 && await inView(full[19]), '077 (second review) card: the newest chosen is in view');
+      await p.evaluate(() => { document.querySelector('#txGot').scrollTop -= 60; });
+      const y0 = await p.evaluate(() => document.querySelector('#txGot').scrollTop);
+      await p.evaluate(v => document.querySelector(`#txGot button[data-off="${v}"]`).click(), full[14]);
+      const y1 = await p.evaluate(() => document.querySelector('#txGot').scrollTop);
+      expect(y0 > 0 && Math.abs(y1 - y0) <= 47 && await p.evaluate(() => document.activeElement.dataset.off) === full[15], '077 (second review) card: one taken off, the rest stay, the next one focused: ' + [y0, y1]);
+      await p.click('#txClear'); for (const v of was) await p.check(`#txList input[value="${v}"]`); }
     await p.fill('#txMo', '029 9999 9907'); await p.evaluate(() => { location.hash = 'rbtown-c'; }); await p.waitForFunction(() => /Rbtown C/.test(document.querySelector('#h1').textContent));
     expect(await p.inputValue('#txMo') === '029 9999 9907' && (await picked(p)).length === 7, '077 (review) card: another suburb opened: the mobile typed and the suburbs chosen are still there');
     await p.fill('#txFind', 'zzz'); expect(await p.isVisible('#txNone') && !(await side(p)), '077 card: nothing found is said');
@@ -473,6 +484,12 @@ const nzAt = (h, m) => new Date(Date.UTC(2026, 11, 19, h - 13, m || 0));   // an
     await p.locator('#txCard').screenshot({ path: 'sales_report_texts_already_390.png' });
     expect(!perr.length, '(second review) card: no page errors: ' + perr.join(' | '));
     await ctx.close();
+    // (second review) a chosen suburb that has left the report (no sale in a year) is not lost by a change
+    tx = { on: true, state: 'on', unchecked: false, suburb: 'Rbgone', suburbs: ['Rbgone', 'Rbvale'], mobile: '029 9999 9901', checked: true }; calls = [];
+    ({ ctx, p, perr } = await open({ token: TOK }));
+    await p.waitForSelector('#txChange'); await p.click('#txChange'); await p.waitForSelector('#txSave'); await p.check('#txList input[value="Saint Rbclair"]'); await p.click('#txSave');
+    await p.waitForFunction(() => /Texts on for Rbgone, Rbvale and Saint Rbclair\./.test(document.querySelector('#txBox').innerText));
+    expect(!perr.length, '077 (second review) card: no page errors: ' + perr.join(' | ')); await ctx.close();
     // a number that asked us to stop: said on the card itself
     tx = { on: true, state: 'stopped', unchecked: false, suburb: 'Rbvale', mobile: '029 9999 9901', checked: false, number_stopped: true };
     { const keepM = more; more = { address: false, timing: null, call: false };

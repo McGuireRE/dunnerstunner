@@ -25,7 +25,8 @@ to see it. the user should be able to select text notifications for multiple sub
 - The link opens the report on the suburb the text was about (text_log.lands): the first chosen, or the newest sale's.
 - The card: line and consent words speak of "the suburbs you choose"; "Your suburbs" shows the chosen ones as buttons that take them off,
   and "Add more suburbs" opens a list to tick (a find box past 15). "Change suburbs" when on.
-- A second sign-up with the same number is covered by the day's text only when every suburb of its own was in that text's request.
+- Two sign-ups with the same number: still one sale text a day to it, and never a sale it has been texted already (text_log.sale_ids keeps
+  each text's sales). Any sale it has not had goes on a later day.
 
 ## 1. The sign-up form (sales-report page, the door, 071)
 

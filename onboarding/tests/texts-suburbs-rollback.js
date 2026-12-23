@@ -32,6 +32,12 @@ if (!process.argv.includes('--all-of-071')) {
   swap("->>'body' like 'Just sold in Rbvale:%'", "->>'body' like 'You''re signed up for home sale texts in Rbvale.%'");
   swap("like '2 more sales in Rbhill: 4 Rbsample Lane $640,000; 8 Rbsample Road $645,000. Details: %'", "like '2 homes just sold in Rbhill: 4 Rbsample Lane; 8 Rbsample Road. See the prices in your sales report: %'");
   swap("like 'Just sold in Rbvale: 9 Rbsample Road, $655,000, 9 days on the market. Details: %'", "like 'Just sold in Rbvale: 9 Rbsample Road. See the price in your sales report: %'");
+  // two sign-ups with one number: the other's mark is no longer moved on by the first one's text (077 knows sale by sale what a number has had)
+  swap("one daily text to that number, the other''s mark moved on: '", "one daily text to that number, the other''s mark left: '");
+  swap("where mobile_e164 = '+642999999703' and pending_to is null and seen_to > now() - interval '2 hours') = 1)", "where mobile_e164 = '+642999999703' and pending_to is null and seen_to > now() - interval '2 hours') = 0)");
+  swap("then both requests with that number moved on: ' || ((select count(*) from public.report_texts where mobile_e164 = '+642999999703' and pending_to is null and seen_to > now() - interval '2 hours') = 2)", "then only the texted one moved on: ' || ((select count(*) from public.report_texts where mobile_e164 = '+642999999703' and pending_to is null and seen_to > now() - interval '2 hours') = 1)");
+  // 071's block sends the same sales again after it winds a mark back; 077 never would, so what that number has had is forgotten first
+  swap("  j := public.report_texts_replies_state('clean');\n  j2 := public.report_texts_run();\n  out := out || 'a read that comes back clean", "  j := public.report_texts_replies_state('clean');\n  update public.text_log set sale_ids = null where to_norm = '+642999999701';\n  j2 := public.report_texts_run();\n  out := out || 'a read that comes back clean");
   // the one request the block writes itself, not through the card: 077 keeps the list beside the suburb
   swap("->>'body' like '2 more sales in Rbhill%'", "->>'body' like '2 homes just sold in Rbhill%'", 2);
   swap("p.proname not in ('report_public_signup', 'report_public_report', 'agent_report_signups');", "p.proname not in ('report_public_signup', 'report_public_report', 'agent_report_signups', 'agent_offer_settings', 'agent_offer_negotiation_setting', 'agent_offer_link_changes_default');");

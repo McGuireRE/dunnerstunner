@@ -414,7 +414,7 @@
     if (!T.ask || !T.ask.button) { box.innerHTML = ''; return; }
     const A = T.ask, failed = st === 'waiting' && T.texted === false;
     if (failed && !msg) msg = TX_RETRY;
-    const names = new Set(E.map(e => e.name)), had = txHas(T).filter(n => names.has(n));
+    const had = txHas(T);   // (second review) one with no sale left in the year stays chosen until they take it off
     const pick = txPick || (had.length ? had : cur ? [cur.name] : []), listOpen = txList || !pick.length;
     const select = `<div role="group" aria-labelledby="txSubH"><div class="tx-top"><span class="f" id="txSubH">Your suburbs</span><span class="small" id="txN">${pick.length} chosen${pick.length > 1 ? ' <button class="linkbtn" type="button" id="txClear">Clear</button>' : ''}</span></div>
       ${pick.length ? `<div class="chips tx-got" id="txGot">${pick.map(n => `<button type="button" data-off="${esc(n)}" aria-label="${esc('Take off ' + n)}">${esc(n)}<span class="x" aria-hidden="true">×</span></button>`).join('')}</div>` : ''}
@@ -454,16 +454,17 @@
     // (077) the picker: a tick or a chip changes only what is chosen here; nothing is sent before the button
     if ($('txMo')) $('txMo').addEventListener('input', () => { txMob = $('txMo').value; });   // (review) kept when they open another suburb too
     const keepMo = () => { if ($('txMo')) txMob = $('txMo').value; };
-    const redraw = (next, focus) => { keepMo(); txPick = next; const l = $('txList'), at = l ? l.scrollTop : 0, top = l ? l.getBoundingClientRect().top : null, q = $('txFind') ? $('txFind').value : ''; textsCard();
+    const redraw = (next, focus, ticked) => { keepMo(); txPick = next; const l = $('txList'), at = l ? l.scrollTop : 0, top = l ? l.getBoundingClientRect().top : null, q = $('txFind') ? $('txFind').value : '', got = $('txGot') ? $('txGot').scrollTop : 0, more = next.length > pick.length; textsCard();
+      if ($('txGot')) $('txGot').scrollTop = more ? $('txGot').scrollHeight : got;   // (second review) one added is in view; one taken off leaves the rest where they were
       if ($('txFind') && q) { $('txFind').value = q; find(); } if ($('txList')) { $('txList').scrollTop = at;
         // (review) the chosen ones above it may take one more line or one less: the page moves with it, so the list stays under the thumb
-        if (top != null) window.scrollBy(0, $('txList').getBoundingClientRect().top - top); }
+        if (top != null && ticked) window.scrollBy(0, $('txList').getBoundingClientRect().top - top); }
       if (focus) { const f = focus(); if (f) f.focus({ preventScroll: true }); } };
     const find = () => { const v = plainWords($('txFind').value.trim()); let n = 0; $('txList').querySelectorAll('li').forEach(li => { const ok = !v || li.dataset.n.includes(v); li.hidden = !ok; n += ok; }); $('txNone').hidden = n > 0; };
     if ($('txFind')) $('txFind').addEventListener('input', find);
     if ($('txList')) $('txList').addEventListener('change', ev => { const n = ev.target.value; txList = true;
-      redraw(ev.target.checked ? pick.concat(n) : pick.filter(x => x !== n), () => $('txList').querySelector(`input[value="${CSS.escape(n)}"]`)); });
-    if ($('txGot')) $('txGot').addEventListener('click', ev => { const b = ev.target.closest('button[data-off]'); if (b) redraw(pick.filter(x => x !== b.dataset.off), () => document.querySelector('#txGot button') || $('txFind') || $('txList').querySelector('input')); });
+      redraw(ev.target.checked ? pick.concat(n) : pick.filter(x => x !== n), () => $('txList').querySelector(`input[value="${CSS.escape(n)}"]`), true); });
+    if ($('txGot')) $('txGot').addEventListener('click', ev => { const b = ev.target.closest('button[data-off]'); if (!b) return; const i = pick.indexOf(b.dataset.off); redraw(pick.filter(x => x !== b.dataset.off), () => { const bs = document.querySelectorAll('#txGot button'); return bs[Math.min(i, bs.length - 1)] || $('txFind') || $('txList').querySelector('input'); }); });
     if ($('txClear')) $('txClear').addEventListener('click', () => redraw([], () => $('txFind') || $('txList').querySelector('input')));
     if ($('txAdd')) $('txAdd').addEventListener('click', () => { txList = true; redraw(pick, () => $('txFind') || $('txList').querySelector('input')); });
     const some = () => { if (pick.length) return true; const e = $('txErr'); e.textContent = 'Please choose at least one suburb.'; e.hidden = false; return false; };

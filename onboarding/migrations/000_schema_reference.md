@@ -1751,6 +1751,7 @@ tests/settings-where-practice.sql, built from it).
   (one text a day covering every suburb chosen).
 - Undo: drop `report_texts_suburbs_check` first, then the six functions (as create or replace) and `report_text_sold` (with its revoke) from
   071; the columns can stay, and 077 can be applied again.
-- A second sign-up with the same number and overlapping suburbs never gets a sale that number was already texted.
+- `text_log.sale_ids uuid[]`: the sales a sale text covered. A number is never texted the same sale twice, from any sign-up; 071's shortcut (a
+  second sign-up's mark moved on by the first one's text) is gone.
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
