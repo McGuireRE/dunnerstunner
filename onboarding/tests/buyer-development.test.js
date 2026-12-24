@@ -227,7 +227,17 @@ let B = null;
   await rpc('agent_buyers_words', { p_property: P1, p_person: null, p_value: 'Changed elsewhere.' }); await open('story'); await p.fill('#bdWords', 'Changed here.'); await p.locator('#bdWords').blur(); await p.waitForSelector('[data-bdwclash]');
   expect(/Changed elsewhere\./.test(await txt('[data-bdwclash]')) && (await db()).qa_answers.find(x => x.question_key === 'wd_in_mind').value === 'Changed elsewhere.', 'their words are never written over unseen either');
   await open('sum'); await p.click('#bdAiSum'); await wait(500); expect(/haven't saved yet/.test(await txt('#bd-sum')) && !(await p.$('[data-bdsug="summary"]')), 'and until he settles it, nothing is drafted from the wrong words: ' + (await txt('#bd-sum')).slice(0, 200));
-  await p.click('[data-bda="wmine"]'); await saved(); expect((await db()).qa_answers.find(x => x.question_key === 'wd_in_mind').value === 'Changed here.', 'kept on his say');
+  await p.click('[data-bda="wmine"]'); await saved(); expect(!(await p.$('[data-bdwclash]')), 'settled');
+  // a clash that comes up while he types leaves the cursor where it was
+  await other({ headline: 'To see it from the other device' }); await open('sum'); await p.fill('#bdSum', 'Typing on'); await p.evaluate(() => { const e = document.querySelector('#bdSum'); e.focus(); e.setSelectionRange(6, 6); }); await p.waitForSelector('#bdClash'); await wait(100);
+  { const c = await p.evaluate(() => [document.activeElement.id, document.activeElement.selectionStart, document.activeElement.getBoundingClientRect().top > 0 && document.activeElement.getBoundingClientRect().top < innerHeight]); expect(c.join() === 'bdSum,6,true', 'the cursor stays in its place when a clash comes up: ' + c.join()); }
+  await p.keyboard.type('!'); expect((await val('#bdSum')) === 'Typing! on', 'and what he types next lands there: ' + await val('#bdSum')); await p.click('[data-bda="mine"]'); await saved(); expect((await plan()).summary === 'Typing! on' && (await plan()).headline === 'To see it from the other device', 'both kept');
+  // the person has come off the file: their words are kept as the home's, or let go
+  { const before = (await db()).qa_answers.find(x => x.question_key === 'wd_in_mind').value; await open('story'); await p.selectOption('#bdWho', OWN); await ls('mockOffline', '1'); await p.fill('#bdWords', 'Said by someone since gone.'); await p.locator('#bdWords').blur(); await wait(1200);
+    await put(`d.property_people.find(x => x.id === '${OWN}').role = 'former';`); await p.reload(); await p.waitForSelector('#bdState'); await wait(300); await ls('mockOffline', null); await p.evaluate(() => window.dispatchEvent(new Event('online'))); await p.waitForSelector('[data-bdwclash]');
+    expect(/isn't on this property file any more/.test(await txt('[data-bdwclash]')), 'it says why they can\'t be saved'); await p.click('[data-bda="wmine"]'); await saved(); expect((await db()).qa_answers.some(x => x.question_key === 'wd_in_mind' && x.value === before + '\n\nSaid by someone since gone.'), 'kept as the home\'s: ' + JSON.stringify((await db()).qa_answers.filter(x => x.question_key === 'wd_in_mind').map(x => x.value)));
+    await put(`d.property_people.find(x => x.id === '${OWN}').role = 'owner';`); await page(); await rpc('agent_buyers_words', { p_property: P1, p_person: null, p_value: 'Changed here.' }); await page(); }
+  expect((await db()).qa_answers.find(x => x.question_key === 'wd_in_mind').value === 'Changed here.', 'kept on his say');
 
   // ── 12. the AI off, failing, and with nothing to work from ──
   await open('sum');

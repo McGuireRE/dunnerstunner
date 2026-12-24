@@ -23,15 +23,17 @@
   // lookbehind, which older iPhones can't read.
   const words = src => new RegExp('(^|[^\\p{L}\\p{N}])(' + src + ')(?![\\p{L}\\p{N}])', 'iu');
   const PEOPLE = '(couples?|buyers?|people|folks?|owners?|residents?|adults?|generations?|downsizers?|upsizers?|professionals?|person|crowd|households?|neighbours?|communit(?:y|ies)|famil(?:y|ies)|wh[āa]nau|men|women|man|woman)';
-  const THINGS = '(gardens?|maples?|cedar|oak|sandstone|marble|tiles?|appliances?|ovens?|cars?|made|style|styled|inspired|restaurants?|takeaways?|cuisine|food|kitchens?|cooking|ocean|summer|films?|art|rugs?|joinery|lanterns?)';
-  const NATIONS = 'chinese|indian|korean|japanese|filipin[oa]s?|vietnamese|thai|sri lankan|pakistani|samoan|tongan|fijian|polynesian|asian|african|arab|middle eastern|latino|hispanic';
+  const THINGS = '(gardens?|maples?|cedar|oak|sandstone|marble|tiles?|appliances?|ovens?|cars?|made|style|styled|inspired|restaurants?|takeaways?|cuisine|food|kitchens?|cooking|ocean|summer|films?|art|rugs?|joinery|lanterns?|massage|soaking|tubs?|baths?|bathhouse|screens?|teak|slate|silk|vases?|furniture|cabinets?)';
+  const NATIONS = '(?:chinese|indian|korean|japanese|filipin[oa]|vietnamese|thai|sri lankan|pakistani|samoan|tongan|fijian|polynesian|asian|african|arab|middle eastern|latino|hispanic)s?';
   const WHO_WORDS = [
-    [words('young(?:er|est)?(?! (?:trees?|plants?|plantings?|garden|gardens|orchard|natives?|hedges?|vines?|bush))|elderly|seniors?|senior citizens?|retir(?:e|es|ed|ing|ees?|ement)|pensioners?|millennials?|boomers?|gen ?[xyz]|teen(?:age(?:rs?)?|s)?|middle[- ]aged|(?:over|under)[- ]?[2-9]0s|[4-9]0[- ]?(?:plus|\\+|somethings?)(?! ?(?:m|m2|m²|sq|square|metres?|hectares?|ha|years?))|in(?:to)? (?:their|your|his|her) (?:twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|[2-9]0s)|(?:old(?:er)?|mature|aged|aging|ageing) ' + PEOPLE), 'age'],
-    [words('famil(?:y|ies)(?! (?:room|bathroom|living|lounge|dining|kitchen))|wh[āa]nau|couples?|married|newlyweds?|singles|single (?:person|people|buyers?|parents?|mums?|dads?|professionals?|men|women)|bachelors?(?! pad)|parents?|grandparents?|mums?|dads?|mothers?(?!-in-law)|fathers?(?!-in-law)|grandkids?|grandchild(?:ren)?|kids?|child(?:ren)?|toddlers?|bab(?:y|ies)|little ones|empty[- ]nesters?|child[- ]free'), 'family status'],
+    [words('young(?:er|est)?(?! (?:trees?|plants?|plantings?|gardens?|orchard|natives?|hedges?|vines?|bush|street|st|road|rd|avenue|place))|elderly|seniors?(?! (?:school|college))|senior citizens?|retir(?:e|es|ed|ing|ees?|ement)|pensioners?|kaum[āa]tua|millennials?|boomers?|gen ?[xyz]|teen(?:age(?:rs?)?|s)?|middle[- ]aged|(?:over|under)[- ]?[2-9][05]s|[4-9][05][- ]?(?:plus|\\+)(?= ' + PEOPLE + '| ?[.,;:!?)]| ?$)|(?:[2-9]0|twenty|thirty|forty|fifty|sixty|seventy)[- ]?somethings?|aged (?:over |under )?[2-9][0-9]|in(?:to)? (?:their|your|his|her) (?:twenties|thirties|forties|fifties|sixties|seventies|eighties|nineties|[2-9]0s)|(?:old(?:er)?|mature|aged|aging|ageing) ' + PEOPLE), 'age'],
+    // a family home or a family room is a kind of home and room; "a couple of" is a number
+    [words('famil(?:y|ies)(?! (?:homes?|rooms?|bathrooms?|living|lounge|dining|kitchen))|wh[āa]nau|tamariki|mokopuna|couples?(?! of)|married|widow(?:s|ed|er|ers)?|divorc(?:ed|ees?)|newlyweds?|singles|single (?:person|people|buyers?|parents?|mums?|dads?|professionals?|men|women)|bachelors?(?! pad)|parents?(?![\'’]? retreat)|grandparents?|mums?|dads?|mothers?(?!-in-law)|fathers?(?!-in-law| christmas)|grandkids?|grandchild(?:ren)?|kids?|child(?:ren)?|toddlers?|babies|baby(?! grand)|little ones|empty[- ]nesters?|child[- ]free'), 'family status'],
+    [words('ladies|women|gentlemen|men(?![\'’]?s? sheds?)|gays?|lesbians?|lgbt\\p{L}*|queer|(?:straight|same[- ]sex) ' + PEOPLE), 'sex or sexuality'],
     // Maori Hill is a suburb
-    [words('m(?:ā|a)ori(?! hill)|p(?:ā|a)keh(?:ā|a)|pasifika|pacific islanders?|(?:' + NATIONS + ')(?![ -]' + THINGS + ')|(?:european|white|black|foreign|overseas|immigrant|migrant) ' + PEOPLE + '|immigrants?|migrants?|foreigners?|ethnic(?:ity|ities|ally)?'), 'ethnicity'],
-    [words('christians?(?! (?:school|college))|catholics?(?! (?:school|college))|muslims?|islam(?:ic)?|jewish|jews?|hindus?|buddhists?|sikhs?|religio(?:n|ns|us)|church[- ]?goers?|people of faith'), 'religion'],
-    [words('able[- ]bodied|disabled|disabilit(?:y|ies)|handicapped|wheelchair users?'), 'disability'],
+    [words('m(?:ā|a)ori(?! hill)|p(?:ā|a)keh(?:ā|a)|pasifika|pacific islanders?|(?:' + NATIONS + ')(?![ -]' + THINGS + ')|europeans|russians|germans|(?:european|russian|german|french|dutch|brazilian|white|black|foreign|overseas|immigrant|migrant) ' + PEOPLE + '|immigrants?|migrants?|foreigners?|ethnic(?:ity|ities|ally)?'), 'ethnicity'],
+    [words('christians?(?! (?:school|college|church))|catholics?(?! (?:school|college|church|cathedral))|muslims?|islam(?:ic)?|jewish|jews?|hindus?|buddhists?|sikhs?|religio(?:n|ns|us)|church[- ]?goers?|people of faith'), 'religion'],
+    [words('able[- ]bodied|disabled|disabilit(?:y|ies)|handicapped|deaf|blind ' + PEOPLE + '|wheelchair(?:[- ]bound| users?)'), 'disability'],
     [words('(?:locals|kiwis|new zealanders|adults|owners) only|no (?:foreigners|immigrants|migrants|tenants|students)'), 'who is kept out']
   ];
   const PROMISE_WORDS = /\b(guarantee[sd]?|promise[sd]?|(sure|certain|bound) to (sell|fetch|achieve|get)|will (sell|fetch|achieve|attract|get) |record price|top dollar|(best|highest|premium) price)\b/i;
@@ -147,7 +149,10 @@
     const L = ((r.server || (r.server = {})).words || []).filter(x => (x.person || '') !== k); if (trim(res && res.text)) L.push({ person: k || null, text: res.text, at: res.at || null });
     r.server.words = L; if (w.v === v) delete r.words[k]; else { w.was = trim(res && res.text); delete w.other; } return r;
   }
+  // the person has come off the file, so the database can't take words of theirs: ask, rather than try for ever
+  function wordsGone(r, k) { const w = r.words[k]; if (w) { w.other = ''; w.gone = true; } return r; }
   function wordsPick(r, k, mine) { const w = r.words[k]; if (!w || w.other === undefined) return r;
+    if (w.gone) { delete r.words[k]; if (mine && trim(w.v)) { const had = trim((doc(r).words.find(x => !x.person) || {}).text); setWords(r, '', (had ? had + '\n\n' : '') + trim(w.v)); } return r; }
     if (mine) { w.was = trim(w.other); delete w.other; } else { const o = w.other; delete r.words[k]; wordsPut(r, k, o); } return r; }
   function wordsPut(r, k, t) { const L = ((r.server || (r.server = {})).words || []).filter(x => (x.person || '') !== k); if (trim(t)) L.push({ person: k || null, text: t, at: null }); r.server.words = L; }
   // the send came back: saved, or refused because another device saved first (what was typed goes back beside the rest, and the page asks)
@@ -182,12 +187,18 @@
   function mergeOf(r) {
     const s = r.stale; if (!s) return null; const was = r.server || {}, wp = was.plan || {}, tp = s.plan || {}, clashes = [], hit = (part, name, text) => clashes.push({ part, name: name || '', text: trim(text) });
     const plan = Object.assign({}, r.send && r.send.plan, r.plan), mine = over((r.send && r.send.buyers) || {}, r.buyers), buyers = {};
-    TEXTS.forEach(k => { if (k in plan && one(plan[k]) !== one(wp[k]) && one(tp[k]) !== one(wp[k]) && one(plan[k]) !== one(tp[k])) hit(k, '', tp[k]); });
+    // a part he touched and left as it was is no change of his: the other device's stands
+    const mark = (part, name, o, k, w, t) => { if (!(k in o)) return; if (trim(o[k]) === trim(w[k])) delete o[k]; else if (trim(t[k]) !== trim(w[k]) && trim(t[k]) !== trim(o[k])) hit(part, name, t[k]); };
+    TEXTS.forEach(k => mark(k, '', plan, k, wp, tp));
+    // the tick belongs to one line: his counts only for the line that will stand, and it is said when a tick made there would come off
+    if ('agreed' in plan) { const line = one('vision' in plan ? plan.vision : tp.vision), his = one(plan.agreed);
+      if (his ? his !== line : !('vision' in plan) && (!wp.agreed_at || one(tp.vision) !== one(wp.vision))) { if (his) hit('agreed_mine', '', tp.vision); delete plan.agreed; }
+      else if (!his && tp.agreed_at && (!wp.agreed_at || one(tp.vision) !== one(wp.vision))) hit('agreed_there', '', tp.vision); }
     LISTS.forEach(k => { if (k in plan) plan[k] = mergeList(wp[k], plan[k], tp[k]); });
     // both devices began the first card: one card
     { const m = (s.buyers || []).find(b => b.kind === 'mirror'), x = r.mirror && mine[r.mirror]; if (m && x && m.id !== r.mirror) { mine[m.id] = Object.assign({}, x, mine[m.id]); delete mine[m.id].kind; delete mine[r.mirror]; } }
     keys(mine).forEach(id => {
-      const p = Object.assign({}, mine[id]), w = (was.buyers || []).find(b => b.id === id), t = (s.buyers || []).find(b => b.id === id), name = one(p.name) || one((t || w || {}).name) || MIRROR;
+      let p = Object.assign({}, mine[id]); const w = (was.buyers || []).find(b => b.id === id), t = (s.buyers || []).find(b => b.id === id), name = one(p.name) || one((t || w || {}).name) || MIRROR;
       if (!t && w) {   // the other device took this buyer off
         if (p.removed) return;
         if (!CARD.concat(['uses']).some(k => k in p) && p.chosen !== true) return;   // only the order moved: it stays off
@@ -196,10 +207,10 @@
       if (t) {
         const b = w || {};
         if (p.removed) { if (w && CARD.concat(['uses']).some(k => flat(t[k]) !== flat(w[k]))) hit('off', name, ''); }
-        else { CARD.forEach(k => { if (k in p && one(p[k]) !== one(b[k]) && one(t[k]) !== one(b[k]) && one(p[k]) !== one(t[k])) hit('buyer_' + k, name, t[k]); });
+        else { if (w) ['chosen', 'position', 'premium'].forEach(k => { if (k in p && (p[k] || 0) === (w[k] || 0)) delete p[k]; }); CARD.forEach(k => mark('buyer_' + k, name, p, k, b, t));
           if ('uses' in p) p.uses = mergeUses(b.uses, p.uses, t.uses, (space, text) => hit('use:' + space, name, text)); }
-      }
-      buyers[id] = p;
+      } else if (!p.removed) p = Object.assign({}, p, { removed: false });   // one of his the page never saw saved: if its save did land, and it was taken off there since, his words still show
+      if (keys(p).length) buyers[id] = p;
     });
     return { plan, buyers, clashes };
   }
@@ -209,6 +220,6 @@
   function takeTheirs(r) { const s = r.stale; if (!s) return r; r.plan = {}; r.buyers = {}; r.send = null; r.base = s.version; r.server = Object.assign({}, r.server, s); r.stale = null; return r; }
 
   root.BUYD = { STORY, STORY_TITLE, STORY_NOTE, ASK, ASK_HELP, GUIDE, SCHEDULE, MIRROR, MAX, LIMITS, WHO_WORDS, PROMISE_WORDS, flags, peopleFlags, cardFlags, headlineHint, spaces, wordsText, mirrorOf, copyOf, same, hasPlan, agreed, schedule8, has8, schedule8HTML,
-    recNew, pending, doc, setPlan, setAgreed, setBuyer, setWords, nextSend, sendArgs, sent, unsend, wordsSent, wordsPick, read, mergeOf, keepMine, takeTheirs };
+    recNew, pending, doc, setPlan, setAgreed, setBuyer, setWords, nextSend, sendArgs, sent, unsend, wordsSent, wordsGone, wordsPick, read, mergeOf, keepMine, takeTheirs };
   if (typeof module !== 'undefined' && module.exports) module.exports = root.BUYD;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -831,7 +831,7 @@
     const caps = IS_AGENT ? (await capAll()).filter(c => c.state !== 'file').length : 0;
     if (caps && !window.confirm(`${caps} ${caps === 1 ? 'capture is' : 'captures are'} kept on this phone and not saved yet. ${caps === 1 ? 'It stays' : 'They stay'} on this phone and ${caps === 1 ? 'saves' : 'save'} next time you sign in. Sign out now?`)) return;
     const bds = IS_AGENT ? buyWaiting() : 0;   // 085: the same for buyer development
-    if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. Your changes stay on this device and save next time you sign in. Sign out now?`)) return;
+    if (bds && !window.confirm(`Buyer development for ${bds === 1 ? 'a home isn\'t' : bds + ' homes isn\'t'} saved yet. ${Object.keys(BUY.mem).length ? 'This browser can\'t keep a copy, so your changes are lost if you sign out now. Sign out anyway?' : 'Your changes stay on this device until you sign in here again. Sign out now?'}`)) return;
     INS_EPOCH++;   // a save still on its way finishes without writing anything back to the phone
     try { inspIds().forEach(id => localStorage.removeItem('inspQ:' + id)); localStorage.removeItem('inspOpen'); localStorage.removeItem(AGENT_MARK); } catch (_) { }
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
@@ -3615,6 +3615,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         }
         const k = Object.keys(r.words).find(x => r.words[x].other === undefined); if (k === undefined) { if (Object.keys(r.words).length) ask = true; break; }   // their words still to settle: not saved, whatever else is
         const w = Object.assign({}, r.words[k]); let q; try { q = await bgRpc('agent_buyers_words', { p_property: pid, p_person: k || null, p_value: w.v, p_was: w.was }); } catch (e) { q = { error: e }; }
+        if (q.error && /isn't on this property file/.test(String(q.error.message || ''))) { r = buyRead(pid); BUYD.wordsGone(r, k); buyWrite(r); state = 'stale'; break; }
         if (q.error || !q.data) { fail(q.error, false); break; }
         r = buyRead(pid); BUYD.wordsSent(r, k, w.v, q.data); buyWrite(r); BUY.off[pid] = false; if (r.words[k] && r.words[k].other !== undefined) state = 'stale';
       }
@@ -3624,7 +3625,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     return state === 'ok' && ask ? 'stale' : state;
   }
   // everything of his still waiting on this device, for any home (the portal opening, the signal returning, and every 20 seconds)
-  function buyIds() { const pre = buyKey(''), ids = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { } return ids; }
+  function buyIds() { const pre = buyKey(''), ids = []; try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ids.push(k.slice(pre.length)); } } catch (_) { } Object.keys(BUY.mem).forEach(k => { const p = k.startsWith(pre) && k.slice(pre.length); if (p && !ids.includes(p)) ids.push(p); }); return ids; }
   const buyWaiting = () => buyIds().filter(pid => okId(pid) && BUYD.pending(buyRead(pid))).length;
   function buySyncAll() {
     if (!IS_AGENT) return;
@@ -3667,7 +3668,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   function buyNote(k, d) {
     const V = BUY.cur, p = d.plan, [kind, id] = k.split(':'), say = L => L.filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
     // more than a list holds is never dropped without a word
-    const raw = ['shots', 'tips', 'targets'].includes(kind) && V.raw[kind] != null ? V.raw[kind].split('\n').map(x => x.trim()).filter(Boolean) : [], over = [raw.length > 20 ? `This holds 20 lines. The last ${raw.length - 20 === 1 ? 'one isn\'t' : raw.length - 20 + ' aren\'t'} saved.` : '', raw.slice(0, 20).some(x => x.length > BUYD.LIMITS.line) ? `A line holds ${BUYD.LIMITS.line} letters. The rest of the long one isn't saved: split it in two.` : ''];
+    const raw = ['shots', 'tips', 'targets'].includes(kind) ? (V.raw[kind] != null ? V.raw[kind] : p[kind].join('\n')).split('\n').map(x => x.trim()).filter(Boolean) : [], over = [raw.length > 20 ? `This holds 20 lines. The last ${raw.length - 20 === 1 ? 'one isn\'t' : raw.length - 20 + ' aren\'t'} saved.` : '', raw.slice(0, 20).some(x => x.length > BUYD.LIMITS.line) ? `A line holds ${BUYD.LIMITS.line} letters. The rest of the long one isn't saved: split it in two.` : ''];
     if (V.present) return say(over);
     if (kind === 'headline') return say(BUYD.flags(p.headline).map(x => x.text).concat(BUYD.headlineHint(p.headline)));
     if (kind === 'ad_line') return say(BUYD.flags(p.ad_line).map(x => x.text));
@@ -3693,14 +3694,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="bd-note" data-bdnote="buyer:${id}" role="status"></div></li>`;
   }
   function buyDraw(focus) {
-    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.scrollTop : window.scrollY;
+    const V = BUY.cur; if (!V || !V.host.isConnected) return; const pid = V.pid, r = V.r = buyRead(pid) || BUYD.recNew(pid), d = V.d = BUYD.doc(r), p = d.plan, s = r.server || {}, pr = V.present, f = buyFacts(d), y = V.o.over ? V.host.parentElement.scrollTop : window.scrollY;
+    // redrawn while he types (a clash has come up): the cursor stays in the same field, at the same place on the screen
+    const was = !focus && buyTyping(V) && document.activeElement.id ? { id: document.activeElement.id, top: document.activeElement.getBoundingClientRect().top, a: document.activeElement.selectionStart, b: document.activeElement.selectionEnd } : null;
     const step = (k, n, title, html) => `<details class="pfold bd-step" id="bd-${k}" data-bdstep="${k}"${V.open.has(k) ? ' open' : ''}><summary><span class="bd-n" aria-hidden="true">${n}</span><span class="pfold-t">${title}</span><small class="pfold-f" data-bdfact="${k}">${esc(f[k])}</small></summary><div class="pfold-b">${html}</div></details>`;
     const sum = (r.sug && r.sug.sum) || {}, people = s.people || [], who = V.who || '', word = (d.words.find(w => (w.person || '') === who) || {}).text || '', ans = s.answers || [], val = v => Array.isArray(v) ? v.join(', ') : typeof v === 'object' && v ? JSON.stringify(v) : String(v == null ? '' : v);
     const qa = L => `<dl class="bd-qa">${L.map(a => `<div><dt>${esc(a.text)}${a.who ? ` <span class="small">${esc(a.who)}</span>` : ''}</dt><dd translate="no">${esc(val(a.value))}</dd></div>`).join('')}</dl>`, story = ans.filter(a => a.grp === 'story'), ideal = ans.filter(a => a.grp !== 'story');
     const mirror = BUYD.mirrorOf(d), others = d.buyers.filter(b => b.kind !== 'mirror'), chosen = d.buyers.filter(b => b.chosen), full = others.length >= BUYD.MAX, sugN = (r.sug && r.sug.buyers || []).filter(x => others.some(b => b.id === x && !b.chosen)).length;
     const visitLink = s.visit && PORTAL && !V.o.over ? plink(`properties/${pid}/first-visit/${s.visit}/buyers`, 'Change these on the first visit', 'btn link') : '';
     const clash = r.stale ? `<div class="card warnc tight" id="bdClash"><h2>Changed on another device</h2><p>This plan was saved somewhere else after you opened it here, so your changes haven't been saved over it. They are still here, on this device.</p><p class="small">What you changed here: ${esc(buyMine(r, pr).join(', ') || 'nothing')}.</p><div id="bdBothBox">${buyClashes(r, pr)}</div><div class="toolbar"><button class="btn primary" type="button" data-bda="mine">Keep my changes as well</button><button class="btn ghost" type="button" data-bda="theirs">Use the other device's</button></div></div>` : '';
-    const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
+    const wclash = Object.keys(r.words).filter(k => r.words[k].other !== undefined).map(k => r.words[k].gone ? `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>These words were for someone who isn't on this property file any more, so they can't be saved as theirs:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep them as the home's</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Let them go</button></div></div>` : `<div class="card warnc tight" data-bdwclash="${esc(k)}"><p>Their words were changed on another device to:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].other || '(nothing)')}</blockquote><p>Yours here:</p><blockquote class="bd-quote" translate="no">${esc(r.words[k].v || '(nothing)')}</blockquote><div class="toolbar"><button class="btn primary" type="button" data-bda="wmine" data-k="${esc(k)}">Keep mine</button><button class="btn ghost" type="button" data-bda="wtheirs" data-k="${esc(k)}">Use the other</button></div></div>`).join('');
     const spaces = BUYD.spaces(s.rooms, r.facts, p.spaces, []), fill = (r.sug && r.sug.fill) || {};
     const doOf = b => { const L = BUYD.spaces(s.rooms, r.facts, p.spaces, b.uses), fs = fill[b.id] || [], left = fs.filter(u => !((b.uses || []).find(x => x.space.toLowerCase() === u.space.toLowerCase()) || {}).use), done = (b.uses || []).filter(u => String(u.use || '').trim()).length, nm = b.name || BUYD.MIRROR;
       return `<details class="bd-do" data-bddo="${esc(b.id)}"${V.open.has('do:' + b.id) || chosen.length === 1 ? ' open' : ''}><summary><strong translate="no">${esc(nm)}</strong> <span class="small">${done ? done + ' written' : 'none yet'}</span></summary>${left.length && !pr ? `<button class="btn ghost" type="button" data-bda="fillall" data-id="${esc(b.id)}">Use all ${left.length} suggested</button>` : ''}
@@ -3735,7 +3738,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${step('camp', 8, 'For the campaign', `${!pr && !BUY_LISTS.some(([k]) => (sum[k] || []).length) ? '<p class="small">"Draft from the above" in the summary fills these too.</p>' : ''}${BUY_LISTS.map(([k, l, h]) => buyArea('bdL' + k, l, V.raw[k] != null ? V.raw[k] : p[k].join('\n'), { rows: 3, max: 6000, attr: `data-bdl="${k}"`, note: k, opt: `(${h.charAt(0).toLowerCase() + h.slice(1)})` }) + (!pr && (sum[k] || []).length ? buySug(k, l, sum[k]) : '')).join('')}`)}
       </div>`;
     V.drawn = true; buyPaint();
-    if (V.o.over) V.host.scrollTop = y; else window.scrollTo(0, y);
+    if (V.o.over) V.host.parentElement.scrollTop = y; else window.scrollTo(0, y);
+    if (was) { const e = document.getElementById(was.id); if (e && V.host.contains(e) && e.getClientRects().length) { e.focus({ preventScroll: true }); try { if (was.a != null) e.setSelectionRange(was.a, was.b); } catch (_) { }
+      const by = e.getBoundingClientRect().top - was.top; if (V.o.over) V.host.parentElement.scrollTop += by; else window.scrollBy(0, by); if (V.host.querySelector('#bdClash, [data-bdwclash]')) toast('Changed on another device too. See the top of this page when you\'re ready.'); } }
     const order = (box, set) => { if (box && box.children.length > 1) DRAGORD.attach(box, { item: '[data-ord]', onPreview: els => els.forEach((e, i) => { const n = e.querySelector('.ord-n'); if (n) n.textContent = i + 1; }), onOrder: ids => { buyEdit(pid, set(ids)); buyDraw(); } }); };
     order(V.host.querySelector('#bdCards'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { position: i }))); order(V.host.querySelector('#bdPrem'), ids => x => ids.forEach((id, i) => BUYD.setBuyer(x, id, { premium: i + 1 })));
     if (focus) { const e = V.host.querySelector(focus); if (e && !e.disabled) e.focus({ preventScroll: true }); }
@@ -3744,10 +3749,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const BUY_PARTS = { summary: 'the summary', headline: 'the headline', ad_line: 'the ad line', vision: 'the shared vision', shots: 'the shot list', tips: 'the tips', targets: 'who to target', spaces: 'the spaces', private_note: 'your private note' };
   // what both devices changed: his would replace the other's, so it is named here with the other's words, before he chooses
   function buyClashes(r, pr) {
-    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, L = BUYD.mergeOf(r).clashes.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part));
+    const C = { name: 'name', who: 'who they are', why: 'why this home', note: 'private note', premium_why: 'why they\'d pay more' }, all = BUYD.mergeOf(r).clashes, L = all.filter(c => !pr || !['private_note', 'buyer_note'].includes(c.part)), more = all.length > L.length ? '<p class="small">Something else changed on both too. Tap "Back to my view" to see it before you choose.</p>' : '';
     const line = c => { if (c.part === 'back') return `${c.name} was taken off there. Keeping your changes puts them back.`; if (c.part === 'off') return `You took ${c.name} off here, and they were changed there. Keeping your changes leaves them off.`;
+      if (c.part === 'agreed_mine') return `The shared vision you ticked as agreed was changed there${c.text ? ` to: "${c.text}"` : ''}. Your tick was for the old line, so it won't count for this one.`; if (c.part === 'agreed_there') return `"Agreed together" was ticked there${c.text ? ` for: "${c.text}"` : ''}. Keeping your changes takes that tick off.`;
       const what = BUY_PARTS[c.part] || `${c.name}, ${c.part.startsWith('use:') ? c.part.slice(4) : C[c.part.slice(6)]}`; return `${what.charAt(0).toUpperCase() + what.slice(1)}. ${c.text ? `There it says: "${c.text}"` : 'There it was cleared.'}`; };
-    return L.length ? `<p class="small">Changed on both. Keeping your changes replaces the other device's here:</p><ul class="small" id="bdBoth">${L.map(c => `<li translate="no">${esc(line(c))}</li>`).join('')}</ul>` : '';
+    return L.length ? `<p class="small">Changed on both. Keeping your changes replaces the other device's here:</p><ul class="small" id="bdBoth">${L.map(c => `<li translate="no">${esc(line(c))}</li>`).join('')}</ul>${more}` : more;
   }
   function buyMine(r, pr) { const N = BUY_PARTS, d = BUYD.doc(r);
     return Object.keys(r.plan).filter(k => N[k] && !(pr && k === 'private_note')).map(k => N[k]).concat(Object.keys(r.buyers).map(id => (d.buyers.find(b => b.id === id) || {}).name || 'a buyer')); }
@@ -4563,6 +4569,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (T.locked) { box.innerHTML = BUYD.has8(T.c.mdev) ? `${MDEV_H}<div class="card">${BUYD.schedule8HTML(T.c.mdev, { esc })}</div>` : ''; return; }
     if (okId(pid) && !box.innerHTML) box.innerHTML = '<p class="small" role="status">Checking buyer development...</p>';
     let d = null, bad = false; if (okId(pid)) try { d = await buyRead1(pid); } catch (_) { bad = true; }
+    // he moved on before the answer came: never added unseen, but said
+    if (T === t && !T.locked && !box.isConnected && !$('#mdevBox') && T.c.mdev === undefined && !T.mdevOff && !T.mdevTold && BUYD.agreed(d)) { T.mdevTold = true; toast('Buyer development is agreed for this home. Go back to Marketing if you want it in as Schedule 8.'); }
     if (T !== t || T.locked || !box.isConnected) return;
     const now = BUYD.agreed(d) ? BUYD.schedule8(d) : null; if (BUYD.has8(T.c.mdev)) T.mdevWas = T.c.mdev;   // unticked by mistake, a tick brings the same copy back
     if (T.c.mdev === undefined && now && !T.mdevOff && (T.ag.status || 'draft') === 'draft' && !T.ag.sent_at && !String(T.c.flat || '').trim()) T.c.mdev = now;
@@ -17267,7 +17275,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const due = full ? +s.waiting || 0 : +s.waiting_known || 0;
     const counts = live ? [n(s.held) + ' on DwellHub', full ? (due ? n(due) + ' waiting to go' : 'up to date') : n(s.waiting) + ' not sent yet'].join(' · ') : '';
     const line = d => { const bits = [['added', 'added'], ['changed', 'changed'], ['removed', 'removed'], ['unchanged', 'the same'], ['not_found', 'not there'], ['rejected', 'not taken']].filter(([k]) => +d[k]).map(([k, t]) => n(d[k]) + ' ' + t);
-      return `<li><div class="what"><strong>${esc(dhWhen(d.started_at))}</strong><span class="small">${esc(DH_TRIG[d.trigger] || 'Send')}${bits.length ? ' · ' + esc(bits.join(', ')) : ''}${d.error ? ' · stopped: ' + esc(String(d.error).split(/(?<=\.)\s/)[0]) : ''}${!d.finished_at ? ' · not finished' : ''}</span></div></li>`; };
+      return `<li><div class="what"><strong>${esc(dhWhen(d.started_at))}</strong><span class="small">${esc(DH_TRIG[d.trigger] || 'Send')}${bits.length ? ' · ' + esc(bits.join(', ')) : ''}${d.error ? ' · stopped: ' + esc(String(d.error).replace(/\.\s[^]*$/, '.')) : ''}${!d.finished_at ? ' · not finished' : ''}</span></div></li>`; };
     const btns = !live ? `<button class="btn primary" type="button" id="dhConnect">${s.status === 'reconnect' ? 'Reconnect DwellHub' : 'Connect DwellHub'}</button>`
       : (full ? (due || s.status === 'waiting' ? '<button class="btn primary" type="button" id="dhSend" data-scope="changes">Send now</button>' : '')
         : `<button class="btn ${+s.held ? 'ghost' : 'primary'}" type="button" id="dhTrial" data-scope="trial">Send a trial of 5</button><button class="btn ${+s.held ? 'primary' : 'ghost'}" type="button" id="dhAll" data-scope="all">Send everything</button>${due ? '<button class="btn ghost" type="button" id="dhSend" data-scope="changes">Send my changes</button>' : ''}`)
