@@ -102,7 +102,7 @@ The public Dunedin sales report, a report that builds itself from a typed addres
 
 ## As built (25 December 2026; branch claude/project-thread-j3vxx8; 080 NOT applied, nothing deployed)
 
-- Database: `migrations/080_area_reports.sql` (see 000_schema_reference.md).
+- Database: `migrations/080_area_reports.sql` (see 000_schema_reference.md). The independent review's findings are fixed in it (25 December).
 - The door: `fn/area_report_handler.ts`, `fn/area_report.ts` (deploy as `area-report`). From the sales report's door it takes the CORS, network
   key, body bounds and times; that file only gained the word `export` on four names. Tim's email is kind `area_report_visit`.
 - The report is drawn once, in `src/area-report-core.js`, for both the link's page and Tim's preview. The page: `src/area-report.html` and
@@ -116,9 +116,13 @@ The public Dunedin sales report, a report that builds itself from a typed addres
    has no booking button. It is kept in `site_profile.booking_url`.
 2. "Invited email" is read as: an email they gave (not one found), not opted out, not bounced, on an active person who has not opted out of
    marketing. Otherwise the email button isn't shown.
-3. His own listing is found by the property's stage (signed, live, under offer), or Tim ticks it. Either forces floor area, and clears any
-   range from the row and the page. If a buyer's home becomes his listing after a price copy was sent, the portal warns him; the copy on
-   the link stays until he taps "Update it" or turns it off.
+3. For a buyer's report with an address Tim answers "Is this one of your own listings?" Yes or No, before "See the sales"; the database refuses a
+   preview or a report without it. A home found among his property files (stage signed, live or under offer, the whole address matching) is
+   Yes by itself and can't be made No. The same number and street with another suburb, or none, is only named beside the question ("This
+   looks like your listing at ..."). A changed address asks again. Yes means floor area, and clears any range from the row and the page. If a
+   home becomes his listing after the price was typed, every step shows it by floor area, the preview says the choice has changed, and
+   what it shows is exactly what is sealed. If a price copy is already on the link, the portal warns him; that copy stays until he taps
+   "Update it" or turns the link off.
 4. A lead's or property's report is a seller's. A person's asks seller or buyer.
 5. Up to 16 suburbs and 100 photo tiles a report. A new report starts with the suburbs he last chose for that main suburb.
 6. Sales left out in the Sales library are out here too. Unticking here only takes the photo tile away.
@@ -128,18 +132,31 @@ The public Dunedin sales report, a report that builds itself from a typed addres
 9. "Update it" in the list, "Turn the link off" and "Throw away" each ask first.
 10. A person joined to another by "Same person" is followed to the one that was kept.
 11. A visit email that fails is tried again by the next open, a minute or more later. Visits have no line in Home's "Needs you".
-12. "Have a look:" stands where the storyboard used "worth"; the step "Check the sales" is shortened to "Sales" on the chips.
+12. A fact he types about the home (bedrooms, floor, land) is on the report at once, and goes to the property's profile only when he taps "Make
+    the report" or "Update it": once, and only where the property still has none. Saving never writes to the property. An address changed to
+    another one starts with none of the old home's facts, for a seller's report with no property file too; a corrected spelling clears them as well.
+13. Setting up saves a part at a time if a save is refused: the good ones are kept, the refused box stays as he typed it, marked with why, and he
+    can't go on to the sales until it is right. A save with no signal is kept and goes again by itself every 4 seconds. "Saved" shows only when
+    everything on the page is.
+14. A page left open keeps the photos of the copy it shows after "Update it": the photos call names that copy's version, and a version the report
+    never had is answered as a dead link.
+15. "Not sent after all" works in any order: the date of the contact before goes to the later report still marked sent, so the last contact is
+    always the latest thing that really happened.
+16. "Have a look:" stands where the storyboard used "worth"; the step "Check the sales" is shortened to "Sales" on the chips.
 
 ### Going live, in this order
 
-1. Take a fresh number if 080 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "93 of 93 checks as expected;
+1. Take a fresh number if 080 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "139 of 139 checks as expected;
    none failed", and leaves nothing).
 2. Apply `080_area_reports.sql`.
 3. Deploy `area-report`, pinned to the pushed commit, with the sign-in check off, like `sales-report`. Nothing opens it yet.
 4. Merge (rebuild after the merge: the built files hold every branch's work).
 5. Copy 404.html, portal/index.html, portal/sw.js and the folder area-report/ to the portal repository. Until then a link made
    in the portal opens nothing.
-6. Tim types his booking link on his first seller's report, then opens his own link on his phone once before sending one.
+6. Tim opens the portal once on his phone with signal, before he opens any area link. His phone then takes the new offline helper; the old one
+   answers an area link with the portal instead of the report.
+7. Tim types his booking link on his first seller's report. He tries it all with a throwaway report first (one for himself), never one meant for
+   somebody: opening its link counts as a visit and emails him. Turn the throwaway's link off afterwards.
 
 ### Undo
 

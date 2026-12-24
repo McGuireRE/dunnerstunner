@@ -21,7 +21,7 @@
     if (j.ok !== true || !j.content) return dead();
     const st = document.createElement('style'); st.textContent = window.AREA.css; document.head.appendChild(st);
     box.innerHTML = '<div class="arp">' + window.AREA.html(j.content, { header: j.header, logos: C.logos, pub: C.pub }) + '</div>';
-    window.AREA.wire(box.firstElementChild, j.content, { photos: async tiles => { const r = await call({ action: 'photos', code, tiles }); return r && r.ok ? r.photos : null; } });
+    window.AREA.wire(box.firstElementChild, j.content, { photos: async tiles => { const r = await call({ action: 'photos', code, version: j.version, tiles }); return r && r.ok ? r.photos : null; } });
   }
   if (!code) return dead();
   // a page a browser opens ahead of time, in case, is not a visit until it is looked at

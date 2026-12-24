@@ -2626,6 +2626,9 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .ar-rev { margin: 10px 0 0; padding-left: 12px; border-left: 3px solid var(--line); font-size: 15px; white-space: pre-wrap; }
 .ar-msg { min-height: 1.5em; margin: 8px 0 0; }
 .ar-msg[data-kind="err"] { color: var(--accent); }
+.ar-bad { color: var(--accent); margin: 6px 0 0; }
+.ar-bad:empty { display: none; }
+.ar-page [aria-invalid="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .ar-list li.ar-sale { display: block; padding: 0; }
 .ar-sale label { display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 0; cursor: pointer; }
 .ar-sale input { width: 22px; height: 22px; margin: 0; accent-color: var(--accent); }

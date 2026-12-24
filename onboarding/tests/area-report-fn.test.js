@@ -2,7 +2,7 @@
 // functions, storage and email (nothing is ever sent). Covers: preflight and methods, body size, bad JSON, unknown actions; a badly
 // shaped code never reaches the database and gets the same answer as an unknown or turned-off one; open passes the sealed copy on as it
 // is, with the header as short-lived signed links and never a path, an id or who the visit is; Tim is emailed once a new visit and only
-// when the database says so, and the result is kept; photos (at most 24 tiles, only our own paths signed); a database fault is "error"
+// when the database says so, and the result is kept; photos (of the copy the page shows, by its version: a missing or bad one is refused as closed; at most 24 tiles, only our own paths signed); a database fault is "error"
 // and hides its words; the email's wording (plain, no em dashes); and that the sales report's own limits and network key are used.
 const path = require('path'), fs = require('fs');
 (async () => {
@@ -13,7 +13,7 @@ const path = require('path'), fs = require('fs');
   let calls = [], mails = [], signs = [], answer = {}, mailFail = false, tell = { visit_id: VID, visit: 1, report_id: RID, name: 'Rb Robin', about: '1 Rb Street', tim_email: 'rb-agent@example.com' };
   const db = async (fn, args) => {
     calls.push([fn, args]); if (answer[fn] instanceof Error) throw answer[fn]; if (answer[fn]) return answer[fn];
-    if (fn === 'area_report_public_open') return { data: args.p_code === CODE ? Object.assign({ ok: true, content, media: { path: 'clips/rb.mp4', still: 'stills/rb.jpg', credit: 'Rb Tourism' } }, tell ? { tell } : {}) : { ok: false, reason: 'closed' }, error: null };
+    if (fn === 'area_report_public_open') return { data: args.p_code === CODE ? Object.assign({ ok: true, version: 3, content, media: { path: 'clips/rb.mp4', still: 'stills/rb.jpg', credit: 'Rb Tourism' } }, tell ? { tell } : {}) : { ok: false, reason: 'closed' }, error: null };
     if (fn === 'area_report_public_photos') return { data: { ok: true, photos: { 0: ['sales/reinz/rb/a.jpg', '../secret.jpg', 'people/x.jpg', 'sales/../b.jpg'], 1: [] } }, error: null };
     if (fn === 'area_report_public_told') return { data: null, error: null };
     return { data: null, error: { message: 'unknown' } };
@@ -40,7 +40,7 @@ const path = require('path'), fs = require('fs');
   expect(o.j.ok === true && JSON.stringify(o.j.content) === JSON.stringify(content), 'open: the sealed copy exactly as it is kept');
   expect(calls[0][1].p_net === '203.0.113.7' && calls[0][1].p_net === S.reportNet(new Request('https://x/', { headers: { 'x-forwarded-for': '6.6.6.6, 203.0.113.7' } })), 'open: the sales report\'s own network key');
   expect(/\/header-library\/clips\/rb\.mp4/.test(o.j.header.video) && /stills\/rb\.jpg/.test(o.j.header.still) && o.j.header.credit === 'Rb Tourism' && signs[0][2] === S.HEADER_SECONDS, 'open: the header, signed for the same time as the sales report\'s');
-  expect(Object.keys(o.j).sort().join() === 'content,header,ok' && !o.t.includes(VID) && !o.t.includes(RID) && !o.t.includes('rb-agent@example.com') && !o.t.includes('"clips/'), 'open: nothing about the visit, no id and no path in the answer: ' + o.t);
+  expect(o.j.version === 3 && Object.keys(o.j).sort().join() === 'content,header,ok,version' && !o.t.includes(VID) && !o.t.includes(RID) && !o.t.includes('rb-agent@example.com') && !o.t.includes('"clips/'), 'open: nothing about the visit, no id and no path in the answer: ' + o.t);
   expect(mails.length === 1 && mails[0][0] === 'area_report_visit' && mails[0][1].to === 'rb-agent@example.com', 'a new visit: one email to Tim');
   expect(calls[1][0] === 'area_report_public_told' && calls[1][1].p_visit === VID && calls[1][1].p_error === null, 'and the database is told it went');
   expect(o.r.headers.get('Cache-Control') === 'no-store' && o.r.headers.get('Referrer-Policy') === 'no-referrer', 'never kept by a browser on the way');
@@ -55,10 +55,11 @@ const path = require('path'), fs = require('fs');
   answer.area_report_public_open = new Error('socket'); o = await post({ action: 'open', code: CODE }); expect(o.j.reason === 'error' && !o.t.includes('socket'), 'no database at all: the same');
   answer.area_report_public_open = { data: { ok: false, reason: 'busy_network' }, error: null }; o = await post({ action: 'open', code: CODE }); expect(o.j.reason === 'busy_network', 'busy'); delete answer.area_report_public_open;
 
-  calls = []; signs = []; o = await post({ action: 'photos', code: CODE, tiles: [0, 1, 'x', -1, 1.5, 2e9] });
-  expect(calls[0][0] === 'area_report_public_photos' && JSON.stringify(calls[0][1].p_tiles) === '[0,1]' && calls[0][1].p_code === CODE, 'photos: only whole numbers pass');
+  calls = []; signs = []; o = await post({ action: 'photos', code: CODE, version: 3, tiles: [0, 1, 'x', -1, 1.5, 2e9] });
+  expect(calls[0][0] === 'area_report_public_photos' && JSON.stringify(calls[0][1].p_tiles) === '[0,1]' && calls[0][1].p_code === CODE && calls[0][1].p_version === 3, 'photos: only whole numbers pass, and the version goes with them: ' + JSON.stringify(calls[0]));
   expect(JSON.stringify(signs[0]) === JSON.stringify(['sales-library', ['sales/reinz/rb/a.jpg'], S.PHOTO_SECONDS]) && o.j.photos[0].length === 1 && o.j.photos[1].length === 0, 'photos: only our own paths are signed: ' + JSON.stringify(signs));
-  o = await post({ action: 'photos', code: CODE, tiles: Array.from({ length: 25 }, (_, i) => i) }); expect(o.j.reason === 'too_many' && calls.length === 1, 'photos: at most 24 a call');
+  o = await post({ action: 'photos', code: CODE, version: 3, tiles: Array.from({ length: 25 }, (_, i) => i) }); expect(o.j.reason === 'too_many' && calls.length === 1, 'photos: at most 24 a call');
+  for (const v of [undefined, null, 0, -1, 1.5, '3', 'x', 2e9, [3]]) { o = await post({ action: 'photos', code: CODE, version: v, tiles: [0] }); expect(o.t === '{"ok":false,"reason":"closed"}' && calls.length === 1, 'photos: no good version, the same answer as a dead link, and nothing asked: ' + JSON.stringify(v) + o.t); }
 
   const e1 = H.visitEmail({ visit: 1, name: 'Rb <Robin>', about: '1 Rb Street', report_id: RID }, Date.parse('2026-12-20T02:30:00Z')), e2 = H.visitEmail({ visit: 2, name: 'Rb Robin' }, Date.parse('2026-12-20T02:30:00Z'));
   expect(e1.subject === 'Rb <Robin> opened their area report: 1 Rb Street' && e1.html.includes('Rb &lt;Robin&gt;') && e1.html.includes('Sunday, 20 December') && e1.html.includes('/area-reports/' + RID), 'the email says who, what, when and where: ' + e1.subject);

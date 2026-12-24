@@ -4,7 +4,7 @@
 // tags and source name nobody; noindex and no referrer; the seller's version (their home beside each sale, the booking link), the buyer's
 // (never a booking link, facts only), the buyer's on Tim's own listing (the line, no price range); every sale in the chart and the full
 // list, an unticked one only without a tile; sections and acreage marked and labelled; the chart's two views and a tap on a dot; photos asked
-// as they come near and shown in the shared viewer; the dead link's one plain page for unknown, turned off and badly shaped; a fault and a
+// as they come near, for the copy the page shows even when Tim updates it meanwhile, and shown in the shared viewer; the dead link's one plain page for unknown, turned off and badly shaped; a fault and a
 // busy hour said differently, with Try again; text never read as code; 390 px with no sideways scroll, light and dark. Shots: out/area_page_*.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..'), read = (...p) => fs.readFileSync(path.join(ROOT, ...p), 'utf8');
@@ -25,7 +25,7 @@ const buyer = Object.assign({}, base, { kind: 'buyer' }); delete buyer.booking;
 const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', floor_tol: 20, picked: [0, 1, 4], tiles: [1, 0, 4] }); delete own.range;
 (async () => {
   const b = await chromium.launch({ args: ['--no-sandbox'] });
-  let content = base, reply = null, calls = [], onPortal = true;
+  let content = base, reply = null, calls = [], onPortal = true, version = 4, kept = {};   // kept: {version: content}, as the database keeps every copy
   const mk = async o => {
     const c = await b.newContext(Object.assign({ viewport: { width: 390, height: 844 } }, o || {})); c.setDefaultTimeout(10000);
     await c.route('**/*', async r => {
@@ -35,8 +35,9 @@ const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', fl
           if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' } });
           const q = r.request().postDataJSON(); calls.push({ q, ref: r.request().headers().referer || '' }); let a;
           if (q.code !== CODE) a = { ok: false, reason: 'closed' }; else if (reply) a = reply;
-          else if (q.action === 'open') a = { ok: true, content, header: { video: SB + '/storage/v1/object/sign/header-library/clips/rb.mp4?token=t', still: SB + '/storage/v1/object/sign/header-library/stills/rb.jpg?token=t', credit: 'Rb Tourism' } };
-          else a = { ok: true, photos: Object.fromEntries(q.tiles.map(i => [i, Array.from({ length: rows[i][9] }, (_, n) => SB + '/storage/v1/object/sign/sales-library/sales/rb/' + i + '-' + n + '.jpg?token=t')])) };
+          else if (q.action === 'open') { kept[version] = content; a = { ok: true, version, content, header: { video: SB + '/storage/v1/object/sign/header-library/clips/rb.mp4?token=t', still: SB + '/storage/v1/object/sign/header-library/stills/rb.jpg?token=t', credit: 'Rb Tourism' } }; }
+          else if (!kept[q.version]) a = { ok: false, reason: 'closed' };
+          else a = { ok: true, photos: Object.fromEntries(q.tiles.map(i => [i, Array.from({ length: rows[i][9] }, (_, n) => SB + '/storage/v1/object/sign/sales-library/sales/rb/v' + q.version + '-' + i + '-' + n + '.jpg?token=t')])) };
           return r.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(a) });
         }
         return /\.mp4/.test(u.pathname) ? r.fulfill({ status: 404, body: '' }) : r.fulfill({ status: 200, contentType: 'image/png', body: PNG });
@@ -81,6 +82,9 @@ const own = Object.assign({}, buyer, { own_listing: true, choose_by: 'floor', fl
   expect(/12 Rbvale Road, Rbvale: \$640,000, 20 Nov 2026, 118 m² floor/.test(await p.locator('[data-aat]').innerText()), 'a tap on a dot says the sale: ' + await p.locator('[data-aat]').innerText());
   await p.locator('[data-aph="0"]').scrollIntoViewIfNeeded(); await p.waitForSelector('[data-aph="0"] img');
   const ph = calls.filter(c => c.q.action === 'photos'); const asked = ph.flatMap(c => c.q.tiles); expect(asked.includes(0) && !asked.includes(6) && new Set(asked).size === asked.length, 'photos: each tile asked for once, never one that has none: ' + JSON.stringify(ph));
+  // Tim taps "Update it" while this page is open: the photos asked for next are still those of the copy on the page
+  version = 5; kept[5] = Object.assign({}, base, { rows: rows.slice().reverse() }); await p.locator('[data-aph="4"]').scrollIntoViewIfNeeded(); await p.waitForSelector('[data-aph="4"] img');
+  expect(calls.filter(c => c.q.action === 'photos').every(c => c.q.version === 4) && /\/v4-4-0\.jpg/.test(await p.getAttribute('[data-aph="4"] img', 'src')), 'updated while open: still this copy\'s photos: ' + JSON.stringify(calls.slice(-2)) + await p.getAttribute('[data-aph="4"] img', 'src')); version = 4;
   await p.click('[data-aph="0"]'); await p.waitForSelector('.lbx'); expect(/1 of 3|1 \/ 3/.test(await p.locator('.lbx').innerText()), 'the shared photo viewer: ' + await p.locator('.lbx').innerText()); await p.keyboard.press('Escape');
   expect(await wide(p) <= 0, 'no sideways scroll at 390: ' + await wide(p));
   await p.evaluate(() => scrollTo(0, 0)); await p.screenshot({ path: 'area_page_seller_light.png', fullPage: true });

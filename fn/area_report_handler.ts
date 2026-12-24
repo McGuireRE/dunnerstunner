@@ -1,11 +1,12 @@
 // The area-report edge function's request handling (fn/area_report.ts is the deployed entry; migration 080, onboarding/AREA-REPORTS-PLAN.md).
 // The only door to an area report Tim made for one person and sent himself: no sign-up, only its own link. Two actions, both POST with a
 // small JSON body and the link's code (the 14 letters and numbers at its end):
-//   open:    the newest sealed copy, exactly as Tim made it, with a short-lived signed link to its header clip; and the visit. Only this call,
+//   open:    the newest sealed copy, exactly as Tim made it, and its version, with a short-lived signed link to its header clip; and the visit. Only this call,
 //            made by the page's own script, records a visit: a link preview that only loads the page never does. A new visit (every open
 //            within an hour is one) emails Tim once, after the answer where the runtime can, and the database keeps when he was told.
-//   photos:  short-lived signed links to the stored photos of up to 24 of that copy's own tiles.
-// An unknown code, a link Tim turned off and a badly shaped one all get the same answer: {ok: false, reason: "closed"}. A database fault is
+//   photos:  short-lived signed links to the stored photos of up to 24 of one copy's own tiles: the copy the page is showing, by the version
+//            open gave it, so a page left open while Tim taps "Update it" keeps its own photos.
+// An unknown code, a link Tim turned off, a badly shaped one, and a version the report never had, all get the same answer: {ok: false, reason: "closed"}. A database fault is
 // "error", never told as a dead link. The answers never hold a storage path, an id or anything about anyone else's report.
 // The body's limit, the caller's network, the signed links' length, the email's frame and the sites that may call are the sales
 // report's own (sales_report_handler.ts), and so are the per-network limits in the database (120 opens and 300 photo calls an hour).
@@ -77,13 +78,14 @@ export function makeHandler(d: AreaDeps) {
         const work = tell(data.tell).catch(() => {});
         if (d.background) { try { d.background(work); } catch (_) { await work; } } else await work;
       }
-      return json({ ok: true, content: data.content, header });
+      return json({ ok: true, version: data.version, content: data.content, header });
     }
 
     // photos
+    if (!Number.isInteger(body.version) || body.version < 1 || body.version > 100000) return json({ ok: false, reason: "closed" });
     const tiles = Array.isArray(body.tiles) ? body.tiles.filter((x: unknown) => Number.isInteger(x) && (x as number) >= 0 && (x as number) < 100000) : [];
     if (tiles.length > 24) return json({ ok: false, reason: "too_many" });
-    const { data, error } = await rpc("area_report_public_photos", { p_code: code, p_net: net, p_tiles: tiles });
+    const { data, error } = await rpc("area_report_public_photos", { p_code: code, p_net: net, p_version: body.version, p_tiles: tiles });
     if (error || !data) return json({ ok: false, reason: "error" });
     if (data.ok !== true) return refused(data);
     const photos: Record<string, unknown> = data.photos && typeof data.photos === "object" ? data.photos : {};
