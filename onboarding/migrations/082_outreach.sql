@@ -1,4 +1,4 @@
--- 081: Prospecting, the Outreach side (onboarding/PROSPECTING-PLAN.md; Tim, 25 December 2026, 8:34am NZDT, "Build it, all as
+-- 082: Prospecting, the Outreach side (onboarding/PROSPECTING-PLAN.md; Tim, 25 December 2026, 8:34am NZDT, "Build it, all as
 -- recommended"). The number is provisional: nothing outside this header and the file's name depends on it. Needs the directory migration
 -- (lawyers and agents) before it. Written and tested on the local stand-in only (tests/outreach-rollback.js, tests/outreach-race.js);
 -- NOT applied.
