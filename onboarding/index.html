@@ -15574,7 +15574,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pid = V.pid; btn.disabled = true; atBtn(btn, 'Drafting...', 'busy');
     const st = await buyFlush(pid, true); if (BUY.cur !== V) return;
     if (st !== 'ok' && BUYD.pending(buyRead(pid))) { btn.disabled = false; return atBtn(btn, st === 'offline' ? 'No signal. Your notes are kept here; try again when you have signal.' : 'Your last changes haven\'t saved yet. See the note at the top.', 'err'); }
-    let q; try { q = await sb.functions.invoke('doc-prefill', { body: Object.assign({ mode: 'buyer_plan', part, property_id: pid }, fillOnly ? { uses_only: true } : {}) }); } catch (e) { q = { error: e }; }
+    let q; try { q = await sb.functions.invoke('doc-prefill', { body: { mode: 'buyer_plan', part, property_id: pid, ...(fillOnly ? { uses_only: true } : {}) } }); } catch (e) { q = { error: e }; }
     const a = await fnJson(q.data, q.error); if (btn.isConnected) btn.disabled = false;
     if (!a || !a.ok) return atBtn(btn, (a && (a.message || a.error)) || (netErr(q.error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
     const res = a.result || {}; let n = 0;
