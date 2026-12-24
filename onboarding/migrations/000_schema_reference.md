@@ -1823,3 +1823,30 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## 080_leads_cards.sql (Leads and People as picture tiles, part A1, 25 December 2026; written and tested on the local stand-in to 078 only, NOT applied)
+Tim approved the storyboard 22 December 2026. 079 is another thread's; 080 neither needs it nor touches its functions. Refuses to run if
+anyone's `how_met` is `letter`.
+- `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
+  sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
+  (letter reads "Golden Letters"), and `LEAD_SRC` in app.js.
+- `leads.source` (null or on the list) and `leads.signs` (what tipped Tim off, `lead_sign_keys()`: vacant, skip, tidy, garden, building,
+  scaffolding, painting, other; no repeats). `came_from` stays beside them as his own words. `agent_lead_create` and `agent_lead_save` take
+  both. A lead whose `came_from` starts "Dunedin sales report" READS as sales_report while its own source is null (`lead_source_read`, in
+  `agent_leads` and `agent_lead_get`): the report's own functions are unchanged. Someone made NEW on a lead as the person to connect with or
+  an owner takes its source as `how_met`; anyone already on record, and people around them (a lawyer, who told you), never do.
+- `agent_lead_sources([{id, source}])`: the suggested sources Tim ticks, all or nothing, only onto leads with none.
+- Tags: `crm_tags` is unique on `crm_tag_fold(name)` (lower, trimmed, single spaces), 1 to 40 characters. `agent_tags()` lists them with how
+  many people; `agent_person_tag(contact, name, on)` is the ONE way to tag a person (Contact chips saves through it too).
+- Interested in: `crm_property_links` with role enquirer (Enquired), open_home_attendee (Open home) or viewing (Private viewing, new), the
+  date in `started_on`, source `tim`. `agent_person_interest(contact, {how: enquired|open_home|viewing, on, property_id|address|for_sale_id,
+  different} | {remove, id})`. One record per place: a loose match is refused with detail `property:<id>` until Tim chooses it or says it is
+  different. INTEREST IS NOT OWNING: any new reader of `crm_property_links` must name the roles it means. `agent_person_archive` leaves
+  these roles out; `lead_person_join` and `agent_lead_use_record` carry them (the later date kept).
+- `crm_contacts.card_doc_id`: the picture picked for them (`agent_person_card`), read through `person_card_doc` only while it is still a
+  picture filed with them.
+- `agent_leads()` also gives source, signs, last_touch, tasks_open, tasks_overdue, task_ids, task_late_ids, tags, interests,
+  person_card_doc_id and `find` (lower-case search text; numbers as digits only). `agent_people_cards()`: everyone not archived and not only
+  on removed files, leads included. `agent_people()` is as it was.
+- `crm_contact_changes.what` gains tag_add, tag_remove, interest_add, interest_remove, picture, each with Undo.
+Tests: tests/leads-cards-rollback.js/.sql (the live practice run reads tests/leads-cards-practice.sql, built from it), tests/leads-cards-race.js.
