@@ -39,6 +39,8 @@ RLS on all: `is_agent()` reads, nobody writes directly, anon and vendors nothing
   (true when it is the whole register for Dunedin), `rows`. Firms and agencies are made or updated from the same batch.
   - Idempotent: the same batch twice changes nothing but the last seen date and the run row.
     The run keeps the batch's fingerprint and the record each row was filed to, so this holds even for people nothing tells apart.
+    A remembered record that is no longer there is forgotten, and its row matched afresh, so a run never says it changed what isn't.
+  - The order of the rows never matters: they are taken in one fixed order, whatever order they came in, and the fingerprint is of that.
   - An older batch than the last finished one for that list is refused.
   - Only a full batch marks rows gone, and a full batch holding under 80% of the rows now current is refused in plain words, so a half
     read register can't empty the list. `allow_fewer: true` overrides it.
@@ -48,11 +50,16 @@ RLS on all: `is_agent()` reads, nobody writes directly, anon and vendors nothing
     spacing folded) at the same firm, the email and then the phone telling two apart. Then the one record left with that name anywhere: a lawyer
     who changed firm keeps their row. A name or email Tim corrected counts as theirs. A record that has an email is never given to a row of the
     same name with another email while anyone else of that name is about (a record, on the register or off it, or a row): it is added, and
-    noted. The only one of a name who has a new email stays the same record. So Tim's corrections never pass to someone else of that name.
+    noted. The only one of a name still on the register who has a new email stays the same record. One who is off the
+    register is not: a row of that name with another email (neither theirs nor the one Tim corrected theirs to) is added, and noted. So Tim's corrections never pass to someone else of that name.
   - Matching a licensee: licence number first, but only if the name also fits; else name + agency; else a single current row with that name.
     The same name at the same office with another licence number is taken as the same person, and noted.
   - Two rows in one batch never land on one record. When it can't tell, it adds and says so in the run.
-  - An agency's office is found by the register's name, else by the one Tim corrected it to, but never so that it would become another office.
+  - An agency's office is found by the register's name, else by the one Tim corrected it to. It takes its agency and office
+    names only from the rows that name it, so no two offices can ever be given one name.
+  - A row with an agency and no office names no office. It leaves the person where they are when that office is that agency's, by the register's
+    name or the one Tim corrected it to (and always when it is the last batch sent again). Otherwise: that agency's office with no name, else
+    its one current office, else a new office with no name. Such a row counts towards the office's licensed company, never its name.
     When the rows for one office name different licensed companies, the one most of them name is used (then the first by name), and the run says so.
   - A whole register marks gone only those who came from a register. Someone Tim added (`tim`) stays until a register lists them; from then they
     are the register's. The page's heading is the last whole register's (before there is one, the last run's).

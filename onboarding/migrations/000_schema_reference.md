@@ -1834,9 +1834,10 @@ Migration `*_directory.sql`. Additive: no existing object is touched. `agents` (
 - `agent_directory_refresh(p_batch)`: files one register (`mre.directory/1`, see DIRECTORY-RUN.md). One advisory lock, `public.directory`, for
   refreshes and corrections. Everything is matched before anything is written: lawyers by the same email with a name that fits, at any firm, when one
   record and one row have it; then by name at the firm (email, then phone, telling two apart), then a sole name anywhere, never a record with another
-  email while someone else of that name is about; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
+  email while someone else of that name is about, or once that record is off the register; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
   number. In each step the record that already says what the row says is tried first, and the very same rows as the last
-  batch for that list go to the records they were filed to (`directory_runs.batch_key`, `batch_ids`), so the same batch again changes nobody.
+  batch for that list go to the records they were filed to (`directory_runs.batch_key`, `batch_ids`), so the same batch again changes nobody, in any order (the rows are
+  taken in one fixed order). An agent's row with no office never names one: `directory_at_agency` says whether they stay where they are.
   At most 2,000 rows. A full batch marks gone only people from its own source, so never those Tim added (`tim`); one the register lists becomes the register's.
 - `agent_directory(p_list, p_q, p_opts)`: the one reader for pages; `last` is the last whole register filed, else the last run of any kind. `agent_directory_correct` / `agent_directory_uncorrect`.
 - Everything else that needs a lawyer or an agent reads `directory_lawyers_read()` or `directory_licensees_read()` (internal, corrections applied, gone

@@ -27579,7 +27579,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     licensee: [['name', 'Name'], ['licence_number', 'Licence number']],
     agency: [['agency', 'Agency'], ['office', 'Office'], ['company', 'Licensed company']] };
   const dirNew = () => ({ q: '', prop: false, gone: false, page: 0 });
-  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0;
+  let DIR_FILTER = { lawyers: dirNew(), agents: dirNew() }, DIR_OPEN = null, DIR_EDIT = null, DIR_SEQ = 0, DIR_WAIT = null;   // DIR_WAIT: the search he is still typing
   // the person (0) and their firm or agency (1): what it is called in the database, its id, its values as shown, and its corrections
   const dirPart = (law, r, k) => law ? (k ? { kind: 'firm', id: r.firm_id, v: { name: r.firm, phone: r.firm_phone, address: r.firm_address, postal_address: r.firm_postal_address }, c: r.firm_corrected || {}, n: +r.firm_people || 0 } : { kind: 'lawyer', id: r.id, v: r, c: r.corrected || {} })
     : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
@@ -27619,6 +27619,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${edit ? dirFormHTML(edit) : `<div class="toolbar"><button class="btn ghost" type="button" id="dirCorrect">Correct</button>${B.id ? `<button class="btn ghost" type="button" id="dirCorrectPlace">Correct the ${B.kind}</button>` : ''}</div>`}</div>`;
   }
   async function viewDirectory(list) {
+    clearTimeout(DIR_WAIT);   // a search typed on the other tab never runs on this one
     const law = list === 'lawyers', F = DIR_FILTER[list], n = (x, one, many) => `${(+x || 0).toLocaleString('en-NZ')} ${+x === 1 ? one : many}`;
     header('Lawyers and agents', '', 0); actions(false); document.body.classList.remove('apv-present'); DIR_OPEN = null; DIR_EDIT = null;
     main().innerHTML = `<div class="view-pad sl dir" id="dirPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lawyers and agents</h1>
@@ -27689,8 +27690,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         DIR_EDIT = null; load(!off ? 'Saved as yours.' : `${all ? '' : 'Saved as yours. '}${off === 1 ? 'One value is' : off + ' values are'} the register's own, so your correction${off === 1 ? '' : 's'} there ${off === 1 ? 'was' : 'were'} taken off.`, 'dirOpen-' + r.id); });
     }
     $$('[data-dirtab]').forEach(b => b.addEventListener('click', () => { if (b.getAttribute('aria-selected') !== 'true') portalNav(b.dataset.dirtab); }));
-    let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => { if ($('#dirQ')) look(); }, 300); };
-    $('#dirFind').addEventListener('submit', e => { e.preventDefault(); clearTimeout(t); look(); });
+    const soon = () => { clearTimeout(DIR_WAIT); DIR_WAIT = setTimeout(() => { if ($('#dirQ')) look(); }, 300); };
+    $('#dirFind').addEventListener('submit', e => { e.preventDefault(); clearTimeout(DIR_WAIT); look(); });
     $('#dirQ').addEventListener('input', soon); ['dirProp', 'dirShowGone'].forEach(id => { const c = $('#' + id); if (c) c.addEventListener('change', look); });
     await load();
   }

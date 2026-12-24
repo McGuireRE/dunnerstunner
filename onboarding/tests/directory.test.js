@@ -133,6 +133,12 @@ const SEED = { properties: [], property_people: [], agreements: [], agreement_pe
   // off the register
   expect(!(await names(p)).includes('Dee Rbtest') && (await txt(p, '#dirGoneChip')) === 'Show 1 other no longer on the register', 'someone gone is left out, and counted: ' + await txt(p, '#dirGoneChip'));
   await p.check('#dirShowGone'); await wait(p); expect(/Off the register/.test(await row(p, 'Dee').textContent()), 'and there when asked for'); await row(p, 'Dee').click(); await wait(p); expect((await txt(p, '#dirGone')) === `Not on the register now. Last seen on it ${nice(day(10))}.`, 'with the day they were last seen'); await p.uncheck('#dirShowGone'); await wait(p);
+  // a search typed just before the other tab is tapped: it never runs there, nor is the other list asked for twice
+  await p.evaluate(() => { const box = document.querySelector('#dirQ'); box.value = 'zzz'; box.dispatchEvent(new Event('input', { bubbles: true })); document.querySelector('#dirTab-agents').click();
+    let was = null; window.__draws = 0; new MutationObserver(() => { const l = document.querySelector('#dirTab-agents[aria-selected="true"]') && document.querySelector('#dirList'); if (l && l !== was) { was = l; window.__draws++; } }).observe(document.body, { childList: true, subtree: true }); });
+  await wait(p, 1200); out.tabs = [await names(p), await p.inputValue('#dirQ'), await p.evaluate(() => window.__draws), await p.$('#dirCount') ? 'count' : ''];
+  expect((await at(p)) === '/portal/directory/agents' && out.tabs[0].length === 3 && out.tabs[1] === '' && out.tabs[2] === 1 && !out.tabs[3], 'a search still being typed on Lawyers never draws on Agents: ' + JSON.stringify(out.tabs));
+  await p.click('#dirTab-lawyers'); await wait(p, 900); expect((await names(p)).length === 4 && (await p.inputValue('#dirQ')) === '', 'and Lawyers comes back whole');
   // agents
   await p.click('#dirTab-agents'); await wait(p, 900);
   expect((await txt(p, '#dirLine')) === `From the Real Estate Authority register, ${nice(day(9))}. 3 agents at 3 agency offices.` && !(await p.isVisible('#dirChips')), 'the agents\' own line, and no lawyers\' chip: ' + await txt(p, '#dirLine'));
