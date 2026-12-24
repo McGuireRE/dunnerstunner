@@ -2436,6 +2436,19 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-about .pf-fact { padding: 5px 0; }
 .ld-about .pp-f { padding-right: 36px; }
 .ld-about .pf-facts > .pf-fact:last-child { border-bottom: 0; }
+/* 080: People tiles and a person's tags */
+.lt-home { position: relative; z-index: 2; color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.pt-chips { margin-top: 2px; }
+.pt-tag svg { flex: none; }
+#ptBox { margin-top: 8px; }
+#ptBox[hidden] { display: none; }
+.pt-list { margin-top: 4px; }
+.needs.pt-list li { padding: 0; display: block; }
+.needs.pt-list li.small { padding: 10px 0; }
+.pt-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 2px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pt-pick .small { flex: none; }
+#ppTags h3 { margin: 16px 0 2px; }
+#piList li { flex-wrap: nowrap; }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
    only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
 @media (min-width: 900px) {
@@ -11757,6 +11770,19 @@ window.JOURNEY_MEDIA_HINTS = {
     if (!addedIn(p.created_at, st, ctx.now) || !anyOf(st.tags, (p.tags || []).map(t => t.name)) || !homeIs(st.home, p.interests)) return false;
     if (st.suburb && !(ctx.suburbs && ctx.suburbs(p).includes(st.suburb))) return false;
     return findIn(ctx.q, p.find || String(p.name || '').toLowerCase()); }
+  // everyone on People, each once: the person records (agent_people_cards, or before 080 the plain list), and the names on property files.
+  // files: [{ contact_id, name, pref, role, property_id, address }]. A name with no person record is its own tile, once however many files
+  function peopleAll(cards, files) { const by = new Map(), out = cards.map(c => { const p = Object.assign({ tags: [], interests: [], leads: [] }, c, { homes: (c.homes || []).slice(), pref: '' }); by.set(p.id, p); return p; });
+    const low = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    files.forEach(f => { const k = f.contact_id || 'file:' + low(f.name); let p = by.get(k);
+      if (!p) { p = { id: f.contact_id || null, key: k, name: f.name, relationship: f.relationship || 'contact', onfile: !f.contact_id, how_met: null, created_at: null, tags: [], interests: [], homes: [], leads: [], pref: '', find: low(f.name) }; by.set(k, p); out.push(p); }
+      // his record may be kept under what they go by: the tile says their full name first, as the list always did
+      if (f.pref && low(f.pref) === low(p.name) && f.name && low(f.name) !== low(p.name)) { p.pref = p.name; p.name = f.name; } else if (f.pref && low(f.pref) !== low(p.name)) p.pref = f.pref;
+      const h = p.homes.find(x => x.property_id === f.property_id); if (h) Object.assign(h, { part: f.role, profile_only: false }); else p.homes.push({ property_id: f.property_id, address: f.address, part: f.role, is_current: f.role !== 'former', profile_only: false });
+      p.find = [p.find, low(f.name), low(f.pref), low(f.address)].filter(Boolean).join(' '); });
+    // the homes they own now first, a property file before a place only on their profile
+    out.forEach(p => p.homes.sort((a, b) => (b.is_current !== false) - (a.is_current !== false) || (a.profile_only ? 1 : 0) - (b.profile_only ? 1 : 0)));
+    return out; }
   // the interest a tile speaks of: the newest in the home being looked for, else the newest
   const interestOf = (p, st) => (p.interests || []).find(i => homeIs(st && st.home, [i])) || null;
   function peopleOrder(by, ctx, st) { const nm = p => String(p.name || '').trim(), name = (a, b) => (nm(a) ? 0 : 1) - (nm(b) ? 0 : 1) || nm(a).localeCompare(nm(b), 'en-NZ', { sensitivity: 'base' });
@@ -11775,7 +11801,7 @@ window.JOURNEY_MEDIA_HINTS = {
   const toSuggest = leads => leads.filter(l => !sourceOf(l) && String(l.came_from || '').trim());
 
   window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
-    peopleFits, interestOf, peopleOrder, initials, suggest, toSuggest };
+    peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest };
 })();
 
 </script>
@@ -13765,18 +13791,19 @@ function lawyerForm(id, title, blurb) {
     const gen = d.source === 'generated', here = d.bucket === RBUCKET, can = here && REPO.shareable(d.kind, d.source), fo = d.folder || REPO.folderOf(d.kind);
     const onGoal = !!o && typeof o === 'object' && 'card' in o, card = onGoal ? o.card : null;
     const person = !!d.contact_id, pick = onGoal && repoCardable(d), on = pick && !!card && d.id === card;   // 063: a person's file is never shared
+    const me = !onGoal && !!o && typeof o === 'object' && o.me && repoCardable(d) ? o.me : null, mine = !!me && me.card_doc_id === d.id;   // 080: o.me, only on a person's page: "Use as their picture"
     return `<div class="repo-item${on ? ' on-card' : ''}" data-doc="${esc(d.id)}">
       <div class="repo-row">
         ${d.thumb_path ? `<img class="repo-th" data-th="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || 'private')}" alt="">` : `<span class="repo-ic" aria-hidden="true">${repoIcon(d.mime_type || (/\.pdf$/i.test(d.name) ? 'application/pdf' : ''))}</span>`}
         <div class="repo-t"><strong>${esc(d.title || d.name)}</strong>
           <span class="small">${esc(person && d.kind === 'Other' ? 'Document' : d.kind || 'Kind not chosen')} · ${esc(repoDate(d))}${d.size_bytes ? ' · ' + esc(REPO.sizeText(d.size_bytes)) : ''}${d.room ? ' · ' + esc(d.room) : ''}</span>
           ${d.caption ? `<span class="small">${esc(d.caption)}</span>` : ''}
-          <span class="repo-badges">${on ? '<span class="status done ld-oncard">On the card</span>' : ''}${gen ? '<span class="src-badge">Signed record, kept as filed</span>' : ''}${d.shared_at ? '<span class="status done">Shared with the vendors</span>' : ''}${!fo && !gen ? '<span class="src-badge">Choose a kind to sort it</span>' : ''}</span>
+          <span class="repo-badges">${on ? '<span class="status done ld-oncard">On the card</span>' : ''}${mine ? '<span class="status done">Their picture</span>' : ''}${gen ? '<span class="src-badge">Signed record, kept as filed</span>' : ''}${d.shared_at ? '<span class="status done">Shared with the vendors</span>' : ''}${!fo && !gen ? '<span class="src-badge">Choose a kind to sort it</span>' : ''}</span>
         </div>
       </div>
       <div class="toolbar repo-acts">
         <button class="btn link" type="button" data-rp-open>Open</button>
-        ${pick && !on ? '<button class="btn link" type="button" data-rp-card>Show on the card</button>' : ''}
+        ${pick && !on ? '<button class="btn link" type="button" data-rp-card>Show on the card</button>' : ''}${me ? `<button class="btn link" type="button" data-rp-me="${mine ? '' : esc(d.id)}">${mine ? 'Stop using as their picture' : 'Use as their picture'}</button>` : ''}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-edit>Details</button>`}
         ${gen || person ? '' : can ? `<button class="btn link" type="button" data-rp-share="${d.shared_at ? 'off' : 'on'}">${d.shared_at ? 'Stop sharing' : 'Share with the vendors'}</button>` : `<span class="small repo-never">${!here ? 'Dropped in for reading, so not shared' : !fo ? 'Choose a kind to share it' : 'Never shared'}</span>`}
         ${gen ? '' : `<button class="btn link" type="button" data-rp-archive>Remove</button>`}
@@ -13796,7 +13823,7 @@ function lawyerForm(id, title, blurb) {
     const groups = (view && view.cid ? REPO_PERSON_GROUPS.map(([k, name]) => [k === 'Photo' ? 'photos' : k === 'Other' ? 'other' : 'shots', name, live.filter(d => d.kind === k)])
       : REPO.FOLDERS.map(([f, name]) => [f, name, live.filter(d => (d.folder || REPO.folderOf(d.kind)) === f)]).concat([[null, 'Not sorted yet', live.filter(d => !(d.folder || REPO.folderOf(d.kind)))]])).filter(g => g[2].length)
       .sort((a, b) => (b[2].some(d => d.id === card) ? 1 : 0) - (a[2].some(d => d.id === card) ? 1 : 0));
-    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${first(list).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d)).join('')}</details>`).join('')}
+    return `${groups.map(([f, name, list]) => `<details class="card tight repo-folder" data-folder="${esc(f || 'none')}" open><summary><strong>${esc(name)}</strong> <span class="small">${list.length}</span>${f === 'agency' ? ' <span class="small">(never in the property file download)</span>' : ''}</summary>${first(list).map(d => onGoal ? repoItemHTML(d, { card }) : repoItemHTML(d, view && view.me ? { me: view.me } : undefined)).join('')}</details>`).join('')}
       ${!live.length ? '<p class="small">Nothing filed yet.</p>' : ''}
       ${gone.length ? `<details class="card tight repo-gone"><summary class="small">Removed (${gone.length})</summary>${gone.map(d => `<div class="fact"><div class="v" style="font-weight:400;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span style="overflow-wrap:anywhere">${esc(d.title || d.name)} <span class="small">${esc(d.kind || '')}</span></span><button class="btn link" type="button" data-rp-restore="${esc(d.id)}">Restore</button></div></div>`).join('')}</details>` : ''}`;
   }
@@ -13872,6 +13899,7 @@ function lawyerForm(id, title, blurb) {
       const d = REPO_VIEW.docs.find(x => x.id === card.dataset.doc); if (!d) return;
       if (e.target.closest('[data-rp-open]')) return repoOpen(d);
       const pc = e.target.closest('[data-rp-card]'); if (pc) return leadCardPick(pc, d.id);   // 063
+      const pm = e.target.closest('[data-rp-me]'); if (pm) return personPicPick(pm, pm.dataset.rpMe || null);   // 080
       const sh = e.target.closest('[data-rp-share]');
       if (sh) { sh.disabled = true; const on = sh.dataset.rpShare === 'on'; try { await must(sb.rpc('agent_repo_share', { p_id: d.id, p_on: on })); toast(on ? 'Shared. The vendors can open it from their page.' : 'No longer shared.'); } catch (_) { } return repoRefresh(pid); }
       if (e.target.closest('[data-rp-archive]')) {
@@ -23309,32 +23337,57 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async q => { try { return (await must(q)) || []; } catch (_) { return []; } };
     // 059: the person record too. A name opens their profile (people/<id>); contacts not on any file are listed as well. Never anyone
     // still a lead, never the people of a file in Removed, never a lead's property.
-    const [props, people, gone, cts, arch] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
+    // 080 (Tim, 22 December 2026): picture tiles, one a person, with search and filters; leads show here too, under their own chip.
+    // cards null: a database before 080, so the page is made from the plain list and the files as before
+    const [props, people, gone, cts, arch, cards] = await Promise.all([safe(sb.from('properties').select('id,address,profile_only')), safe(sb.from('property_people').select('id,property_id,contact_id,legal_name,pref_name,role,position')), propsGone(),
       (async () => { try { const { data, error } = await sb.rpc('agent_people'); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } })(),
       // 061: the people Tim archived himself, in a fold at the foot with "Bring back" (a database without 061 answers nothing here)
-      (async () => { try { const { data, error } = await sb.rpc('agent_people_archived'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : []; } catch (_) { return []; } })()]);
+      (async () => { try { const { data, error } = await sb.rpc('agent_people_archived'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : []; } catch (_) { return []; } })(),
+      (async () => { try { const { data, error } = await sb.rpc('agent_people_cards'); return !error && Array.isArray(data) ? data.filter(x => okId(x.id)) : null; } catch (_) { return null; } })()]);
     if (!$('#main .loading')) return;
     const addr = pid => (props.find(p => p.id === pid) || {}).address || 'Property';
-    const lead = new Set(props.filter(p => p.profile_only).map(p => p.id)), notLead = new Set(cts.map(c => c.id));
-    // a name on a file opens its person's profile, unless that person is still a lead (the list itself is what it was)
-    const ppIds = [...new Set(people.map(x => x.contact_id).filter(okId))];
-    if (ppIds.length) { try { const { data, error } = await sb.from('crm_contacts').select('id,relationship').in('id', ppIds); if (!error && Array.isArray(data)) data.forEach(c => { if ((c.relationship || 'contact') !== 'lead') notLead.add(c.id); }); } catch (_) { } }
-    const ROLE = { owner: 'Owner', contact: 'Contact', former: 'Earlier owner' }, REL = { contact: 'Contact', customer: 'Customer', client: 'Client' };
-    const list = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))   // 058: not the people on a file in Removed
-      .map(x => ({ x, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), cid: okId(x.contact_id) && notLead.has(x.contact_id) ? x.contact_id : null }));
-    const shown = new Set(list.map(r => r.cid).filter(Boolean));
-    cts.filter(c => okId(c.id) && !shown.has(c.id) && String(c.name || '').trim()).forEach(c => list.push({ x: null, name: String(c.name).trim(), cid: c.id, rel: c.relationship }));
-    list.sort((a, b) => a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' }));
-    const nameOf = r => r.cid ? plink(`people/${r.cid}`, `<strong translate="no">${esc(r.name)}</strong>`, 'p-person') : `<strong translate="no">${esc(r.name)}</strong>`;
-    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('The owners and contacts on your property files, and the people who have become contacts from your leads. Tap a name for their profile. Anyone still a lead is on Leads. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>
-      ${list.length ? `<label class="f" for="pPeopleQ">Find a person or property</label><input type="search" id="pPeopleQ" data-nodirty autocomplete="off">
-      <div class="card tight"><ul class="needs" id="pPeopleList">${list.map(r => { const x = r.x; return x ? `<li data-q="${esc((r.name + ' ' + (x.pref_name || '') + ' ' + addr(x.property_id)).toLowerCase())}"><div class="what">${nameOf(r)}<span class="small">${esc(ROLE[x.role || 'owner'] || 'Owner')}${x.pref_name && x.pref_name.trim() && x.pref_name.trim() !== r.name ? ', goes by <span translate="no">' + esc(x.pref_name.trim()) + '</span>' : ''}</span></div><span class="needbtns">${plink(`properties/${x.property_id}`, `<span translate="no">${esc(addr(x.property_id))}</span>`, 'btn ghost')}</span></li>`
-        : `<li data-q="${esc(r.name.toLowerCase())}" data-contact="${esc(r.cid)}"><div class="what">${nameOf(r)}<span class="small">${esc(REL[r.rel] || 'Contact')}</span></div></li>`; }).join('')}</ul></div>
-      <p class="small" id="pPeopleNone" hidden>No one matches.</p>` : '<div class="card tight"><p class="small" style="margin:0">No people on the property files yet.</p></div>'}
+    const lead = new Set(props.filter(p => p.profile_only).map(p => p.id));
+    // 058: not the people on a file in Removed, nor a lead's own place
+    const onFile = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))
+      .map(x => ({ contact_id: okId(x.contact_id) ? x.contact_id : null, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), pref: (x.pref_name || '').trim(), role: x.role || 'owner', property_id: x.property_id, address: addr(x.property_id) }));
+    const all = TL.peopleAll(cards || cts.filter(c => okId(c.id)).map(c => ({ id: c.id, name: c.name, relationship: c.relationship, find: String(c.name || '').toLowerCase() })), onFile).filter(p => String(p.name || '').trim() || p.leads.length);
+    const st = TL.readBack(TL.peopleNone, tileStore('mrePeopleView')), subBy = new Map(all.map(p => [p, [...new Set(p.homes.concat(p.leads || []).map(h => String(APPR.suburbOf(h.address) || '').trim()).filter(Boolean))]]));
+    let q = '', docs = null; const ctx = { q: '', suburbs: p => subBy.get(p) };
+    const REL = { lead: 'Lead', contact: 'Contact', customer: 'Customer', client: 'Client' }, PART = { contact: 'Contact for', former: 'Earlier owner of' };
+    // the picture: the one he picked, then the newest filed with them, then their lead's or their home's; no picture, their initials
+    const picOf = p => { if (!docs) return null; const mine = (p.id && docs.byC.get(p.id)) || [], live = (list, id) => id && list.find(x => x.id === id && !x.archived_at && x.thumb_path);
+      const own = live(mine, p.card_doc_id) || leadCardPic(mine); if (own) return { d: own }; const gl = (p.leads || []).filter(l => TL.isOpen(l)).concat((p.leads || []).filter(l => !TL.isOpen(l)));
+      for (const l of gl) { const d = okId(l.property_id) && leadCardPic(docs.by.get(l.property_id), l.card_doc_id); if (d) return { d }; }
+      for (const h of p.homes) { const d = leadCardPic(docs.by.get(h.property_id)); if (d) return { d, home: true }; } return null; };
+    const intTxt = i => `${TL.word(TL.HOWS, i.how)} ${i.on ? esc(shortDay(i.on + 'T12:00:00+12:00')) : ''}`.trim();
+    const tile = p => { const pic = picOf(p), here = p.homes.slice(0, 2), l0 = (p.leads || []).find(TL.isOpen), i = TL.interestOf(p, st), by = st.by;
+      const home = h => { const t = `<span translate="no">${esc(tileAddr(h.address))}</span>`; return (PART[h.part] ? PART[h.part] + ' ' : '') + (h.profile_only ? t : plink('properties/' + h.property_id, t, 'lt-home')); };
+      const l1 = [here.map(home).join(', ') + (p.homes.length > 2 ? ` + ${p.homes.length - 2} more` : ''), !here.length && l0 ? `${l0.kind === 'buyer' ? 'Buying' : 'Selling'}${l0.address || l0.place ? ' · <span translate="no">' + esc(tileAddr(l0.address || l0.place)) + '</span>' : ''}` : '', p.pref ? `goes by <span translate="no">${esc(p.pref)}</span>` : ''].filter(Boolean).join(' · ');
+      const tags = (p.tags || []).map(t => t.name), l2 = by === 'new' || by === 'old' ? (p.created_at ? 'Added ' + esc(shortDay(p.created_at)) : 'On a property file') : by === 'suburb' ? esc(ctx.suburbs(p)[0] || 'Suburb not known') : i && (by === 'interest' || st.home) ? intTxt(i) : by === 'interest' ? 'No interest noted' : '';
+      const l3 = [l2, tags.length ? `<span translate="no">${esc(tags.slice(0, 3).join(', '))}${tags.length > 3 ? ' + ' + (tags.length - 3) : ''}</span>` : ''].filter(Boolean).join(' · ');
+      const name = `<strong translate="no">${esc(p.name || 'Name not known')}</strong>`, to = p.id ? 'people/' + p.id : 'properties/' + p.homes[0].property_id;
+      return `<li class="lt"${p.id ? ` data-contact="${esc(p.id)}"` : ' data-onfile'}><div class="lt-pic">${pic ? picHTML(pic.d, '') : docs ? `<span class="lt-ini" aria-hidden="true">${esc(TL.initials(p.name))}</span>` : ''}<span class="lt-kind">${p.onfile ? 'On a file' : REL[p.relationship] || 'Contact'}</span>${p.how_met ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, p.how_met))}</span>` : ''}</div>
+        <div class="lt-t">${plink(to, name, 'lt-go')}${l1 ? `<span class="lt-l">${l1}</span>` : ''}${l3 ? `<span class="lt-by">${l3}</span>` : ''}</div></li>`; };
+    main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('Everyone you know, one tile each: your leads, contacts and clients, and the owners and contacts on your property files. Tap a tile for their profile, or a property for its file. Filter finds who came to a home, or everyone with a tag. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>
+      ${all.length ? `${tileFindHTML('pPeople', 'Search names, places, notes', st, '')}<div id="pPeopleTop"></div><div id="pPeopleOut"></div>` : '<div class="card tight"><p class="small" style="margin:0">No people yet.</p></div>'}
       ${arch.length ? `<details class="card tight" id="pArchived"><summary>Archived <span class="small">${arch.length}</span></summary><ul class="needs">${arch.map(x => `<li data-archived="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name || 'Name not known')}</strong><span class="small">Archived ${esc(shortDay(x.archived_at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-restore="${esc(x.id)}">Bring back</button></span></li>`).join('')}</ul></details>` : ''}
     </div>`;
     $$('[data-restore]').forEach(b => b.addEventListener('click', async () => { if (await leadCall(b, 'agent_person_restore', { p_contact: b.dataset.restore })) { toast('Brought back.'); viewPortalPeople(); } }));
-    const qb = $('#pPeopleQ'); if (qb) qb.addEventListener('input', () => { const v = qb.value.trim().toLowerCase(); let n = 0; $$('#pPeopleList li').forEach(li => { const show = !v || li.dataset.q.includes(v); li.hidden = !show; if (show) n++; }); $('#pPeopleNone').hidden = n > 0; });
+    if (all.length) {
+      const box = $('#pPeople'), WHO = [['all', 'Everyone'], ['lead', 'Leads'], ['contact', 'Contacts'], ['client', 'Clients']];
+      const draw = panel => {
+        if (panel) $('#pPeopleFp').innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
+          ${tfRow('How you met', tfPick(st, 'how', [['', 'Any']].concat(TL.SOURCES)))}${tfRow('Tags', tfTags(st, all.flatMap(p => (p.tags || []).map(t => t.name))))}${tfRow('Interested in', tfHome(st, homesOf(all), 'pPeopleHome'))}
+          ${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Suburb', tfSuburb(st, [...new Set(all.flatMap(p => ctx.suburbs(p)))]))}${tfRow('Arrange by', tfPick(st, 'by', TL.PEOPLE_BY))}`;
+        const x = Object.assign({}, ctx, { q }), fits = all.filter(p => TL.peopleFits(p, st, x)).sort(TL.peopleOrder(st.by, ctx, st)), nW = k => all.filter(p => TL.peopleFits(p, Object.assign(TL.peopleNone(), { who: k }), {})).length;
+        const on = !!q.trim() || st.who !== 'all' || TL.panelOn(st, TL.peopleNone).length > 0;
+        $('#pPeopleTop').innerHTML = `<div class="lt-tabs">${WHO.map(([k, t]) => tfChip(st, 'who', k, t, nW(k))).join('')}</div>${tileSaidHTML(fits.length, nW(st.who), 'person', 'people', tfActive(Object.assign({ signs: [], todo: [] }, st)), on)}`;
+        $('#pPeopleOut').innerHTML = fits.length ? `<ul class="lt-grid" id="pPeopleList">${fits.map(tile).join('')}</ul>` : '<p class="small" id="pPeopleNone">No one matches.</p>';
+        tileThumbs(); };
+      tileWire({ box, st, none: TL.peopleNone, key: 'mrePeopleView', q: v => { q = v; }, draw });
+      const ids = list => [...new Set(list.filter(okId))];
+      Promise.all([leadPicsLoad(ids(all.flatMap(p => p.homes.map(h => h.property_id).concat((p.leads || []).map(l => l.property_id)))), 'property_id'), leadPicsLoad(ids(all.map(p => p.id)), 'contact_id')]).then(([by, byC]) => { if (!box.isConnected) return; docs = { by, byC }; draw(); });
+    }
     top();
   }
   /* ───────── 059: Leads pass 1, and the one shared profile page (Tim, 4 to 6 December 2026; technical notes: onboarding/LEADS-PLAN.md) ─────────
@@ -23408,6 +23461,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function leadThumbs() {
     await Promise.all($$('img[data-lth]').map(async img => { const p = img.dataset.lth, bk = img.dataset.bk || RBUCKET, c = LEAD_TH.get(p); img.removeAttribute('data-lth');
       try { const u = c && c.at > Date.now() - 480000 ? c.u : await repoLink(bk, p); if (!c || c.u !== u) LEAD_TH.set(p, { u, at: Date.now() }); img.src = u; } catch (_) { } }));
+  }
+  // 080: a page of tiles asks for all its pictures' links at once (one request a store), then the browser loads each as it comes into view
+  async function tileThumbs() {
+    const by = new Map(), fresh = p => { const c = LEAD_TH.get(p); return c && c.at > Date.now() - 480000 ? c.u : ''; };
+    $$('img.lt-img[data-lth]').forEach(i => { if (!fresh(i.dataset.lth)) { const k = i.dataset.bk || RBUCKET; if (!by.has(k)) by.set(k, new Set()); by.get(k).add(i.dataset.lth); } });
+    await Promise.all([...by].map(async ([bk, set]) => { const ps = [...set];
+      for (let i = 0; i < ps.length; i += 100) { try { const { data, error } = await sb.storage.from(bk).createSignedUrls(ps.slice(i, i + 100), 600); if (!error) (data || []).forEach(x => { if (x && x.signedUrl && !x.error) LEAD_TH.set(x.path, { u: x.signedUrl, at: Date.now() }); }); } catch (_) { } } }));
+    $$('img.lt-img[data-lth]').forEach(i => { const u = fresh(i.dataset.lth); if (u) { i.removeAttribute('data-lth'); i.src = u; } });
+    if ($$('img.lt-img[data-lth]').length) leadThumbs();   // any it could not link that way, one at a time
   }
   // col: 'property_id' (a seller's place) or (063) 'contact_id' (the people on a buyer's goal)
   async function leadPicsLoad(ids, col) {
@@ -23549,7 +23611,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pick = (docs, id) => id && docs.find(x => x.id === id && !x.archived_at && x.thumb_path);
     return pick(own, l.card_doc_id) || pick(mine, l.person_card_doc_id) || leadCardPic(own) || leadCardPic(mine) || null;
   }
-  const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" alt="">`;
+  const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" loading="lazy" decoding="async" alt="">`;
   // the tile's last line says what the tiles are arranged by
   function leadByHTML(c, by) {
     const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
@@ -23648,7 +23710,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (st.tab === 'report') { out.push(rsReportPartHTML(rsWait, L.moves || []));
         if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
       $('#ldOut').innerHTML = out.join('');
-      if (st.view === 'tiles') leadThumbs(); else leadPicsPaint(); };
+      if (st.view === 'tiles') tileThumbs(); else leadPicsPaint(); };
     const draw = panel => { if (panel) drawPanel(); drawOut(drawTop()); };
     const docsIn = async () => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id')]);
       if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); };   // the List view reads its own small pictures
@@ -24087,7 +24149,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // kept on their page (people/<id>), with Undo. Lead or contact still changes only by "I've connected". o: { lead, leadId } on a lead's
   // page (the found email hint), { page } on people/<id>
   const PP_PEN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>';
-  const PP_HOW = [['door_knocking', 'Door knocking'], ['open_home', 'Open home'], ['event', 'Event'], ['referral', 'Referral'], ['sales_report', 'Sales report'], ['online', 'Online'], ['letter', 'Letter'], ['phone', 'Phone call'], ['other', 'Other']];
+  const PP_HOW = TL.SOURCES;   // 080: the one source list, for a lead's source and how he met someone
   const PP_YES = [['opted_in', 'Yes'], ['opted_out', 'No'], ['unknown', 'Not asked']];
   const ppPen = (key, what, ctl) => `<button class="pp-pen" type="button" data-pen="${esc(key)}" aria-label="${esc('Change ' + what)}" aria-expanded="false" aria-controls="${ctl || 'ppEd'}">${PP_PEN}</button>`;
   const ppConsentTxt = c => c.marketing_consent === 'opted_in' || c.marketing_consent === 'opted_out'
@@ -24780,6 +24842,58 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     $$('[data-startlead]').forEach(b => b.addEventListener('click', async () => { const r = await leadCall(b, 'agent_lead_create', { p: { kind: 'seller', contact_id: c.id, property_id: b.dataset.startlead } });
       if (r && okId(r.id)) { toast('Lead started.'); portalNav('leads/' + r.id); } }));
   }
+  // 080 (storyboard screen 3c): their tags, and the homes they enquired about, came to an open home of or viewed. Every change is kept on
+  // their page with Undo, as the rest of their record is. A database without 080 gives no tags, and the card is not drawn
+  const PP_X = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M5 5l14 14M19 5 5 19"/></svg>';
+  function personTagsHTML(c) {
+    if (!Array.isArray(c.tags)) return '';
+    const ints = c.interests || [];
+    return `<section class="card tight" id="ppTags"><h2>Tags ${qm('Your own words for people: the church, the gym, a street. Type a few letters and the tags you already use come up first, so one word never becomes two. Filter People or Leads by any tag.')}</h2>
+      <div class="chip-row pt-chips">${c.tags.map(t => `<button class="chip lt-chip pt-tag" type="button" data-tagoff="${esc(t.name)}" aria-label="Take off the tag ${esc(t.name)}"><span translate="no">${esc(t.name)}</span> ${PP_X}</button>`).join('')}<button class="chip lt-chip" type="button" id="ptAdd" aria-expanded="false" aria-controls="ptBox">+ Add a tag</button></div>
+      <div id="ptBox" hidden><input type="text" id="ptQ" data-nodirty maxlength="40" autocomplete="off" autocapitalize="words" enterkeyhint="done" placeholder="Type a tag" aria-label="Type a tag"><ul class="needs pt-list" id="ptList"></ul></div>
+      <h3>Interested in ${qm('Homes they enquired about, came to an open home of, or viewed. Filter People by a home to see everyone who came. A home not on record yet gets its one record here, so the place never has two.')}</h3>
+      ${ints.length ? `<ul class="needs" id="piList">${ints.map(i => `<li data-int="${esc(i.id)}"><div class="what">${i.profile_only ? `<strong translate="no">${esc(i.address || 'No address yet')}</strong>` : plink('properties/' + i.property_id, `<strong translate="no">${esc(i.address || 'No address yet')}</strong>`)}<span class="small">${esc(TL.word(TL.HOWS, i.how))}${i.on ? ' ' + esc(shortDay(i.on + 'T12:00:00+12:00')) : ''}</span></div><span class="needbtns"><button class="btn link ld-rm" type="button" data-intoff="${esc(i.id)}">Remove</button></span></li>`).join('')}</ul>` : '<p class="small" id="piNone">Nothing noted yet.</p>'}
+      <details class="pf-edit" id="piAdd"><summary>Add a home they were interested in</summary>
+        <label class="f" for="piAddr">Which home</label><input type="text" id="piAddr" maxlength="300" autocomplete="off" placeholder="14 Example Street, Mornington"><div id="piMatches"></div>
+        <div class="chip-row" role="radiogroup" aria-label="How they were interested">${TL.HOWS.map(([k, t], i) => `<label class="chip"><input type="radio" name="piHow" value="${k}"${i === 1 ? ' checked' : ''}>${esc(t)}</label>`).join('')}</div>
+        <label class="f" for="piOn">When</label><input type="date" id="piOn" max="${esc(nzDayOf(Date.now()))}" value="${esc(nzDayOf(Date.now()))}">
+        <div class="toolbar"><button class="btn primary" type="button" id="piSave">Add</button></div><div id="piDiffRow" hidden><div class="toolbar"><button class="btn ghost" type="button" id="piDiff">It's a different property</button></div></div></details>
+    </section>`;
+  }
+  let PT_OPEN = '';   // whose tag box stays open while he adds several in a row
+  function personTagsWire(c, redraw) {
+    const box = $('#ppTags'); if (!box) return;
+    const add = $('#ptAdd'), tb = $('#ptBox'), q = $('#ptQ'), ul = $('#ptList'), norm = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase(), has = new Set(c.tags.map(t => norm(t.name))); let known = null, busy = false;
+    const draw = () => { const t = norm(q.value), hits = (known || []).filter(x => !has.has(norm(x.name)) && norm(x.name).includes(t)).sort((a, b) => (norm(b.name).startsWith(t) ? 1 : 0) - (norm(a.name).startsWith(t) ? 1 : 0) || (b.people || 0) - (a.people || 0)).slice(0, 8), same = has.has(t) || (known || []).some(x => norm(x.name) === t);
+      ul.innerHTML = hits.map(x => `<li><button class="pt-pick" type="button" data-tagon="${esc(x.name)}"><span translate="no">${esc(x.name)}</span><span class="small">${x.people || 0} ${x.people === 1 ? 'person' : 'people'}</span></button></li>`).join('')
+        + (t && !same ? `<li><button class="pt-pick" type="button" data-tagon="${esc(q.value.replace(/\s+/g, ' ').trim())}"><span>New tag "<span translate="no">${esc(q.value.replace(/\s+/g, ' ').trim())}</span>"</span><span aria-hidden="true">+</span></button></li>` : t && has.has(t) ? '<li class="small">They have that tag.</li>' : !hits.length && !t ? '<li class="small">Type the first one.</li>' : ''); };
+    const open = async () => { tb.hidden = false; add.setAttribute('aria-expanded', 'true'); q.focus({ preventScroll: true }); if (!known) { try { const { data, error } = await sb.rpc('agent_tags'); known = !error && Array.isArray(data) ? data : []; } catch (_) { known = []; } if (!q.isConnected) return; } draw(); };
+    const set = async (btn, name, on) => { if (busy) return; busy = true; const r = await leadCall(btn, 'agent_person_tag', { p_contact: c.id, p_name: name, p_on: on }); busy = false; if (!r) return; PT_OPEN = on ? c.id : ''; redraw(); };
+    add.addEventListener('click', () => { if (tb.hidden) return open(); tb.hidden = true; PT_OPEN = ''; add.setAttribute('aria-expanded', 'false'); });
+    q.addEventListener('input', draw);
+    q.addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault(); add.click(); return add.focus(); } if (e.key === 'Enter') { e.preventDefault(); if (!norm(q.value)) return; const b = $('[data-tagon]', ul); if (b) b.click(); } });
+    box.addEventListener('click', e => { const on = e.target.closest('[data-tagon]'), off = e.target.closest('[data-tagoff]'); if (on) set(on, on.dataset.tagon, true); if (off) set(off, off.dataset.tagoff, false); });
+    if (PT_OPEN === c.id) open();
+    // Interested in: the same matching as a new lead, so a place already on record is chosen, never made twice
+    let chosen = null, diff = false; const po = { input: $('#piAddr'), box: $('#piMatches'), props: [], attr: 'pi-prop', pick: 'This home', differId: 'piDiffer', onPick: (id, b) => { chosen = id; const p = po.props.find(x => x.id === id); $('#piAddr').value = (p && p.address) || $('#piAddr').value; $('#piDiffRow').hidden = true; po.box.innerHTML = '<p class="small" id="piChosen">Already on file. It stays one record.</p>'; } };
+    const pick = addrPicker(po);
+    $('#piAddr').addEventListener('input', () => { chosen = null; diff = false; $('#piDiffRow').hidden = true; });
+    $('#piAdd').addEventListener('toggle', async e => { if (!e.target.open || po.props.length) return; try { const d = await must(sb.from('properties').select('id,address,stage,updated_at,profile_only').order('updated_at', { ascending: false })); po.props = await markLeadProps((d || []).filter(x => String(x.address || '').trim())); if ($('#piAddr')) pick.draw(); } catch (_) { } });
+    const save = async b => { const v = $('#piAddr').value.replace(/\s+/g, ' ').trim(), s = pick.state(), same = s.exact || (!s.differ && !diff ? s.same : null);
+      if (!v) return atBtn(b, 'Type the home\'s address.', 'err');
+      if (!chosen && !s.exact && same) return atBtn(b, 'This address looks like one on file. Choose it under the address, or tap "It\'s a different property".', 'err');
+      const p = { how: ($('input[name="piHow"]:checked') || {}).value, on: $('#piOn').value }; if (chosen || s.exact) p.property_id = chosen || s.exact.id; else { p.address = v; if (s.differ || diff) p.different = true; }
+      const r = await leadCall(b, 'agent_person_interest', { p_contact: c.id, p }); if (r) return redraw('Added.');
+      if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) $('#piDiffRow').hidden = false; };
+    $('#piSave').addEventListener('click', e => save(e.currentTarget)); $('#piDiff').addEventListener('click', e => { diff = true; save(e.currentTarget); });
+    $$('[data-intoff]', box).forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to remove'; return; } if (await leadCall(b, 'agent_person_interest', { p_contact: c.id, p: { remove: true, id: b.dataset.intoff } })) redraw('Removed.'); }));
+  }
+  // "Use as their picture" on a photo filed with them (storyboard screen 7), and off again
+  async function personPicPick(btn, docId) {
+    if (!REPO_VIEW || !REPO_VIEW.me) return; if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
+    const r = await leadCall(btn, 'agent_person_card', { p_contact: REPO_VIEW.me.id, p_doc: docId }, 'Changing...'); if (!r || !REPO_VIEW || !REPO_VIEW.me) return;
+    REPO_VIEW.me.card_doc_id = r.card_doc_id || null; const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
+    toast(docId ? 'Their tile on People and Leads shows this picture now.' : 'Taken off. Their tile shows the newest picture.'); }
   // people/<id>: the person half of the same profile page, for anyone in the person record
   async function viewPerson(cid, msg) {
     header('Person', '', 0); actions(false);
@@ -24795,6 +24909,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 070: their visits to appraisals Tim sent them, by their email addresses, shown among the touches (never a touch)
     c.apVisits = await apVisitsFor({ emails: (c.methods || []).filter(m => m.kind === 'email').map(m => m.value) });
     if (CUR !== 'people/' + cid) return;   // the store's list is drawn with its own view below, and wired with it after
+    const pview = Object.assign({ cid, cids: [cid] }, Array.isArray(c.tags) ? { me: { id: cid, card_doc_id: c.card_doc_id || null } } : {});   // 080: me, for "Use as their picture"
     // 061: their goals (each its own lead), open first; "Still a lead. 3 goals open." when there are several, a link when there is one
     const goals = c.goals || [], openG = goals.filter(g => g.status === 'open' && !g.became_file_at);
     const banner = c.relationship !== 'lead' ? '' : !('goals' in c) ? `Still a lead. ${(c.leads || []).length ? plink('leads/' + c.leads[0].id, 'Open their lead') : ''}`
@@ -24802,17 +24917,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     main().innerHTML = `<div class="view-pad ld-page" id="ppPage"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(c.name || 'Name not known')}</h1>
       <div class="pp-two"><div class="pp-l1">
       ${banner ? `<div class="card note tight" id="ppBanner"><p class="small" style="margin:0">${banner}</p></div>` : ''}
+      ${personTagsHTML(c)}
       ${'goals' in c ? personGoalsHTML(c) : ''}
       </div><div class="pp-side">
       ${profPersonHTML(c, { page: true })}
       </div><div class="pp-l2">
-      <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true, view: { cid, cids: [cid] } })}</details>
+      <details class="card tight ld-repo" id="ldRepo"><summary>Photos and documents <span class="small" id="ldRepoN">${pdocs.filter(x => !x.archived_at).length}</span></summary>${repoSectionHTML('c:' + cid, pdocs, { person: true, view: pview })}</details>
       ${'goals' in c ? `<details class="card tight pf-edit" id="ppArchive"><summary>Archive this person</summary><p class="small">For someone you no longer need on record. They go from People to its Archived fold, where you can bring them back. Nothing is deleted. Only for someone on no property file, agreement, offer or open goal.</p><div class="toolbar"><button class="btn ghost" type="button" id="ppArchiveGo">Archive them</button></div></details>` : ''}
       </div></div></div>`;
     const redrawP = m => viewPerson(cid, m || true).then(() => { if (typeof m === 'string' && $('#ppPage')) toast(m); });
     profPersonWire(c, redrawP);
     personGoalsWire(c, redrawP);
-    repoWire('c:' + cid, pdocs, { cid, cids: [cid] });   // 063
+    personTagsWire(c, redrawP);   // 080
+    repoWire('c:' + cid, pdocs, pview);   // 063
     tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
     const ag = $('#ppArchiveGo'); if (ag) ag.addEventListener('click', async () => { if (ag.dataset.sure !== '1') { ag.dataset.sure = '1'; ag.textContent = 'Tap again to archive'; return; }
       if (await leadCall(ag, 'agent_person_archive', { p_contact: cid })) { toast('Archived. They are under Archived on People.'); portalNav('people'); } });

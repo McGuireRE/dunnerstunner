@@ -88,6 +88,19 @@
     if (!addedIn(p.created_at, st, ctx.now) || !anyOf(st.tags, (p.tags || []).map(t => t.name)) || !homeIs(st.home, p.interests)) return false;
     if (st.suburb && !(ctx.suburbs && ctx.suburbs(p).includes(st.suburb))) return false;
     return findIn(ctx.q, p.find || String(p.name || '').toLowerCase()); }
+  // everyone on People, each once: the person records (agent_people_cards, or before 080 the plain list), and the names on property files.
+  // files: [{ contact_id, name, pref, role, property_id, address }]. A name with no person record is its own tile, once however many files
+  function peopleAll(cards, files) { const by = new Map(), out = cards.map(c => { const p = Object.assign({ tags: [], interests: [], leads: [] }, c, { homes: (c.homes || []).slice(), pref: '' }); by.set(p.id, p); return p; });
+    const low = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    files.forEach(f => { const k = f.contact_id || 'file:' + low(f.name); let p = by.get(k);
+      if (!p) { p = { id: f.contact_id || null, key: k, name: f.name, relationship: f.relationship || 'contact', onfile: !f.contact_id, how_met: null, created_at: null, tags: [], interests: [], homes: [], leads: [], pref: '', find: low(f.name) }; by.set(k, p); out.push(p); }
+      // his record may be kept under what they go by: the tile says their full name first, as the list always did
+      if (f.pref && low(f.pref) === low(p.name) && f.name && low(f.name) !== low(p.name)) { p.pref = p.name; p.name = f.name; } else if (f.pref && low(f.pref) !== low(p.name)) p.pref = f.pref;
+      const h = p.homes.find(x => x.property_id === f.property_id); if (h) Object.assign(h, { part: f.role, profile_only: false }); else p.homes.push({ property_id: f.property_id, address: f.address, part: f.role, is_current: f.role !== 'former', profile_only: false });
+      p.find = [p.find, low(f.name), low(f.pref), low(f.address)].filter(Boolean).join(' '); });
+    // the homes they own now first, a property file before a place only on their profile
+    out.forEach(p => p.homes.sort((a, b) => (b.is_current !== false) - (a.is_current !== false) || (a.profile_only ? 1 : 0) - (b.profile_only ? 1 : 0)));
+    return out; }
   // the interest a tile speaks of: the newest in the home being looked for, else the newest
   const interestOf = (p, st) => (p.interests || []).find(i => homeIs(st && st.home, [i])) || null;
   function peopleOrder(by, ctx, st) { const nm = p => String(p.name || '').trim(), name = (a, b) => (nm(a) ? 0 : 1) - (nm(b) ? 0 : 1) || nm(a).localeCompare(nm(b), 'en-NZ', { sensitivity: 'base' });
@@ -106,5 +119,5 @@
   const toSuggest = leads => leads.filter(l => !sourceOf(l) && String(l.came_from || '').trim());
 
   window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
-    peopleFits, interestOf, peopleOrder, initials, suggest, toSuggest };
+    peopleFits, peopleAll, interestOf, peopleOrder, initials, suggest, toSuggest };
 })();

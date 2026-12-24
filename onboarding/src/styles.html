@@ -2428,6 +2428,19 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-about .pf-fact { padding: 5px 0; }
 .ld-about .pp-f { padding-right: 36px; }
 .ld-about .pf-facts > .pf-fact:last-child { border-bottom: 0; }
+/* 080: People tiles and a person's tags */
+.lt-home { position: relative; z-index: 2; color: inherit; text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
+.pt-chips { margin-top: 2px; }
+.pt-tag svg { flex: none; }
+#ptBox { margin-top: 8px; }
+#ptBox[hidden] { display: none; }
+.pt-list { margin-top: 4px; }
+.needs.pt-list li { padding: 0; display: block; }
+.needs.pt-list li.small { padding: 10px 0; }
+.pt-pick { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 2px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 16px; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+.pt-pick .small { flex: none; }
+#ppTags h3 { margin: 16px 0 2px; }
+#piList li { flex-wrap: nowrap; }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
    only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
 @media (min-width: 900px) {
