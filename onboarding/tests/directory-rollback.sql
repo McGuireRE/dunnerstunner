@@ -40,8 +40,8 @@ begin
       and p.prosrc ~ '^[^;]*(;[^;]*)*?begin\s+if not public\.is_agent\(\) then raise') into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims);
   out := out || 'Tim''s four functions: security definer, is_agent checked first, closed to anon: ' || ok || '; ';
   select bool_and(not has_function_privilege('anon', p.oid, 'execute') and not has_function_privilege('authenticated', p.oid, 'execute') and not has_function_privilege('service_role', p.oid, 'execute') and p.proconfig = array['search_path=public'])
-    and count(*) = 19 into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^directory_';
-  out := out || 'the nineteen helpers are nobody''s to call: ' || ok || '; ';
+    and count(*) = 20 into ok from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname ~ '^directory_';
+  out := out || 'the twenty helpers are nobody''s to call: ' || ok || '; ';
   foreach e in array array['', stranger] loop
     perform set_config('request.jwt.claims', e, true); n := 0;
     begin perform public.agent_directory('lawyers'); exception when others then if sqlerrm = 'Agent only' then n := n + 1; end if; end;
@@ -258,6 +258,15 @@ begin
   t0 := clock_timestamp(); j := public.agent_directory_refresh(b); ms := extract(epoch from clock_timestamp() - t0) * 1000; t0 := clock_timestamp();
   j2 := public.agent_directory_refresh(b); n := extract(epoch from clock_timestamp() - t0) * 1000;
   out := out || '700 lawyers the same: ' || ((j->>'added')::int = 700 and (j->'places'->>'added')::int = 90 and (j2->>'same')::int = 700 and ms < 4000 and n < 4000) || '; ';
+  -- two people told apart only by their office, or by their phone, sent the other way round: still nobody moves
+  b := jsonb_build_object('format', 'mre.directory/1', 'list', 'agents', 'source', 'rea', 'gathered_on', td, 'full', false, 'rows', '[{"name":"Rbtwin Agent","agency":"Rbtwin Co","office":"Rbhill","licence_number":"99977001"},
+    {"name":"Rbtwin Agent","agency":"Rbtwin Co","office":"Rbvale","licence_number":"99977001"}]'::jsonb);
+  j := public.agent_directory_refresh(b); j2 := public.agent_directory_refresh(b || jsonb_build_object('rows', jsonb_build_array(b->'rows'->1, b->'rows'->0)));
+  ok := (j->>'added')::int = 2 and (j2->>'same')::int = 2 and j->'outcomes'->0->'id' = j2->'outcomes'->1->'id';
+  b := jsonb_build_object('format', 'mre.directory/1', 'list', 'lawyers', 'source', 'nzls', 'gathered_on', td, 'full', false, 'rows', '[{"name":"Rbtwin Lawyer","firm":"Rbtwin Law","email":"rbtwin@example.com","phone":"03 999 7001"},
+    {"name":"Rbtwin Lawyer","firm":"Rbtwin Law","email":"rbtwin@example.com","phone":"03 999 7002"}]'::jsonb);
+  j := public.agent_directory_refresh(b); j2 := public.agent_directory_refresh(b || jsonb_build_object('rows', jsonb_build_array(b->'rows'->1, b->'rows'->0)));
+  out := out || 'two people alike but for the office or the phone, sent the other way round, stay themselves: ' || (ok and (j->>'added')::int = 2 and (j2->>'same')::int = 2 and j->'outcomes'->0->'id' = j2->'outcomes'->1->'id') || '; ';
   select md5(coalesce(string_agg(to_jsonb(a)::text, ',' order by to_jsonb(a)::text), '')) into ag_after from public.agents a;
   out := out || 'who may sign in is untouched: ' || (ag_before = ag_after) || '; ';
 

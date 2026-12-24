@@ -2326,6 +2326,107 @@ function dhInvoke(o){ if(offline()) return netFail(); const b=(o&&o.body)||{}, H
     return ok({ok:true,state:'ok',message:'',send_id:log.send_id,sent:items.length,waiting:b.scope==='trial'?Math.max(0,dhOutbox('all').length):0}); }
   if(b.action==='stop'){ H.status='stopped'; H.note='You stopped the connection.'; save(); return ok({ok:true,state:'stopped',told:true}); }
   return fnErr(400,{error:'Bad request'}); }
+// The directory (lawyers and agents): mirrors agent_directory, _refresh, _correct and _uncorrect in migrations/*_directory.sql, with the same
+// matching, refusals and words. A refused call changes nothing (the whole of the directory is put back, as the database's rollback does).
+const DIR_RPCS=['agent_directory','agent_directory_refresh','agent_directory_correct','agent_directory_uncorrect'];
+const DIR_T=['law_firms','lawyers','agencies','licensees','directory_corrections','directory_runs'], DIR_KIND={firm:'law_firms',lawyer:'lawyers',agency:'agencies',licensee:'licensees'};
+const DIR_RAW={firm:['name','phone','address','postal_address'],lawyer:['name','areas','property_section','accredited','phone','email','address','postal_address'],agency:['agency','office','company'],licensee:['name','licence_number']};
+const dT=t=>(DB[t]||=[]), dWs=t=>String(t==null?'':t).replace(/\s+/g,' ').trim(), dEq=(x,y)=>JSON.stringify(x)===JSON.stringify(y), dCmp=(x,y)=>x<y?-1:x>y?1:0;
+const dFold=t=>String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,' and ').replace(/['`\u00b4\u2018\u2019\u02bb\u02bc]/g,'').replace(/[^a-z0-9]+/g,' ').trim()||String(t||'').trim().toLowerCase();
+const dLic=t=>dFold(t).replace(/ /g,''), dOwn=c=>dFold(c).replace(/\bltd$/,'limited')==='mcguire real estate limited';
+const dFits=(x,y)=>{ if(x==null||y==null) return false; if(x===y) return true; const p=x.split(' '), q=y.split(' '); return Math.min(p.length,q.length)>=2&&(p.every(w=>q.includes(w))||q.every(w=>p.includes(w))); };
+const dProp=(ar,s,c)=>!!s||!!c||(ar||[]).some(t=>/\bproperty\b/.test(dFold(t))&&!/\b(relationships?|matrimonial|intellectual)\b/.test(dFold(t)));
+const dAreas=p=>{ const m=new Map(); (Array.isArray(p)?p:[]).filter(x=>typeof x==='string').map(dWs).filter(Boolean).forEach(t=>{ if(!m.has(dFold(t))) m.set(dFold(t),t); }); return [...m].sort((x,y)=>dCmp(x[0],y[0])).map(x=>x[1]); };
+const dMail=t=>/^[^\s@<>,;]+@[^\s@<>,;.]+(\.[^\s@<>,;.]+)+$/.test(t);
+const dSame=(f,x,y)=>f==='phone'?String(x||'').replace(/[^0-9+]/g,'')===String(y||'').replace(/[^0-9+]/g,''):f==='email'?String(x||'').toLowerCase()===String(y||'').toLowerCase():f==='areas'?x.every(t=>y.includes(t))&&y.every(t=>x.includes(t)):dEq(x,y);
+const dOpen=(k,id,f)=>dT('directory_corrections').find(c=>c.kind===k&&c.record_id===id&&c.field===f&&!c.cleared_at);
+const dRaw=(k,r)=>Object.fromEntries(DIR_RAW[k].map(f=>[f,r[f]]));
+const dShown=(k,r)=>{ const raw=dRaw(k,r), v={...raw}, c={}; dT('directory_corrections').filter(x=>x.kind===k&&x.record_id===r.id&&!x.cleared_at).forEach(x=>{ v[x.field]=x.value; c[x.field]={value:x.value,register:raw[x.field],differs:!dSame(x.field,raw[x.field],x.value),by:x.set_by,at:x.set_at}; }); return {v,c}; };
+const dRead=(list,gone)=>{ const law=list==='lawyers', pk=law?'firm':'agency', by=new Map(dT(DIR_KIND[pk]).map(p=>[p.id,Object.assign({r:p},dShown(pk,p))]));
+  return dT(list==='lawyers'?'lawyers':'licensees').filter(r=>gone||!r.gone_at).map(r=>{ const s=dShown(law?'lawyer':'licensee',r), p=by.get(r[pk+'_id']), P=p?p.v:{}, base={id:r.id,source:r.source,first_seen:r.first_seen,last_seen:r.last_seen,gone_at:r.gone_at,corrected:s.c,[pk+'_id']:r[pk+'_id'],[pk+'_corrected']:p?p.c:{}};
+    return Object.assign(base,s.v,law?{firm:P.name||'',firm_phone:P.phone||'',firm_address:P.address||'',firm_postal_address:P.postal_address||'',property:dProp(s.v.areas,s.v.property_section,s.v.accredited)}:{agency:P.agency||'',office:P.office||'',company:P.company||'',own:!!p&&(dOwn(p.r.company)||dOwn(P.company))}); }); };
+function dRow(list,e){ if(!e||typeof e!=='object'||Array.isArray(e)) return {why:'not a row'}; const law=list==='lawyers', v={}, notes=[]; let clr=[];
+  const words=law?['name','firm','phone','email','address','postal_address','firm_phone','firm_address','firm_postal_address']:['name','agency','office','company','licence_number'], flags=law?['property_section','accredited']:[];
+  for(const [k,x] of Object.entries(e)){
+    if(k==='clear'){ if(!Array.isArray(x)){ notes.push('clear must be a list, so nothing was cleared'); continue; } x.forEach(t=>{ if([...words,...flags,...(law?['areas']:[])].includes(t)&&!['name','agency'].includes(t)) clr.push(t); else notes.push("can't clear "+String(t).slice(0,40)); }); }
+    else if(words.includes(k)){ if(x===null) continue; if(typeof x!=='string'&&!(k==='licence_number'&&typeof x==='number')){ notes.push(k+" wasn't words, so it was left as it was"); continue; } const t=dWs(x); if(!t) continue;
+      const hi=/phone$/.test(k)?60:k==='email'?254:/address$/.test(k)?300:k==='licence_number'?40:200; if(t.length>hi){ if(k==='name') return {why:'the name is too long'}; notes.push(k+' was too long, so it was left as it was'); continue; }
+      if(k==='email'&&!dMail(t)){ notes.push("the email didn't look like one, so it was left as it was"); continue; } v[k]=t; }
+    else if(flags.includes(k)){ if(typeof x==='boolean') v[k]=x; else if(x!==null) notes.push(k+' must be true or false, so it was left as it was'); }
+    else if(k==='areas'&&law){ if(x===null) continue; if(!Array.isArray(x)){ notes.push('areas must be a list, so they were left as they were'); continue; } const ar=dAreas(x); if(!ar.length) continue; if(ar.length>60||ar.some(t=>t.length>100)){ notes.push('areas were too long, so they were left as they were'); continue; } v.areas=ar; }
+    else notes.push('nothing reads "'+k.slice(0,40)+'"'); }
+  if(!v.name) return {why:'no name'};
+  if(!law&&!v.agency&&v.company) v.agency=v.company;
+  if(!law&&!v.agency&&v.office){ delete v.office; notes.push('an office with no agency, so it was left as it was'); }
+  clr=[...new Set(clr)].filter(t=>!(t in v)); return {v,clear:clr,notes}; }
+// the matching, the 80 per cent check, then the writing: one function for both lists, as the two in the database do it
+function dRefresh(list,R,on,src,full,fewer){
+  const law=list==='lawyers', PT_=dT(law?'law_firms':'agencies'), QT=dT(law?'lawyers':'licensees'), pk=law?'firm':'agency', fkey=pk+'_id', kind=law?'lawyer':'licensee', n=R.length;
+  const cnt=()=>({added:0,changed:0,same:0,back:0,gone:0}), C=cnt(), P=cnt(), rid=Array(n).fill(null), out=Array(n).fill(null), note=Array(n).fill(null), nk=R.map(r=>r.v?dFold(r.v.name):null), lk=R.map(r=>r.v?dLic(r.v.licence_number):'');
+  const key=(ag,of)=>dFold(ag)+'|'+dFold(of), pkey=R.map(r=>!r.v?null:law?(r.v.firm?dFold(r.v.firm):null):(r.v.agency?key(r.v.agency,r.v.office):null)), rawKey=p=>law?dFold(p.name):key(p.agency,p.office), corKey=p=>{ const s=dShown(pk,p); return law?(s.c.name?dFold(s.v.name):null):(s.c.agency||s.c.office?key(s.v.agency,s.v.office):null); };
+  const order=(x,y)=>(x.gone_at?1:0)-(y.gone_at?1:0), at=new Map(); [...new Set(pkey.filter(k=>k!=null))].forEach(k=>at.set(k,PT_.find(p=>rawKey(p)===k)||null));
+  at.forEach((p,k)=>{ if(!p) at.set(k,PT_.slice().sort(order).find(q=>corKey(q)===k&&![...at.values()].includes(q))||null); });
+  const place=i=>pkey[i]==null?null:at.get(pkey[i]), free=x=>!rid.includes(x), named=(k,cor)=>QT.filter(x=>{ const c=dOpen(kind,x.id,'name'); return free(x)&&(cor?!!c&&dFold(c.value)===k:dFold(x.name)===k); }), here=i=>{ const p=place(i); return x=>x[fkey]===(p?p.id:null); }, each=f=>{ for(let i=0;i<n;i++) if(nk[i]!=null&&!rid[i]) f(i); };
+  // in each pass, first the record that already says what the row says, fullest rows first, so the same batch again finds the same people
+  const size=i=>R[i].v?Object.keys(R[i].v).length+R[i].clear.length:0, full1=R.map((_,i)=>i).sort((x,y)=>size(y)-size(x)||x-y), says=(i,x)=>{ const v=R[i].v, c=R[i].clear, p=place(i); if(x.gone_at||!DIR_RAW[kind].every(f=>f in v?JSON.stringify(x[f])===JSON.stringify(v[f]):!c.includes(f)||x[f]===''||x[f]===false||(Array.isArray(x[f])&&!x[f].length))) return false;
+    if(law||!v.agency||(p&&x.agency_id===p.id)) return true; const s=PT_.find(q=>q.id===x.agency_id); return !v.office&&!c.includes('office')&&!!s&&dFold(s.agency)===dFold(v.agency); };
+  const passes=f=>[1,2,3,4].forEach(ps=>{ full1.forEach(i=>{ if(nk[i]!=null&&!rid[i]) f(i,ps,x=>says(i,x)); }); each(i=>f(i,ps,Object.assign(()=>true,{any:true}))); });
+  if(law) passes((i,ps,fit)=>{ const v=R[i].v; if(v.firm&&!place(i)) return; if((ps===1&&!v.email)||(ps===2&&!v.phone)) return; rid[i]=named(nk[i],ps===4).filter(here(i)).filter(fit).filter(x=>ps===1?dSame('email',x.email,v.email):ps===2?dSame('phone',x.phone,v.phone):true).sort(order)[0]||null; });
+  else passes((i,ps,fit)=>{ const v=R[i].v; let L;
+    if(ps<=2){ if(!lk[i]) return; L=QT.filter(x=>{ const c=dOpen(kind,x.id,'licence_number'), d=dOpen(kind,x.id,'name'); return free(x)&&(dLic(x.licence_number)===lk[i]||(c&&dLic(c.value)===lk[i]))&&(dFold(x.name)===nk[i]||(ps===2&&(dFits(dFold(x.name),nk[i])||(d&&dFits(dFold(d.value),nk[i]))))); }).sort((x,y)=>(dFold(y.name)===nk[i])-(dFold(x.name)===nk[i])||order(x,y)); }
+    else { const clash=x=>lk[i]&&dLic(x.licence_number)&&dLic(x.licence_number)!==lk[i]?1:0, p=place(i); L=named(nk[i],ps===4).filter(x=>{ if(!v.agency) return !x.agency_id; if(v.office) return !!p&&x.agency_id===p.id; const s=PT_.find(q=>q.id===x.agency_id); return (s&&dFold(s.agency)===dFold(v.agency))||(p&&x.agency_id===p.id); }).sort((x,y)=>clash(x)-clash(y)||order(x,y)); }
+    const co=x=>{ const s=PT_.find(q=>q.id===x.agency_id); return !fit.any&&s&&v.company&&s.company===v.company?0:1; }; rid[i]=L.filter(fit).sort((x,y)=>co(x)-co(y))[0]||null; });
+  [false,true].forEach(cor=>each(i=>{ let L=named(nk[i],cor).sort(order); if(!law) L=L.filter(x=>!x.gone_at); if(!L.length) return; const cur=L.filter(x=>!x.gone_at).length, rows=nk.filter((k,j)=>k===nk[i]&&!rid[j]).length;
+    if(rows===1&&(cur===1||(cur===0&&L.length===1))){ if(!law&&lk[i]&&dLic(L[0].licence_number)&&dLic(L[0].licence_number)!==lk[i]) note[i]='the same name is here with another agency and another licence number, so it was taken as someone else: added'; else { rid[i]=L[0]; note[i]=null; } }
+    else note[i]="more than one with this name and not at the same "+pk+", so it couldn't tell which: added"; }));
+  if(!law) each(i=>{ if(note[i]) return; if(lk[i]&&QT.some(x=>dLic(x.licence_number)===lk[i])) note[i]='that licence number is here under another name: added'; else if(QT.some(x=>dFold(x.name)===nk[i]&&x.gone_at&&free(x))) note[i]="someone with this name was here before at another agency and is off the register, so it couldn't tell if it is them: added"; });
+  const now_=QT.filter(x=>!x.gone_at).length, found=rid.filter(x=>x&&!x.gone_at).length;
+  if(full&&!fewer&&found*100<now_*80) throw new Error(`That batch finds only ${found} of the ${now_} ${list} on the list now, under 80 per cent, so it looks half read. Nothing was changed. Read the whole register again, or send allow_fewer if it really is that short.`);
+  if(!law) for(let i=0;i<n;i++){ const v=R[i].v; if(pkey[i]==null||v.office||R[i].clear.includes('office')) continue; const p=place(i); let x=null;   // no office given: where they are, else that agency's one office
+    if(rid[i]){ const s=PT_.find(q=>q.id===rid[i].agency_id); if(s&&(dFold(s.agency)===dFold(v.agency)||s===p)) x=s; }
+    if(!x&&!p){ const L=PT_.filter(q=>dFold(q.agency)===dFold(v.agency)&&!q.gone_at); if(L.length===1) x=L[0]; }
+    if(!x||x===p) continue; let k=[...at].find(([,q])=>q===x); if(!k){ at.set(rawKey(x),x); k=[rawKey(x)]; } pkey[i]=k[0]; }
+  const pf=law?[['name','firm'],['phone','firm_phone'],['address','firm_address'],['postal_address','firm_postal_address']]:[['agency','agency'],['office','office'],['company','company']];
+  at.forEach((p,k)=>{ const L=R.filter((r,i)=>pkey[i]===k); if(!L.length) return; const val={}; pf.forEach(([f,g])=>{ const h=L.find(r=>r.v[g]); if(h) val[f]=h.v[g]; else if(!p) val[f]=''; else if(!['office'].includes(f)&&L.some(r=>r.clear.includes(g))) val[f]=''; });
+    let w; if(!p){ p=Object.assign({id:uid()},val,{source:src,first_seen:on,last_seen:on,gone_at:null,created_at:now(),updated_at:now()}); PT_.push(p); at.set(k,p); w='added'; }
+    else { w=p.gone_at?'back':Object.keys(val).some(f=>p[f]!==val[f])?'changed':'same'; if(w!=='same') Object.assign(p,val,{source:src,gone_at:null,updated_at:now()}); } P[w]++; });
+  for(let i=0;i<n;i++){ if(nk[i]==null) continue; const v=R[i].v, clr=R[i].clear, p=place(i), blank={areas:[],property_section:false,accredited:false}, val={};
+    DIR_RAW[kind].forEach(f=>{ if(f in v) val[f]=v[f]; else if(!rid[i]||clr.includes(f)) val[f]=f in blank?blank[f]:''; }); if(p) val[fkey]=p.id; else if(!rid[i]||(law&&clr.includes('firm'))) val[fkey]=null;
+    let w; if(!rid[i]){ rid[i]=Object.assign({id:uid()},val,{source:src,first_seen:on,last_seen:on,gone_at:null,created_at:now(),updated_at:now()}); QT.push(rid[i]); w='added'; }
+    else { const x=rid[i]; w=x.gone_at?'back':Object.keys(val).some(f=>!dEq(x[f],val[f]))?'changed':'same'; if(w!=='same') Object.assign(x,val,{source:src,gone_at:null,updated_at:now()}); } out[i]=w; C[w]++; }
+  rid.filter(Boolean).forEach(x=>{ if(x.last_seen<on) x.last_seen=on; const p=PT_.find(q=>q.id===x[fkey]); if(p){ if(p.last_seen<on) p.last_seen=on; if(p.gone_at){ p.gone_at=null; P.back++; } } }); [...at.values()].filter(Boolean).forEach(p=>{ if(p.last_seen<on&&[...pkey].some(k=>at.get(k)===p)) p.last_seen=on; });
+  if(full){ QT.forEach(x=>{ if(!x.gone_at&&!rid.includes(x)){ x.gone_at=now(); C.gone++; } }); PT_.forEach(p=>{ if(!p.gone_at&&!QT.some(x=>x[fkey]===p.id&&!x.gone_at)){ p.gone_at=now(); P.gone++; } }); }
+  return {C,P,ids:rid.map(x=>x&&x.id),out,note}; }
+function dirRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only'); const who=me.email, keep=JSON.stringify(Object.fromEntries(DIR_T.map(t=>[t,dT(t)])));
+  try{
+    if(name==='agent_directory'){ const list=a.p_list, o=a.p_opts&&typeof a.p_opts==='object'?a.p_opts:{}; if(!['lawyers','agents'].includes(list)) throw new Error('Say which list: lawyers or agents'); if(String(a.p_q||'').length>200) throw new Error('That search is too long');
+      const law=list==='lawyers', pk=law?'firm':'agency', words=dFold(a.p_q).split(' ').filter(Boolean), num=(x,d)=>/^[0-9]{1,6}$/.test(String(x==null?'':x))?+x:d, lim=Math.max(1,Math.min(200,num(o.limit,50))), off=num(o.offset,0);
+      const hay=r=>dFold(r.name)+' '+(law?dFold(r.firm):dFold(r.agency)+' '+dFold(r.office)), L=dRead(list,o.include_gone===true).filter(r=>(!law||o.property_only!==true||r.property)&&words.every(w=>hay(r).includes(w))).sort((x,y)=>dCmp(dFold(x.name),dFold(y.name))||dCmp(x.id,y.id));
+      const T=dT(law?'lawyers':'licensees'), cur=T.filter(x=>!x.gone_at), last=dT('directory_runs').filter(r=>r.list===list).sort((x,y)=>-dCmp(x.gathered_on,y.gathered_on)||-dCmp(x.run_at,y.run_at))[0]||null;
+      return ok(JSON.parse(JSON.stringify({list,total:L.length,limit:lim,offset:off,stored:{people:cur.length,gone:T.length-cur.length,places:new Set(cur.map(x=>x[pk+'_id']).filter(Boolean)).size},last,rows:L.slice(off,off+lim).map(r=>Object.assign(r,{[pk+'_people']:cur.filter(x=>x[pk+'_id']&&x[pk+'_id']===r[pk+'_id']).length}))}))); }
+    if(name==='agent_directory_refresh'){ const b=a.p_batch; if(!b||typeof b!=='object'||Array.isArray(b)||b.format!=='mre.directory/1') throw new Error("That isn't a directory batch (format mre.directory/1)");
+      if(!['lawyers','agents'].includes(b.list)) throw new Error('Say which list: lawyers or agents'); const reg=b.list==='lawyers'?'nzls':'rea'; if(![reg,'tim'].includes(b.source)) throw new Error(`Say where the ${b.list} came from: ${reg} or tim`);
+      if(typeof b.full!=='boolean') throw new Error('Say whether the batch is the whole register (full: true or false)'); if(b.allow_fewer!=null&&typeof b.allow_fewer!=='boolean') throw new Error('allow_fewer must be true or false');
+      const d=String(b.gathered_on||''); if(!/^\d{4}-\d{2}-\d{2}$/.test(d)) throw new Error('Say the day the register was read (gathered_on, YYYY-MM-DD)'); const dd=new Date(d+'T00:00:00Z'); if(isNaN(dd)||dd.toISOString().slice(0,10)!==d) throw new Error("That isn't a date: "+d);
+      if(d>new Date().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'})) throw new Error(`The register can't have been read in the future (${d})`); if(!Array.isArray(b.rows)) throw new Error('The batch has no list of rows'); if(!b.rows.length) throw new Error('The batch has no rows, so nothing was changed'); if(b.rows.length>5000) throw new Error('At most 5,000 rows in one batch');
+      const last=dT('directory_runs').filter(r=>r.list===b.list).map(r=>r.gathered_on).sort().pop(); if(last&&d<last) throw new Error(`That batch was read on ${d}, before the last one filed (${last}). Nothing was changed.`);
+      const skipped=[], seen=new Set(), R=b.rows.map((e,i)=>{ const r=dRow(b.list,e); if(r.why) skipped.push({n:i+1,name:String((e&&e.name)||'').slice(0,200),why:r.why}); return r; });
+      R.forEach((r,i)=>{ if(!r.v) return; const k=JSON.stringify([Object.keys(r.v).sort().map(f=>[f,r.v[f]]),r.clear.slice().sort()]); if(seen.has(k)){ skipped.push({n:i+1,name:r.v.name,why:'the same row is in the batch already'}); R[i]={why:'repeat'}; } else seen.add(k); });
+      if(!R.some(r=>r.v)) throw new Error('None of the rows has a name, so nothing was changed');
+      const x=dRefresh(b.list,R,d,b.source,b.full,b.allow_fewer===true), notes=[]; R.forEach((r,i)=>{ if(r.v) r.notes.concat(x.note[i]?[x.note[i]]:[]).forEach(t=>notes.push({n:i+1,name:r.v.name,note:t})); });
+      const run=Object.assign({id:uid(),list:b.list,source:b.source,gathered_on:d,is_full:b.full,allowed_fewer:b.allow_fewer===true,run_by:who,run_at:now(),rows:b.rows.length},x.C,{places:x.P,skipped,notes}); dT('directory_runs').push(run); save();
+      return ok(JSON.parse(JSON.stringify(Object.assign({},run,{outcomes:R.map((r,i)=>r.v?{n:i+1,id:x.ids[i],outcome:x.out[i]}:{n:i+1,outcome:'skipped'})})))); }
+    const k=a.p_kind, f=a.p_field; if(!DIR_KIND[k]) throw new Error('Say what is being corrected: firm, lawyer, agency or licensee'); const r=dT(DIR_KIND[k]).find(x=>x.id===a.p_id); if(!r) throw new Error("That record isn't in the directory");
+    const cur=dOpen(k,r.id,f), done=()=>{ if(cur){ cur.cleared_at=now(); cur.cleared_by=who; } }, back=()=>{ save(); return ok(JSON.parse(JSON.stringify(Object.assign(dShown(k,r),{kind:k,id:r.id})))); };
+    if(name==='agent_directory_uncorrect'){ if(!cur) throw new Error('There is no correction there to take off'); done(); return back(); }
+    if(!DIR_RAW[k].includes(f)) throw new Error("That field can't be corrected"); let v=a.p_value==null?null:a.p_value;
+    if(['property_section','accredited'].includes(f)){ if(typeof v!=='boolean') throw new Error('That must be yes or no'); }
+    else if(f==='areas'){ if(v!==null&&!Array.isArray(v)) throw new Error('The areas must be a list'); v=dAreas(v); if(v.length>60||v.some(t=>t.length>100)) throw new Error('That list of areas is too long'); }
+    else { if(v!==null&&typeof v!=='string') throw new Error('That must be words'); v=dWs(v); const hi={phone:60,email:254,address:300,postal_address:300,licence_number:40}[f]||200; if(v.length>hi) throw new Error(`That is too long: ${hi} letters at most`); if(!v&&['name','agency'].includes(f)) throw new Error("A name can't be left blank");
+      if(f==='email'&&v&&!dMail(v)) throw new Error("That doesn't look like an email address"); if(f==='phone'&&v&&!/[0-9]/.test(v)) throw new Error("That doesn't look like a phone number"); }
+    if(!cur||!dEq(cur.value,v)){ done(); if(!dEq(v,r[f])) dT('directory_corrections').push({id:uid(),kind:k,record_id:r.id,field:f,value:v,was:r[f],was_source:r.source,was_seen:r.last_seen,set_by:who,set_at:now(),cleared_at:null,cleared_by:null}); }
+    return back();
+  }catch(e){ Object.assign(DB,JSON.parse(keep)); return bad(e.message); } }
 // 062 SL2 (sales_runs): mirrors agent_sales_run_request/_cancel/_start/_finish/_fail/_seen and agent_sales_runs
 const SLR_RPCS=['agent_sales_run_request','agent_sales_run_cancel','agent_sales_run_start','agent_sales_run_finish','agent_sales_run_fail','agent_sales_runs','agent_sales_run_seen'];
 const SLR=()=>(DB.sales_runs||=[]);
@@ -3122,6 +3223,7 @@ function rpcInner(name,a){
   if(['agent_comps_import','agent_comps_order','agent_market_import','agent_report_imported','agent_reviews_import','agent_review_tick','agent_market_sale_leave_out','agent_market_sales_review','agent_market_report_months','agent_header_clip_default','agent_header_clip_archive'].includes(name)) return lw3cRpc(name,a,me);
   if(SL_RPCS.includes(name)) return slRpc(name,a,me);   // 054: the Sales library and the storage watch
   if(FS_RPCS.includes(name)) return fsRpc(name,a,me);   // 067: the For-sale list
+  if(DIR_RPCS.includes(name)) return dirRpc(name,a||{},me);   // the directory: lawyers and agents
   if(name==='agent_dwellhub_status') return dhStatusRpc();   // 056: the DwellHub connection
   if(AP_RPCS.includes(name)) return apRpc(name,a,me);
   if(SIGN_RPCS.includes(name)) return signRpc(name,a,me);

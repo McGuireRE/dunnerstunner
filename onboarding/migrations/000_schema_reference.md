@@ -1823,3 +1823,20 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## Directory: lawyers and agents (part 1, DIRECTORY-PLAN.md; written and tested on the local stand-in only, NOT yet on the live project)
+Migration `*_directory.sql`. Additive: no existing object is touched. `agents` (who may sign in) is a different thing and is not used here.
+- `law_firms` (one per folded name) and `lawyers` (firm_id, areas, property_section, accredited, phone, email, addresses); `agencies` (one per
+  folded agency + office, with `company`; `own` marks McGuire Real Estate Limited) and `licensees` (agency_id, licence_number). Each row: `source`
+  (nzls, rea, tim), `first_seen`, `last_seen`, `gone_at`. The columns hold the REGISTER's values. Nothing is ever deleted.
+- `directory_corrections`: Tim's values, one open per (kind, record_id, field), with what the register said then. `directory_runs`: one row a refresh.
+- RLS on all six: `is_agent()` reads; nobody, the service role included, writes a table directly.
+- `agent_directory_refresh(p_batch)`: files one register (`mre.directory/1`, see DIRECTORY-RUN.md). One advisory lock, `public.directory`, for
+  refreshes and corrections. Everything is matched before anything is written: lawyers by name at the firm (email, then phone, telling two
+  apart), then a sole name anywhere; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
+  number. In each step the record that already says what the row says is tried first, so the same batch again changes nobody.
+- `agent_directory(p_list, p_q, p_opts)`: the one reader for pages. `agent_directory_correct` / `agent_directory_uncorrect`.
+- Everything else that needs a lawyer or an agent reads `directory_lawyers_read()` or `directory_licensees_read()` (internal, corrections applied, gone
+  left out unless asked), never the tables.
+Tests: tests/directory-rollback.js/.sql (the live practice block, tests/directory-practice.sql, is made from them: make it again after any change to
+either), tests/directory-race.js, tests/directory-parity.js (the mock held to the real functions; both local only), tests/directory.test.js.
