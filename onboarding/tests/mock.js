@@ -401,7 +401,7 @@ function q(table){ logCall('from:'+table);
       // 066: mockCompDelay = ms a comparable's update takes to answer (written when it answers), to see a tap made while one is saving
       // mockCompFormDelay = more ms for the Edit form's own update (the one that carries the address), so it answers after a tap sent later
       const cd=table==='appraisal_comps'&&op==='update'?(+localStorage.getItem('mockCompDelay')||0)+(payload&&'address' in payload?+localStorage.getItem('mockCompFormDelay')||0:0):0; if(cd){ setTimeout(()=>{ try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } },cd); return; }
-      try{ res(run()); }catch(e){ res({data:null,error:{message:e.message}}); } }
+      try{ res(run()); }catch(e){ res({data:null,error:e.code?{message:e.message,code:e.code}:{message:e.message}}); } }   // the database's code comes with its words, as PostgREST sends it
   };
   function run(){
     // localStorage mockFailTable = a table name: reading it fails, as with a dropped connection or a database error
@@ -1553,6 +1553,11 @@ function lw3cTable(table,op,payload,rows,single){
     if(op==='insert') list.forEach(n=>{ if(avSent(n.appraisal_id)) throw new Error(SENT_MSG); if(n.comp_id&&!(DB.appraisal_comps||[]).some(c=>c.id===n.comp_id&&c.appraisal_id===n.appraisal_id)) throw new Error("That comparable isn't on this appraisal");
       if(!String(n.path||'').startsWith('appraisals/'+n.appraisal_id+'/comps/')||String(n.path).includes('..')) throw new Error("A photo must sit in its own appraisal's folder");
       if((DB.appraisal_media||[]).some(m=>m.path===n.path)) throw new Error('duplicate key value violates unique constraint "appraisal_media_path_key"');
+      // 095 appraisal_media_library_once: a Sales library photo (by its library name) once on a comparable. localStorage mockMediaTwin = '1':
+      // another tab, in step, files the same library photo a moment before this one
+      if(localStorage.getItem('mockMediaTwin')==='1'&&n.comp_id&&/^reinz_/.test(n.file_name||'')&&!(DB.appraisal_media||[]).some(m=>m.comp_id===n.comp_id&&m.file_name===n.file_name)){ const tw=String(n.path).replace(/[^/]+$/,'tab2-'+n.file_name); SO()[tw]=Object.assign({},SO()[n.path]);
+        (DB.appraisal_media||=[]).push({id:uid(),appraisal_id:n.appraisal_id,comp_id:n.comp_id,path:tw,file_name:n.file_name,mime_type:'image/jpeg',size_bytes:1000,width:null,height:null,position:n.position||0,cover:false,source:'upload',source_url:null,page_url:null,created_by:meEmail(),created_at:now()}); save(); }
+      if(n.comp_id&&/^reinz_[0-9]+_[0-9a-f]+\.jpg$/.test(n.file_name||'')&&(DB.appraisal_media||[]).some(m=>m.comp_id===n.comp_id&&m.file_name===n.file_name)) throw Object.assign(new Error('duplicate key value violates unique constraint "appraisal_media_library_once"'),{code:'23505'});
       const o=SO()[n.path]; if(!o||o.bucket!==AMB) throw new Error("The photo isn't in storage yet. Try again"); n.mime_type=o.mime; n.size_bytes=o.size; if(!AM_MIME.includes(n.mime_type)) throw new Error('Photos must be JPEG, PNG or WebP');
       n.position=n.position||0; n.cover=!!n.cover; n.source=n.source||'upload'; n.file_name=n.file_name||''; n.created_by=meEmail(); });
     if(op==='update') rows.forEach(r=>{ if(avSent(r.appraisal_id)) throw new Error(SENT_MSG); if(['appraisal_id','path','mime_type','size_bytes','source','created_at','page_url'].some(k=>k in payload&&!same(payload[k]??null,r[k]??null))) throw new Error("Where a photo is kept, and what it is, can't change");

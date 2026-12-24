@@ -803,3 +803,11 @@ begin
   return jsonb_build_object('snapshot_id', sid, 'chain_id', chain, 'version', ver, 'mail_id', mid, 'recipients', rec, 'left_out', built->'left_out',
     'sealed_at', sealed, 'seal_sha256', (select seal_sha256 from public.appraisal_snapshots where id = sid));
 end $$;
+
+-- ═══════════════ 14. a library photo once on a comparable ═══════════════
+-- a photo brought from the Sales library is filed under its library name (reinz_<listing>_<picture>.jpg, from sales/reinz/<listing>/
+-- <picture>.jpg), so the same name twice on one comparable is the same photo twice: refused, whichever tab was second. The refusal is
+-- 23505 and names appraisal_media_library_once, which the page takes as "already there". Tim's own photos are never held to it, nor is
+-- the same library photo on another comparable.
+create unique index appraisal_media_library_once on public.appraisal_media (comp_id, file_name)
+  where comp_id is not null and file_name ~ '^reinz_[0-9]+_[0-9a-f]+\.jpg$';

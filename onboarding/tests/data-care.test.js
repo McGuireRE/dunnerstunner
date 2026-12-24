@@ -5,6 +5,7 @@
 // 1c, 1d: what held sales are still missing, and a sale looked at once.
 // 1e: the update's new steps, taken from SALES-UPDATE-RUN.md and run on invented rows.
 // 13: a send refused by the database for the contact line in the advertisement.
+// 14: the same library photo from two tabs: filed once, no stray file, and nothing said to have failed.
 // The database side is proved in data-care-rollback.sql; this file proves the page and that the mock answers as the database does.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -175,6 +176,20 @@ const SEED = () => ({ properties: [
   expect(out.ad && out.ad.message.replace(/Contact \S+,/, 'Contact X,') === out.adPage.replace(/Contact \S+,/, 'Contact X,') && (await db(p)).appraisal_snapshots.length === 1, 'the send refuses it in the page\'s own words, and nothing is sent: ' + JSON.stringify([out.ad, out.adPage]));
   await p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_views[0].sections = s; localStorage.setItem('mockdb', JSON.stringify(d)); }, adOf({ title: 'RB home', paras: ['Contact RB, today.'] })); await p.reload(); await wait(p, 900);
   out.adOk = await send(); expect(!out.adOk.error && (await db(p)).appraisal_snapshots.length === 2, 'one that ends with a call to action goes: ' + JSON.stringify(out.adOk.error));
+  // ═══ 14: the same library photo from two tabs in step: once on the comparable, no file left behind, nothing said to have failed ═══
+  const S4 = SEED(); await signIn(p, TIM, S4); await p.evaluate(() => localStorage.setItem('mockMediaTwin', '1'));
+  await p.goto(PB + 'appraisals/AVM/comps'); await wait(p, 1500); await p.click('[data-cmp-bring="C1"]'); await wait(p, 2500);
+  const media = async cid => { const d = await db(p); return { rows: d.appraisal_media.filter(m => m.comp_id === cid).map(m => m.file_name).sort().join('|'), files: Object.keys(d.storage_objects).filter(k => k.includes('/comps/' + cid + '/')).length }; };
+  out.twin = Object.assign(await media('C1'), { line: await p.evaluate(() => { const e = document.getElementById('cmpBring-C1'); return e ? { state: e.dataset.state, text: e.querySelector('.cmp-bring-t').textContent, retry: !!document.getElementById('cmpBringBtn-C1') } : null; }) });
+  expect(out.twin.rows === 'reinz_990001_ab01.jpg|reinz_990001_ab02.jpg' && out.twin.files === 2 && out.twin.line && out.twin.line.state === 'done' && out.twin.line.text === '2 photos brought across' && !out.twin.line.retry, 'each once, this tab\'s own files taken back, and said as there: ' + JSON.stringify(out.twin));
+  expect(!(await side(p)), 'the comparables: no sideways scroll at 390'); await shot(p, 'twin_390_light');
+  // the refusal itself, word for word, and what it never touches: a photo of his own by any name, the same photo on another comparable
+  await p.evaluate(() => { localStorage.removeItem('mockMediaTwin'); const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_comps.push(Object.assign({}, d.appraisal_comps[0], { id: 'C2', position: 2, sale_id: null })); ['C1/x1', 'C1/x2', 'C1/x3', 'C2/x4'].forEach(k => { d.storage_objects['appraisals/AVM/comps/' + k + '.jpg'] = { size: 1, mime: 'image/jpeg', bucket: 'appraisal-media' }; }); localStorage.setItem('mockdb', JSON.stringify(d)); }); await p.reload(); await wait(p, 1200);
+  const put = (cid, f, name) => p.evaluate(async a => { const r = await window.supabase.createClient().from('appraisal_media').insert({ appraisal_id: 'AVM', comp_id: a[0], path: 'appraisals/AVM/comps/' + a[0] + '/' + a[1] + '.jpg', file_name: a[2], position: 9 }); return r.error ? [r.error.code, r.error.message] : 'ok'; }, [cid, f, name]);
+  out.once = [await put('C1', 'x1', 'reinz_990001_ab01.jpg'), await put('C1', 'x2', 'IMG_1.jpg'), await put('C1', 'x3', 'IMG_1.jpg'), await put('C2', 'x4', 'reinz_990001_ab01.jpg')];
+  expect(JSON.stringify(out.once) === JSON.stringify([['23505', 'duplicate key value violates unique constraint "appraisal_media_library_once"'], 'ok', 'ok', 'ok']), 'the rule and its words: ' + JSON.stringify(out.once));
+  // dark, for the look
+  const Y = await mk(390, 'dark'); await signIn(Y.p, TIM, SEED()); await Y.p.goto(PB + 'appraisals/AVM/comps'); await wait(Y.p, 1500); await shot(Y.p, 'comps_390_dark'); expect(!(await side(Y.p)), 'dark: no sideways scroll'); await Y.ctx.close();
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });

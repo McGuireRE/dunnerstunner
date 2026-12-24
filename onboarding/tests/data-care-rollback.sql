@@ -303,6 +303,17 @@ begin
     end;
   end loop;
   n := n + 1; if (select count(*) from public.appraisal_snapshots) <> b or (select count(*) from public.appraisal_mail) <> b2 then bad := bad || 'SOMETHING WAS SENT; '; end if;
+  -- ═══ 14: a library photo once on a comparable ═══
+  c1 := (select id from public.appraisal_comps where appraisal_id = a1 order by position, id limit 1);
+  insert into public.appraisal_comps (appraisal_id, position, status, address, suburb, price, sold_on) values (a1, 7, 'sold', '31 Rbdc Street', 'Rbvale', 500000, td - 40) returning id into c3;
+  insert into storage.objects (bucket_id, name, metadata) select 'appraisal-media', 'appraisals/' || a1 || '/comps/' || c || '/rb' || i || '.jpg', '{"mimetype":"image/jpeg","size":"1000"}' from unnest(array[c1, c3]) c, generate_series(1, 8) i;
+  insert into public.appraisal_media (appraisal_id, comp_id, path, file_name) values (a1, c1, 'appraisals/' || a1 || '/comps/' || c1 || '/rb1.jpg', 'reinz_990001_ab01.jpg');
+  n := n + 1; begin insert into public.appraisal_media (appraisal_id, comp_id, path, file_name) values (a1, c1, 'appraisals/' || a1 || '/comps/' || c1 || '/rb2.jpg', 'reinz_990001_ab01.jpg'); bad := bad || 'THE SAME LIBRARY PHOTO TWICE; ';
+    exception when unique_violation then if sqlerrm <> 'duplicate key value violates unique constraint "appraisal_media_library_once"' then bad := bad || 'THE REFUSAL: ' || sqlerrm || '; '; end if; end;
+  n := n + 1; begin
+    insert into public.appraisal_media (appraisal_id, comp_id, path, file_name) values (a1, c3, 'appraisals/' || a1 || '/comps/' || c3 || '/rb3.jpg', 'reinz_990001_ab01.jpg'), (a1, c1, 'appraisals/' || a1 || '/comps/' || c1 || '/rb4.jpg', 'reinz_990001_ab02.jpg'),
+      (a1, c1, 'appraisals/' || a1 || '/comps/' || c1 || '/rb5.jpg', 'IMG_1.jpg'), (a1, c1, 'appraisals/' || a1 || '/comps/' || c1 || '/rb6.jpg', 'IMG_1.jpg'), (a1, null, 'appraisals/' || a1 || '/comps/' || c1 || '/rb7.jpg', 'reinz_990001_ab01.jpg'), (a1, null, 'appraisals/' || a1 || '/comps/' || c1 || '/rb8.jpg', 'reinz_990001_ab01.jpg');
+    exception when others then bad := bad || 'A PHOTO THAT IS FINE WAS REFUSED: ' || sqlerrm || '; '; end;
   -- ═══ who may ask ═══
   perform set_config('request.jwt.claims', other, true);
   foreach x in array array['agent_sales_suburb_names()', 'agent_sales_gaps()', 'agent_sales_import(''{"format":"mre.sales/1","sales":[],"dry_run":true}'')'] loop

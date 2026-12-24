@@ -25410,6 +25410,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if ((mine || []).some(x => x.path === to)) { done++; continue; }
       try { const c = await sb.storage.from(AMB).copy(m.path, to); if (c.error && !/exist/i.test(c.error.message || '')) throw c.error;
         const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, file_name: m.file_name || '', width: m.width || null, height: m.height || null, position: m.position || 0, cover: !!m.cover, source: m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
+        // 095: the same library photo is on it already under another file name: this copy isn't needed, so it is taken back, never left waiting
+        // (only the copy made just now: a file that was there before may be in use)
+        if (ins.error && cmpThere(ins.error)) { if (!c.error) { try { await sb.storage.from(AMB).remove([to]); } catch (_) { } } done++; continue; }
         if (ins.error) throw ins.error; done++; } catch (_) { still.push(p); }
     }
     return { done, still };
@@ -26692,6 +26695,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const cmpScSettled = ids => Promise.all((ids || Object.keys(CMP_SC)).map(id => CMP_SC[id] && CMP_SC[id].q).filter(Boolean));
   let ABS_GO = null;   // (b) the part of the Sections screen to scroll to, set by the line under the appraisal's buttons ('absHomeH' or 'absAdHead')
   const cmpLibName = p => String(p || '').replace(/^sales\//, '').replace(/\//g, '_').slice(-200);
+  // the database's refusal of the same Sales library photo twice on one comparable (095: unique index appraisal_media_library_once)
+  const cmpThere = e => /appraisal_media_library_once/.test(String((e && e.message) || ''));
   const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
   const cmpBringHTML = cid => { const b = CMP_BRING[cid]; if (!b || b.state === 'look') return '';
     const retry = b.state === 'partial' && b.retry !== false;   // no Try again when what failed can never work (too big, wrong type, gone from the library)
@@ -27394,7 +27399,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // photos: Tim's own, per comparable
     // hands: the photos chosen. The Sales library's photos come through here too (bring, below), one file at a time, with `have` set
     // to the slot each belongs in, so the checks, the filing and the defaults (none is the print photo, so the first shows as it) are the same
-    const upload = async (cid, files, source, have0) => { let n = 0; const why = [];
+    // there: a Sales library photo the database already has on this comparable (another tab brought it at the same moment): cmpThere
+    const upload = async (cid, files, source, have0) => { let n = 0, there = 0; const why = [];
       const have = have0 != null ? have0 : (photos[cid] || []).reduce((mx, m) => Math.max(mx, m.position || 0), 0);   // the largest place taken, never the count
       for (const f of files) {
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
@@ -27403,9 +27409,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const { error } = await sb.storage.from(AMB).upload(path, f, { contentType: f.type, upsert: false, cacheControl: '3600' });
         if (error) { why.push(f.name + (netErr(error) ? ': no signal' : ': ' + error.message)); continue; }
         const { error: e2 } = await sb.from('appraisal_media').insert({ appraisal_id: rec.id, comp_id: cid, path, file_name: String(f.name || '').slice(0, 200), position: have + n + 1, source });
-        if (e2) { why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove([path]); } catch (_) { } continue; }
+        if (e2) { if (cmpThere(e2)) { there++; why.push(f.name + ' is already on this comparable'); } else why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove([path]); } catch (_) { } continue; }
         n++; }
-      return { n, why }; };
+      return { n, there, why }; };
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
     // name: cmpLibName of the library path), so a retry never doubles one. A photo that fails is skipped; the comparable is never lost.
     // One run at a time per comparable (a second tap, or Try again, joins the run going and adds nothing); two tabs are covered by reading
@@ -27447,7 +27453,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             rows = await names(); if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
             if (rows.some(m => m.file_name === cmpLibName(p.path))) { got++; continue; }   // already there (another tab brought it)
             const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
-            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
+            if (r.n || r.there) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
             else if (r.why.some(w => /\bsent\b|can't be changed|cannot be changed|never changes/i.test(w))) { delete CMP_BRING[cid]; return; }   // sent meanwhile: stop quietly
             else bad.net++;
           } catch (_) { bad.net++; }
