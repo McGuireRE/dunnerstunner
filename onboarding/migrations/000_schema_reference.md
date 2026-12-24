@@ -586,7 +586,7 @@ Builds on 033 (live). Additive, plus `agent_appraisal_create` replaced with the 
 one `for all` policy each, `to authenticated`, `is_agent()` both ways; nothing for anon (revoked) or vendors; truncate, trigger and
 references revoked from authenticated.
 - `appraisal_comps`: appraisal_id (cascade), position, shown, status sold|listed|context, address (3 to 300), suburb, price, sold_on,
-  listed_on, method, days_to_sell, days_on_market (065, 0 to 3650, a home for sale only), bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_text (quoted listing
+  listed_on, method, days_to_sell, days_on_market (065, 0 to 3650, a home for sale only), bedrooms, bathrooms (one decimal), living_areas (042, 0 to 9), floor_m2, land_m2, cv, agency, sold_by_tim, ad_hidden (091), ad_text (quoted listing
   words, up to 8,000), compare_text and compare_ticked (only ticked wording reaches a vendor), compare_step (066, -3 to 3 or empty: where
   the vendors' home sits against this one; sealed only with ticked wording), compare_lifted and compare_held (066, text[] of tapped chip
   labels, at most 24 each; Tim only, never sealed or drawn), private_note (Tim only, never drawn),
@@ -1823,3 +1823,19 @@ Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/t
 Tests: tests/text-signup-rollback.js/.sql (the live practice run reads tests/text-signup-practice.sql, built from it; `--all-of-071`,
 `--all-of-077`, `--since-068` and `--since-069` run the older jobs' own tests with 078 on top, local only), tests/text-signup-race.js,
 tests/text-signup.test.js, text-signup-fn.test.js.
+
+## 091_comparable_adverts.sql (How a comparable was advertised, 24 December 2026; written and tested on the local stand-in only, NOT applied; needs 090 first)
+- `market_sales.ad_text` (at most 8,000, '' when none): filed by `sales_file` like the other fields (`field_sources.ad_text`; a batch without it
+  changes nothing; an older gathering never wins). Read it with `sale_advert(id)` (internal): Tim's correction first. A correction is about
+  the sale (`sale_corrections`, both checks widened; `agent_sale_correct` takes `ad_text`). `sales_library_read` is unchanged and does not return it;
+  `agent_sale_get` adds `ad_text` and `raw.ad_text`.
+- `agent_sales_import`: an entry holding an advert and otherwise only what names the sale (`sales_advert_only`), or any entry of a batch with
+  `adverts_only: true`, goes through `sales_file_advert`: matched by listing number (062's same-sale rule), else exactly address key, date and
+  price as REINZ gave them, one sale only. Never adds a sale, touches nothing else. Its answer adds `adverts` (how many were put on) and `unmatched` (their
+  places in the batch, with the reason in `skipped`).
+- `appraisal_comps.ad_hidden` (default false): Tim's tick. `appraisal_snapshot_build` (090's text) never seals a hidden advert and does not
+  list it as left out; `agent_appraisal_new_version` (067's text) copies the tick. `agent_comp_from_sale` copies the sale's advert once.
+- `dwellhub_link.send_adverts` (default false), set by `agent_dwellhub_adverts(on)` (Tim), given by `agent_dwellhub_status`. On: `dwellhub_current` adds
+  `advert` to a sale that has one. Off: what is sent, and each fingerprint, is exactly as before.
+Tests: tests/comparable-adverts-rollback.js/.sql (the live practice run reads tests/comparable-adverts-practice.sql, built from it),
+tests/comparable-adverts.test.js.
