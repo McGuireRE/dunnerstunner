@@ -1,8 +1,9 @@
 // 085 Contact chips with no signal: a meeting kept in quick capture's own store and sent once by itself; the page opened from closed; a
 // reply lost after the save; a look-alike address and a refusal waiting for his tap; a capture kept before 085 still sends as a lead; a
-// "Busy" answer sent again; the run's count while offline.
+// "Busy" answer sent again; the run's count while offline; what a kept
+// meeting had to say, said once when it saves.
 require('./contact-chips-kit.js')('contact-chips-signal', async T => {
-  const { expect, out, mk, wait, go, db, at, text, side, chip, on, pic, tagsOf, part, kept, noSignal, AGENT } = T;
+  const { expect, out, mk, wait, go, db, at, text, side, chip, on, pic, tagsOf, part, kept, noSignal, AGENT, seed, prop } = T;
   const run = { kind: 'door', name: 'Sample Street, Kenmure', at: Date.now(), n: 3 }, saves = p => p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]').filter(x => x === 'rpc:agent_met_save').length);
   const door = async (p, no, name, who, sit) => { await p.fill('#mtNo', no); if (name) await p.fill('#mtFirst', name); await chip(p, 'met_who', who); for (const s of sit || []) await chip(p, 'met_sit', s); };
 
@@ -47,5 +48,20 @@ require('./contact-chips-kit.js')('contact-chips-signal', async T => {
   await part('5', async () => {
     const { ctx, p } = await mk(); await go(p, 'leads', 800); await kept(p); await p.evaluate(a => new Promise(res => { const r = indexedDB.open('mre-capture', 1); r.onsuccess = () => { const tx = r.result.transaction('captures', 'readwrite'); tx.objectStore('captures').put({ key: 'old-capture-0001', by: a, at: new Date().toISOString(), p: { kind: 'seller', address: '30 Sample Street, Kenmure', notes: 'Old one', client_key: 'old-capture-0001' }, place: '30 Sample Street, Kenmure', state: 'waiting', reason: '', match: '', shot: null }); tx.oncomplete = () => res(); }; }), AGENT);
     await go(p, 'leads', 1800); const d = await db(p); expect((d.leads || []).length === 1 && d.leads[0].notes === 'Old one' && !(d.crm_communications || []).length && !(await kept(p)).length, '5: an old kept capture still saves as a lead'); await ctx.close();
+  });
+
+  // review 1, item 7: a kept meeting that saves later with something to say says it once, and is never sent again
+  await part('6', async () => {
+    const seen = async (p, q) => (await text(p, q)).split('said no to emails before').length - 1;
+    const { ctx, p } = await mk({ run, seed: seed({ properties: [prop('P9', '30 Sample Street, Kenmure', { profile_only: true })], crm_contacts: [{ id: 'C9', kind: 'person', display_name: 'Jo', legal_name: null, relationship: 'contact', marketing_consent: 'opted_out', status: 'active', created_at: '2026-01-01T00:00:00Z' }],
+      person_links: [{ id: 'L9', contact_id: 'C9', source: 'met', source_id: 'T9', property_id: 'P9', matched_by: 'new', created_at: '2026-01-01T00:00:00Z' }] }) });
+    await go(p, 'leads/met', 1000); await noSignal(ctx, p, true); await door(p, '30', 'Jo', 'Just met', ['Happy to get updates']); await p.click('#mtNext'); await wait(p, 700); await door(p, '32', 'Pat', 'Just met', ['Downsizing']); await p.click('#mtNext'); await wait(p, 700); await noSignal(ctx, p, false); await wait(p, 1800);
+    let k = await kept(p); out.later = await text(p, '#mtPage [data-capbox] .cap-card'); await pic(p, 'later'); expect(k.length === 1 && k[0].state === 'said' && /^30 Sample Street, Jo: saved\. They went onto the record you already had: Jo\. They, or someone with their name or number, said no to emails before, so no yes was noted\. ?Done$/.test(out.later) && !(await side(p)), '6: what it had to say is said, the other just saves: ' + out.later + JSON.stringify(k.map(x => x.state)));
+    expect(!/didn't save|kept on this phone\. It saves/i.test(await text(p, '#mtPage .cap-sum')), '6: and not as something still to send: ' + await text(p, '#mtPage .cap-sum')); expect(await saves(p) === 2 && (await db(p)).crm_communications.length === 2, '6: each sent once');
+    await go(p, '', 1500); await pic(p, 'later-home'); expect(!(await side(p)) && !(await T.small(p, '#pHome [data-cap-done]')).length, '6: fits at 390 px, a 44 px tap'); expect(await seen(p, '#pHome') === 1 && !!(await p.$('#pHome [data-cap-done]')) && !/Kept capture/.test(await text(p, '#pNeeds')), '6: still there on Home after a reload, once: ' + await text(p, '#pHome [data-capbox]')); await p.click('#pHome [data-cap-done]'); await wait(p, 500);
+    expect(!(await kept(p)).length && await seen(p, '#pHome') === 0 && await saves(p) === 2, '6: Done, and it is gone'); await go(p, 'leads', 1200); expect(await seen(p, '#main') === 0, '6: nowhere again');
+    // the answer was lost on the way back: sent again with its key, it says the same
+    await go(p, 'leads/met', 1000); await p.evaluate(() => localStorage.setItem('mockLoseReply', 'agent_met_save')); await door(p, '30', 'Jo', 'Just met', ['Happy to get updates']); await p.click('#mtNext'); await wait(p, 1200); await p.click('#mtPage [data-cap-send]'); await wait(p, 1200); const d = await db(p);
+    expect(d.crm_communications.length === 3 && d.crm_contacts.length === 2 && await seen(p, '#mtPage [data-capbox]') === 1, '6: a lost answer says it too: ' + await text(p, '#mtPage [data-capbox]')); await ctx.close();
   });
 });

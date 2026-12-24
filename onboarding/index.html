@@ -2245,6 +2245,9 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .cap-box { margin: 0 0 12px; overflow-wrap: anywhere; }
 .cap-box .cap-sum { margin: 0; }
 .cap-card { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 6px; }
+#pNeeds .needs li:has(> .btn-note) { flex-wrap: wrap; }   /* why a tap was refused, across the whole row */
+#pNeeds .needs li > .btn-note { flex: 1 1 100%; margin: 0; }
+.cap-only .cap-card:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
 .cap-card p { margin: 0 0 4px; }
 .cap-card .toolbar { margin-top: 4px; }
 .cap-shot { display: block; max-width: 100%; max-height: 140px; border-radius: 8px; margin: 4px 0; }
@@ -11711,7 +11714,7 @@ window.JOURNEY_MEDIA_HINTS = {
   // Translations screen, and no automatic translating of plans and variations while this is false.
   const APP_TRANSLATION = false;
   const trs = (s, v) => I18N.tr(s, v);   // wording built in pieces (for example a spoken label) goes through the same approved translations
-  function toastOnly(msg) { if (document.body.classList.contains('tl-showing')) return; const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, 3200); }
+  function toastOnly(msg, ms) { if (document.body.classList.contains('tl-showing')) return; const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toast._t); toast._t = setTimeout(() => t.hidden = true, ms || 3200); }
   // LW0, Tim's standing rule (26 November 2026): what a button is doing or has done shows at that button, never only in a toast or
   // elsewhere on the page. Every button Tim or a vendor presses (outside the top bar, the footer menu and the Back and Continue bar) is
   // remembered; while the database or a function is working for it, "Saving..." (or the button's data-busy) shows just under it; a
@@ -23195,7 +23198,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${metRun() ? metCardHTML() : ''}
       <div class="ph-col ph-needs"><h2 id="d-needs">Needs you</h2>
       <div id="pNeeds"><div class="loading">Loading...</div></div>
-      <div id="pTidy"></div>
+      ${OFF.on ? '' : '<div data-capbox="said"></div>'}<div id="pTidy"></div>
       ${metRun() ? '' : metCardHTML()}</div>
       <div class="ph-col ph-start"><h2>Start</h2>
       <p class="small p-start-note" id="pStartNote">Listing, in order. Tap a question mark for what each one does.</p>
@@ -23209,7 +23212,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       capPaint(); const mine = await capNeeds(); const box = $('#pNeeds'); if (!box) return;
       box.innerHTML = (mine.length ? needsHTML(mine) : '') + '<p class="small" id="pNeedsOff">The rest of this list needs signal.</p>'; needsWire(mine, viewAgentHome); return;
     }
-    TIDY_ALL = false; metTidy();   // 085: people met with a gap, under Needs you
+    TIDY_ALL = false; metTidy(); capPaint();   // 085: people met with a gap, under Needs you; and what a kept meeting had to say when it saved
     const { needs } = await dashData();
     const box = $('#pNeeds'); if (!box) return;   // Tim has moved on
     box.innerHTML = needsHTML(needs);
@@ -23251,6 +23254,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     </div>`;
     top();
   }
+  // 085: what someone with no name is known by, in a few words: where, a number, or how he met them
+  const ppKnown = c => [c.place, c.number].filter(Boolean).join(', ') || (c.how ? ppHowTxt({ how_met: c.how, met_on: c.met_on }) : '');
   // People: for now, the people already on the property files. The full people database comes in the next part of the portal.
   async function viewPortalPeople() {
     header('People', '', 0); actions(false);
@@ -23272,13 +23277,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const list = people.filter(x => okId(x.property_id) && !gone.has(x.property_id) && !lead.has(x.property_id) && ((x.legal_name || '').trim() || (x.pref_name || '').trim()))   // 058: not the people on a file in Removed
       .map(x => ({ x, name: (x.legal_name || '').trim() || (x.pref_name || '').trim(), cid: okId(x.contact_id) && notLead.has(x.contact_id) ? x.contact_id : null }));
     const shown = new Set(list.map(r => r.cid).filter(Boolean));
-    cts.filter(c => okId(c.id) && !shown.has(c.id) && String(c.name || '').trim()).forEach(c => list.push({ x: null, name: String(c.name).trim(), cid: c.id, rel: c.relationship }));
+    // 085 (review 1): one with no name is listed too, by what is known of them, so nobody he saved is lost
+    cts.filter(c => okId(c.id) && !shown.has(c.id)).forEach(c => { const n = String(c.name || '').trim(); list.push({ x: null, name: n || 'Name not known', cid: c.id, rel: c.relationship, known: n ? '' : ppKnown(c), num: n ? '' : String(c.number || '').replace(/\D/g, '') }); });
     list.sort((a, b) => a.name.localeCompare(b.name, 'en-NZ', { sensitivity: 'base' }));
     const nameOf = r => r.cid ? plink(`people/${r.cid}`, `<strong translate="no">${esc(r.name)}</strong>`, 'p-person') : `<strong translate="no">${esc(r.name)}</strong>`;
     main().innerHTML = `<div class="view-pad" id="pPeople"><span class="agent-flag af-plain">Only you see this</span><h1>People ${qm('The owners and contacts on your property files, and the people who have become contacts from your leads. Tap a name for their profile. Anyone still a lead is on Leads. People you archived are in the Archived fold at the foot, where you can bring them back.')}</h1>
       ${list.length ? `<label class="f" for="pPeopleQ">Find a person or property</label><input type="search" id="pPeopleQ" data-nodirty autocomplete="off">
       <div class="card tight"><ul class="needs" id="pPeopleList">${list.map(r => { const x = r.x; return x ? `<li data-q="${esc((r.name + ' ' + (x.pref_name || '') + ' ' + addr(x.property_id)).toLowerCase())}"><div class="what">${nameOf(r)}<span class="small">${esc(ROLE[x.role || 'owner'] || 'Owner')}${x.pref_name && x.pref_name.trim() && x.pref_name.trim() !== r.name ? ', goes by <span translate="no">' + esc(x.pref_name.trim()) + '</span>' : ''}</span></div><span class="needbtns">${plink(`properties/${x.property_id}`, `<span translate="no">${esc(addr(x.property_id))}</span>`, 'btn ghost')}</span></li>`
-        : `<li data-q="${esc(r.name.toLowerCase())}" data-contact="${esc(r.cid)}"><div class="what">${nameOf(r)}<span class="small">${esc(REL[r.rel] || 'Contact')}</span></div></li>`; }).join('')}</ul></div>
+        : `<li data-q="${esc([r.name, r.known, r.num].filter(Boolean).join(' ').toLowerCase())}" data-contact="${esc(r.cid)}"><div class="what">${nameOf(r)}<span class="small">${esc(REL[r.rel] || 'Contact')}${r.known ? ` · <span translate="no">${esc(r.known)}</span>` : ''}</span></div></li>`; }).join('')}</ul></div>
       <p class="small" id="pPeopleNone" hidden>No one matches.</p>` : '<div class="card tight"><p class="small" style="margin:0">No people on the property files yet.</p></div>'}
       ${arch.length ? `<details class="card tight" id="pArchived"><summary>Archived <span class="small">${arch.length}</span></summary><ul class="needs">${arch.map(x => `<li data-archived="${esc(x.id)}"><div class="what"><strong translate="no">${esc(x.name || 'Name not known')}</strong><span class="small">Archived ${esc(shortDay(x.archived_at))}</span></div><span class="needbtns"><button class="btn ghost" type="button" data-restore="${esc(x.id)}">Bring back</button></span></li>`).join('')}</ul></details>` : ''}
     </div>`;
@@ -23637,7 +23643,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
      file's address it stays here, shown with the same line as the kept view, until he taps Done. Kept captures belong to the sign-in
      that made them and stay on the phone at sign-out (as photos waiting do), sending next time that sign-in opens the portal.
      States: waiting (for signal), sending, tap (the database found a place that looks the same: "Same place" or "It's a different
-     property"), refused (another reason, said plainly, with "Open it"), file (saved; its screenshot stays here). */
+     property"), refused (another reason, said plainly, with "Open it"), file (saved; its screenshot stays here), said (085: a meeting,
+     saved; what the save had to tell him, until Done). */
   let CAP_OPEN = null;
   const CAP = { db: null, mem: new Map(), running: false, again: false, noStore: false, urls: new Map() };
   const capMe = () => String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase();
@@ -23705,7 +23712,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } else {
       if (held && okId(d.property_id)) { await rqRehome(it, d.property_id); rqPaint(); rqPump(); }   // to the lead's property; it uploads by itself
       else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
-      await capDel(c.key);
+      // 085 (review 1): what the save had to tell him, which he'd have read at the button with signal: shown until Done, never sent again
+      const say = capMet(c) ? metSays(d).join(' ') : '';
+      if (say) { c.state = 'said'; c.reason = say; await capPut(c); } else await capDel(c.key);
     }
     capPaint(); capSavedOne(); return 'ok';
   }
@@ -23739,28 +23748,33 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const boxes = $$('[data-capbox]'); if (!boxes.length || !IS_AGENT) return;
     (async () => {
       const L = await capAll(); await rqLoad();
-      const wait = L.filter(c => c.state === 'waiting' || c.state === 'sending'), tap = L.filter(c => c.state === 'tap'), bad = L.filter(c => c.state === 'refused'), file = L.filter(c => c.state === 'file');
+      const wait = L.filter(c => c.state === 'waiting' || c.state === 'sending'), tap = L.filter(c => c.state === 'tap'), bad = L.filter(c => c.state === 'refused'), file = L.filter(c => c.state === 'file'), said = L.filter(c => c.state === 'said'), F = L.filter(c => c.state !== 'said');
       const off = navigator.onLine === false || OFF.on, n = wait.length, w1 = n === 1;
       const parts = [];
       if (n) parts.push(CAP.running && !off ? `Saving ${n} kept ${w1 ? 'capture' : 'captures'}...` : `${n} ${w1 ? 'capture' : 'captures'} kept on this phone. ${w1 ? 'It saves' : 'They save'} when the signal returns.`);
       if (tap.length) parts.push(`${tap.length} ${tap.length === 1 ? 'needs' : 'need'} your tap.`);
       if (bad.length) parts.push(`${bad.length} didn't save.`);
       if (file.length) parts.push(`${file.length} saved, with a screenshot to add on the file.`);
-      if (CAP.noStore && L.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
+      if (said.length) parts.push(`${said.length} saved, with something to tell you.`);
+      if (CAP.noStore && F.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
       const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your screenshot" src="${esc(u)}">`; };
       const where = c => `<strong translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`;
       const card = c => c.state === 'tap' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)} looks like one on record as "<span translate="no">${esc(c.match)}</span>". Is it the same place?</p>
           <div class="toolbar"><button class="btn primary" type="button" data-cap-same="${esc(c.key)}" id="capSame_${esc(c.key)}">Same place</button><button class="btn ghost" type="button" data-cap-diff="${esc(c.key)}" id="capDiff_${esc(c.key)}">It's a different property</button></div></div>`
         : c.state === 'refused' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: <span class="rq-err">${esc(c.reason)}</span></p>
           <div class="toolbar"><button class="btn primary" type="button" data-cap-open="${esc(c.key)}" id="capOpen_${esc(c.key)}">Open it</button><button class="btn link" type="button" data-cap-drop="${esc(c.key)}" id="capDrop_${esc(c.key)}">Don't keep</button></div></div>`
+        : c.state === 'said' ? `<div class="cap-card cap-said" data-cap="${esc(c.key)}"><p class="small"><strong translate="no">${esc(metWords(c.p, c.place))}</strong>: saved. ${esc(c.reason)}</p>
+          <div class="toolbar"><button class="btn ghost" type="button" data-cap-done="${esc(c.key)}" id="capDone_${esc(c.key)}">Done</button></div></div>`
         : `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + c.pid, 'Open the property file')} · ${plink('leads/' + c.lead, 'Open the lead')}</p>${pic(c)}
           <div class="toolbar"><button class="btn ghost" type="button" data-cap-done="${esc(c.key)}" id="capDone_${esc(c.key)}">Done</button></div></div>`;
       const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
         <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
-        ${tap.concat(bad, file).map(card).join('')}
-        <details class="cap-fold"><summary>Kept on this phone <span class="small">${L.length}</span></summary><ul class="cap-list">${L.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ' · with a screenshot' : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details></div>`;
-      // on Home (data-capbox="line") only the line and the fold: what needs him is on Needs you there
-      $$('[data-capbox]').forEach(box => { const open = !!$('details.cap-fold[open]', box); box.innerHTML = html; if (box.dataset.capbox === 'line') $$('.cap-card', box).forEach(x => x.remove()); if (open) { const f = $('details.cap-fold', box); if (f) f.open = true; } });
+        ${tap.concat(bad, file, said).map(card).join('')}
+        ${!F.length ? '' : `<details class="cap-fold"><summary>Kept on this phone <span class="small">${F.length}</span></summary><ul class="cap-list">${F.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${esc(capMet(c) ? c.p.who || 'Someone you met' : c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller')} · ${esc(capWhen(c))}${c.shot ? ' · with a screenshot' : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details>`}</div>`;
+      // on Home with no signal (data-capbox="line") only the line and the fold: what needs him is on Needs you there. What a saved one had to
+      // tell him shows on both, and is all Home shows with signal (data-capbox="said")
+      $$('[data-capbox]').forEach(box => { if (box.dataset.capbox === 'said') { box.innerHTML = said.length ? `<div class="card tight cap-box cap-only" role="region" aria-label="Kept on this phone, now saved">${said.map(card).join('')}</div>` : ''; return; }
+        const open = !!$('details.cap-fold[open]', box); box.innerHTML = html; if (box.dataset.capbox === 'line') $$('.cap-card:not(.cap-said)', box).forEach(x => x.remove()); if (open) { const f = $('details.cap-fold', box); if (f) f.open = true; } });
     })();
   }
   document.addEventListener('click', async e => {
@@ -23820,7 +23834,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   const metStreetBad = (kind, v) => v.length < 3 ? (kind === 'door' ? 'Type the street first.' : 'Name the event first.') : kind === 'door' && /^\d/.test(v) && !/^\d+(st|nd|rd|th)\b/i.test(v) ? 'Just the street here. You type each house number at the door.' : '';
   // what he just saved, in a few words: "14 Sample Street, Pat"
-  const metWords = (p, place) => [place.split(',')[0].trim(), p.name].filter(Boolean).join(', ') || p.phone || 'Someone you met';
+  const metWords = (p, place) => [...new Set([String(place || '').split(',')[0].trim(), p.name])].filter(Boolean).join(', ') || p.phone || 'Someone you met';
+  // what a save has to tell him, the same at the button, on a kept meeting that saves later, and when one is sent twice: they went onto a
+  // record he already had, by its name, and a yes to emails that wasn't noted because of an earlier no
+  const metNo = r => r.consent === 'kept_out' ? ['They, or someone with their name or number, said no to emails before, so no yes was noted.'] : [];
+  const metSays = r => (r.onto != null ? [`They went onto the record you already had${r.onto ? ': ' + r.onto : ''}.`] : []).concat(metNo(r));
   async function viewMet(mode) {
     const from = capMet(CAP_OPEN) ? CAP_OPEN : null; CAP_OPEN = null;   // a kept meeting the database refused, put back here to fix ("Open it")
     let run = from || mode === 'one' ? null : metRun();
@@ -23895,8 +23913,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const after = async (msg, r) => {
         JDIRTY = false; const one = !run; if (fromKey) { if (r) await capDrop(fromKey); fromKey = null; fromAt = null; const f = $('#mtFrom'); if (f) f.remove(); }
         if (run) { run = Object.assign({}, metRun() || run); run.n = (+run.n || 0) + 1; metRunSet(done ? null : run); }
-        if (done) { portalNav(''); return toastOnly(msg); }
-        if (one && r) { portalNav(okId(r.lead_id) ? 'leads/' + r.lead_id : 'people/' + r.contact_id).then(() => toastOnly(msg)); return; }
+        const long = Math.max(3200, msg.length * 55);   // time to read it all
+        if (done) { portalNav(''); return toastOnly(msg, long); }
+        if (one && r) { portalNav(okId(r.lead_id) ? 'leads/' + r.lead_id : 'people/' + r.contact_id).then(() => toastOnly(msg, long)); return; }
         clear(); if (run) $('#mtN').textContent = run.n + ' saved'; atBtn(b, msg, 'ok'); capPaint();
         // the next person starts at the top of the page, so what was saved is said there too (the button's own note is off the screen by then)
         window.scrollTo({ top: 0 }); let s = $('#mtSaid'); if (!s) { s = document.createElement('p'); s.id = 'mtSaid'; s.className = 'mt-said'; ($('#mtRun') || $('#mtPage h1')).after(s); } s.textContent = msg;
@@ -23910,8 +23929,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const r = await leadCall(b, 'agent_met_save', { p }); if (!here()) return;
         if (!r && netErr(leadCall.last)) return await keep();   // the signal dropped: it may or may not have saved; sent later with its key, it is one person
         if (!r) { if (/looks like one on record/i.test(String((leadCall.last || {}).message || ''))) { if (await readProps() && here()) pick.draw(); $('#mtDiffRow').hidden = !!pick.state().same; } return; }
-        await after(r.already_saved ? `${words} had already saved, so nothing was added twice. A change you made just now is not on it.`
-          : `Saved: ${words}.${r.consent === 'kept_out' ? ' They said no to emails before, so that stays.' : ''}${r.doubt ? ' They may be someone you already had: Home asks you.' : ''}`, r);
+        await after([r.already_saved ? `${words} had already saved, so nothing was added twice. A change you made just now is not on it.` : `Saved: ${words}.`].concat(metSays(r), r.doubt ? ['They may be someone you already had: Home asks you.'] : []).join(' '), r);
       } finally { busy = false; $$('.mt-save .btn').forEach(x => { x.disabled = false; }); }
     };
     $('#mtNext').addEventListener('click', e => save(e.currentTarget, false)); if ($('#mtDone')) $('#mtDone').addEventListener('click', e => save(e.currentTarget, true));
@@ -23943,7 +23961,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (k.tddone !== undefined) { if (await leadCall(b, 'agent_met_tidied', { p_touch: id, p_on: true })) { await metTidy(); toastOnly('Tidied.'); } return; }
     if (k.tdsave !== undefined) { const nm = $('input[id^="tdN_"]', ed), p = { name: nm ? nm.value.trim() : '', sit: chipOn($('[data-chipset]', ed)) }; if (!p.name && !p.sit.length) return atBtn(b, 'Add a name or tap a chip first.', 'err');
       const r = await leadCall(b, 'agent_met_add', { p_touch: id, p }); if (!r) return;
-      const msg = 'Saved.' + (r.consent === 'kept_out' ? ' They said no to emails before, so that stays.' : '') + (r.doubt ? ' They may be someone you already had: Needs you asks.' : ''); if (r.doubt && CUR === '') { await viewPortalHome(); } else await metTidy(); toastOnly(msg); }
+      const msg = ['Saved.'].concat(metNo(r), r.doubt ? ['They may be someone you already had: Needs you asks.'] : []).join(' '); if (r.doubt && CUR === '') { await viewPortalHome(); } else await metTidy(); toastOnly(msg, Math.max(3200, msg.length * 55)); }
   });
   // "Same person?" from a meeting, for Home's Needs you: a possible match always waits for his tap; nothing joins two people by itself
   async function metNeeds() {
@@ -24627,9 +24645,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const ga = $('#ldGpAdd'); if (ga) {
       // the person picker: people already on record (contacts on People, and people on your other leads), read when the fold opens
       ga.addEventListener('toggle', async () => { const sel = $('#lgpWho'); if (!ga.open || sel.dataset.loaded) return; sel.dataset.loaded = '1';
-        const known = new Map(); (await leadsLoad()).forEach(l => (l.people || []).forEach(x => { if (okId(x.contact_id) && !gp.some(y => y.id === x.contact_id)) known.set(x.contact_id, x.name); }));
-        try { const { data } = await sb.rpc('agent_people'); (data || []).forEach(x => { if (okId(x.id) && !gp.some(y => y.id === x.id)) known.set(x.id, x.name); }); } catch (_) { }
-        [...known].filter(([, n]) => String(n || '').trim()).sort((a, b) => a[1].localeCompare(b[1], 'en-NZ')).forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; sel.appendChild(o); }); });
+        // 085 (review 1): one with no name is offered by what is known of them
+        const known = new Map(), put = (k, n, by) => { if (okId(k) && !gp.some(y => y.id === k)) known.set(k, String(n || '').trim() || ['Name not known', by].filter(Boolean).join(', ')); };
+        (await leadsLoad()).forEach(l => (l.people || []).forEach(x => put(x.contact_id, x.name, leadPlace(l))));
+        try { const { data } = await sb.rpc('agent_people'); (data || []).forEach(x => put(x.id, x.name, ppKnown(x))); } catch (_) { }
+        [...known].sort((a, b) => a[1].localeCompare(b[1], 'en-NZ')).forEach(([k, n]) => { const o = document.createElement('option'); o.value = k; o.textContent = n; sel.appendChild(o); }); });
       $('#lgpWho').addEventListener('change', () => { $('#lgpNew').hidden = !!$('#lgpWho').value; });
       $('#lgpSave').addEventListener('click', async () => { const b = $('#lgpSave'), cid = $('#lgpWho').value, got = ($('input[name="lgpGot"]:checked') || {}).value || 'given', where = got === 'found' ? $('#lgpWhere').value.trim() : '';
         const q = okId(cid) ? { contact_id: cid, part: $('#lgpPart').value } : { part: $('#lgpPart').value, name: $('#lgpName').value.trim(), email: $('#lgpEmail').value.trim(), phone: $('#lgpPhone').value.trim(), email_got: got, phone_got: got, email_where: where, phone_where: where };
@@ -24721,7 +24741,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const lives = (m.lives || []).map(x => x.file && okId(x.property_id) ? plink('properties/' + x.property_id, `<span translate="no">${esc(x.address)}</span>`) : `<span translate="no">${esc(x.address)}</span>`), said = !lives.length && !(c.owns || []).some(x => x.is_current) ? (L.find(x => x.place) || {}).place : '';
     if (lives.length || said) out.push(`<p class="small" id="ppLives">Lives: ${lives.length ? lives.join(', ') : `<span translate="no">${esc(said)}</span>`} <span class="ld-how">(from when you met, not listed as owning it)</span></p>`);
     const y = L.find(x => (x.sit || []).some(s => String(s).toLowerCase() === 'happy to get updates'));
-    if (y) { const at = ({ 'door knock': 'at the door', 'open home': 'at the open home', event: 'at the event' })[String(y.how || '').toLowerCase()] || 'when you met'; out.push(`<p class="small" id="ppHappy">Happy to get updates was tapped ${at}, ${esc(shortDay(y.at))}. ${c.marketing_consent === 'opted_out' ? 'They have said no to emails, so that stays.' : 'Nothing is sent until you choose.'}</p>`); }
+    if (y) { const at = ({ 'door knock': 'at the door', 'open home': 'at the open home', event: 'at the event' })[String(y.how || '').toLowerCase()] || 'when you met'; out.push(`<p class="small" id="ppHappy">Happy to get updates was tapped ${at}, ${esc(shortDay(y.at))}. ${c.marketing_consent === 'opted_out' ? 'They have said no to emails, so that stays.' : c.marketing_consent === 'opted_in' ? 'Nothing is sent until you choose.' : 'No yes to emails is on their record.'}</p>`); }
     return out.length ? `<div class="card tight" id="ppMet">${out.join('')}</div>` : '';
   }
   // people/<id>: the person half of the same profile page, for anyone in the person record
@@ -24766,13 +24786,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (msg !== true && typeof msg !== 'string') top();
   }
 
+  // 085 (review 1): whose a place on a profile is: who owns it, then who lives there, now and not archived. [] when it can't be read
+  async function placeWhose(pid) {
+    try { const rows = ((await must(sb.from('crm_property_links').select('contact_id,role,is_current').eq('property_id', pid))) || []).filter(x => x.is_current && okId(x.contact_id) && ['owner', 'occupier'].includes(x.role)), ids = [...new Set(rows.map(x => x.contact_id))]; if (!ids.length) return [];
+      const [cts, ms] = await Promise.all([must(sb.from('crm_contacts').select('id,display_name,legal_name,preferred_name,archived_at').in('id', ids)), must(sb.from('crm_contact_methods').select('contact_id,kind,value,is_primary').in('contact_id', ids))]);
+      const num = id => (ms || []).filter(m => m.contact_id === id && ['mobile', 'phone'].includes(m.kind)).sort((a, b) => (b.is_primary ? 1 : 0) - (a.is_primary ? 1 : 0))[0];
+      return (cts || []).filter(c => !c.archived_at).map(c => ({ id: c.id, name: String(c.display_name || c.legal_name || c.preferred_name || '').trim(), number: (num(c.id) || {}).value || '', owns: rows.some(x => x.contact_id === c.id && x.role === 'owner') })).sort((a, b) => (b.owns ? 1 : 0) - (a.owns ? 1 : 0));
+    } catch (_) { return []; }
+  }
   // a lead's property opened at its property-file address: its lead, or (a place someone owns, recorded on their profile) a note
   async function leadPropShow(p) {
     const ls = (await leadsLoad()).filter(l => l.property_id === p.id);
     const l = ls.find(x => x.status === 'open') || ls[0];
     if (l) { setAddr('leads/' + l.id, 'replace'); return viewLead(l.id); }
+    const at = CUR, whose = await placeWhose(p.id); if (CUR !== at) return;
     header('Property', '', 0); actions(false);
     main().innerHTML = `<div class="view-pad" id="pfProfileOnly"><span class="agent-flag af-plain">Only you see this</span><h1 translate="no">${esc(p.address || 'Property')}</h1>
+      ${whose.map(w => `<p id="pfWhose_${esc(w.id)}">${w.owns ? 'Owned by' : 'Lives here'}: ${plink('people/' + w.id, `<span translate="no">${esc(w.name || 'Name not known')}</span>`)}${!w.name && w.number ? `, <span translate="no">${esc(w.number)}</span>` : ''}</p>`).join('')}
       <div class="card note tight"><p class="small" style="margin:0">This place is on someone's profile, not a property file. It becomes a file when you start a First visit, an appraisal or a disclosures check on it.</p></div></div>`;
     top();
   }

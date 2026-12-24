@@ -18,6 +18,7 @@
 --     lead_person_join             4e7abe2bf7289e581e7ca83c1ce9ad3e   also runs for a meeting with no lead
 --     agent_people                 fb01deb5cd01d8d5a59876ede8a9a8ec   people saved from a meeting are on People, and one with no name says what is known
 --     agent_person_archive         c7cef193fa13420bbb3bdc8367c47fe6   a meeting never stops him archiving someone
+--     lead_doubts_json             429da250d8880c782112e8830530c773   (read 24 December 2026) a lead from a meeting doesn't ask about someone archived
 --   New, Tim's (security definer, is_agent first, closed to PUBLIC and anon): agent_tap_hide, agent_tap_rename, agent_met_save,
 --     agent_met_add, agent_met_tidy, agent_met_tidied, agent_met_doubts, agent_met_about.
 --   New, internal (nobody may call them): met_no, met_name_here, met_join_take, met_person_join, met_carry, met_consent, met_answer.
@@ -37,7 +38,8 @@ begin
     raise exception 'STOPPED: agent_person_tag is not here. Pipeline views goes live first';
   end if;
   for r in select * from (values ('agent_tap_extra', 'ef016201de2ecf974e3e1b3e3795e410'), ('agent_person_link_resolve', '2e06cd85272d11d6391d5f917f541a03'),
-      ('lead_person_join', '4e7abe2bf7289e581e7ca83c1ce9ad3e'), ('agent_people', 'fb01deb5cd01d8d5a59876ede8a9a8ec'), ('agent_person_archive', 'c7cef193fa13420bbb3bdc8367c47fe6')) v(fn, was) loop
+      ('lead_person_join', '4e7abe2bf7289e581e7ca83c1ce9ad3e'), ('agent_people', 'fb01deb5cd01d8d5a59876ede8a9a8ec'), ('agent_person_archive', 'c7cef193fa13420bbb3bdc8367c47fe6'),
+      ('lead_doubts_json', '429da250d8880c782112e8830530c773')) v(fn, was) loop
     if (select md5(p.prosrc) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.fn) is distinct from r.was then
       raise exception 'STOPPED: % is not the function 085 was written from. Read it again and put 085''s marked lines into it', r.fn;
     end if;
@@ -364,6 +366,21 @@ begin
   end if;
   return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $function$;
+
+-- a might sell question lives on its lead: there too, nobody archived is asked about (the question is kept, and is asked again if they are
+-- brought back). Quick capture's own questions are listed as they always were
+CREATE OR REPLACE FUNCTION public.lead_doubts_json(p_lead uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(jsonb_agg(jsonb_build_object('link_id', x.id, 'contact_id', x.contact_id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''), 'doubt', x.doubt,
+      'other_id', x.doubt_contact_id, 'other_name', coalesce(nullif(o.display_name, ''), o.legal_name, o.preferred_name, '')) order by x.created_at), '[]'::jsonb)
+    from public.person_links x join public.crm_contacts c on c.id = x.contact_id left join public.crm_contacts o on o.id = x.doubt_contact_id
+   where x.doubt is not null and ((x.source = 'lead' and x.source_id = p_lead) or (x.source = 'lead_person' and x.source_id in (select lp.id from public.lead_people lp where lp.lead_id = p_lead)))   -- 085: the line below
+     and not (o.archived_at is not null and exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = x.contact_id and m.met is not null));   -- 085: about someone saved from a meeting
+$function$;
 
 -- people saved from a meeting are on People, and archive as anyone does
 CREATE OR REPLACE FUNCTION public.agent_people()

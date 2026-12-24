@@ -106,7 +106,20 @@ Choices the brief left open:
 - To tidy shows three people, then "Show the other N". A person who gets a name or a chip that fills the last gap leaves the list by itself.
 - The person's page adds only: a "Same person?" waiting, where they live, and the "Happy to get updates" line. The tags are for Pipeline views to draw.
 
-To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the five
+Since review 1 (24 Dec 2026):
+- People and the lead's person picker list someone with no name as "Name not known" with the place, the number, or else how he met them; typing
+  any of it finds them. An address on nobody's lead says "Owned by" or "Lives here", with a link. `agent_people` gives the words; keep `ppKnown`
+  when Pipeline views' People lands.
+- A number that isn't theirs makes a new person even when the record he had holds no number at all. The number decides between two of one name.
+- "They went onto the record you already had: <name>." and "They, or someone with their name or number, said no to emails before, so no yes was
+  noted." (`metSays`) are said at the button, when a key is sent twice, and on a kept meeting that saves later. That one waits as a card (state
+  `said` in quick capture's store) on the run page, on Leads and on Home until Done, and is never sent again.
+- A join is refused, in words at the button, when the newer record is on a file, agreement, offer, Questions before we meet, AML file or The Quiet
+  List, or either is archived. Quick capture's own questions (about someone never met on a run) behave exactly as before.
+- A question on a lead that is hidden because the other person is archived still holds back "Connect with them first" on that lead
+  (`agent_lead_people_set` is not touched): bring them back and answer it.
+
+To do when Pipeline views is on main: remove `tests/contact-chips-standin.sql` and `metTag` in the mock, chain its migration in, check the six
 md5 lines at the top of 085, and move "Out and about" into its new Leads head if the merge drops it.
 
 ## Review 1 (25 Dec 2026, of f75b88a): what to fix

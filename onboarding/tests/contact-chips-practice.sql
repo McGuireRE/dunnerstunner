@@ -8,7 +8,7 @@ do $t$
 declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb; n int; n2 int; x text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
+  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
     'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
@@ -31,7 +31,8 @@ begin
     raise exception 'STOPPED: agent_person_tag is not here. Pipeline views goes live first';
   end if;
   for r in select * from (values ('agent_tap_extra', 'ef016201de2ecf974e3e1b3e3795e410'), ('agent_person_link_resolve', '2e06cd85272d11d6391d5f917f541a03'),
-      ('lead_person_join', '4e7abe2bf7289e581e7ca83c1ce9ad3e'), ('agent_people', 'fb01deb5cd01d8d5a59876ede8a9a8ec'), ('agent_person_archive', 'c7cef193fa13420bbb3bdc8367c47fe6')) v(fn, was) loop
+      ('lead_person_join', '4e7abe2bf7289e581e7ca83c1ce9ad3e'), ('agent_people', 'fb01deb5cd01d8d5a59876ede8a9a8ec'), ('agent_person_archive', 'c7cef193fa13420bbb3bdc8367c47fe6'),
+      ('lead_doubts_json', '429da250d8880c782112e8830530c773')) v(fn, was) loop
     if (select md5(p.prosrc) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = r.fn) is distinct from r.was then
       raise exception 'STOPPED: % is not the function 085 was written from. Read it again and put 085''s marked lines into it', r.fn;
     end if;
@@ -320,6 +321,19 @@ begin
   end if;
   return (select to_jsonb(x) from public.person_links x where x.id = l.id);
 end $function$;
+
+CREATE OR REPLACE FUNCTION public.lead_doubts_json(p_lead uuid)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+  select coalesce(jsonb_agg(jsonb_build_object('link_id', x.id, 'contact_id', x.contact_id, 'name', coalesce(nullif(c.display_name, ''), c.legal_name, c.preferred_name, ''), 'doubt', x.doubt,
+      'other_id', x.doubt_contact_id, 'other_name', coalesce(nullif(o.display_name, ''), o.legal_name, o.preferred_name, '')) order by x.created_at), '[]'::jsonb)
+    from public.person_links x join public.crm_contacts c on c.id = x.contact_id left join public.crm_contacts o on o.id = x.doubt_contact_id
+   where x.doubt is not null and ((x.source = 'lead' and x.source_id = p_lead) or (x.source = 'lead_person' and x.source_id in (select lp.id from public.lead_people lp where lp.lead_id = p_lead)))   -- 085: the line below
+     and not (o.archived_at is not null and exists (select 1 from public.crm_communication_links y join public.crm_communications m on m.id = y.communication_id where y.contact_id = x.contact_id and m.met is not null));   -- 085: about someone saved from a meeting
+$function$;
 
 CREATE OR REPLACE FUNCTION public.agent_people()
  RETURNS jsonb
@@ -678,7 +692,7 @@ revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, tex
   if coalesce(((select md5(string_agg(p.proname || md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine)) = fns_before), false) then out := out || 'no other function changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO OTHER FUNCTION CHANGED IS WRONG; '; end if;
   if coalesce(((select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal) = trg_before), false) then out := out || 'no trigger changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO TRIGGER CHANGED IS WRONG; '; end if;
   if coalesce(((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) = pol_before), false) then out := out || 'no policy changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO POLICY CHANGED IS WRONG; '; end if;
-  if coalesce(((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive')) = acl_before), false) then out := out || 'the five replaced keep their grants; '; good := good + 1; else bad := bad + 1; out := out || 'THE FIVE REPLACED KEEP THEIR GRANTS IS WRONG; '; end if;
+  if coalesce(((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json')) = acl_before), false) then out := out || 'the six replaced keep their grants; '; good := good + 1; else bad := bad + 1; out := out || 'THE SIX REPLACED KEEP THEIR GRANTS IS WRONG; '; end if;
   if coalesce(((select bool_and(p.prosecdef and p.proconfig @> array['search_path=public'] and not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine))), false) then out := out || 'every function definer, search path set, closed to anon, helpers closed to all; '; good := good + 1; else bad := bad + 1; out := out || 'EVERY FUNCTION DEFINER, SEARCH PATH SET, CLOSED TO ANON, HELPERS CLOSED TO ALL IS WRONG; '; end if;
 
   -- ── only Tim ──
@@ -975,6 +989,19 @@ revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, tex
   begin perform public.agent_person_link_resolve(lk, true); bad := bad + 1; out := out || 'R4 JOINING AN ARCHIVED NEWER RECORD WAS ALLOWED; '; exception when others then if position('is archived, so the two can''t be joined' in sqlerrm) > 0 then out := out || 'r4 joining an archived newer record: refused; '; good := good + 1; else bad := bad + 1; out := out || 'R4 JOINING AN ARCHIVED NEWER RECORD FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
   perform public.agent_person_restore(a2); perform public.agent_person_link_resolve(lk, true);
   if coalesce(((select archived_at is not null from public.crm_contacts where id = a2) and (select archived_at is null from public.crm_contacts where id = a1)), false) then out := out || 'r4 both back: joined; '; good := good + 1; else bad := bad + 1; out := out || 'R4 BOTH BACK: JOINED IS WRONG; '; end if;
+  -- a might sell question lives on its lead: not asked there either; quick capture's own is listed as always
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvarl","phone":"021 000 0754"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Might sell","name":"Rvarl","phone":"021 000 0754"}'); a2 := (r->>'contact_id')::uuid; lid := (r->>'lead_id')::uuid;
+  if coalesce((r->>'doubt' is not null and jsonb_array_length(public.agent_lead_get(lid)->'doubts') = 1), false) then out := out || 'r4 a might sell question is asked on its lead; '; good := good + 1; else bad := bad + 1; out := out || 'R4 A MIGHT SELL QUESTION IS ASKED ON ITS LEAD IS WRONG; '; end if;
+  perform public.agent_person_archive(a1);
+  if coalesce((jsonb_array_length(public.agent_lead_get(lid)->'doubts') = 0), false) then out := out || 'r4 the other one archived: its lead doesn''t ask; '; good := good + 1; else bad := bad + 1; out := out || 'R4 THE OTHER ONE ARCHIVED: ITS LEAD DOESN''T ASK IS WRONG; '; end if;
+  select id into lk from public.person_links where source = 'lead' and source_id = lid;
+  begin perform public.agent_person_link_resolve(lk, true); bad := bad + 1; out := out || 'R4 A MIGHT SELL JOIN ONTO AN ARCHIVED RECORD WAS ALLOWED; '; exception when others then if position('is archived, so the two can''t be joined' in sqlerrm) > 0 then out := out || 'r4 a might sell join onto an archived record: refused; '; good := good + 1; else bad := bad + 1; out := out || 'R4 A MIGHT SELL JOIN ONTO AN ARCHIVED RECORD FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
+  perform public.agent_person_restore(a1);
+  if coalesce((jsonb_array_length(public.agent_lead_get(lid)->'doubts') = 1), false) then out := out || 'r4 brought back: its lead asks again; '; good := good + 1; else bad := bad + 1; out := out || 'R4 BROUGHT BACK: ITS LEAD ASKS AGAIN IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvarq","phone":"021 000 0755"}'); a1 := (r->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvarq","phone":"021 000 0755"}'); perform public.agent_person_archive(a1);
+  if coalesce((jsonb_array_length(public.agent_lead_get((j->>'id')::uuid)->'doubts') = 1), false) then out := out || 'r4 quick capture''s own question is listed as today; '; good := good + 1; else bad := bad + 1; out := out || 'R4 QUICK CAPTURE''S OWN QUESTION IS LISTED AS TODAY IS WRONG; '; end if;
   -- the one asked about is itself joined to a third (quick capture's own question): the meeting asks about the one kept
   j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a1 := (j->'person'->>'contact_id')::uuid;
   j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a2 := (j->'person'->>'contact_id')::uuid;

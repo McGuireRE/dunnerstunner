@@ -1843,29 +1843,43 @@ tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
 
 ## 085_contact_chips.sql (Contact chips: who he met, in a few taps, 25 December 2026; written and tested on the local stand-in chain to 078 only, NOT applied)
 The number is provisional. It goes live AFTER Pipeline views' migration: it calls that branch's `agent_person_tag(uuid, text, boolean)` and needs its wider
-`how_met` check. It opens with a guard that stops when that function is missing, or when any of the five functions it replaces is not the
-live text it was written from (md5 of `prosrc`); if another job has changed one of the five, rebase 085 on the new text and change the md5.
+`how_met` check. It opens with a guard that stops when that function is missing, or when any of the six functions it replaces is not the
+live text it was written from (md5 of `prosrc`); if another job has changed one of the six, rebase 085 on the new text and change the md5.
 - `tap_list_extras.hidden` (default false): a STANDARD chip he has hidden is a row with hidden true. His own chips are rows with hidden false.
   Readers leave out `archived_at` rows, then take hidden rows as "leave this standard chip off". `agent_tap_hide(list, item, on)`,
   `agent_tap_rename(list, from, to)` (his own only: the old row is set aside, the new one added or brought back; nothing deleted). The four
   `met_who` chips can't be hidden. Lists `met_how`, `met_who`, `met_sit` (property-lists.js).
 - `crm_communications`: channel gains `event`; `client_key` (unique where set, as `leads.client_key`); `met` jsonb, the chips exactly as tapped at
-  that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_tidied_at`. `source` is `met`.
+  that meeting (`how`, `who`, `sit`, `run`, `run_kind`, `street`, `place`, `owns`), never changed after; `met_said` jsonb, what the save had to tell
+  him (`consent`, `potential_seller`, `kept_found`, `new_person`, `onto`), so the same key sent again says the same; `met_tidied_at`. `source` is `met`.
 - `person_links.source` gains `met` (`source_id` = the touch): made for everyone saved WITHOUT a lead, and carries their "Same person?" question. A
   Might sell keeps the lead's own row (`lead`) and question. A `met` row has no role: living somewhere is not a part on a property.
 - `crm_property_links`: `occupier` with source `met` is where they live (never an owner, never logged as a change, never stops an archive). "They own
   it" is `owner` with source `relab_tim` and the note "Told you when you met, ...", so he can remove it as any he typed.
 - `agent_met_save(p)`: one meeting, one transaction. The same `client_key` again answers with the same meeting and `already_saved`. Might sell goes
   through `agent_lead_create`; everyone else through `person_find` and `lead_possible_same`. Saves the touch, the chips as tags, how they met (only
-  when none), the home link, and "Happy to get updates" as a yes, never over a no (theirs, the person they may be, or anyone with that number:
-  `consent: 'kept_out'`). Sends nothing.
+  when none), the home link, and "Happy to get updates" as a yes. Sends nothing. The answer's `onto` is the name of the record he already had
+  (null for someone new).
+- A name already at that address with a number that is not one of theirs (`met_name_here`) is a new person with a "Same person?", for Might sell too
+  (the question is then on the lead). The one who has the number is that person. `person_find` and quick capture are as they were.
+- A yes is never recorded over a no (`met_consent`, answering `consent: 'kept_out'`). A no (`met_no`) is `marketing_consent` opted_out, `status`
+  do_not_contact, or any way to reach them with `opted_out_at`: on them, on the person asked about, on every live record with their name, or on
+  any record, archived too, sharing their number, email or handle.
 - `agent_met_add(touch, {name, sit})`, `agent_met_tidy()`, `agent_met_tidied(touch, on)`: To tidy on Home (the last 30 days, no name or nothing on
-  where things stand). `agent_met_doubts(contact default null)`, `agent_met_about(contact)`: "Same person?" for Home, and what the person's page adds.
-- Internal: `met_consent`, `met_answer`, `met_person_join` ("Same person" on a meeting: every meeting saved on the new record moves, then
-  `lead_person_join` brings the rest), `met_carry` (how they met and their yes or no come across where the kept record has none; a no always).
+  where things stand). Done (`on` true) takes off every meeting of that person; false puts back the ones that Done took off. `agent_met_doubts(contact default null)`, `agent_met_about(contact)`: "Same person?" for Home, and what the person's page adds.
+- "Same person" about someone saved from a meeting (a `met` question, or a lead's question when that person has any meeting) is all or nothing:
+  `met_join_take(new, kept)` takes every row without waiting and refuses when either is archived; `met_person_join(new, kept)` refuses, before
+  anything moves, when the new record is on a property file, an agreement, an offer, a Questions before we meet, a lawyer link, an AML file or The
+  Quiet List, then moves every meeting, where they live and every lead (`lead_person_join` for each), clears or repoints the questions, and
+  `met_carry` brings how they met (when the kept record has none) and a no in any of its three ways (a yes only when nothing there says no).
+  A refusal undoes the whole answer, and its words say why. A question about someone archived is not listed (`agent_met_doubts`,
+  `agent_met_about`, the save's answer, and `lead_doubts_json` for a lead from a meeting) but is kept, so it is asked again once they are back.
+- Internal: `met_no`, `met_name_here`, `met_consent`, `met_answer`, `met_join_take`, `met_person_join`, `met_carry`.
 - Replaced from the live texts, each changed line marked 085: `agent_tap_extra` (adding a hidden chip shows it again), `agent_person_link_resolve`
-  (`met`), `lead_person_join` (`p_lead` may be null), `agent_people` (people saved from a meeting), `agent_person_archive` (`met` links don't hold them).
+  (someone saved from a meeting, above; every other question exactly as before), `lead_person_join` (`p_lead` null does nothing, as before, unless
+  `met_person_join` has set `app.met_join`), `agent_people` (people saved from a meeting; one with no name also has `how`, `met_on`, `place` and
+  `number`), `agent_person_archive` (`met` links don't hold them), `lead_doubts_json` (a lead from a meeting doesn't ask about someone archived).
 - LOCK ORDER: `met-key:<key>` first, then as quick capture and 072: people are taken with `contact_take` (nowait, 8 tries, then "Busy, try again").
 Tests: tests/contact-chips-rollback.js/.sql (local), contact-chips-practice.sql (built from them, for the live practice run), contact-chips-race.js,
 contact-chips-standin.sql (TEST ONLY; remove once Pipeline views' migration is on main), contact-chips.test.js, contact-chips-signal.test.js,
-contact-chips-edit.test.js (set-up shared in contact-chips-kit.js).
+contact-chips-edit.test.js, contact-chips-review.test.js (set-up shared in contact-chips-kit.js).

@@ -8,7 +8,7 @@ do $t$
 declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb; n int; n2 int; x text;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
-  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
+  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
     'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
@@ -34,7 +34,7 @@ begin
   CHECK((select md5(string_agg(p.proname || md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine)) = fns_before, 'no other function changed');
   CHECK((select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal) = trg_before, 'no trigger changed');
   CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) = pol_before, 'no policy changed');
-  CHECK((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive')) = acl_before, 'the five replaced keep their grants');
+  CHECK((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json')) = acl_before, 'the six replaced keep their grants');
   CHECK((select bool_and(p.prosecdef and p.proconfig @> array['search_path=public'] and not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine)), 'every function definer, search path set, closed to anon, helpers closed to all');
 
   -- ── only Tim ──
@@ -331,6 +331,19 @@ begin
   REFUSED(perform public.agent_person_link_resolve(lk, true), 'is archived, so the two can''t be joined', 'r4 joining an archived newer record');
   perform public.agent_person_restore(a2); perform public.agent_person_link_resolve(lk, true);
   CHECK((select archived_at is not null from public.crm_contacts where id = a2) and (select archived_at is null from public.crm_contacts where id = a1), 'r4 both back: joined');
+  -- a might sell question lives on its lead: not asked there either; quick capture's own is listed as always
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvarl","phone":"021 000 0754"}'); a1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Might sell","name":"Rvarl","phone":"021 000 0754"}'); a2 := (r->>'contact_id')::uuid; lid := (r->>'lead_id')::uuid;
+  CHECK(r->>'doubt' is not null and jsonb_array_length(public.agent_lead_get(lid)->'doubts') = 1, 'r4 a might sell question is asked on its lead');
+  perform public.agent_person_archive(a1);
+  CHECK(jsonb_array_length(public.agent_lead_get(lid)->'doubts') = 0, 'r4 the other one archived: its lead doesn''t ask');
+  select id into lk from public.person_links where source = 'lead' and source_id = lid;
+  REFUSED(perform public.agent_person_link_resolve(lk, true), 'is archived, so the two can''t be joined', 'r4 a might sell join onto an archived record');
+  perform public.agent_person_restore(a1);
+  CHECK(jsonb_array_length(public.agent_lead_get(lid)->'doubts') = 1, 'r4 brought back: its lead asks again');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rvarq","phone":"021 000 0755"}'); a1 := (r->>'contact_id')::uuid;
+  j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvarq","phone":"021 000 0755"}'); perform public.agent_person_archive(a1);
+  CHECK(jsonb_array_length(public.agent_lead_get((j->>'id')::uuid)->'doubts') = 1, 'r4 quick capture''s own question is listed as today');
   -- the one asked about is itself joined to a third (quick capture's own question): the meeting asks about the one kept
   j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a1 := (j->'person'->>'contact_id')::uuid;
   j := public.agent_lead_create('{"kind":"seller","place":"Rbvale","name":"Rvtri","phone":"021 000 0744"}'); a2 := (j->'person'->>'contact_id')::uuid;
