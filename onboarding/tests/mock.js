@@ -1259,7 +1259,7 @@ function leadRpc(name,a,me){
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
   if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
     wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
-    suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
+    suburbs_viewed:s.suburbs_viewed||[],address:s.address||'',own_home:s.own_home||null,own_away:s.own_away||null,timing:s.timing||null,call_asked_at:s.call_asked_at||null,call_mailed_at:s.call_mailed_at||null,call_mail_error:s.call_mail_error||null,
     dismissed_at:s.dismissed_at||null,email_asked_at:s.email_proven_at?null:(s.email_asked_at||null),   // 078: asked for the full report by email, not opened yet
     // 069: Relab's finds and Tim's tick, and Lives in
     relab_state:s.relab_state||null,relab_finds:s.relab_finds||[],relab_looked_at:s.relab_looked_at||null,relab_pick:s.relab_pick??null,relab_ticked_at:s.relab_ticked_at||null,lives:reportLivesIn(s),

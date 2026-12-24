@@ -24423,6 +24423,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!list.length) return '';
     return `<ul class="ld-texts">${list.map(x => `<li><span class="small">${esc(rsDayShort(x.at))} · ${esc(RS_TXT[x.purpose] || 'Text')} · ${esc(x.status === 'sent' ? 'sent' : x.status === 'failed' ? 'failed' + (x.error ? ': ' + x.error : '') : x.status === 'unknown' ? 'no answer from the sender (it may have gone)' : 'sending')}</span><br><span translate="no">${esc(x.body || '')}</span></li>`).join('')}</ul>`;
   };
+  // 079: what they said on their sale texts' pages before the email: own_home ('in <suburb>', 'elsewhere' in Dunedin, 'no') and own_away
+  // (one outside Dunedin, asked only after 'no'). Not asked, or a page on the older database: nothing. Never a mark against the lead.
+  const rsOwns = s => s.own_away === 'yes' && (s.own_home || 'no') === 'no' ? 'somewhere else' : { elsewhere: 'elsewhere in Dunedin', no: 'not in Dunedin' }[s.own_home] || s.own_home || '';
   function reportSignupHTML(s) {
     const f = (k, v, w) => v ? `<div class="pf-fact${w ? ' w' : ''}"><span class="k">${k}</span><span class="v" style="font-weight:400">${v}</span></div>` : '';
     // 069: Lives in, Relab's finds (to tick once) and the note when Relab's home differs from the one they typed
@@ -24452,6 +24455,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + f('Says', esc(RS_MAINLY[s.mainly] || ''))
       + f(s.email ? 'Opened the report' : 'Opened their link', s.opened_at ? esc(rsDay(s.opened_at) + (s.open_count > 1 ? ', ' + s.open_count + ' times, last ' + rsDay(s.last_opened_at) : '')) : 'Not yet', true)
       + f('Suburbs looked at', esc((s.suburbs_viewed || []).map(rsSuburb).join(', ')), true)
+      + f('Owns a home', esc(rsOwns(s)))   // 079
       + f('Their address', esc(s.address || ''), true)
       + f('Thinking of moving', esc(RS_TIMING[s.timing] || ''))
       + f('Asked you to call', s.call_asked_at ? esc(rsDay(s.call_asked_at) + (s.call_mailed_at ? ', you were emailed' : s.call_mail_error ? ', the email to you failed' : '')) : '')
