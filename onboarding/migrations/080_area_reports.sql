@@ -28,7 +28,7 @@
 -- go without waiting (area_report_take: Tim's other taps take these in opposite orders, see 068), 8 tries, then "Busy, try again". Who takes
 -- what: a save that points the report at another property takes the place; "Make the report" and "Update it" the place, for a change, when
 -- there is a fact to put on its profile; "I've sent it" the lead, the person and the place; "Not sent after all" the later send too. A new
--- report takes one advisory lock for the record it starts from, before anything else, and a visit's advisory lock is taken alone.
+-- report takes one advisory lock for the record it starts from, and a send or its undo one for the person, before anything else, and a visit's advisory lock is taken alone.
 
 alter table public.leads add column prospective_seller_at timestamptz;   -- the first send still standing of its seller area reports (area_report_mark)
 alter table public.site_profile add column booking_url text not null default ''
@@ -307,7 +307,7 @@ begin
     begin
       if p_lead is not null then perform 1 from public.leads where id = p_lead for no key update nowait; end if;
       if p_contact is not null then perform 1 from public.crm_contacts where id = p_contact for no key update nowait; end if;
-      if p_contact is not null and p_undo is not null then perform 1 from public.area_reports y where y.sent_prev = p_undo and public.person_kept(y.contact_id) = p_contact for update nowait; end if;
+      if p_contact is not null and p_undo is not null then perform 1 from public.area_reports y where y.sent_at is not null and public.person_kept(y.contact_id) = p_contact order by y.id for update nowait; end if;
       if p_property is not null and p_facts then perform 1 from public.properties where id = p_property for update nowait;
       elsif p_property is not null then perform 1 from public.properties where id = p_property for key share nowait; end if;
       return;
@@ -332,10 +332,11 @@ create function public.area_report_brief(r public.area_reports, p_since integer)
     'started_from', r.started_from, 'address', coalesce(r.subject->>'address', ''), 'suburb', coalesce(public.area_report_units(r.suburbs)->0->>'name', ''), 'own_listing', r.own_listing, 'sent_at', r.sent_at, 'sent_how', r.sent_how,
     'created_at', r.created_at, 'made_at', c.made_at, 'version', c.version, 'changed', c.made_at is not null and r.changed_at > c.made_at, 'since', p_since,
     -- a copy chosen by price, still on its link, for a home that is one of his own listings now
-    'price_own', coalesce(r.kind = 'buyer' and r.status <> 'off' and c.by_ = 'price', false) and public.area_report_own(r.property_id, r.subject->>'address'),
+    'price_own', coalesce(r.kind = 'buyer' and r.status <> 'off' and c.by_ = 'price', false) and (public.area_report_own(null, c.adr)
+      or (c.adr = public.ap_suburb_name(r.subject->>'address') and (coalesce(r.own_listing, false) or public.area_report_own(r.property_id, r.subject->>'address')))),
     'visits', (select count(*) from public.area_report_visits v where v.report_id = r.id), 'last_visit', (select max(v.at) from public.area_report_visits v where v.report_id = r.id),
     'prospective_seller_at', (select l.prospective_seller_at from public.leads l where l.id = r.lead_id))
-  from (select 1) one left join lateral (select x.made_at, x.version, x.content->>'choose_by' by_ from public.area_report_copies x where x.report_id = r.id order by x.version desc limit 1) c on true
+  from (select 1) one left join lateral (select x.made_at, x.version, x.content->>'choose_by' by_, coalesce(x.content->'subject'->>'address', '') adr from public.area_report_copies x where x.report_id = r.id order by x.version desc limit 1) c on true
 $$;
 -- one report as its own screens need it
 create function public.area_report_state(p_id uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
@@ -431,7 +432,7 @@ begin
   r := public.area_report_hold(p_id); o := r;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
   -- at: the home his screen shows. The answer and the facts are about that home, so if another screen has changed it since, nothing is saved
-  if p ? 'at' and not p ? 'address' and (p ? 'own_listing' or p ? 'bedrooms' or p ? 'floor_m2' or p ? 'land_m2') and btrim(coalesce(p->>'at', '')) is distinct from btrim(coalesce(r.subject->>'address', '')) then
+  if p ? 'at' and not p ? 'address' and (p ? 'own_listing' or p ? 'bedrooms' or p ? 'floor_m2' or p ? 'land_m2') and coalesce(p->>'at', '') is distinct from coalesce(r.subject->>'address', '') then
     raise exception 'The home was changed on another screen. Check it here, then carry on';
   end if;
   if p ? 'for_name' then r.for_name := public.lead_text(p, 'for_name', 120); end if;
@@ -590,6 +591,9 @@ end $$;
 create function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz;
 begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  -- one send or undo at a time for a person, before any row is held: an undo looks at all their other sends
+  perform pg_advisory_xact_lock(hashtextextended('area_report_person:' || coalesce(public.person_kept((select z.contact_id from public.area_reports z where z.id = p_id))::text, p_id::text), 0));
   r := public.area_report_hold(p_id);
   cid := public.person_kept(r.contact_id);
   if p_on then
@@ -617,10 +621,12 @@ begin
     if r.sent_touch is not null then delete from public.crm_communications where id = r.sent_touch and source = 'area_report'; end if;
     if cid is not null then
       -- only while nothing has been logged since; never earlier than another send still standing (one to a record since joined to this one)
-      update public.crm_contacts set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and y.sent_at < r.sent_at and public.person_kept(y.contact_id) = cid))
+      update public.crm_contacts set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and public.person_kept(y.contact_id) = cid))
        where id = cid and last_contacted_at = r.sent_at;
-      -- a later report of theirs, still sent, that would put this send's time back when it is taken back itself: it gets the one before this
-      update public.area_reports y set sent_prev = r.sent_prev where y.sent_prev = r.sent_at and y.id <> r.id and y.sent_at is not null and public.person_kept(y.contact_id) = cid;
+      -- the others of theirs still sent: one that would put this send's time back gets the contact before this one instead, and one sent after
+      -- that contact (to a record since joined, say) remembers it too, so it is never lost
+      update public.area_reports y set sent_prev = case when y.sent_prev = r.sent_at then r.sent_prev else greatest(y.sent_prev, r.sent_prev) end
+       where y.id <> r.id and y.sent_at is not null and (y.sent_prev = r.sent_at or y.sent_at > r.sent_prev) and public.person_kept(y.contact_id) = cid;
     end if;
   end if;
   if r.lead_id is not null and r.kind = 'seller' then perform public.area_report_mark(r.lead_id); end if;

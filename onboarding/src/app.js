@@ -12917,7 +12917,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       $$('[data-arwho]', hits).forEach(b => b.addEventListener('click', () => arStart(b, 'person', b.dataset.arwho))); };
     q.addEventListener('input', () => { clearTimeout(tmr); tmr = setTimeout(look, 250); });
     $$('[data-arup]').forEach(b => b.addEventListener('click', async () => { if (b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = 'Tap again to update'; return; }
-      if (await arReady(b.dataset.arup) && await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
+      if (await arReady(b.dataset.arup, b) && await leadCall(b, 'agent_area_report_make', { p_id: b.dataset.arup }, 'Updating...')) { toastOnly('Updated. Same link, new sales.'); if (CUR === 'area-reports') viewAreaReports(); } }));
     top();
   }
 
@@ -12930,14 +12930,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewAreaReport(id, step) {
     step = step || ''; const here = arGo(id, step); header('Area report', '', 0); actions(false);
     if (!AR_SAVED || AR_SAVED.id !== id) main().innerHTML = '<div class="loading">Loading...</div>';
-    for (const k of Object.keys(ARQS)) await arFlush(k);
+    const told = (ARQS[id] || {}).note || ''; for (const k of Object.keys(ARQS)) await arFlush(k);
     let s = null, e0 = null; try { const { data, error } = await sb.rpc('agent_area_report_get', { p_id: id }); e0 = error; if (!error && data && okId(data.id)) s = data; } catch (e) { e0 = e; }
     if (CUR !== here) return;
     if (!s) return viewPortalMissing(netErr(e0) ? 'This page didn\'t open. Check you have signal, then try again.' : undefined);
-    AR_SAVED = s; if (!arLeft(id)) arQ(id).at = arHome(s);
-    const back = (step === 'sales' || step === 'preview') && (arLeft(id) || s.ask_own);   // not on to the sales past a box to put right, or the question
-    if (back || (!step && arDraft(s))) { setAddr(arGo(id, 'setup'), 'replace'); step = 'setup'; }
-    if (back) { await arSetup(); return arHalt(id); }
+    AR_SAVED = s; const q = arQ(id); arTidy(q, s);
+    if (!('address' in q.patch) && arHome(s) !== q.at) { if (q.at != null && AR_ABOUT.some(k => k in q.patch || k in q.bad)) { arLetGo([q.patch, q.bad]); q.note = AR_MOVED; } q.at = arHome(s); }
+    // not on to the sales past a box to put right, or the question; nor anywhere past something he hasn't been told yet
+    const tell = !!q.note && q.note !== told, back = tell || ((step === 'sales' || step === 'preview') && (arLeft(id) || s.ask_own));
+    if (back || (!step && arDraft(s))) { if (step !== 'setup') setAddr(arGo(id, 'setup'), 'replace'); step = 'setup'; }
+    if (back) { await arSetup(); if (tell && !arLeft(id)) return arShowMsg(); return arHalt(id); }
     return step === 'setup' ? arSetup() : step === 'sales' ? arSales() : step === 'preview' || step === 'copy' ? arPreview(step === 'copy') : arSend();
   }
   // saving as he goes, a queue for each report: what has changed is sent together, one save at a time, the newest value winning.
@@ -12945,8 +12947,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   //   bad: boxes the database refused ({key: {v, why}}). Each keeps what he typed, marked with why, and "Next" waits until it is put right.
   // A refused save is sent again a part at a time, so one wrong box never takes the good ones with it. AR_DONE(sent) redraws what a save can change.
   const ARQS = {}, AR_AGAIN = 4000, AR_BOX = { for_name: ['#arFor', 'Prepared for'], address: ['#arAddr', 'Address'], bedrooms: ['#arBed', 'Bedrooms'], floor_m2: ['#arFloor', 'Floor'], land_m2: ['#arLand', 'Land'], price_low: ['#arLow', 'From'], price_high: ['#arHigh', 'To'], suburbs: ['#arSubNew', 'Suburb'] };
+  // choices with no box of their own to mark: refused, one is kept too, holds him the same way, and goes again with his next tap
+  const AR_PICK = { left_out: 'The sales you left out', own_listing: 'Your own listings', choose_by: 'By price or floor area', floor_tol: 'Either side of the floor area', clip_id: 'The header video', review_id: 'The review' };
+  //   note: something he must read, kept until he has seen it on Set up and changed something since.
+  const AR_MOVED = 'The home was changed on another screen. Check it here, then carry on.';
   let AR_DONE = null, AR_DRAW = false;
-  const arQ = id => ARQS[id] || (ARQS[id] = { patch: {}, bad: {}, sending: null, run: null, down: false, said: '', sub: '', t: 0 }), arAny = o => !!o && Object.keys(o).length > 0;
+  const arQ = id => ARQS[id] || (ARQS[id] = { patch: {}, bad: {}, sending: null, run: null, down: false, note: '', sub: '', t: 0 }), arAny = o => !!o && Object.keys(o).length > 0;
   const arLeft = id => { const q = ARQS[id]; return !!q && (arAny(q.patch) || arAny(q.bad) || arAny(q.sending)); };   // anything of his the database hasn't got
   const arForget = id => { if (ARQS[id]) clearTimeout(ARQS[id].t); delete ARQS[id]; };
   function arSay(t, err) { const m = $('#arMsg'); if (m) { m.textContent = t; m.dataset.kind = err ? 'err' : ''; } }
@@ -12955,9 +12961,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!AR_SAVED || AR_SAVED.id !== id) return; const q = arQ(id), ad = $('#arAddr'), sn = $('#arSubNew'), typing = (ad && ad.value.trim() !== String((AR_SAVED.subject || {}).address || '').trim()) || (sn && sn.value.trim());
     if (q.down) return arSay('Not saved: no signal. It is kept here, and goes again by itself.', true);
     if (arAny(q.sending) || arAny(q.patch)) return arSay('Saving...');
-    if (arAny(q.bad)) return arSay('Not saved: ' + Object.keys(q.bad).map(k => (AR_BOX[k] || ['', 'The sales you left out'])[1] + '. ' + q.bad[k].why).join('. ') + '.', true);
-    arSay(q.said || (typing ? 'Not saved yet' : 'Saved'), !!q.said);
+    if (arAny(q.bad)) return arSay('Not saved: ' + Object.keys(q.bad).map(k => (AR_PICK[k] || AR_BOX[k][1]) + '. ' + q.bad[k].why).join('. ') + '.' + (q.note ? ' ' + q.note : ''), true);
+    arSay(q.note || (typing ? 'Not saved yet' : 'Saved'), !!q.note);
   }
+  const arShowMsg = () => { const m = $('#arMsg'); if (m) m.scrollIntoView({ block: 'center' }); };
+  const arLetGo = os => os.forEach(o => AR_ABOUT.forEach(k => { delete o[k]; }));
+  // chosen by floor area there is no price range, so nothing about one can hold him: its boxes are off the page
+  const arTidy = (q, s) => { if (s.choose_by === 'floor' && !('choose_by' in q.patch)) ['price_low', 'price_high'].forEach(k => { delete q.bad[k]; delete q.patch[k]; }); };
   function arMarks(id) {
     $$('.ar-bad[data-for]').forEach(x => x.remove()); const bad = arQ(id).bad;
     Object.keys(AR_BOX).forEach(k => { const [sel, name] = AR_BOX[k], el = $(sel); if (!el) return; const b = bad[k]; if (!b) { el.removeAttribute('aria-invalid'); el.removeAttribute('aria-describedby'); return; }
@@ -12971,10 +12981,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (AR_SAVED && AR_SAVED.id === id && AR_SAVED.ask_own) { const n = $('#arOwnNeed'); if (n) n.textContent = 'Tap Yes or No first, then carry on.'; go($('#arOwnYes')); return true; }
     return false;
   }
-  function arSave(patch, now) { const id = AR_SAVED.id, q = arQ(id); if (q.at == null) q.at = arHome(AR_SAVED); Object.keys(patch).forEach(k => { delete q.bad[k]; }); Object.assign(q.patch, patch); q.said = ''; arMarks(id); arTell(id); clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), now ? 0 : 500); }
+  function arSave(patch, now) { const id = AR_SAVED.id, q = arQ(id); if (q.at == null) q.at = arHome(AR_SAVED); Object.keys(patch).forEach(k => { delete q.bad[k]; }); Object.assign(q.patch, patch); q.note = ''; arMarks(id); arTell(id); clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), now ? 0 : 500); }
   async function arFlush(id) {
     const q = ARQS[id]; if (!q) return; clearTimeout(q.t);
-    if (q.bad.left_out) { q.patch = Object.assign({ left_out: q.bad.left_out.v }, q.patch); delete q.bad.left_out; }   // no box of its own to put right, so it is tried again
+    Object.keys(AR_PICK).forEach(k => { if (q.bad[k]) { q.patch = Object.assign({ [k]: q.bad[k].v }, q.patch); delete q.bad[k]; } });   // no box to put right, so it is tried again
     // until nothing is waiting and nothing is on its way: another tap may have started the next save while this one waited
     while (q.run || arAny(q.patch)) {
       if (!q.run) { q.sending = q.patch; q.patch = {}; q.run = arPut(q, id).finally(() => { q.run = null; }); }
@@ -12982,16 +12992,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     }
   }
   // before "Make the report" and "Update it": nothing he changed may be left out of the copy without his knowing
-  async function arReady(id) {
-    await arFlush(id); if (!arLeft(id)) return true;
-    toastOnly('Something you changed isn\'t saved yet. Put it right here first.'); await portalNav(arGo(id, 'setup')); return false;
+  async function arReady(id, b) {
+    b.disabled = true; const told = (ARQS[id] || {}).note || ''; try { await arFlush(id); } finally { b.disabled = false; }   // one tap, one copy
+    const q = arQ(id); if (AR_SAVED && AR_SAVED.id === id) arTidy(q, AR_SAVED);
+    const moved = !!q.note && q.note !== told; if (!arLeft(id) && !moved) return true;
+    if (!moved) toastOnly('Something you changed isn\'t saved yet. Put it right here first.');
+    await portalNav(arGo(id, 'setup')); arShowMsg(); return false;
   }
   // q.at: the home this screen shows. The answer to "your own listings?" and the facts are about it, so they go with it (at), and when another
   // screen has changed the home since, they are let go, the page shows the new home, and he is told
-  const AR_ABOUT = ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'], arHome = s => String((s.subject || {}).address || '').trim();
+  const AR_ABOUT = ['own_listing', 'bedrooms', 'floor_m2', 'land_m2'], arHome = s => String((s.subject || {}).address || '');   // exactly as it is kept: the database compares it so
   async function arPut(q, id) {
-    let todo = [q.sending], last = null, note = ''; const sent = {}; q.down = false; q.said = ''; arTell(id);
-    const moved = d => { last = d; q.at = arHome(d); sent.address = true; note = 'The home was changed on another screen. Check it here, then carry on.'; [q.patch, q.bad, ...todo].forEach(o => AR_ABOUT.forEach(k => { delete o[k]; })); };
+    let todo = [q.sending], last = null, note = ''; const sent = {}; q.down = false; arTell(id);
+    const moved = d => { last = d; q.at = arHome(d); sent.address = true; note = AR_MOVED; arLetGo([q.patch, q.bad, ...todo]); };
     while (todo.length) {
       const x = todo.shift(), ks = Object.keys(x); if (!ks.length) continue;
       const about = !('address' in x) && ks.some(k => AR_ABOUT.includes(k));
@@ -13005,13 +13018,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (r.error && netErr(r.error)) { q.patch = Object.assign({}, x, ...todo, q.patch); q.down = true; break; }
       if (ks.length > 1) { todo = ks.sort((a, b) => (b === 'address') - (a === 'address')).map(k => ({ [k]: x[k] })); continue; }   // the address first: the home's facts are its own
       const k = ks[0], why = String(arErrText(r.error)).replace(/\.\s*$/, ''); if (k in q.patch) continue;   // typed over since: that one is on its way
-      if (k === 'left_out') q.bad[k] = { v: x[k], why: 'Tap the button below to try again' };
-      else if (AR_BOX[k]) q.bad[k] = { v: k === 'suburbs' ? q.sub : x[k], why }; else q.said = why + '.';
+      q.bad[k] = AR_PICK[k] ? { v: x[k], why: /^That (clip|review) /.test(why) ? why : 'Tap the button below to try again' } : { v: k === 'suburbs' ? q.sub : x[k], why };
     }
-    if (note) { q.said = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
+    if (last) arTidy(q, last);
+    if (note) { q.note = note; const a = document.activeElement; if (a && a.closest('#arSetup')) { AR_DRAW = true; try { a.blur(); } finally { AR_DRAW = false; } } }   // what was in his box was about the last home
     q.sending = null; if (q.down) { clearTimeout(q.t); q.t = setTimeout(() => arFlush(id), AR_AGAIN); }
     if (!AR_SAVED || AR_SAVED.id !== id) return;
-    if (last) AR_SAVED = last; if (AR_DONE && (last || q.said)) AR_DONE(sent);
+    if (last) AR_SAVED = last; if (AR_DONE && last) AR_DONE(sent);
     arMarks(id); arTell(id);
   }
   // a redraw that keeps his place: the box he is in, its words and his cursor (AR_DRAW: a box taken off the page by it is not one he has left)
@@ -13044,7 +13057,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <div class="ar-facts"><div><label class="f" for="arBed">Bedrooms</label><input type="text" inputmode="numeric" id="arBed" maxlength="2" value="${esc(box('bedrooms', arFig(x.bedrooms)))}" data-nodirty></div><div><label class="f" for="arFloor">Floor m²</label><input type="text" inputmode="decimal" id="arFloor" maxlength="8" value="${esc(box('floor_m2', arFig(x.floor_m2)))}" data-nodirty></div><div><label class="f" for="arLand">Land m²</label><input type="text" inputmode="decimal" id="arLand" maxlength="12" value="${esc(box('land_m2', arFig(x.land_m2)))}" data-nodirty></div></div>
           <p class="small" style="margin:6px 0 0">Each sale is set beside these.${okId(s.property_id) ? ' One you fill in that the property file is missing is saved there too when you make the report.' : ''}</p>
           ${b && x.address ? `<div class="ar-own" id="arOwnQ"><p class="f" id="arOwnL">Is this one of your own listings?</p>${s.looks_like ? `<p class="small" style="margin:0 0 6px">This looks like your listing at <strong translate="no">${esc(s.looks_like)}</strong>.</p>` : ''}
-            <div class="chip-row" role="radiogroup" aria-labelledby="arOwnL">${[['Yes', true], ['No', false]].map(([t, v]) => `<label class="chip"><input type="radio" name="arOwn" id="arOwn${t}" value="${v}"${s.own_listing === v ? ' checked' : ''}${s.own_found ? ' disabled' : ''}>${t}</label>`).join('')}</div><p class="small ar-bad" id="arOwnNeed" role="status"></p>
+            <div class="chip-row" role="radiogroup" aria-labelledby="arOwnL">${[['Yes', true], ['No', false]].map(([t, v]) => `<label class="chip"><input type="radio" name="arOwn" id="arOwn${t}" value="${v}"${box('own_listing', s.own_listing) === v ? ' checked' : ''}${s.own_found ? ' disabled' : ''}>${t}</label>`).join('')}</div><p class="small ar-bad" id="arOwnNeed" role="status"></p>
             ${s.own_listing ? `<p class="small" style="margin:6px 0 0">${s.own_found ? 'It is in your property files as a listing. ' : ''}The sales are chosen by floor area, never by price, and the page says you act for the sellers.</p>` : ''}</div>` : ''}</section>
         <section class="card tight"><h2>Suburbs</h2>
           <div class="chip-row" id="arSubs">${units.map((u, i) => `<span class="chip ar-sub">${i ? `<button type="button" class="ar-x" data-armain="${i}" aria-label="Make ${esc(u.name)} the main one">${esc(u.name)}</button>` : `<span><strong>${esc(u.name)}</strong> (main)</span>`}<button type="button" class="ar-x" data-arsuboff="${i}" aria-label="Take ${esc(u.name)} off">×</button></span>`).join('')}</div>
@@ -13052,8 +13065,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           <datalist id="arSubList">${((AR_SUBS || {}).suburbs || []).map(q => `<option value="${esc(q.name)}">${esc(arN(q.sold, 'sale', 'sales'))}</option>`).join('')}</datalist>
           ${units.length > 1 ? '<p class="small" style="margin:6px 0 0">Tap a name to make it the main one. Every sale in all of them is in the chart and the full list.</p>' : ''}</section>
         <section class="card tight"><h2>Which sales get photo tiles</h2>
-          ${b && !s.own_listing ? `<div class="chip-row" role="radiogroup" aria-label="Choose by">${[['price', 'By price'], ['floor', 'By floor area']].map(([k, t]) => `<label class="chip"><input type="radio" name="arBy" value="${k}"${s.choose_by === k ? ' checked' : ''}>${t}</label>`).join('')}</div>` : ''}
-          ${s.choose_by === 'floor' ? `<div class="chip-row" role="radiogroup" aria-label="Either side of the home's floor area">${[10, 20, 30, 40].map(k => `<label class="chip"><input type="radio" name="arTol" value="${k}"${+s.floor_tol === k ? ' checked' : ''}>${k}%</label>`).join('')}</div><p class="small" style="margin:6px 0 0">Either side of the home's own floor area.</p>`
+          ${b && !s.own_listing ? `<div class="chip-row" role="radiogroup" aria-label="Choose by">${[['price', 'By price'], ['floor', 'By floor area']].map(([k, t]) => `<label class="chip"><input type="radio" name="arBy" value="${k}"${box('choose_by', s.choose_by) === k ? ' checked' : ''}>${t}</label>`).join('')}</div>` : ''}
+          ${s.choose_by === 'floor' ? `<div class="chip-row" role="radiogroup" aria-label="Either side of the home's floor area">${[10, 20, 30, 40].map(k => `<label class="chip"><input type="radio" name="arTol" value="${k}"${+box('floor_tol', s.floor_tol) === k ? ' checked' : ''}>${k}%</label>`).join('')}</div><p class="small" style="margin:6px 0 0">Either side of the home's own floor area.</p>`
           : `<div class="row2"><div><label class="f" for="arLow">From ($)</label><input type="text" inputmode="numeric" id="arLow" maxlength="12" value="${esc(box('price_low', arFig(s.price_low)))}" data-nodirty autocomplete="off"></div><div><label class="f" for="arHigh">To ($)</label><input type="text" inputmode="numeric" id="arHigh" maxlength="12" value="${esc(box('price_high', arFig(s.price_high)))}" data-nodirty autocomplete="off"></div></div>${b ? `<div class="toolbar" style="margin:8px 0 0"><button class="btn ghost" type="button" id="arWiden"${s.price_low == null || s.price_high == null ? ' disabled' : ''}>Widen 10% each side</button></div>` : ''}`}
           <p class="small" id="arCount" role="status" style="margin:10px 0 0">${arCountHTML(s)}</p></section>
         <details class="pfold" id="arLook"><summary><span class="pfold-t">Header video and review</span><small class="pfold-f">${esc([(lib.find(c => c.id === clip) || {}).title, rev ? rev.reviewer : ''].filter(Boolean).join(' · ') || 'None yet')}</small></summary><div class="pfold-b">
@@ -13092,17 +13105,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!n || !okId(n.id)) { const e = leadCall.last; arKeep(draw); return arSay(arErrText(e), true); }   // the other kind is its own draft; this one, never made, goes
         try { if (n.id !== old) { arForget(old); await sb.rpc('agent_area_report_discard', { p_id: old }); } } catch (_) { }
         if (CUR !== here) return; AR_SAVED = n; setAddr(arGo(n.id, 'setup'), 'replace'); arSetup(); }));
-      $('#arNext').addEventListener('click', async () => { if ($('#arSubNew').value.trim() && !q.bad.suburbs) await addSub(); const told = q.said; await arFlush(id); if (CUR !== here || arHalt(id)) return;
-        if (q.said && q.said !== told) { const m = $('#arMsg'); if (m) m.scrollIntoView({ block: 'center' }); return; }   // something he has just been told: he reads it before going on
+      $('#arNext').addEventListener('click', async () => { if ($('#arSubNew').value.trim() && !q.bad.suburbs) await addSub(); const told = q.note; await arFlush(id); if (CUR !== here || arHalt(id)) return;
+        if (q.note && q.note !== told) return arShowMsg();   // something he has just been told: he reads it before going on
         portalNav(arGo(id, 'sales')); });
       const bin = $('#arBin'); if (bin) bin.addEventListener('click', async () => { if (bin.dataset.sure !== '1') { bin.dataset.sure = '1'; bin.textContent = 'Tap again to throw it away'; return; } await arFlush(id); if (await leadCall(bin, 'agent_area_report_discard', { p_id: id })) { arForget(id); AR_SAVED = null; toastOnly('Draft thrown away.'); portalNav('area-reports'); } });
     };
     let need = false; const sig = () => JSON.stringify([AR_SAVED.own_listing, AR_SAVED.own_found, AR_SAVED.looks_like, AR_SAVED.choose_by]); let shown = sig();
     AR_DONE = p => { if (CUR !== here || !$('#arSetup')) return; const open = $$('#arSetup details[open]').map(x => x.id);
-      need = need || !!q.said || shown !== sig() || ['address', 'suburbs', 'own_listing', 'choose_by', 'review_id', 'clip_id'].some(k => k in p);
+      need = need || shown !== sig() || ['address', 'suburbs', 'own_listing', 'choose_by', 'review_id', 'clip_id'].some(k => k in p);
       if (need && !arAny(q.patch)) { need = false; shown = sig(); /* never while something he has just typed is still to be saved */ arKeep(draw); open.forEach(k => { const f = document.getElementById(k); if (f) f.open = true; }); }
       else { $('#arCount').innerHTML = arCountHTML(AR_SAVED); const w = $('#arWiden'); if (w) w.disabled = AR_SAVED.price_low == null || AR_SAVED.price_high == null; } };
-    draw(); top(); if (arLeft(id)) { arMarks(id); arTell(id); }
+    draw(); top(); if (arLeft(id) || q.note) { arMarks(id); arTell(id); }
     // the clips' pictures come after the page, so he never waits for them
     if (lib.length) hlClipUrls(lib.map(c => c.id)).then(u => { AR_LIB = u; const el = $('#arClips'); if (CUR === here && el) { const on = ($('input[name="arClip"]:checked', el) || {}).value; el.innerHTML = hlPickerHTML(lib, u, { clip: on }, 'arClip', ''); } });
   }
@@ -13145,7 +13158,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (d) { if (!$('#arCss')) { const st = document.createElement('style'); st.id = 'arCss'; st.textContent = window.AREA.css; document.head.appendChild(st); }
       const el = $('#arPreview .arp'); el.innerHTML = window.AREA.html(d.content, { header: hd, logos: { light: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-light.png', dark: 'https://packages.dunnerstunner.co.nz/onboarding/src/logo-dark.png' }, pub: SB_URL + '/storage/v1/object/public/site-public/' });
       window.AREA.wire(el, d.content, { photos: async tiles => { const ph = d.photos || {}, u = await slPhotoUrls(tiles.flatMap(i => ph[i] || [])); return Object.fromEntries(tiles.map(i => [i, (ph[i] || []).map(p => u[p]).filter(Boolean)])); } }); }
-    $$('[data-armakeit]').forEach(b => b.addEventListener('click', async () => { if (!await arReady(id)) return; const n = await leadCall(b, 'agent_area_report_make', { p_id: id }, 'Making it...'); if (n && okId(n.id)) { AR_SAVED = n; toastOnly(made ? 'Updated. Same link, new sales.' : 'Made. It is ready to send.'); portalNav(arGo(id)); } }));
+    $$('[data-armakeit]').forEach(b => b.addEventListener('click', async () => { if (!await arReady(id, b)) return; const n = await leadCall(b, 'agent_area_report_make', { p_id: id }, 'Making it...'); if (n && okId(n.id)) { AR_SAVED = n; toastOnly(made ? 'Updated. Same link, new sales.' : 'Made. It is ready to send.'); portalNav(arGo(id)); } }));
     top();
   }
 
@@ -13157,7 +13170,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const mail = hi + `\n\nHere's the area report I made for you: a year of property sales in ${where}.\n\n${s.link}\n\nAny questions, just reply or give me a call.\n`;
     const shown = String(s.link || '').replace(/^https:\/\//, '');
     main().innerHTML = `<div class="view-pad ar-page" id="arSend" data-nodirty>${arHead(s, '', s.sent_at ? 'Area report' : 'Ready to send')}
-      ${s.own_listing && s.copy_by === 'price' ? '<div class="card warnc tight" id="arNowOwn"><p class="small" style="margin:0">This home is now one of your own listings, and the copy they have was chosen by price. Tap "Update it" to choose by floor area, or turn the link off.</p></div>' : ''}
+      ${s.price_own ? '<div class="card warnc tight" id="arNowOwn"><p class="small" style="margin:0">This home is now one of your own listings, and the copy they have was chosen by price. Tap "Update it" to choose by floor area, or turn the link off.</p></div>' : ''}
       <section class="card tight"><h2>Their link</h2>
         ${off ? '<p class="small" id="arIsOff">This link is off. It opens nothing.</p><div class="toolbar"><button class="btn primary" type="button" id="arOn">Turn it on again</button></div>'
         : `<p class="ar-url" id="arUrl" translate="no">${esc(shown)}</p><div class="toolbar"><button class="btn primary" type="button" id="arCopy">Copy the link</button>${p.mobile ? `<a class="btn ghost" id="arText" href="${esc('sms:' + nzIntl(p.mobile) + '?&body=' + encodeURIComponent(sms))}">Open a text to ${esc(first || 'them')}</a>` : ''}${p.email ? `<a class="btn ghost" id="arMail" href="${esc('mailto:' + encodeURIComponent(p.email).replace(/%40/g, '@') + '?subject=' + encodeURIComponent('A year of property sales in ' + where) + '&body=' + encodeURIComponent(mail))}">Draft an email</a>` : ''}</div>
@@ -13173,7 +13186,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     [['#arText', 'text'], ['#arMail', 'email']].forEach(([q, k]) => { const a = $(q); if (a) a.addEventListener('click', () => how(k)); });
     go('#arSent', 'agent_area_report_sent', () => ({ p_id: id, p_how: ($('input[name="arHow"]:checked') || {}).value || 'link', p_on: true }), 'Saving...', 'Marked as sent.');
     go('#arUnsent', 'agent_area_report_sent', () => ({ p_id: id, p_how: null, p_on: false }), 'Saving...', 'Taken back. It is ready to send.');
-    go('#arUpdate', 'agent_area_report_make', async () => await arReady(id) ? { p_id: id } : null, 'Updating...', 'Updated. Same link, new sales.');
+    go('#arUpdate', 'agent_area_report_make', async b => await arReady(id, b) ? { p_id: id } : null, 'Updating...', 'Updated. Same link, new sales.');
     go('#arOff', 'agent_area_report_link', b => { if (b.dataset.sure === '1') return { p_id: id, p_on: false }; b.dataset.sure = '1'; b.textContent = 'Tap again to turn it off'; return null; }, 'Saving...', 'The link is off.');
     go('#arOn', 'agent_area_report_link', () => ({ p_id: id, p_on: true }), 'Saving...', 'The link is on again.');
     top();

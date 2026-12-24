@@ -275,7 +275,7 @@ begin
     begin
       if p_lead is not null then perform 1 from public.leads where id = p_lead for no key update nowait; end if;
       if p_contact is not null then perform 1 from public.crm_contacts where id = p_contact for no key update nowait; end if;
-      if p_contact is not null and p_undo is not null then perform 1 from public.area_reports y where y.sent_prev = p_undo and public.person_kept(y.contact_id) = p_contact for update nowait; end if;
+      if p_contact is not null and p_undo is not null then perform 1 from public.area_reports y where y.sent_at is not null and public.person_kept(y.contact_id) = p_contact order by y.id for update nowait; end if;
       if p_property is not null and p_facts then perform 1 from public.properties where id = p_property for update nowait;
       elsif p_property is not null then perform 1 from public.properties where id = p_property for key share nowait; end if;
       return;
@@ -297,10 +297,11 @@ create function public.area_report_brief(r public.area_reports, p_since integer)
   select jsonb_build_object('id', r.id, 'kind', r.kind, 'status', r.status, 'for_name', r.for_name, 'contact_id', public.person_kept(r.contact_id), 'lead_id', r.lead_id, 'property_id', r.property_id,
     'started_from', r.started_from, 'address', coalesce(r.subject->>'address', ''), 'suburb', coalesce(public.area_report_units(r.suburbs)->0->>'name', ''), 'own_listing', r.own_listing, 'sent_at', r.sent_at, 'sent_how', r.sent_how,
     'created_at', r.created_at, 'made_at', c.made_at, 'version', c.version, 'changed', c.made_at is not null and r.changed_at > c.made_at, 'since', p_since,
-    'price_own', coalesce(r.kind = 'buyer' and r.status <> 'off' and c.by_ = 'price', false) and public.area_report_own(r.property_id, r.subject->>'address'),
+    'price_own', coalesce(r.kind = 'buyer' and r.status <> 'off' and c.by_ = 'price', false) and (public.area_report_own(null, c.adr)
+      or (c.adr = public.ap_suburb_name(r.subject->>'address') and (coalesce(r.own_listing, false) or public.area_report_own(r.property_id, r.subject->>'address')))),
     'visits', (select count(*) from public.area_report_visits v where v.report_id = r.id), 'last_visit', (select max(v.at) from public.area_report_visits v where v.report_id = r.id),
     'prospective_seller_at', (select l.prospective_seller_at from public.leads l where l.id = r.lead_id))
-  from (select 1) one left join lateral (select x.made_at, x.version, x.content->>'choose_by' by_ from public.area_report_copies x where x.report_id = r.id order by x.version desc limit 1) c on true
+  from (select 1) one left join lateral (select x.made_at, x.version, x.content->>'choose_by' by_, coalesce(x.content->'subject'->>'address', '') adr from public.area_report_copies x where x.report_id = r.id order by x.version desc limit 1) c on true
 $$;
 create function public.area_report_state(p_id uuid) returns jsonb language plpgsql stable security definer set search_path = public as $$
 declare r public.area_reports; cid uuid; ls jsonb; n int; found_ boolean;
@@ -386,7 +387,7 @@ declare r public.area_reports; o public.area_reports; k text; v text; n numeric;
 begin
   r := public.area_report_hold(p_id); o := r;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
-  if p ? 'at' and not p ? 'address' and (p ? 'own_listing' or p ? 'bedrooms' or p ? 'floor_m2' or p ? 'land_m2') and btrim(coalesce(p->>'at', '')) is distinct from btrim(coalesce(r.subject->>'address', '')) then
+  if p ? 'at' and not p ? 'address' and (p ? 'own_listing' or p ? 'bedrooms' or p ? 'floor_m2' or p ? 'land_m2') and coalesce(p->>'at', '') is distinct from coalesce(r.subject->>'address', '') then
     raise exception 'The home was changed on another screen. Check it here, then carry on';
   end if;
   if p ? 'for_name' then r.for_name := public.lead_text(p, 'for_name', 120); end if;
@@ -533,6 +534,8 @@ end $$;
 create function public.agent_area_report_sent(p_id uuid, p_how text, p_on boolean default true) returns jsonb language plpgsql security definer set search_path = public as $$
 declare r public.area_reports; cid uuid; t uuid; at_ timestamptz; wasc timestamptz;
 begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  perform pg_advisory_xact_lock(hashtextextended('area_report_person:' || coalesce(public.person_kept((select z.contact_id from public.area_reports z where z.id = p_id))::text, p_id::text), 0));
   r := public.area_report_hold(p_id);
   cid := public.person_kept(r.contact_id);
   if p_on then
@@ -559,9 +562,10 @@ begin
     update public.area_reports set status = case when status = 'sent' then 'ready' else status end, sent_at = null, sent_how = null, sent_touch = null, sent_prev = null where id = r.id;
     if r.sent_touch is not null then delete from public.crm_communications where id = r.sent_touch and source = 'area_report'; end if;
     if cid is not null then
-      update public.crm_contacts set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and y.sent_at < r.sent_at and public.person_kept(y.contact_id) = cid))
+      update public.crm_contacts set last_contacted_at = greatest(r.sent_prev, (select max(y.sent_at) from public.area_reports y where y.id <> r.id and public.person_kept(y.contact_id) = cid))
        where id = cid and last_contacted_at = r.sent_at;
-      update public.area_reports y set sent_prev = r.sent_prev where y.sent_prev = r.sent_at and y.id <> r.id and y.sent_at is not null and public.person_kept(y.contact_id) = cid;
+      update public.area_reports y set sent_prev = case when y.sent_prev = r.sent_at then r.sent_prev else greatest(y.sent_prev, r.sent_prev) end
+       where y.id <> r.id and y.sent_at is not null and (y.sent_prev = r.sent_at or y.sent_at > r.sent_prev) and public.person_kept(y.contact_id) = cid;
     end if;
   end if;
   if r.lead_id is not null and r.kind = 'seller' then perform public.area_report_mark(r.lead_id); end if;
@@ -911,6 +915,13 @@ grant execute on function public.area_report_public_open(text, text), public.are
   update public.crm_contacts set archived_at = now(), custom = custom || jsonb_build_object('joined_to', c5) where id = c6; perform public.agent_area_report_sent(r5, null, false);
   insert into rb_ck (what, ok) select 'joined after two sends, the later taken back: the last contact is the earlier', z.last_contacted_at = w.sent_at from public.crm_contacts z, public.area_reports w where z.id = c5 and w.id = r6;
   perform public.agent_area_report_sent(r6, null, false); insert into rb_ck (what, ok) select 'and both taken back: none', z.last_contacted_at is null from public.crm_contacts z where z.id = c5;
+  -- and the other ways round: a send to the one since joined still stands after the kept one's is taken back; the contact before both is never lost
+  update public.crm_contacts set archived_at = null, custom = custom - 'joined_to' where id = c6; perform public.agent_area_report_sent(r5, 'link'); perform public.agent_area_report_sent(r6, 'link');
+  update public.crm_contacts set archived_at = now(), custom = custom || jsonb_build_object('joined_to', c5) where id = c6; perform public.agent_area_report_sent(r5, null, false);
+  insert into rb_ck (what, ok) select 'the later send, to the one joined, still stands: its time', z.last_contacted_at = w.sent_at from public.crm_contacts z, public.area_reports w where z.id = c5 and w.id = r6; perform public.agent_area_report_sent(r6, null, false);
+  update public.crm_contacts set archived_at = null, custom = custom - 'joined_to' where id = c6; update public.crm_contacts set last_contacted_at = case when id = c5 then t0 end where id in (c5, c6); perform public.agent_area_report_sent(r6, 'link');
+  update public.crm_contacts set archived_at = now(), custom = custom || jsonb_build_object('joined_to', c5) where id = c6; perform public.agent_area_report_sent(r5, 'link'); perform public.agent_area_report_sent(r5, null, false); perform public.agent_area_report_sent(r6, null, false);
+  insert into rb_ck (what, ok) select 'both taken back: the real contact before them is kept', z.last_contacted_at = t0 from public.crm_contacts z where z.id = c5;
   -- a figure put right in the report is put right on the property, only where this report put it there and nobody has changed it since
   insert into public.properties (address) values ('42 Rbkeys Road, Rbkeys') returning id into p5; r5 := (public.agent_area_report_new(jsonb_build_object('from', 'property', 'id', p5))->>'id')::uuid;
   perform public.agent_area_report_save(r5, '{"suburbs":["Rbkeys"],"price_low":"1","price_high":"900000","floor_m2":"12","land_m2":"60"}'); perform public.agent_area_report_make(r5); perform public.agent_area_report_save(r5, '{"floor_m2":"125"}'); perform public.agent_area_report_make(r5);
@@ -920,11 +931,14 @@ grant execute on function public.area_report_public_open(text, text), public.are
   perform public.agent_area_report_save(r6, '{"address":"5 Rbfirst Road, Rbkeys"}'); perform public.agent_area_report_save(r6, '{"address":"20 Rbowner Rd","suburbs":["Rbkeys"]}'); n := 0;
   foreach q in array array['{"at":"5 Rbfirst Road, Rbkeys","own_listing":false}', '{"at":"5 Rbfirst Road, Rbkeys","floor_m2":"77","for_name":"Rb Wrong"}', '{"at":null,"own_listing":false}'] loop begin perform public.agent_area_report_save(r6, q::jsonb); exception when others then if sqlerrm like 'The home was changed on another screen%' then n := n + 1; end if; end; end loop;
   insert into rb_ck (what, ok) select 'the home changed on another screen: refused, whole', n = 3 and z.own_listing is null and z.for_name <> 'Rb Wrong' and not z.subject ? 'floor_m2' from public.area_reports z where z.id = r6;
-  j := public.agent_area_report_save(r6, '{"at":" 20 Rbowner Rd ","own_listing":false,"floor_m2":"77"}'); insert into rb_ck (what, ok) values ('about the home it shows: saved', j->'own_listing' = 'false' and (j->'subject'->>'floor_m2')::int = 77);
+  j := public.agent_area_report_save(r6, '{"at":"20 Rbowner Rd","own_listing":false,"floor_m2":"77"}'); insert into rb_ck (what, ok) values ('about the home it shows: saved', j->'own_listing' = 'false' and (j->'subject'->>'floor_m2')::int = 77);
   -- a price copy still on its link when the home becomes his listing: the list says so, until it is updated or the link is off
   perform public.agent_area_report_save(r6, '{"address":"43 Rbkeys Road, Rbkeys","floor_m2":"100","choose_by":"price","price_low":"1","price_high":"900000"}'); perform public.agent_area_report_save(r6, '{"own_listing":false}'); perform public.agent_area_report_make(r6);
   select e into j from jsonb_array_elements(public.agent_area_reports()) e where e->>'id' = r6::text; insert into public.properties (address, stage) values ('43 Rbkeys Road, Rbkeys', 'live'); select e into j2 from jsonb_array_elements(public.agent_area_reports()) e where e->>'id' = r6::text;
   insert into rb_ck (what, ok) values ('a price copy of what is now his listing is marked on the list', j->'price_own' = 'false' and j2->'price_own' = 'true');
+  perform public.agent_area_report_save(r6, '{"address":"44 Rbkeys Road, Rbkeys"}'); perform public.agent_area_report_save(r6, '{"own_listing":false,"floor_m2":"100"}');
+  insert into rb_ck (what, ok) select 'and marked by the home in the copy, whatever he has chosen since', (e->>'price_own')::boolean from jsonb_array_elements(public.agent_area_reports()) e where e->>'id' = r6::text;
+  perform public.agent_area_report_make(r6); perform public.agent_area_report_save(r6, '{"own_listing":true}'); insert into rb_ck (what, ok) select 'and when he says Yes himself', (e->>'price_own')::boolean from jsonb_array_elements(public.agent_area_reports()) e where e->>'id' = r6::text;
   perform public.agent_area_report_link(r6, false); select e into j from jsonb_array_elements(public.agent_area_reports()) e where e->>'id' = r6::text; perform public.agent_area_report_link(r6, true); perform public.agent_area_report_make(r6); select e into j2 from jsonb_array_elements(public.agent_area_reports()) e where e->>'id' = r6::text;
   insert into rb_ck (what, ok) values ('not once the link is off, nor once it is updated', j->'price_own' = 'false' and j2->'price_own' = 'false');
 
