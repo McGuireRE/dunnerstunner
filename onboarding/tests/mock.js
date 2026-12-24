@@ -1423,6 +1423,10 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   if(name==='agent_appraisal_photo_add'){ const r=photoAdd(a||{});   // 080. mockLoseReply = its name: filed, but the answer is lost on the way back (clears itself)
     try{ if(localStorage.getItem('mockLoseReply')===name&&!offline()){ localStorage.removeItem('mockLoseReply'); return r.then(()=>({data:null,error:{message:'Failed to fetch'}})); } }catch(_){}
     return r; }
+  if(['agent_photo_order_save','agent_photos_do','agent_appraisal_photo_order','agent_appraisal_photos_remove'].includes(name)){   // 080: mockLoseReply as above; mockHomeDelay = ms: the answer comes late; mockHomeFail = a message: refused with it
+    let lose=false, dl=0, no=''; try{ lose=localStorage.getItem('mockLoseReply')===name; dl=+localStorage.getItem('mockHomeDelay')||0; no=localStorage.getItem('mockHomeFail')||''; }catch(_){}
+    const go=()=>{ if(no) return bad(no); const r=homeRpc(name,a||{}); if(lose&&!offline()){ localStorage.removeItem('mockLoseReply'); return r.then(()=>({data:null,error:{message:'Failed to fetch'}})); } return r; };
+    return dl?new Promise(r=>setTimeout(()=>go().then(r),dl)):go(); }
   // 063: agent_repo_add_person goes with the store's other functions
 if(['agent_repo_add','agent_repo_add_person','agent_repo_set','agent_repo_share','agent_repo_archive','vendor_repo_list','agent_property_export'].includes(name)) return repoRpc(name,a); if(localStorage.getItem('trHang')==='1'&&['get_translations','set_my_language'].includes(name)) return new Promise(()=>{}); const before=new Map((DB.agreements||[]).map(x=>[x.id,JSON.parse(JSON.stringify(x))]));
   // mockSaveDelay = ms: the inspection save answers late, as on a slow connection (the work is done when the answer arrives)
@@ -1494,7 +1498,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
   const w=apprWording([a.p_sections,a.p_fields,a.p_setup,a.p_title,a.p_prepared_for]); if(w) return bad(w);
   if(a.p_fields&&'ranges' in a.p_fields){ if(!Array.isArray(a.p_fields.ranges)) return bad('Each range needs a low and a high figure'); for(const x of a.p_fields.ranges){ if(!isObj_(x)||typeof x.low!=='number'||typeof x.high!=='number'||!(x.low>0)||!(x.high>0)) return bad('Each range needs a low and a high figure'); if(x.low>=x.high) return bad('The low figure must be below the high figure ('+(x.option||x.key||'a range')+')'); } }
   const c=v=>JSON.parse(JSON.stringify(v));
-  if(a.p_setup!=null) r.setup=c(a.p_setup); if(a.p_fields!=null) r.fields=c(a.p_fields); if(a.p_sections!=null) r.sections=c(a.p_sections);
+  if(a.p_setup!=null) r.setup=c(a.p_setup); if(a.p_fields!=null) r.fields=c(a.p_fields); if(a.p_sections!=null) r.sections=c(a.p_sections); if(a.p_setup!=null||a.p_sections!=null) avSort(r);   // 080
   if(a.p_title!=null) r.title=a.p_title; if(a.p_prepared_for!=null) r.prepared_for=a.p_prepared_for; if(a.p_private_notes!=null) r.private_notes=a.p_private_notes; if(a.p_status!=null) r.status=a.p_status;
   r.prepared_on=r.prepared_on||new Date().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'}); r.updated_at=now(); save(); return ok(c(r)); }
 // ── migration 034 (LW3 phase C): comparables, photos, the never-mix list and the market store, mirroring the database ──
@@ -1520,8 +1524,9 @@ const avSent=id=>(DB.appraisal_views||[]).some(v=>v.id===id&&v.status==='sent');
 function avGuard(op,payload,rows){ const list=Array.isArray(payload)?payload:[payload];
   if(op==='update'){ rows.forEach(r=>{ if(r.status==='sent') throw new Error(SENT_MSG); const n=Object.assign({},r,payload);
     if(n.status==='sent'&&localStorage.getItem('mockSendFlag')!=='1') throw new Error('An appraisal is marked sent only by sending it');
-    if(['title','sections','fields','setup','prepared_for','address'].some(k=>k in payload&&!same(payload[k],r[k]))){ const w=apprWording([n.title,n.sections,n.fields,n.setup,n.prepared_for||'',n.address||'']); if(w) throw new Error(w); } }); return; }
-  list.forEach(n=>{ if(n.status==='sent'&&localStorage.getItem('mockSendFlag')!=='1') throw new Error('An appraisal is marked sent only by sending it'); const w=apprWording([n.title||'',n.sections||[],n.fields||{},n.setup||{},n.prepared_for||'',n.address||'']); if(w) throw new Error(w); }); }
+    if(['title','sections','fields','setup','prepared_for','address'].some(k=>k in payload&&!same(payload[k],r[k]))){ const w=apprWording([n.title,n.sections,n.fields,n.setup,n.prepared_for||'',n.address||'']); if(w) throw new Error(w); }
+      if(rows.length===1&&('setup' in payload||'sections' in payload)){ const x=avSorted(r.property_id,n.setup,n.sections); if('setup' in payload) payload.setup=x.setup; if('sections' in payload) payload.sections=x.sections; } }); return; }   // 080: the trigger
+  list.forEach(n=>{ avSort(n); if(n.status==='sent'&&localStorage.getItem('mockSendFlag')!=='1') throw new Error('An appraisal is marked sent only by sending it'); const w=apprWording([n.title||'',n.sections||[],n.fields||{},n.setup||{},n.prepared_for||'',n.address||'']); if(w) throw new Error(w); }); }
 // 080 (guard_appraisal_media): a photo's preview sits beside it under the photo's own name, is in storage and is a JPEG
 function amThumb(n){ if(!n.thumb_path) return; if(n.thumb_path!==String(n.path).replace(/\.[^./]*$/,'')+'.thumb.jpg') throw new Error('A preview is stored beside its photo');
   const o=SO()[n.thumb_path]; if(!o||o.bucket!==AMB||o.mime!=='image/jpeg') throw new Error("The preview isn't in storage yet. Try again"); }
@@ -2623,7 +2628,7 @@ function apRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
       // the draft never names the sent version's header or video; setup.copyPending lists what is still to copy
       const su=c(r.setup||{}); if(su.headerOpt&&typeof su.headerOpt==='object') delete su.headerOpt.asset; const introWas=su.intro; delete su.intro; delete su.copyPending;
       const n={id:uid(),property_id:r.property_id,title:r.title,address:r.address,prepared_for:r.prepared_for,prepared_on:null,status:'draft',sections:c(r.sections||[]).filter(s=>!(s&&(s.type==='intro'||(s.type==='header'&&s.src==='asset')))),fields:c(r.fields),setup:su,kind:r.kind,private_notes:r.private_notes,created_by:me.email,created_at:now(),updated_at:now()};
-      DB.appraisal_views.push(n); APV().push({appraisal_id:n.id,previous_id:r.id,chain_id:chain,made_by:me.email,made_at:now()});
+      avSort(n); DB.appraisal_views.push(n); APV().push({appraisal_id:n.id,previous_id:r.id,chain_id:chain,made_by:me.email,made_at:now()});
       const map=[]; (DB.appraisal_comps||[]).filter(x=>x.appraisal_id===r.id).sort((a,b)=>(a.position||0)-(b.position||0)).forEach(x=>{ const y=Object.assign(c(x),{id:uid(),appraisal_id:n.id,created_at:now(),updated_at:now(),created_by:me.email}); fsCompHook(y,null); DB.appraisal_comps.push(y); map.push({from:x.id,to:y.id}); });
       const media=(DB.appraisal_media||[]).filter(m=>m.appraisal_id===r.id&&m.comp_id).sort((a,b)=>(a.position||0)-(b.position||0)).map(m=>({from:m.path,comp:(map.find(z=>z.from===m.comp_id)||{}).to}));
       const hs=(r.setup||{}).headerOpt||{}, is=(r.setup||{}).intro||{};
@@ -3542,9 +3547,60 @@ function personKept(cid){ let cur=cid; for(let i=0;i<8;i++){ const c=CT().find(x
 // lead_card_fits(): may this item be this goal's card picture now?
 function leadCardFits(l,id){ const d=id&&PD().find(x=>x.id===id); if(!l||!d||d.archived_at||!d.thumb_path||!['Photo','Post or listing screenshot'].includes(d.kind)) return false;
   return (l.kind==='seller'&&!!d.property_id&&d.property_id===l.property_id)||(l.kind==='buyer'&&!!d.contact_id&&(d.contact_id===l.contact_id||(DB.lead_people||[]).some(x=>x.lead_id===l.id&&x.contact_id===d.contact_id))); }
+// 080: a home's one photo order. PHOTO_ORDER is app.photo_order: only agent_photo_order_save turns it on, and nothing else gives a photo a place
+let PHOTO_ORDER=false; const PLACE_MSG="A home's photos are put in order together";
+const uCmp=(a,b)=>a<b?-1:a>b?1:0, pdMs=d=>Date.parse(d.taken_at||d.created_at)||0;
+const homeSort=(a,b)=>((a.position??Infinity)===(b.position??Infinity)?0:(a.position??Infinity)-(b.position??Infinity))||pdMs(a)-pdMs(b)||(Date.parse(a.created_at)||0)-(Date.parse(b.created_at)||0)||uCmp(a.id,b.id);
+const homeOrd=pid=>PD().filter(d=>d.property_id===pid&&d.kind==='Photo'&&d.source!=='generated').sort(homeSort);   // home_photo_order (the removed ones among them)
+// home_photos_sorted: exactly the same members; one no longer a photo of the home last; a home with no order set leaves the list as it is
+function homeSorted(pid,list){ if(!pid||!Array.isArray(list)||list.length<2) return list; const L=homeOrd(pid); if(!L.some(d=>!d.archived_at&&d.position!=null)) return list;
+  const at=new Map(L.map((d,i)=>[d.id,i])); return list.map((v,i)=>[v,i]).sort((a,b)=>(at.get(a[0])??1e9)-(at.get(b[0])??1e9)||a[1]-b[1]).map(x=>x[0]); }
+// the trigger appraisal_photo_order: whatever writes an unsent appraisal's set-up or sections keeps its photos in the home's order
+function avSorted(pid,setup,sections){ const c=v=>v==null?v:JSON.parse(JSON.stringify(v)), st=c(setup), se=c(sections);
+  if(st&&st.home&&Array.isArray(st.home.photos)) st.home.photos=homeSorted(pid,st.home.photos);
+  if(Array.isArray(se)) se.forEach(s=>{ if(s&&s.type==='home'&&Array.isArray(s.photos)) s.photos=homeSorted(pid,s.photos); });
+  return {setup:st,sections:se}; }
+function avSort(r){ if(!r||r.status==='sent'||!r.property_id) return r; const x=avSorted(r.property_id,r.setup,r.sections); if(r.setup!==undefined) r.setup=x.setup; if(r.sections!==undefined) r.sections=x.sections; return r; }
+// localStorage mockHomeCalls: every call of the four functions that reached the database, for the tests
+const homeCall=(name,a)=>{ try{ const l=JSON.parse(localStorage.getItem('mockHomeCalls')||'[]'); l.push({name,a}); localStorage.setItem('mockHomeCalls',JSON.stringify(l)); }catch(_){} };
+function homeRpc(name,a){ if(offline()) return netFail(); homeCall(name,a);
+  const ids=(a.p_ids||[]).slice(), V=()=>(DB.appraisal_views||=[]), M=()=>(DB.appraisal_media||=[]);
+  if(name==='agent_photo_order_save'){
+    if(!isAgentMe()) return bad("Only Tim can put a home's photos in order"); if(!ids.length) return bad('No photos to put in order'); if(ids.length>2000) return bad('Too many photos at once');
+    if(!PT().some(p=>p.id===a.p_property)) return bad('Property not found');
+    const all=homeOrd(a.p_property), live=all.filter(d=>!d.archived_at); if(!live.some(d=>ids.includes(d.id))) return bad('None of those photos is on this home now. Open the page again');
+    // the ones sent, in the order sent (once each), then any the page didn't know of; a removed one stays just after the one it followed
+    const sent=[...new Set(ids)].map(x=>live.find(d=>d.id===x)).filter(Boolean), want=sent.concat(live.filter(d=>!sent.includes(d))), out=[], after=new Map(); let last=null;
+    all.forEach(d=>{ if(!d.archived_at) last=d.id; else { if(!after.has(last)) after.set(last,[]); after.get(last).push(d); } });
+    out.push(...(after.get(null)||[])); want.forEach(d=>out.push(d,...(after.get(d.id)||[])));
+    PHOTO_ORDER=true; try{ out.forEach((d,i)=>{ if(d.position!==i+1) pdUpdate(d,{position:i+1}); }); } finally { PHOTO_ORDER=false; }
+    let moved=0, kept=0; V().filter(v=>v.property_id===a.p_property&&v.status!=='sent').forEach(v=>{ const x=avSorted(v.property_id,v.setup,v.sections); if(same(x.setup,v.setup)&&same(x.sections,v.sections)) return;
+      if(apprWording([v.title,x.sections,v.fields,x.setup,v.prepared_for||'',v.address||''])){ kept++; return; } v.setup=x.setup; v.sections=x.sections; v.updated_at=now(); moved++; });
+    save(); return ok({ids:want.map(d=>d.id),appraisals:moved,not_followed:kept}); }
+  if(name==='agent_photos_do'){
+    if(!isAgentMe()) return bad("Only Tim can change a home's photos"); if(!['room','share','remove','restore'].includes(a.p_do)) return bad('Choose what to do with the photos');
+    const uq=[...new Set(ids)]; if(!uq.length) return bad('Choose a photo first'); if(uq.length>500) return bad('Too many photos at once'); if(!PT().some(p=>p.id===a.p_property)) return bad('Property not found');
+    const keepD=JSON.stringify(PD()), keepE=JSON.stringify(PDE()), undo=m=>{ DB.property_documents=JSON.parse(keepD); DB.property_document_events=JSON.parse(keepE); return bad(m); }; let n=0, shared=0;   // all or nothing
+    for(const d of PD().filter(x=>uq.includes(x.id)&&x.property_id===a.p_property&&x.kind==='Photo').sort((x,y)=>uCmp(x.id,y.id))){ const nm=d.title||d.name; n++;
+      if(d.archived_at&&['room','share'].includes(a.p_do)) return undo('"'+nm+'" has been removed, so nothing was changed. Open the page again'); if(a.p_do==='remove'&&d.shared_at) shared++;
+      try{ if(a.p_do==='room'){ const v=String(a.p_room??'').trim(); pdUpdate(d,{room:v?v.slice(0,60):null}); }
+        else if(a.p_do==='share'){ if(d.bucket!==RB) throw new Error('Only a file added under Photos and documents can be shared'); pdUpdate(d,{shared_at:d.shared_at||now()}); }
+        else pdUpdate(d,{archived_at:a.p_do==='remove'?(d.archived_at||now()):null}); }
+      catch(e){ return undo('"'+nm+'": '+e.message+'. Nothing was changed on any of the photos'); } }
+    if(n!==uq.length) return undo('One of those is no longer a photo on this home, so nothing was changed. Open the page again');
+    save(); return ok({n,were_shared:shared}); }
+  // a comparable's photos: drafts only
+  const order=name==='agent_appraisal_photo_order'; if(!isAgentMe()) return bad('Only Tim can change an appraisal'); if(!ids.length) return bad(order?'No photos to put in order':'Choose a photo first');
+  const v=V().find(x=>x.id===a.p_appraisal); if(!v) return bad('Appraisal not found'); if(v.status==='sent') return bad(SENT_MSG);
+  if(!(DB.appraisal_comps||[]).some(c=>c.id===a.p_comp&&c.appraisal_id===a.p_appraisal)) return bad("That comparable isn't on this appraisal"); const mine=M().filter(m=>m.comp_id===a.p_comp);
+  if(order){ const uq=[...new Set(ids)].map(x=>mine.find(m=>m.id===x)).filter(Boolean); if(!uq.length) return bad('None of those photos is on this comparable now. Open the page again');
+    const rest=mine.filter(m=>!uq.includes(m)).sort((x,y)=>(+!!y.cover - +!!x.cover)||(x.position||0)-(y.position||0)||uCmp(x.created_at,y.created_at)||uCmp(x.id,y.id)); uq.concat(rest).forEach((m,i)=>{ m.position=i+1; m.cover=false; });
+    save(); return ok({ids:uq.concat(rest).map(m=>m.id)}); }
+  const gone=mine.filter(m=>ids.includes(m.id)); DB.appraisal_media=M().filter(m=>!gone.includes(m)); save(); return ok({n:gone.length,paths:gone.map(m=>m.path)}); }
 // guard_property_document() on insert
 function pdInsertRow(x){ x.bucket=x.bucket||'private'; x.contact_id=x.contact_id||null; x.property_id=x.property_id||null; x.folder=(rk(x.kind)||{}).folder||null;
   if(!pdPersonCheck(x,true)&&x.bucket===RB&&!String(x.path||'').startsWith('properties/'+x.property_id+'/')) throw new Error("A file must sit in its own property's folder");
+  if(x.position!=null&&!PHOTO_ORDER) throw new Error(PLACE_MSG); x.position=x.position??null;   // 080
   if(x.shared_at||x.archived_at) throw new Error('Share or remove an item after it is filed');
   x.shared_by=null; x.archived_by=null; x.shared_at=null; x.archived_at=null; return x; }
 // guard_property_document() and log_property_document() on update
@@ -3555,6 +3611,7 @@ function pdUpdate(o,patch){ const n=Object.assign({},o,patch), who=meEmail();
   if(n.thumb_path&&!String(n.thumb_path).startsWith('properties/'+n.property_id+'/')) throw new Error("A preview must sit in its own property's folder"); }
   // 063: a file never moves between a property and a person, and only "Same person" moves a person's file to another person
   if(!same(n.contact_id??null,o.contact_id??null)&&!(o.contact_id&&n.contact_id&&PERSON_JOIN)) throw new Error("Where a file is kept, what it is and its fingerprint can't change");
+  if((n.position??null)!==(o.position??null)&&(n.contact_id||n.kind!=='Photo'||!PHOTO_ORDER)) throw new Error(PLACE_MSG);   // 080
   if(o.source==='generated'){ const strip=x=>{ const c=Object.assign({},x); delete c.updated_at; delete c.folder; return canon(c); }; if(strip(n)!==strip(o)) throw new Error('A signed document is kept exactly as it was filed'); }
   if(['id','property_id','path','bucket','source','created_at','created_by','client_key','inspection_id'].some(k=>!same(n[k],o[k]))||['thumb_path','sha256','size_bytes','mime_type','taken_at'].some(k=>o[k]!=null&&!same(n[k],o[k]))) throw new Error("Where a file is kept, what it is and its fingerprint can't change");
   if(n.bucket===RB&&!rk(n.kind)) throw new Error('Choose a kind from the list');
@@ -3566,7 +3623,7 @@ function pdUpdate(o,patch){ const n=Object.assign({},o,patch), who=meEmail();
   if(!n.archived_at) n.archived_by=null;
   if(n.shared_at){ if(n.archived_at) throw new Error("A removed item can't be shared"); if(n.bucket!==RB) throw new Error('Only a file added under Photos and documents can be shared'); if(!repoShareable(n.kind,n.source)) throw new Error('This kind of item is never shared with the vendors');
     if(!o.shared_at) n.shared_by=who; else { n.shared_at=o.shared_at; n.shared_by=o.shared_by; } } else n.shared_by=null;
-  n.updated_at=now();
+  if(!(Object.keys(patch).length===1&&'position' in patch)) n.updated_at=now();   // 080: moving a photo isn't changing it
   const ch={}; ['kind','title','issued_on','room','caption'].forEach(k=>{ if(!same(n[k]??null,o[k]??null)) ch[k]={from:o[k]??null,to:n[k]??null}; });
   if(!same(n.contact_id??null,o.contact_id??null)) ch.person={from:o.contact_id??null,to:n.contact_id??null};   // 063: "Same person" moved it
   const was=Object.assign({},o); Object.assign(o,n);
@@ -3619,12 +3676,12 @@ function repoBucket(){ return {
     const bl=(window.__repoBlobs||{})[p]; return ok({signedUrl:bl?URL.createObjectURL(bl):PNG1}); },
   // 036: several at once, as the mockup listing's photos are read (Tim only; a missing one comes back with its error)
   createSignedUrls:(ps)=>{ if(offline()) return netFail(); if(!isAgentMe()) return ok((ps||[]).map(p=>({path:p,signedUrl:null,error:'Object not found'})));
-    return ok((ps||[]).map(p=>{ const bl=(window.__repoBlobs||{})[p]; return SO()[p]||(DB.property_documents||[]).some(d=>d.path===p)?{path:p,signedUrl:bl?URL.createObjectURL(bl):PNG1,error:null}:{path:p,signedUrl:null,error:'Object not found'}; })); } }; }
+    return ok((ps||[]).map(p=>{ const bl=(window.__repoBlobs||{})[p]; return SO()[p]||(DB.property_documents||[]).some(d=>d.path===p||d.thumb_path===p)?{path:p,signedUrl:bl?URL.createObjectURL(bl):PNG1,error:null}:{path:p,signedUrl:null,error:'Object not found'}; })); } }; }
 function repoRpc(name,a){
   if(offline()) return netFail();
   const me=S&&S.user;
   if(name==='vendor_repo_list'){ if(!me) return bad('permission denied for function vendor_repo_list');
-    return ok(PD().filter(d=>d.property_id===a.p_property&&repoSeen(d)).sort((x,y)=>x.folder===y.folder?(x.created_at<y.created_at?1:-1):(x.folder<y.folder?-1:1))
+    return ok(PD().filter(d=>d.property_id===a.p_property&&repoSeen(d)).sort((x,y)=>x.folder!==y.folder?(x.folder<y.folder?-1:1):x.kind==='Photo'&&y.kind==='Photo'?homeSort(x,y):x.kind==='Photo'?-1:y.kind==='Photo'?1:(x.created_at<y.created_at?1:-1))   // 080: photos in the home's one order
       .map(d=>({id:d.id,kind:d.kind,folder:d.folder,title:d.title||null,name:d.name,issued_on:d.issued_on||null,mime_type:d.mime_type,size_bytes:d.size_bytes,path:d.path,thumb_path:d.thumb_path||null,room:d.room||null,caption:d.caption||null,taken_at:d.taken_at||null,created_at:d.created_at}))); }
   if(!isAgentMe()) return bad({agent_property_export:'Only Tim can export a property file',agent_repo_add:'Only Tim can add to a property file',agent_repo_add_person:"Only Tim can add to a person's file",agent_repo_share:'Only Tim can share from a property file',agent_repo_archive:'Only Tim can remove from a property file'}[name]||'Only Tim can change a property file');
   if(name==='agent_repo_add'){ const it=a.p_item||{}, k=it.key;

@@ -137,10 +137,10 @@ const SEED = () => { const media = [med('OLD1', AD, C1, 'old1.jpg', 1), med('OLD
 
   // ── 9. the mockup chooser and its order show previews; a tap opens the photo; dark, 390 px ──
   await X.ctx.close(); X = await mk(390, 'dark'); p = X.p; await signIn(p); await p.goto(PB + 'appraisals/' + AD + '/sections'); await wait(p, 1500);
-  out.choose = await widths(p, '.abs-ph img'); expect(out.choose.join() === '400,400', 'the mockup chooser shows previews: ' + out.choose);
-  await p.evaluate(() => document.querySelector('.abs-ph img').scrollIntoView({ block: 'center' })); await p.click('.abs-ph img'); await wait(p, 500);
-  expect((await widths(p, '.lbx-img'))[0] === 2560, 'and a tap opens the photo itself'); await p.click('.lbx-x');
-  await p.click(`label.choice:has([data-abp="${D2}"])`); await wait(p, 400); await p.click(`label.choice:has([data-abp="${D1}"])`); await wait(p, 400);
+  out.choose = await widths(p, '#absPhotos img'); expect(out.choose.join() === '400,400', 'the mockup chooser shows previews: ' + out.choose);
+  await p.evaluate(() => document.querySelector('#absPhotos [data-ord-see]').scrollIntoView({ block: 'center' })); await p.click('#absPhotos [data-ord-see]'); await wait(p, 500);
+  expect((await widths(p, '.lbx-img'))[0] === 2560, 'and its Open button opens the photo itself'); await p.click('.lbx-x');
+  await p.click(`[data-ord-tick="${D2}"]`); await p.click(`[data-ord-tick="${D1}"]`); await p.click('.ord-selbar [data-ord-act="add"]'); await wait(p, 400);
   out.ord = await widths(p, '#absOrder img'); expect(out.ord.join() === '400,400', 'the order shows previews: ' + out.ord); expect(!(await side(p)), 'sections: no sideways scroll at 390 px, dark'); await shot(p, '#absOrder', 'previews_sections_390_dark');
   // ── 10. on a laptop: a mouse drag moves a photo and opens nothing; a click opens it ──
   await X.ctx.close(); X = await mk(1280); p = X.p; await signIn(p); await p.goto(comps(AD)); await wait(p, 2500);

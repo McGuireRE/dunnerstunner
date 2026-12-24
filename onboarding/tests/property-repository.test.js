@@ -60,6 +60,8 @@ function validate(s, v, at, errs, root) {
     const go = async () => { await p.goto('https://packages.dunnerstunner.co.nz/onboarding/'); await p.waitForTimeout(600); };
     const as = async (id, email) => { await p.evaluate(([id, email]) => localStorage.setItem('mocksession', JSON.stringify({ user: { id, email } })), [id, email]); await go(); };
     const db = () => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
+    // 080: a photo is a tile; the dots on it open its own Open, Details, Share and Remove (once open it stays open through a redraw)
+    const dots = async id => { if (!(await p.$(`#repoOne [data-doc="${id}"]`))) { await p.click(`#repoPhotos [data-ord-more="${id}"]`); await p.waitForTimeout(150); } };
     const sideways = () => p.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     const calls = () => p.evaluate(() => JSON.parse(localStorage.getItem('callLog') || '[]'));
     const openProp = async () => { await p.click('#navDash'); await p.waitForTimeout(400); await p.click('tr[data-prop="PR1"]'); await p.waitForTimeout(700); };
@@ -186,7 +188,8 @@ function validate(s, v, at, errs, root) {
 
     // 6. sharing: the LIM and the first photo; protected kinds and signed documents refused even when asked directly
     await p.click(`[data-doc="${lim1.id}"] [data-rp-share]`); await p.waitForTimeout(600);
-    await p.click(`[data-doc="${ph.id}"] [data-rp-share]`); await p.waitForTimeout(600);
+    await dots(ph.id); await p.click(`[data-doc="${ph.id}"] [data-rp-share]`); await p.waitForTimeout(600);
+    expect(/Shared/.test(await p.textContent(`#repoPhotos [data-ord="${ph.id}"] .ord-tags`)), 'the photo\'s tile says it is shared');
     let d = await db();
     expect(d.property_documents.filter(x => x.shared_at).map(x => x.id).sort().join() === [lim1.id, ph.id].sort().join() && d.property_documents.find(x => x.id === lim1.id).shared_by === TIM[1], 'two items shared, by Tim');
     expect(/Shared with the vendors/.test(await p.textContent(`[data-doc="${lim1.id}"]`)), 'marked as shared');
@@ -256,7 +259,7 @@ function validate(s, v, at, errs, root) {
     await as(...TIM); await openProp();
     await p.click(`[data-doc="${lim1.id}"] [data-rp-share]`); await p.waitForTimeout(600);
     expect(!(await db()).property_documents.find(x => x.id === lim1.id).shared_at, 'sharing turned off');
-    await p.click(`[data-doc="${ph.id}"] [data-rp-archive]`); await p.waitForTimeout(700);
+    await dots(ph.id); await p.click(`[data-doc="${ph.id}"] [data-rp-archive]`); await p.waitForTimeout(700);
     d = await db(); let P = d.property_documents.find(x => x.id === ph.id);
     expect(P.archived_at && !P.shared_at && P.archived_by === TIM[1], 'removed: kept, and no longer shared');
     expect(/Removed \(1\)/.test(await p.textContent('#repoSaved .repo-gone summary')), 'listed under Removed');
@@ -278,7 +281,7 @@ function validate(s, v, at, errs, root) {
     ['added', 'changed', 'shared', 'unshared', 'archived', 'restored'].forEach(k => expect(evs.includes(k), 'recorded: ' + k));
 
     // 10. the property file as JSON, checked against the schema; no files, people or agency papers in it
-    await p.click(`[data-doc="${ph.id}"] [data-rp-share]`); await p.waitForTimeout(500);
+    await dots(ph.id); await p.click(`[data-doc="${ph.id}"] [data-rp-share]`); await p.waitForTimeout(500);
     const [dl] = await Promise.all([p.waitForEvent('download'), p.click('#repoExport')]);
     out.file = dl.suggestedFilename();
     const ex = JSON.parse(fs.readFileSync(await dl.path(), 'utf8'));
