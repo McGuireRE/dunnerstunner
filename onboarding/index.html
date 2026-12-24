@@ -11681,8 +11681,8 @@ window.JOURNEY_MEDIA_HINTS = {
   const str = v => String(v == null ? '' : v), trim = v => str(v).trim(), one = v => str(v).replace(/\s+/g, ' ').trim();
 
   // ── Words that can't say who a home suits (the Human Rights Act 1993), and words that promise ──
-  // For the headline, the ad line and the campaign lists: his own words and the AI's alike. It flags; it never changes a word. The same
-  // list is in fn/buyer_plan_shared.ts, and a test compares the two.
+  // For the headline, the ad line and the campaign lists: his own words and the AI's alike. It flags; it never changes a word. The AI's
+  // side reads this same file (fn/buyer_plan_shared.ts).
   const WHO_WORDS = [
     [/\b(young(er|est)?|elderly|seniors?|senior citizens?|retired|retirees?|retirement|pensioners?|millennials?|boomers?|gen ?[xyz]|teen(age(rs?)?|s)?|middle[- ]aged|over[- ]?[4-9]0s|(old(er)?|mature|aged) (couples?|buyers?|people|folks?|owners?))\b/i, 'age'],
     [/\b(famil(y|ies)(?! (room|bathroom|living|lounge|dining|kitchen))|couples?|married|newlyweds?|singles|single (person|people|buyers?|parents?|mums?|dads?|professionals?)|bachelors?|parents?|grandparents?|mums?|dads?|kids?|child(ren)?|empty[- ]nesters?|child[- ]free)\b/i, 'family status'],
