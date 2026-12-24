@@ -13,7 +13,7 @@ declare n int := 0; bad text := ''; x text; j jsonb; j2 jsonb; f jsonb; r record
   s1 uuid; s2 uuid; s3 uuid; s4 uuid; s5 uuid; s6 uuid; g1 uuid; h1 uuid; pid uuid; a1 uuid; a2 uuid; c1 uuid; c2 uuid; c3 uuid; run uuid;
   was jsonb; med jsonb; key_before text; old_at timestamptz := now() - interval '200 days'; mid_at timestamptz := now() - interval '20 days'; guards text; others text;
   touched text[] := array['appraisal_joined_suburbs', 'appraisal_suburb_sales', 'agent_market_sales_review', 'sales_medians', 'agent_sales_medians', 'agent_sales_library', 'sales_correct_set', 'appraisal_comp_library',
-    'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start'];
+    'for_sale_homes_rules', 'agent_for_sale_near', 'agent_for_sale_list', 'sales_file', 'agent_sales_import', 'agent_sales_run_start', 'agent_appraisal_send'];
   fresh text[] := array['suburb_one_spelling', 'agent_sales_suburb_names', 'agent_sales_gaps'];
 begin
   perform set_config('lock_timeout', '5s', true);   -- a row somebody holds stops the test, never the portal
@@ -286,6 +286,23 @@ begin
   foreach x in array array['null', '0', '501'] loop
     n := n + 1; begin execute 'select public.agent_sales_gaps(' || x || ')'; bad := bad || 'GAPS TOOK ' || x || '; '; exception when others then if sqlerrm not like 'Ask for%' then bad := bad || sqlerrm || '; '; end if; end;
   end loop;
+  -- ═══ 13: the advertisement never says how to reach Tim ═══
+  insert into public.appraisal_views (property_id, title, address, status, setup, fields, sections) values
+    (pid, 'RB ad', 'RB 5 Rbdc Street, St Rbton', 'draft', '{"v":1}', '{"ranges":[{"key":"A","option":"Your home","low":520000,"high":575000}]}', '[]') returning id into a2;
+  b := (select count(*) from public.appraisal_snapshots); b2 := (select count(*) from public.appraisal_mail);
+  for r in select * from (values ('{"title":"RB home","paras":["Sunny.","Questions, {{reach}}."]}', true), ('{"title":"RB {{reach}}","paras":["Sunny."]}', true), ('{"ticked":false,"title":"RB","paras":["{{reach}}"]}', false), ('{"title":"RB home","paras":["Contact RB, today."]}', false)) v(ad, stops) loop
+    update public.appraisal_views set sections = jsonb_build_array(jsonb_build_object('type', 'home', 'stage', 3, 'label', 'RB', 'photos', '[]'::jsonb, 'details', '[]'::jsonb, 'ad', r.ad::jsonb)) where id = a2;
+    n := n + 1;
+    begin
+      perform public.agent_appraisal_send(a2, array['rb-care-owner@example.com'], 'RB subject', E'Hello Robin,\n\n[the appraisal link]\n\nTim');
+      if r.stops then bad := bad || 'SENT WITH THE CONTACT LINE IN THE ADVERTISEMENT; '; end if;
+      raise exception 'rb undo';
+    exception when others then
+      if r.stops and sqlerrm !~ '^The mockup advertisement holds your contact line \(\{\{reach\}\}\)\. The advertisement doesn''t say how to reach you\. Open Sections, end it with a call to action such as "Contact [^ ,]+, today\.", save, then send\.$' then bad := bad || 'THE WORDS: ' || sqlerrm || '; ';
+      elsif not r.stops and sqlerrm <> 'rb undo' then bad := bad || 'A GOOD ONE WAS REFUSED: ' || sqlerrm || '; '; end if;
+    end;
+  end loop;
+  n := n + 1; if (select count(*) from public.appraisal_snapshots) <> b or (select count(*) from public.appraisal_mail) <> b2 then bad := bad || 'SOMETHING WAS SENT; '; end if;
   -- ═══ who may ask ═══
   perform set_config('request.jwt.claims', other, true);
   foreach x in array array['agent_sales_suburb_names()', 'agent_sales_gaps()', 'agent_sales_import(''{"format":"mre.sales/1","sales":[],"dry_run":true}'')'] loop

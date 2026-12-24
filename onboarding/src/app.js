@@ -13980,7 +13980,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // vendor reads counts too: the ticked "how it compares" and the advertisement.
       const compWords = (comps || []).filter(c => c.shown).map(c => [c.compare_ticked ? c.compare_text || '' : '', c.ad_text || '']);
       // the mockup advertisement never carries the contact line (Tim, 16 December 2026): if it would be sent and holds {{reach}}, stop here
-      // (the same rule as the Sections save; the database's own check of it is a later job)
+      // (the same rule as the Sections save; the send itself refuses it too, in these words, on what would be sealed: 095)
       { const ar = APPR.sendAdProblem(rec.setup), dn = $('#apSendDone'); if (dn) dn.innerHTML = ar ? `<p class="small">${plink(`appraisals/${rec.id}/sections`, 'Open Sections', 'btn link')}</p>` : ''; if (ar) return atBtn(sb_, ar, 'err'); }
       await siteReady(); const off = APPR.reachOffProblem(rec.setup, [rec.sections, rec.fields, compWords]); if (off) return atBtn(sb_, off, 'err');
       const pq = apPending(rec);

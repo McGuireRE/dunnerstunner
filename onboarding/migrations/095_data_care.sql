@@ -699,3 +699,107 @@ begin
 end $$;
 revoke all on function public.agent_sales_gaps(integer) from public, anon;
 grant execute on function public.agent_sales_gaps(integer) to authenticated;
+
+-- ═══════════════ 13. the advertisement never says how to reach Tim ═══════════════
+
+-- agent_appraisal_send (074_appraisal_validity.sql, as live), with the lines marked 095. The Send page already refuses this (appraisal-core.js adReachProblem, whose
+-- words these are); now the send itself does, on what would be sealed, so a page loaded before that check can't send one either
+create or replace function public.agent_appraisal_send(p_id uuid, p_recipients text[], p_subject text, p_body text, p_extras jsonb default null) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare r public.appraisal_views; built jsonb; chain uuid; ver int; sid uuid; mid uuid; em text; nm text; rec jsonb := '[]'::jsonb; ems text[] := '{}'; prob text;
+  sealed timestamptz; files jsonb; pths jsonb; missing text;
+  nzd date; vd date;   -- 074: today in New Zealand, and the last day this copy is valid
+begin
+  if not public.is_agent() then raise exception 'Agent only'; end if;
+  select * into r from public.appraisal_views where id = p_id for update;
+  if not found then raise exception 'Appraisal not found'; end if;
+  if r.status = 'sent' then raise exception 'This appraisal has already been sent. To change it, make an updated version'; end if;
+  if not (r.setup ? 'v') then raise exception 'Only an appraisal written from its set-up page can be sent'; end if;
+  if r.property_id is null then raise exception 'This appraisal isn''t on a property file, so there is no one to send it to'; end if;
+  if (case when jsonb_typeof(r.fields->'ranges') = 'array' then jsonb_array_length(r.fields->'ranges') else 0 end) = 0 then raise exception 'Add your price range on the set-up page first'; end if;
+  if coalesce(array_length(p_recipients, 1), 0) = 0 then raise exception 'Choose who it goes to'; end if;
+  if array_length(p_recipients, 1) > 10 then raise exception 'At most 10 people at once'; end if;
+  foreach em in array p_recipients loop
+    em := lower(btrim(coalesce(em, '')));
+    if em = '' or em = any(ems) then continue; end if;
+    select nullif(btrim(coalesce(nullif(pp.pref_name, ''), pp.legal_name)), '') into nm from public.property_people pp
+     where pp.property_id = r.property_id and pp.role in ('owner', 'contact') and pp.email <> '' and lower(pp.email) = em order by pp.position limit 1;
+    if not found then
+      select nullif(btrim(pl.contact_name), '') into nm from public.prelistings pl join public.properties p on p.id = pl.property_id
+       where pl.property_id = r.property_id and pl.status <> 'closed' and pl.created_at >= coalesce(p.cycle_at, '-infinity'::timestamptz)
+         and lower(pl.contact_email) = em order by pl.created_at desc limit 1;
+      if not found then raise exception '% isn''t an owner or contact on this property. Add them to the property file first', em; end if;
+    end if;
+    ems := ems || em; rec := rec || jsonb_strip_nulls(jsonb_build_object('email', em, 'name', nm));
+  end loop;
+  if jsonb_array_length(rec) = 0 then raise exception 'Choose who it goes to'; end if;
+  if length(btrim(coalesce(p_subject, ''))) = 0 then raise exception 'Add a subject'; end if;
+  if position('[the appraisal link]' in coalesce(p_body, '')) = 0 then raise exception 'Keep [the appraisal link] in the email: it becomes their link when it goes'; end if;
+  prob := public.appraisal_wording_problem(jsonb_build_array(p_subject, p_body));
+  if prob <> '' then raise exception 'The email: %', prob; end if;
+  if p_body ~ '\[Tim to [^]]*\]' then raise exception 'Fill or delete the marked blanks in the email first'; end if;
+
+  -- 074: how long it is valid for: the date Tim saw on the Send page (p_extras.validUntil, a New Zealand day), or six weeks from today when
+  -- the page sent none (a page loaded before this change). One that isn't a real date, isn't after today, or is over 12 months away is
+  -- refused, and nothing is sent.
+  nzd := (now() at time zone 'Pacific/Auckland')::date;
+  vd := nzd + 42;
+  if jsonb_typeof(p_extras) = 'object' and p_extras ? 'validUntil' then
+    if jsonb_typeof(p_extras->'validUntil') is distinct from 'string' or (p_extras->>'validUntil') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'
+       or not pg_input_is_valid(p_extras->>'validUntil', 'date') then
+      raise exception 'Choose the date this appraisal is valid until';
+    end if;
+    vd := (p_extras->>'validUntil')::date;
+    if vd <= nzd then raise exception 'The valid until date has to be after today. Choose a later date'; end if;
+    if vd > (nzd + interval '12 months')::date then raise exception 'The valid until date can be at most 12 months away. Choose an earlier date'; end if;
+  end if;
+
+  built := public.appraisal_snapshot_build(r.id, p_extras);
+  built := jsonb_set(built, '{content,valid_until}', to_jsonb(to_char(vd, 'YYYY-MM-DD')));   -- 074: sealed inside the copy; set here and nowhere else
+  -- 095: the contact line in the advertisement being sealed (its title or wording): one switched off or blank isn't in the copy
+  if exists (select 1 from jsonb_array_elements(case when jsonb_typeof(built->'content'->'sections') = 'array' then built->'content'->'sections' else '[]'::jsonb end) x
+      where x->>'type' = 'home' and position('{{reach}}' in coalesce((x->'ad')::text, '')) > 0) then
+    raise exception '%', 'The mockup advertisement holds your contact line ({{reach}}). The advertisement doesn''t say how to reach you. Open Sections, end it with a call to action such as "Contact '
+      || coalesce(nullif((regexp_split_to_array(btrim(coalesce(built->'content'->'site'->>'name', '')), '\s+'))[1], ''), 'me') || ', today.", save, then send.';
+  end if;
+  -- {{reach}} in Tim's wording (the sealed sections, figures and comparables, his ticked "how it compares" among them, or his set-up)
+  -- while the contact being sealed has no way to reach him (Call, Text and Email all off): the contact line would come out as nothing,
+  -- so the send is refused in the set-up page's own words (appraisal-core.js REACH_OFF), even from a page loaded before a switch went off
+  if public.appraisal_reach_off(built->'content'->'site')
+     and position('{{reach}}' in jsonb_build_array(built->'content'->'sections', built->'content'->'fields', built->'content'->'comps', r.setup)::text) > 0 then
+    raise exception '%', 'Your contact line ({{reach}}) is in your wording, but Call, Text and Email are all switched off. Turn one on in your settings, or take {{reach}} out.';
+  end if;
+  -- the copy's wording is limited to 2 MB (photos and videos are files, not counted): said plainly, not as the table's check
+  if length((built->'content')::text) > 2000000 then
+    raise exception 'This appraisal is too long to send (its wording is over 2 MB). Shorten or remove some sections, then send again';
+  end if;
+  chain := public.appraisal_chain_of(r.id);
+  select coalesce(max(version), 0) + 1 into ver from public.appraisal_snapshots where chain_id = chain;
+  -- sealed now: each listed file as storage holds it (size and storage's checksum), and the fingerprint over the whole. An empty entry is
+  -- never sealed, and a listed file missing from storage stops the send, named, so nothing is sealed that isn't there.
+  select coalesce(jsonb_agg(p order by i), '[]'::jsonb) into pths from jsonb_array_elements(built->'paths') with ordinality as e(p, i)
+   where coalesce(p->>'bucket', '') <> '' and coalesce(p->>'path', '') <> '';
+  select p->>'path' into missing from jsonb_array_elements(pths) p
+   where not exists (select 1 from storage.objects o where o.bucket_id = p->>'bucket' and o.name = p->>'path') limit 1;
+  if missing is not null then
+    raise exception 'A file in this appraisal is missing: %. Upload it again or take it out, then send again', regexp_replace(missing, '^.*/', '');
+  end if;
+  sealed := now();
+  select coalesce(jsonb_agg(jsonb_build_object('bucket', p->>'bucket', 'path', p->>'path', 'size', o.metadata->'size', 'etag', o.metadata->'eTag') order by i), '[]'::jsonb) into files
+    from jsonb_array_elements(pths) with ordinality as e(p, i)
+    join storage.objects o on o.bucket_id = p->>'bucket' and o.name = p->>'path';
+  insert into public.appraisal_snapshots (appraisal_id, chain_id, property_id, version, content, paths, recipients, left_out, sent_by, sealed_at, files, seal_sha256)
+    values (r.id, chain, r.property_id, ver, built->'content', pths, rec, built->'left_out', coalesce(auth.jwt()->>'email', 'agent'),
+      sealed, files, public.appraisal_seal_of(ver, sealed, built->'content', files, rec, coalesce(auth.jwt()->>'email', 'agent')))
+    returning id into sid;
+  insert into public.appraisal_mail (snapshot_id, to_addr, subject, body, made_by)
+    values (sid, ems, btrim(p_subject), p_body, coalesce(auth.jwt()->>'email', 'agent')) returning id into mid;
+  insert into public.appraisal_events (snapshot_id, chain_id, property_id, kind, actor, detail, notified_at, seen_at, seen_by)
+    values (sid, chain, r.property_id, 'sent', coalesce(auth.jwt()->>'email', 'agent'), jsonb_build_object('version', ver, 'to', jsonb_array_length(rec)), now(), now(), coalesce(auth.jwt()->>'email', 'agent'));
+  -- 'sent' only here, and only for this statement: the setting is put back before anything else in the transaction runs
+  perform set_config('app.appraisal_send', 'on', true);
+  update public.appraisal_views set status = 'sent' where id = r.id;
+  perform set_config('app.appraisal_send', '', true);
+  return jsonb_build_object('snapshot_id', sid, 'chain_id', chain, 'version', ver, 'mail_id', mid, 'recipients', rec, 'left_out', built->'left_out',
+    'sealed_at', sealed, 'seal_sha256', (select seal_sha256 from public.appraisal_snapshots where id = sid));
+end $$;

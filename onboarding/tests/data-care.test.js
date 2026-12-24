@@ -4,6 +4,7 @@
 // 1b, 1f: the import given a sale's id, the dry run, a date REINZ moved, and an update after failures.
 // 1c, 1d: what held sales are still missing, and a sale looked at once.
 // 1e: the update's new steps, taken from SALES-UPDATE-RUN.md and run on invented rows.
+// 13: a send refused by the database for the contact line in the advertisement.
 // The database side is proved in data-care-rollback.sql; this file proves the page and that the mock answers as the database does.
 const { chromium } = require('playwright'); const fs = require('fs'), path = require('path');
 const ROOT = path.join(__dirname, '..', '..');
@@ -165,6 +166,15 @@ const SEED = () => ({ properties: [
   expect(out.gf.added === 0 && out.gf.sent === 4 && H('MS2').bathrooms === 2 && !!H('MS2').field_sources.looked.photos && H('MS5').photos.length === 1 && !(H('MS1').field_sources.looked || {}).photos && !!H('MS3').field_sources.looked.bathrooms && !H('MS4').field_sources.looked, 'the gaps filed, or remembered as looked at: ' + JSON.stringify(out.gf));
   expect(!step('GAPS').includes("'Owners'") && !/Owners/.test(step('GAPS') + step('GAPS FILE') + step('MATCH')), 'no step reads the owners');
   for (const nm of ['GAPS', 'NEW SALES', 'COMPARE']) { try { new Function('return (async () => {' + step(nm) + '\n})'); } catch (e) { errs.push('the step ' + nm + ' does not read as script: ' + e.message); } }
+  // ═══ 13: the send itself refuses the contact line in the advertisement (a page from before the check, or any other way in) ═══
+  const S3 = SEED(); const av = S3.appraisal_views[0]; av.fields = { ranges: [{ key: 'A', option: 'Your home', low: 520000, high: 575000 }] };
+  const adOf = ad => [{ type: 'home', stage: 3, label: 'RB', photos: [], details: [], ad }]; av.sections = adOf({ title: 'RB home', paras: ['Sunny.', 'Questions, {{reach}}.'] });
+  await signIn(p, TIM, S3); await p.goto(PB + 'appraisals/sales'); await wait(p, 900);
+  const send = () => rpc(p, 'agent_appraisal_send', { p_id: 'AVM', p_recipients: [VENDOR], p_subject: 'RB', p_body: 'Hello\n\n[the appraisal link]' });
+  out.ad = (await send()).error; out.adPage = await p.evaluate(() => window.APPR.sendAdProblem({ home: { on: true, ad: { ticked: true, title: 'x', body: '{{reach}}' } } }));
+  expect(out.ad && out.ad.message.replace(/Contact \S+,/, 'Contact X,') === out.adPage.replace(/Contact \S+,/, 'Contact X,') && (await db(p)).appraisal_snapshots.length === 1, 'the send refuses it in the page\'s own words, and nothing is sent: ' + JSON.stringify([out.ad, out.adPage]));
+  await p.evaluate(s => { const d = JSON.parse(localStorage.getItem('mockdb')); d.appraisal_views[0].sections = s; localStorage.setItem('mockdb', JSON.stringify(d)); }, adOf({ title: 'RB home', paras: ['Contact RB, today.'] })); await p.reload(); await wait(p, 900);
+  out.adOk = await send(); expect(!out.adOk.error && (await db(p)).appraisal_snapshots.length === 2, 'one that ends with a call to action goes: ' + JSON.stringify(out.adOk.error));
   await b.close();
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 2));
 })().catch(e => { console.log(JSON.stringify({ crash: String(e && e.stack || e), errs: ['crash: ' + e] }, null, 2)); process.exit(1); });
