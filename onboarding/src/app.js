@@ -2269,6 +2269,8 @@ function lawyerForm(id, title, blurb) {
         const docs = REPO_VIEW.docs.filter(d => ids.includes(d.id)), used = [...new Set(homePhotos(REPO_VIEW.docs).map(d => d.room).filter(Boolean))], now = docs.length && docs.every(d => (d.room || '') === (docs[0].room || '')) ? docs[0].room || '' : null;
         const v = await pk.ask({ title: `Move ${photoN(ids.length)} to`, options: used.concat(REPO.ROOMS.filter(r => !used.includes(r))).map(r => ({ v: r, label: r, on: r === now })).concat([{ v: '', label: 'No room noted', on: now === '' }]) }); if (v == null) return;
         const r = await run('room', ids, v); if (!here()) return; if (r.bad) return pk.err(r.bad);
+        // a Details form open on one of them: its room is the new one too, unless he had picked another there himself
+        docs.forEach(d => { const ed = REPO_VIEW.eds && REPO_VIEW.eds.get(d.id), s = ed && $('[data-re="room"]', ed); if (!s) return; if (s.value === (s.dataset.was ?? (d.room || ''))) s.innerHTML = roomOptions(v); s.dataset.was = v; });
         await done(v ? `${photoN(ids.length)} moved to ${v}.` : `${photoN(ids.length)}: no room noted now.`, { ms: 5000 });
       },
       async share(ids) {
@@ -2342,7 +2344,7 @@ function lawyerForm(id, title, blurb) {
         ed.hidden = false; (REPO_VIEW.eds ||= new Map()).set(d.id, ed);
         $('[data-re-cancel]', ed).addEventListener('click', () => { ed.hidden = true; });
         $('[data-re-save]', ed).addEventListener('click', async () => {
-          const patch = {}; $$('[data-re]', ed).forEach(i => { const v = i.value.trim(); if (i.dataset.re === 'kind' && !v) return; if ((d[i.dataset.re] || '') !== v) patch[i.dataset.re] = v; });
+          const patch = {}; $$('[data-re]', ed).forEach(i => { const v = i.value.trim(); if (i.dataset.re === 'kind' && !v) return; if ((i.dataset.was ?? (d[i.dataset.re] || '')) !== v) patch[i.dataset.re] = v; });
           if (!Object.keys(patch).length) { ed.hidden = true; return; }
           const { error } = await sb.rpc('agent_repo_set', { p_id: d.id, p_patch: patch });
           if (error) { $('.err', ed).textContent = error.message; return; }
@@ -16978,12 +16980,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const hoMove = (ids, how) => { const was = chosen(); HO = homeOrderWith(HO, ids, how); if (ids[0] && ids[0] !== was[0]) { HO = homeOrderWith(HO, ids, { by: 'first', id: ids[0] }); hoFirst = true; } hoMoved = true; };   // the mockup's first is the home's main photo
     // the list as saved: in the home's order, then any that is no longer on the property file, so nothing Tim chose is dropped
     const inOrder = () => { S.home.photos = chosen().concat(S.home.photos.filter(x => !HO.includes(x))); };
-    const phLook = (ids, id, opener) => { const L = ids.filter(x => phUrls[x]), at = L.indexOf(id); if (at < 0 || !window.LBX) return; LBX.open({ items: L.map(x => { const d = photos.find(p => p.id === x) || {}; return { src: phUrls[x].url, alt: photoName(d) || d.room || 'Photo', caption: [photoName(d), d.room].filter(Boolean).join(' · ') }; }), start: at, label: 'This home\'s photos', opener }); };
+    // the viewer's links are made new each time (this screen may have been open for hours); without signal, the ones it has
+    const phLook = async (ids, id, opener) => { if (!window.LBX) return; const u = Object.assign({}, phUrls, await abHomePhotoUrls(pid, ids)), L = ids.filter(x => u[x]), at = L.indexOf(id); if (at < 0 || !here()) return; LBX.open({ items: L.map(x => { const d = photos.find(p => p.id === x) || {}; return { src: u[x].url, alt: photoName(d) || d.room || 'Photo', caption: [photoName(d), d.room].filter(Boolean).join(' · ') }; }), start: at, label: 'This home\'s photos', opener }); };
     // the header's preview and its controls (redrawn on their own when the library link changes, so nothing else is redrawn mid-click)
     const previewHTML = hp => `${hp ? `<p class="small" style="margin:10px 0 4px">Drag on the picture to choose what stays in view.</p><div class="abs-frame" id="absFrame">${hp}</div>
           <div class="row2"><div><label class="f" for="absZoom">Zoom</label><input type="range" id="absZoom" min="1" max="3" step="0.05" value="${esc(S.headerOpt.zoom)}"${dis}></div><div><label class="f" for="absBright">Brightness</label><input type="range" id="absBright" min="0.5" max="1.5" step="0.05" value="${esc(S.headerOpt.bright)}"${dis}></div></div>
           ${S.header === 'own' ? `<label class="f" for="absCredit">Credit line <span class="opt">(optional)</span></label><input type="text" id="absCredit" maxlength="120" value="${esc(S.headerOpt.credit || '')}"${dis}>` : ''}
           ${(S.header === 'own' ? S.headerOpt.kind === 'video' : !!S.headerOpt.clip || APPR.VIDEO_URL.test(S.headerOpt.url || '')) ? `<p class="small" id="absPlayNote" style="margin:8px 0 0">It plays muted, at its own speed, as supplied, on a loop. A clip over ${esc(Math.round(APPR.CLIP.bulky / 1048576))} MB plays only its first ${esc(APPR.CLIP.trim)} seconds, so it loads quickly. Paper copies, and anyone who has reduced motion turned on, see the still frame.</p>` : ''}` : ''}`;
+    // page: this screen as last drawn. here: it is still the one being looked at. live: a button as it is now, when a redraw has replaced it
+    let page = null; const here = () => !!page && page.isConnected, live = b => (here() && b.id && document.getElementById(b.id)) || b;
     const draw = () => {
       const hA = assetOf('header'), iA = assetOf('intro'), hp = header_();
       main().innerHTML = `<div class="view-pad abs${tpl ? ' abs-tpl' : ''}" id="absPage" data-aid="${esc(rec.id)}"><span class="agent-flag af-plain">Only you see this</span><h1>${tpl ? 'Template sections' : 'Sections'}</h1>
@@ -17050,7 +17055,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${sent ? '' : `<div class="toolbar"><button class="btn primary" type="button" id="absSave">${tpl ? 'Save the template' : 'Save and write the appraisal'}</button></div>`}
       <div class="toolbar no-print">${tpl ? plink(`appraisals/templates/${rec.id}`, 'Template set-up', 'btn ghost') + plink('appraisals/templates', 'All templates', 'btn ghost')
         : plink(`appraisals/${rec.id}`, 'Open the appraisal', 'btn ghost') + plink(`appraisals/${rec.id}/setup`, 'Set-up', 'btn ghost') + plink(`appraisals/${rec.id}/present`, 'Present on screen', 'btn ghost')}</div><div id="absSelBar"></div></div>`;
-      wire();
+      page = $('#absPage'); wire();
     };
     // what is on screen, into S (before any redraw and before saving)
     const read = () => {
@@ -17073,6 +17078,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (v('#absPvUrl') != null) { pvTyped = v('#absPvUrl').trim().slice(0, 500); const e = APPR.videoEmbed(pvTyped); if (e || !pvTyped) S.pvideo = e ? Object.assign({ provider: e.provider, id: e.id }, e.hash ? { hash: e.hash } : {}) : null; }
     };
     const redraw = () => { read(); const y = window.scrollY; draw(); window.scrollTo(0, y); };
+    // a redraw he didn't ask for (a save or an upload has finished): he is put back in the box he was typing in
+    const redrawKeep = () => { const f = document.activeElement, at = f && f.id && f.closest('#absPage') ? [f.id, f.selectionStart, f.selectionEnd] : null; redraw();
+      const g = at && document.getElementById(at[0]); if (g) { g.focus({ preventScroll: true }); if (at[1] != null) try { g.setSelectionRange(at[1], at[2]); } catch (_) { } } };
     // saves the set-up and, once the set-up is complete, writes the sections (only ticked and uploaded things reach them)
     const save = async (btn, okMsg) => {
       read();
@@ -17090,7 +17098,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const w = abWrite(rec, JSON.parse(JSON.stringify(S))), ready = w.ready; if (w.bad) { atBtn(btn, w.bad, 'err'); return false; }
       const now_ = () => JSON.stringify([S, notes, pvTyped]), asked = now_(), args = w.args(notes != null ? notes.trim() : null), chose = chosen(), moved = hoMoved, first = hoFirst; let placed = !moved || !pid; hoMoved = hoFirst = false;
       btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
-      const notSaved = e => { if (!placed) { hoMoved = hoMoved || moved; hoFirst = hoFirst || first; } btn.disabled = false; atBtn(btn, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); return false; };
+      const notSaved = e => { if (!placed) { hoMoved = hoMoved || moved; hoFirst = hoFirst || first; } btn = live(btn); btn.disabled = false; atBtn(btn, netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.'), 'err'); return false; };
       // 080: a photo moved here moves for the whole home: the home's order first, so this appraisal is saved in it
       // (only the mockup's own photos change places: the home's order is read again, so one moved on another screen since keeps its place)
       if (!placed) {
@@ -17101,18 +17109,24 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const { data, error } = await sb.rpc('agent_appraisal_save', args);
       if (error || !data) return notSaved(error);
       // what he did while it saved stays on the screen, and stays unsaved
-      const pg = $('#absPage'); if (!pg || pg.dataset.aid !== String(rec.id)) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
-      btn = (btn.id && document.getElementById(btn.id)) || btn; read(); const more = !!hoMoved || now_() !== asked;
+      if (!here()) return true;   // gone to another screen meanwhile: saved, and nothing here to draw
+      btn = live(btn); read(); const more = !!hoMoved || now_() !== asked;
       btn.disabled = false; Object.assign(rec, data); JDIRTY = more;
       // the order the database holds (the home's photos may have been moved on another screen since this one was opened), unless he has just moved one here
-      { const L = (((data.setup || {}).home || {}).photos || []).filter(x => HO.includes(x)); if (!hoMoved && L.length > 1 && L.join() !== chosen().join()) { HO = homeOrderWith(HO, L); inOrder(); const y = window.scrollY, id = btn.id, f = document.activeElement, at = f && f.id && f.closest('#absPage') ? [f.id, f.selectionStart, f.selectionEnd] : null; draw(); window.scrollTo(0, y); btn = (id && document.getElementById(id)) || btn;
-        const g = at && document.getElementById(at[0]); if (g) { g.focus({ preventScroll: true }); if (at[1] != null) try { g.setSelectionRange(at[1], at[2]); } catch (_) { } } } }
+      { const L = (((data.setup || {}).home || {}).photos || []).filter(x => HO.includes(x)); if (!hoMoved && L.length > 1 && L.join() !== chosen().join()) { HO = homeOrderWith(HO, L); inOrder(); redrawKeep(); btn = live(btn); } }
       const nT = ABS_PK ? ABS_PK.ids().length : 0, wait = (more ? ' What you changed while it saved isn\'t saved yet: save again.' : '') + (nT ? ` ${photoN(nT)} still ticked ${nT === 1 ? 'isn\'t' : 'aren\'t'} on the mockup: tap Add, then save again.` : '');
       atBtn(btn, (okMsg || (ready ? 'Saved. Only what you ticked or uploaded is on the appraisal: open it or present it below.' : 'Saved. Finish the set-up (your range, the campaign, the method and the plan) and the appraisal is written.')) + wait, 'ok');
       return true;
     };
     // an upload: the file to storage (a photo made ready for the web first; a video with its still frame), filed in appraisal_assets,
     // the set-up saved to use it, then the one it replaces removed
+    // once saved (made: the new one's row; null when removed), only the file shown changes: what he typed or ticked meanwhile stays, and stays unsaved
+    const fileShown = async (role, made, msg, kind) => {
+      if (made) Object.assign(urls, await abAssetUrls(rec.id, [made.id]));
+      assets = assets.filter(a => a.role !== role).concat(made || []);
+      if (!here()) { const g = $('#absPage'); if (g && g.dataset.aid === String(rec.id)) await viewAppraisalSections(rec.id, true); return; }   // this appraisal's Sections opened afresh meanwhile: read again, so it has the file
+      redrawKeep(); atBtn($(role === 'header' ? '#absHeaderFile' : '#absIntroFile'), msg, kind); if (JDIRTY) atBtn($('#absSave'), 'What you changed while it saved isn\'t saved yet: save again.', 'ok');
+    };
     const upload = async (role, file, btn) => {
       if (!file) return;
       const isVid = AB_VIDEO_TYPES.includes(file.type) || (role === 'intro'), isPh = AB_PHOTO_TYPES.includes(file.type);
@@ -17151,38 +17165,36 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         path = base + '.jpg'; atBtn(btn, 'Uploading the photo...', 'busy');
         try { await rqUpload(path, r.blob, r.mime, AMB); } catch (e) { return atBtn(btn, netErr(e) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); }
         row = { appraisal_id: rec.id, role, kind: 'image', bucket: AMB, path, file_name: String(file.name || '').slice(0, 200), width: r.width, height: r.height };
-        if (Math.max(r.w0, r.h0) < 1200) pending.small = true;   // a warning when the photo chosen is small
+        pending.small = Math.max(r.w0, r.h0) < 1200;  // a warning when the photo chosen is small
       }
       // nothing is left behind if a later step fails: the files just uploaded, and the row once filed (best effort)
       const unstore = async () => { try { await sb.storage.from(row.bucket).remove([row.path]); if (row.still_path) await sb.storage.from(AMB).remove([row.still_path]); } catch (_) { } };
       let made = null; try { const d = await must(sb.from('appraisal_assets').insert(row).select()); made = Array.isArray(d) ? d[0] : d; } catch (e) { await unstore(); return atBtn(btn, 'Not filed: ' + ((e && e.message) || 'try again.'), 'err'); }
       const old = assets.filter(a => a.role === role), prevH = Object.assign({}, S.headerOpt), prevI = Object.assign({}, S.intro);
       if (role === 'header') { S.headerOpt.asset = made.id; S.headerOpt.kind = made.kind; } else S.intro.asset = made.id;
-      const sv = $('#absSave') || btn;
-      if (!(await save(sv, 'Uploaded and saved.'))) {
-        S.headerOpt = prevH; S.intro = prevI;
+      if (!(await save((here() && $('#absSave')) || btn, 'Uploaded and saved.'))) {
+        if (role === 'header') { S.headerOpt.asset = prevH.asset; S.headerOpt.kind = prevH.kind; } else S.intro.asset = prevI.asset;
         try { await must(sb.from('appraisal_assets').delete().eq('id', made.id)); } catch (_) { } await unstore();
-        return atBtn(btn, 'Not saved, so the upload was taken off again. Check the note by Save, then try again.', 'err');
+        return atBtn(live(btn), 'Not saved, so the upload was taken off again. Check the note by Save, then try again.', 'err');
       }
       for (const a of old) { try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { } }
-      await viewAppraisalSections(rec.id, true);
-      atBtn($(role === 'header' ? '#absHeaderFile' : '#absIntroFile'), (made.kind === 'video' ? (still ? (clipped ? 'Your ' + lenOk + ' second clip is uploaded, with a still frame for paper. The original stays on your device.' : 'Uploaded, with a still frame for paper.') : 'Uploaded. No still frame could be taken from this video in this browser, so paper copies leave it out.') : pending.small ? 'Uploaded. This photo is small, so it may look soft on a wide screen.' : 'Uploaded.'), made.kind === 'video' && !still ? 'err' : 'ok');
+      await fileShown(role, made, (made.kind === 'video' ? (still ? (clipped ? 'Your ' + lenOk + ' second clip is uploaded, with a still frame for paper. The original stays on your device.' : 'Uploaded, with a still frame for paper.') : 'Uploaded. No still frame could be taken from this video in this browser, so paper copies leave it out.') : pending.small ? 'Uploaded. This photo is small, so it may look soft on a wide screen.' : 'Uploaded.'), made.kind === 'video' && !still ? 'err' : 'ok');
     };
     const remove = async (role, btn) => {
       const a = assetOf(role); if (!a) return; read();
       if (role === 'header') S.headerOpt.asset = ''; else S.intro.asset = '';
-      if (!(await save($('#absSave') || btn, 'Removed.'))) return;
+      if (!(await save($('#absSave') || btn, 'Removed.'))) { if (role === 'header') S.headerOpt.asset = a.id; else S.intro.asset = a.id; return; }   // still in use
       try { await must(sb.from('appraisal_assets').delete().eq('id', a.id)); await sb.storage.from(a.bucket).remove([a.path]); if (a.still_path) await sb.storage.from(AMB).remove([a.still_path]); } catch (_) { }
-      await viewAppraisalSections(rec.id, true); atBtn($(role === 'header' ? '#absHeaderFile' : '#absIntroFile'), 'Removed. Nothing shows in its place.', 'ok');
+      await fileShown(role, null, 'Removed. Nothing shows in its place.', 'ok');
     };
     // the AI drafts one part (doc-prefill, Sonnet). Lines arrive unticked; a ticked line already there is kept.
     const draft = async (part, btn) => {
       read(); btn.disabled = true; atBtn(btn, 'Drafting...', 'busy');
       const tickedFacts = offer.filter(x => factOn(x.key) && x.key !== 'rooms').map(x => x.key);
       const { data, error } = await sb.functions.invoke('doc-prefill', { body: { mode: 'appraisal_draft', part, appraisal_id: rec.id, facts: part === 'ad' ? tickedFacts : [] } });
-      const d = await fnJson(data, error); btn.disabled = false;
+      const d = await fnJson(data, error); if (!here()) return; btn = live(btn); btn.disabled = false;
       if (!d || !d.ok) return atBtn(btn, (d && (d.message || d.error)) || (netErr(error) ? 'No signal. Try again when you have signal.' : 'The AI didn\'t answer. Try again in a minute.'), 'err');
-      const r = d.result || {};
+      const r = d.result || {}; read();   // what he typed while it drafted
       if (part === 'heard') { S.heard.lines = S.heard.lines.filter(l => l.ticked).concat((r.lines || []).map(l => ({ id: crypto.randomUUID(), text: l.text, ticked: false }))); pending.heard = { private_note: r.private_note || '', problems: (r.lines || []).filter(l => l.problem).map(l => l.problem) }; }
       if (part === 'ad') { S.home.ad = { title: r.title || '', body: (r.paras || []).join('\n\n'), ticked: false };
         const refused = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length > 0; adNoteOn = refused ? 'draft' : null;   // named at the box; the draft is left whole

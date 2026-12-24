@@ -3,6 +3,8 @@
 // be removed keeps its waiting photos. 3 two tabs: one filed or taken off in one is never sent again from the other, and none is lost when the
 // phone's store can't be read or written. 4 typing and moves on Sections while it saves. 5 typing in a photo's Details, and 9 in a
 // comparable's editor, over a redraw. 6 a preview that can't be opened. 7 the viewer's links are new. 8 an updated version's photo from the Sales library.
+// 10 Sections: typing while a header photo is saved or removed, a save that fails after a redraw, the viewer's links, and the AI's draft.
+// 11 a bulk "Move to a room" with a photo's Details open.
 // Run some with: node photos-review.test.js 3,5
 const K = require('./photos-kit'); const { D, M, S, HOME, A1, AS, C1, CS, PB, errs, out, expect, wait, db, setLS, rpc, side, file } = K;
 const ONLY = (process.argv[2] || '').split(',').filter(Boolean), run = n => !ONLY.length || ONLY.includes(String(n));
@@ -113,6 +115,32 @@ const two = () => K.seed({ edit: s => { s.appraisal_comps.push(Object.assign({},
     const lib = 'reinz_12345_' + 'ab'.repeat(16) + '.jpg'; X = await K.open(b, 390, 'light', K.seed({ edit: s => { s.appraisal_media.find(m => m.id === S(1)).file_name = lib; s.appraisal_views.find(v => v.id === A1).setup.copyPending = { media: [1, 2].map(n => ({ from: `appraisals/${AS}/comps/${CS}/m${n}.jpg`, comp: C1 })), assets: [] }; s.appraisal_media = s.appraisal_media.filter(m => m.appraisal_id !== A1); s.appraisal_versions = [{ appraisal_id: A1, previous_id: AS, chain_id: AS, made_by: K.AGENT, made_at: K.now }]; } })); p = X.p;
     await p.goto(PB + 'appraisals/' + A1); await wait(p, 1200); await p.click('#apFinishCopy'); await until(p, async () => (await db(p)).appraisal_media.filter(m => m.comp_id === C1).length === 2); const c = (await db(p)).appraisal_media.filter(m => m.comp_id === C1).sort((x, y) => x.position - y.position); out.copy = c.map(m => m.file_name + ':' + m.source).join();
     expect(out.copy === lib + ':library,m2.jpg:upload', '8: the library\'s own is filed as the library\'s, Tim\'s as his: ' + out.copy); expect((await db(p)).appraisal_media.find(m => m.id === S(1)).source === 'upload', '8: the sent one is untouched'); await X.ctx.close();
+  }
+  if (run(10)) {
+    await at(SECT, 1280, K.seed({ views: [K.view(A1, 'RB home appraisal', 'draft', [D(1), D(2), D(3)])] }), 1800); const val = q => p.$eval(q, e => e.value), v1 = async () => (await db(p)).appraisal_views.find(x => x.id === A1);
+    await p.check('input[name="absHeader"][value="own"]', { force: true }); await wait(p, 400); await setLS(p, { mockRpcDelay: 900 }); await p.setInputFiles('#absHeaderFile', [await jpg(p, 'head.jpg')]);
+    await until(p, async () => /^Saving/.test(await note(p, 'absSave'))); await p.click('#absPrivate'); await p.keyboard.type('typed while it saved'); await p.evaluate(() => { document.querySelector('#absHomeOn').click(); document.querySelector('#absPrivate').setSelectionRange(5, 5); });
+    await until(p, async () => /^Uploaded/.test(await note(p, 'absHeaderFile'))); await setLS(p, { mockRpcDelay: null }); await wait(p, 200);
+    out.head = [await val('#absPrivate'), await p.evaluate(() => document.activeElement.id + document.activeElement.selectionStart), await p.$eval('#absHeader', e => /Using head\.jpg/.test(e.textContent)), !!(await p.$('#absFrame')), await note(p, 'absSave')].join('|');
+    expect(out.head === 'typed while it saved|absPrivate5|true|true|What you changed while it saved isn\'t saved yet: save again.', '10: a header photo saved: it shows, and what was typed meanwhile is still there: ' + out.head); expect(!(await v1()).private_notes, '10: and isn\'t saved yet, as it says');
+    const on = await p.isChecked('#absHomeOn'); await p.click('#absSave'); await until(p, async () => (await v1()).private_notes === 'typed while it saved'); await wait(p, 300); { const x = await v1(), a = (await db(p)).appraisal_assets.filter(y => y.appraisal_id === A1); expect(x.private_notes === 'typed while it saved' && x.setup.home.on === on && a.length === 1 && x.setup.headerOpt.asset === a[0].id, '10: saved again: all of it, the photo too'); }
+    // taken off again, typing meanwhile
+    await setLS(p, { mockRpcDelay: 900 }); await p.click('#absHeaderRm'); await until(p, async () => /^Saving/.test(await note(p, 'absSave'))); await p.fill('#absPrivate', 'typed while it went'); await until(p, async () => /^Removed/.test(await note(p, 'absHeaderFile'))); await setLS(p, { mockRpcDelay: null });
+    expect(await val('#absPrivate') === 'typed while it went' && !(await p.$('#absHeaderRm')) && !(await db(p)).appraisal_assets.filter(y => y.appraisal_id === A1).length, '10: removed: it has gone, and the typing hasn\'t: ' + await val('#absPrivate'));
+    // a save refused after a photo was moved while it was on its way: said at the button there now, and it can be pressed again
+    await p.click('#absSave'); await wait(p, 900); await setLS(p, { mockRpcError: JSON.stringify({ name: 'agent_appraisal_save', message: 'RB refused' }) }); await p.evaluate(i => { document.querySelector('#absSave').click(); document.querySelector(`#absOrder [data-ord="${i}"] [data-ord-mv="1"]`).click(); }, D(1)); await until(p, async () => /^Not saved/.test(await note(p, 'absSave'))); await setLS(p, { mockRpcError: null });
+    out.refused = [await p.$eval('#bn-absSave', e => e.isConnected && e.offsetHeight > 0 && e.textContent).catch(() => 'NOTHING SAID'), await p.$eval('#absSave', e => e.disabled)].join('|'); expect(/^Not saved.*RB refused/.test(out.refused) && /false$/.test(out.refused), '10: a refused save says so after a redraw: ' + out.refused);
+    // the viewer's links, an hour and more after the screen was opened
+    await setLS(p, { mockLinkAt: 1 }); await p.evaluate(() => { const n = Date.now; Date.now = () => n() + 65 * 60000; }); await p.click(`#absPhotos [data-ord-see="${D(4)}"]`); await p.waitForSelector('.lbx:not([hidden]) .lbx-img'); const old = await p.evaluate(() => Date.now() - +(document.querySelector('.lbx-img').getAttribute('src').split('#at=')[1] || 0)); expect(old >= 0 && old < 90000, '10: the viewer\'s links are new: ' + Math.round(old / 1000) + ' s old'); await X.ctx.close();
+  }
+
+  if (run(11)) {
+    await at(PB); await file(p); const box = () => p.$eval('#repoOne [data-re="room"]', e => e.value).catch(() => 'GONE'), room = async n => (await db(p)).property_documents.find(d => d.id === D(n)).room;
+    const move = async (n, to) => { await p.click('#repoSelect'); await p.click(`[data-ord-tick="${D(n)}"]`); await p.click('.ord-selbar:not([hidden]) [data-ord-act="room"]'); await wait(p, 300); await p.evaluate(t => [...document.querySelectorAll('.ord-selask button')].find(b => b.textContent.trim() === t).click(), to); await until(p, async () => await room(n) === to); await wait(p, 900); };
+    await p.click(`#repoPhotos [data-ord-more="${D(2)}"]`); await wait(p, 200); await p.click('#repoOne [data-rp-edit]'); await p.fill('#repoOne [data-re="caption"]', 'typed words'); const was = await box(), to = await p.$$eval('#repoOne [data-re="room"] option', (l, w) => l.map(o => o.value).filter(x => x && x !== w).slice(-2), was);
+    await move(2, to[0]); expect(await box() === to[0] && await p.$eval('#repoOne [data-re="caption"]', e => e.value) === 'typed words', '11: the open Details shows the room it was moved to: ' + await box());
+    await p.selectOption('#repoOne [data-re="room"]', to[1]); await move(2, was || to[0]); expect(await box() === to[1], '11: a room he picked there himself stays picked: ' + await box());
+    await p.click('#repoOne [data-re-save]'); await until(p, async () => await room(2) === to[1]); expect(await room(2) === to[1], '11: and Save saves it: ' + await room(2)); await X.ctx.close();
   }
   await b.close(); out.errs = errs; console.log(JSON.stringify(out, null, 1));
 })().catch(e => { errs.push('crash: ' + e.stack); out.errs = errs; console.log(JSON.stringify(out, null, 1)); process.exit(1); });
