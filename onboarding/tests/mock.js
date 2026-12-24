@@ -1420,6 +1420,9 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
     try{ if(localStorage.getItem('mockLoseReply')===name){ localStorage.removeItem('mockLoseReply'); const m=localStorage.getItem('mockLoseReplyMsg')||'Failed to fetch'; localStorage.removeItem('mockLoseReplyMsg'); return r.then(()=>({data:null,error:{message:m}})); } }catch(_){}
     return r; }
   if(['agent_fv_start','agent_inspection_start','agent_appraisal_create'].includes(name)&&a&&a.p_property&&propRemoved(a.p_property)) return bad('This property file is in Removed. Bring it back first');   // 058 removed_file_guard
+  if(name==='agent_appraisal_photo_add'){ const r=photoAdd(a||{});   // 080. mockLoseReply = its name: filed, but the answer is lost on the way back (clears itself)
+    try{ if(localStorage.getItem('mockLoseReply')===name&&!offline()){ localStorage.removeItem('mockLoseReply'); return r.then(()=>({data:null,error:{message:'Failed to fetch'}})); } }catch(_){}
+    return r; }
   // 063: agent_repo_add_person goes with the store's other functions
 if(['agent_repo_add','agent_repo_add_person','agent_repo_set','agent_repo_share','agent_repo_archive','vendor_repo_list','agent_property_export'].includes(name)) return repoRpc(name,a); if(localStorage.getItem('trHang')==='1'&&['get_translations','set_my_language'].includes(name)) return new Promise(()=>{}); const before=new Map((DB.agreements||[]).map(x=>[x.id,JSON.parse(JSON.stringify(x))]));
   // mockSaveDelay = ms: the inspection save answers late, as on a slow connection (the work is done when the answer arrives)
@@ -1522,6 +1525,22 @@ function avGuard(op,payload,rows){ const list=Array.isArray(payload)?payload:[pa
 // 080 (guard_appraisal_media): a photo's preview sits beside it under the photo's own name, is in storage and is a JPEG
 function amThumb(n){ if(!n.thumb_path) return; if(n.thumb_path!==String(n.path).replace(/\.[^./]*$/,'')+'.thumb.jpg') throw new Error('A preview is stored beside its photo');
   const o=SO()[n.thumb_path]; if(!o||o.bucket!==AMB||o.mime!=='image/jpeg') throw new Error("The preview isn't in storage yet. Try again"); }
+// 080 agent_appraisal_photo_add: a comparable's photo from the phone's queue, filed once, with the database's checks in its order and its
+// words. localStorage mockPhotoCalls: every call that reached the database, for the tests
+function photoAdd(a){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Only Tim can add to an appraisal');
+  try{ const l=JSON.parse(localStorage.getItem('mockPhotoCalls')||'[]'); l.push(a); localStorage.setItem('mockPhotoCalls',JSON.stringify(l)); }catch(_){}
+  const it=a.p_item, M=()=>(DB.appraisal_media||=[]), has=(m,ex)=>ok({id:m.id,path:m.path,existing:ex}); if(!it||typeof it!=='object'||Array.isArray(it)) return bad('Nothing to file');
+  if(!/^[0-9a-f]{8}-?([0-9a-f]{4}-?){3}[0-9a-f]{12}$/i.test(String(it.key||''))) return bad('Each photo needs its own key');
+  const pre='appraisals/'+a.p_appraisal+'/comps/'+a.p_comp+'/'+it.key+'.', src=it.source||'upload'; if(!['jpg','png','webp'].some(x=>it.path===pre+x)) return bad('A photo is stored at its own key');
+  if(!['upload','folder','library'].includes(src)) return bad('Say where the photo came from');
+  const ex=M().find(m=>m.path===it.path); if(ex) return has(ex,true);
+  const v=(DB.appraisal_views||[]).find(x=>x.id===a.p_appraisal); if(!v) return bad('Appraisal not found'); if(v.status==='sent') return bad(SENT_MSG);
+  if(!(DB.appraisal_comps||[]).some(c=>c.id===a.p_comp&&c.appraisal_id===a.p_appraisal)) return bad("That comparable isn't on this appraisal");
+  const nm=String(it.name||'').replace(/[\x00-\x1f\x7f]/g,'').slice(0,200), twin=src==='library'&&nm&&M().find(m=>m.comp_id===a.p_comp&&m.file_name===nm); if(twin) return has(twin,true);
+  const o=SO()[it.path]; if(!o||o.bucket!==AMB) return bad("The photo isn't in storage yet. Try again"); if(String(o.size)!==String(it.size_bytes)||o.mime!==it.mime_type) return bad("The stored photo doesn't match what the phone sent");
+  const px=x=>/^[1-9]\d{0,4}$/.test(String(x??''))?+x:null, row={id:uid(),appraisal_id:a.p_appraisal,comp_id:a.p_comp,path:it.path,thumb_path:it.thumb_path||null,file_name:nm,width:px(it.width),height:px(it.height),position:M().filter(m=>m.comp_id===a.p_comp).reduce((x,m)=>Math.max(x,m.position||0),0)+1,source:src,created_at:now()};
+  try{ lw3cTable('appraisal_media','insert',row,[],false); }catch(e){ return bad(e.message); }   // guard_appraisal_media still checks it
+  M().push(row); fsMediaHook(row); save(); return has(row,false); }
 function lw3cTable(table,op,payload,rows,single){
   if(offline()) throw new Error('Failed to fetch');
   if(!isAgentMe()){ if(op==='select') return {data:single?undefined:[],error:single?{message:'not found'}:null}; if(!(S&&S.user)) throw new Error('permission denied for table '+table); if(op==='insert') throw new Error('new row violates row-level security policy for table "'+table+'"'); return {data:[],error:null}; }

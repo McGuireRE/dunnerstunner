@@ -79,3 +79,44 @@ update public.appraisal_media m set source = 'library'
          and exists (select 1 from public.appraisal_media o join public.appraisal_comps oc on oc.id = o.comp_id
                       where oc.for_sale_id = c.for_sale_id and o.appraisal_id <> m.appraisal_id and o.created_at < m.created_at
                         and regexp_replace(o.path, '^.*/', '') = regexp_replace(m.path, '^.*/', ''))));
+
+-- SECTION 2. One uploader.
+--   agent_appraisal_photo_add   files one comparable's photo sent from the phone's queue, once. The photo's own key names its file
+--                               (appraisals/<appraisal>/comps/<comparable>/<key>.jpg), so sending it again after a lost answer finds the row and
+--                               adds nothing (as agent_repo_add does for the property file). It goes after the comparable's other photos. A
+--                               Sales library photo already on the comparable under its library name (brought in another tab) is answered with
+--                               the one there. guard_appraisal_media still checks every row it files. Tim only.
+-- Additive: one new function. Undo: drop it.
+create or replace function public.agent_appraisal_photo_add(p_appraisal uuid, p_comp uuid, p_item jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
+declare k uuid; ex record; pth text; tp text; nm text; src text; st text; obj jsonb; rid uuid;
+begin
+  if not public.is_agent() then raise exception 'Only Tim can add to an appraisal'; end if;
+  if p_item is null or jsonb_typeof(p_item) <> 'object' then raise exception 'Nothing to file'; end if;
+  begin k := (p_item->>'key')::uuid; exception when others then k := null; end;
+  if k is null then raise exception 'Each photo needs its own key'; end if;
+  pth := p_item->>'path'; tp := nullif(p_item->>'thumb_path', ''); src := coalesce(nullif(p_item->>'source', ''), 'upload');
+  if pth is null or pth !~ ('^appraisals/' || p_appraisal || '/comps/' || p_comp || '/' || k || '\.(jpg|png|webp)$') then raise exception 'A photo is stored at its own key'; end if;
+  if src not in ('upload', 'folder', 'library') then raise exception 'Say where the photo came from'; end if;
+  select m.id into ex from public.appraisal_media m where m.path = pth;
+  if ex.id is not null then return jsonb_build_object('id', ex.id, 'path', pth, 'existing', true); end if;
+  -- one at a time for a comparable, and never while its appraisal is being sent
+  select v.status into st from public.appraisal_views v where v.id = p_appraisal for share;
+  if st is null then raise exception 'Appraisal not found'; end if;
+  if st = 'sent' then raise exception 'This appraisal has been sent, and a sent copy never changes'; end if;
+  perform 1 from public.appraisal_comps c where c.id = p_comp and c.appraisal_id = p_appraisal for update;
+  if not found then raise exception 'That comparable isn''t on this appraisal'; end if;
+  nm := left(regexp_replace(coalesce(p_item->>'name', ''), '[[:cntrl:]]', '', 'g'), 200);
+  select m.id, m.path into ex from public.appraisal_media m where m.path = pth or (src = 'library' and nm <> '' and m.comp_id = p_comp and m.file_name = nm) order by (m.path = pth) desc limit 1;
+  if ex.id is not null then return jsonb_build_object('id', ex.id, 'path', ex.path, 'existing', true); end if;
+  select o.metadata into obj from storage.objects o where o.bucket_id = 'appraisal-media' and o.name = pth limit 1;
+  if obj is null then raise exception 'The photo isn''t in storage yet. Try again'; end if;
+  if obj->>'size' is distinct from p_item->>'size_bytes' or obj->>'mimetype' is distinct from p_item->>'mime_type' then raise exception 'The stored photo doesn''t match what the phone sent'; end if;
+  insert into public.appraisal_media (appraisal_id, comp_id, path, thumb_path, file_name, width, height, position, source)
+  values (p_appraisal, p_comp, pth, tp, nm,
+    case when coalesce(p_item->>'width', '') ~ '^[1-9]\d{0,4}$' then (p_item->>'width')::int end, case when coalesce(p_item->>'height', '') ~ '^[1-9]\d{0,4}$' then (p_item->>'height')::int end,
+    (select coalesce(max(m.position), 0) + 1 from public.appraisal_media m where m.comp_id = p_comp), src)
+  returning id into rid;
+  return jsonb_build_object('id', rid, 'path', pth, 'existing', false);
+end $$;
+revoke all on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) from public, anon;
+grant execute on function public.agent_appraisal_photo_add(uuid, uuid, jsonb) to authenticated;

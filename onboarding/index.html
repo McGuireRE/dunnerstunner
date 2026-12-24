@@ -8812,7 +8812,9 @@ window.JOURNEY_MEDIA_HINTS = {
     const want = how.by === 'first' ? [box.querySelector('[data-ord]:first-child [data-ord-mv="1"]')] : how.by === 'earlier' ? [mv(-1), mv(1)] : [mv(1), mv(-1)];
     const b = want.find(x => x && !x.disabled); if (b) b.focus();
   }
-  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus };
+  // a picture is being dragged right now, so nothing should redraw the screen under it
+  const dragging = () => !!document.querySelector('.ord-float');
+  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus, dragging };
 })();
 
 </script>
@@ -13366,7 +13368,7 @@ function lawyerForm(id, title, blurb) {
     const db = await rqDb();
     return new Promise((res, rej) => { const tx = db.transaction('queue', mode); let out; const rq = fn(tx.objectStore('queue')); if (rq) rq.onsuccess = () => { out = rq.result; }; tx.oncomplete = () => res(out); tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error || new Error('aborted')); });
   }
-  const rqRecord = it => { const o = Object.assign({}, it); delete o.turl; return o; };   // a preview's address is only good on this page
+  const rqRecord = it => { const o = Object.assign({}, it); delete o.turl; delete o.watched; return o; };   // a preview's address is only good on this page
   const rqPut = it => rqStore('readwrite', s => s.put(rqRecord(it)));
   const rqDel = key => rqStore('readwrite', s => s.delete(key));
   function rqLoad() {
@@ -13380,28 +13382,42 @@ function lawyerForm(id, title, blurb) {
   const rqRead = async (file, a, b) => new Uint8Array(await file.slice(a, b).arrayBuffer());
   // a picture redrawn: the browser turns it the right way up from its EXIF orientation as it decodes it; the redrawn copy has
   // none of the original's hidden data (location, camera, times). The one shrinker (080): every picture Tim adds goes through it.
-  // o: { png } keeps a PNG a PNG; { thumbOnly } makes the small preview alone (for a photo already stored)
+  // o: { png } keeps a PNG a PNG; { thumbOnly } makes the small preview alone (for a photo already stored); { noThumb } makes none;
+  // { square } cuts the middle out square, edge px at most. It answers with the size it was too (w0, h0), for "this photo is small"
   async function rqImage(file, edge, o) {
-    const { png, thumbOnly } = o || {};
+    const { png, thumbOnly, noThumb, square } = o || {};
     let src;
     try { src = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
     catch (_) { src = await new Promise((res, rej) => { const u = URL.createObjectURL(file), im = new Image(); im.onload = () => { URL.revokeObjectURL(u); res(im); }; im.onerror = () => { URL.revokeObjectURL(u); rej(new Error('decode')); }; im.src = u; }); }
     const w0 = src.naturalWidth || src.width, h0 = src.naturalHeight || src.height;
     if (!w0 || !h0) throw new Error('decode');
-    const draw = async (long, mime, q) => {
-      const s = Math.min(1, long / Math.max(w0, h0)), w = Math.max(1, Math.round(w0 * s)), h = Math.max(1, Math.round(h0 * s));
-      const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
-      if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
-      g.imageSmoothingQuality = 'high'; g.drawImage(src, 0, 0, w, h);
-      const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) throw new Error('encode');
-      return { blob, w, h };
-    };
-    const big = thumbOnly ? {} : await draw(edge, png ? 'image/png' : 'image/jpeg', 0.85), small = await draw(REPO.THUMB_EDGE, 'image/jpeg', 0.72);
+    const big = thumbOnly ? {} : await rqDraw(src, w0, h0, edge, png ? 'image/png' : 'image/jpeg', 0.85, square), small = noThumb ? {} : await rqDraw(src, w0, h0, REPO.THUMB_EDGE, 'image/jpeg', 0.72, square);
     if (src.close) src.close();
-    return { blob: big.blob, mime: png ? 'image/png' : 'image/jpeg', width: big.w, height: big.h, thumb: small.blob };
+    return { blob: big.blob, mime: png ? 'image/png' : 'image/jpeg', width: big.w, height: big.h, thumb: small.blob || null, w0, h0 };
+  }
+  // draws a decoded picture, or a video's frame (rqFrame), no longer than `long` on its long side (never made bigger)
+  async function rqDraw(src, w0, h0, long, mime, q, square) {
+    const side = Math.min(w0, h0), sw = square ? side : w0, sh = square ? side : h0;
+    const s = Math.min(1, long / Math.max(sw, sh)), w = Math.max(1, Math.round(sw * s)), h = Math.max(1, Math.round(sh * s));
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d');
+    if (mime === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); }
+    g.imageSmoothingQuality = 'high'; g.drawImage(src, (w0 - sw) / 2, (h0 - sh) / 2, sw, sh, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, mime, q)); if (!blob) throw new Error('encode');
+    return { blob, w, h };
+  }
+  // the still frame a video is showing now, as a JPEG at most 1,920 px; null when it can't be drawn
+  const rqFrame = async (v, w, h) => { try { return (await rqDraw(v, w, h, CMP_EDGE, 'image/jpeg', 0.85)).blob; } catch (_) { return null; } };
+  // 080: a comparable's photo, ready for the same queue (ctx.ap: { aid, comp }, ctx.source): at most 1,920 px, a JPEG, with its preview, under
+  // its own key in the comparable's folder. One this browser can't open is kept as it was chosen, with no preview
+  async function rqPrepareComp(file, ctx) {
+    let r = null; try { r = await rqImage(file, CMP_EDGE); } catch (_) { r = null; }
+    const key = ngUuid(), mime = r ? r.mime : file.type, blob = r ? r.blob : file, path = `appraisals/${ctx.ap.aid}/comps/${ctx.ap.comp}/${key}.${{ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[mime]}`;
+    return { key, ap: { aid: ctx.ap.aid, comp: ctx.ap.comp }, source: ctx.source || 'upload', bucket: AMB, pid: null, cid: null, kind: 'Photo', name: String(file.name || '').slice(0, 200), title: REPO.titleFrom(file.name) || 'Photo',
+      mime, size: blob.size, blob, thumb: r ? r.thumb : null, width: r ? r.width : null, height: r ? r.height : null, path, thumb_path: r ? cmpThumbPath(path) : null, state: 'waiting', error: '', added_at: new Date().toISOString(), tries: 0, by: rqMe() };
   }
   // ctx: pid, kind ('' to decide from the file), inspection_id, room
   async function rqPrepare(file, ctx) {
+    if (ctx.ap) return rqPrepareComp(file, ctx);
     if (!file.size) throw new Error('This file is empty.');
     const head = await rqRead(file, 0, 65536), tail = file.size > 65536 ? await rqRead(file, Math.max(65536, file.size - 65536), file.size) : new Uint8Array(0);
     const s = REPO.sniff(head, tail, file.name);
@@ -13438,26 +13454,51 @@ function lawyerForm(id, title, blurb) {
   }
   async function rqAdd(files, ctx) {
     await rqLoad();
-    const refused = [], keys = []; let n = 0;
+    const refused = [], keys = [], items = []; let n = 0;
     for (const f of Array.from(files || [])) {
-      try { const it = await rqPrepare(f, ctx); RQ.items.set(it.key, it); try { await rqPut(it); } catch (e) { it.memOnly = true; RQ.noStore = true; } n++; keys.push(it.key); rqPaint(); }
+      try { const it = await rqPrepare(f, ctx); if (ctx.ap) it.watched = true; RQ.items.set(it.key, it); try { await rqPut(it); } catch (e) { it.memOnly = true; RQ.noStore = true; } n++; keys.push(it.key); items.push(it); rqPaint(); }
       catch (e) { refused.push(`${f.name}: ${e.message}`); }
     }
     try { if (n && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (_) { }
     if (refused.length) { toast(refused.length === 1 ? refused[0] : `${refused.length} files couldn't be added. ${refused[0]}`, 'err'); $$('[data-rq-refused]').forEach(el => { el.textContent = refused.join(' '); }); }
     else $$('[data-rq-refused]').forEach(el => { el.textContent = ''; });
     rqPaint(); rqPump();
-    return { added: n, refused, keys };
+    return { added: n, refused, keys, items };
   }
-  async function rqUpload(path, blob, mime) {
-    const { error } = await sb.storage.from(RBUCKET).upload(path, blob, { contentType: mime, upsert: false, cacheControl: '3600' });
+  // the one way a picture or a video Tim adds is sent to storage (080): the queue's photos and documents, a comparable's photo, the
+  // appraisal's header photo and videos, the Header library's clips, About Tim's pictures. It throws when the file didn't arrive
+  async function rqUpload(path, blob, mime, bucket) {
+    const { error } = await sb.storage.from(bucket || RBUCKET).upload(path, blob, { contentType: mime, upsert: false, cacheControl: '3600' });
     // already there: the same key is the same item, sent before the answer was lost; filing checks its size and type
     if (error && !/already exists|duplicate/i.test(String(error.message || '')) && String(error.statusCode || '') !== '409') throw error;
+  }
+  // a video is sent straight away, never kept on the phone to send later (it can be 50 MB): said only when there is no signal
+  const RQ_VIDEO = 'A video is sent straight away. It isn\'t kept on this phone to send later.';
+  // waits until each of these items is filed, has stopped with a reason, or is left waiting for signal
+  async function rqSettled(items) {
+    await rqPump();
+    while (items.some(x => x.state === 'uploading' || (x.state === 'waiting' && !x.error && RQ.running && RQ.items.has(x.key)))) await new Promise(r => setTimeout(r, 50));
+  }
+  async function rqForget(it) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }
+  // files one comparable's photo; answers false when its comparable has been removed meanwhile (nothing is filed, and nothing is left behind).
+  // A photo refused for good leaves no file in storage: checked first that it really isn't filed, never after an answer that was only lost
+  async function rqSendComp(it) {
+    const tidy = async () => { try { await sb.storage.from(AMB).remove(cmpFiles([it.path])); } catch (_) { } };
+    const read = async q => { const { data, error } = await q; if (error) throw error; return data || []; };
+    const [av, c] = await Promise.all([read(sb.from('appraisal_views').select('id,status').eq('id', it.ap.aid)), read(sb.from('appraisal_comps').select('id').eq('id', it.ap.comp))]);
+    if (!av.length || !c.length) { await tidy(); return false; }
+    if (av[0].status !== 'sent') { await rqUpload(it.path, it.blob, it.mime, AMB); if (it.thumb_path && it.thumb) await rqUpload(it.thumb_path, it.thumb, 'image/jpeg', AMB); }   // sent: only asked whether it was filed before
+    const { data, error } = await bgRpc('agent_appraisal_photo_add', { p_appraisal: it.ap.aid, p_comp: it.ap.comp, p_item: { key: it.key, path: it.path, thumb_path: it.thumb_path, name: it.name, mime_type: it.mime, size_bytes: it.size, width: it.width, height: it.height, source: it.source } });
+    if (error) { if (!netErr(error) && !authErr(error)) { try { if (!(await read(sb.from('appraisal_media').select('id').eq('path', it.path))).length) await tidy(); } catch (_) { } } throw error; }
+    if (data && data.path && data.path !== it.path) await tidy();   // the same library photo was already there: this copy isn't needed
+    if (!RQ.items.has(it.key)) return false;
+    it.media_id = data && data.id; return true;
   }
   async function rqSend(it) {
     it.state = 'uploading'; it.error = ''; rqPaint();
     try {
       if (!it.blob) throw new Error('The file is no longer on this phone. Add it again.');
+      if (it.ap) { const done = await rqSendComp(it), there = RQ.items.has(it.key); it.state = done ? 'saved' : 'gone'; it.blob = null; await rqForget(it); if (!done && there) toastOnly(`${it.name || 'A photo'} wasn't added: its comparable has been removed.`); rqPaint(); if (done) rqSaved(it); return 'ok'; }
       await rqUpload(it.path, it.blob, it.mime);
       if (it.thumb_path && it.thumb) await rqUpload(it.thumb_path, it.thumb, 'image/jpeg');
       const item = { key: it.key, kind: it.kind, title: it.title, name: it.name, path: it.path, thumb_path: it.thumb_path,
@@ -13471,6 +13512,7 @@ function lawyerForm(id, title, blurb) {
       rqPaint(); rqSaved(it);
       return 'ok';
     } catch (e) {
+      if (!RQ.items.has(it.key)) { it.state = 'gone'; rqPaint(); return netErr(e) ? 'net' : 'fail'; }   // taken off the phone while it was sending
       it.tries = (it.tries || 0) + 1;
       if (netErr(e)) { it.state = 'waiting'; it.error = ''; }
       else if (authErr(e) && !/Only Tim/.test(String(e.message || ''))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
@@ -13497,8 +13539,9 @@ function lawyerForm(id, title, blurb) {
       } while (RQ.again && navigator.onLine);
     } finally { RQ.running = false; rqPaint(); }
   }
-  // 063: whose an item is, as the page names it: a property's id, or 'c:<person>' for a file with a person (REPO_VIEW.pid, data-rq)
-  const rqOwner = it => it.cid ? 'c:' + it.cid : it.pid;
+  // 063: whose an item is, as the page names it: a property's id, 'c:<person>' for a file with a person (REPO_VIEW.pid, data-rq), or
+  // 'm:<comparable>' for a comparable's photo (080)
+  const rqOwner = it => it.ap ? 'm:' + it.ap.comp : it.cid ? 'c:' + it.cid : it.pid;
   function rqThumb(it) { if (!it.thumb) return ''; try { it.turl ||= URL.createObjectURL(it.thumb); } catch (_) { return ''; } return it.turl; }
   const repoIcon = mime => /pdf/.test(mime || '') ? 'PDF' : /word|msword/.test(mime || '') ? 'DOC' : /sheet|excel/.test(mime || '') ? 'XLS' : /csv/.test(mime || '') ? 'CSV' : /text/.test(mime || '') ? 'TXT' : /image/.test(mime || '') ? 'IMG' : 'FILE';
   function rqRowHTML(it) {
@@ -13538,8 +13581,9 @@ function lawyerForm(id, title, blurb) {
   window.addEventListener('offline', rqPaint);
   setInterval(async () => { if (!IS_AGENT) return; await rqLoad(); if ([...RQ.items.values()].some(x => x.state === 'waiting' && !x.error)) rqPump(); }, 15000);
   // a saved item: the property page shows it in its folder; an inspection counts it
-  let REPO_VIEW = null;
+  let REPO_VIEW = null, CMP_LATE = null;   // CMP_LATE (080): the Comparables screen on show: a photo that waited on this phone has just been filed
   function rqSaved(it) {
+    if (it.ap) { if (!it.watched && CMP_LATE) { clearTimeout(rqSaved.c); rqSaved.c = setTimeout(() => { if (CMP_LATE) CMP_LATE(it.ap.aid); }, 400); } return; }
     const ow = rqOwner(it);
     if (REPO_VIEW && REPO_VIEW.pid === ow && document.getElementById('repoSaved')) { clearTimeout(rqSaved.t); rqSaved.t = setTimeout(() => repoRefresh(ow), 300); }
     if (it.inspection_id) inspPhotoCount(it.inspection_id);
@@ -25413,7 +25457,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { let thumb = null, size = m, r = null;
         if (borrowed && !m.thumb_path && /\.jpe?g$/i.test(to)) { try { const d = await sb.storage.from(AMB).download(m.path); if (d.data && !d.error) r = await rqImage(d.data, CMP_EDGE); } catch (_) { r = null; } }
         if (r) { thumb = cmpThumbPath(to); size = r;
-          for (const [path, blob] of [[to, r.blob], [thumb, r.thumb]]) { const { error } = await sb.storage.from(AMB).upload(path, blob, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' }); if (error && !/exist/i.test(error.message || '')) throw error; } }
+          await rqUpload(to, r.blob, r.mime, AMB); await rqUpload(thumb, r.thumb, 'image/jpeg', AMB); }
         else { await cp(m.path, to); if (m.thumb_path) { try { await cp(m.thumb_path, cmpThumbPath(to)); thumb = cmpThumbPath(to); } catch (_) { thumb = null; } } }   // no preview copied: one is made on the Comparables screen
         const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, thumb_path: thumb, file_name: m.file_name || '', width: size.width || null, height: size.height || null, position: m.position || 0, cover: !!m.cover, source: borrowed ? 'library' : m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
         if (ins.error) throw ins.error; done++; } catch (_) { still.push(p); }
@@ -25547,6 +25591,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     ['#apSub', '#apBody'].forEach(s => $(s).addEventListener('input', () => { edited = true; }));
     const sb_ = $('#apSendBtn');
     sb_.addEventListener('click', async () => {
+      await rqLoad(); { const n = [...RQ.items.values()].filter(x => x.ap && x.ap.aid === rec.id && rqMine(x)).length; if (n) return atBtn(sb_, `${n === 1 ? 'A comparable\'s photo is' : n + ' of the comparables\' photos are'} still on this phone, not on the appraisal yet. Open Comparables to see ${n === 1 ? 'it' : 'them'}, then send.`, 'err'); }   // 080: photos waiting for signal
       if (Object.values(CMP_RUN).some(r => r.aid === rec.id)) return atBtn(sb_, 'Photos are still coming across from the Sales library for a comparable. Wait for them to finish, then send.', 'err');   // photos still arriving in this tab
       const to = chosen().map(c => c.email), sub = $('#apSub').value.trim(), body = $('#apBody').value, day = validDay;
       if (!to.length) return atBtn(sb_, 'Choose who it goes to.', 'err');
@@ -26254,14 +26299,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const key = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2)), path = 'clips/' + key + '.mp4';
       let stillPath = null;
       try {
-        const up = await sb.storage.from(HLB).upload(path, f, { contentType: 'video/mp4', upsert: false }); if (up.error) throw up.error;
+        await rqUpload(path, f, 'video/mp4', HLB);
         // the still: the clip's first frame, taken on this device (the clip itself is never changed)
         const st = await hlStillOf(f);
-        if (st && st.blob) { const sp = 'stills/' + key + '.jpg'; const u2 = await sb.storage.from(HLB).upload(sp, st.blob, { contentType: st.blob.type || 'image/jpeg', upsert: false }); if (!u2.error) stillPath = sp; }
+        if (st && st.blob) { const sp = 'stills/' + key + '.jpg'; try { await rqUpload(sp, st.blob, st.blob.type || 'image/jpeg', HLB); stillPath = sp; } catch (_) { } }
         await must(sb.from('header_clips').insert({ title, asset_ref: /^\d{1,20}$/.test(ref) ? ref : null, credit, path, still_path: stillPath, file_name: f.name.slice(0, 200), sort_order: Math.max(0, ...have.map(c => +c.sort_order || 0)) + added + 1 }).select());
         added++; if (ref) refs.add(ref); names.add(f.name);
         msg('Added as "' + title + '"' + (ref ? ' (library asset ' + ref + ')' : '') + (note ? ', with its licence note' : '') + (stillPath ? '' : '. No still frame could be taken on this device, so paper copies show no header with it') + '.', 'ok');
-      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again.' : ((e && e.message) || 'try again.')), 'err');
+      } catch (e) { msg('Not loaded: ' + (netErr(e) ? 'no signal. Try again. ' + RQ_VIDEO : ((e && e.message) || 'try again.')), 'err');
         // nothing left behind: the clip and its still both go when the clip can't be filed
         try { await sb.storage.from(HLB).remove([path].concat(stillPath ? [stillPath] : [])); } catch (_) { } }
     }
@@ -26360,7 +26405,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const g = c.getContext('2d'), s0 = isFinite(v.duration) ? Math.min(Math.max(0, start), Math.max(0, v.duration - 0.5)) : Math.max(0, start), end = s0 + len;
         v.onseeked = async () => {
           v.onseeked = null; g.drawImage(v, 0, 0, c.width, c.height);
-          still = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
+          still = await rqFrame(c, c.width, c.height);
           let stream; try { stream = c.captureStream(24); rec = new MR(stream, { mimeType: type, videoBitsPerSecond: 1200000 }); } catch (_) { return fin(null); }
           const parts = []; rec.ondataavailable = e => { if (e.data && e.data.size) parts.push(e.data); };
           rec.onstop = () => { const mime = type.split(';')[0], blob = new Blob(parts, { type: mime }); fin(blob.size ? { blob, mime, w: c.width, h: c.height, d: Math.min(len, Math.max(0, (v.currentTime || end) - s0)), still } : null); };
@@ -26404,8 +26449,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         try {
           const { data: blob, error: e1 } = await sb.storage.from(AMB).download(m.path); if (e1 || !blob) throw e1 || new Error('No photo');
           const r = await rqImage(blob, 0, { thumbOnly: true }); if (!open(a)) break;
-          const { error: e2 } = await sb.storage.from(AMB).upload(tp, r.thumb, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' });
-          if (e2 && !/already exists|duplicate/i.test(String(e2.message || ''))) throw e2;
+          await rqUpload(tp, r.thumb, 'image/jpeg', AMB);
           const { data: up, error: e3 } = await sb.from('appraisal_media').update({ thumb_path: tp }).eq('id', m.id).select('id');
           if (e3) { if (!netErr(e3)) await drop(); throw e3; }
           if (!(up || []).length) await drop();   // the photo was removed while its preview was being made
@@ -26565,11 +26609,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
 
   // Tim's settings for all of it, at settings/about (Tim only)
   const SP_PHOTO_PX = 512;
-  // a picture made square (the middle of it) and about 512 px, as a JPEG, in the browser
-  function spSquare(file, px) { return new Promise(res => { const u = URL.createObjectURL(file), im = new Image();
-    im.onload = () => { const s = Math.min(im.naturalWidth, im.naturalHeight), out = Math.min(px, s), c = document.createElement('canvas'); c.width = out; c.height = out;
-      c.getContext('2d').drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2, s, s, 0, 0, out, out); URL.revokeObjectURL(u); c.toBlob(b => res(b ? { blob: b, small: s < px } : null), 'image/jpeg', 0.86); };
-    im.onerror = () => { URL.revokeObjectURL(u); res(null); }; im.src = u; }); }
   async function viewSiteSettings() {
     header('About and contact', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!IS_AGENT) return viewPortalMissing();
@@ -26619,13 +26658,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const upload = async (file, folder, btn) => {
       if (!file) return null; if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) { atBtn(btn, 'Choose a JPEG, PNG or WebP picture.', 'err'); return null; }
       atBtn(btn, 'Getting it ready...', 'busy');
-      const r = folder === 'profile' ? await spSquare(file, SP_PHOTO_PX) : await abPhotoReady(file);
-      if (!r || !r.blob) { atBtn(btn, 'That picture couldn\'t be read. Try another.', 'err'); return null; }
+      // his picture: made square (the middle of it) and about 512 px; an About picture: as the appraisal's header photo
+      const face = folder === 'profile'; let r = null; try { r = await rqImage(file, face ? SP_PHOTO_PX : CMP_EDGE, { square: face, noThumb: true }); } catch (_) { r = null; }
+      if (!r) { atBtn(btn, 'That picture couldn\'t be read. Try another.', 'err'); return null; }
       if (r.blob.size > 2097152) { atBtn(btn, 'That picture is still over 2 MB once made smaller. Try another.', 'err'); return null; }
       const path = folder + '/' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
-      const up = await sb.storage.from(SITE_BUCKET).upload(path, r.blob, { contentType: 'image/jpeg', upsert: false });
-      if (up.error) { atBtn(btn, netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err'); return null; }
-      return { path, small: r.small };
+      try { await rqUpload(path, r.blob, r.mime, SITE_BUCKET); } catch (e) { atBtn(btn, netErr(e) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); return null; }
+      return { path, small: face ? Math.min(r.w0, r.h0) < SP_PHOTO_PX : Math.max(r.w0, r.h0) < 1200 };
     };
     // a remove gives back the files it really removed; anything short of that (no answer, an error, or fewer files) means the old
     // file is still in the public bucket, so say so plainly under the button rather than claim it is gone
@@ -26978,6 +27017,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
         ${scaleHTML(c)}
         ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
+        <div class="cmp-rq" data-rq="m:${esc(c.id)}"></div>
         ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 || grpOf(comps[i - 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 || grpOf(comps[i + 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move down">Down</button>
@@ -27044,11 +27084,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn ghost" type="button" id="grpAdd">Add to the list</button></div></div>
     </div>`;
     if (!keep) top();
+    rqLoad().then(rqPaint);   // 080: photos still on this phone, shown under their comparable until they are filed
     if (!ro && Object.values(photos).some(l => l.some(m => !m.filed && !CMP_PV.skip.has(m.id)))) cmpMakePreviews(id);   // 080: quietly, after the screen is drawn
     // a redraw only onto this appraisal's own Comparables screen: if Tim has gone to another appraisal's while something finished, nothing is drawn
     const here = () => { const pg = document.getElementById('cmpPage'); return !!pg && pg.dataset.aid === String(id); };
     // redraws from the database; answers whether this redraw was the one that drew (false: its reading failed, or a newer redraw has been asked for)
     const again = async (btnId, msg, kind, opt) => { if (!here()) return false; const y = window.scrollY; JDIRTY = false; await viewAppraisalComps(id, true, opt); const drew = CMP_DREW === CMP_GEN; window.scrollTo(0, y); if (btnId && msg) atBtn(document.getElementById(btnId), msg, kind || 'ok'); return drew; };
+    // 080: a photo that waited on this phone has been filed: drawn again, unless Tim is part way through something here (it shows next time)
+    CMP_LATE = aid => { const a = document.activeElement; if (String(aid) !== String(id) || !here() || CMP_ORD_BUSY || CMP_EDIT || CMP_FETCH || CMP_PICK || CMP_FS || JDIRTY || (a && a.closest('#cmpPage') && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || DRAGORD.dragging() || (window.LBX && LBX.isOpen)
+        || Object.values(CMP_RUN).some(r => r.aid === rec.id) || $('#cmpFolderList .cmp-files') || $$('#cmpPage textarea[data-nodirty], #cmpPage input[type="text"][data-nodirty]').some(x => x.value.trim())) return;
+      const still = new Set([...RQ.items.values()].filter(x => x.ap).map(x => x.ap.comp)); Object.keys(CMP_BRING).forEach(k => { if (CMP_BRING[k].way && !still.has(k)) delete CMP_BRING[k]; });
+      again(null, null, null, { stay: true }); };
     const fail = (b, e, what) => atBtn(b, netErr(e) ? 'Not saved. Check you have signal, then try again.' : (what || 'Not saved') + ': ' + ((e && e.message) || 'try again.'), 'err');
     $('#cmpCheck').addEventListener('click', e => { const r = APPR.compsRule(comps, { today: todayNZ(), suburb, groups, buyers }); $('#cmpRuleList').outerHTML = `<ul class="cmp-rule" id="cmpRuleList">${r.items.map(x => `<li data-kind="${x.kind}">${esc(x.text)}</li>`).join('')}</ul>`;
       atBtn(e.currentTarget, r.ok ? 'Meets the comparables rule. Check the points below before you present.' : 'Not yet: see what is still needed above.', r.ok ? 'ok' : 'err'); });
@@ -27437,28 +27483,27 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       atBtn(b, 'Removing...', 'busy');
       // photos still arriving from the library: stop that run first, then take every file now on it (not only those drawn on screen)
       if (CMP_RUN[c.id]) { CMP_STOP[c.id] = true; try { await CMP_RUN[c.id].p; } catch (_) { } }
+      // 080: and any still on this phone for it: taken off, one just sending let finish, and its file taken with the rest
+      const held = [...RQ.items.values()].filter(x => x.ap && x.ap.comp === c.id); for (const x of held) await rqForget(x); for (let i = 0; i < 100 && held.some(x => x.state === 'uploading'); i++) await new Promise(r => setTimeout(r, 100));
       let paths = (photos[c.id] || []).map(m => m.path); try { paths = ((await must(sb.from('appraisal_media').select('path').eq('comp_id', c.id))) || []).map(m => m.path); } catch (_) { }
       try { await must(sb.from('appraisal_comps').delete().eq('id', c.id)); } catch (e) { return fail(b, e, 'Not removed'); }
-      if (paths.length) { try { await sb.storage.from(AMB).remove(cmpFiles(paths)); } catch (_) { } }
+      paths = paths.concat(held.map(x => x.path)); if (paths.length) { try { await sb.storage.from(AMB).remove(cmpFiles(paths)); } catch (_) { } }
       again('cmpAdd', 'Removed ' + c.address + '.', 'ok'); }));
     // photos: Tim's own, per comparable
-    // hands: the photos chosen. The Sales library's photos come through here too (bring, below), one file at a time, with `have` set
-    // to the slot each belongs in, so the checks, the filing and the defaults (none is the print photo, so the first shows as it) are the same
-    const upload = async (cid, files, source, have0) => { let n = 0; const why = [];
-      const have = have0 != null ? have0 : (photos[cid] || []).reduce((mx, m) => Math.max(mx, m.position || 0), 0);   // the largest place taken, never the count
+    // hands: the photos chosen, through the store's queue (080): each is made ready, kept on this phone and sent, or left waiting for signal
+    // (it then sends itself, once). The Sales library's photos come through here too (bring, below), one file at a time. The database
+    // gives each its place, after the last one there. n: filed now; waiting: kept on this phone; why: the ones refused, with the reason
+    // (they stay in the comparable's own list with "Try again", except the library's, which has its own)
+    const upload = async (cid, files, source) => { const why = [], ok = [];
       for (const f of files) {
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
         if (f.size > CMP_PHOTO_MAX) { why.push(f.name + ' is over 15 MB'); continue; }
-        // 080: made ready on this device (the store's shrinker), with its preview; one the browser can't open is kept as it was chosen
-        let r = null; try { r = await rqImage(f, CMP_EDGE); } catch (_) { r = null; }
-        const type = r ? r.mime : f.type, ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[type], path = `appraisals/${rec.id}/comps/${cid}/${ngUuid()}.${ext}`;
-        const { error } = await sb.storage.from(AMB).upload(path, r ? r.blob : f, { contentType: type, upsert: false, cacheControl: '3600' });
-        if (error) { why.push(f.name + (netErr(error) ? ': no signal' : ': ' + error.message)); continue; }
-        let thumb = null; if (r) { const t = await sb.storage.from(AMB).upload(cmpThumbPath(path), r.thumb, { contentType: 'image/jpeg', upsert: false, cacheControl: '3600' }); if (!t.error) thumb = cmpThumbPath(path); }
-        const { error: e2 } = await sb.from('appraisal_media').insert({ appraisal_id: rec.id, comp_id: cid, path, thumb_path: thumb, file_name: String(f.name || '').slice(0, 200), width: r ? r.width : null, height: r ? r.height : null, position: have + n + 1, source });
-        if (e2) { why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove(cmpFiles([path])); } catch (_) { } continue; }
-        n++; }
-      return { n, why }; };
+        ok.push(f); }
+      if (!ok.length) return { n: 0, why, waiting: 0 };
+      const r = await rqAdd(ok, { ap: { aid: rec.id, comp: cid }, source }); why.push(...r.refused); await rqSettled(r.items);
+      for (const it of r.items) { it.watched = false; if (it.state === 'failed') { why.push(it.name + ': ' + it.error); if (source === 'library') await rqForget(it); } }
+      return { n: r.items.filter(x => x.state === 'saved').length, why, waiting: r.items.filter(x => x.state === 'waiting').length }; };
+    const keptWords = n => !n ? '' : ` ${n === 1 ? '1 photo is' : n + ' photos are'} kept on this phone and ${n === 1 ? 'sends itself' : 'send themselves'} ${[...RQ.items.values()].some(x => x.ap && x.auth) ? 'once you have signed in again' : 'when the signal returns'}.`;
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
     // name: cmpLibName of the library path), so a retry never doubles one. A photo that fails is skipped; the comparable is never lost.
     // One run at a time per comparable (a second tap, or Try again, joins the run going and adds nothing); two tabs are covered by reading
@@ -27481,8 +27526,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!lib.length) { delete CMP_BRING[cid]; return redraw(); }
         const names = async () => (await must(sb.from('appraisal_media').select('file_name,position').eq('comp_id', cid))) || [];
         let rows = await names();
-        const had = new Set(rows.map(m => m.file_name)), todo = lib.filter(p => !had.has(cmpLibName(p.path)));
-        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 };
+        // 080: one still on this phone (brought with no signal) is on its way already: never brought twice
+        await rqLoad(); const onPhone = new Set([...RQ.items.values()].filter(x => x.ap && x.ap.comp === cid).map(x => x.name));
+        const had = new Set(rows.map(m => m.file_name)), left = lib.filter(p => !had.has(cmpLibName(p.path))), todo = left.filter(p => !onPhone.has(cmpLibName(p.path)));
+        st.earlier = !!s.photos_earlier; let got = lib.length - left.length, way = left.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 };
         // the earlier-listing note goes into Tim's own note FIRST, before any photo, so nothing after can lose it; an editor open on this
         // comparable that still holds the note as last saved gets it too, so its Save cannot wipe it
         if (s.photos_earlier) { try { const cur = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0], pn = String((cur || {}).private_note || '');
@@ -27499,8 +27546,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             if (blob.size > CMP_PHOTO_MAX) { bad.big++; continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; continue; }
             rows = await names(); if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
             if (rows.some(m => m.file_name === cmpLibName(p.path))) { got++; continue; }   // already there (another tab brought it)
-            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'library', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
-            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
+            const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'library');   // its place is after everything there now
+            if (r.waiting) { way++; continue; }   // no signal: kept on this phone, it sends itself
+            if (r.n) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - left.length)) + ' done'); }
             else if (r.why.some(w => /\bsent\b|can't be changed|cannot be changed|never changes/i.test(w))) { delete CMP_BRING[cid]; return; }   // sent meanwhile: stop quietly
             else bad.net++;
           } catch (_) { bad.net++; }
@@ -27508,19 +27556,23 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
         const perm = bad.big + bad.type + bad.gone, sayParts = [bad.big && bad.big + (bad.big === 1 ? ' is' : ' are') + ' over 15 MB', bad.type && bad.type + (bad.type === 1 ? ' is not a JPEG, PNG or WebP photo' : ' are not JPEG, PNG or WebP photos'), bad.gone && bad.gone + (bad.gone === 1 ? ' is' : ' are') + ' no longer in the Sales library'].filter(Boolean);
         const why = !sayParts.length ? '' : ' ' + (sayParts.length > 2 ? sayParts.slice(0, -1).join(', ') + ' and ' + sayParts[sayParts.length - 1] : sayParts.join(' and ')) + ', so ' + (perm === 1 ? 'it was' : 'they were') + ' left out.';
-        st.state = got >= lib.length ? 'done' : 'partial'; st.retry = bad.net > 0 || got + perm < lib.length;   // Try again only when something that failed could work next time
-        st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.' + why;
+        st.state = got >= lib.length ? 'done' : 'partial'; st.retry = bad.net > 0 || got + perm + way < lib.length;   // Try again only when something that failed could work next time
+        st.way = way > 0; st.text = got >= lib.length ? cmpPlural(got) + ' brought across' : got + ' of ' + lib.length + ' photos brought across.' + why + keptWords(way);
       } catch (e) { st.state = 'partial'; st.retry = true; st.text = 'The photos could not be brought across' + (netErr(e) ? ' (no signal).' : '.'); }
       redraw(); };
     $$('[data-cmp-photos]').forEach(inp => inp.addEventListener('change', async () => { const cid = inp.dataset.cmpPhotos, lab = $('#cmpPh-' + cid), files = Array.from(inp.files || []); if (!files.length) return;
       atBtn(lab, 'Adding ' + files.length + ' photo' + (files.length === 1 ? '' : 's') + '...', 'busy'); const r = await upload(cid, files, 'upload');
-      again('cmpPh-' + cid, (r.n ? 'Added ' + r.n + ' photo' + (r.n === 1 ? '' : 's') + '.' : 'No photos added.') + (r.why.length ? ' Not added: ' + r.why.join('; ') + '.' : ''), r.why.length ? 'err' : 'ok'); }));
+      const msg = ((r.n ? 'Added ' + r.n + ' photo' + (r.n === 1 ? '' : 's') + '.' : r.waiting ? '' : 'No photos added.') + keptWords(r.waiting) + (r.why.length ? ' Not added: ' + r.why.join('; ') + '.' : '')).trim(), kind = r.why.length ? 'err' : 'ok';
+      // nothing filed because there is no signal: the screen can't be read again either, so it stays as it is
+      if (r.waiting && !r.n) { inp.value = ''; if (here()) atBtn(document.getElementById('cmpPh-' + cid), msg, kind); return; }
+      again('cmpPh-' + cid, msg, kind, { stay: true }); }));
     // the photos of a comparable: the first is the one in print (it is also the first the sealed copy lists). A drag or an arrow saves at once:
     // each photo's place is written 1 to n and any old print mark is cleared, so the order alone decides. The screen never shows an order that was not saved.
     const removePhoto = async (cid, mid, b) => { if (CMP_ORD_BUSY) return; CMP_ORD_BUSY = true;
       try { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
         try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { return fail(b, e, 'Not removed'); }
         try { if (m) await sb.storage.from(AMB).remove(cmpFiles([m.path])); } catch (_) { }
+        for (const x of [...RQ.items.values()]) if (m && x.path === m.path) await rqForget(x);   // 080: filed, but its answer was lost: it must not send itself again
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
       } finally { CMP_ORD_BUSY = false; } };
     // one request to the database, with no pop-up of its own: the move says in one place what happened
@@ -27562,9 +27614,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div class="toolbar"><button class="btn primary" type="button" id="cmpFolderFile">File these photos</button></div>`;
       $$('[data-drop]').forEach(s => s.addEventListener('change', () => { dropped[+s.dataset.drop].cid = s.value; dropped[+s.dataset.drop].auto = false; }));
       $('#cmpFolderFile').addEventListener('click', async e => { const b = e.currentTarget, todo = dropped.filter(d => d.cid), skip = dropped.length - todo.length; if (!todo.length) return atBtn(b, 'Choose a comparable for each photo first.', 'err');
-        b.disabled = true; atBtn(b, 'Filing ' + todo.length + ' photo' + (todo.length === 1 ? '' : 's') + '...', 'busy'); let n = 0; const why = [];
-        for (const cid of Array.from(new Set(todo.map(d => d.cid)))) { const r = await upload(cid, todo.filter(d => d.cid === cid).map(d => d.f), 'folder'); n += r.n; why.push(...r.why); }
-        dropped = []; again('cmpFolderPick', 'Filed ' + n + ' photo' + (n === 1 ? '' : 's') + '.' + (skip ? ' ' + skip + ' left out: no comparable chosen.' : '') + (why.length ? ' Not filed: ' + why.join('; ') + '.' : ''), why.length ? 'err' : 'ok'); }); };
+        b.disabled = true; atBtn(b, 'Filing ' + todo.length + ' photo' + (todo.length === 1 ? '' : 's') + '...', 'busy'); let n = 0, wait = 0; const why = [];
+        for (const cid of Array.from(new Set(todo.map(d => d.cid)))) { const r = await upload(cid, todo.filter(d => d.cid === cid).map(d => d.f), 'folder'); n += r.n; wait += r.waiting; why.push(...r.why); }
+        const msg = ((n || !wait ? 'Filed ' + n + ' photo' + (n === 1 ? '' : 's') + '.' : '') + keptWords(wait) + (skip ? ' ' + skip + ' left out: no comparable chosen.' : '') + (why.length ? ' Not filed: ' + why.join('; ') + '.' : '')).trim(), kind = why.length ? 'err' : 'ok';
+        dropped = []; if (!here()) return; if (wait && !n) { drawDrop(); $('#cmpFolder').value = ''; return atBtn($('#cmpFolderPick'), msg, kind); }
+        again('cmpFolderPick', msg, kind, { stay: true }); }); };
     const take = files => { Array.from(files || []).forEach(f => { const cid = APPR.matchPhoto(f.name, comps); dropped.push({ f, cid, auto: !!cid }); }); drawDrop(); };
     $('#cmpFolder').addEventListener('change', e => take(e.target.files));
     const dz = $('#cmpDrop'); dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('on'); }); dz.addEventListener('dragleave', () => dz.classList.remove('on'));
@@ -28137,15 +28191,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const AB_CLIP_NO = 'Choose a short clip of up to 12 seconds, or use a photo.';
   const AB_PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp'], AB_VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
   const AB_PART_WORDS = { heard: 'What I heard from you', ad: 'the advertisement', buyers: 'the ideal buyers' };
-  // a photo made ready for the web: longest side about 1,920 px, compressed, with a warning if the original is small
-  async function abPhotoReady(file) {
-    try {
-      const bmp = await createImageBitmap(file), long = Math.max(bmp.width, bmp.height), k = Math.min(1, 1920 / long);
-      const c = document.createElement('canvas'); c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k); c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.85));
-      return blob ? { blob, w: c.width, h: c.height, small: long < 1200 } : null;
-    } catch (_) { return null; }
-  }
   // a video's still frame (for paper and for reduced motion), from where it starts; null if this browser can't read the video
   function abStill(file, at) {
     return new Promise(res => {
@@ -28155,8 +28200,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       v.muted = true; v.playsInline = true; v.preload = 'auto';
       v.onloadedmetadata = () => { meta = { w: v.videoWidth, h: v.videoHeight, d: isFinite(v.duration) ? v.duration : null };
         const s = Math.max(0, +at || 0), end = isFinite(v.duration) ? Math.max(0, v.duration - 0.05) : s; try { v.currentTime = Math.min(s, end) || 0.01; } catch (_) { fin({ meta }); } };
-      v.onseeked = () => { try { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return fin({ meta }); const k = Math.min(1, 1920 / Math.max(w, h)), c = document.createElement('canvas');
-        c.width = Math.round(w * k); c.height = Math.round(h * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); c.toBlob(b => fin({ meta, blob: b || null }), 'image/jpeg', 0.85); } catch (_) { fin({ meta }); } };
+      v.onseeked = async () => { const w = v.videoWidth, h = v.videoHeight; if (!w || !h) return fin({ meta }); const blob = await rqFrame(v, w, h); fin(blob ? { meta, blob } : { meta }); };
       v.onerror = () => fin(null); v.src = u;
     });
   }
@@ -28375,19 +28419,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!clipped) { atBtn(btn, 'Taking a still frame...', 'busy'); const s = await abStill(file, role === 'header' ? 0 : 1); if (s) { meta = s.meta || {}; stillBlob = s.blob || null; } }
         const ext = mime === 'video/webm' ? 'webm' : mime === 'video/quicktime' ? 'mov' : 'mp4'; path = base + '.' + ext;
         atBtn(btn, 'Uploading the video...', 'busy');
-        const up = await sb.storage.from(AVB).upload(path, body, { contentType: mime, upsert: false });
-        if (up.error) return atBtn(btn, abSizeErr(up.error) ? (role === 'header' ? AB_CLIP_NO : 'This video is bigger than your storage plan lets one file be. Keep it under about a minute, or record it at 720p on your phone.') : netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
-        if (stillBlob) { const sp = base + '-still.jpg'; const u2 = await sb.storage.from(AMB).upload(sp, stillBlob, { contentType: 'image/jpeg', upsert: false }); if (!u2.error) still = sp; }
+        try { await rqUpload(path, body, mime, AVB); }
+        catch (e) { return atBtn(btn, abSizeErr(e) ? (role === 'header' ? AB_CLIP_NO : 'This video is bigger than your storage plan lets one file be. Keep it under about a minute, or record it at 720p on your phone.') : netErr(e) ? 'Not uploaded. Check you have signal, then try again. ' + RQ_VIDEO : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); }
+        if (stillBlob) { const sp = base + '-still.jpg'; try { await rqUpload(sp, stillBlob, 'image/jpeg', AMB); still = sp; } catch (_) { } }
         row = { appraisal_id: rec.id, role, kind: 'video', bucket: AVB, path, still_path: still, file_name: String(file.name || '').slice(0, 200), width: meta.w || null, height: meta.h || null, duration_s: meta.d != null ? Math.round(meta.d * 10) / 10 : null };
       } else {
         atBtn(btn, 'Getting the photo ready...', 'busy');
-        const r = await abPhotoReady(file); if (!r) return atBtn(btn, 'That photo couldn\'t be read. Try another, or save it as a JPEG first.', 'err');
+        let r = null; try { r = await rqImage(file, CMP_EDGE, { noThumb: true }); } catch (_) { r = null; } if (!r) return atBtn(btn, 'That photo couldn\'t be read. Try another, or save it as a JPEG first.', 'err');
         if (r.blob.size > AB_PHOTO_MAX) return atBtn(btn, 'That photo is still over 15 MB once made smaller. Try another.', 'err');
         path = base + '.jpg'; atBtn(btn, 'Uploading the photo...', 'busy');
-        const up = await sb.storage.from(AMB).upload(path, r.blob, { contentType: 'image/jpeg', upsert: false });
-        if (up.error) return atBtn(btn, netErr(up.error) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + up.error.message, 'err');
-        row = { appraisal_id: rec.id, role, kind: 'image', bucket: AMB, path, file_name: String(file.name || '').slice(0, 200), width: r.w, height: r.h };
-        if (r.small) pending.small = true;
+        try { await rqUpload(path, r.blob, r.mime, AMB); } catch (e) { return atBtn(btn, netErr(e) ? 'Not uploaded. Check you have signal, then try again.' : 'Not uploaded: ' + ((e && e.message) || 'try again.'), 'err'); }
+        row = { appraisal_id: rec.id, role, kind: 'image', bucket: AMB, path, file_name: String(file.name || '').slice(0, 200), width: r.width, height: r.height };
+        if (Math.max(r.w0, r.h0) < 1200) pending.small = true;   // a warning when the photo chosen is small
       }
       // nothing is left behind if a later step fails: the files just uploaded, and the row once filed (best effort)
       const unstore = async () => { try { await sb.storage.from(row.bucket).remove([row.path]); if (row.still_path) await sb.storage.from(AMB).remove([row.still_path]); } catch (_) { } };

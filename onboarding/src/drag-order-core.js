@@ -147,5 +147,7 @@
     const want = how.by === 'first' ? [box.querySelector('[data-ord]:first-child [data-ord-mv="1"]')] : how.by === 'earlier' ? [mv(-1), mv(1)] : [mv(1), mv(-1)];
     const b = want.find(x => x && !x.disabled); if (b) b.focus();
   }
-  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus };
+  // a picture is being dragged right now, so nothing should redraw the screen under it
+  const dragging = () => !!document.querySelector('.ord-float');
+  window.DRAGORD = { attach, tilesHTML, wireTiles, refocus, dragging };
 })();

@@ -1837,4 +1837,12 @@ One migration for the bundle, in sections; each part adds its own here.
 - Once, in the migration: photos on drafts that certainly came from the library are marked (by the library's own file name on that sale, or the same
   file filed earlier on another appraisal for that home on the For-sale list). Sent rows are never written to.
 - Whatever removes a photo's file removes `<photo>.thumb.jpg` with it (`cmpFiles` in app.js), whether or not a preview was ever filed.
-Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-previews.test.js.
+- Section 2, one uploader. `agent_appraisal_photo_add(p_appraisal, p_comp, p_item)` (Tim only, `authenticated`): files one comparable's photo sent
+  from the phone's queue (the property file's, `mre-repo` in the browser), once. `p_item`: key, path, thumb_path, name, mime_type, size_bytes,
+  width, height, source (upload|folder|library). The path is `appraisals/<appraisal>/comps/<comparable>/<key>.(jpg|png|webp)`, so the same key
+  again finds the row and adds nothing (also once sent: it only says it is there). It goes last on its comparable. A library photo already
+  there under the same file name is answered with that one. Refuses a sent appraisal, another appraisal's comparable, a file not in storage or
+  not the size and type the phone sent; `guard_appraisal_media` checks the row as for any insert. Answers `{ id, path, existing }`.
+- One shrinker (`rqImage`, with `rqDraw` and `rqFrame`) and one uploader (`rqUpload`) in app.js for every picture or video Tim adds. A
+  comparable's photos wait on the phone with no signal; videos are sent straight away.
+Tests: tests/photos-rollback.js/.sql (built into tests/photos-practice.sql, the practice run) on tests/photos-standin.sql; tests/photos-previews.test.js, tests/photos-uploader.test.js.
