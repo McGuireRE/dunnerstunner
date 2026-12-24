@@ -1,4 +1,4 @@
-// Area reports' public door (migration 080, onboarding/AREA-REPORTS-PLAN.md). The deployed entry; the request handling is in
+// Area reports' public door (migration 086, onboarding/AREA-REPORTS-PLAN.md). The deployed entry; the request handling is in
 // area_report_handler.ts (tested without a network, database, storage or email). The person a report was made for has no account, so this
 // function is deployed with the gateway's JWT verification OFF, like sales-report: the database functions it calls (area_report_public_*) can
 // only be run by the service role, and they check the link's code and the limits.

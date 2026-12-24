@@ -1,4 +1,4 @@
--- 080: Area reports, made from a lead, a person or a property (onboarding/AREA-REPORTS-PLAN.md: Tim's decisions of 25 December 2026, 8:04am
+-- 086: Area reports, made from a lead, a person or a property (onboarding/AREA-REPORTS-PLAN.md: Tim's decisions of 25 December 2026, 8:04am
 -- NZDT). Written and tested on the local stand-in only; NOT applied. The number is settled at go-live.
 --
 -- Additive: three new tables, two new columns (leads.prospective_seller_at, site_profile.booking_url) and new functions. No existing

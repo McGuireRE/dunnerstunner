@@ -1,4 +1,4 @@
-// An area report's public page (080): area-report/index.html, built by build.py, with a fake area-report door and invented sales only
+// An area report's public page (086): area-report/index.html, built by build.py, with a fake area-report door and invented sales only
 // (every name Rb). Checks: the link /area/<words>-<code> through the shell (404.html) to the page and back to its own address, on the
 // portal's address and while the page is only on packages.dunnerstunner.co.nz; one "open" call a load, made by the script only; the title,
 // tags and source name nobody; noindex and no referrer; the seller's version (their home beside each sale, the booking link), the buyer's

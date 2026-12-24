@@ -1422,7 +1422,7 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   if(['agent_fv_start','agent_inspection_start','agent_appraisal_create'].includes(name)&&a&&a.p_property&&propRemoved(a.p_property)) return bad('This property file is in Removed. Bring it back first');   // 058 removed_file_guard
   // 063: agent_repo_add_person goes with the store's other functions
 if(['agent_repo_add','agent_repo_add_person','agent_repo_set','agent_repo_share','agent_repo_archive','vendor_repo_list','agent_property_export'].includes(name)) return repoRpc(name,a); if(localStorage.getItem('trHang')==='1'&&['get_translations','set_my_language'].includes(name)) return new Promise(()=>{}); const before=new Map((DB.agreements||[]).map(x=>[x.id,JSON.parse(JSON.stringify(x))]));
-  if(name==='agent_area_reports') return rpcInner(name,a);   // 080: a list read on every lead, person and property: it changes nothing, so nothing is written back
+  if(name==='agent_area_reports') return rpcInner(name,a);   // 086: a list read on every lead, person and property: it changes nothing, so nothing is written back
   // mockSaveDelay = ms: the inspection save answers late, as on a slow connection (the work is done when the answer arrives)
   // mockRpcDelay = ms: every function call answers late (the shared records' button notes: "Saving..." while it waits)
   let rd=0; try{ rd=+localStorage.getItem('mockRpcDelay')||0; }catch(_){} if(rd) return new Promise(r=>setTimeout(()=>{ const out=rpcInner(name,a); save(); Promise.resolve(out).then(r); },rd));
@@ -1499,7 +1499,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
 const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
-  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes'];   // 067: Tim reads; only the functions write   // 054: Tim reads; only the functions write   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
+  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes','copy_alerts'];   // 080: Tim reads; only the functions write   // 067: Tim reads; only the functions write   // 054: Tim reads; only the functions write   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
@@ -1528,7 +1528,7 @@ function lw3cTable(table,op,payload,rows,single){
   // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
   // market_sales gives back at most that many rows, with no error, as PostgREST does
   if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
-  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
+  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes','copy_alerts'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
   if(table==='appraisal_assets'){
@@ -2372,7 +2372,7 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
     const ff=fin.map(r=>r.finished_at).sort()[0]||null;
     return C({last,open,failed,closed,first_finished_at:ff}); }
   throw new Error('unknown'); }
-const SL_RPCS=['agent_sales_removed','agent_sale_restore','agent_sales_medians','agent_sale_past_year','agent_sales_import','agent_sales_library','agent_sale_get','agent_sale_correct','agent_property_note_add','agent_property_note_set','agent_property_note_remove','agent_comp_from_sale','agent_storage_watch','agent_storage_alert_seen','agent_storage_settings_save'].concat(SLR_RPCS);
+const SL_RPCS=['agent_sales_removed','agent_sale_restore','agent_sales_medians','agent_sale_past_year','agent_sales_import','agent_sales_library','agent_sale_get','agent_sale_correct','agent_property_note_add','agent_property_note_set','agent_property_note_remove','agent_comp_from_sale','agent_storage_watch','agent_storage_alert_seen','agent_storage_settings_save','agent_copy_alert_seen'].concat(SLR_RPCS);
 function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only');
   const who=me.email;
   if(name==='agent_sales_import'){ const B=a.p_batch; if(!B||typeof B!=='object'||Array.isArray(B)||B.format!=='mre.sales/1') return bad("That isn't a sales batch (format mre.sales/1)"); if(!Array.isArray(B.sales)) return bad('The batch has no list of sales'); if(B.sales.length>5000) return bad('At most 5,000 sales in one batch');
@@ -2428,6 +2428,7 @@ function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
     slCompHook(n,null); SLCP().push(n); save(); return ok({id:n.id,appraisal_id:av.id,sale_id:x.id,position:pos}); }
   if(name==='agent_storage_watch'){ slWatchCheck(); return ok(Object.assign(slUsage(),{alerts:(DB.storage_alerts||[]).filter(x=>!x.seen_at).map(x=>({id:x.id,kind:x.kind,used:x.used_bytes,limit:x.limit_bytes,pct:x.pct,raised_at:x.raised_at}))})); }
   if(name==='agent_storage_alert_seen'){ const x=(DB.storage_alerts||[]).find(y=>y.id===a.p_id&&!y.seen_at); if(!x) return bad('That alert is already done'); x.seen_at=now(); x.seen_by=who; save(); return ok({id:x.id,seen_at:x.seen_at}); }
+  if(name==='agent_copy_alert_seen'){ const x=(DB.copy_alerts||[]).find(y=>y.id===a.p_id&&!y.seen_at); if(!x) return bad('That alert is already done'); x.seen_at=now(); x.seen_by=who; save(); return ok(null); }   // 080
   if(name==='agent_storage_settings_save'){ const st=SWS(); if(a.p_db_gb!=null&&!(a.p_db_gb>0)) return bad('The database limit must be more than 0 GB'); if(a.p_storage_gb!=null&&!(a.p_storage_gb>0)) return bad('The file storage limit must be more than 0 GB'); if(a.p_alert_pct!=null&&!(a.p_alert_pct>=1&&a.p_alert_pct<=100)) return bad('The alert level must be 1 to 100 per cent');
     if(a.p_plan) st.plan=String(a.p_plan).trim(); if(a.p_db_gb!=null) st.db_limit_bytes=Math.round(a.p_db_gb*1073741824); if(a.p_storage_gb!=null) st.storage_limit_bytes=Math.round(a.p_storage_gb*1073741824); if(a.p_alert_pct!=null) st.alert_pct=a.p_alert_pct;
     if(a.p_plan!=null||a.p_db_gb!=null||a.p_storage_gb!=null) st.note='Set by you.'; st.updated_at=now(); st.updated_by=who; save(); return slRpc('agent_storage_watch',{},me); }
@@ -3110,7 +3111,7 @@ async function tlRpc(name,a,me){
     if(r&&!r.error&&r.data) c.message_id=r.data; save(); return ok({id:c.id,message_id:c.message_id}); }
   return bad('unknown '+name);
   }catch(e){ return bad(e.message); } }
-// ── 080: Area reports (mirrors migrations/080_area_reports.sql). area_reports, area_report_copies and area_report_visits: Tim reads them
+// ── 086: Area reports (mirrors migrations/086_area_reports.sql). area_reports, area_report_copies and area_report_visits: Tim reads them
 // (LEAD_TABLES); only these functions write, and a copy never changes. The door's functions (area_report_public_*) are the service role's:
 // refused here. A test that needs a visit puts the row in DB.area_report_visits itself.
 const AR_RPCS=['agent_area_report_new','agent_area_report_get','agent_area_report_save','agent_area_reports','agent_area_suburbs','agent_area_report_preview','agent_area_report_copy','agent_area_report_make','agent_area_report_sent','agent_area_report_link','agent_area_report_discard','agent_area_booking_save'];
@@ -3198,7 +3199,7 @@ function areaRpc(name,a,me){ try{ if(offline()) return netFail(); if(!isAgentMe(
 function rpcInner(name,a){
   const me=S&&S.user; const ag=a&&a.a?DB.agreements.find(x=>x.id===a.a):null;
   if(TL_RPCS.includes(name)) return tlRpc(name,a||{},me);   // 073: one timeline per property
-  if(AR_RPCS.includes(name)) return areaRpc(name,a||{},me);   // 080: area reports
+  if(AR_RPCS.includes(name)) return areaRpc(name,a||{},me);   // 086: area reports
   if(name.startsWith('area_report_')) return bad('permission denied for function '+name);
   const mine=()=>DB.agreement_people.find(p=>p.agreement_id===a.a&&p.user_id===me.id);
   if(['agent_property_profile','agent_profile_choose','agent_profile_tick','agent_profile_set','agent_person_link_resolve','my_property_profile'].includes(name)) return sharedRpc(name,a,me);

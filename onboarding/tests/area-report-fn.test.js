@@ -1,4 +1,4 @@
-// Tests of the area-report edge function's request handling (fn/area_report_handler.ts, migration 080), with fakes for the database
+// Tests of the area-report edge function's request handling (fn/area_report_handler.ts, migration 086), with fakes for the database
 // functions, storage and email (nothing is ever sent). Covers: preflight and methods, body size, bad JSON, unknown actions; a badly
 // shaped code never reaches the database and gets the same answer as an unknown or turned-off one; open passes the sealed copy on as it
 // is, with the header as short-lived signed links and never a path, an id or who the visit is; Tim is emailed once a new visit and only

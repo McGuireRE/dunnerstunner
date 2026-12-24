@@ -37,7 +37,7 @@ This repository is public: made-up people, streets and prices only in code, test
 - "Pine Hill suburbs" (Pine Hill, Liberton, Dalmore) always go together (suburb_groups). St and Saint are one suburb, shown "Saint".
 - NZ English, no em dashes, 390 px with no sideways scroll, light and dark.
 
-## Database (one additive migration, 080_area_reports.sql for now; the number is settled at go-live)
+## Database (one additive migration, 086_area_reports.sql for now; the number is settled at go-live)
 
 - `area_reports`: id, kind seller | buyer, contact_id, lead_id, property_id (each optional; at least one of them), own_listing,
   subject address and facts as used, suburbs and the main suburb, choose_by price | floor, range, floor tolerance, left-out
@@ -100,14 +100,14 @@ on an own listing (also not in the data sent to the page) and no private field; 
 
 The public Dunedin sales report, a report that builds itself from a typed address, the quarterly seller update, buyer matching.
 
-## As built (25 December 2026; branch claude/project-thread-j3vxx8; 080 NOT applied, nothing deployed)
+## As built (25 December 2026; branch claude/project-thread-j3vxx8; 086 NOT applied, nothing deployed)
 
-- Database: `migrations/080_area_reports.sql` (see 000_schema_reference.md). The independent review's findings are fixed in it (25 December).
+- Database: `migrations/086_area_reports.sql` (see 000_schema_reference.md). The independent review's findings are fixed in it (25 December).
 - The door: `fn/area_report_handler.ts`, `fn/area_report.ts` (deploy as `area-report`). From the sales report's door it takes the CORS, network
   key, body bounds and times; that file only gained the word `export` on four names. Tim's email is kind `area_report_visit`.
 - The report is drawn once, in `src/area-report-core.js`, for both the link's page and Tim's preview. The page: `src/area-report.html` and
   `area-report.js`, built to `area-report/index.html`. The shell (404.html) sends any /area/... address there; `portal/sw.js` leaves it alone.
-- The portal: its own block in `src/app.js` ("080: Area reports"): the list, set up, sales, preview, send. Hooks: two routes, one part on a
+- The portal: its own block in `src/app.js` ("086: Area reports"): the list, set up, sales, preview, send. Hooks: two routes, one part on a
   seller's lead, one card on a person, one fold on a property, one line on Appraisals. Styles are one block at the end of `styles.html`.
 
 ### Choices made where the brief is silent
@@ -152,9 +152,9 @@ The public Dunedin sales report, a report that builds itself from a typed addres
 
 ### Going live, in this order
 
-1. Take a fresh number if 080 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "151 of 151 checks as expected;
+1. Take a fresh number if 086 is taken. Run `tests/area-reports-practice.sql` on live (it ends in ROLLBACK with "151 of 151 checks as expected;
    none failed", and leaves nothing).
-2. Apply `080_area_reports.sql`.
+2. Apply `086_area_reports.sql`.
 3. Deploy `area-report`, pinned to the pushed commit, with the sign-in check off, like `sales-report`. Nothing opens it yet.
 4. Merge (rebuild after the merge: the built files hold every branch's work).
 5. Copy 404.html, portal/index.html, portal/sw.js and the folder area-report/ to the portal repository. Until then a link made
@@ -170,5 +170,5 @@ The public Dunedin sales report, a report that builds itself from a typed addres
   reports, copies and visits stay in the database and work again when the pages return.
 - One report: "Turn this link off". All of them: `update public.area_reports set status = 'off' where status in ('ready', 'sent')`, or take
   the `area-report` function away.
-- Database: leave 080 in place; nothing else reads it. The three tables, two columns and `area_report*` / `agent_area_*` functions can be
+- Database: leave 086 in place; nothing else reads it. The three tables, two columns and `area_report*` / `agent_area_*` functions can be
   dropped only while there is no real report in them, and only on Tim's say-so.

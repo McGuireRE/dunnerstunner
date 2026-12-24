@@ -18,7 +18,7 @@ stp = read('step-scale-core.js')   # the shared step scale (066, Tim, 16 Decembe
 qa = read('qa-core.js')   # the question engine (050): Your priorities, and later presentation mode and appointment confirmations   # the shared photo viewer (Tim, 30 November 2026): any page's photos open full screen
 mkt = read('market-core.js')   # LW3 phase C (034): the price dots and the market charts, shared with the Quarterly market update
 plists, fvcore = read('property-lists.js'), read('fv-core.js')
-arc = read('area-report-core.js')   # 080: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
+arc = read('area-report-core.js')   # 086: the area report's one drawing, for Tim's preview and for the public page (area-report/index.html)
 tlc = read('timeline-core.js')   # 073: the shared timeline engine (stages, dates, plan from a date, the one-home Gantt, the seller's words)
 for k, f in [('__LOGO_LIGHT__', 'logo-light.png'), ('__LOGO_DARK__', 'logo-dark.png')]:
     body = body.replace(k, 'data:image/png;base64,' + base64.b64encode(open(os.path.join(here, f), 'rb').read()).decode())
@@ -160,7 +160,7 @@ __THEME_JS__
   // 068: the Dunedin Sales Report is its own small page (sales-report/), never the portal. An address under it that isn't the page
   // itself (/portal/sales-report/, or the portal's address before the page is copied there) goes to the page, with its tag and link.
   // 078: and the sale texts' own page (sale-texts/), the same way.
-  // 080: an area report's link, /area/<words>-<code>, opens the area report's own page (area-report/) with its last part after the #,
+  // 086: an area report's link, /area/<words>-<code>, opens the area report's own page (area-report/) with its last part after the #,
   // which no server is ever sent; the page then puts the link's own address back. Its page is its own too, like the two above.
   // Any address under /area/ goes there, badly typed ones too: that page says "This link isn't working", never the portal's sign-in.
   var area = /^\\/(?:portal\\/)?area(?:\\/([^\\/]*).*)?$/.exec(path);
@@ -333,7 +333,7 @@ tout = os.path.join(root, 'sale-texts', 'index.html')
 open(tout, 'w').write(txp)
 print('built', os.path.normpath(tout), len(txp), 'bytes')
 
-# An area report's page (080, onboarding/AREA-REPORTS-PLAN.md): area-report/index.html, one small page for every link Tim sends, opened by the
+# An area report's page (086, onboarding/AREA-REPORTS-PLAN.md): area-report/index.html, one small page for every link Tim sends, opened by the
 # shell's /area/ rule above. It holds nobody's name and no address: it asks the area-report edge function for the one sealed copy its link opens.
 arp = read('area-report.html')
 for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('__SB_URL__', sb_url), ('__SB_KEY__', sb_key),

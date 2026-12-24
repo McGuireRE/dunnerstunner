@@ -1,4 +1,4 @@
-// The area report's public page (080). It reads the link's code from the address, asks the area-report door once for the copy (that call, and
+// The area report's public page (086). It reads the link's code from the address, asks the area-report door once for the copy (that call, and
 // nothing else, is the visit Tim hears about), and draws it with area-report-core.js. The link is /area/<words>-<code>: the shell sends
 // that address here with the last part after #, and this page puts the link's own address back, so a reload, a bookmark or a share is
 // the same link. The code is never kept on the device. Unknown, turned off or badly shaped: one plain page, the same for all three.

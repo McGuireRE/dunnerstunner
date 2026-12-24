@@ -1741,7 +1741,7 @@ function lawyerForm(id, title, blurb) {
     $$('[data-agopen]').forEach(b => b.addEventListener('click', () => viewAgentDetail(b.dataset.agopen)));
     fvTileWire(id);
     tlMount($('#tlCard'), id);   // 073 (read after the page is drawn; never waited on)
-    arMount();   // 080: its area reports
+    arMount();   // 086: its area reports
     wireStageTile(id, p, inForce);
     offersTileWire(p, OFX);
     crWireProperty(p);
@@ -2808,6 +2808,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     try { const sa = (await must(sb.from('storage_alerts').select('id,kind,used_bytes,limit_bytes,pct,raised_at,seen_at').is('seen_at', null).order('raised_at'))) || [];
       sa.filter(x => okId(x.id)).forEach(x => needs.push({ what: (x.kind === 'database' ? 'The database' : 'Photos and files') + ' at ' + (+x.pct) + '% of your plan', where: 'Space used', sub: slGB(x.used_bytes) + ' of ' + slGB(x.limit_bytes) + ', ' + fmtDT(x.raised_at) + '. Time to look at the plan or tidy up.', hot: true,
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
+    // 080: the nightly copy kept in Auckland: a night, the monthly test restore or the clean-up there needs a look. The next good run ticks it
+    // off by itself. There is nothing to open in the portal, so the line has no Open button
+    try { const { data: ca, error } = await sb.from('copy_alerts').select('id,kind,last_good_at,raised_at,seen_at').is('seen_at', null).order('raised_at');
+      if (!error) (ca || []).filter(x => okId(x.id)).forEach(x => needs.push({ what: x.kind === 'copy' ? "Last night's copy of the portal needs a look" : x.kind === 'test' ? "The test restore of the portal's copy needs a look" : 'The clean-up of the older copies has stopped', where: 'Nightly copy',
+        sub: (x.last_good_at ? (x.kind === 'test' ? 'Last passed ' : 'Last good copy ') + fmtDT(x.last_good_at) : 'Not passed yet') + '. Older copies are kept. Tell Claude: "check the nightly copy".', hot: true,
+        done: async () => { const { error: e } = await sb.rpc('agent_copy_alert_seen', { p_id: x.id }); if (e) throw e; } })); } catch (_) { }
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
     // 067: a home for sale on a draft appraisal has sold (never a sent one: a sent copy never changes)
@@ -3674,7 +3680,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
 
   // the "Needs you" list: on the Dashboard, and on the portal's Home
-  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}<button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
+  const needsHTML = needs => needs.length ? `<div class="card tight"><ul class="needs">${needs.map((n, i) => `<li><div class="what"><strong>${esc(n.what)}</strong><span class="small">${n.where ? esc(n.where) + ' · ' : ''}${esc(n.sub)}</span></div><span class="needbtns">${(n.acts || []).map((x, j) => `<button class="btn ${x.primary ? 'primary' : 'ghost'}" type="button" data-needact="${i}:${j}">${esc(x.label)}</button>`).join('')}${n.go ? `<button class="btn ${n.hot ? 'primary' : 'ghost'} rowgo" type="button" data-need="${i}">Open</button>` : ''}${n.done ? `<button class="btn ghost" type="button" data-needdone="${i}">Done</button>` : ''}${n.give ? `<input type="date" data-needdate="${i}" value="${esc(new Date().toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))}" aria-label="Date the written appraisal was given"><button class="btn primary" type="button" data-needgive="${i}">Written appraisal given</button>` : ''}</span></li>`).join('')}</ul></div>` : '<div class="card okc tight"><p class="small" style="margin:0">Nothing waiting on you.</p></div>';
   function needsWire(needs, redraw) {
     $$('[data-need]').forEach(b => b.addEventListener('click', () => needs[+b.dataset.need].go()));
     $$('[data-needgive]').forEach(b => b.addEventListener('click', async () => {
@@ -11201,7 +11207,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('appraisals/:id/copy', 'appraisal', a => viewAppraisalCopy(a)),      // LW3 phase E (037): the copy they were sent, as they see it (a sent one is never in Removed)
     R('appraisals/:id', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, false))),
     R('appraisals/:id/present', 'appraisal', a => apvGate(a, () => viewAppraisalView(a, true))),
-    R('area-reports', 'areaReports', () => viewAreaReports()),   // 080: area reports, made for one person
+    R('area-reports', 'areaReports', () => viewAreaReports()),   // 086: area reports, made for one person
     R('area-reports/:id(?:/(setup|sales|preview|copy))?', 'areaReport', (a, s) => viewAreaReport(a, s)),
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
@@ -12751,7 +12757,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const nw = $('#ldNoWhoGo'); if (nw) nw.addEventListener('click', () => { const f = $('#ldAddP'); if (!f) return; f.open = true; f.scrollIntoView({ block: 'start' }); const n = $('#ldPName'); if (n) n.focus(); });
     if (pc) profPersonWire(pc, redraw);
     tlMount($('#tlCard'), p && p.id);   // 073: the place's timeline (a seller's lead)
-    arMount();   // 080: their area reports
+    arMount();   // 086: their area reports
     if (msg !== true && typeof msg !== 'string') top();
   }
 
@@ -12848,7 +12854,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     personGoalsWire(c, redrawP);
     repoWire('c:' + cid, pdocs, { cid, cids: [cid] });   // 063
     tlPersonStage(c);   // 073: the stage of the home they are selling (read, never waited on)
-    arMount();   // 080: their area reports
+    arMount();   // 086: their area reports
     const ag = $('#ppArchiveGo'); if (ag) ag.addEventListener('click', async () => { if (ag.dataset.sure !== '1') { ag.dataset.sure = '1'; ag.textContent = 'Tap again to archive'; return; }
       if (await leadCall(ag, 'agent_person_archive', { p_contact: cid })) { toast('Archived. They are under Archived on People.'); portalNav('people'); } });
     if (msg !== true && typeof msg !== 'string') top();
@@ -12865,7 +12871,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     top();
   }
 
-  /* ───────── 080: Area reports (onboarding/AREA-REPORTS-PLAN.md; Tim's decisions of 25 December 2026) ─────────
+  /* ───────── 086: Area reports (onboarding/AREA-REPORTS-PLAN.md; Tim's decisions of 25 December 2026) ─────────
      A year of sales around a home, made for one named person from their lead, their page in People or the property, and sent by Tim
      himself on its own link. Four steps, each an address: set up (it saves as he goes), check the sales, preview, send. The report is drawn
      by area-report-core.js (window.AREA), the same file the public page has. Nothing here sends anything: he copies the link, or opens a

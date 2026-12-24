@@ -1,4 +1,4 @@
--- Rollback test for migration 080 (area reports). Run with onboarding/tests/area-reports-rollback.js, which puts the whole migration inside
+-- Rollback test for migration 086 (area reports). Run with onboarding/tests/area-reports-rollback.js, which puts the whole migration inside
 -- the block, so one statement applies it, runs the checks and then raises, which undoes it all: no table, column, function or row is kept.
 -- Every check that failed is named after FAILED; none is the pass. Written to run as the practice run on LIVE (whoever runs it there once
 -- Tim says so, not the builder) as well as on the local stand-in (the chain sales-report-standin.sql describes, up to 079). It reads what is

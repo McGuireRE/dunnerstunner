@@ -1,6 +1,6 @@
-// The area report itself (080, onboarding/AREA-REPORTS-PLAN.md): one shared drawing of a sealed copy, used by the public page
+// The area report itself (086, onboarding/AREA-REPORTS-PLAN.md): one shared drawing of a sealed copy, used by the public page
 // (area-report/index.html) and by Tim's preview in the portal, so what he checks is what they see. It draws only what the copy holds
-// (area_report_build in migration 080 names every field) and never reads anything else. The look is Tim's own area report template.
+// (area_report_build in migration 086 names every field) and never reads anything else. The look is Tim's own area report template.
 //
 //   AREA.css                    its styles, all under .arp; the colours, fonts, photo viewer and chart styles are the page's own
 //   AREA.html(content, o)       the whole report. o: { header: {video, still, credit}, logos: {light, dark}, pub: the site-public address }

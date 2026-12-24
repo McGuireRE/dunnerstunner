@@ -112,7 +112,7 @@ export const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 export const SITES = APP_ORIGINS;   // our own two sites (cors_app.ts): the link in the email is always on one of them
 export const REPORT_PATH = "/sales-report/";
 export const PORTAL_URL = "https://portal.dunnerstunner.co.nz/";
-export const HEADER_SECONDS = 3600, PHOTO_SECONDS = 3600;   // (080) these, str and box are shared with the area reports' door
+export const HEADER_SECONDS = 3600, PHOTO_SECONDS = 3600;   // (086) these, str and box are shared with the area reports' door
 
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: any; error: { message: string } | null }>;
 export type Deps = {

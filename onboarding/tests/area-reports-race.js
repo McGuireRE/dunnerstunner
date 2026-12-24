@@ -1,4 +1,4 @@
-// Race test for migration 080 (area reports) on a LOCAL PostgreSQL stand-in only, never the live project: two opens of one link at the same
+// Race test for migration 086 (area reports) on a LOCAL PostgreSQL stand-in only, never the live project: two opens of one link at the same
 // moment, in two real sessions, are ONE visit and one email to Tim (the advisory lock); eight together are one; with the lock taken out they
 // are two, so the test sees the race the lock stops. And two taps of "Update it", or of "I've sent it", at once: two copies numbered in
 // turn, and one touch. Two taps of "Make an area report" (and eight): one draft; without the advisory lock there are two. "Make the report"
@@ -14,7 +14,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
   execFileSync('sudo', [...U, 'createdb', '-T', process.env.AR_TEMPLATE || 'ar', DB], { cwd });
   try {
     const run = async s => { const r = await psql(s); if (r.c) throw new Error(r.e.slice(0, 400)); return r.o; };
-    await run(fs.readFileSync(path.join(__dirname, '..', 'migrations', '080_area_reports.sql'), 'utf8'));
+    await run(fs.readFileSync(path.join(__dirname, '..', 'migrations', '086_area_reports.sql'), 'utf8'));
     const me = `select set_config('request.jwt.claims', json_build_object('email', (select email from public.agents limit 1), 'role', 'authenticated')::text, false) \\g /dev/null\n`;
     await run(`insert into public.market_sales (address, suburb, sold_on, price, floor_m2, property_type, source) select i || ' Rbrace Road', 'Rbrace', current_date - i, 600000 + i, 100, 'Residence', 'reinz' from generate_series(1, 5) i;
       insert into public.crm_contacts (kind, display_name, status) values ('person', 'Robin Rbrace', 'active');`);

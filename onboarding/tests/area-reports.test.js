@@ -1,4 +1,4 @@
-// 080, area reports in the portal, against the mock database with invented data only (Rb names, streets, phones and prices). Checks, at
+// 086, area reports in the portal, against the mock database with invented data only (Rb names, streets, phones and prices). Checks, at
 // 390 px in light and dark: "Make an area report" on a seller's lead (never a buyer's), a person and a property; set up (what is on record
 // fills in, the price boxes start empty, the count as he types and never a suggestion, one-suburb areas together, a fact filled in saved to
 // the property when the report is made and never while he types, a draft that saves as he goes and opens again, thrown away with two taps); check the sales (all ticked, sections
