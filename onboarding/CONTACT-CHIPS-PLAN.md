@@ -12,10 +12,10 @@ they own a property, one day they will sell 3 yes 4 yes 5 yes 6 yes 7 yes", and 
 but is not a lead. Changed since the storyboard, by his later answers:
 - 21 Dec 5:01pm: "Buyer" makes a person, never a lead.
 - 22 Dec 10:09am: the chips save as tags, the same tags as Leads and People.
-- ASKED 25 Dec, NOT ANSWERED: (1) standard chips are hidden, never renamed; his own can be renamed or removed; (2) "Edit these chips"
-  sits under every list he can add to; (3) no "Open home" start button (21 Dec: open home check-ins go straight to LockedOn), the
-  "Open home" chip stays. Build (3) as recommended: no button. Build the panel for the contact chips now (storyboard screen 7). Do NOT
-  put the panel on Comparables or the First visit until the thread says he has answered. Keep "rename" easy to change.
+- 25 Dec 9:36am, "Yes to all": (1) standard chips are hidden, never renamed; his own can be renamed or removed; (2) "Edit these chips"
+  sits under every list he can add to: Comparables, the First visit and the contact chips; (3) no "Open home" start button (21 Dec: open
+  home check-ins go straight to LockedOn), the "Open home" chip stays. Picture he answered:
+  `/mnt/project-files/contact-chips/chip-editing/edit-these-chips.png`.
 
 ## Shared with other threads
 - "Pipeline views 25Dec" (branch claude/project-thread-odo6ut, its onboarding/PIPELINE-PLAN.md) owns the how_met check, leads.source,
@@ -138,3 +138,14 @@ md5 lines at the top of 085, and move "Out and about" into its new Leads head if
 6. Done on To tidy clears every meeting of that person.
 7. A meeting kept with no signal that saves later with something to say (a no before, joined to a record) says it once.
 8. Tests for each of these, at the database and on the screen, with first names only.
+
+## Part 2: "Edit these chips" on Comparables and the First visit (answered 25 Dec 9:36am)
+1. The same panel and link under every list that has "Add your own" today (search fvOwnWire and data-fvown): comp_lifted and comp_held on
+   a comparable, and each First visit list.
+2. A hidden standard chip is not offered, but one already tapped on a home, a visit or a fact stays shown and tapped there, and can be
+   untapped. Homes already marked keep the chips he tapped, a renamed one its old words. Nothing saved is rewritten.
+3. What the drafting reads (fn/prefill_shared.ts LIFTED_WORDS, HELD_WORDS, and the building, consent and drainage rule) is unchanged.
+4. A chip that something else depends on (a list the page counts from, a chattels list that fills the agreement, a First visit chip that
+   shows another field) can still be hidden; what depends on it reads what is saved, never the list on offer. Check each list.
+5. With no signal the lists come from the phone's copy, hidden ones included. Say when an edit needs signal.
+6. Also fix, from review 1's notes: someone met living at a home, and later "They own it" there, loses the "lives there" link.
