@@ -1835,7 +1835,7 @@ Who is likely to buy a home and how they'd use it, entered once and read by the 
   answers are, or source `tim` with the person or the property as its ref when there is none. One answer for each person, changed where it is.
 - Tim only: `agent_buyers_get(property)`, `agent_buyers_save(property, version, save, plan, buyers)` (a stale version saves nothing and answers
   `{ok: false, stale: true}` with what is on record; the same `save` id twice counts once; `agreed` holds the very line that was agreed, so
-  another line clears the tick), `agent_buyers_words(property, person, words)`. RLS: is_agent() reads; nobody writes the tables directly.
+  another line clears the tick), `agent_buyers_words(property, person, words, was)` (words another device changed since are not written over). RLS: is_agent() reads; nobody writes the tables directly.
 - No `property_events` row for the agreement: `property_remove_block` keeps a file with any recorded history.
 - `appraisal_section_clean` (050) replaced word for word but for its `buyers` line: `people` ([{name, who, uses}]), `summary` and `vision` may
   now be sealed. A section without them comes out as before.

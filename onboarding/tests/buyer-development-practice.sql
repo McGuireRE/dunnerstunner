@@ -268,7 +268,7 @@ begin
   return public.buyers_json(p_property) || jsonb_build_object('ok', true);
 end $$;
 
-create function public.agent_buyers_words(p_property uuid, p_person uuid, p_value text) returns jsonb language plpgsql security definer set search_path = public as $$
+create function public.agent_buyers_words(p_property uuid, p_person uuid, p_value text, p_was text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a public.qa_answers; fv uuid; ref uuid; src text; cid uuid; t text := btrim(coalesce(p_value, ''), E' \n\r\t'); me text := coalesce(auth.jwt()->>'email', 'agent');
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -281,6 +281,9 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtext('buyers:' || p_property::text));
   a := public.buyers_words_row(p_property, p_person);
+  if p_was is not null and coalesce(btrim(a.value #>> '{}', E' \n\r\t'), '') not in (btrim(p_was, E' \n\r\t'), t) then
+    return jsonb_build_object('ok', false, 'stale', true, 'person', p_person, 'text', coalesce(a.value #>> '{}', ''), 'at', a.answered_at);
+  end if;
   if a.id is not null then src := a.source; ref := a.source_ref;
   else
     select f.id into fv from public.first_visits f where f.property_id = p_property order by f.started_at desc, f.id limit 1;
@@ -290,7 +293,7 @@ begin
   end if;
   perform public.qa_put('wd_in_mind', p_property, cid, to_jsonb(t), src, ref, false, me);
   a := public.buyers_words_row(p_property, p_person);
-  return jsonb_build_object('person', p_person, 'text', coalesce(a.value #>> '{}', ''), 'at', a.answered_at);
+  return jsonb_build_object('ok', true, 'person', p_person, 'text', coalesce(a.value #>> '{}', ''), 'at', a.answered_at);
 end $$;
 
 create or replace function public.appraisal_section_clean(s jsonb) returns jsonb
@@ -360,7 +363,7 @@ do $$ declare f text; begin
   foreach f in array array['buyers_text(jsonb,integer,text)', 'buyers_lines(jsonb,integer,integer,text)', 'buyers_uses(jsonb)', 'buyers_json(uuid)', 'buyers_words_row(uuid,uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text)'] loop
+  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text,text)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;
@@ -388,7 +391,7 @@ end $$;$mig$;
   if coalesce((j = '{"type":"buyers","stage":2,"tags":[],"people":[{"name":"Rb makers","who":"Rb who","uses":[{"space":"Garage","use":"Rb workshop"}]}],"summary":"Rb sum","vision":"Rb line"}'::jsonb), false) then out := out || 'a plan section keeps only names, who, uses, summary and vision; '; else bad := bad + 1; out := out || 'A PLAN SECTION KEEPS ONLY NAMES, WHO, USES, SUMMARY AND VISION IS WRONG; '; end if;
 
   -- 3. who may use it
-  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text)', 'buyers_json(uuid)', 'buyers_words_row(uuid,uuid)', 'buyers_text(jsonb,integer,text)', 'buyers_lines(jsonb,integer,integer,text)', 'buyers_uses(jsonb)'] loop
+  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text,text)', 'buyers_json(uuid)', 'buyers_words_row(uuid,uuid)', 'buyers_text(jsonb,integer,text)', 'buyers_lines(jsonb,integer,integer,text)', 'buyers_uses(jsonb)'] loop
     if has_function_privilege('anon', 'public.' || f, 'execute') then bad := bad + 1; out := out || 'ANON CAN RUN ' || upper(f) || '; '; end if;
     if has_function_privilege('authenticated', 'public.' || f, 'execute') is distinct from (f like 'agent_%') then bad := bad + 1; out := out || 'WRONG GRANT ON ' || upper(f) || '; '; end if;
   end loop;
@@ -455,6 +458,10 @@ end $$;$mig$;
   if coalesce((j->>'text' = 'Rb a young us' and (select count(*) from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa and source = 'first_visit' and source_ref = k1 and not by_vendor) = 1), false) then out := out || 'filed with the visit and the person; '; else bad := bad + 1; out := out || 'FILED WITH THE VISIT AND THE PERSON IS WRONG; '; end if;
   j := public.agent_buyers_words(pa, p1, 'Rb an older us');
   if coalesce(((select count(*) from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa) = 1 and (select value #>> '{}' from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa) = 'Rb an older us'), false) then out := out || 'changed where it is, no second copy; '; else bad := bad + 1; out := out || 'CHANGED WHERE IT IS, NO SECOND COPY IS WRONG; '; end if;
+  j := public.agent_buyers_words(pa, p1, 'Rb stale words', 'Rb a young us');
+  if coalesce(((j->>'stale')::boolean and j->>'text' = 'Rb an older us' and (select value #>> '{}' from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa) = 'Rb an older us'), false) then out := out || 'words another device changed are not written over; '; else bad := bad + 1; out := out || 'WORDS ANOTHER DEVICE CHANGED ARE NOT WRITTEN OVER IS WRONG; '; end if;
+  j := public.agent_buyers_words(pa, p1, 'Rb the same us', 'Rb an older us'); j := public.agent_buyers_words(pa, p1, 'Rb an older us', 'Rb the same us');
+  if coalesce(((j->>'ok')::boolean and j->>'text' = 'Rb an older us'), false) then out := out || 'reading the newest words, they save; '; else bad := bad + 1; out := out || 'READING THE NEWEST WORDS, THEY SAVE IS WRONG; '; end if;
   perform public.agent_buyers_words(pa, p2, 'Rb two''s words'); perform public.agent_buyers_words(pa, null, 'Rb both');
   if coalesce(((select string_agg(source || ':' || (source_ref = fv)::text || ':' || (source_ref = p2)::text, ',' order by source, source_ref = fv) from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa and source_ref <> k1) = 'first_visit:true:false,tim:false:true'), false) then out := out || 'someone not at the visit, and the home as a whole; '; else bad := bad + 1; out := out || 'SOMEONE NOT AT THE VISIT, AND THE HOME AS A WHOLE IS WRONG; '; end if;
   j := public.agent_buyers_get(pa);

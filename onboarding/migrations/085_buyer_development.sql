@@ -246,8 +246,9 @@ end $$;
 
 -- the seller's own words, as Tim writes them down: one answer in the question bank for the home, or for the person whose words they are.
 -- An answer already there (from any visit) is changed where it is; a new one is filed with the latest first visit, as its story answers
--- are, or with the property when there has been no visit. Blank takes it off.
-create function public.agent_buyers_words(p_property uuid, p_person uuid, p_value text) returns jsonb language plpgsql security definer set search_path = public as $$
+-- are, or with the property when there has been no visit. Blank takes it off. p_was is what the page was reading: if the words on record
+-- are neither those nor the new ones, another device changed them, so nothing is saved and the answer says so ({ok: false, stale: true}).
+create function public.agent_buyers_words(p_property uuid, p_person uuid, p_value text, p_was text default null) returns jsonb language plpgsql security definer set search_path = public as $$
 declare a public.qa_answers; fv uuid; ref uuid; src text; cid uuid; t text := btrim(coalesce(p_value, ''), E' \n\r\t'); me text := coalesce(auth.jwt()->>'email', 'agent');
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
@@ -260,6 +261,9 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtext('buyers:' || p_property::text));
   a := public.buyers_words_row(p_property, p_person);
+  if p_was is not null and coalesce(btrim(a.value #>> '{}', E' \n\r\t'), '') not in (btrim(p_was, E' \n\r\t'), t) then
+    return jsonb_build_object('ok', false, 'stale', true, 'person', p_person, 'text', coalesce(a.value #>> '{}', ''), 'at', a.answered_at);
+  end if;
   if a.id is not null then src := a.source; ref := a.source_ref;
   else
     select f.id into fv from public.first_visits f where f.property_id = p_property order by f.started_at desc, f.id limit 1;
@@ -269,7 +273,7 @@ begin
   end if;
   perform public.qa_put('wd_in_mind', p_property, cid, to_jsonb(t), src, ref, false, me);
   a := public.buyers_words_row(p_property, p_person);
-  return jsonb_build_object('person', p_person, 'text', coalesce(a.value #>> '{}', ''), 'at', a.answered_at);
+  return jsonb_build_object('ok', true, 'person', p_person, 'text', coalesce(a.value #>> '{}', ''), 'at', a.answered_at);
 end $$;
 
 -- ── 5. The appraisal: the buyers part may carry the chosen buyers ──────────────
@@ -349,7 +353,7 @@ do $$ declare f text; begin
   foreach f in array array['buyers_text(jsonb,integer,text)', 'buyers_lines(jsonb,integer,integer,text)', 'buyers_uses(jsonb)', 'buyers_json(uuid)', 'buyers_words_row(uuid,uuid)'] loop
     execute format('revoke all on function public.%s from public, anon, authenticated', f);
   end loop;
-  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text)'] loop
+  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text,text)'] loop
     execute format('revoke all on function public.%s from public, anon', f);
     execute format('grant execute on function public.%s to authenticated', f);
   end loop;

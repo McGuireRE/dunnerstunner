@@ -77,7 +77,7 @@ begin
   CHECK(j = '{"type":"buyers","stage":2,"tags":[],"people":[{"name":"Rb makers","who":"Rb who","uses":[{"space":"Garage","use":"Rb workshop"}]}],"summary":"Rb sum","vision":"Rb line"}'::jsonb, 'a plan section keeps only names, who, uses, summary and vision');
 
   -- 3. who may use it
-  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text)', 'buyers_json(uuid)', 'buyers_words_row(uuid,uuid)', 'buyers_text(jsonb,integer,text)', 'buyers_lines(jsonb,integer,integer,text)', 'buyers_uses(jsonb)'] loop
+  foreach f in array array['agent_buyers_get(uuid)', 'agent_buyers_save(uuid,integer,uuid,jsonb,jsonb)', 'agent_buyers_words(uuid,uuid,text,text)', 'buyers_json(uuid)', 'buyers_words_row(uuid,uuid)', 'buyers_text(jsonb,integer,text)', 'buyers_lines(jsonb,integer,integer,text)', 'buyers_uses(jsonb)'] loop
     if has_function_privilege('anon', 'public.' || f, 'execute') then bad := bad + 1; out := out || 'ANON CAN RUN ' || upper(f) || '; '; end if;
     if has_function_privilege('authenticated', 'public.' || f, 'execute') is distinct from (f like 'agent_%') then bad := bad + 1; out := out || 'WRONG GRANT ON ' || upper(f) || '; '; end if;
   end loop;
@@ -144,6 +144,10 @@ begin
   CHECK(j->>'text' = 'Rb a young us' and (select count(*) from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa and source = 'first_visit' and source_ref = k1 and not by_vendor) = 1, 'filed with the visit and the person');
   j := public.agent_buyers_words(pa, p1, 'Rb an older us');
   CHECK((select count(*) from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa) = 1 and (select value #>> '{}' from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa) = 'Rb an older us', 'changed where it is, no second copy');
+  j := public.agent_buyers_words(pa, p1, 'Rb stale words', 'Rb a young us');
+  CHECK((j->>'stale')::boolean and j->>'text' = 'Rb an older us' and (select value #>> '{}' from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa) = 'Rb an older us', 'words another device changed are not written over');
+  j := public.agent_buyers_words(pa, p1, 'Rb the same us', 'Rb an older us'); j := public.agent_buyers_words(pa, p1, 'Rb an older us', 'Rb the same us');
+  CHECK((j->>'ok')::boolean and j->>'text' = 'Rb an older us', 'reading the newest words, they save');
   perform public.agent_buyers_words(pa, p2, 'Rb two''s words'); perform public.agent_buyers_words(pa, null, 'Rb both');
   CHECK((select string_agg(source || ':' || (source_ref = fv)::text || ':' || (source_ref = p2)::text, ',' order by source, source_ref = fv) from public.qa_answers where question_key = 'wd_in_mind' and property_id = pa and source_ref <> k1) = 'first_visit:true:false,tim:false:true', 'someone not at the visit, and the home as a whole');
   j := public.agent_buyers_get(pa);
