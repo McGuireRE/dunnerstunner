@@ -1,0 +1,75 @@
+// Race test for migration 083 ("Same person" never loses a no), on a LOCAL PostgreSQL stand-in only (never the live project). Two real
+// sessions at the same moment, each case on its own invented people. person_carry_no takes both records without waiting (contact_take).
+//   tap     "Same person" on a lead's question, the newer one opted out at an address both have, while another tap holds that address on
+//           the kept record and then wants the person: no deadlock; the tap lands, the join answers "Busy, try again" with nothing moved,
+//           and the next tap joins them with the no.
+//   late    "Same person" while Tim's No is being saved on the newer record (held 0.8 s, then kept): the join waits its turn and the no
+//           comes across, though the join began before it was saved.
+//   two     two newer records joined to one kept record at once, both with a no: both land, one line in their history.
+// Controls, with the takes left out of a copy: "tap" deadlocks, and "late" loses the no.
+// Makes a scratch database from the stand-in (SR_TEMPLATE, default spno078: tests/text-signup-race.js's chain, with 078 applied), applies
+// 083, then invented rows (Rnrace names, rnrace...@example.test). Nothing is sent.
+// Run: TZ=Pacific/Auckland node onboarding/tests/same-person-no-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
+// Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
+const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
+const T = process.env.SR_TEMPLATE || 'spno078', DB = 'spnorace_' + process.pid;
+const cmd = (v, d) => (process.env[v] || d).split(' ');
+const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
+const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
+const errs = [], out = { cases: [], controls: [] }; const ok = (c, m) => { if (!c) errs.push(m); };
+const AGENT = `select set_config('request.jwt.claims', json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text, false);`;
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const dl = rs => rs.some(r => /deadlock/i.test(r.e));
+const race = async (first, second, gap) => { const a = psql(first); await wait(gap || 300); const b = psql(second); return Promise.all([a, b]); };
+const last = r => r.o.split('\n').pop(), res = r => ({ c: r.c, o: last(r).slice(0, 160), e: r.e.split('\n')[0].slice(0, 200) });
+const copyFn = async (sig, name, edits) => {
+  let def = (await psql(`select pg_get_functiondef('${sig}'::regprocedure)`)).o;
+  def = def.replace(sig.slice(0, sig.indexOf('(')) + '(', 'public.' + name + '(');
+  for (const [from, to] of edits) { if (!def.includes(from)) throw new Error(name + ': not found: ' + from); def = def.split(from).join(to); }
+  const r = await psql(def + ';'); if (r.c) throw new Error(name + ': ' + r.e);
+};
+const join = (fn, link) => `${AGENT} select coalesce(public.${fn}('${link}', true)->'said'->>'emails_no', 'nothing said');`;
+
+(async () => {
+  execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
+  try {
+    const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '083_same_person_no.sql'), 'utf8'));
+    if (m.c) throw new Error('083 did not apply: ' + m.e);
+    const q1 = async s => { const r = await psql(s); if (r.c) throw new Error(r.e); return r.o; };
+    await copyFn('public.person_carry_no(uuid,uuid)', 'rn_carry_ctl', [['perform public.contact_take(p_dup, true);', ''], ['perform public.contact_take(p_target, false);', '']]);
+    await copyFn('public.agent_person_link_resolve(uuid,boolean)', 'rn_resolve_ctl', [['public.person_carry_no(', 'public.rn_carry_ctl(']]);
+    const person = (name, consent) => q1(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent) values ('person', '${name}', 'other', '${consent}') returning id`);
+    const ask = (b, a) => q1(`insert into public.person_links (contact_id, source, source_id, matched_by, doubt, doubt_contact_id) values ('${b}', 'offer_signer', gen_random_uuid(), 'new', 'Same name', '${a}') returning id`);
+
+    // ── the no that comes across, against a tap that holds the address and then wants the person ──
+    for (const [fn, k] of [['agent_person_link_resolve', '1'], ['rn_resolve_ctl', '2']]) {
+      const a = await person('Rnrace Tap' + k, 'opted_in'), l = JSON.parse(last(await psql(`${AGENT} select public.agent_lead_create('{"kind":"seller","place":"Rnvale","name":"Rnrace Tap${k}"}');`))), b = l.person.contact_id;
+      const em = (await q1(`insert into public.crm_contact_methods (contact_id, kind, value, is_primary, source, opted_out_at) values ('${a}', 'email', 'rnrace${k}@example.test', true, 'tim', null), ('${b}', 'email', 'rnrace${k}@example.test', true, 'tim', now()) returning id`)).split('\n')[0];
+      const link = await q1(`select id from public.person_links where source = 'lead' and source_id = '${l.id}' and doubt_contact_id = '${a}'`);
+      const other = `begin; select 1 from public.crm_contact_methods where id = '${em}' for update; select pg_sleep(0.8); update public.crm_contacts set notes = 'rn' where id = '${a}'; commit; select 'other saved';`;
+      const rs = await race(other, join(fn, link)), rec = { case: 'tap', fn, other: res(rs[0]), mine: res(rs[1]) };
+      if (fn === 'rn_resolve_ctl') { ok(dl(rs), 'control tap: the deadlock is seen: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      const after = () => q1(`select (select archived_at is not null from public.crm_contacts where id = '${b}') || '|' || (select marketing_consent from public.crm_contacts where id = '${a}') || '|' || (select opted_out_at is not null from public.crm_contact_methods where id = '${em}') || '|' || (select doubt is not null from public.person_links where id = '${link}')`);
+      rec.after = [await after()]; const again = await psql(join(fn, link)); rec.after.push(last(again), await after());
+      ok(!dl(rs) && !rs[0].c && /Busy, try again/.test(rs[1].e) && !again.c && rec.after.join() === 'false|opted_in|false|true,true,true|opted_out|true|false', 'tap: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+
+    // ── a No being saved on the newer record as "Same person" is tapped ──
+    for (const [fn, k] of [['agent_person_link_resolve', '3'], ['rn_resolve_ctl', '4']]) {
+      const a = await person('Rnrace Late' + k, 'opted_in'), b = await person('Rnrace Late' + k, 'opted_in'), link = await ask(b, a);
+      const other = `begin; ${AGENT} select public.agent_contact_save('${b}', '{"consent":{"state":"opted_out","how":"Rn told you no"}}')->>'id'; select pg_sleep(0.8); commit; select 'no saved';`;
+      const rs = await race(other, join(fn, link)), rec = { case: 'late', fn, other: res(rs[0]), mine: res(rs[1]), after: await q1(`select (select marketing_consent from public.crm_contacts where id = '${a}') || '|' || (select marketing_consent || '|' || status from public.crm_contacts where id = '${b}')`) };
+      if (fn === 'rn_resolve_ctl') { ok(!rs[1].c && rec.after === 'opted_in|opted_out|archived', 'control late: the no is lost: ' + JSON.stringify(rec)); out.controls.push(rec); continue; }
+      ok(!dl(rs) && !rs[0].c && !rs[1].c && last(rs[1]) === 'true' && rec.after === 'opted_out|opted_out|archived', 'late: ' + JSON.stringify(rec)); out.cases.push(rec);
+    }
+
+    // ── two newer records joined to one kept record at once ──
+    const a = await person('Rnrace Two', 'opted_in'), b1 = await person('Rnrace Two', 'opted_out'), b2 = await person('Rnrace Two', 'opted_out'), l1 = await ask(b1, a), l2 = await ask(b2, a);
+    const rs = await race(`begin; ${join('agent_person_link_resolve', l1)} select pg_sleep(0.8); commit; select 'first joined';`, join('agent_person_link_resolve', l2));
+    const rec = { case: 'two', first: res(rs[0]), second: res(rs[1]), after: await q1(`select (select marketing_consent from public.crm_contacts where id = '${a}') || '|' || (select count(*) from public.crm_contacts where id in ('${b1}', '${b2}') and archived_at is not null) || '|' || (select count(*) from public.crm_contact_changes where contact_id = '${a}')`) };
+    ok(!dl(rs) && !rs[0].c && !rs[1].c && last(rs[1]) === 'nothing said' && rec.after === 'opted_out|2|1', 'two: ' + JSON.stringify(rec)); out.cases.push(rec);
+  } catch (e) { errs.push('crashed: ' + (e.stack || e)); }
+  finally { try { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); } catch (e) { errs.push('could not drop ' + DB); } }
+  console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
+  process.exitCode = errs.length ? 1 : 0;
+})();

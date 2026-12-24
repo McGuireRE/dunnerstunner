@@ -1852,3 +1852,26 @@ The job is in the private repository McGuireRE/dunnerstunner-copy; this is the p
   function). `agent_copy_alert_seen(id)`: Tim's Done. `copy_role_close` and `copy_watch_check` are nobody's (cron runs the check as owner).
 - Cron `portal-copy-watch` (:07 and :37) calls `portal-copy` only when an email is due; its secret is `app_secrets.portal_copy_cron`.
 Tests: tests/portal-copy-rollback.js/.sql (builds portal-copy-practice.sql), tests/portal-copy-fn.test.js, tests/portal-copy.test.js.
+
+## 083_same_person_no.sql ("Same person" never loses a no; 25 December 2026; written and tested on the local stand-in only, NOT applied; number provisional)
+The fault: `agent_person_link_resolve` archived the newer record with its no to emails still on it, and the record Tim already had could go on
+saying Yes. No table, trigger or policy changes, and nothing stored changes when it is applied. A join made before it is not looked at again.
+- `person_carry_no(newer, kept)` (internal, nobody may call it): run on every "Same person", whatever the question's source, just before the
+  newer record is archived, and also when it is not archived because another link or an AML file still names it (they are one person, so the
+  no holds on the record he keeps; the newer one keeps its own answer too). A no always wins over a yes; a yes is never carried.
+  - An address or number both have (a mobile may be saved as a phone), opted out on the newer: opted out on the kept one, with the first date.
+  - `do_not_contact` goes onto an active or inactive record. An archived or deceased one keeps its status, and its answer becomes no instead.
+  - `marketing_consent` becomes `opted_out` when the newer said so (its words and date come too), or when the kept one said yes and the newer
+    is do not contact or has an email address opted out ("From the record joined on <date>: ..."). A no to a number alone leaves a yes to emails.
+  - The change is a `consent` line in `crm_contact_changes`, so Undo works. True only when a yes became a no.
+- `agent_person_link_resolve`: its live text (md5 of pg_get_functiondef `70b29adf85abc6e517bb1e750478bc95`; the migration stops if it is another)
+  with three lines marked 083. The answer gains `said: {emails_no: true}` only when a yes became a no; otherwise it is as before.
+- Locks: both records by `contact_take` (072), without waiting: 8 tries, then "Busy, try again" and nothing kept. They are taken before the
+  newer one's answer is read, so a No being saved at that moment is waited for.
+- Not changed: a yes on a newer record that stays (not archived) is left as it is, though the kept one says no.
+- Undo: (1) run the `CREATE OR REPLACE FUNCTION public.agent_person_link_resolve` statement in 061_several_leads.sql again (its md5 must read
+  `70b29adf85abc6e517bb1e750478bc95`; the grants stay); (2) then `drop function public.person_carry_no(uuid, uuid);`. In that order. Answers already
+  carried stay as they are, each with its own Undo on the person's page. The screen needs no change: with no `said` it shows no extra line.
+- Any later migration that replaces `agent_person_link_resolve` must start from this text once 083 is live (085 on the contact chips branch expects the one before it).
+Tests: tests/same-person-no-rollback.js/.sql (`--without-083` runs the same checks on the function as it was; the practice run reads
+tests/same-person-no-practice.sql, built from it), tests/same-person-no-race.js, tests/same-person-no.test.js.

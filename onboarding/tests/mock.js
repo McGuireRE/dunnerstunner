@@ -354,7 +354,7 @@ function sharedRpc(name,a,me){
     { const vid=profileRecord(a.p_property,a.p_key,a.p_value,'tim',null,lwToday(),'Tim',null,me.email,'tim'); const c=PRF().find(x=>x.property_id===a.p_property&&x.key===a.p_key&&x.value_id===vid); if(c){ c.chosen_by='profile'; c.chosen_at=stamp(); } }
     profileWriteBack(a.p_property,a.p_key,jblank(a.p_value)?null:a.p_value); save(); return ok({property_id:a.p_property,facts:profileRead(a.p_property,false)}); }
   if(name==='agent_person_link_resolve'){ const l=PLK().find(x=>x.id===a.p_link); if(!l) return bad('Not found'); if(!l.doubt) return bad('Nothing to check here');
-    if(a.p_same){ if(!l.doubt_contact_id) return bad('There is no other person to join this to');
+    let said=null; if(a.p_same){ if(!l.doubt_contact_id) return bad('There is no other person to join this to');
       const old=l.contact_id, to=l.doubt_contact_id; l.contact_id=to;
       // the old record's ways to reach them come across, a found one still marked found (059)
       CM().filter(m=>m.contact_id===old).forEach(m=>{ if(!CM().some(x=>x.contact_id===to&&x.kind===m.kind&&x.value_norm===m.value_norm)) CM().push(Object.assign({},m,{id:uid(),contact_id:to,is_primary:false})); });
@@ -366,8 +366,9 @@ function sharedRpc(name,a,me){
       if(l.source==='lead'||l.source==='lead_person') leadPersonJoin(l.source==='lead'?l.source_id:((DB.lead_people||[]).find(x=>x.id===l.source_id)||{}).lead_id,old,to);
       if(l.property_id&&l.role){ if(!CPL().some(x=>x.contact_id===to&&x.property_id===l.property_id&&x.role===l.role)) CPL().push({id:uid(),contact_id:to,property_id:l.property_id,role:l.role,is_current:true,started_on:now().slice(0,10),ended_on:null,source:l.source,created_at:now(),updated_at:now()});
         if(!PLK().some(x=>x.contact_id===old&&x.property_id===l.property_id&&x.role===l.role)) CPL().filter(x=>x.contact_id===old&&x.property_id===l.property_id&&x.role===l.role).forEach(x=>{ x.is_current=false; x.ended_on=x.ended_on||now().slice(0,10); }); }
+      if(personCarryNo(old,to,me.email)) said={emails_no:true};   // 083: before the newer one is archived, or when it stays
       if(!PLK().some(x=>x.contact_id===old)){ const c=CT().find(x=>x.id===old); if(c){ c.archived_at=now(); c.status='archived'; } CPL().filter(x=>x.contact_id===old).forEach(x=>{ x.is_current=false; }); } }
-    Object.assign(l,{matched_by:'tim',doubt:null,doubt_contact_id:null,resolved_at:now(),resolved_by:me.email}); save(); return ok(l); }
+    Object.assign(l,{matched_by:'tim',doubt:null,doubt_contact_id:null,resolved_at:now(),resolved_by:me.email}); save(); return ok(said?Object.assign({},l,{said}):l); }
   return bad('unknown '+name); }
 save();   // LW0 backfill on load, like the migration
 const S = JSON.parse(localStorage.getItem('mocksession')||'null');
@@ -881,6 +882,15 @@ function ccCanUndo(id){ if(!ccOpen(id)) return false; const ch=CCH().find(x=>x.i
   if(ch.what==='names'&&b.legal==null&&a.legal!=null&&ccLegalOnFile(ch.contact_id,ch.copies)) return false;
   if(ch.what==='around_remove'&&CT().some(o=>o.archived_at&&o.id!==ch.contact_id&&(o.id===b.from_contact_id||o.id===b.to_contact_id))) return false;
   return true; }
+// person_carry_no (083): the newer record's no, put on the kept one; true when their yes to emails became a no (the locks: see the race test)
+function personCarryNo(dup,to,by){ const d=CT().find(x=>x.id===dup), t=CT().find(x=>x.id===to); if(!d||!t||d===t) return false; const grp=k=>['mobile','phone'].includes(k)?'number':k, st=t.status||'active', up=['active','inactive'].includes(st);
+  const outs=CM().filter(x=>x.contact_id===d.id&&x.opted_out_at).sort((x,y)=>x.opted_out_at<y.opted_out_at?-1:1), em=outs.find(x=>x.kind==='email'), dnc=d.status==='do_not_contact';
+  outs.filter(x=>x.value_norm).forEach(x=>CM().filter(m=>m.contact_id===t.id&&!m.opted_out_at&&m.value_norm===x.value_norm&&grp(m.kind)===grp(x.kind)).forEach(m=>{ m.opted_out_at=x.opted_out_at; }));
+  if(dnc&&up) t.status='do_not_contact'; const was=t.marketing_consent||'unknown'; if(was==='opted_out') return false; let how=null, at=null;
+  if(d.marketing_consent==='opted_out'){ how=(d.consent_source||'').trim()||null; at=d.consent_at; }
+  else if((was==='opted_in'&&(em||dnc))||(dnc&&!up&&st!=='do_not_contact')){ how='From the record joined on '+ccDay(ccToday())+': '+(em?'no to emails at '+em.value:'do not contact'); at=em&&em.opted_out_at; } else return false;
+  const wb={state:was,how:t.consent_source??null,at:t.consent_at??null}, wa={state:'opted_out',how:how&&how.slice(0,200),at:at||new Date().toISOString()}; Object.assign(t,{marketing_consent:wa.state,consent_source:wa.how,consent_at:wa.at,updated_at:now()});
+  ccPut(t.id,'consent',null,'Emails from you: '+CC_YES[was]+' to No'+(wa.how?', '+wa.how:'')+', '+ccDay(new Date(wa.at).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'})),wb,wa,[],null,by); return was==='opted_in'; }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
 function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let p=a.p;
   if(!p||typeof p!=='object'||Array.isArray(p)) throw new Error('Nothing to save'); p=Object.assign({},p);
