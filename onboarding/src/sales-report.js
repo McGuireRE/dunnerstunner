@@ -532,19 +532,23 @@
   // skipped in this visit (this tab only); Y.more says what the door has kept from before. With their lead gone there is nothing to keep an
   // answer on, so they go straight to the email.
   const STEP = /^(own|addr|away|email|sent)$/;
-  let A = {}, unsaved = {}, saving = Promise.resolve();
+  // drawn, soon: a second tap of a double tap lands on the page just drawn, so for half a second its buttons take none
+  let A = {}, unsaved = {}, saving = Promise.resolve(), drawn = 0;
+  const soon = () => Date.now() - drawn < 500;
   const askKey = () => 'mreAsk' + token.slice(0, 8);
   const mark = (k, v) => { A[k] = v; try { sessionStorage.setItem(askKey(), JSON.stringify(A)); } catch (e) { } };
   function nextQ() {
     const m = Y.more || {}, own = A.own || m.own;
     step(m.off ? 'email' : !own ? 'own' : own === 'no' ? (A.away || m.away ? 'email' : 'away') : A.addr || m.address ? 'email' : 'addr', undefined, true);
   }
-  // one answer at a time, in the order given. One that didn't save goes again with the next; nobody waits for it, or is told (it is an aside)
+  // one answer at a time, in the order given. One that didn't save goes again with the next,
+  // a skip or the email (again); nobody waits for it, or is told (it is an aside)
   const keep = (p, aside) => saving = saving.then(async () => {
     const j = await more(Object.assign({}, unsaved, p)), ok = !!j && j.ok === true;
     if (ok) { unsaved = {}; if (Y) Y.more = Object.assign({}, Y.more, j.more); } else if (aside) Object.assign(unsaved, p);
     return j;
   });
+  const again = () => { if (Object.keys(unsaved).length) keep({}, true); };
   const orList = a => a.length < 2 ? a.join('') : a.length > 5 ? a.slice(0, 4).join(', ') + ' and ' + (a.length - 4) + ' more suburbs' : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
   // the suburb they are looking at: the one the text was about, else the first they chose
   const inSub = () => Y.suburb || txHas(Y.texts || {})[0] || '';
@@ -582,9 +586,9 @@
       html = mine ? `<h1 tabindex="-1">Do you own a home ${at}?</h1><p class="lede">Tell us and we'll set your report up to suit.</p>` + (sub ? b('here', 'Yes, ' + at) + b('elsewhere', 'Yes, somewhere else in Dunedin') : b('here', 'Yes')) + b('no', 'I don\'t own a home in Dunedin')
         : `<h1 tabindex="-1">Do you own a home somewhere else?</h1><p class="lede">Outside Dunedin, in New Zealand or overseas.</p>${b('yes', 'Yes') + b('no', 'No')}<p class="skip"><button class="linkbtn" type="button" id="skip">Skip</button></p>`;
     } else if (view === 'addr') {
-      html = `<h1 tabindex="-1">What's your address?</h1><p class="lede">${tim1()} can pick out the sales most like your home.</p>
-        <form class="card" id="adForm" novalidate><label class="f" for="adIn" style="margin-top:0">Your address</label><input class="t" id="adIn" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Roslyn">
-        <p class="err" id="adErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="adGo">Next</button><p class="skip"><button class="linkbtn" type="button" id="skip">Skip for now</button></p></form>`;
+      html = `<h1 tabindex="-1">What's your address?</h1>` + ((Y.more || {}).address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p><button class="btn wide" type="button" id="skip">Next</button>`
+        : `<p class="lede">${tim1()} can pick out the sales most like your home.</p><form class="card" id="adForm" novalidate><label class="f" for="adIn" style="margin-top:0">Your address</label><input class="t" id="adIn" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Roslyn">
+        <p class="err" id="adErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="adGo">Next</button><p class="skip"><button class="linkbtn" type="button" id="skip">Skip for now</button></p></form>`);
     } else if (view === 'email') {
       html = `<h1 tabindex="-1">Where should we send your report?</h1><p class="lede">Every home sold ${sub ? `in ${esc(sub)} and across Dunedin` : 'across Dunedin'} in the past year, with prices.</p>${note}
         <form class="card" id="mailForm" novalidate><label class="f" for="mailEm" style="margin-top:0">Email</label><input class="t" id="mailEm" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${esc(o.em || '')}">
@@ -615,6 +619,7 @@
     if (/^(own|addr|away|email)$/.test(view)) document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     // on a shared device, opened with the link kept here (not a text just tapped): a way to put it away, as on the report
     const away = view === 'on' && !here().s && !chEdit ? `<p class="small forget" style="margin-top:14px">Not ${esc(Y.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>` : '';
+    drawn = Date.now();
     main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${view === 'own' || view === 'away' ? '' : invite(view === 'addr' && 'Want to know what it could sell for?')}${away}</div></div></section>`;
     wireInvite(); wireForget(); if (o.wire) o.wire();
     if ($('seeMore')) $('seeMore').addEventListener('click', seeMore);
@@ -633,8 +638,8 @@
       if (!o.pick.length) { $('txErr').textContent = 'Please choose at least one suburb.'; $('txErr').hidden = false; return; }
       chPick = o.pick; texts({ suburb: o.pick[0], suburbs: o.pick, mobile: '' }, $('txSave'));
     });
-    main.querySelectorAll('[data-own]').forEach(b => b.addEventListener('click', () => { const v = b.dataset.own; mark(view, v); keep(view === 'away' ? { away: v } : { own: v, own_in: v === 'here' && sub || undefined }, true); nextQ(); }));
-    if ($('skip')) $('skip').addEventListener('click', () => { mark(view, 1); nextQ(); });
+    main.querySelectorAll('[data-own]').forEach(b => b.addEventListener('click', () => { if (soon()) return; const v = b.dataset.own; mark(view, v); keep(view === 'away' ? { away: v } : { own: v, own_in: v === 'here' && sub || undefined }, true); nextQ(); }));
+    if ($('skip')) $('skip').addEventListener('click', () => { if (soon()) return; again(); mark(view, 1); nextQ(); });
     if ($('adForm')) $('adForm').addEventListener('submit', async ev => {
       ev.preventDefault();
       const ad = $('adIn').value.trim(), err = $('adErr'), go = $('adGo'), bad = m => { err.textContent = m; err.hidden = false; };
@@ -651,6 +656,7 @@
       const em = $('mailEm').value.trim(), err = $('mailErr'), go = $('mailGo');
       if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { err.textContent = 'Please check your email address'; err.hidden = false; $('mailEm').focus(); return; }
       err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      again();
       const j = await call({ action: 'text_email', token, email: em });
       // they went back meanwhile
       if (mode !== 'early' || !$('mailGo')) return;

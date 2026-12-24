@@ -117,6 +117,8 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     });
     await ctx.route(PIC + '**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><path fill="#bcd6df" d="M0 0h300v200H0z"/><path fill="#8fae86" d="M0 142q80-26 160-8t140-10v76H0z"/><path fill="#f5efe4" d="M85 92h130v66H85z"/><path fill="#a5513f" d="M72 94l78-46 78 46z"/></svg>' }));
     const p = await ctx.newPage(), perr = []; p.on('pageerror', e => perr.push(String(e)));
+    // (079) a question's buttons take no tap for half a second after it is drawn (a double tap, tested below): these tests read it first, as people do
+    p.tapNow = p.click.bind(p); p.click = async (sel, opt) => { if (/data-own|#skip/.test(sel)) { await p.waitForSelector(sel); await p.waitForTimeout(520); } return p.tapNow(sel, opt); };
     if (o.token || o.fun) await p.addInitScript(([t, f]) => { try { if (t && !sessionStorage.getItem('once')) { localStorage.setItem('mreSalesReport', t); sessionStorage.setItem('once', '1'); } if (f) localStorage.setItem('ds-look', 'fun'); } catch (e) { } }, [o.token || '', !!o.fun]);
     await p.goto(url);
     return { ctx, p, perr, asked };
@@ -477,10 +479,27 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
       moreFail = false; await bad('Sample Street', STREET, true); await p.fill('#adIn', '12 Sample Street, Rbvale'); calls = []; await p.click('#adGo'); await onto(p, MAIL, 'saved with the next'); expect(saved() === '{"own":"here","own_in":"Rbvale","address":"12 Sample Street, Rbvale"}' && more.own === 'here', 'own, not saved: it goes with the address: ' + saved()); await ctx.close();
       ({ ctx, p, perr } = await begin(CODES.one, () => { moreFail = { ok: false, reason: 'error' }; })); await p.click('[data-own="no"]'); await onto(p, AWAY, 'not saved'); await p.click('[data-own="yes"]'); await onto(p, MAIL, 'neither saved'); await p.reload(); await p.waitForSelector('#mailForm'); expect(await view(p) === 'email' && !perr.length, 'neither saved: the email all the same, and a reload keeps it: ' + perr.join(' | '));
       await p.goBack(); await p.goBack(); await p.goBack(); await p.waitForSelector('#oneHome'); await p.click('#seeMore'); await onto(p, MAIL, 'neither saved: not asked again this visit'); await ctx.close();
-      ({ ctx, p, perr } = await begin(CODES.one, () => { moreWait = 700; })); { const t0 = Date.now(); await p.click('[data-own="here"]'); await onto(p, ADDR, 'slow'); expect(Date.now() - t0 < 600, 'a slow save is not waited for: ' + (Date.now() - t0)); }
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreWait = 700; })); { await p.waitForSelector('[data-own]'); await p.waitForTimeout(520); const t0 = Date.now(); await p.tapNow('[data-own="here"]'); await onto(p, ADDR, 'slow'); expect(Date.now() - t0 < 600, 'a slow save is not waited for: ' + (Date.now() - t0)); }
       // the address waits for its own answer; skipped, or gone back from, meanwhile: the late answer moves nobody
       await p.fill('#adIn', '12 Sample Street, Rbvale'); await p.click('#adGo'); expect(await p.textContent('#adGo') === 'Saving…' && await p.isEnabled('#skip'), 'address, slow: said so, with Skip still there'); await p.goBack(); await onto(p, OWN, 'Back while it saves'); await p.waitForTimeout(1600);
       expect(await head(p) === OWN && saved() === '{"own":"here","own_in":"Rbvale"} {"address":"12 Sample Street, Rbvale"}' && !perr.length, 'address, slow: in order, and they stay where they went: ' + saved() + perr.join(' | ')); await ctx.close();
+
+      // an answer not saved goes again with a skip, and with the email
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreFail = { ok: false, reason: 'error' }; })); await p.click('[data-own="here"]'); await onto(p, ADDR, 'not saved'); await settle(p); moreFail = false; calls = []; await p.click('#skip'); await onto(p, MAIL, 'skipped after'); await settle(p);
+      expect(saved() === '{"own":"here","own_in":"Rbvale"}' && more.own === 'here' && !perr.length, 'own, not saved: it goes with the skip: ' + saved()); await ctx.close();
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreFail = { ok: false, reason: 'error' }; })); await p.click('[data-own="here"]'); await onto(p, ADDR, 'not saved'); await p.click('#skip'); await onto(p, MAIL, 'skipped, not saved'); await settle(p); moreFail = false; calls = [];
+      await p.fill('#mailEm', 'rb-robin@example.com'); await p.click('#mailGo'); await p.waitForSelector('#mailAgain'); await settle(p); expect(saved() === '{"own":"here","own_in":"Rbvale"}' && more.own === 'here' && of('text_email').length === 1 && !perr.length, 'own, not saved: it goes with the email: ' + saved()); await ctx.close();
+      // a double tap answers one question only, wherever its second tap lands on the next page
+      for (const fun of [false, true]) for (const [first, h, w] of [['no', AWAY, 390], ['no', AWAY, 360], ['here', ADDR, 390]]) {
+        ({ ctx, p, perr } = await begin(CODES.one, null, { fun, w })); await onto(p, OWN, 'own'); await p.waitForTimeout(520);
+        const at = await p.locator(`[data-own="${first}"]`).boundingBox(), x = at.x + at.width / 2, y = at.y + at.height / 2; calls = []; await p.touchscreen.tap(x, y); await p.waitForTimeout(150); await p.touchscreen.tap(x, y); await p.waitForTimeout(400);
+        expect(await head(p) === h && saved() === (first === 'no' ? '{"own":"no"}' : '{"own":"here","own_in":"Rbvale"}') && !perr.length, 'double tap, ' + (fun ? 'fun ' : '') + w + ', ' + first + ': ' + await head(p) + ' ' + saved());
+        // and the next real tap is taken
+        await p.click('#skip'); await onto(p, MAIL, 'double tap, then a skip'); await ctx.close();
+      }
+      // back to the address once it is kept: said so, not an empty box
+      ({ ctx, p, perr } = await begin(CODES.one)); await p.click('[data-own="here"]'); await p.waitForSelector('#adForm'); await p.fill('#adIn', '12 Sample Street, Rbvale'); await p.click('#adGo'); await onto(p, MAIL, 'kept'); await p.goBack(); await onto(p, ADDR, 'back to it');
+      expect(!(await p.$('#adIn')) && /Thanks\. .+ has your address\./.test(await p.innerText('#own')) && await p.textContent('#skip') === 'Next' && !(await side(p)), 'address, kept: ' + await p.innerText('#own')); await p.click('#skip'); await onto(p, MAIL, 'and on'); expect(!perr.length, 'no page errors: ' + perr.join(' | ')); await ctx.close();
 
       // the appraisal line on the address page: the same one tap
       ({ ctx, p } = await begin(CODES.one)); await p.click('[data-own="here"]'); await p.waitForSelector('#invGo'); await p.click('#invGo'); await p.waitForFunction(() => /Thanks\. Rb will call you soon\./.test(document.querySelector('#own').textContent)); expect(saved() === '{"own":"here","own_in":"Rbvale"} {"call":true,"about":"appraisal"}' && await p.isVisible('#adForm'), 'the appraisal line there: ' + saved()); await ctx.close();

@@ -52,7 +52,7 @@ town, a referral, any other question, and any change to the emailed sign-up or t
 
 ## Go-live
 Texts are ON on live. Only on Tim's "ready", then "put it live", each step checked before the next. First, on its own, the practice run
-(tests/address-questions-practice.sql, which undoes itself; about 1 to 2 seconds on a live-like copy, run with
+(tests/address-questions-practice.sql, which undoes itself; about 1 to 3 seconds on a live-like copy, holding the sign-ups' table, run with
 `set local statement_timeout = '20s'` in the same call): five to eight minutes past an hour, never between 9:45 and 10:30am.
 
 Nothing here can break in any order: each new part works with each older one, both ways (tests below). The questions go last, on portal,
