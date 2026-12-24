@@ -2335,6 +2335,10 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .ld-goalsfoot { margin: 6px 0 0; }
 .ld-around h2 { font-size: 18px; margin: 12px 0 4px; }
 /* Home's Look up row (Tim, 8 Dec 2026): one compact row under Start, the Start pills' style */
+.sec-l { list-style: none; margin: 0 0 12px; padding: 0; }   /* settings/security (100): one row each for the PIN, the fingerprint and each device */
+.sec-l li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.sec-l .sec-k { font-weight: 600; } .sec-l .sec-v { margin-left: auto; color: var(--muted); font-size: 15.5px; } .sec-l .btn { padding: 9px 16px; min-height: 44px; }
+.sec-qr { width: 220px; max-width: 100%; margin: 10px auto; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 10px; } .sec-qr svg { display: block; width: 100%; height: auto; }
 .p-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 0; }
 .p-lookk { font-size: 14px; font-weight: 600; color: var(--muted); }
 .ld-around > .pf-edit:first-child { margin-top: 4px; }
@@ -11569,6 +11573,424 @@ window.JOURNEY_MEDIA_HINTS = {
 
 </script>
 <script>
+/* Portal security (P3, onboarding/SECURITY-PLAN.md): the lock that covers Tim's pages after 20 minutes, and the page that asks for his
+   sign-in code. One file, used by the app (index.html and the portal bundle) and by the Quiet List's page (quiet/), so there is one of each.
+   Nothing here runs, listens to anything that matters or is drawn until a page says the person signed in is Tim (MRELOCK.start), or that
+   a code is due (MRELOCK.codeForm, MRELOCK.needCode). Vendors, buyers, lawyers and readers never see any of it.
+
+   THE LOCK is a cover, not a sign-out: the page underneath stays exactly as it was (typed text, drawn signatures, scroll, uploads). It is a
+   modal <dialog>, so it sits above every other layer, and the page below can't be reached by touch, keyboard or screen reader.
+   Kept on this device only (localStorage, one set for each address):
+     mreLock       { v, who, salt, hash, iter, made, cred }   the PIN as a salted, slow hash (PBKDF2), and the fingerprint or face key's public half
+     mreLockAt     when Tim last touched any tab of this address (ms). 0: locked until it is unlocked, whatever the clock says
+     mreLockFails  wrong PIN tries in a row
+     mreLockLater  he said Not now: when (this visit; also in sessionStorage for the tab)
+   Everything is judged by the clock, so a phone that slept, or a page opened again later, is covered before anything is drawn. */
+(function (root) {
+  'use strict';
+  const LIMIT = 20 * 60000, SLACK = 1500, TRIES = 5, ITER = 600000;   // SLACK: the shared time is written about once a second, so it is never early
+  const K = { set: 'mreLock', at: 'mreLockAt', bad: 'mreLockFails', later: 'mreLockLater', why: 'mreLockWhy', factor: 'mreCodeFactor' };
+  const get = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
+  const put = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, String(v)); } catch (_) { } };
+  const sget = k => { try { return sessionStorage.getItem(k); } catch (_) { return null; } };
+  const sput = (k, v) => { try { if (v == null) sessionStorage.removeItem(k); else sessionStorage.setItem(k, String(v)); } catch (_) { } };
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const within = (p, ms, d) => Promise.race([Promise.resolve(p), new Promise(r => setTimeout(() => r(d), ms))]);
+
+  /* ───────── the plain logic ───────── */
+  // last: when this address was last touched; 0 is "locked until unlocked", null is "not known". A time more than a minute ahead of the clock is not believed.
+  const isDue = (now, last) => !last || now - last >= LIMIT + SLACK || last - now > 60000;
+  const b64 = u => btoa(String.fromCharCode(...new Uint8Array(u))), unb = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  const u64 = u => b64(u).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const same = (a, b) => { a = new Uint8Array(a); b = new Uint8Array(b); if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a[i] ^ b[i]; return d === 0; };
+  const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+  const canHash = () => !!(root.crypto && crypto.subtle);
+  async function pinHash(pin, salt, iter) {
+    const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: iter }, k, 256));
+  }
+  // what the sign-in token says of itself (never trusted for more than deciding which page to show: the database decides the rest)
+  const claims = t => { try { return JSON.parse(new TextDecoder().decode(unb(String(t).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))) || {}; } catch (_) { return {}; } };
+  const verified = list => (list || []).filter(f => f && f.status === 'verified' && (f.factor_type || 'totp') === 'totp');
+  // a code is due: the account has one set up, and this sign-in has not given it. Read from the sign-in itself: no call is made
+  const codeDue = (s, factors) => !!(s && s.access_token && claims(s.access_token).aal !== 'aal2' && verified(factors || (s.user && s.user.factors)).length);
+
+  /* ───────── fingerprint or face: the device's own check, made for this address and checked here ───────── */
+  const CD = buf => { try { return JSON.parse(new TextDecoder().decode(buf)); } catch (_) { return {}; } };
+  const bioCan = async () => { try { return !!(root.PublicKeyCredential && canHash() && await within(PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(), 3000, false)); } catch (_) { return false; } };
+  async function bioMake(who) {
+    const challenge = rnd(32);
+    const c = await navigator.credentials.create({ publicKey: { challenge, rp: { id: location.hostname, name: 'McGuire portal' }, user: { id: rnd(16), name: who || 'Tim', displayName: 'Portal lock on this device' },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], attestation: 'none', timeout: 60000,
+      authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged', requireResidentKey: false } } });
+    const r = c && c.response, cd = r && CD(r.clientDataJSON), key = r && r.getPublicKey && r.getPublicKey();
+    if (!key || cd.type !== 'webauthn.create' || cd.challenge !== u64(challenge) || cd.origin !== location.origin) throw new Error('not made');
+    if (r.getAuthenticatorData && !(new Uint8Array(r.getAuthenticatorData())[32] & 4)) throw new Error('not checked');   // the device must have checked it was him
+    return { id: b64(c.rawId), key: b64(key), alg: r.getPublicKeyAlgorithm() };
+  }
+  // an ECDSA answer comes as ASN.1; the browser's own checker wants the two numbers side by side
+  function derToRaw(sig) { const s = new Uint8Array(sig); let i = s[1] & 0x80 ? 2 + (s[1] & 0x7f) : 2; const out = new Uint8Array(64);
+    for (let n = 0; n < 2; n++) { const len = s[i + 1]; let v = s.slice(i + 2, i + 2 + len); while (v.length > 32) v = v.slice(1); out.set(v, n * 32 + 32 - v.length); i += 2 + len; } return out; }
+  async function bioAsk(cred, signal) {
+    const challenge = rnd(32);
+    const a = await navigator.credentials.get({ signal, publicKey: { challenge, rpId: location.hostname, userVerification: 'required', timeout: 60000, allowCredentials: [{ type: 'public-key', id: unb(cred.id), transports: ['internal'] }] } });
+    const r = a && a.response, cd = r && CD(r.clientDataJSON), ad = r && new Uint8Array(r.authenticatorData); if (!r) return false;
+    if (b64(a.rawId) !== cred.id || cd.type !== 'webauthn.get' || cd.challenge !== u64(challenge) || cd.origin !== location.origin) return false;
+    if (!same(ad.slice(0, 32), await crypto.subtle.digest('SHA-256', new TextEncoder().encode(location.hostname))) || !(ad[32] & 1) || !(ad[32] & 4)) return false;
+    const signed = new Uint8Array(ad.length + 32); signed.set(ad); signed.set(new Uint8Array(await crypto.subtle.digest('SHA-256', r.clientDataJSON)), ad.length);
+    const es = cred.alg === -7, imp = es ? { name: 'ECDSA', namedCurve: 'P-256' } : { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' };
+    const key = await crypto.subtle.importKey('spki', unb(cred.key), imp, false, ['verify']);
+    return crypto.subtle.verify(es ? { name: 'ECDSA', hash: 'SHA-256' } : imp, key, es ? derToRaw(r.signature) : r.signature, signed);
+  }
+
+  /* ───────── state ───────── */
+  const settings = () => { try { const s = JSON.parse(get(K.set) || 'null'); return s && s.hash && s.salt ? s : null; } catch (_) { return null; } };
+  const save = s => put(K.set, JSON.stringify(s));
+  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, fresh: false, checking: false };
+  const doc = root.document, html = doc.documentElement;
+  // came here from the link in the sign-in email: the token in the address, matched later with the sign-in it became
+  const FROM_LINK = (/[#&]access_token=([^&]+)/.exec(root.location.hash) || [])[1] || '';
+  const holding = () => { try { return !!S.o.hold(); } catch (_) { return false; } };
+  const lastSeen = () => { const v = get(K.at); if (v === '0') return 0; return Math.max(+v || 0, S.last) || null; };
+  const stamp = now => { S.last = now; if (get(K.at) !== '0') { S.wrote = now; put(K.at, now); } };
+
+  /* ───────── the look (the page's own colours and type, wherever it is) ───────── */
+  const CSS = `
+.lk-cover { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; overflow-y: auto; overscroll-behavior: contain; background: var(--bg, #F7F5F2); color: var(--ink, #2B2A28); font-family: var(--body, var(--sans, system-ui, sans-serif)); font-size: 17px; line-height: 1.5; }
+.lk-cover::backdrop { background: var(--bg, #F7F5F2); }
+.lk-in { min-height: calc(100% + 1px); box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: calc(28px + env(safe-area-inset-top, 0px)) 16px calc(28px + env(safe-area-inset-bottom, 0px)); }
+.lk-in > * { max-width: 420px; }
+.lk-mark { font-family: var(--display, var(--serif, Georgia, serif)); font-size: 30px; font-weight: 600; line-height: 1.1; margin: 0 0 10px; }
+.lk-in h1, .lk-form h1 { font-family: var(--display, var(--serif, Georgia, serif)); font-weight: 500; font-size: 34px; line-height: 1.1; margin: 0 0 10px; }
+.lk-in h1:focus, .lk-form h1:focus { outline: none; }
+.lk-in p { margin: 0 0 10px; }
+.lk-small { font-size: 15px; color: var(--muted, #6E6A65); }
+.lk-btns { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 260px; margin-top: 10px; }
+.lk-b { font: inherit; font-weight: 600; font-size: 16px; min-height: 48px; padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line, #E4E0DA); background: transparent; color: var(--ink, #2B2A28); cursor: pointer; }
+.lk-b.go { background: var(--accent-fill, #C23A25); color: var(--on-accent, #fff); border-color: transparent; }
+.lk-b[disabled] { opacity: .55; cursor: default; }
+.lk-b.txt { border-color: transparent; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; }
+.lk-b:focus-visible, .lk-k:focus-visible { outline: 2px solid var(--accent, #D9432C); outline-offset: 2px; }
+.lk-dots { display: flex; gap: 12px; justify-content: center; margin: 14px 0 18px; }
+.lk-dots i { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--accent, #D9432C); box-sizing: border-box; }
+.lk-dots i.on { background: var(--accent, #D9432C); }
+.lk-keys { display: grid; grid-template-columns: repeat(3, 64px); gap: 10px; justify-content: center; margin-bottom: 8px; }
+.lk-k { width: 64px; height: 64px; border-radius: 50%; border: 1px solid var(--line, #E4E0DA); background: var(--surface, #fff); color: var(--ink, #2B2A28); font: inherit; font-size: 22px; cursor: pointer; display: grid; place-items: center; padding: 0; touch-action: manipulation; }
+.lk-k.del { border-color: transparent; background: transparent; font-size: 15px; }
+.lk-msg { min-height: 24px; color: var(--accent, #C23A25); font-size: 15.5px; margin: 0 0 6px !important; }
+.lk-form { max-width: 440px; margin: 0 auto; text-align: left; }
+.lk-code { position: relative; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; margin: 14px 0 6px; max-width: 360px; }
+.lk-code span { border: 1px solid var(--line, #E4E0DA); border-radius: 8px; height: 52px; display: grid; place-items: center; font-size: 24px; background: var(--surface, #fff); font-variant-numeric: tabular-nums; }
+.lk-code span.at { border-color: var(--line, #E4E0DA); }
+.lk-code:focus-within span.at { border-color: var(--accent, #D9432C); box-shadow: inset 0 0 0 1px var(--accent, #D9432C); }
+.lk-code input { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 24px; background: transparent; }
+.lk-form .lk-b.go { width: 100%; margin-top: 10px; }
+html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.lk-veil body :fullscreen { opacity: 0 !important; transition: none !important; }
+@media print { html.lk-on body > *:not(.lk-cover) { display: none !important; } }
+@media (max-height: 600px) { .lk-in { justify-content: flex-start; } .lk-k { height: 52px; } }`;
+  function css() { if (doc.getElementById('lkCss')) return; const s = doc.createElement('style'); s.id = 'lkCss'; s.textContent = CSS; doc.head.appendChild(s); }
+
+  /* ───────── the cover ───────── */
+  const B = (act, text, cls) => `<button class="lk-b ${cls || ''}" type="button" data-lk="${act}"${S.busy ? ' disabled' : ''}>${text}</button>`;
+  const pad = () => `<div class="lk-dots" role="img" aria-label="${S.pin.length} of 6 numbers typed">${[0, 1, 2, 3, 4, 5].map(i => `<i class="${i < S.pin.length ? 'on' : ''}"></i>`).join('')}</div>
+    <p class="lk-msg" role="alert">${esc(S.msg)}</p>
+    <div class="lk-keys" translate="no">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button class="lk-k" type="button" data-lk-n="${n}">${n}</button>`).join('')}<span></span><button class="lk-k" type="button" data-lk-n="0">0</button><button class="lk-k del" type="button" data-lk="del" aria-label="Delete the last number">Delete</button></div>`;
+  const PANES = {
+    lock: () => `<p class="lk-mark" translate="no">dunnerstunner</p><h1 tabindex="-1">Locked</h1>${S.msg ? `<p class="lk-msg" role="alert">${esc(S.msg)}</p>` : ''}
+      <div class="lk-btns">${B('bio', 'Unlock with fingerprint or face', 'go')}${B('pin', 'Use my PIN')}</div>`,
+    pin: () => `<p class="lk-mark" translate="no">dunnerstunner</p><h1 tabindex="-1">Type your PIN</h1>${pad()}
+      <div class="lk-btns" style="margin-top:0">${hasBio() ? B('bio', 'Use fingerprint or face') : ''}${B('forgot', 'Forgotten your PIN?', 'txt')}</div>`,
+    forgot: () => `<h1 tabindex="-1">Forgotten your PIN?</h1><p>Sign in again with your email, then choose a new one. This needs signal.</p>
+      <p class="lk-small">Answers, captures and photos still waiting on this device stay here, and send once you have signed in. Anything typed on a page and not saved is lost.</p>
+      <div class="lk-btns">${B('forgotgo', 'Sign in again', 'go')}${B('pinback', 'Back')}</div>`,
+    out: () => `<h1 tabindex="-1">Signing out</h1><p>${S.why === 'tries' ? 'That was five wrong tries, so this device is being signed out.' : 'This device is being signed out.'} What is waiting on it stays here.</p>`,
+    first: () => `<h1 tabindex="-1">Lock this device</h1><p>After 20 minutes without a touch, your pages here are covered until you unlock them. Nothing underneath is lost.</p><p>${'Choose a six-number PIN.'}</p>${pad()}
+      ${B('later', 'Not now', 'txt')}<p class="lk-small">Not now means this device has no lock for this visit.</p>`,
+    now: () => `<h1 tabindex="-1">Your PIN now</h1><p>Type the PIN you have, to change it.</p>${pad()}${B('cancel', 'Cancel', 'txt')}`,
+    fresh: () => `<h1 tabindex="-1">Choose a new PIN</h1><p>Six numbers.</p>${pad()}${B('cancel', 'Cancel', 'txt')}`,
+    again: () => `<h1 tabindex="-1">Type it again</h1><p>To be sure it is the one you meant.</p>${pad()}${B('restart', 'Start again', 'txt')}`,
+    bio: () => `<h1 tabindex="-1">Unlock with your fingerprint or face?</h1><p>Your PIN stays as the backup.</p>${S.msg ? `<p class="lk-msg" role="alert">${esc(S.msg)}</p>` : ''}
+      <div class="lk-btns">${B('bioyes', 'Yes, set it up', 'go')}${B('biono', 'Just the PIN')}</div>`,
+    code: () => '<div class="lk-form" id="lkCodeBox"></div>',
+  };
+  const hasBio = () => { const s = settings(); return !!(s && s.cred && root.PublicKeyCredential); };
+  function draw(pane, keep) {
+    const was = S.pane; if (pane && pane !== was) { S.pane = pane; if (!keep) { S.pin = ''; S.msg = ''; } }
+    if (!S.dlg) return;
+    const f = doc.activeElement, fk = !pane && f && S.dlg.contains(f) ? (f.dataset.lkN != null ? `[data-lk-n="${f.dataset.lkN}"]` : f.dataset.lk ? `[data-lk="${f.dataset.lk}"]` : '') : '';
+    S.dlg.innerHTML = `<div class="lk-in" id="lkPane" data-pane="${S.pane}">${PANES[S.pane]()}</div>`;
+    const h = S.dlg.querySelector('h1'); if (h) { h.id = 'lkH'; S.dlg.setAttribute('aria-labelledby', 'lkH'); }
+    if (S.pane === 'code' && S.code) formIn(S.dlg.querySelector('#lkCodeBox'), S.code);
+    const to = (fk && S.dlg.querySelector(fk)) || (S.pane === 'code' ? S.dlg.querySelector('input') : S.dlg.querySelector('h1'));
+    if (to) to.focus({ preventScroll: true });
+    if (pane) S.dlg.scrollTop = 0;
+    titled();
+  }
+  // the dots and the line under them alone, so a quick second tap never lands on a key that has just been drawn again
+  function dots() { if (!S.dlg) return; const d = S.dlg.querySelector('.lk-dots'), m = S.dlg.querySelector('.lk-msg'); if (d) { d.setAttribute('aria-label', `${S.pin.length} of 6 numbers typed`); [...d.children].forEach((x, i) => { x.className = i < S.pin.length ? 'on' : ''; }); } if (m && m.textContent !== S.msg) m.textContent = S.msg; }
+  function cover(pane) {
+    css(); wire();
+    if (!S.up) {
+      S.back = { el: doc.activeElement, x: root.scrollX, y: root.scrollY, url: location.href, state: history.state };
+      S.up = true; html.classList.add('lk-on'); S.dlg = raise();
+      clearInterval(S.t1); S.t1 = setInterval(hold1, 1000);
+    }
+    if (S.ac) { S.ac.abort(); S.ac = null; }
+    S.busy = false; S.pane = ''; draw(pane);
+  }
+  function raise() {
+    const d = doc.createElement('dialog'); d.className = 'lk-cover'; d.id = 'lkCover'; d.setAttribute('closedby', 'none');
+    d.addEventListener('cancel', e => e.preventDefault());
+    // whatever closes it (some phones' Back closes a dialog without asking), it goes straight back up
+    d.addEventListener('close', () => { if (S.up && S.dlg === d) { try { d.showModal(); } catch (_) { } } });
+    doc.body.appendChild(d); try { d.showModal(); } catch (_) { d.setAttribute('open', ''); d.style.zIndex = 2147483647; }
+    return d;
+  }
+  // once a second while covered: still on the page, still on top, and the address to come back to
+  function hold1() {
+    if (!S.up) return clearInterval(S.t1);
+    if (!S.dlg.isConnected) { S.dlg = raise(); draw(); }
+    S.back.url = location.href; S.back.state = history.state;
+    if (!S.locked) check();
+  }
+  // the browser tab's own name: "Locked" while it is locked, whatever the page underneath sets meanwhile, and then what the page last set
+  let titleWatch = null;
+  function titled() {
+    const hide = S.up && S.locked;
+    if (hide && S.title == null) { S.title = doc.title; doc.title = 'Locked'; titleWatch = new MutationObserver(() => { if (S.title != null && doc.title !== 'Locked') { S.title = doc.title; doc.title = 'Locked'; } }); titleWatch.observe(doc.head, { childList: true, subtree: true, characterData: true }); }
+    else if (!hide && S.title != null) { const t = S.title; S.title = null; titleWatch.disconnect(); doc.title = t; }
+  }
+  function uncover() {
+    if (!S.up) return;
+    if (S.ac) { S.ac.abort(); S.ac = null; }
+    const b = S.back, d = S.dlg; S.up = false; S.locked = false; S.busy = false; S.dlg = null; S.pane = ''; S.pin = S.pin1 = S.msg = ''; clearInterval(S.t1); titled();
+    html.classList.remove('lk-on'); try { d.close(); } catch (_) { } d.remove();
+    if (root.scrollX !== b.x || root.scrollY !== b.y) root.scrollTo(b.x, b.y);
+    if (b.el && b.el.isConnected && b.el !== doc.body && doc.activeElement !== b.el) { try { b.el.focus({ preventScroll: true }); } catch (_) { } }
+  }
+  // what comes after a lock is opened or a set-up is finished: a code that is due, or the page
+  function next() { S.locked = false; if (S.code && !holding()) cover('code'); else uncover(); }
+  function lockUp() { S.locked = true; cover(hasBio() ? 'lock' : 'pin'); if ((+get(K.bad) || 0) >= TRIES) signOut('tries'); }
+
+  // the one judgement: made on opening, on every touch, every few seconds, and whenever the page comes back to the front
+  function check() {
+    if (!S.on || S.checking || S.pane === 'out') return;
+    S.checking = true;
+    try {
+      if (!S.locked && settings()) {
+        if (isDue(Date.now(), lastSeen())) {
+          if (get(K.at) !== '0') put(K.at, 0);   // from here only an unlock clears it, in every tab
+          if (holding()) return watch(true);   // someone is signing on this device: it covers when that page is left
+          watch(false); return lockUp();
+        }
+      }
+      if (S.code && !S.up) { if (holding()) return watch(true); watch(false); return cover('code'); }
+      watch(false);
+    } finally { S.checking = false; }
+  }
+  // while it waits for a signing page to be left, every change of the page is looked at before it is drawn on the screen
+  let watcher = null;
+  function watch(on) {
+    S.waiting = on;
+    if (!on) { if (watcher) { watcher.disconnect(); watcher = null; } return; }
+    if (!watcher) { watcher = new MutationObserver(() => check()); watcher.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] }); }
+  }
+  function unlock() { put(K.bad, null); put(K.at, Date.now()); S.last = S.wrote = Date.now(); next(); }
+
+  /* ───────── the PIN ───────── */
+  function press(n) {
+    if (S.busy || S.pin.length >= 6 || !/^(pin|first|now|fresh|again)$/.test(S.pane)) return;
+    if (S.msg) S.msg = '';
+    S.pin += n; dots(); if (S.pin.length === 6) { S.busy = true; setTimeout(pinDone, 60); }   // the sixth dot is seen before the check
+  }
+  async function pinDone() {
+    const p = S.pin, pane = S.pane;
+    if (pane === 'first' || pane === 'fresh') { S.pin1 = p; S.busy = false; return draw('again'); }
+    if (pane === 'again') {
+      if (p !== S.pin1) { S.busy = false; S.pin1 = ''; draw(S.flow === 'change' ? 'fresh' : 'first'); S.msg = 'Those two weren\'t the same. Choose your PIN again.'; return dots(); }
+      const salt = rnd(16), hash = await pinHash(p, salt, ITER), old = S.flow === 'change' ? settings() : null;
+      save({ v: 1, who: S.o.who || '', salt: b64(salt), hash: b64(hash), iter: ITER, made: new Date().toISOString(), cred: old ? old.cred || null : null });
+      put(K.bad, null); put(K.at, Date.now()); S.last = Date.now(); S.pin1 = S.pin = ''; S.busy = false; put(K.later, null); sput(K.later, null);
+      if (S.flow !== 'change' && await bioCan()) return S.up && !S.locked ? draw('bio') : null;
+      return setDone();
+    }
+    // the PIN now: counted before it is checked, so a page reloaded in the middle still counts it
+    const n = (+get(K.bad) || 0) + 1; put(K.bad, n);
+    const s = settings(); let ok = false; try { ok = !!s && same(await pinHash(p, unb(s.salt), s.iter), unb(s.hash)); } catch (_) { }
+    if (S.pane !== pane) return;
+    S.busy = false; S.pin = '';
+    if (ok) { if (pane === 'now') { put(K.bad, null); return draw('fresh'); } return unlock(); }
+    if (n >= TRIES) return signOut('tries');
+    S.msg = `That isn't it. ${TRIES - n} ${TRIES - n === 1 ? 'try' : 'tries'} left, then this device is signed out.`; dots();
+  }
+  function setDone(bio) { const ch = S.flow === 'change'; S.flow = ''; S.o.toast && S.o.toast(ch ? 'Your PIN is changed' : bio ? 'This device now locks. Fingerprint or face opens it.' : 'This device now locks'); next(); changed(); }
+  const changed = () => { try { S.o.changed && S.o.changed(); } catch (_) { } };
+  function later() { S.flow = ''; sput(K.later, 1); put(K.later, Date.now()); S.o.toast && S.o.toast('No lock on this device for this visit'); next(); }
+  // Not now lasts for the visit: this tab, and any other opened within 20 minutes of the last one
+  const isLater = () => { const l = +get(K.later) || 0, on = !!sget(K.later) || (l && Date.now() - l < LIMIT); if (on) put(K.later, Date.now()); return on; };
+
+  /* ───────── fingerprint or face ───────── */
+  async function bioGo() {
+    const s = settings(); if (!s || !s.cred || S.busy) return;
+    const from = S.pane; S.busy = true; S.msg = ''; draw(); S.ac = new AbortController(); let ok = false, why = '';
+    try { ok = await bioAsk(s.cred, S.ac.signal); } catch (e) { why = String((e && e.name) || ''); }
+    if (!S.up || S.pane !== from) return;
+    S.busy = false; S.ac = null; if (ok) return unlock();
+    S.msg = why === 'InvalidStateError' || why === 'NotFoundError' ? 'This device no longer has that fingerprint or face key. Use your PIN.' : 'That didn\'t open it. Try again, or use your PIN.'; draw();
+  }
+  async function bioAdd() { const s = settings(); if (!s) return false; const cred = await bioMake(s.who); save(Object.assign(settings() || s, { cred })); changed(); return true; }
+  async function bioYes() { if (S.busy) return; S.busy = true; S.msg = ''; draw(); try { await bioAdd(); S.busy = false; if (S.pane === 'bio') setDone(true); } catch (_) { S.busy = false; if (S.pane === 'bio') { S.msg = 'That wasn\'t set up. Try again, or carry on with just the PIN.'; draw(); } } }
+
+  /* ───────── signing this device out (five wrong tries, a forgotten PIN, or his choice at the code) ─────────
+     The page signs out its own way and keeps everything waiting on the device; the lock's settings go only after the sign-in has gone. */
+  async function signOut(why) {
+    if (S.pane === 'out') return; if (!S.up) cover('out'); S.why = why; S.locked = S.locked || !!settings(); draw('out'); sput(K.why, why);
+    try { await S.o.signOut(why); } catch (e) { console.error(e); }
+    forget(); S.on = false; S.o.leave();
+  }
+  function forget() { [K.at, K.bad, K.later, K.set].forEach(k => put(k, null)); sput(K.later, null); S.last = 0; }
+  // the sign-in has gone and the sign-in page is drawn: nothing left to cover
+  function stop() { S.on = false; S.code = null; watch(false); html.classList.remove('lk-veil'); S.locked = false; uncover(); }
+  const whyNote = () => { const w = sget(K.why); return w === 'tries' ? 'This device was signed out after five wrong PIN tries. Sign in again, then choose a new PIN. Anything waiting to send is still here.' : w === 'forgot' ? 'Sign in again, then choose a new PIN. Anything waiting to send is still here.' : ''; };
+
+  /* ───────── the sign-in code: one form, on a page of its own or on the cover ─────────
+     ctx: { sb, session, factors, onOk, onOut }. Each of his devices has its own code, so what he types is tried against each in turn. */
+  const boxes = id => `<div class="lk-code" translate="no">${[0, 1, 2, 3, 4, 5].map(i => `<span aria-hidden="true" class="${i ? '' : 'at'}"></span>`).join('')}<input id="${id}" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*" aria-label="Six-number code" data-nodirty></div>`;
+  function paint(inp) { const v = inp.value.replace(/\D/g, '').slice(0, 6); if (v !== inp.value) inp.value = v; const sp = inp.parentNode.querySelectorAll('span'); sp.forEach((x, i) => { x.textContent = v[i] || ''; x.className = i === Math.min(v.length, 5) ? 'at' : ''; }); return v; }
+  const FORM = { ctx: null, el: null, busy: false };
+  function formIn(el, ctx) {
+    css(); FORM.ctx = ctx; FORM.el = el; FORM.busy = false; el.classList.add('lk-form');
+    el.innerHTML = `<h1 tabindex="-1">One more step</h1><p>Open the code app on your phone and type the six numbers it shows.</p>${boxes('lkCode')}
+      <p class="lk-msg" role="alert" id="lkCodeMsg"></p><button class="lk-b go" type="button" data-lk="codego" id="lkCodeGo">Continue</button>
+      <p class="lk-small" style="margin-top:14px">${verified(ctx.factors || (ctx.session && ctx.session.user && ctx.session.user.factors)).length > 1 ? 'Lost your phone? Use your second device.' : 'The numbers change every 30 seconds. Any set still showing will do.'}</p>
+      ${ctx.onOut ? '<p class="lk-small" id="lkCodeKeep">What is on this page stays as it is, and anything waiting sends once the code is in.</p><button class="lk-b txt" type="button" data-lk="codeout">Sign out on this device</button>' : ''}`;
+  }
+  const say = m => { const el = FORM.el && FORM.el.querySelector('#lkCodeMsg'); if (el) el.textContent = m; };
+  const isNet = e => /failed to fetch|network|load failed|timeout|no signal/i.test(String((e && (e.message || e.name)) || e || '')) || (e && e.name === 'AuthRetryableFetchError');
+  function codeWords(e) {
+    if (isNet(e)) return 'No signal. The code needs signal to be checked: try again when you have it.';
+    if (e && (e.status === 429 || /rate limit/i.test(String(e.message || '')))) return 'Too many tries just now. Wait a minute, then type the newest numbers.';
+    return 'Those numbers didn\'t match. Type the newest ones the app shows.';
+  }
+  async function verify(sb, factorId, code) {
+    try {
+      const c = await within(sb.auth.mfa.challenge({ factorId }), 20000, { error: { message: 'timeout' } }); if (c.error) return c.error;
+      const v = await within(sb.auth.mfa.verify({ factorId, challengeId: c.data.id, code }), 20000, { error: { message: 'timeout' } }); return v.error || null;
+    } catch (e) { return e || { message: 'timeout' }; }
+  }
+  async function codeGo() {
+    const ctx = FORM.ctx, inp = FORM.el && FORM.el.querySelector('#lkCode'); if (!ctx || !inp || FORM.busy) return;
+    const code = paint(inp); if (code.length !== 6) return say('Type all six numbers.');
+    const go = FORM.el.querySelector('#lkCodeGo'); FORM.busy = true; say(''); go.disabled = true; go.textContent = 'Checking...';
+    let list = verified(ctx.factors || (ctx.session && ctx.session.user && ctx.session.user.factors)), err = null, ok = false;
+    const fav = get(K.factor); list = list.slice().sort((a, b) => (b.id === fav) - (a.id === fav));
+    for (const f of list) { err = await verify(ctx.sb, f.id, code); if (!err) { ok = true; put(K.factor, f.id); break; } if (isNet(err) || err.status === 429) break; }
+    // a device taken off since this sign-in was made: the list is read again, once
+    if (!ok && err && /not found/i.test(String(err.message || '')) && !ctx.again) { ctx.again = true; try { const u = await ctx.sb.auth.getUser(); if (u && u.data && u.data.user) { ctx.factors = u.data.user.factors || []; FORM.busy = false; if (verified(ctx.factors).length) return codeGo(); await ctx.sb.auth.refreshSession(); ok = true; } } catch (_) { } }
+    FORM.busy = false; if (FORM.ctx !== ctx) return;
+    if (ok) { if (!S.on) S.fresh = true; ctx.onOk(); return; }
+    go.disabled = false; go.textContent = 'Continue'; say(codeWords(err)); if (!isNet(err)) { inp.value = ''; paint(inp); } inp.focus({ preventScroll: true });
+  }
+  // a code fell due while he was working: the same form on the cover, over the page as it is (after the lock, when that is up too)
+  function needCode(ctx) { if (S.code || !S.on) return; S.code = ctx; if (!S.up) check(); }
+  function codeDone() { const was = S.code; S.code = null; if (S.up && S.pane === 'code') uncover(); return !!was; }
+
+  /* ───────── hands on the page ───────── */
+  function act(name) {
+    if (name === 'bio') return bioGo(); if (name === 'pin' || name === 'pinback') { S.msg = ''; return draw('pin'); }
+    if (name === 'del') { if (!S.busy && S.pin) { S.pin = S.pin.slice(0, -1); dots(); } return; }
+    if (name === 'forgot') return draw('forgot'); if (name === 'forgotgo') { if (navigator.onLine === false) { S.msg = 'No signal. Signing in again needs signal: try when you have it.'; return draw('pin', true); } return signOut('forgot'); }
+    if (name === 'later') return later(); if (name === 'cancel') { S.flow = ''; return next(); } if (name === 'restart') { S.pin1 = ''; return draw(S.flow === 'change' ? 'fresh' : 'first'); }
+    if (name === 'bioyes') return bioYes(); if (name === 'biono') { S.busy = false; return setDone(); }
+    if (name === 'codego') return codeGo(); if (name === 'codeout' && S.code) { S.code = null; return signOut('code'); }
+  }
+  function ours(e) {
+    const t = e.target && e.target.closest ? e.target : null;
+    if (e.type === 'click' && t) { const b = t.closest('[data-lk],[data-lk-n]'); if (b && !b.disabled) { if (b.dataset.lkN != null) press(b.dataset.lkN); else act(b.dataset.lk); } }
+    if (e.type === 'input' && t && t.id === 'lkCode') { if (paint(t).length === 6) codeGo(); }
+    if (e.type === 'keydown') {
+      if (e.key === 'Escape') return e.preventDefault();
+      if (t && t.id === 'lkCode') { if (e.key === 'Enter') { e.preventDefault(); codeGo(); } return; }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (/^[0-9]$/.test(e.key)) { e.preventDefault(); return press(e.key); }
+      if (e.key === 'Backspace') { e.preventDefault(); return act('del'); }
+      if (/^(Arrow|Page|Home|End)/.test(e.key) || (e.key === ' ' && !(t && t.closest('button')))) e.preventDefault();
+    }
+  }
+  // Heard before any page's own handlers. Uncovered: a touch is noted (or, if the 20 minutes have already gone, covers instead of landing).
+  // Covered: nothing pressed or typed reaches the page underneath. A file chosen from a window that was already open still arrives.
+  const HAND = ['pointerdown', 'pointermove', 'touchstart', 'touchmove', 'wheel', 'keydown', 'click'];
+  const REST = ['pointerup', 'pointercancel', 'touchend', 'mousedown', 'mouseup', 'mousemove', 'dblclick', 'contextmenu', 'keyup', 'keypress', 'beforeinput', 'input', 'change', 'focusin', 'focusout', 'paste', 'copy', 'cut', 'drop', 'dragover'];
+  const SCROLL = /^(touch|wheel)/;   // listened to without holding up a scroll
+  let mx = null, my = null;
+  function touched(e) {
+    if (!e.isTrusted || !S.on || S.locked || !settings()) return false;
+    if (e.type === 'pointermove') { if (e.screenX === mx && e.screenY === my) return false; mx = e.screenX; my = e.screenY; }
+    const now = Date.now();
+    if (isDue(now, lastSeen())) { check(); return S.locked; }
+    S.last = now; if (now - S.wrote > 1000 || now < S.wrote) stamp(now);
+    return false;
+  }
+  function heard(e) {
+    const hand = HAND.includes(e.type);
+    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); } return; }
+    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); return; }
+    const inside = e.target instanceof Node && S.dlg && S.dlg.contains(e.target);
+    if (inside || e.type === 'keydown') ours(e);
+    else if ((e.type === 'change' || e.type === 'input') && !inside) return;
+    else if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  // Back and forward while covered: he stays where he is (the page underneath never hears of it)
+  ['popstate', 'hashchange'].forEach(t => root.addEventListener(t, e => { if (!S.up) return; e.stopImmediatePropagation(); if (location.href !== S.back.url) { try { history.pushState(S.back.state, '', S.back.url); } catch (_) { } } }, true));
+  // Everything else listens only once a page has said it is Tim (or that a code is due): a vendor's page has none of it
+  let wired = false;
+  const veil = () => { if (doc.visibilityState === 'hidden') { if (!S.on || !settings()) return; if (S.last && !S.locked && get(K.at) !== '0') { S.wrote = S.last; put(K.at, Math.max(S.last, +get(K.at) || 0)); } if (!S.up && !holding()) html.classList.add('lk-veil'); } else { check(); html.classList.remove('lk-veil'); } };
+  function wire() {
+    if (wired) return; wired = true;
+    HAND.concat(REST).forEach(t => root.addEventListener(t, heard, { capture: true, passive: SCROLL.test(t) }));
+    doc.addEventListener('visibilitychange', veil);
+    root.addEventListener('pagehide', () => { if (S.on && settings() && S.last && !S.locked && get(K.at) !== '0') put(K.at, Math.max(S.last, +get(K.at) || 0)); });
+    ['pageshow', 'focus', 'beforeprint', 'online'].forEach(t => root.addEventListener(t, () => check()));
+    setInterval(() => { if (S.on) check(); }, 5000);
+    root.addEventListener('storage', e => {
+      if (!S.on) return;
+      if (e.key === K.at || e.key === null) {
+        if (S.locked && S.pane !== 'out' && e.newValue && e.newValue !== '0' && !isDue(Date.now(), +e.newValue)) { S.last = +e.newValue; next(); }   // opened in another tab
+        else check();
+      }
+      if (e.key === K.set && e.newValue && S.up && !S.locked && /^(first|again|bio)$/.test(S.pane) && S.flow !== 'change') { S.flow = ''; S.last = Date.now(); next(); }   // set up in another tab
+      if ((e.key === K.set || e.key === null) && !settings() && S.o.gone) S.o.gone();   // signed out in another tab
+    });
+    // the browser's own questions can't be covered: an answer given after the 20 minutes have gone counts as No, and the page is covered
+    ['confirm', 'prompt', 'alert'].forEach(n => { const f = root[n]; if (typeof f !== 'function') return; root[n] = function (...a) { const r = f.apply(root, a); if (S.on && !S.up && settings()) { check(); if (S.locked) return n === 'confirm' ? false : n === 'prompt' ? null : undefined; } return r; }; });
+  }
+
+  /* ───────── what a page calls ─────────
+     start({ who, hold, signOut, leave, toast, gone, changed, session, offer }): the person signed in is Tim. Call it before anything of his is
+     drawn; calling it again is harmless. hold(): someone is signing on this device. signOut(): sign this device out, keeping what waits. leave():
+     draw or load the sign-in page. */
+  function start(o) {
+    S.o = Object.assign({ hold: () => false, signOut: async () => { }, leave: () => location.reload() }, o);
+    const s = settings(), t = o.session && o.session.access_token, iat = t ? +claims(t).iat || 0 : 0;
+    if (s && s.who && o.who && s.who !== o.who) forget();   // another agent's lock, on a device handed over
+    if ((FROM_LINK && FROM_LINK === t && (!iat || Date.now() - iat * 1000 < 600000)) || S.fresh) { S.fresh = false; if (settings()) { put(K.bad, null); put(K.at, Date.now()); S.last = Date.now(); } }   // just signed in: that is him
+    S.on = true; wire(); sput(K.why, null);
+    if (settings()) return check();
+    if (o.offer !== false && canHash() && root.HTMLDialogElement && !S.up && !isLater()) { S.flow = 'first'; cover('first'); }
+  }
+  root.MRELOCK = {
+    start, stop, check, forget, whyNote, codeDue, needCode, codeDone, codeForm: (el, ctx) => { formIn(el, ctx); if (!el._lk) { el._lk = true; ['click', 'input', 'keydown'].forEach(n => el.addEventListener(n, ours)); } const i = el.querySelector('input'); if (i) i.focus({ preventScroll: true }); },
+    boxes, paint, verify, codeWords, verified, bioCan, covered: () => S.up, locked: () => S.locked, waiting: () => S.waiting,
+    state: () => { const s = settings(); return { set: !!s, bio: !!(s && s.cred), can: canHash() && !!root.HTMLDialogElement }; },
+    setUp: () => { S.flow = 'first'; cover('first'); }, change: () => { S.flow = 'change'; cover('now'); }, bioAdd, bioRemove: () => { const s = settings(); if (s) { s.cred = null; save(s); changed(); } },
+    lockNow: () => { if (!settings()) return; put(K.at, 0); check(); },
+    core: { LIMIT, SLACK, TRIES, isDue, claims, pinHash, b64, unb, K },
+  };
+})(window);
+
+</script>
+<script>
 (function () {
   'use strict';
   /* ───────── config ───────── */
@@ -12371,11 +12793,14 @@ window.JOURNEY_MEDIA_HINTS = {
     siteReady();   // 038: Tim's picture in the header and his About, public (no property data is read), never waited on
     closeJourney(); JCTX.pid = null; JREADY = false;
     IS_AGENT = false; setAgentNav();
-    if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) return viewLogin(); return pitchRoute() ? viewPitch() : viewLogin(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
+    if (!SESSION) { JREADY = true; setAgentNav(); if (PORTAL) { viewLogin(); return LK.stop(); } pitchRoute() ? viewPitch() : viewLogin(); return LK.stop(); }   // the journey pages are public: no sign-in, and no data read (the portal has no public pages)
     let qlr = null; try { qlr = localStorage.getItem('qlReturn'); localStorage.removeItem('qlReturn'); } catch (_) { }
     if (qlr) { try { const u = new URL(qlr); if (u.origin === location.origin && u.pathname !== location.pathname) return location.replace(qlr); } catch (_) { } }
-    IS_AGENT = !!(await must(sb.rpc('is_agent'))); JREADY = true; setAgentNav();
-    try { if (PORTAL && IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
+    if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
+    const mine = !!(await must(sb.rpc('is_agent')));
+    if (!mine && await lkStale()) return;
+    IS_AGENT = mine; if (IS_AGENT) lkArm(); JREADY = true; setAgentNav();   // 100: covered before anything of his is drawn
+    try { if (IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
     if (IS_AGENT) rqSignedIn();   // photos and documents waiting on this phone for this sign-in carry on sending
     if (IS_AGENT) agentEnglish(); else await within(syncLangRecord(), 3000);   // never wait on the language: English first, the translation arrives when it does
@@ -12392,7 +12817,8 @@ window.JOURNEY_MEDIA_HINTS = {
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { SESSION = null; boot(); } });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { if (LK_OUT) return; SESSION = null; if (LK.covered()) return lkLeave(); boot(); }
+    if (ev === 'MFA_CHALLENGE_VERIFIED' && s && SESSION) { SESSION = s; setTimeout(lkCoded, 0); } else if (s && IS_AGENT && LK.codeDue(s)) setTimeout(() => lkCode(s), 0); });
   $('#signOut').addEventListener('click', async () => {
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
@@ -12406,7 +12832,160 @@ window.JOURNEY_MEDIA_HINTS = {
     INS = null; Object.keys(INS_STATE).forEach(k => { delete INS_STATE[k]; });
     const wasOff = OFF.on || navigator.onLine === false; OFF.on = false; offBar();
     // with no signal the sign-in is taken off this phone only (the server is told next time it signs out with signal)
-    IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
+    const agent = IS_AGENT || !!$('#codePage'); IS_AGENT = false; setAgentNav(); await (agent ? lkAuthOut(wasOff) : wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); if (agent) LK.forget(); if (SESSION && agent) { SESSION = null; boot(); } location.hash = ''; });
+
+  /* ───────── portal security (100, SECURITY-PLAN.md): the lock and the sign-in code ─────────
+     The cover, the PIN, the fingerprint or face check and the code form are lock-core.js (window.MRELOCK, shared with the Quiet List's page).
+     Here is only what this app knows: when a page is Tim's, when someone is signing on his device, what waits on the device, and settings/security. */
+  const LK = window.MRELOCK;
+  let LK_OUT = false;   // this page is signing the device out itself, keeping what waits on it
+  // someone is signing on this device. The portal already knows (portalInPerson). On packages: the same pages (the appointment, signing a
+  // variation together, one signer's turn and the "hand it back" page), the journey, and a vendor's pad once it is drawn on. A page Tim only has open is not.
+  let LK_PAD = null;
+  const lkInPerson = () => PORTAL ? portalInPerson() : PITCH_ON || !!($('#journey') && !$('#journey').hidden) || !!$('#main .ttabs, #main [data-vcv], #main #sgFlow, #main #sgHandback') || !!(LK_PAD && $(LK_PAD));
+  if (!PORTAL) document.addEventListener('pointerdown', e => { if (!IS_AGENT) return; const w = e.target.closest && e.target.closest('.sig-wrap'), cv = w && w.querySelector('canvas'); if (cv) LK_PAD = VENDOR_PADS.split(', ').find(q => cv.matches(q)) || LK_PAD; }, true);
+  function lkArm() {
+    LK.start({ who: String((SESSION && SESSION.user && SESSION.user.email) || '').toLowerCase(), session: SESSION, hold: lkInPerson, toast: toastOnly, signOut: lkKeepOut, leave: lkLeave,
+      changed: () => { if ($('#secPage')) viewSecurity(); }, gone: () => setTimeout(() => { if (IS_AGENT && !lkStored()) { IS_AGENT = false; lkLeave(); } }, 1200) });
+  }
+  const lkStored = () => { try { return !!localStorage.getItem(sb.auth.storageKey); } catch (_) { return false; } };
+  // the sign-in really leaves this device, also when the server can't be told (the library keeps it when its call fails)
+  async function lkAuthOut(local) {
+    try { await within(sb.auth.signOut(local ? { scope: 'local' } : undefined), 6000, null); } catch (_) { }
+    try { if (sb.auth.storageKey) localStorage.removeItem(sb.auth.storageKey); } catch (_) { }
+  }
+  // five wrong PINs, a forgotten PIN, or "Sign out on this device" at the code: this device only, and nothing waiting on it is cleared
+  // (inspection answers, the open inspection, captures, photos and first visits all stay for the next sign-in), unlike the Sign out button
+  async function lkKeepOut() {
+    LK_OUT = true; try { inspFlush(); } catch (_) { }
+    if (PORTAL) portalRemember();
+    JDIRTY = false; IS_AGENT = false; try { localStorage.removeItem(AGENT_MARK); } catch (_) { }
+    await lkAuthOut(true);
+  }
+  function lkLeave() {
+    SESSION = null; IS_AGENT = false;
+    if (navigator.onLine !== false || OFF.on) return location.reload();   // (a portal opened with no signal opens again from the phone)
+    LK_OUT = false; ['#toast', '#journey'].forEach(q => { const el = $(q); if (el) el.hidden = true; }); boot();   // no signal: a reload might bring nothing back, so the sign-in page is drawn here
+  }
+  // the code page: after the emailed link, before anything asks whether he is the agent (so "This page is for Tim" never shows, and the
+  // mark that lets the portal open with no signal is kept)
+  function viewCode(factors) {
+    header('', '', 0); actions(false); JREADY = true; if (PORTAL) portalChrome();
+    main().innerHTML = '<div class="login-card" id="codePage"></div>';
+    LK.codeForm($('#codePage'), { sb, session: SESSION, factors, onOk: lkCoded });
+  }
+  // a code fell due while he works (a device taken off, or a sign-in made before the code was set up): asked for over the page, which stays as it is
+  const lkCode = (s, factors) => { if (IS_AGENT) LK.needCode({ sb, session: s, factors, onOk: lkCoded, onOut: true }); };
+  // the code is in, here or in another tab: the code page carries on in; a page he was on stays, and what waited is sent
+  function lkCoded() {
+    if ($('#codePage')) { if (lkCoded.on) return; lkCoded.on = true; return boot().finally(() => { lkCoded.on = false; }); }
+    lkRefused.p = null; LK.codeDone(); if (OFF.on) return portalResume();
+    if (IS_AGENT) { rqSignedIn(); fvSyncAll(); inspSyncAll(); capSendAll(); }
+  }
+  // The database says "not the agent", or refuses his work, on a device it last confirmed as his: this sign-in may be older than the code. The
+  // server is asked what the account has now (never for anyone else): { due, factors } or { gone } when this sign-in has ended.
+  async function lkAsk() {
+    const g = await sb.auth.getSession(), s = g.data && g.data.session; if (!s) return { gone: !g.error };
+    if (LK.codeDue(s)) return { due: true, s };
+    const u = await within(sb.auth.getUser(), 15000, { error: { message: 'timeout' } });
+    if (u.error) return { gone: !lkStored(), net: lkStored() };
+    const f = (u.data && u.data.user && u.data.user.factors) || [];
+    return { due: LK.codeDue(s, f), s, factors: f };
+  }
+  async function lkStale() {
+    let mark = ''; try { mark = localStorage.getItem(AGENT_MARK) || ''; } catch (_) { }
+    if (!mark || mark !== String((SESSION.user && SESSION.user.email) || '').toLowerCase()) return false;
+    const a = await lkAsk();
+    if (a.due) { viewCode(a.factors); return true; }
+    if (a.gone) { if (SESSION) { SESSION = null; await boot(); } return true; }
+    if (a.net) throw new Error('no answer');
+    return false;
+  }
+  // a save the database refused as "not Tim" while this page is his: true when it is only waiting for the code (then it is asked for)
+  const LK_NO = /agent only|only tim can|row-level security/i;
+  async function lkRefused(e) {
+    if (!IS_AGENT || !LK_NO.test(String((e && e.message) || e || ''))) return false;
+    if (!lkRefused.p || Date.now() - lkRefused.at > 30000) { lkRefused.at = Date.now(); lkRefused.p = lkAsk().catch(() => ({})); }
+    const a = await lkRefused.p; if (a.due) lkCode(a.s, a.factors);
+    return !!a.due;
+  }
+
+  /* settings/security: this device's lock, and the sign-in code */
+  const SEC_SAY = ['First device', 'Second device', 'Third device', 'Fourth device', 'Fifth device', 'Sixth device'];
+  async function viewSecurity(at) {
+    header('Lock and sign-in code', '', 0); actions(false); document.body.classList.remove('apv-present');
+    if (!IS_AGENT) return PORTAL ? viewPortalMissing() : boot();
+    const L = LK.state(), bio = L.set && !L.bio ? await LK.bioCan() : false; if (!IS_AGENT) return;
+    const row = (k, v, b) => `<li><span class="sec-k">${k}</span><span class="sec-v">${v}</span>${b || ''}</li>`;
+    main().innerHTML = `<div class="view-pad" id="secPage"><span class="agent-flag af-plain">Only you see this</span><h1>Lock and sign-in code</h1>
+      <h2>This device's lock</h2><div class="card tight" id="secLock">${!L.can ? '<p class="small" style="margin:0">This browser is too old for the lock. Update it, or use another one.</p>' : !L.set
+        ? `<p style="margin:0 0 10px">No lock on this device yet. With one, your pages here are covered after 20 minutes without a touch.</p><button class="btn primary" type="button" id="secSet">Set up the lock</button>`
+        : `<p style="margin:0 0 4px">Your pages here are covered after 20 minutes without a touch. While someone is signing on this device it waits until they finish.</p>
+          <ul class="sec-l">${row('PIN', 'Set', '<button class="btn ghost" type="button" id="secPin">Change</button>')}${L.bio ? row('Fingerprint or face', 'On', '<button class="btn ghost" type="button" id="secBioOff">Remove</button>') : bio ? row('Fingerprint or face', 'Off', '<button class="btn ghost" type="button" id="secBioOn">Add</button>') : row('Fingerprint or face', 'Not on this device')}</ul>
+          <button class="btn primary" type="button" id="secNow">Lock now</button>`}</div>
+      <h2>Your sign-in code</h2><div class="card tight" id="secCode"><p class="small" style="margin:0" id="secWait">Looking...</p></div>
+      ${PORTAL ? '' : '<div class="toolbar"><button class="btn ghost" type="button" id="secBack">Back</button></div>'}</div>`;
+    const on = (id, f) => { const b = $(id); if (b) b.addEventListener('click', f); };
+    on('#secSet', () => LK.setUp()); on('#secPin', () => LK.change()); on('#secNow', () => LK.lockNow()); on('#secBack', () => viewAgentHome());
+    on('#secBioOff', () => { if (confirm('Remove fingerprint or face from this device? Your PIN still opens it.')) LK.bioRemove(); });
+    on('#secBioOn', async e => { const b = e.currentTarget; atBtn(b, 'Follow what your device asks...', 'busy'); try { await LK.bioAdd(); } catch (_) { atBtn(b, 'That wasn\'t set up. Try again.', 'err'); } });
+    if (!at) top();
+    secCode(at);
+  }
+  async function secCode(at) {
+    const box = () => $('#secCode'); let r = null; if (!box()) return;
+    if (OFF.on || navigator.onLine === false) { box().innerHTML = '<p class="small" style="margin:0">This part needs signal.</p>'; return; }
+    try { r = await within(sb.auth.mfa.listFactors(), 15000, null); } catch (_) { }
+    if (!box()) return;
+    if (!r || r.error || !r.data) { box().innerHTML = '<p class="small" style="margin:0 0 8px">Couldn\'t read this just now.</p><button class="btn ghost" type="button" id="secAgain">Try again</button>'; $('#secAgain').addEventListener('click', () => secCode()); return; }
+    const all = r.data.all || [], F = LK.verified(all).sort((a, b) => a.created_at < b.created_at ? -1 : 1), n = F.length;
+    const li = F.map((f, i) => `<li><span class="sec-k">${esc(f.friendly_name || SEC_SAY[i] || 'A device')}</span><span class="sec-v">Done${f.created_at ? ', added ' + esc(fmtDate(f.created_at)) : ''}</span>${n > 2 ? `<button class="btn ghost" type="button" id="secOff_${i}" data-secoff="${esc(f.id)}">Remove</button>` : ''}</li>`).join('');
+    if (!n) box().innerHTML = `<p style="margin:0 0 8px">Signing in then takes your emailed link and six numbers from an app on your phone, so your email alone is not enough. It is asked once each time a device signs in.</p>
+      <p class="small">The app is free and needs no account. iPhones have one built in (Passwords). On other phones, Google Authenticator or Microsoft Authenticator will do. You set it up on two devices, so a lost phone never locks you out. There is no other way back in.</p>
+      <div class="card warnc tight"><p class="small" style="margin:0"><strong>Before you start:</strong> this signs out every other device. Each one has to sign in again with the code, the Asus included, or the Saturday sales update stops.</p></div>
+      <button class="btn primary" type="button" id="secStart">Set up your code</button>`;
+    else box().innerHTML = `<p style="margin:0 0 4px">${n > 1 ? 'On. It is asked each time a device signs in. Two devices, so a lost phone never locks you out.' : '<strong>Now add a second device.</strong> There is no other way back in if this phone is lost.'}</p>
+      <ul class="sec-l">${li}${n < 2 ? '<li><span class="sec-k">Second device</span><span class="sec-v">Not yet</span></li>' : ''}</ul>
+      ${n < 2 ? '<p class="small">Use another phone or tablet with a code app on it. Adding it signs out your other devices again, so do it now, before you sign them back in.</p>' : '<p class="small">Changing phones? Add the new one, then remove the old one. Adding a device signs out every other device, the Asus included.</p>'}
+      ${n < 6 ? `<button class="btn ${n < 2 ? 'primary' : 'ghost'}" type="button" id="secStart">${n < 2 ? 'Add the second device' : 'Add another device'}</button>` : ''}`;
+    $('#secStart') && $('#secStart').addEventListener('click', e => secEnrol(all, n, e.currentTarget));
+    $$('[data-secoff]', box()).forEach(b => b.addEventListener('click', async () => {
+      if (!confirm('Remove this device? Its numbers stop working. Your others carry on.')) return;
+      atBtn(b, 'Removing...', 'busy'); const x = await within(sb.auth.mfa.unenroll({ factorId: b.dataset.secoff }), 20000, { error: { message: 'timeout' } });
+      if (x.error) return atBtn(b, 'Not removed. Check you have signal, then try again.', 'err');
+      try { await within(sb.auth.refreshSession(), 15000, null); } catch (_) { } secCode();
+    }));
+    if (at) { const h = $('#secCode'); h.setAttribute('tabindex', '-1'); h.focus(); }
+  }
+  // the square to scan (drawn here, never by an outside service), the key to copy, and the six numbers that prove it worked
+  async function secEnrol(all, n, btn) {
+    atBtn(btn, 'Getting your square...', 'busy');
+    const names = all.filter(f => f.status === 'verified').map(f => f.friendly_name), name = SEC_SAY.find(x => !names.includes(x)) || 'Device ' + (n + 1);
+    let r; try {
+      for (const f of all.filter(x => x.status !== 'verified')) await within(sb.auth.mfa.unenroll({ factorId: f.id }), 15000, null);   // one started and not finished before
+      r = await within(sb.auth.mfa.enroll({ factorType: 'totp', friendlyName: name, issuer: 'McGuire portal' }), 20000, { error: { message: 'timeout' } });
+    } catch (e) { r = { error: e }; }
+    if (!$('#secCode')) return;
+    if (r.error || !r.data) return atBtn(btn, 'Didn\'t start. Check you have signal, then try again.', 'err');
+    const id = r.data.id, key = r.data.totp.secret; let sq = ''; try { sq = window.QR.svg(r.data.totp.uri, { label: 'The square to scan with your code app' }); } catch (_) { }
+    $('#secCode').innerHTML = `<h3 id="secH" tabindex="-1">${n ? 'Add ' + esc(name.toLowerCase()) : 'Set up your code'}</h3>
+      <p style="margin:0 0 6px">${sq ? `Open the code app on ${n ? 'the other device' : 'your phone'} and scan this square.` : 'Copy this key into your code app.'}</p>${sq ? `<div class="sec-qr">${sq}</div>` : ''}
+      <details class="small"${sq ? '' : ' open'}><summary>On that phone already? Copy the key instead</summary><p style="margin:6px 0">In the app, add an account by typing in a key. Name it "McGuire portal".</p><p class="copybox" id="secKey" translate="no">${esc(key.replace(/(.{4})/g, '$1 ').trim())}</p><button class="btn ghost" type="button" id="secCopy">Copy the key</button></details>
+      <p style="margin:12px 0 0">Then type the six numbers it shows.</p>${LK.boxes('secNum')}
+      <button class="btn primary" type="button" id="secGo">Continue</button> <button class="btn link" type="button" id="secStop">Not now</button>`;
+    $('#secH').focus({ preventScroll: true }); $('#secCode').scrollIntoView({ block: 'start' });
+    $('#secCopy').addEventListener('click', async e => { const b = e.currentTarget; try { await navigator.clipboard.writeText(key); atBtn(b, 'Copied', 'ok'); } catch (_) { atBtn(b, 'Couldn\'t copy. Press and hold the key instead.', 'err'); } });
+    $('#secStop').addEventListener('click', async () => { try { await within(sb.auth.mfa.unenroll({ factorId: id }), 8000, null); } catch (_) { } secCode(); });
+    const go = async () => {
+      const inp = $('#secNum'), b = $('#secGo'), code = LK.paint(inp); if (b.disabled) return;
+      if (code.length !== 6) return atBtn(b, 'Type all six numbers.', 'err');
+      b.disabled = true; atBtn(b, 'Checking...', 'busy'); const err = await LK.verify(sb, id, code); if (!$('#secGo')) return; b.disabled = false;
+      if (err) { inp.value = ''; LK.paint(inp); return atBtn(b, LK.codeWords(err), 'err'); }
+      viewSecurity(true); toastOnly(n ? 'That device is added' : 'Your code is on. Now add a second device.');
+    };
+    $('#secNum').addEventListener('input', () => { LK.paint($('#secNum')); }); $('#secNum').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); go(); } });
+    $('#secGo').addEventListener('click', go);
+  }
 
   function viewLogin() {
     header('', '', 0); actions(false);
@@ -12416,6 +12995,7 @@ window.JOURNEY_MEDIA_HINTS = {
         <p class="lede">Your appraisal is private to you. Enter the email address Tim sent it to, and we'll email you a link to sign in. No password needed.</p>` : tlOpenPeek() ? `<h1>Your timeline</h1>
         <p class="lede">Your timeline is private to you. Enter the email address Tim has for you, and we'll email you a link to sign in. No password needed.</p>` : `<h1>Your agency agreement</h1>
         <p class="lede">Enter the email address Tim has for you. We'll email you a link to sign in. No password needed.</p>`}
+        ${(w => w ? `<div class="card note tight" id="loginWhy"><p class="small" style="margin:0">${esc(w)}</p></div>` : '')(LK.whyNote())}
         ${(() => { try { return localStorage.getItem('pendingCampaign') ? '<div class="card note tight"><p class="small" style="margin:0">Campaign ready. Sign in as Tim to start a listing with it.</p></div>' : ''; } catch (_) { return ''; } })()}
         <label class="f" for="loginEmail">Email</label>
         <input type="email" id="loginEmail" autocomplete="email" inputmode="email">
@@ -13471,7 +14051,7 @@ function lawyerForm(id, title, blurb) {
     } catch (e) {
       it.tries = (it.tries || 0) + 1;
       if (netErr(e)) { it.state = 'waiting'; it.error = ''; }
-      else if (authErr(e) && !/Only Tim/.test(String(e.message || ''))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
+      else if (await lkRefused(e) || (authErr(e) && !/Only Tim/.test(String(e.message || '')))) { it.state = 'waiting'; it.auth = true; it.error = 'Sign in again to send it. It sends by itself once you have.'; }
       else { it.state = 'failed'; it.error = String((e && e.message) || e || 'Something went wrong'); }
       try { await rqPut(it); } catch (_) { }
       rqPaint();
@@ -14337,7 +14917,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${HOME_TILES}
       </div>
       <p class="small" id="homeNeeds">Your agreements and questions before we meet are on the <a href="#" id="homeDash">Dashboard</a>.</p>
+      <p class="small"><button class="btn link" type="button" id="homeSec">Lock and sign-in code</button></p>
     </div>`;
+    $('#homeSec').addEventListener('click', () => viewSecurity());
     $('#homeBegin').addEventListener('click', () => viewPrelistingAgent(null));
     $('#homeAgree').addEventListener('click', () => viewTable(null));
     $('#homeInspect').addEventListener('click', viewInspectStart);
@@ -17173,7 +17755,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const msg = String(res.error.message || 'try again'), m = msg.match(/^Not saved \(([fdn]):([A-Za-z]+)\):\s*(.*)$/);
       if (netErr(res.error)) { INS_STATE[id] = { kind: 'net' }; return 'net'; }
       if (/Too much to save at once/.test(msg) && n > 1) { INS_LIMIT[id] = Math.max(1, Math.floor(n / 2)); INS_STATE[id] = { kind: 'ok' }; return 'split'; }
-      if (authErr(res.error)) { INS_STATE[id] = { kind: 'auth' }; return 'auth'; }
+      if (authErr(res.error)) { INS_STATE[id] = { kind: 'auth' }; lkRefused(res.error); return 'auth'; }
       if (m && m[2] in ((sent[P_KIND[m[1]]]) || {})) {   // only the answer the server named is dropped; everything else stays and goes again
         const kind = P_KIND[m[1]], k = m[2];
         if (!isame(cur.pending[kind][k], sent[kind][k])) { INS_STATE[id] = { kind: 'ok' }; return 'refused'; }   // changed since: the new answer goes instead
@@ -21982,7 +22564,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (item && !manual && item.errRev === rev) return 'skip';
       let r; try { r = await bgRpc(name, args); } catch (e) { r = { error: e }; }
       if (r.error) {
-        if (netErr(r.error)) { state = 'offline'; throw 'net'; }
+        if (netErr(r.error) || await lkRefused(r.error)) { state = 'offline'; throw 'net'; }   // 100: refused only because his code is due: it all waits, as with no signal
         if (item) { item.err = String(r.error.message || r.error); item.errRev = rev; } else v.err = String(r.error.message || r.error);
         state = 'err'; return 'err';
       }
@@ -22773,6 +23355,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     R('translations', 'viewTranslations', () => APP_TRANSLATION ? RAW.viewTranslations() : viewPortalMissing()),
     R('settings/about', 'siteSettings', () => viewSiteSettings()),   // 038: Tim's About and contact, for every page
     R('messages/:id', 'contactMessage', m => viewContactMessage(m)),   // 038: a message sent through "Send a message"
+    R('settings/security', 'security', () => viewSecurity()),   // 100: the lock on this device, and the sign-in code
     R('settings/dwellhub', 'dwellhub', () => viewDwellhub()),   // 056: the DwellHub connection
     R('settings/timeline', 'timelineTemplates', () => viewTimelineTemplates()),   // 073: Tim's timeline templates
     R('dwellhub/callback', 'dwellhub', () => viewDwellhubBack()),   // 056: back from DwellHub's approval page (the exact return address)
@@ -22833,7 +23416,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (/^processes\/.+/.test(path)) return ['', 'Home'];   // 059: the process pages go up to Home, where their steps now are
     if (/^people\/.+/.test(path)) return ['people', 'People'];
     if (/^leads\/.+/.test(path)) return ['leads', 'Leads'];
-    if (path === 'translations' || path === 'settings/about' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
+    if (path === 'translations' || path === 'settings/about' || path === 'settings/security' || path === 'settings/timeline' || /^messages\//.test(path)) return ['', 'Home'];
     if (path === 'settings/dwellhub' || path === 'dwellhub/callback') return ['appraisals/sales', 'Sales library'];
     return null;
   }
@@ -22977,7 +23560,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } catch (_) { return null; }
   }
   // pages that work from the phone alone
-  const offOk = path => path === '' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path);
+  const offOk = path => path === '' || path === 'settings/security' || path === 'leads' || path === 'leads/new' || /^processes\/first-visit(\/|$)/.test(path) || /^properties\/[A-Za-z0-9_-]{1,64}\/first-visit\/(?!new$)[A-Za-z0-9_-]{1,64}(\/|$)/.test(path);
   // the one line at the top of every page while it is on
   function offBar() {
     let b = $('#offBar');
@@ -22994,7 +23577,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
-    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true;
+    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm();   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
     $('#signOut').hidden = false; setAgentNav(); offBar();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;
@@ -23013,8 +23596,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       // tried again on the next online event or the 30 second tick. Only a plain "no session" answer, with signal, goes to sign-in.
       if (!s && (g.error || navigator.onLine === false)) return;
       if (!s) { OFF.on = false; clearInterval(OFF.t); offBar(); SESSION = null; IS_AGENT = false; return boot(); }   // the sign-in has gone: the sign-in page
+      if (LK.codeDue(s)) return lkCode(s);   // 100: asked for over the page; nothing is read or sent until it is in, then this runs again
       const a = await within(bgRpc('is_agent'), 15000, { error: { message: 'timeout' } });
       if (!OFF.on || a.error) return;
+      if (!a.data) { const k = await lkAsk(); if (k.net || !OFF.on) return; if (k.due) return lkCode(k.s, k.factors); }
       OFF.on = false; clearInterval(OFF.t); offBar();
       SESSION = s; IS_AGENT = !!a.data;
       if (!IS_AGENT) return boot();
@@ -23041,7 +23626,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="p-short" id="pStart">${PROC_STEPS.map(([id, path, tile], i) => { const s = procStepText(tile); return `<span class="p-step" data-step="${id}">${plink(path, `<b class="n" aria-hidden="true">${i + 1}</b>${esc(s.name)}`)}${qm(s.desc)}</span>`; }).join('')}</div>
       <details class="p-soon" id="pSoon"><summary>Coming soon</summary>${PROC_SOON.map(([id, name, desc]) => `<p class="small" id="${id}"><strong>${esc(name)}</strong>. ${esc(desc)}</p>`).join('')}</details>
       ${/* Tim, 8 Dec 2026: "make the sales library accessible via a button under the dashboard. I regularly need to check when i am chatting with people." One compact row of look-ups (room for more later), the Start pills' style; with no signal the page says it needs signal, as every page that reads records does */ ''}
-      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span></div></div></div>
+      <div class="p-lookup" id="pLookUp"><span class="p-lookk">Look up</span><div class="p-short"><span class="p-step" data-look="sales">${plink('appraisals/sales', 'Sales library')}${qm('Every sale on record, with your corrections and notes. Handy while you are talking with someone.')}</span></div></div>
+      <div class="p-lookup" id="pSetUp"><span class="p-lookk">Settings</span><div class="p-short"><span class="p-step" data-look="security">${plink('settings/security', 'Lock and sign-in code')}${qm('Cover this device after 20 minutes, and ask for a code from your phone when a device signs in.')}</span></div></div></div>
     </div>`;
     top();
     if (OFF.on) {   // 060: opened with no signal: only what this phone holds (kept captures that need his tap), and the rest says so
@@ -23524,7 +24110,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (r.error) {
       const m = String(r.error.message || r.error || '');
       if (netErr(r.error)) { c.state = 'waiting'; await capPut(c); capPaint(); return 'net'; }
-      if (authErr(r.error)) { c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
+      if (authErr(r.error)) { lkRefused(r.error); c.state = 'waiting'; c.reason = 'Sign in again to send it. It sends by itself once you have.'; await capPut(c); capPaint(); return 'net'; }
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
       if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
       else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }

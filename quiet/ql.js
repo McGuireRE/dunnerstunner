@@ -59,7 +59,8 @@
     const on = p => h.startsWith(p) ? 'on' : '';
     const st = S.me && S.me.status;
     let right = '';
-    if (!S.session) right = `<a class="btn ghost sm" href="#/signin">Member sign in</a>`;
+    if (S.code) right = `<button class="btn ghost sm" id="signOutBtn">Sign out</button>`;
+    else if (!S.session) right = `<a class="btn ghost sm" href="#/signin">Member sign in</a>`;
     else if (S.agent) right = `<a class="btn dark sm" href="#/admin">Admin</a><button class="btn ghost sm" id="signOutBtn">Sign out</button>`;
     else if (st === 'approved') right = `<a class="${on('#/saved')}" href="#/saved">Saved</a><a class="btn ghost sm" href="#/account">My account</a>`;
     else right = `<a class="btn ghost sm" href="#/account">My account</a>`;
@@ -71,13 +72,29 @@
     const so = $('#signOutBtn'); if (so) so.onclick = signOut;
   }
   $('#menuBtn').onclick = () => { const n = $('#nav'); n.classList.toggle('open'); $('#menuBtn').setAttribute('aria-expanded', n.classList.contains('open')); };
-  async function signOut() { await sb.auth.signOut(); S.session = null; S.me = null; S.agent = false; S.listings = null; go('#/'); }
+  async function signOut() { const agent = S.agent || S.code; await sb.auth.signOut(); if (agent) { drop(); if (LK) { LK.forget(); LK.stop(); } } S.code = false; S.session = null; S.me = null; S.agent = false; S.listings = null; go('#/'); }
 
   /* ───────── session ───────── */
+  // portal security (100): the same lock and code page as the portal (onboarding/src/lock-core.js), for Tim only. Members never meet either.
+  const LK = window.MRELOCK || null;
+  const stored = () => { try { return !!localStorage.getItem(sb.auth.storageKey); } catch (e) { return false; } };
+  const drop = () => { try { localStorage.removeItem(sb.auth.storageKey); localStorage.removeItem('mrePortalAgent'); } catch (e) { } };
+  const marked = () => { try { const m = localStorage.getItem('mrePortalAgent'); return !!m && m === String((S.session && S.session.user.email) || '').toLowerCase(); } catch (e) { return false; } };
+  function lock() { if (LK) LK.start({ who: String(S.session.user.email || '').toLowerCase(), session: S.session, toast, offer: false, leave: () => location.reload(), gone: () => setTimeout(() => { if (S.agent && !stored()) location.reload(); }, 1200),
+    signOut: async () => { S.out = true; try { await Promise.race([sb.auth.signOut({ scope: 'local' }), new Promise(r => setTimeout(r, 6000))]); } catch (e) { } drop(); } }); }
+  function viewCode() {
+    app.innerHTML = '<div class="narrow" style="max-width:520px;padding:60px 20px 80px"><div id="codePage"></div></div>';
+    LK.codeForm($('#codePage'), { sb, session: S.session, factors: S.factors, onOk: coded });
+  }
+  // the code is in (here or in another tab of this address): read who he is again, and carry on to the page he asked for
+  async function coded() { if (coded.on) return; coded.on = true; try { const { data } = await sb.auth.getSession(); S.session = data.session; S.factors = null; if (LK) LK.codeDone(); const was = S.code; if (!S.agent) { await loadMe(); if (was) route(); } } finally { coded.on = false; } }
   async function loadMe() {
-    S.agent = false; S.me = null; S.listings = null;
+    S.agent = false; S.me = null; S.listings = null; S.code = false;
     if (!S.session) return;
+    if (LK && LK.codeDue(S.session, S.factors)) { S.code = true; return; }   // Tim's account asks for its sign-in code, and this sign-in hasn't given it: the code page comes first. Read from the sign-in itself, so a member has no call and no wait
     try { S.agent = !!(await call(sb.rpc('is_agent'))); } catch (e) { S.agent = false; }
+    if (!S.agent && marked()) { const u = await sb.auth.getUser().catch(() => null), f = (u && u.data && u.data.user && u.data.user.factors) || []; if (LK && LK.codeDue(S.session, f)) { S.factors = f; S.code = true; return; } if (u && u.error && !stored()) { S.session = null; return; } }   // a sign-in made on this device before the code was set up
+    if (S.agent) { try { localStorage.setItem('mrePortalAgent', String(S.session.user.email || '').toLowerCase()); } catch (e) { } lock(); }
     if (!S.agent) { try { S.me = await call(sb.rpc('ql_me')); if (S.me && S.me.application && S.me.application.quick) { let k = ''; try { k = localStorage.getItem('qlIntSent'); } catch (x) { } const v = S.me.application.quick.via + S.me.user_id; if (k !== v) { notify({ type: 'interest' }); try { localStorage.setItem('qlIntSent', v); } catch (x) { } } } } catch (e) { toast('Could not load your membership: ' + e.message); } }
   }
 
@@ -88,6 +105,7 @@
     const [p0, p1, p2] = parts;
     nav();
     window.scrollTo(0, 0);
+    if (S.code) return viewCode();
     try {
       if (p0 === 'owner') return viewOwner(p1);
       if (p0 === 'r') return viewRegister(p1);
@@ -226,6 +244,7 @@
       <div class="eyebrow">${applying ? 'Membership application' : 'Members'}</div>
       <h1 style="font-size:40px">${applying ? 'Start your application' : 'Sign in'}</h1>
       <p class="muted">${applying ? 'First, confirm your email address. We\'ll send you a secure link. Open it on this device to begin your application. You can save your progress and come back at any time.' : 'Enter the email address you applied with and we\'ll send you a secure sign-in link. No password needed.'}</p>
+      ${LK && LK.whyNote() ? `<div class="okbox">${esc(LK.whyNote())}</div>` : ''}
       <form id="siForm" class="card" style="margin-top:20px">
         <label class="f" for="siEmail" style="margin-top:0">Email address</label>
         <input type="email" id="siEmail" autocomplete="email" required placeholder="you@example.com">
@@ -1234,7 +1253,10 @@
     if (S.session) { try { localStorage.removeItem('qlReturn'); } catch (e) { } await loadMe(); }
     sb.auth.onAuthStateChange((ev, session) => {
       const changed = (session && session.user.id) !== (S.session && S.session.user.id);
-      S.session = session;
+      S.session = session; if (S.out) return;
+      if (!session && LK) { if (LK.covered()) return location.reload(); LK.stop(); }
+      if (ev === 'MFA_CHALLENGE_VERIFIED') return void setTimeout(coded, 0);
+      if (S.agent && LK && LK.codeDue(session)) LK.needCode({ sb, session, onOk: coded, onOut: true });   // a code fell due while he works: asked for over the page
       if (changed) setTimeout(async () => { await loadMe(); route(); }, 0);
     });
     window.addEventListener('hashchange', route);

@@ -371,6 +371,39 @@ function sharedRpc(name,a,me){
   return bad('unknown '+name); }
 save();   // LW0 backfill on load, like the migration
 const S = JSON.parse(localStorage.getItem('mocksession')||'null');
+// 100 (portal security). The lock is offered when Tim's pages open; every test that isn't about it starts as if he had said Not now (mockLockOffer = '1': offered as on the real page)
+try{ if(localStorage.getItem('mockLockOffer')!=='1') sessionStorage.setItem('mreLockLater','1'); }catch(_){}
+// The sign-in code (supabase-js 2.45.4's mfa calls, as read in its source, and what the auth server does with them). mockFactors: the codes set up,
+// [{id,user_id,friendly_name,factor_type,status,created_at,code}] ("code" is what its app shows); a session that has given one carries aal 'aal2' and
+// the factor it used. With no mockFactors nothing here shows: no token, no factors, as before. mockAuthLog: each auth call that would be a network call.
+const MFA={ all:()=>JSON.parse(localStorage.getItem('mockFactors')||'[]'), save:l=>localStorage.setItem('mockFactors',JSON.stringify(l)), on:()=>localStorage.getItem('mockFactors')!=null,
+  mine:()=>MFA.all().filter(f=>S&&S.user&&f.user_id===S.user.id), pub:f=>{ const o=Object.assign({},f); delete o.code; return o; }, cbs:[],
+  log:n=>{ const l=JSON.parse(localStorage.getItem('mockAuthLog')||'[]'); l.push(n); localStorage.setItem('mockAuthLog',JSON.stringify(l)); },
+  // is_agent()'s second half (migration 100): the code given, or none set up; an account's unverified ones don't count
+  ok:()=>!!S&&(S.aal==='aal2'||!MFA.mine().some(f=>f.status==='verified')),
+  token:()=>'h.'+btoa(JSON.stringify({sub:S.user.id,email:S.user.email,aal:S.aal||'aal1',iat:S.iat||0}))+'.s',
+  // the session as the page is given it: the factors are those known when this sign-in was made or last refreshed (S.user.factors), which can be old
+  session:()=>{ if(!localStorage.getItem('mocksession')) return null; if(S&&MFA.on()) S.access_token=MFA.token(); return S; },
+  keep:()=>{ S.access_token=MFA.token(); localStorage.setItem('mocksession',JSON.stringify(S)); },
+  // events reach every tab, as the real client's do (it has its own channel between tabs). SIGNED_OUT only with mockAuthEvents = '1', as older tests never had it
+  fire:(ev,far)=>{ if(ev==='SIGNED_OUT'&&localStorage.getItem('mockAuthEvents')!=='1') return; if(!far&&MFA.bc) MFA.bc.postMessage(ev); MFA.cbs.forEach(f=>setTimeout(()=>f(ev,ev==='SIGNED_OUT'?null:MFA.session()),0)); },
+  err:(message,status)=>Promise.resolve({data:null,error:{message,status:status||422,name:'AuthApiError'}}), net:()=>Promise.resolve({data:null,error:{message:'Failed to fetch',status:0,name:'AuthRetryableFetchError'}}) };
+try{ MFA.bc=new BroadcastChannel('mockauth'); MFA.bc.onmessage=e=>{ const s=JSON.parse(localStorage.getItem('mocksession')||'null'); if(s&&S) Object.assign(S,s); MFA.fire(e.data,true); }; }catch(_){}
+const mfaApi={
+  listFactors:async()=>{ const u=await authUser(); if(u.error) return {data:null,error:u.error}; const all=u.data.user.factors||[]; return {data:{all,totp:all.filter(f=>f.factor_type==='totp'&&f.status==='verified'),phone:[]},error:null}; },
+  enroll:async o=>{ if(offline()) return MFA.net(); MFA.log('enroll'); const mine=MFA.mine(), v=mine.filter(f=>f.status==='verified');
+    if(v.length&&S.aal!=='aal2') return MFA.err('AAL2 required to enroll a new factor',403);
+    if(mine.some(f=>f.friendly_name===o.friendlyName)) return MFA.err('A factor with the friendly name "'+o.friendlyName+'" for this user already exists');
+    const l=MFA.all(), n=l.length+1, f={id:'fac-'+n+'-'+Math.random().toString(36).slice(2,8),user_id:S.user.id,friendly_name:o.friendlyName,factor_type:'totp',status:'unverified',created_at:new Date(Date.now()+n).toISOString(),code:String(n).repeat(6)}; l.push(f); MFA.save(l);
+    const secret='SAMPLEKEYSAMPLEKEYSAMPLEKEYSAMPLE'.slice(0,32); return {data:{id:f.id,type:'totp',friendly_name:f.friendly_name,totp:{secret,qr_code:'data:image/svg+xml;utf-8,<svg></svg>',uri:'otpauth://totp/'+encodeURIComponent(o.issuer)+':'+encodeURIComponent(S.user.email)+'?algorithm=SHA1&digits=6&issuer='+encodeURIComponent(o.issuer)+'&period=30&secret='+secret}},error:null}; },
+  challenge:async o=>{ if(offline()) return MFA.net(); MFA.log('challenge'); if(!MFA.mine().some(f=>f.id===o.factorId)) return MFA.err('Factor not found',404); return {data:{id:'ch-'+o.factorId,expires_at:0},error:null}; },
+  verify:async o=>{ if(offline()) return MFA.net(); MFA.log('verify'); const d=+localStorage.getItem('mockVerifyDelay')||0; if(d) await new Promise(r=>setTimeout(r,d)); const l=MFA.all(), f=l.find(x=>x.id===o.factorId&&S&&x.user_id===S.user.id); if(!f) return MFA.err('Factor not found',404);
+    if(String(o.code)!==f.code) return MFA.err('Invalid TOTP code entered'); f.status='verified'; MFA.save(l.filter(x=>x.user_id!==S.user.id||x.status==='verified'));   // the server drops the ones never finished
+    S.aal='aal2'; S.factor=f.id; S.user.factors=MFA.mine().map(MFA.pub); MFA.keep(); MFA.fire('MFA_CHALLENGE_VERIFIED'); return {data:{access_token:S.access_token},error:null}; },
+  unenroll:async o=>{ if(offline()) return MFA.net(); MFA.log('unenroll'); const f=MFA.mine().find(x=>x.id===o.factorId); if(!f) return MFA.err('Factor not found',404); if(f.status==='verified'&&S.aal!=='aal2') return MFA.err('AAL2 required to unenroll verified factor',403); MFA.save(MFA.all().filter(x=>x.id!==f.id)); return {data:{id:f.id},error:null}; } };
+// getUser(): asks the server, so the factors are today's. mockRevoked = '1': this sign-in was ended from another device (its session is gone), and the client drops it, as the real one does
+const authUser=async()=>{ if(offline()) return MFA.net(); MFA.log('getUser'); if(localStorage.getItem('mockRevoked')==='1'){ localStorage.removeItem('mocksession'); MFA.fire('SIGNED_OUT'); return {data:{user:null},error:{message:'Auth session missing!',status:400,name:'AuthSessionMissingError'}}; }
+  return {data:{user:S?Object.assign({},S.user,{factors:MFA.mine().map(MFA.pub)}):null},error:null}; };
 // who may read a property, like is_property_party() in migration 002: an owner still on it, a party to its live agreement, or the contact of this round's open pre-listing
 // is_party(): a person on the agreement, by user id only (an email match is not enough)
 const partyOf=aid=>{ const me=S&&S.user; return !!me&&(DB.agreement_people||[]).some(p=>p.agreement_id===aid&&p.user_id===me.id); };
@@ -3262,7 +3295,7 @@ function rpcInner(name,a){
   }
   if(name==='agent_reopen_property'){ const p=PT().find(x=>x.id===a.pid); if(!p||!['withdrawn','settled'].includes(p.stage)) return bad('Only a withdrawn or settled property can start again'); if(a.new_owners){ active(p.id).forEach(x=>x.role='former'); p.owners_on_title=null; p.ownership={}; p.disclosures={}; p.cycle_at=now(); /* 073's trigger fires here, before the stage goes back */ tlSync(); if(Object.keys(p.found||{}).length){ p.found={}; p.provenance={}; (DB.council_use_log||=[]).push({id:DB.council_use_log.length+1,property_id:p.id,kind:'cleared',detail:{reason:'new owners'},actor:me.email,at:now()}); }
       /* migration 016: new owners start with nothing shared */ (DB.property_documents||[]).filter(d=>d.property_id===p.id&&d.shared_at).forEach(d=>pdUpdate(d,{shared_at:null})); } p.stage='appraisal'; p.stage_at=now(); save(); return ok(null); }
-  if(name==='is_agent') return ok(AGENTS.includes(me.email));
+  if(name==='is_agent') return ok(AGENTS.includes(me.email)&&MFA.ok());
   if(name==='claim_my_agreements'){ DB.agreement_people.forEach(p=>{ if(p.email.toLowerCase()===me.email&&!p.user_id) p.user_id=me.id;}); save(); return ok([...new Set(DB.agreement_people.filter(p=>p.user_id===me.id).map(p=>p.agreement_id))].filter(id=>DB.agreements.find(x=>x.id===id).status!=='draft')); }
   if(['vendor_forward_to_lawyer','vendor_send_to_lawyer','agent_send_to_lawyer'].includes(name)&&a.l_phone&&String(a.l_phone).trim()&&!/^[0-9+()\-. ]{6,40}$/.test(String(a.l_phone).trim())) return bad("That phone number doesn't look right");   // 030
   if(name==='vendor_forward_to_lawyer'){ if(!mine()) return bad('Not your agreement'); if(!['signed','countersigned'].includes(ag.status)) return bad('not signed'); DB.lawyer_links.push({id:uid(),agreement_id:a.a,lawyer_name:a.l_name,firm:a.l_firm,email:a.l_email,phone:a.l_phone?String(a.l_phone).trim()||null:null,sent_by:mine().legal_name,sent_at:now(),open_count:0}); save(); return ok(null);}
@@ -3286,7 +3319,7 @@ function rpcInner(name,a){
 // never answers); councilDelay = ms (the function answers late).
 const CL=()=>(DB.council_lookups||=[]), CUL=()=>(DB.council_use_log||=[]);
 const cNorm=t=>String(t||'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
-const isAgentMe=()=>!!(S&&S.user&&AGENTS.includes(S.user.email));
+const isAgentMe=()=>!!(S&&S.user&&AGENTS.includes(S.user.email)&&MFA.ok());
 function councilTable(op){ if(offline()) throw new Error('Failed to fetch'); if(op!=='select') throw new Error('permission denied for this table'); if(!isAgentMe()) return {data:[],error:null}; return null; }
 // ── the offer form (mirrors migrations/018_offer_form.sql and fn/offer_public_handler.ts) ──
 // Vendors and anyone not signed in get nothing from the offer tables. The public door is functions.invoke('offer-public') (info,
@@ -4652,7 +4685,9 @@ window.supabase={createClient(){ return {
   storage:{from(b){ if(b===RB) return repoBucket(); if(b===AMB) return apprBucket(); if(b===AVB) return videoBucket(); if(b===SPB) return sitePublicBucket(); if(b===HLB_M) return headerLibBucket(); if(b===SLB) return salesBucket(); return{upload:(p)=>ok({path:p}),createSignedUrl:()=>ok({signedUrl:PNG1})}}},
   auth:{storageKey:'mocksession',   // 060: where the sign-in is kept on the device (the real client's own key), read by the portal opening with no signal
     // 060: mockSessionNetErr = '1': the sign-in refresh fails for want of signal (no session, with an error); mockSessionGone = '1': a plain "no session"
-    getSession:()=>{ try{ if(localStorage.getItem('mockSessionNetErr')==='1') return Promise.resolve({data:{session:null},error:{message:'Failed to fetch'}}); if(localStorage.getItem('mockSessionGone')==='1') return ok({session:null}); }catch(_){} return ok({session:S}); },onAuthStateChange(){},signInWithOtp:o=>{ try{ const l=JSON.parse(localStorage.getItem('otpLog')||'[]'); l.push(o||null); localStorage.setItem('otpLog',JSON.stringify(l)); }catch(_){} return ok({}); },   // otpLog: each sign-in link asked for, with where it brings the person back to
- signOut:async()=>{localStorage.removeItem('mocksession');}}
+    getSession:()=>{ try{ if(localStorage.getItem('mockSessionNetErr')==='1') return Promise.resolve({data:{session:null},error:{message:'Failed to fetch'}}); if(localStorage.getItem('mockSessionGone')==='1') return ok({session:null}); }catch(_){} return ok({session:MFA.session()}); },onAuthStateChange(f){ MFA.cbs.push(f); return {data:{subscription:{unsubscribe(){}}}}; },mfa:mfaApi,getUser:authUser,
+    refreshSession:async()=>{ if(offline()) return MFA.net(); MFA.log('refresh'); S.user.factors=MFA.mine().map(MFA.pub); if(S.factor&&!MFA.mine().some(f=>f.id===S.factor)){ S.aal='aal1'; delete S.factor; } MFA.keep(); MFA.fire('TOKEN_REFRESHED'); return {data:{session:MFA.session()},error:null}; },signInWithOtp:o=>{ try{ const l=JSON.parse(localStorage.getItem('otpLog')||'[]'); l.push(o||null); localStorage.setItem('otpLog',JSON.stringify(l)); }catch(_){} return ok({}); },   // otpLog: each sign-in link asked for, with where it brings the person back to
+ // as the real client: the server is told first; with no signal it answers with an error and keeps the sign-in on the device (signOutLog: the scopes asked for)
+ signOut:async o=>{ const l=JSON.parse(localStorage.getItem('signOutLog')||'[]'); l.push((o&&o.scope)||'global'); localStorage.setItem('signOutLog',JSON.stringify(l)); if(offline()) return {error:{message:'Failed to fetch',name:'AuthRetryableFetchError'}}; localStorage.removeItem('mocksession'); MFA.fire('SIGNED_OUT'); return {error:null}; }}
 };}};
 })();
