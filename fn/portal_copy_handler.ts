@@ -108,7 +108,7 @@ export function makeHandler(d: Deps) {
     const lines = due.map((a) => `<p>${LINES[a.kind](a.last_good_at ? d.when(a.last_good_at) : "")}</p>`).join("");
     try {
       await d.mail(due.some((a) => a.kind === "copy") ? "The portal's nightly copy didn't finish" : "The portal's nightly copy needs a look",
-        `<p>Hi Tim</p>${lines}<p>The portal itself is not affected. Tell Claude: "check the nightly copy". Older copies are kept until it is fixed.</p>`);
+        `<p>Hi Tim</p>${lines}<p>Older copies are kept until it is fixed. Tell Claude: "check the nightly copy".</p>`);
     } catch (e) { await d.rpc("copy_mail_undo", { p_ids: due.map((a) => a.id) }); throw e; }
     return json({ ok: true, sent: due.length });
   };
