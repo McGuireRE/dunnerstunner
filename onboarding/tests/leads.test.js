@@ -56,7 +56,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   };
   const side = p => p.evaluate(() => Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) > window.innerWidth);
   const wait = (p, ms) => p.waitForTimeout(ms || 700);
-  const signIn = async (p, email, s) => { await p.goto(PB); await p.evaluate(([s, e, ag, cr]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: e === ag ? 'agent-1' : 'v-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', JSON.stringify(cr)); }, [s || seed(), email, AGENT, { '12 sample place kenmure dunedin': COUNCIL }]); };
+  const signIn = async (p, email, s) => { await p.goto(PB); await p.evaluate(([s, e, ag, cr]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list","show":"all"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: e === ag ? 'agent-1' : 'v-1', email: e } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', JSON.stringify(cr)); }, [s || seed(), email, AGENT, { '12 sample place kenmure dunedin': COUNCIL }]); };
   const go = async (p, a, ms) => { await p.goto(PB + a); await wait(p, ms || 900); };
   const at = p => p.evaluate(() => location.pathname);
   const db = p => p.evaluate(() => JSON.parse(localStorage.getItem('mockdb')));
@@ -170,6 +170,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   expect(L3 && L3.property_id === null && /Add who this is to file photos and documents here/.test(await txt(p, '#ldPage')) && !(await p.$('#ldStrip')), 'a buyer lead has no property, and asks who it is before files');
   await go(p, 'leads'); await p.click('[data-ldtab="buyer"]'); await wait(p, 500);
   expect(/Mornington, Kenmure/.test(await txt(p, '#ldRows')) && /Name not known/.test(await txt(p, '#ldRows')), 'the Buyers chip lists the buyer');
+  await p.click('[data-ldtab="buyer"]'); await wait(p, 300);   // 080: the choice is kept on the phone, so a second tap takes it off
 
   // ── 6. A lead's property appears in no list of property files; the pickers say "On your leads" ──
   await go(p, 'properties', 1200);

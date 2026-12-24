@@ -1829,7 +1829,7 @@ Tim approved the storyboard 22 December 2026. 079 is another thread's; 080 neith
 anyone's `how_met` is `letter`.
 - `crm_sources()` is the one source list (spotted, letter, door_knocking, event, community_group, referral, relationship, online,
   sales_report, phone, open_home, other): `leads.source` and `crm_contacts.how_met` both check against it. Words: `contact_how_word`
-  (letter reads "Golden Letters"), and `LEAD_SRC` in app.js.
+  (letter reads "Golden Letters"), and `TILES.SOURCES` in `src/tiles-core.js`.
 - `leads.source` (null or on the list) and `leads.signs` (what tipped Tim off, `lead_sign_keys()`: vacant, skip, tidy, garden, building,
   scaffolding, painting, other; no repeats). `came_from` stays beside them as his own words. `agent_lead_create` and `agent_lead_save` take
   both. A lead whose `came_from` starts "Dunedin sales report" READS as sales_report while its own source is null (`lead_source_read`, in

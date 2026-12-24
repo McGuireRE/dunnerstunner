@@ -46,7 +46,7 @@ const wait = (p, ms) => p.waitForTimeout(ms || 700);
       await p.screenshot({ path: path.join(OUT, `${name}-${scheme}.png`) });
     };
     await p.goto(PB);
-    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
+    await p.evaluate(([s, ag]) => { localStorage.clear(); localStorage.setItem('mreLeadsView', '{"view":"list"}'); localStorage.setItem('mockAgents', JSON.stringify([ag])); localStorage.setItem('mocksession', JSON.stringify({ user: { id: 'agent-1', email: ag } })); localStorage.setItem('mockdb', JSON.stringify(s)); localStorage.setItem('councilResults', '{}'); }, [seed(), AGENT]);
     await go('leads');
     // a drawn picture (never a real place), made in the page so the uploader has real JPEG bytes to shrink and fingerprint
     const jpgBytes = async (sky, wall, roof) => Buffer.from(await p.evaluate(async ([sky, wall, roof]) => { const c = document.createElement('canvas'); c.width = 1200; c.height = 900; const g = c.getContext('2d');

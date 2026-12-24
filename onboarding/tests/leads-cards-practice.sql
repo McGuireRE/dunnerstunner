@@ -50,7 +50,7 @@ end $$;
 create function public.crm_sources() returns text[] language sql immutable set search_path = public as $$
   select array['spotted', 'letter', 'door_knocking', 'event', 'community_group', 'referral', 'relationship', 'online', 'sales_report', 'phone', 'open_home', 'other']
 $$;
-comment on function public.crm_sources() is '080: the one source list, for a lead''s source and a person''s "How you met". Words: contact_how_word, and SOURCES in onboarding/src/app.js.';
+comment on function public.crm_sources() is '080: the one source list, for a lead''s source and a person''s "How you met". Words: contact_how_word, and SOURCES in onboarding/src/tiles-core.js.';
 alter table public.crm_contacts drop constraint crm_contacts_how_met_check;
 alter table public.crm_contacts add constraint crm_contacts_how_met_check check (how_met is null or how_met = any (public.crm_sources()));
 

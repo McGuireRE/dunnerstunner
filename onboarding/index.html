@@ -2338,6 +2338,73 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .p-lookup { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 14px 0 0; }
 .p-lookk { font-size: 14px; font-weight: 600; color: var(--muted); }
 .ld-around > .pf-edit:first-child { margin-top: 4px; }
+/* 080: Leads and People as picture tiles (Tim, 22 December 2026). Two across on a phone; the source row and the filter rows scroll
+   inside themselves, never the page. The camera and the Property file button sit above the tile's own link. */
+.lt-find { display: flex; gap: 8px; margin: 12px 0 0; }
+.lt-find input { flex: 1 1 auto; min-width: 0; width: 100%; font: inherit; font-size: 16px; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+.lt-fbtn { position: relative; flex: none; padding: 10px 14px; font-size: 15.5px; background: var(--surface); }
+.lt-fbtn.on::after { content: ""; display: inline-block; width: 8px; height: 8px; margin-left: 7px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.lt-fbtn[aria-expanded="true"] { border-color: var(--accent); }
+.lt-k { margin: 12px 0 0; font-size: 12.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.lt-scroll, .lt-fv { display: flex; flex-wrap: nowrap; gap: 8px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; min-width: 0; padding: 4px 2px; margin: 0 -2px; }
+.lt-scroll::-webkit-scrollbar, .lt-fv::-webkit-scrollbar { display: none; }
+.lt-chip { font: inherit; font-size: 14.5px; color: var(--ink); min-height: 40px; flex: none; white-space: nowrap; }
+.lt-chip[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.lt-chip:focus-visible, .lt-go:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.lt-chip .small { font-size: 13.5px; }
+.lt-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 0; }
+.lt-sw { display: inline-flex; margin-left: auto; }
+.lt-sw .lt-chip:first-child { border-radius: 999px 0 0 999px; }
+.lt-sw .lt-chip:last-child { border-radius: 0 999px 999px 0; margin-left: -1px; }
+.lt-sw .lt-chip[aria-pressed="true"] { position: relative; }
+.lt-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: 6px 2px 0; }
+.lt-said .btn.link { min-height: 40px; padding: 4px 0; font-size: 14.5px; }
+.lt-ons { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 2px 0; }
+.lt-x { max-width: 100%; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.lt-fp .p-head h2 { margin: 0; }
+.lt-fp .p-head .btn { padding: 8px 16px; }
+.lt-frow { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 4px 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+.lt-fp .p-head + .lt-frow { margin-top: 10px; }
+.lt-fk { font-size: 14.5px; line-height: 1.25; }
+.lt-fv select, .lt-fv input[type=text] { font-size: 16px; padding: 9px 10px; }
+.lt-dates { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 0 8px; }
+.lt-dates[hidden] { display: none; }
+.lt-dates label { flex: 1 1 130px; min-width: 0; font-size: 14px; color: var(--muted); }
+.lt-dates input { width: 100%; font-size: 16px; padding: 9px 10px; }
+.lt-grid { list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.lt { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.lt-pic { position: relative; aspect-ratio: 4 / 3; background: var(--bg); border-bottom: 1px solid var(--line); overflow: hidden; }
+.lt-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.lt-ini { position: absolute; inset: 0; display: grid; place-items: center; font-family: var(--display); font-size: 40px; color: var(--muted); }
+.lt-cam { position: absolute; z-index: 2; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 56px; height: 56px; display: grid; place-items: center; border: 1px dashed var(--muted); border-radius: 12px; color: var(--muted); background: var(--surface); cursor: pointer; }
+.lt-cam.busy { opacity: .55; }
+.lt-kind, .lt-src { position: absolute; z-index: 1; max-width: calc(100% - 16px); font-size: 12px; font-weight: 600; line-height: 1.3; border-radius: 999px; padding: 2px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.lt-kind { left: 8px; top: 8px; background: rgba(43, 42, 40, .78); color: #fff; }
+.lt-src { right: 8px; bottom: 8px; background: var(--surface); color: var(--ink); box-shadow: 0 0 0 1px var(--line); }
+.lt-t { padding: 9px 11px 11px; font-size: 14px; line-height: 1.35; min-width: 0; overflow-wrap: anywhere; }
+.lt-go { color: inherit; text-decoration: none; display: block; }
+.lt-go strong { font-size: 15px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.lt-go::after { content: ""; position: absolute; inset: 0; border-radius: 12px; }
+.lt-go:focus-visible { outline: none; }
+.lt-go:focus-visible::after { outline: 2px solid var(--accent); outline-offset: -2px; z-index: 3; }
+.lt-l { color: var(--muted); margin-top: 2px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.lt-l b { font-weight: 600; }
+.lt-by { display: block; margin-top: 2px; color: var(--ink); }
+.lt-by.late { color: var(--accent); font-weight: 600; }
+.lt-file { position: relative; z-index: 2; display: inline-block; margin-top: 8px; padding: 8px 12px; font-size: 14px; }
+.lt-sug > summary { cursor: pointer; font-weight: 600; min-height: 36px; display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; }
+.lt-tickall, .lt-tick { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.lt-tick { min-width: 32px; }
+.lt-sug input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--accent); }
+.lt-sug > summary::after { content: "Open"; margin-left: auto; color: var(--accent); font-size: 14.5px; font-weight: 500; }
+.lt-sug[open] > summary::after { content: "Close"; }
+.lt-sug .needs li { flex-wrap: nowrap; justify-content: flex-start; align-items: flex-start; }
+.lt-sug .needs .what { flex: 1 1 auto; }
+.lt-sug .needs .what .small { display: block; }
+.lt-sug select { margin-top: 6px; font-size: 16px; padding: 8px 10px; }
+.lt-sug .btn { margin-top: 10px; }
+@media (min-width: 700px) { .lt-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; } .lt-fv { flex-wrap: wrap; } .lt-frow { grid-template-columns: 120px minmax(0, 1fr); } }
+@media (min-width: 900px) { body.pnav-on .lt-find { max-width: 620px; } body.pnav-on .lt-scroll { flex-wrap: wrap; } .lt-sug .needs { max-width: 720px; } }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
    only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
 @media (min-width: 900px) {
@@ -2348,7 +2415,7 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
   body.pnav-on .pnav a { pointer-events: auto; min-height: 44px; padding: 0 14px; font-size: 15.5px; border-top: 0; border-bottom: 3px solid transparent; }
   body.pnav-on .pnav a[aria-current="page"] { border-bottom-color: var(--accent); }
   body.pnav-on .pnav a:focus-visible { outline-offset: -2px; }
-  body.pnav-on #ldRows .ld-pic { flex-basis: 44px; width: 44px; height: 44px; }
+  body.pnav-on #ldRows.ld-rows .ld-pic { flex-basis: 44px; width: 44px; height: 44px; }
   /* a narrow desktop window (900 to 1100 px): a smaller gap and font so the menu stays clear of the logo and the controls */
   @media (max-width: 1099px) { body.pnav-on .pnav a { padding: 0 8px; font-size: 15px; } body.pnav-on .pnav-in { gap: 0; } }
   /* with no menu at the foot, its room goes: a normal bottom space, the step bar and the toast sit at the bottom again */
@@ -11566,6 +11633,119 @@ window.JOURNEY_MEDIA_HINTS = {
   root.TLC = { STAGES, SELLER_NAMES, METHODS, name, row, method, ok, parse, iso, add, diff, fmt, short, around, span, monthYear, dayOf, timeOf,
     ghost, timWhen, sellerWhen, planBack, drag, over, range, bars, gantt, month, ics, esc };
 })(typeof window !== 'undefined' ? window : globalThis);
+
+</script>
+<script>
+// Leads and People as picture tiles (080; Tim, 22 December 2026: "Storyboard nailed it"): the one source list, the signs, what a search and
+// the filters keep, the order, one tile per person, and the source suggested from a note. Rules only: no page, no database, no storage.
+// Pages: viewLeads, viewLeadNew, viewLead, viewPortalPeople and the person page in app.js. The keys are the database's own
+// (crm_sources, lead_sign_keys in migrations/080_leads_cards.sql).
+(function () {
+  const SOURCES = [['spotted', 'Spotted it'], ['letter', 'Golden Letters'], ['door_knocking', 'Door knocking'], ['event', 'Event'], ['community_group', 'Community group'], ['referral', 'Referral'],
+    ['relationship', 'Relationship'], ['online', 'Online'], ['sales_report', 'Sales report'], ['phone', 'Phoned in'], ['open_home', 'Open home'], ['other', 'Other']];
+  const SIGNS = [['vacant', 'Looks vacant'], ['skip', 'Skip out the front'], ['tidy', 'Tidy-ups'], ['garden', 'Garden or landscaping'], ['building', 'Building works'], ['scaffolding', 'Scaffolding'], ['painting', 'Painting and touch-ups'], ['other', 'Other']];
+  const STARTS = [['person', 'Person'], ['property', 'Property'], ['description', 'Description']];
+  const HOWS = [['enquired', 'Enquired'], ['open_home', 'Open home'], ['viewing', 'Private viewing']];
+  const ADDED = [['', 'Any time'], ['week', 'This week'], ['month', 'This month'], ['3m', 'Last 3 months'], ['pick', 'Pick dates']];
+  const TODO = [['owner', 'Owner'], ['address', 'Address'], ['photo', 'Photo']];
+  const LEAD_BY = [['due', 'Next step due'], ['tasks', 'Most tasks outstanding'], ['touch', 'Longest since last in touch'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['closed', 'Date closed']];
+  const PEOPLE_BY = [['name', 'Name'], ['new', 'Date added, newest'], ['old', 'Date added, oldest'], ['suburb', 'Suburb'], ['interest', 'Latest interest']];
+  const word = (list, k) => (list.find(x => x[0] === k) || ['', ''])[1];
+
+  // what the filters say when nothing is chosen; view and by are how it is shown, the rest is what is kept
+  const leadNone = () => ({ view: 'tiles', src: '', tab: 'all', show: 'open', start: '', signs: [], todo: [], added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'due' });
+  const peopleNone = () => ({ who: 'all', how: '', added: '', from: '', to: '', tags: [], home: '', suburb: '', by: 'name' });
+  // a stored choice read back: only what is known, so an older or damaged one never breaks the page
+  const KNOWN = { view: ['tiles', 'list'], src: SOURCES, how: SOURCES, tab: ['all', 'seller', 'buyer', 'report'], show: ['open', 'closed', 'all'], start: STARTS, signs: SIGNS, todo: TODO, added: ADDED, who: ['all', 'lead', 'contact', 'client'] };
+  const keyIn = (list, v) => list.some(x => (Array.isArray(x) ? x[0] : x) === v);
+  const readBack = (none, raw) => { const out = none(), n0 = none(); let j = null; try { j = JSON.parse(raw || 'null'); } catch (_) { }
+    if (j && typeof j === 'object') Object.keys(out).forEach(k => { const v = j[k]; if (Array.isArray(out[k])) { if (Array.isArray(v)) out[k] = v.filter(x => typeof x === 'string').slice(0, 40); } else if (typeof v === 'string') out[k] = v.slice(0, 120);
+      const ok = k === 'by' ? (n0.who ? PEOPLE_BY : LEAD_BY) : KNOWN[k]; if (!ok) return;
+      if (Array.isArray(out[k])) out[k] = out[k].filter(x => keyIn(ok, x)); else if (out[k] && !keyIn(ok, out[k])) out[k] = n0[k]; });
+    return out; };
+  // the filters in the panel that are not as they start (the dot on the Filter button); the source row, chips and view are on the page itself
+  const panelOn = (st, none) => { const n = none(); return Object.keys(n).filter(k => !['view', 'src', 'tab', 'who', 'from', 'to'].includes(k)).filter(k => JSON.stringify(st[k]) !== JSON.stringify(n[k])); };
+
+  // a goal starts from a person once there is one, else from its address, else it is only a description
+  const hasAddress = l => !!String((l && l.address) || '').trim();
+  const startOf = l => l.contact_id ? 'person' : hasAddress(l) || (l.property_id && l.profile_only === false) ? 'property' : 'description';
+  const isReport = l => /^Dunedin sales report/.test(l.came_from || '');
+  const sourceOf = l => l.source || (isReport(l) ? 'sales_report' : '');
+  const isOpen = l => l.status === 'open' && !l.became_file_at;
+
+  // search: every word typed must be somewhere in it; a typed number is looked for by its digits too ("021 555 01" finds 02155501...)
+  const findIn = (q, text) => { q = String(q || '').toLowerCase().replace(/\s+/g, ' ').trim(); if (!q) return true; text = String(text || '');
+    if (/^[\d\s()+-]+$/.test(q)) { const d = q.replace(/\D/g, ''); if (d.length >= 3 && text.replace(/(\d)[\s-]+(?=\d)/g, '$1').includes(d)) return true; }
+    return q.split(' ').every(w => text.includes(w)); };
+  const DAY = 864e5;
+  const nzDay = t => new Date(t).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
+  const addedIn = (at, st, now) => { if (!st.added) return true; if (!at) return false; const d = nzDay(at), t = nzDay(now || Date.now());
+    if (st.added === 'week') { const x = new Date(t + 'T00:00:00Z'), back = (x.getUTCDay() + 6) % 7; return d >= new Date(+x - back * DAY).toISOString().slice(0, 10); }   // from Monday
+    if (st.added === 'month') return d.slice(0, 7) === t.slice(0, 7);
+    if (st.added === '3m') { const x = new Date(t + 'T00:00:00Z'); x.setUTCMonth(x.getUTCMonth() - 3); return d >= x.toISOString().slice(0, 10); }
+    return (!st.from || d >= st.from) && (!st.to || d <= st.to); };
+  const anyOf = (want, have) => !want.length || want.some(x => have.includes(x));
+  const homeIs = (h, list) => { h = String(h || '').toLowerCase().trim(); return !h || (list || []).some(i => String(i.address || '').toLowerCase().includes(h)); };
+
+  // does one goal stay? skip: leave one filter out (for the counts on that filter's own chips). ctx: { q, suburbs(l), photo(l), now }
+  function leadFits(l, st, ctx, skip) { ctx = ctx || {}; const on = k => k !== skip;
+    if (on('show') && !(st.show === 'all' || (st.show === 'closed' ? !isOpen(l) : isOpen(l)))) return false;
+    if (on('src') && st.src && sourceOf(l) !== st.src) return false;
+    if (on('tab') && st.tab !== 'all' && !(st.tab === 'report' ? isReport(l) : l.kind === st.tab)) return false;
+    if (st.start && startOf(l) !== st.start) return false;
+    if (!anyOf(st.signs, l.signs || [])) return false;
+    if (st.todo.length && !st.todo.some(k => k === 'owner' ? !l.contact_id : k === 'address' ? l.kind === 'seller' && !hasAddress(l) : !(ctx.photo && ctx.photo(l)))) return false;
+    if (!addedIn(l.created_at, st, ctx.now)) return false;
+    if (!anyOf(st.tags, (l.tags || []).map(t => t.name))) return false;
+    if (!homeIs(st.home, l.interests)) return false;
+    if (st.suburb && !(ctx.suburbs && ctx.suburbs(l).includes(st.suburb))) return false;
+    return findIn(ctx.q, l.find == null ? [l.name, l.place, l.address, l.came_from].filter(Boolean).join(' ').toLowerCase() : l.find); }
+
+  const cmp = (a, b) => a < b ? -1 : a > b ? 1 : 0;
+  const newest = (a, b) => cmp(b.created_at || '', a.created_at || '');
+  function leadOrder(by, ctx) { const sub = l => (ctx && ctx.suburbs && ctx.suburbs(l)[0]) || '~';
+    const due = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? cmp(a.step.due_at, b.step.due_at) : 0) || newest(a, b);
+    return { due, tasks: (a, b) => (b.tasks_open || 0) - (a.tasks_open || 0) || (b.tasks_overdue || 0) - (a.tasks_overdue || 0) || due(a, b),
+      // never in touch counts from the day it was added
+      touch: (a, b) => cmp(a.last_touch || a.created_at || '', b.last_touch || b.created_at || '') || due(a, b),
+      new: newest, old: (a, b) => -newest(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || due(a, b), closed: (a, b) => cmp(b.closed_at || b.became_file_at || '', a.closed_at || a.became_file_at || '') || due(a, b) }[by] || due; }
+
+  // one tile per person (Tim, 8 December 2026), under the person to connect with first; a goal with nobody on it is its own. all: every
+  // goal the page has; keep: the ones that stay. A tile shows the first that stays, and counts the person's others in the same state
+  function leadTiles(all, keep, order, scope) { const by = new Map(), out = [], key = l => l.contact_id || 'lead:' + l.id;
+    keep.forEach(l => { const k = key(l); let c = by.get(k); if (!c) { c = { key: k, cid: l.contact_id || null, name: l.name, rel: l.relationship, goals: [], more: 0 }; by.set(k, c); out.push(c); } c.goals.push(l); });
+    out.forEach(c => { c.goals.sort((a, b) => (isOpen(a) ? 0 : 1) - (isOpen(b) ? 0 : 1) || order(a, b)); c.main = c.goals[0]; c.all = all.filter(l => key(l) === c.key && (!scope || scope(l))); c.more = Math.max(0, c.all.length - 1); });
+    return out.sort((a, b) => order(a.main, b.main)); }
+  // the tasks on a tile, each counted once however many of its goals it shows on
+  const tileTasks = goals => ({ open: new Set(goals.flatMap(g => g.task_ids || [])).size, late: new Set(goals.flatMap(g => g.task_late_ids || [])).size });
+
+  // ── People: one tile a person; p: { name, relationship, how_met, created_at, tags, interests, homes, find } ──
+  function peopleFits(p, st, ctx, skip) { ctx = ctx || {};
+    if (skip !== 'who' && st.who !== 'all' && !(st.who === 'lead' ? p.relationship === 'lead' : st.who === 'client' ? ['customer', 'client'].includes(p.relationship) : (p.relationship || 'contact') === 'contact')) return false;
+    if (st.how && p.how_met !== st.how) return false;
+    if (!addedIn(p.created_at, st, ctx.now) || !anyOf(st.tags, (p.tags || []).map(t => t.name)) || !homeIs(st.home, p.interests)) return false;
+    if (st.suburb && !(ctx.suburbs && ctx.suburbs(p).includes(st.suburb))) return false;
+    return findIn(ctx.q, p.find || String(p.name || '').toLowerCase()); }
+  // the interest a tile speaks of: the newest in the home being looked for, else the newest
+  const interestOf = (p, st) => (p.interests || []).find(i => homeIs(st && st.home, [i])) || null;
+  function peopleOrder(by, ctx, st) { const nm = p => String(p.name || '').trim(), name = (a, b) => (nm(a) ? 0 : 1) - (nm(b) ? 0 : 1) || nm(a).localeCompare(nm(b), 'en-NZ', { sensitivity: 'base' });
+    const on = p => (interestOf(p, st) || {}).on || '', sub = p => (ctx && ctx.suburbs && ctx.suburbs(p)[0]) || '~';
+    return { name, new: (a, b) => newest(a, b) || name(a, b), old: (a, b) => cmp(a.created_at || '~', b.created_at || '~') || name(a, b), suburb: (a, b) => cmp(sub(a), sub(b)) || name(a, b), interest: (a, b) => cmp(on(b), on(a)) || name(a, b) }[by] || name; }
+  const initials = n => String(n || '').trim().split(/\s+/).filter(w => /^\p{L}/u.test(w)).map(w => w[0].toUpperCase()).filter((x, i, a) => i === 0 || i === a.length - 1).join('');
+
+  // a source suggested from the free note, for Tim to tick; '' when the note doesn't say. The first that fits wins
+  const HINTS = [['letter', /golden|\bletters?\b|letter ?(box|drop)|mail ?(out|drop)|flyer/], ['sales_report', /sales report/], ['open_home', /open home|openhome/], ['door_knocking', /door/],
+    ['online', /facebook|\bfb\b|trade ?me|instagram|marketplace|messenger|neighbourly|online|website|web ?site|one ?roof|realestate|google|linked ?in|tik ?tok|email/],
+    ['referral', /word of mouth|referr?|recommend|told me|mentioned|introduc|passed on/], ['phone', /phone|\brang\b|\bring\b|\bcall|voicemail|\btext/],
+    ['community_group', /church|\bclub\b|rotary|\bgym\b|choir|community|school|kindy|\bgroup\b|\bteam\b|sports?/], ['event', /event|expo|\bfair\b|market day|seminar|auction|function|party|bbq/],
+    ['relationship', /friend|family|past client|previous client|former client|old client|\bknow\b|colleague|neighbour|relation/], ['spotted', /spotted|drove|driv(e|ing)|walk|\bsaw\b|noticed|\bsign\b|passing|vacant|skip/]];
+  const suggest = note => { const t = String(note || '').toLowerCase(); const h = HINTS.find(x => x[1].test(t)); return h ? h[0] : ''; };
+  // the leads still to be given a source: a note, no source, and not one the sales report made (those say so already)
+  const toSuggest = leads => leads.filter(l => !sourceOf(l) && String(l.came_from || '').trim());
+
+  window.TILES = { SOURCES, SIGNS, STARTS, HOWS, ADDED, TODO, LEAD_BY, PEOPLE_BY, word, leadNone, peopleNone, readBack, panelOn, hasAddress, startOf, isReport, sourceOf, isOpen, findIn, addedIn, homeIs, leadFits, leadOrder, leadTiles, tileTasks,
+    peopleFits, interestOf, peopleOrder, initials, suggest, toSuggest };
+})();
 
 </script>
 <script>
@@ -23275,61 +23455,187 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     leadStripPaint();
   }
 
-  let LEADS_TAB = 'all';
+  // 080 (Tim, 22 December 2026: "Storyboard nailed it"): Leads and People as picture tiles. The rules are in tiles-core.js (TILES); here,
+  // the pieces both pages draw with: the filter chips, the removable chips for what is on, and the one press handler. What he chooses is kept
+  // on this phone (not the search words); a phone that keeps nothing starts as normal each time.
+  const TL = window.TILES;
+  const tileStore = (k, st) => { try { if (!st) return localStorage.getItem(k); localStorage.setItem(k, JSON.stringify(st)); } catch (_) { } return null; };
+  const tfOn = (st, k, v) => Array.isArray(st[k]) ? (v ? st[k].includes(v) : !st[k].length) : st[k] === v;
+  const tfChip = (st, k, v, text, n, more) => `<button class="chip lt-chip" type="button" data-tf="${k}" data-v="${esc(v)}" aria-pressed="${tfOn(st, k, v)}"${more || ''}>${text}${n == null ? '' : ` <span class="small">${n}</span>`}</button>`;
+  const tfPick = (st, k, list) => list.map(([v, t]) => tfChip(st, k, v, esc(t))).join('');
+  const tfRow = (label, inner) => `<div class="lt-frow" role="group" aria-label="${esc(label)}"><span class="lt-fk">${esc(label)}</span><div class="lt-fv">${inner}</div></div>`;
+  const tfDates = st => `<span class="lt-dates" data-tfdates${st.added === 'pick' ? '' : ' hidden'}><label>From <input type="date" data-nodirty data-tfi="from" value="${esc(st.from)}"></label><label>To <input type="date" data-nodirty data-tfi="to" value="${esc(st.to)}"></label></span>`;
+  const tfHome = (st, homes, id) => `<input type="text" id="${id}" data-nodirty data-tfi="home" list="${id}L" autocomplete="off" placeholder="Any home or street" aria-label="A home or street they were interested in" value="${esc(st.home)}"><datalist id="${id}L">${homes.map(h => `<option value="${esc(h)}"></option>`).join('')}</datalist>`;
+  const tfSuburb = (st, subs) => `<select data-nodirty data-tfi="suburb" aria-label="Suburb"><option value="">Any suburb</option>${[...new Set(subs.concat(st.suburb || []))].sort((a, b) => a.localeCompare(b, 'en-NZ')).map(s => `<option${s === st.suburb ? ' selected' : ''}>${esc(s)}</option>`).join('')}</select>`;
+  const tfTags = (st, tags) => { const l = [...new Set(tags.concat(st.tags))].sort((a, b) => a.localeCompare(b, 'en-NZ', { sensitivity: 'base' })); return l.length ? tfPick(st, 'tags', [['', 'Any']].concat(l.map(t => [t, t]))) : '<span class="small">No tags yet. Add one on a person\'s page.</span>'; };
+  const homesOf = list => [...new Set(list.flatMap(x => (x.interests || []).map(i => i.address)).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'en-NZ', { numeric: true }));
+  const tfDay = d => d ? shortDay(d + 'T12:00:00+12:00') : '';
+  // what the filters say, a chip each with a cross to take it off
+  function tfActive(st) {
+    const o = [], w = (list, k) => TL.word(list, k), add = (k, v, t) => o.push(`<button class="chip lt-chip lt-x" type="button" data-tfx="${k}" data-v="${esc(v)}" aria-label="Take off: ${esc(t)}"><span translate="no">${esc(t)}</span> <span aria-hidden="true">×</span></button>`);
+    if (st.show === 'closed') add('show', '', 'Closed'); if (st.show === 'all') add('show', '', 'Open and closed');
+    if (st.start) add('start', '', 'Starts from: ' + w(TL.STARTS, st.start)); if (st.how) add('how', '', 'Met: ' + w(TL.SOURCES, st.how));
+    (st.signs || []).forEach(k => add('signs', k, w(TL.SIGNS, k))); (st.todo || []).forEach(k => add('todo', k, 'To find: ' + w(TL.TODO, k)));
+    if (st.added && !(st.added === 'pick' && !st.from && !st.to)) add('added', '', 'Added: ' + (st.added === 'pick' ? [tfDay(st.from) || 'any', tfDay(st.to) || 'today'].join(' to ') : w(TL.ADDED, st.added).toLowerCase()));
+    st.tags.forEach(t => add('tags', t, 'Tag: ' + t)); if (st.home) add('home', '', 'Interested in: ' + st.home); if (st.suburb) add('suburb', '', st.suburb);
+    return o.join(''); }
+  // P: { box, st, none, key, q (get and set), draw(what) }. what: 'panel' when the panel itself must be drawn again
+  function tileWire(P) {
+    const box = P.box, set = (k, v) => { P.st[k] = v; };
+    const done = whole => { tileStore(P.key, P.st); const a = document.activeElement, was = a && a.dataset && a.dataset.tf ? [a.dataset.tf, a.dataset.v] : null; P.draw(whole);
+      $$('[data-tf]', box).forEach(b => b.setAttribute('aria-pressed', String(tfOn(P.st, b.dataset.tf, b.dataset.v)))); $$('[data-tfdates]', box).forEach(x => { x.hidden = P.st.added !== 'pick'; });
+      const f = $('[data-tffilter]', box), n = TL.panelOn(P.st, P.none).length; f.classList.toggle('on', n > 0); f.setAttribute('aria-label', n ? 'Filter, changed' : 'Filter');
+      if (was && !a.isConnected) { const b = $$('[data-tf]', box).find(x => x.dataset.tf === was[0] && x.dataset.v === was[1]); if (b) b.focus({ preventScroll: true }); } };
+    box.addEventListener('click', e => { const t = s => { const b = e.target.closest(s); return b && box.contains(b) ? b : null; }; let b;
+      if ((b = t('[data-tf]'))) { const k = b.dataset.tf, v = b.dataset.v, now = P.st[k];
+        set(k, Array.isArray(now) ? (!v ? [] : now.includes(v) ? now.filter(x => x !== v) : now.concat(v)) : now === v && k !== 'view' ? P.none()[k] : v); return done(); }
+      if ((b = t('[data-tfx]'))) { const k = b.dataset.tfx, now = P.st[k]; set(k, Array.isArray(now) ? now.filter(x => x !== b.dataset.v) : P.none()[k]); return done(true); }
+      if (t('[data-tfclear]')) { const view = P.st.view; Object.assign(P.st, P.none()); if (view) P.st.view = view; P.q(''); const s = $('[data-tfq]', box); if (s) s.value = ''; return done(true); }
+      if (t('[data-tffilter]') || t('[data-tfdone]')) { const p = $('.lt-fp', box), f = $('[data-tffilter]', box), open = p.hidden; p.hidden = !open; f.setAttribute('aria-expanded', String(open)); if (!open) { f.focus({ preventScroll: true }); f.scrollIntoView({ block: 'nearest' }); } } });
+    box.addEventListener('input', e => { const i = e.target;
+      if (i.matches('[data-tfq]')) { P.q(i.value); return done(); }
+      if (i.matches('[data-tfi]')) { set(i.dataset.tfi, i.value.trim()); done(); } });
+    done(true);
+  }
+  // the search box with Filter beside it, and the panel under them
+  const tileFindHTML = (id, words, st, q) => `<div class="lt-find no-print"><input type="search" id="${id}Q" data-nodirty data-tfq autocomplete="off" enterkeyhint="search" placeholder="${esc(words)}" aria-label="${esc(words)}" value="${esc(q)}"><button class="btn ghost lt-fbtn" type="button" id="${id}Filter" data-tffilter aria-expanded="false" aria-controls="${id}Fp">Filter</button></div>
+    <div class="card tight lt-fp no-print" id="${id}Fp" hidden></div>`;
+  const tileSaidHTML = (n, of, one, many, chips, on) => on ? `<div class="lt-said" role="status"><span class="small">${n} of ${of} ${of === 1 ? one : many} match${n === 1 ? 'es' : ''}.</span> <button class="btn link" type="button" data-tfclear>Clear all</button></div>${chips ? `<div class="lt-ons">${chips}</div>` : ''}` : '';
+
+  // the Leads page as it is now: what was read, the filters, the search words, and photos just taken (shown from the phone's own copy)
+  let LEADS = null;
+  // an address as a tile says it: every one is in Dunedin unless it says otherwise, so the city is left off
+  const tileAddr = a => String(a || '').trim().replace(/,?\s+Dunedin(\s+\d{4})?$/i, '');
+  // whose files a new photo on a tile goes with: the place, or the person when the lead has no place ('c:<person>')
+  const leadOwnKey = l => okId(l.property_id) ? l.property_id : okId(l.contact_id) ? 'c:' + l.contact_id : '';
+  // the tile's picture: the one he picked for this lead, then the one he picked for the person, then the newest on the lead, then the newest of the person
+  function leadTilePic(l, D) {
+    if (!D) return null;
+    const mine = okId(l.contact_id) ? D.byC.get(l.contact_id) || [] : [];
+    const own = okId(l.property_id) ? D.by.get(l.property_id) || [] : l.kind === 'buyer' ? leadCids(l).flatMap(c => D.byC.get(c) || []).sort((a, b) => a.created_at < b.created_at ? 1 : -1) : [];
+    const pick = (docs, id) => id && docs.find(x => x.id === id && !x.archived_at && x.thumb_path);
+    return pick(own, l.card_doc_id) || pick(mine, l.person_card_doc_id) || leadCardPic(own) || leadCardPic(mine) || null;
+  }
+  const picHTML = (d, own) => `<img class="lt-img" data-ldpic="${esc(own || '')}" data-lth="${esc(d.thumb_path)}" data-bk="${esc(d.bucket || RBUCKET)}" data-doc="${esc(d.id)}" alt="">`;
+  // the tile's last line says what the tiles are arranged by
+  function leadByHTML(c, by) {
+    const l = c.main, say = (t, cls) => `<span class="lt-by${cls ? ' ' + cls : ''}">${t}</span>`;
+    if (l.became_file_at && by !== 'new' && by !== 'old') return say('Now a property file');
+    if (!TL.isOpen(l) && by !== 'new' && by !== 'old') return say(`Closed ${l.closed_at ? esc(shortDay(l.closed_at)) : ''} · ${esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}`);
+    if (by === 'tasks') { const t = TL.tileTasks(c.goals); return say(t.open ? `${t.open} task${t.open === 1 ? '' : 's'} to do${t.late ? `, ${t.late} overdue` : ''}` : 'No tasks to do', t.late ? 'late' : ''); }
+    if (by === 'touch') return say(l.last_touch ? 'Last in touch ' + esc(shortDay(l.last_touch)) : 'Not in touch yet');
+    if (by === 'new' || by === 'old') return say('Added ' + esc(shortDay(l.created_at)));
+    if (by === 'suburb') return say(esc(LEADS.ctx.suburbs(l)[0] || 'Suburb not known'));
+    const s = l.step, d = s && nzDayOf(s.due_at), t = nzDayOf(Date.now());
+    return !s ? say('No next step') : d < t ? say(`Overdue: ${esc(s.title)}`, 'late') : say(`${esc(s.title)} · ${esc(shortDay(s.due_at))}`, d === t ? 'late' : '');
+  }
+  function leadTileHTML(c) {
+    const st = LEADS.st, l = c.main, own = leadOwnKey(l), d = leadTilePic(l, LEADS.docs), fr = LEADS.fresh.get(own), start = TL.startOf(l), src = TL.sourceOf(l), signs = (l.signs || []).map(k => TL.word(TL.SIGNS, k)).filter(Boolean);
+    const place = tileAddr(l.address || l.place), kind =l.kind === 'buyer' ? 'Buying' : 'Selling';
+    const bits = c.cid ? [c.rel && c.rel !== 'lead' ? 'Connected' : '', kind + (c.more ? ` + ${c.more} more` : ''), place && place !== c.name ? place : l.kind === 'seller' ? 'Address not known yet' : '']
+      : l.kind === 'buyer' ? ['Buying', 'Name not known'] : [signs.slice(0, 2).join(', '), 'Owner not known'];
+    const f = TL.isReport(l) ? LEADS.rsBy.get(l.id) : null, lives = f ? rsLivesHTML(f.lives, f.looked_at) : '';
+    const cam = !own ? '' : `<label class="lt-cam file-btn" data-ldpic="${esc(own)}" data-ldlead="${esc(l.id)}" title="Take a photo" aria-label="Take a photo for ${esc(c.cid ? c.name || 'this person' : leadPlace(l))}">${CAM_SVG}<input type="file" accept="image/*" capture="environment" data-ldcam="${esc(own)}"></label>`;
+    return `<li class="lt" data-lead="${esc(l.id)}"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="lt-pic">${fr ? `<img class="lt-img" data-ldpic="${esc(own)}" src="${esc(fr)}" alt="">` : d ? picHTML(d, own) : LEADS.docs ? cam : ''}<span class="lt-kind">${TL.word(TL.STARTS, start)}</span>${src ? `<span class="lt-src">${esc(TL.word(TL.SOURCES, src))}</span>` : ''}</div>
+      <div class="lt-t">${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? c.name || 'Name not known' : place || leadPlace(l))}</strong>`, 'lt-go')}<span class="lt-l" translate="no">${esc(bits.filter(Boolean).join(' · '))}</span>${lives ? `<span class="lt-l">${lives}</span>` : ''}${(l.doubts || []).length ? '<span class="lt-by late">Same person? Check on the lead</span>' : ''}${leadByHTML(c, st.by)}${l.became_file_at && okId(l.property_id) ? plink('properties/' + l.property_id, 'Property file', 'btn ghost lt-file') : ''}</div></li>`;
+  }
+  // "Suggest sources": leads with a note and no source yet. Nothing is ticked until he ticks it, and nothing is saved until Save
+  function leadSuggestHTML(all) {
+    const l = TL.toSuggest(all).filter(x => 'source' in x); if (!l.length) return '';   // a database without 080 gives no source to fill
+    return `<details class="card tight lt-sug" id="ldSug"><summary>Suggest sources <span class="small">${l.length} lead${l.length === 1 ? ' has' : 's have'} a note but no source</span></summary>
+      <p class="small">Your note stays as it is. Tick the ones that are right, change any that aren't, then Save.</p>
+      <label class="lt-tickall"><input type="checkbox" data-nodirty id="ldSugAll"> Tick all</label>
+      <ul class="needs">${l.map(x => { const s = TL.suggest(x.came_from); return `<li data-sug="${esc(x.id)}"><label class="lt-tick"><input type="checkbox" data-nodirty data-sugon${s ? '' : ' disabled'} aria-label="Use this source for ${esc(x.name || leadPlace(x))}"></label><div class="what"><strong translate="no">${esc(x.name || leadPlace(x))}</strong><span class="small" translate="no">"${esc(x.came_from)}"</span><select data-nodirty data-sugsrc aria-label="Source for ${esc(x.name || leadPlace(x))}"><option value="">Choose a source</option>${TL.SOURCES.map(([k, t]) => `<option value="${k}"${k === s ? ' selected' : ''}>${esc(t)}</option>`).join('')}</select></div></li>`; }).join('')}</ul>
+      <div class="toolbar"><button class="btn primary" type="button" id="ldSugSave">Save</button></div></details>`;
+  }
+  function leadSuggestWire(redo) {
+    const box = $('#ldSug'); if (!box) return;
+    const ticks = () => $$('[data-sugon]', box).filter(x => !x.disabled), say = () => { const n = ticks().filter(x => x.checked).length; $('#ldSugSave').textContent = n ? `Save ${n}` : 'Save'; $('#ldSugAll').checked = n > 0 && n === ticks().length; };
+    box.addEventListener('change', e => { if (e.target.id === 'ldSugAll') ticks().forEach(x => { x.checked = e.target.checked; });
+      if (e.target.matches('[data-sugsrc]')) { const t = $('[data-sugon]', e.target.closest('li')); t.disabled = !e.target.value; t.checked = !!e.target.value; } say(); });
+    $('#ldSugSave').addEventListener('click', async e => { const b = e.currentTarget, p = $$('[data-sug]', box).filter(li => $('[data-sugon]', li).checked).map(li => ({ id: li.dataset.sug, source: $('[data-sugsrc]', li).value }));
+      if (!p.length) return atBtn(b, 'Tick the ones to save first.', 'err');
+      const r = await leadCall(b, 'agent_lead_sources', { p }); if (!r) return; const n = +r.saved || 0; toast(`${n} source${n === 1 ? '' : 's'} saved.`); redo(); });
+  }
   async function viewLeads() {
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
-      <div class="p-head"><h1>Leads ${qm('Each card is a person, with their goals: a place they may sell or what they want to buy. Each goal is its own lead, with its own next step and its own ending. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
+      <div class="p-head"><h1>Leads ${qm('Each tile is a person, a property or only a description, with its photo. Tap a source to see only those; tap it again to go back. A person with several goals has one tile, and "+ 1 more" counts the others. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
       <div data-capbox></div>`;   // 060: quick captures kept on this phone, at the top
     if (OFF.on) { main().innerHTML = `<div class="view-pad" id="ldList">${head}<p class="small" id="ldListOff">Your leads need signal. They show here when it returns.</p></div>`; capPaint(); top(); return; }
     main().innerHTML = '<div class="loading">Loading...</div>';
     // 069: the sales report's follow-up beside the leads (Tim only): Lives in and looking at for each sales report lead, the sign-ups
     // waiting to open, and, on the Sales report chip, where people look from
     const rsGet = async (fn) => { try { const { data, error } = await sb.rpc(fn); return !error && Array.isArray(data) ? data : []; } catch (_) { return []; } };
-    const [all, rsFollow, rsWait, rsMoves] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting'), LEADS_TAB === 'report' ? rsGet('agent_report_moves') : []]);
+    const st = TL.readBack(TL.leadNone, tileStore('mreLeadsView'));
+    const [all, rsFollow, rsWait] = await Promise.all([leadsLoad(), rsGet('agent_report_follow'), rsGet('agent_report_waiting')]);
     if (!$('#main .loading')) return;
     LEADS_BY = new Map(all.map(l => [l.id, l]));   // 063: each goal's people and picked card picture, for its picture
     const rsBy = new Map(rsFollow.filter(x => x && x.lead_id).map(x => [x.lead_id, x]));
-    const isRS = l => /^Dunedin sales report/.test(l.came_from || '');
-    if (LEADS_TAB === 'report' && !all.some(isRS) && !rsWait.length) LEADS_TAB = 'all';
-    const open = all.filter(l => l.status === 'open' && !l.became_file_at), done = all.filter(l => l.status !== 'open' || l.became_file_at);
-    const order = (a, b) => (a.step ? 0 : 1) - (b.step ? 0 : 1) || (a.step && b.step ? (a.step.due_at < b.step.due_at ? -1 : 1) : 0) || (a.created_at < b.created_at ? 1 : -1);
-    // one card per person (the goal's person to connect with first); a goal with no person yet is its own card
-    const cards = [], byP = new Map();
-    open.forEach(l => { const k = okId(l.contact_id) ? l.contact_id : 'lead:' + l.id; let c = byP.get(k);
-      if (!c) { c = { cid: okId(l.contact_id) ? l.contact_id : null, name: l.name, rel: l.relationship, goals: [] }; byP.set(k, c); cards.push(c); } c.goals.push(l); });
-    const fits = (g, k) => k === 'all' || (k === 'report' ? isRS(g) : g.kind === k);
-    const has = (c, k) => c.goals.some(g => fits(g, k));
-    const n = k => cards.filter(c => has(c, k)).length;
-    const shown = cards.filter(c => has(c, LEADS_TAB)).map(c => Object.assign({}, c, { goals: c.goals.filter(g => fits(g, LEADS_TAB)).sort(order) })).sort((a, b) => order(a.goals[0], b.goals[0]));
+    const isRS = TL.isReport, hasRS = all.some(isRS) || rsWait.length > 0;
+    if (st.tab === 'report' && !hasRS) st.tab = 'all';
+    // a place's suburb is in its address; a buyer or a description speaks of one when its words name a suburb the other leads are in
+    const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
+    const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
+    const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: '', moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
+    const only = part => Object.assign(TL.leadNone(), part), tilesOf = (s, skip) => { const x = Object.assign({}, L.ctx, { q: s === st ? L.q : '' }), scope = l => TL.leadFits(l, only({ show: s.show }), {}); return TL.leadTiles(all, all.filter(l => TL.leadFits(l, s, x, skip)), TL.leadOrder(s.by, L.ctx), scope); };
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
     // Lead photos part 1: the picture slot first, then the goal's lines as they were
     const goal = (c, l) => `<li data-lead="${esc(l.id)}"><div class="ld-grow">${leadPicSlot(l)}<div class="ld-gtxt"><span class="ld-g">${leadTag(l.kind)}${plink('leads/' + l.id, `<strong translate="no">${esc(c.cid ? leadPlace(l) : (l.contact_id || l.kind === 'buyer' ? 'Name not known' : 'Owner not known'))}</strong>`, 'ld-go')}</span>${stepLine(l)}${isRS(l) ? `${livesLine(l)}<span class="small ld-src">${esc(l.came_from)}</span>` : ''}${(l.doubts || []).length ? '<span class="small ld-doubtmark">Same person? Check on the lead</span>' : ''}${(l.people || []).length > 1 ? `<span class="small ld-with" translate="no">${esc(leadWith(l.people, l.contact_id))}${!l.connected_at && leadConnN(l.people) ? ' · ' + leadConnN(l.people) : ''}</span>` : ''}</div></div></li>`;
     const card = c => { const g0 = c.goals[0], nm = c.cid ? `${plink('people/' + c.cid, `<strong translate="no">${esc(c.name || 'Name not known')}</strong>`, 'ld-who')}` : plink('leads/' + g0.id, `<strong translate="no">${esc(leadPlace(g0))}</strong>`, 'ld-who');
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
-    main().innerHTML = `<div class="view-pad" id="ldList">${head}
-      <div class="chip-row ld-tabs" role="tablist">${[['all', 'All'], ['seller', 'Selling'], ['buyer', 'Buying']].concat(all.some(isRS) || rsWait.length ? [['report', 'Sales report']] : []).map(([k, t]) => `<button class="chip" type="button" role="tab" data-ldtab="${k}" aria-selected="${LEADS_TAB === k}">${t} <span class="small">${n(k) + (k === 'report' ? rsWait.length : 0)}</span></button>`).join('')}</div>
-      ${shown.length ? `<div class="card tight"><ul class="needs ld-rows" id="ldRows">${shown.map(card).join('')}</ul></div>` : LEADS_TAB === 'report' ? '' : `<div class="card note tight"><p class="small" style="margin:0">${LEADS_TAB === 'buyer' ? 'No buyers yet.' : LEADS_TAB === 'seller' ? 'No sellers yet.' : 'No leads yet.'} Capture one with + New.</p></div>`}
-      ${LEADS_TAB === 'report' ? rsReportPartHTML(rsWait, rsMoves) : ''}
-      ${done.length ? `<details class="card tight" id="ldClosed"><summary>Closed, and now property files <span class="small">${done.length}</span></summary><ul class="needs">${done.map(l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`).join('')}</ul></details>` : ''}
-    </div>`;
-    $$('[data-ldtab]').forEach(b => b.addEventListener('click', () => { LEADS_TAB = b.dataset.ldtab; viewLeads(); }));
+    // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
+    const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
+    main().innerHTML = `<div class="view-pad" id="ldList">${head}${tileFindHTML('ld', 'Search names, places, notes', st, '')}
+      <div id="ldTop"></div>${leadSuggestHTML(all)}<div id="ldOut"></div></div>`;
+    const box = $('#ldList');
+    // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
+    // a kind's its tiles under the source chosen; search and the filters don't move them ("2 of 9 match")
+    const drawTop = () => { const row = $('#ldSrc'), left = row ? row.scrollLeft : 0, count = part => tilesOf(only(Object.assign({ show: st.show }, part))).length;
+      const inSrc = k => count({ tab: st.tab, src: k }), inTab = k => count({ src: st.src, tab: k }) + (k === 'report' && (!st.src || st.src === 'sales_report') ? rsWait.length : 0);
+      const used = TL.SOURCES.filter(([k]) => k === st.src || all.some(l => TL.sourceOf(l) === k && TL.leadFits(l, only({ show: st.show }), {})));
+      const kinds = [['seller', 'Selling'], ['buyer', 'Buying']].concat(hasRS ? [['report', 'Sales report']] : []);
+      const shown = tilesOf(st), base = tilesOf(only({ show: st.show, src: st.src, tab: st.tab })), on = !!L.q.trim() || TL.panelOn(st, TL.leadNone).length > 0 || !!st.src || st.tab !== 'all';
+      $('#ldTop').innerHTML = `${used.length ? `<p class="lt-k" id="ldSrcK">Where they came from</p><div class="lt-scroll" id="ldSrc" role="group" aria-labelledby="ldSrcK">${tfChip(st, 'src', '', 'All', inSrc(''))}${used.map(([k, t]) => tfChip(st, 'src', k, esc(t), inSrc(k))).join('')}</div>` : ''}
+        <div class="lt-tabs ld-tabs">${kinds.map(([k, t]) => tfChip(st, 'tab', k, t, inTab(k), ` data-ldtab="${k}"`)).join('')}<span class="lt-sw" role="group" aria-label="How they show">${tfChip(st, 'view', 'tiles', 'Tiles')}${tfChip(st, 'view', 'list', 'List')}</span></div>
+        ${tileSaidHTML(shown.length, base.length, 'lead', 'leads', tfActive(st), on)}`;
+      const now = $('#ldSrc'); if (now) now.scrollLeft = left; return shown; };
+    const drawPanel = () => { $('#ldFp').innerHTML = `<div class="p-head"><h2>Filter</h2><button class="btn ghost" type="button" data-tfdone>Done</button></div>
+      ${tfRow('Show', tfPick(st, 'show', [['open', 'Open'], ['closed', 'Closed'], ['all', 'All']]))}${tfRow('Starts from', tfPick(st, 'start', [['', 'Any']].concat(TL.STARTS)))}${tfRow('Tipped off by', tfPick(st, 'signs', [['', 'Any sign']].concat(TL.SIGNS)))}
+      ${tfRow('Still to find', tfPick(st, 'todo', TL.TODO))}${tfRow('Date added', tfPick(st, 'added', TL.ADDED))}${tfDates(st)}${tfRow('Tags', tfTags(st, all.flatMap(l => (l.tags || []).map(t => t.name))))}
+      ${tfRow('Interested in', tfHome(st, homesOf(all), 'ldHome'))}${tfRow('Suburb', tfSuburb(st, subs))}${tfRow('Arrange by', tfPick(st, 'by', TL.LEAD_BY))}`; };
+    const drawOut = shown => { const none = !all.length || (!L.q.trim() && !st.src && !TL.panelOn(st, TL.leadNone).length), out = [];
+      if (st.view === 'tiles') { if (shown.length) out.push(`<ul class="lt-grid" id="ldRows">${shown.map(leadTileHTML).join('')}</ul>`); }
+      else { const open = shown.map(c => Object.assign({}, c, { goals: c.goals.filter(TL.isOpen) })).filter(c => c.goals.length), done = shown.flatMap(c => c.goals.filter(g => !TL.isOpen(g)));
+        if (open.length) out.push(`<div class="card tight"><ul class="needs ld-rows" id="ldRows">${open.map(card).join('')}</ul></div>`);
+        if (done.length) out.push(`<div class="card tight" id="ldClosed"><h2 class="ld-rshead">Closed, and now property files <span class="small">${done.length}</span></h2><ul class="needs">${done.map(closedRow).join('')}</ul></div>`); }
+      if (!shown.length && st.tab !== 'report') out.push(`<div class="card note tight"><p class="small" style="margin:0">${none ? (st.tab === 'buyer' ? 'No buyers yet.' : st.tab === 'seller' ? 'No sellers yet.' : 'No leads yet.') + ' Capture one with + New.' : 'No leads match.'}</p></div>`);
+      if (st.tab === 'report') { out.push(rsReportPartHTML(rsWait, L.moves || []));
+        if (!L.moves) { L.moves = []; rsGet('agent_report_moves').then(m => { L.moves = m; if (LEADS === L && st.tab === 'report' && box.isConnected) draw(); }); } }
+      $('#ldOut').innerHTML = out.join('');
+      if (st.view === 'tiles') leadThumbs(); else leadPicsPaint(); };
+    const draw = panel => { if (panel) drawPanel(); drawOut(drawTop()); };
+    const docsIn = async () => { const [by, byC] = await Promise.all([leadPicsLoad([...new Set(all.map(l => l.property_id).filter(okId))], 'property_id'), leadPicsLoad([...new Set(all.flatMap(leadCids))], 'contact_id')]);
+      if (LEADS !== L || !box.isConnected) return; L.docs = { by, byC }; if (st.view === 'tiles' || st.todo.length) draw(); };   // the List view reads its own small pictures
+    tileWire({ box, st, none: TL.leadNone, key: 'mreLeadsView', q: v => { L.q = v; }, draw });
+    leadSuggestWire(viewLeads);
     // 069: where people look from: a tap on a line shows who
-    $$('[data-mv]').forEach(b => b.addEventListener('click', () => { const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; }));
+    box.addEventListener('click', e => { const b = e.target.closest('[data-mv]'); if (!b) return; const w = b.nextElementSibling, on = b.getAttribute('aria-expanded') !== 'true'; b.setAttribute('aria-expanded', String(on)); if (w) w.hidden = !on; });
     // the camera square on a goal with no picture: the photo goes through the one uploader onto the lead's place (063: or with a buyer), and shows at once
     // from the phone's own copy (it sends by itself if there is no signal just now)
-    const rows = $('#ldRows'); if (rows) rows.addEventListener('change', async e => {
+    $('#ldOut').addEventListener('change', async e => {
       const inp = e.target.closest && e.target.closest('[data-ldcam]'); if (!inp) return;
       const files = Array.from(inp.files || []), pid = inp.dataset.ldcam, slot = inp.closest('[data-ldpic]'); inp.value = ''; if (!files.length || !slot) return;
       slot.classList.add('busy');
       // 063: on a buyer's goal ('c:<person>') the photo is filed with the person to connect with first
       const r = await rqAdd(files, pid.startsWith('c:') ? { cid: pid.slice(2), kind: 'Photo' } : { pid, kind: 'Photo' }), it = r && r.keys.length ? RQ.items.get(r.keys[0]) : null, th = it ? rqThumb(it) : '';
+      if (th) L.fresh.set(pid, th);   // stays on the tile while he searches and filters
       if (!slot.isConnected) return;
-      if (th) slot.outerHTML = `<img class="ld-pic" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) leadPicsPaint(); }
+      if (th) slot.outerHTML = `<img class="${slot.classList.contains('lt-cam') ? 'lt-img' : 'ld-pic'}" data-ldpic="${esc(pid)}" src="${esc(th)}" alt="">`; else { slot.classList.remove('busy'); if (r && r.added) { if (st.view === 'tiles') docsIn(); else leadPicsPaint(); } }
       if (r && r.added && navigator.onLine === false) toast('Kept on this phone. It sends by itself when the signal returns.');
     });
-    leadPicsPaint();
+    docsIn();
     capPaint(); top();
   }
 
