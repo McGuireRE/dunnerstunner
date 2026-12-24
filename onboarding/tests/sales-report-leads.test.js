@@ -288,6 +288,14 @@ const seed = () => ({
       const f78 = await txt(p, '#ldReport');
       expect(/Sale texts page \(facebook\)/.test(f78) && /Not given: they signed up for the sale texts with a mobile only/.test(f78) && !/mailto:|null/.test(await p.innerHTML('#ldReport')) && /Signed up again · sent/.test(f78), scheme + ': 078 a sign-up with no email: ' + f78);
       expect(/Asked for the full report by email \d+ \w+( \d{4})?, not opened yet/.test(f78) && !/rbasked/.test(await p.innerHTML('#ldReport')) && /Opened their link/.test(f78), scheme + ': 078 the full report asked for by email, not opened yet: said, without the email itself: ' + f78);
+      // 079: what they said of owning a home, in plain words; nothing when they weren't asked
+      expect(!/Owns a home/.test(f78), scheme + ': 079 not asked: nothing shown: ' + f78);
+      for (const [home, away, want] of [['in Rbvale', null, 'in Rbvale'], ['in Dunedin', null, 'in Dunedin'], ['elsewhere', null, 'elsewhere in Dunedin'], ['no', null, 'not in Dunedin'], ['no', 'no', 'not in Dunedin'], ['no', 'yes', 'somewhere else'], [null, 'yes', 'somewhere else'], ['in Rbvale', 'yes', 'in Rbvale'], [null, null, null]]) {
+        await p.evaluate(([h, a]) => { const d = JSON.parse(localStorage.getItem('mockdb')); Object.assign(d.report_signups.find(x => x.id === 'S2'), { own_home: h, own_away: a }); localStorage.setItem('mockdb', JSON.stringify(d)); }, [home, away]);
+        await p.goto(PB + 'leads/L3'); await p.waitForSelector('#ldReport'); await p.waitForTimeout(300);
+        const said = await p.evaluate(() => { const e = [...document.querySelectorAll('#ldReport .pf-fact')].find(x => x.querySelector('.k').textContent === 'Owns a home'); return e ? e.querySelector('.v').textContent : null; });
+        expect(said === want, scheme + ': 079 ' + [home, away] + ': ' + said); if (want === 'elsewhere in Dunedin') { expect(!(await side(p)), scheme + ': 079 no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_owns_' + scheme + '.png' }); }
+      }
       expect(!(await side(p)), scheme + ': 078 no sideways scroll'); await p.locator('#ldReport').screenshot({ path: 'sales_report_lead_texts_page_' + scheme + '.png' });
       await p.goto(PB + 'leads'); await p.waitForTimeout(800); await p.click('[data-ldtab="report"]'); await p.waitForSelector('#ldWaits');
       const w78 = await txt(p, '#ldWaits');
