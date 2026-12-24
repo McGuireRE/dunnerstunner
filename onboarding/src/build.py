@@ -294,6 +294,9 @@ for k, v in [('__SHARED_CSS__', shared_css(css)), ('__THEME_JS__', theme_js), ('
         v = no_notes(v)
     srp = srp.replace(k, v)
 assert '__' + 'SB_' not in srp
+# (079) the same for the notes in its styles: they stay in the source
+s0 = srp.index('<style>'); s1 = srp.index('</style>', s0)
+srp = srp[:s0] + re.sub(r'\s*/\*.*?\*/', '', srp[s0:s1], flags=re.S) + srp[s1:]
 os.makedirs(os.path.join(root, 'sales-report'), exist_ok=True)
 sout = os.path.join(root, 'sales-report', 'index.html')
 open(sout, 'w').write(srp)
