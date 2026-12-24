@@ -1,7 +1,7 @@
 // The lock (100, SECURITY-PLAN.md part A): while someone signs on Tim's device it waits, and covers as soon as that page is left if 20 minutes have
 // gone (the portal and packages); a page he only has open covers as any other. Five wrong PINs in a row, counted across reloads, sign out this
 // device only, and nothing waiting on it is lost: inspection answers, a kept capture and its photo all send after the next sign-in. A forgotten PIN the
-// same way. With no signal the sign-in still leaves the device. What was on its way when it covered carries on. Invented sample data only.
+// same way. With no signal the sign-in still leaves the device. What was on its way when it covered carries on. The Saturday sales update runs behind the cover, by its own instructions. Invented sample data only.
 require('./portal-security-rig.js')(async (S, step) => {
   const { out, expect, wait, mk, PB, ON, pane, pin, pass, ls } = S;
   const gone = p => S.until(p, () => !document.querySelector('#lkCover'));
@@ -60,5 +60,16 @@ require('./portal-security-rig.js')(async (S, step) => {
   await step('5 work carries on', async () => {
     const ctx = await mk(), p = await ctx.newPage(); await S.signIn(p); await p.goto(PB); await wait(p, 900); await S.lockSet(p); await S.set(p, { mockOffline: '1', 'inspQ:I1': { row: JSON.parse(await ls(p, 'mockdb')).property_inspections[0], pending: { facts: {}, decl: { dux: { a: 'no', d: '' } }, notes: {}, t: { 'd:dux': new Date().toISOString() } } } });
     await pass(p, 21); expect(!!(await pane(p)), '5: covered'); await p.evaluate(() => { localStorage.removeItem('mockOffline'); window.dispatchEvent(new Event('online')); }); await wait(p, 1500); const d = await S.db(p); expect(d.property_inspections[0].declaration.dux && d.property_inspections[0].declaration.dux.a === 'no' && !!(await pane(p)), '5: what waited is sent while the page is covered'); await ctx.close();
+  });
+
+  // ── 6. the Saturday sales update, with its own words from SALES-UPDATE-RUN.md: a cover doesn't stop it, a code being due does, with its own message ──
+  await step('6 sales update', async () => {
+    const md = require('fs').readFileSync(require('path').join(__dirname, '..', 'SALES-UPDATE-RUN.md'), 'utf8'), part = n => new RegExp('\\n' + n + '\\n```js\\n([\\s\\S]*?)```').exec(md)[1];
+    // run as the browser tool runs it: the last line's value is the answer
+    const go = (p, n) => p.evaluate(src => { const L = src.trim().split('\n'), i = L.pop(), k = i.lastIndexOf('; '); return new (Object.getPrototypeOf(async () => { }).constructor)(L.join('\n') + '\n' + i.slice(0, k + 1) + ' return ' + i.slice(k + 1))(); }, part(n).replace('\nJSON', ' JSON'));
+    const exp = { expires_at: Math.floor(Date.now() / 1000) + 9e6 }, ctx = await mk(), p = await ctx.newPage(); await S.signIn(p, { session: exp }); await p.goto(PB + 'appraisals/sales'); await wait(p, 900); await S.lockSet(p); await pass(p, 25); expect(!!(await pane(p)), '6: covered');
+    out.client = await go(p, 'PORTAL CLIENT'); out.start = await go(p, 'START'); expect(out.client === 'ready true' && /"err":null,"id":/.test(out.start) && !!(await pane(p)), '6: the run starts behind the cover: ' + out.client + ' ' + out.start); expect((await p.evaluate(async () => (await __c.rpc('agent_sales_run_fail', { p_id: __run.id, p_why: 'sample' })).error)) == null, '6: and records its end');
+    const f = S.factors(), T = f.map(({ code, ...x }) => x); await S.signIn(p, { session: Object.assign({ aal: 'aal1', user: { id: 'agent-1', email: S.AGENT, factors: T } }, exp), also: { mockFactors: f } }); await p.goto(PB + 'appraisals/sales'); await S.until(p, () => document.querySelector('#codePage'));
+    out.dueClient = await go(p, 'PORTAL CLIENT'); out.due = await go(p, 'START'); expect(out.dueClient === 'ready true' && /Agent only/.test(out.due) && /"Agent only" after `ready true`/.test(md), '6: a code is due: said as SALES-UPDATE-RUN.md has it: ' + out.due); await ctx.close();
   });
 });
