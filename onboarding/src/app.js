@@ -16371,6 +16371,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${r.phone || r.email ? `<p class="small pr-reach">${r.phone ? `<a href="tel:${esc(nzIntl(r.phone))}" translate="no">${esc(r.phone)}</a>` : ''}${r.phone && r.email ? ' · ' : ''}${r.email ? `<a href="mailto:${esc(r.email)}" translate="no">${esc(r.email)}</a>` : ''}</p>` : ''}
       ${r.note ? `<p class="small" id="prRowNote">${esc(r.note)}</p>` : ''}
       <div class="pr-rowtwo"><div>
+      ${nL ? `<p class="small" id="prLetters" style="margin:12px 0 0">This address has ${nL + 1} letters and flyers on record. All of them are here.</p>` : ''}
+      <ol class="pr-tl" id="prTl">${evs.map(([e, l], i) => `<li${i > 5 && evs.length > 8 ? ' hidden' : ''}><strong>${esc(outWhen(e))}</strong><span>${esc(outEvent(e, l))}${l !== r && e.kind !== 'added' ? ` <span class="small" translate="no">(${esc(l.batch)})</span>` : ''}</span></li>`).join('')}</ol>
+      ${evs.length > 8 ? `<p class="pr-tlmore"><button class="btn link" type="button" id="prTlAll">Show all ${evs.length}</button></p>` : ''}
+      </div><div>
       ${stops.map(s => `<div class="card warnc tight" data-stop="${esc(s.id)}"><p><strong>Do not contact</strong>, asked ${esc(outDay(s.asked_on))}: <span translate="no">${esc(s.names)}</span>${s.here ? '' : ' (at another address)'}</p>
         <div class="toolbar"><button class="btn ghost" type="button" data-lift="${esc(s.id)}" id="lift-${esc(s.id)}">They have changed their mind</button>${s.contact_id ? plink('people/' + s.contact_id, 'Open their page', 'btn ghost') : ''}</div>
         ${s.contact_id ? '' : people.slice(0, 3).map(p => `<p class="small">Is this <span translate="no">${esc(p.name)}</span> in People? <button class="btn link" type="button" data-stoplink="${esc(s.id)}" data-cid="${esc(p.id)}" id="slink-${esc(s.id)}-${esc(p.id)}">Yes, show it on their page</button></p>`).join('')}</div>`).join('')}
@@ -16387,9 +16391,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${r.outcome === 'contact' ? '' : pickCard('contact', 'Keep as a contact', 'Good to know, no plans to sell yet.') + pickCard('close', 'Close it', 'Nothing to follow up. The history stays here.')}`
         : r.outcome === 'closed' && !stopHere ? '<div class="toolbar"><button class="btn ghost" type="button" data-next="reopen" id="prGo-reopen">Open it again</button></div>' : ''}
       ${stopHere ? '' : `<div class="toolbar">${plink('prospecting/reply/' + r.id, r.replied_at ? 'They got in touch again' : 'Someone replied', r.replied_at ? 'btn ghost' : 'btn primary')}</div>`}
-      </div><div>
-      ${nL ? `<p class="small" id="prLetters">This address has ${nL + 1} letters and flyers on record. All of them are below.</p>` : ''}
-      <ol class="pr-tl" id="prTl">${evs.map(([e, l]) => `<li><strong>${esc(outWhen(e))}</strong><span>${esc(outEvent(e, l))}${l !== r && e.kind !== 'added' ? ` <span class="small" translate="no">(${esc(l.batch)})</span>` : ''}</span></li>`).join('')}</ol>
       <details class="card tight" id="prLater"${r.appointment_on || r.listed_on || r.sold_on || r.appointment_run_on ? ' open' : ''}><summary>Appraisal, listed, sold</summary><p class="small">Counted in What's working. Tap one to mark it, again to take it off.</p>
         <div class="chip-row">${OUT_KIND.map(([k, t, f]) => `<button class="chip" type="button" data-later="${k}" id="later-${k}" aria-pressed="${!!r[f]}">${t}${r[f] ? ` ${esc(outDay(r[f]))}` : ''}</button>`).join('')}</div><label class="f" for="prLaterOn">Day</label><input type="date" id="prLaterOn" data-nodirty value="${outToday()}"></details>
       </div></div></div>`;
@@ -16398,6 +16399,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const useLeadOn = () => { const v = val('prLead'); ['#prHasPerson', '#prHasHome', '#prWhichName'].forEach(q => { const x = $(q); if (x) x.hidden = !!v; }); }; $$('input[name="prLead"]').forEach(i => i.addEventListener('change', useLeadOn)); useLeadOn();
     $('#prRow').addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+      if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }
       if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) again(); return; }
       if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) again(); return; }
       if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: { do: D.decide } }); if (x) { outMerge([x]); again(); } return; }

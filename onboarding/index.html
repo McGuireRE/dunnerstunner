@@ -2613,6 +2613,8 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pr-find[hidden] { display: none; }
 .pr-find input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; }
 .pr-find .btn { flex: 0 0 auto; }
+.pr-find input::-webkit-search-cancel-button { display: none; }
+@media (max-width: 440px) { .pnav-in { grid-template-columns: repeat(5, auto); } }   /* "Prospecting" is the longest: each label takes the room it needs */
 .pr-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .pr-tabs button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
 .pr-tabs button[aria-selected="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
@@ -2660,9 +2662,9 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
 .pr-why { flex: 1 1 100%; padding: 0 0 10px; }
 .pr-why p { margin: 0; }
 .pr-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.pr-pair .btn { flex: 1 1 130px; padding: 9px 10px; min-height: 44px; }
+.pr-pair .btn { flex: 1 1 130px; padding: 9px 6px; min-height: 44px; font-size: 15px; }
 .pr-chk h3, .pr-chk p { overflow-wrap: anywhere; }
-.pr .pr-chkgo { margin-top: 8px; }
+.pr .card p.pr-chkgo { margin-top: 8px; }
 .pr-set { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; }
 .pr-set legend { padding: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
 .pr-set .chip, #prRow .chip { min-height: 44px; }
@@ -2676,6 +2678,9 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
 .pr-tl li { padding: 4px 0; overflow-wrap: anywhere; }
 .pr-tl li > strong, .pr-tl li > span { display: block; }
 .pr-tl li > strong { font-size: 15px; font-weight: 600; }
+.pr-tl [hidden] { display: none; }
+.pr-tlmore { margin: -8px 0 10px 16px; }
+.pr #prPer100 { margin-top: 10px; }
 .pr-pick { display: block; width: 100%; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .pr-pick.rec { border-color: var(--accent); background: var(--accent-soft); }
 .pr-pick strong, .pr-pick .small { display: block; }
@@ -2705,7 +2710,7 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
   .pr-batch.on { border-color: var(--accent); background: var(--accent-soft); }
   .pr-r { padding: 14px 18px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .pr-r:empty { display: none; }
-  .pr-rowtwo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  .pr-rowtwo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: 28px; align-items: start; }
   .pr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
   #prReply, #prRes { max-width: 720px; }
 }
@@ -28064,6 +28069,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       ${r.phone || r.email ? `<p class="small pr-reach">${r.phone ? `<a href="tel:${esc(nzIntl(r.phone))}" translate="no">${esc(r.phone)}</a>` : ''}${r.phone && r.email ? ' · ' : ''}${r.email ? `<a href="mailto:${esc(r.email)}" translate="no">${esc(r.email)}</a>` : ''}</p>` : ''}
       ${r.note ? `<p class="small" id="prRowNote">${esc(r.note)}</p>` : ''}
       <div class="pr-rowtwo"><div>
+      ${nL ? `<p class="small" id="prLetters" style="margin:12px 0 0">This address has ${nL + 1} letters and flyers on record. All of them are here.</p>` : ''}
+      <ol class="pr-tl" id="prTl">${evs.map(([e, l], i) => `<li${i > 5 && evs.length > 8 ? ' hidden' : ''}><strong>${esc(outWhen(e))}</strong><span>${esc(outEvent(e, l))}${l !== r && e.kind !== 'added' ? ` <span class="small" translate="no">(${esc(l.batch)})</span>` : ''}</span></li>`).join('')}</ol>
+      ${evs.length > 8 ? `<p class="pr-tlmore"><button class="btn link" type="button" id="prTlAll">Show all ${evs.length}</button></p>` : ''}
+      </div><div>
       ${stops.map(s => `<div class="card warnc tight" data-stop="${esc(s.id)}"><p><strong>Do not contact</strong>, asked ${esc(outDay(s.asked_on))}: <span translate="no">${esc(s.names)}</span>${s.here ? '' : ' (at another address)'}</p>
         <div class="toolbar"><button class="btn ghost" type="button" data-lift="${esc(s.id)}" id="lift-${esc(s.id)}">They have changed their mind</button>${s.contact_id ? plink('people/' + s.contact_id, 'Open their page', 'btn ghost') : ''}</div>
         ${s.contact_id ? '' : people.slice(0, 3).map(p => `<p class="small">Is this <span translate="no">${esc(p.name)}</span> in People? <button class="btn link" type="button" data-stoplink="${esc(s.id)}" data-cid="${esc(p.id)}" id="slink-${esc(s.id)}-${esc(p.id)}">Yes, show it on their page</button></p>`).join('')}</div>`).join('')}
@@ -28080,9 +28089,6 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${r.outcome === 'contact' ? '' : pickCard('contact', 'Keep as a contact', 'Good to know, no plans to sell yet.') + pickCard('close', 'Close it', 'Nothing to follow up. The history stays here.')}`
         : r.outcome === 'closed' && !stopHere ? '<div class="toolbar"><button class="btn ghost" type="button" data-next="reopen" id="prGo-reopen">Open it again</button></div>' : ''}
       ${stopHere ? '' : `<div class="toolbar">${plink('prospecting/reply/' + r.id, r.replied_at ? 'They got in touch again' : 'Someone replied', r.replied_at ? 'btn ghost' : 'btn primary')}</div>`}
-      </div><div>
-      ${nL ? `<p class="small" id="prLetters">This address has ${nL + 1} letters and flyers on record. All of them are below.</p>` : ''}
-      <ol class="pr-tl" id="prTl">${evs.map(([e, l]) => `<li><strong>${esc(outWhen(e))}</strong><span>${esc(outEvent(e, l))}${l !== r && e.kind !== 'added' ? ` <span class="small" translate="no">(${esc(l.batch)})</span>` : ''}</span></li>`).join('')}</ol>
       <details class="card tight" id="prLater"${r.appointment_on || r.listed_on || r.sold_on || r.appointment_run_on ? ' open' : ''}><summary>Appraisal, listed, sold</summary><p class="small">Counted in What's working. Tap one to mark it, again to take it off.</p>
         <div class="chip-row">${OUT_KIND.map(([k, t, f]) => `<button class="chip" type="button" data-later="${k}" id="later-${k}" aria-pressed="${!!r[f]}">${t}${r[f] ? ` ${esc(outDay(r[f]))}` : ''}</button>`).join('')}</div><label class="f" for="prLaterOn">Day</label><input type="date" id="prLaterOn" data-nodirty value="${outToday()}"></details>
       </div></div></div>`;
@@ -28091,6 +28097,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const useLeadOn = () => { const v = val('prLead'); ['#prHasPerson', '#prHasHome', '#prWhichName'].forEach(q => { const x = $(q); if (x) x.hidden = !!v; }); }; $$('input[name="prLead"]').forEach(i => i.addEventListener('change', useLeadOn)); useLeadOn();
     $('#prRow').addEventListener('click', async e => {
       const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+      if (b.id === 'prTlAll') { $$('#prTl li[hidden]').forEach(x => { x.hidden = false; }); b.parentNode.remove(); return; }
       if (D.lift) { if (D.sure !== '1') { D.sure = '1'; b.textContent = 'Tap again: letters may go to them'; return; } if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.lift, lift: true } })) again(); return; }
       if (D.stoplink) { if (await leadCall(b, 'agent_outreach_stop', { p: { stop: D.stoplink, contact_id: D.cid } })) again(); return; }
       if (D.decide) { const x = await leadCall(b, 'agent_outreach_decide', { p_row: r.id, p: { do: D.decide } }); if (x) { outMerge([x]); again(); } return; }

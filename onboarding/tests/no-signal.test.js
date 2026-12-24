@@ -255,7 +255,7 @@ const FAKE_ONLINE = () => { const d = Object.getOwnPropertyDescriptor(Navigator.
     expect(/^This needs signal\./.test(out.needsSignal) && !(await p.$('#main .loading')), '7: a page that needs the records: ' + out.needsSignal);
     await p.click('#pNav a[data-plink="people"]'); await wait(p, 800);
     expect(!!(await p.$('#pNeedsSignal')), '7: People needs signal too');
-    await p.click('#pNav a[data-plink="leads"]'); await wait(p, 800);
+    await p.click('#pNav a[data-plink="prospecting"]'); await wait(p, 800);
     expect(/Your leads need signal/.test(await text(p, '#ldListOff')) && /1 capture kept on this phone/.test(await text(p, '[data-capbox] .cap-sum')), '7: Leads shows what is kept on the phone');
     // the First visit works from the phone
     await go(p, 'processes/first-visit', 1800);

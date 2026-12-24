@@ -1857,3 +1857,22 @@ From onboarding/ADDRESS-QUESTIONS-PLAN.md. Someone behind 078's wall is asked, b
 Tests: tests/address-questions-rollback.js/.sql (the live practice run reads tests/address-questions-practice.sql, built from it; `--all-of-071`,
 `--all-of-077` and `--all-of-078` run the older jobs' own tests with 079 on top, local only), tests/text-signup-race.js (cases r and s),
 tests/text-signup.test.js, text-signup-fn.test.js, sales-report-leads.test.js.
+
+## Outreach: letters and flyer drops (Prospecting, PROSPECTING-PLAN.md; written and tested on the local stand-in only, NOT yet on the live project)
+Migration `*_outreach.sql`, after `*_directory.sql`. Additive: no existing object is touched. Nothing here emails, texts or leaves the portal.
+- `outreach_batches` (`batch_key` unique; kind letter or flyer; `finished_at` worked out by `outreach_settle`) and `outreach_rows` (one per address per
+  batch, `addr_key` from `sales_addr_key`). A row makes no property, person, lead or timeline: `lead_id` and `contact_id` are filled only by
+  `agent_outreach_next`. `send` (send, check, left_out) and `why` are worked out from `flags`, `send_choice` and `name_choice` by `outreach_send_set`; `names` is the
+  title, `names_on_letter` is what is printed. The delivered, came back and later-on dates are worked out from the events (`outreach_fold_row`).
+- `outreach_events`: append only (`no_change`). `at` is when it was tapped, so ticks may come late, twice or out of order; `client_key` unique.
+- `outreach_stops`: do not contact. Lifted (`lifted_at`), never deleted. Holds for the name at any address; a different person is Tim's word, a row at a time.
+- RLS on all four: `is_agent()` reads; nobody, the service role included, writes a table directly.
+- `agent_outreach_file(p_batch)`: files a batch (`mre.outreach/1`, see PROSPECTING-RUN.md), all or none, and again changes nothing. Screens new letters against
+  `directory_licensees_read()` (own people aside), `directory_lawyers_read()` (three or more names on the title), stops, and letters to that address in the last six months.
+- `agent_outreach(p_q, p_opts)`, `agent_outreach_batch(p_id)`, `agent_outreach_row(p_id)`, `agent_outreach_results(p_kind)`: the readers.
+- `agent_outreach_mark(p)`: ticks and "mark the rest". `agent_outreach_reply(p)`, `agent_outreach_decide(p_row, p)`, `agent_outreach_stop(p)` (add or lift).
+- `agent_outreach_next(p_row, p)`: lead (through `agent_lead_create`), contact, or close. Twice does nothing.
+- LOCK ORDER: the advisory lock `public.outreach` (filing, a stop, lifting one, a reply that is a stop), rows by id, the leads side's own locks, batches by id.
+  A tick takes no advisory lock.
+Tests: tests/outreach-rollback.js/.sql (the live practice block, tests/outreach-practice.sql, is made from them: make it again after any change to either),
+tests/outreach-race.js, tests/outreach-parity.js (the mock held to the real functions; both local only), tests/prospecting.test.js.

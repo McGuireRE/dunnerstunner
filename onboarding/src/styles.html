@@ -2605,6 +2605,8 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
 .pr-find[hidden] { display: none; }
 .pr-find input { flex: 1; min-width: 0; font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-height: 48px; }
 .pr-find .btn { flex: 0 0 auto; }
+.pr-find input::-webkit-search-cancel-button { display: none; }
+@media (max-width: 440px) { .pnav-in { grid-template-columns: repeat(5, auto); } }   /* "Prospecting" is the longest: each label takes the room it needs */
 .pr-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .pr-tabs button { font: inherit; font-weight: 600; min-height: 44px; border: 0; border-radius: 9px; background: none; color: var(--muted); cursor: pointer; }
 .pr-tabs button[aria-selected="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
@@ -2652,9 +2654,9 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
 .pr-why { flex: 1 1 100%; padding: 0 0 10px; }
 .pr-why p { margin: 0; }
 .pr-pair { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
-.pr-pair .btn { flex: 1 1 130px; padding: 9px 10px; min-height: 44px; }
+.pr-pair .btn { flex: 1 1 130px; padding: 9px 6px; min-height: 44px; font-size: 15px; }
 .pr-chk h3, .pr-chk p { overflow-wrap: anywhere; }
-.pr .pr-chkgo { margin-top: 8px; }
+.pr .card p.pr-chkgo { margin-top: 8px; }
 .pr-set { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; }
 .pr-set legend { padding: 0; font-size: 15px; font-weight: 600; color: var(--muted); }
 .pr-set .chip, #prRow .chip { min-height: 44px; }
@@ -2668,6 +2670,9 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
 .pr-tl li { padding: 4px 0; overflow-wrap: anywhere; }
 .pr-tl li > strong, .pr-tl li > span { display: block; }
 .pr-tl li > strong { font-size: 15px; font-weight: 600; }
+.pr-tl [hidden] { display: none; }
+.pr-tlmore { margin: -8px 0 10px 16px; }
+.pr #prPer100 { margin-top: 10px; }
 .pr-pick { display: block; width: 100%; margin: 8px 0 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .pr-pick.rec { border-color: var(--accent); background: var(--accent-soft); }
 .pr-pick strong, .pr-pick .small { display: block; }
@@ -2697,7 +2702,7 @@ button.pr-tick { cursor: pointer; -webkit-tap-highlight-color: transparent; touc
   .pr-batch.on { border-color: var(--accent); background: var(--accent-soft); }
   .pr-r { padding: 14px 18px 18px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
   .pr-r:empty { display: none; }
-  .pr-rowtwo { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); column-gap: 28px; align-items: start; }
+  .pr-rowtwo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); column-gap: 28px; align-items: start; }
   .pr-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 16px; align-items: start; }
   #prReply, #prRes { max-width: 720px; }
 }
