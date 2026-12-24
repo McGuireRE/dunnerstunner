@@ -1,0 +1,232 @@
+-- Rollback test for migration 085 (Contact chips, and "Edit these chips"). Run with onboarding/tests/contact-chips-rollback.js, which puts
+-- the whole migration inside the block, so one statement applies it, runs the checks and then raises, which undoes it all. Nothing is kept.
+-- Lower case reads as expected; CAPITALS mean something was wrong; the first line counts them. Needs Pipeline views' migration first (on
+-- the local stand-in: tests/contact-chips-standin.sql). Written to run as the practice run on LIVE (once Tim says "ready", by the thread)
+-- as well as locally: it only reads what is already there and writes invented rows of its own (names Rbsomething, addresses "n Rbchip
+-- Street, Rbvale", numbers 021 000 07xx), all undone by the final raise. Nothing is sent. It prints labels only, never a real row.
+do $t$
+declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb; n int; n2 int; x text;
+  agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
+  stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
+  mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
+  fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
+  pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
+begin
+  if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then raise exception 'STOPPED: the signing guard is not the one expected, so nothing was run'; end if;
+  if to_regprocedure('public.agent_met_save(jsonb)') is not null then raise exception 'STOPPED: 085 is already applied here'; end if;
+  select md5(string_agg(p.proname || md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine);
+  select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) into acl_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine);
+  select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) into trg_before from pg_trigger where not tgisinternal;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into pol_before from pg_policies q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into comm_before from public.crm_communications q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into tap_before from public.tap_list_extras q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into con_before from public.crm_contacts q;
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) into link_before from public.person_links q;
+
+  execute $mig$__MIGRATION__$mig$;
+
+  -- ── applying it changes nothing stored, and no other function, trigger or policy ──
+  CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'client_key' - 'met' - 'met_tidied_at')::text, '|' order by q.id), '')) from public.crm_communications q) = comm_before, 'no touch changed');
+  CHECK((select md5(coalesce(string_agg((to_jsonb(q) - 'hidden')::text, '|' order by q.id), '')) from public.tap_list_extras q) = tap_before and not exists (select 1 from public.tap_list_extras where hidden), 'no chip changed, none hidden');
+  CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.crm_contacts q) = con_before, 'no person changed');
+  CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.id), '')) from public.person_links q) = link_before, 'no person link changed');
+  CHECK((select md5(string_agg(p.proname || md5(pg_get_functiondef(p.oid)), ',' order by p.oid)) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and p.proname <> all (mine)) = fns_before, 'no other function changed');
+  CHECK((select md5(string_agg(tgrelid::regclass::text || tgname || pg_get_triggerdef(oid), ',' order by tgrelid::regclass::text, tgname)) from pg_trigger where not tgisinternal) = trg_before, 'no trigger changed');
+  CHECK((select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) from pg_policies q) = pol_before, 'no policy changed');
+  CHECK((select string_agg(p.proname || coalesce(p.proacl::text, ''), ',' order by p.proname) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname in ('agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive')) = acl_before, 'the five replaced keep their grants');
+  CHECK((select bool_and(p.prosecdef and p.proconfig @> array['search_path=public'] and not has_function_privilege('anon', p.oid, 'execute') and has_function_privilege('authenticated', p.oid, 'execute') = (p.proname like 'agent%')) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (mine)), 'every function definer, search path set, closed to anon, helpers closed to all');
+
+  -- ── only Tim ──
+  perform set_config('request.jwt.claims', stranger, true);
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Just met","name":"Rbno"}'), 'Agent only', 'a stranger saving a meeting');
+  REFUSED(perform public.agent_met_tidy(), 'Agent only', 'a stranger reading to tidy');
+  REFUSED(perform public.agent_met_tidied(gen_random_uuid(), true), 'Agent only', 'a stranger ticking one off');
+  REFUSED(perform public.agent_met_add(gen_random_uuid(), '{}'), 'Agent only', 'a stranger adding a name');
+  REFUSED(perform public.agent_met_doubts(), 'Agent only', 'a stranger reading the questions');
+  REFUSED(perform public.agent_met_about(gen_random_uuid()), 'Agent only', 'a stranger reading about a person');
+  REFUSED(perform public.agent_tap_hide('met_how', 'Event', true), 'Agent only', 'a stranger hiding a chip');
+  REFUSED(perform public.agent_tap_rename('met_how', 'a', 'b'), 'Agent only', 'a stranger renaming a chip');
+  perform set_config('request.jwt.claims', agent, true);
+
+  -- ── 1. editing the chips ──
+  r := public.agent_tap_hide('rb_list', 'Rb standard', true);
+  CHECK((r->>'hidden')::boolean and r->>'archived_at' is null, 'a standard chip hidden');
+  REFUSED(perform public.agent_tap_rename('rb_list', 'Rb standard', 'Rb other'), 'Only a chip of your own', 'renaming a hidden standard chip');
+  r := public.agent_tap_hide('rb_list', ' rb  STANDARD ', false);
+  CHECK(not (r->>'hidden')::boolean and r->>'archived_at' is not null, 'shown again, and not left as one of his');
+  REFUSED(perform public.agent_tap_rename('rb_list', 'Rb standard', 'Rb other'), 'Only a chip of your own', 'renaming a standard chip shown again');
+  perform public.agent_tap_hide('rb_list', 'Rb standard', true); r := public.agent_tap_extra('rb_list', 'Rb standard', true);
+  CHECK(not (r->>'hidden')::boolean, 'adding a hidden chip shows it');
+  perform public.agent_tap_extra('rb_list', 'Rb club', true);
+  r := public.agent_tap_rename('rb_list', 'rb club', 'Rb rowing club');
+  CHECK(r->>'item' = 'Rb rowing club' and (select archived_at is not null from public.tap_list_extras where list = 'rb_list' and item = 'Rb club') and (select count(*) = 1 from public.tap_list_extras where list = 'rb_list' and item = 'Rb rowing club' and archived_at is null), 'renamed: the old set aside, the new added');
+  r := public.agent_tap_rename('rb_list', 'Rb rowing club', 'Rb club');
+  CHECK((select archived_at is null from public.tap_list_extras where list = 'rb_list' and item = 'Rb club') and (select count(*) = 3 from public.tap_list_extras where list = 'rb_list'), 'renamed back: brought back, never a second row');
+  r := public.agent_tap_rename('rb_list', 'Rb club', 'RB Club');
+  CHECK(r->>'item' = 'RB Club' and r->>'archived_at' is null, 'only its capitals changed: the same chip');
+  perform public.agent_tap_extra('rb_list', 'Rb second', true); perform public.agent_tap_hide('rb_list', 'Rb standard', true);
+  REFUSED(perform public.agent_tap_rename('rb_list', 'RB Club', 'rb second'), 'You already have that chip', 'renaming onto another of his');
+  REFUSED(perform public.agent_tap_rename('rb_list', 'RB Club', 'Rb standard'), 'Show again', 'renaming onto a hidden standard chip');
+  REFUSED(perform public.agent_tap_rename('rb_list', 'Rb never', 'Rb x'), 'Only a chip of your own', 'renaming a chip that is not there');
+  REFUSED(perform public.agent_tap_rename('rb_list', 'RB Club', '  '), 'Add up to 80 characters', 'an empty new name');
+  perform public.agent_tap_extra('rb_list', 'Rb second', false);
+  CHECK((select archived_at is not null and not hidden from public.tap_list_extras where list = 'rb_list' and item = 'Rb second'), 'removed: set aside, not deleted');
+  REFUSED(perform public.agent_tap_hide('met_who', 'Might  sell', true), 'so it stays', 'hiding Might sell');
+  REFUSED(perform public.agent_tap_hide('met_who', 'buyer', true), 'so it stays', 'hiding Buyer');
+  REFUSED(perform public.agent_tap_hide('Bad List', 'x', true), 'Not a list', 'a list that is not one');
+
+  -- ── 2. what a meeting needs ──
+  REFUSED(perform public.agent_met_save('{"who":"Just met","name":"Rbno"}'), 'Tap how you met', 'no how');
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","name":"Rbno"}'), 'Tap who they are', 'no who');
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Just met","sit":["Call back"]}'), 'Add a name, a number', 'chips and nothing else');
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Just met","name":"Rbno","client_key":"no"}'), 'That capture key', 'a bad key');
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Just met","name":"Rbno","phone":"12"}'), 'Check the phone', 'a phone that is not one');
+  REFUSED(perform public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Just met', 'name', 'Rbno', 'at', now() + interval '3 days')), 'in the future', 'a meeting to come');
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Just met","name":"Rbno","property_id":"00000000-0000-0000-0000-000000000009"}'), 'Property not found', 'a place not there');
+  REFUSED(perform public.agent_met_save('[]'), 'Nothing to save', 'not a meeting');
+
+  -- ── 3. a neighbour at a door: a person, never a lead ──
+  select count(*) into ld_n from public.leads; select count(*) into tl from public.property_timelines; select count(*) into pr_n from public.properties;
+  r := public.agent_met_save(jsonb_build_object('client_key', 'rb-chip-key-1', 'how', 'Door knock', 'who', 'Neighbour', 'sit', jsonb_build_array('Not selling now', 'Happy to get updates', 'not SELLING now'), 'run', jsonb_build_object('kind', 'door', 'name', 'Rbchip Street, Rbvale'),
+    'street', 'Rbchip Street, Rbvale', 'address', '14 Rbchip Street, Rbvale', 'owns', true, 'name', 'Rbpat', 'phone', '021 000 0701', 'note', 'Friendly dog', 'at', now() - interval '1 hour'));
+  pat := (r->>'contact_id')::uuid; t1 := (r->>'id')::uuid; pid := (r->>'property_id')::uuid;
+  CHECK((select count(*) from public.leads) = ld_n and r->>'lead_id' is null, 'no lead made');
+  CHECK((select count(*) from public.property_timelines) = tl, 'no timeline started');
+  CHECK((select count(*) from public.properties) = pr_n + 1 and (select profile_only from public.properties where id = pid) and not (r->>'file')::boolean, 'one place, a profile only, never a file');
+  CHECK((select relationship = 'contact' and temperature = 'dormant' and lead_source = 'met' and display_name = 'Rbpat' and legal_name is null from public.crm_contacts where id = pat), 'a contact, dormant, by the name he typed');
+  CHECK((select kind = 'mobile' and got = 'given' and is_primary from public.crm_contact_methods where contact_id = pat), 'the number given');
+  CHECK((select role = 'owner' and is_current and source = 'relab_tim' from public.crm_property_links where contact_id = pat) and (r->>'potential_seller')::boolean, 'they own it: an owner link and a potential seller');
+  CHECK((select string_agg(k.name, ', ' order by lower(k.name)) from public.crm_contact_tags c join public.crm_tags k on k.id = c.tag_id where c.contact_id = pat) = 'Happy to get updates, Neighbour, Not selling now, Potential seller', 'every chip a tag, once');
+  CHECK((select how_met = 'door_knocking' and met_on = ((now() - interval '1 hour') at time zone 'Pacific/Auckland')::date and how_met_note = 'Rbchip Street, Rbvale' from public.crm_contacts where id = pat), 'how they met, the day and the run');
+  CHECK((select marketing_consent = 'opted_in' and consent_source = 'Said yes in person' and consent_at is not null from public.crm_contacts where id = pat) and r->>'consent' = 'yes', 'their yes to updates, dated');
+  CHECK((select count(*) from public.crm_contact_changes where contact_id = pat and what in ('how_met', 'consent', 'owns_add')) = 3, 'each kept as a change');
+  CHECK((select channel = 'door_knock' and direction = 'out' and client_key = 'rb-chip-key-1' and source = 'met' and summary = 'Rbchip Street, Rbvale · Friendly dog' and met = jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'sit', jsonb_build_array('Not selling now', 'Happy to get updates'), 'run', 'Rbchip Street, Rbvale', 'run_kind', 'door', 'street', 'Rbchip Street, Rbvale', 'owns', true) from public.crm_communications where id = t1), 'one touch with the chips as tapped');
+  CHECK((select count(*) = 1 and bool_and(contact_id = pat and property_id = pid and lead_id is null) from public.crm_communication_links where communication_id = t1), 'the touch on the person and the place');
+  CHECK((select last_contacted_at is not null from public.crm_contacts where id = pat), 'last in touch moved');
+  CHECK(exists (select 1 from jsonb_array_elements(public.agent_people()) q where q->>'id' = pat::text), 'on people');
+  CHECK((select count(*) = 1 from jsonb_array_elements(public.agent_person_get(pat)->'touches')), 'on their own page');
+  -- the same meeting sent again
+  j := public.agent_met_save(jsonb_build_object('client_key', 'rb-chip-key-1', 'how', 'Event', 'who', 'Buyer', 'name', 'Rbsomeone else'));
+  CHECK((j->>'already_saved')::boolean and j->>'id' = t1::text and j->>'contact_id' = pat::text and (select count(*) from public.crm_communications where client_key = 'rb-chip-key-1') = 1 and not exists (select 1 from public.crm_contacts where display_name = 'Rbsomeone else'), 'sent twice, saved once');
+
+  -- ── 4. the address matching is quick capture's ──
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rbno","address":"14 Rbchip St, Rbvale"}'), 'That address looks like one on record as "14 Rbchip Street, Rbvale". Choose it, or say it is a different property', 'an address written another way');
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rbjo', 'property_id', pid)); jo := (r->>'contact_id')::uuid;
+  CHECK(r->>'property_id' = pid::text and (select role = 'occupier' and is_current and source = 'met' from public.crm_property_links where contact_id = jo), 'same place chosen: they live there, not owners');
+  CHECK(not exists (select 1 from jsonb_array_elements(public.agent_person_get(jo)->'owns')) and public.agent_met_about(jo)->'lives'->0->>'address' = '14 Rbchip Street, Rbvale', 'living there never reads as owning');
+  CHECK((select count(*) from public.properties) = pr_n + 1, 'one record of the place');
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rbdiff","address":"14 Rbchip St, Rbvale","different":true}');
+  CHECK((select count(*) from public.properties) = pr_n + 2, 'a different property when he says so');
+  -- the same name at the same address is the same person, and nothing about them is changed but what is new
+  r := public.agent_met_save(jsonb_build_object('how', 'Phone call', 'who', 'Just met', 'name', 'rbpat', 'phone', '03 000 0702', 'address', '14 Rbchip Street, Rbvale'));
+  CHECK(r->>'contact_id' = pat::text and not (r->>'new_person')::boolean and (select count(*) = 2 from public.crm_contact_methods where contact_id = pat), 'met again at the same address: the same person, the new number added');
+  CHECK((select how_met = 'door_knocking' from public.crm_contacts where id = pat) and (select channel = 'call' from public.crm_communications where id = (r->>'id')::uuid), 'how they met stays the first');
+  CHECK((select is_current from public.crm_property_links where contact_id = pat and role = 'owner') and not exists (select 1 from public.crm_property_links where contact_id = pat and role = 'occupier'), 'still the owner, not turned into someone living there');
+
+  -- ── 5. a suburb only, a buyer, an event ──
+  select count(*) into pr_n from public.properties;
+  r := public.agent_met_save('{"how":"Event","who":"Buyer","sit":["Watching the market"],"run":{"kind":"event","name":"Rb School Fair"},"address":"Rbvale, a do-up","name":"Rbsam","phone":"021 000 0703"}');
+  c1 := (r->>'contact_id')::uuid; sam := c1;
+  CHECK((select count(*) from public.properties) = pr_n and r->>'property_id' is null and r->'met'->>'place' = 'Rbvale, a do-up', 'a suburb is kept as a place, never a property');
+  CHECK((select count(*) from public.leads) = ld_n and (select relationship = 'contact' from public.crm_contacts where id = c1), 'a buyer is a person, never a lead');
+  CHECK((select channel = 'event' and summary = 'Rb School Fair' from public.crm_communications where id = (r->>'id')::uuid) and (select how_met = 'event' and how_met_note = 'Rb School Fair' from public.crm_contacts where id = c1), 'an event touch, with its name');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rbtam","place":"Rbvale","owns":true}');
+  CHECK((r->>'potential_seller')::boolean and r->>'property_id' is null and (select count(*) from public.properties) = pr_n, 'owns a home known only by suburb: a potential seller, no property made');
+  -- his own chips
+  r := public.agent_met_save(jsonb_build_object('how', 'Rb rowing club', 'who', 'Rb crew', 'sit', jsonb_build_array(repeat('long ', 10) || 'chip'), 'name', 'Rbrow'));
+  CHECK((select how_met = 'other' and how_met_note = 'Rb rowing club' and relationship = 'contact' from public.crm_contacts where id = (r->>'contact_id')::uuid) and (select channel = 'other' and summary = 'Rb rowing club' from public.crm_communications where id = (r->>'id')::uuid), 'his own chips: other, with his words, and just met');
+  r := public.agent_met_save('{"how":"Someone told me","who":"Just met","note":"Rb owner at the corner shop"}');
+  CHECK((select last_contacted_at is null and how_met = 'referral' and how_met_note = 'Someone told me' from public.crm_contacts where id = (r->>'contact_id')::uuid) and (select direction = 'internal' from public.crm_communications where id = (r->>'id')::uuid), 'someone told me is not a talk with them');
+
+  -- ── 6. might sell: a lead, by quick capture's function ──
+  r := public.agent_met_save('{"client_key":"rb-chip-key-2","how":"Door knock","who":"Might sell","sit":["In a year or two","Downsizing"],"run":{"kind":"door","name":"Rbchip Street, Rbvale"},"address":"22 Rbchip Street, Rbvale","owns":true}');
+  lid := (r->>'lead_id')::uuid; c2 := (r->>'contact_id')::uuid; t2 := (r->>'id')::uuid;
+  CHECK((select kind = 'seller' and status = 'open' and contact_id = c2 and came_from = 'Door knock, Rbchip Street, Rbvale' and client_key = 'rb-chip-key-2' from public.leads where id = lid) and (select count(*) from public.leads) = ld_n + 1, 'a seller lead, saying where it came from');
+  CHECK((select relationship = 'lead' and display_name = '' and how_met = 'door_knocking' and how_met_note = 'Rbchip Street, Rbvale' from public.crm_contacts where id = c2) and exists (select 1 from public.lead_people where lead_id = lid and contact_id = c2 and connect_first), 'a person on it even with no name');
+  CHECK((select count(*) from public.crm_contact_tags where contact_id = c2) = 3 and (select lead_id = lid and contact_id = c2 and property_id is not null from public.crm_communication_links where communication_id = t2), 'its chips as tags, its touch on the lead');
+  CHECK(exists (select 1 from jsonb_array_elements(public.agent_lead_get(lid)->'touches') q where q->>'id' = t2::text), 'the touch shows on the lead');
+  j := public.agent_met_save('{"client_key":"rb-chip-key-2","how":"Door knock","who":"Might sell","address":"22 Rbchip Street, Rbvale"}');
+  CHECK((j->>'already_saved')::boolean and j->>'lead_id' = lid::text and (select count(*) from public.leads) = ld_n + 1, 'the lead sent twice, saved once');
+  REFUSED(perform public.agent_met_save('{"how":"Door knock","who":"Might sell","address":"22 Rbchip St, Rbvale"}'), 'That address looks like one on record as', 'might sell at an address written another way');
+  CHECK((select temperature = 'dormant' from public.crm_contacts where id = c2), 'temperature left to him');
+
+  -- ── 7. a possible match waits; both answers work ──
+  r := public.agent_met_save('{"client_key":"rb-chip-key-3","how":"Event","who":"Just met","sit":["Call back"],"name":"Rbpat","phone":"0210000701","address":"3 Rbchip Lane, Rbvale","note":"Rb met twice"}');
+  pat2 := (r->>'contact_id')::uuid;
+  CHECK(pat2 <> pat and r->>'doubt' like 'Same name and the same number%' and r->>'doubt_contact' = pat::text, 'the same name and number elsewhere: a new person, and a question');
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  CHECK((select q->>'link_id' = lk::text and q->>'other_id' = pat::text and q->>'place' = '3 Rbchip Lane, Rbvale' from jsonb_array_elements(public.agent_met_doubts()) q where q->>'link_id' = lk::text), 'the question shows on home');
+  CHECK(jsonb_array_length(public.agent_met_about(pat)->'doubts') = 1 and jsonb_array_length(public.agent_met_about(pat2)->'doubts') = 1, 'and on both people');
+  update public.crm_contacts set how_met = null, met_on = null, how_met_note = null, marketing_consent = 'unknown', consent_source = null, consent_at = null where id = pat;
+  update public.crm_contacts set marketing_consent = 'opted_in', consent_source = 'Said yes in person', consent_at = now() where id = pat2;
+  perform public.agent_person_link_resolve(lk, true);
+  CHECK((select archived_at is not null and custom->>'joined_to' = pat::text from public.crm_contacts where id = pat2) and (select doubt is null and contact_id = pat from public.person_links where id = lk), 'same person: joined, the new record archived');
+  CHECK((select contact_id = pat from public.crm_communication_links where communication_id = (r->>'id')::uuid) and exists (select 1 from public.crm_contact_tags c join public.crm_tags k on k.id = c.tag_id where c.contact_id = pat and k.name = 'Call back'), 'its touch and tags came across');
+  CHECK(exists (select 1 from public.crm_property_links z join public.properties p on p.id = z.property_id where z.contact_id = pat and z.role = 'occupier' and z.is_current and p.address = '3 Rbchip Lane, Rbvale') and not exists (select 1 from public.crm_property_links where contact_id = pat2 and is_current), 'where they live came across');
+  CHECK((select how_met = 'event' and marketing_consent = 'opted_in' from public.crm_contacts where id = pat), 'how they met and their yes came across, where there was none');
+  CHECK(public.agent_met_save('{"client_key":"rb-chip-key-3","how":"Event","who":"Just met"}')->>'contact_id' = pat::text, 'sent again after joining: the kept person');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rbpat","phone":"0210000701"}'); c3 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  perform public.agent_person_link_resolve(lk, false);
+  CHECK((select archived_at is null from public.crm_contacts where id = c3) and (select doubt is null and matched_by = 'tim' from public.person_links where id = lk) and not exists (select 1 from jsonb_array_elements(public.agent_met_doubts()) q where q->>'link_id' = lk::text), 'someone else: both kept, the question gone');
+
+  -- met again before he answers: every meeting on the new record goes with it, and no second record of them is left behind
+  r := public.agent_met_save('{"how":"Event","who":"Just met","name":"Rbtwo","phone":"021 000 0705"}'); c1 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rbtwo","phone":"021 000 0705","address":"5 Rbchip Lane, Rbvale"}'); pat2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid;
+  perform public.agent_met_save('{"how":"Phone call","who":"Neighbour","name":"Rbtwo","address":"5 Rbchip Lane, Rbvale"}');
+  perform public.agent_person_link_resolve(lk, true);
+  CHECK((select count(*) = 3 from public.crm_communication_links where contact_id = c1) and (select archived_at is not null from public.crm_contacts where id = pat2) and not exists (select 1 from public.person_links where contact_id = pat2), 'met again before answering: all of it joined');
+
+  -- a lead's own "Same person" works as before, and takes how they met and the chips with it
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","sit":["Downsizing"],"name":"Rbtwo","phone":"021 000 0705","address":"6 Rbchip Lane, Rbvale"}'); pat2 := (r->>'contact_id')::uuid;
+  CHECK(r->>'doubt_contact' = c1::text and not exists (select 1 from public.person_links where source = 'met' and source_id = (r->>'id')::uuid), 'might sell: the question waits on the lead, as today');
+  select id into lk from public.person_links where source = 'lead' and source_id = (r->>'lead_id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  CHECK((select archived_at is not null from public.crm_contacts where id = pat2) and (select contact_id = c1 from public.leads where id = (r->>'lead_id')::uuid) and (select contact_id = c1 from public.crm_communication_links where communication_id = (r->>'id')::uuid) and exists (select 1 from public.crm_contact_tags c join public.crm_tags k on k.id = c.tag_id where c.contact_id = c1 and k.name = 'Downsizing'), 'its lead, touch and chips joined');
+
+  -- ── 8. an earlier no is never overwritten ──
+  perform public.agent_contact_save(jo, '{"consent":{"state":"opted_out","how":"Rb asked to stop"}}');
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'sit', jsonb_build_array('Happy to get updates'), 'name', 'Rbjo', 'property_id', pid, 'phone', '021 000 0704'));
+  CHECK(r->>'contact_id' = jo::text and r->>'consent' = 'kept_out' and (select marketing_consent = 'opted_out' from public.crm_contacts where id = jo), 'their own no stands, and the answer says so');
+  r := public.agent_met_save('{"how":"Event","who":"Just met","sit":["Happy to get updates"],"name":"Rbother","phone":"021 000 0704"}');
+  CHECK(r->>'consent' = 'kept_out' and (select marketing_consent = 'unknown' from public.crm_contacts where id = (r->>'contact_id')::uuid), 'and on the same number under another name');
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  CHECK((select marketing_consent = 'opted_out' from public.crm_contacts where id = jo), 'joining keeps the no');
+
+  -- ── 9. to tidy ──
+  j := public.agent_met_tidy();
+  CHECK((select (q->>'needs_name')::boolean and not (q->>'needs_sit')::boolean and q->>'lead_id' = lid::text and q->>'who' = 'Might sell' and q->>'place' = '22 Rbchip Street, Rbvale' from jsonb_array_elements(j) q where q->>'contact_id' = c2::text), 'no name: to tidy, on leads');
+  CHECK((select not (q->>'needs_name')::boolean and (q->>'needs_sit')::boolean from jsonb_array_elements(j) q where q->>'contact_id' = c3::text), 'nothing on where things stand: to tidy');
+  CHECK(not exists (select 1 from jsonb_array_elements(j) q where q->>'contact_id' in (sam::text, pat2::text)), 'no gap, or joined: not to tidy');
+  r := public.agent_met_add(t2, '{"name":"  Rbviv  ","sit":["Happy to get updates"]}');
+  CHECK((select display_name = 'Rbviv' and marketing_consent = 'opted_in' from public.crm_contacts where id = c2) and r->>'consent' = 'yes' and not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = c2::text), 'a name and a chip added: tidied');
+  CHECK((select met->'sit' = '["In a year or two", "Downsizing"]'::jsonb from public.crm_communications where id = t2), 'what was tapped at the door stays as it was');
+  select m.id into t1 from public.crm_communications m join public.crm_communication_links y on y.communication_id = m.id where y.contact_id = c3;
+  perform public.agent_met_tidied(t1, true);
+  CHECK(not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = c3::text), 'done: off the list');
+  perform public.agent_met_tidied(t1, false);
+  CHECK(exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = c3::text), 'and back');
+  update public.crm_communications set occurred_at = now() - interval '31 days' where id = t1;
+  CHECK(not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = c3::text), 'after 30 days it rests');
+  REFUSED(perform public.agent_met_tidied(gen_random_uuid(), true), 'Not found', 'ticking one that is not there');
+  REFUSED(perform public.agent_met_add(t2, '{"name":" "}'), 'Nothing to save', 'adding nothing');
+  -- a name added at the desk may be someone he already had
+  r := public.agent_met_save('{"how":"Door knock","who":"Just met","phone":"021 000 0709"}'); r := public.agent_met_add((r->>'id')::uuid, '{"name":"Rbsam"}');
+  CHECK(r->>'doubt' like 'Same name as Rbsam%' and r->>'doubt_contact' = sam::text, 'a name added later is asked about too');
+
+  -- ── 10. making them a lead, archiving, and a file ──
+  j := public.agent_lead_create(jsonb_build_object('kind', 'buyer', 'contact_id', sam, 'place', 'Rbvale'));
+  CHECK((select relationship = 'contact' from public.crm_contacts where id = sam) and (select contact_id = sam from public.leads where id = (j->>'id')::uuid), 'one tap makes them a lead later, and they stay a contact');
+  perform public.agent_person_archive(c3);
+  CHECK((select archived_at is not null from public.crm_contacts where id = c3), 'someone met can be archived');
+  insert into public.properties (address) values ('9 Rbchip Street, Rbvale') returning id into fpid;
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rbten', 'property_id', fpid)); c3 := (r->>'contact_id')::uuid;
+  CHECK((r->>'file')::boolean and (select not profile_only from public.properties where id = fpid) and not exists (select 1 from public.property_people where property_id = fpid), 'met at a property file: the file is left as it is');
+  perform public.agent_person_archive(c3);
+  CHECK((select archived_at is not null from public.crm_contacts where id = c3), 'living at a file''s address doesn''t stop archiving');
+
+  perform set_config('request.jwt.claims', '', true);
+  CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534', 'the signing guard unchanged');
+  raise exception 'ROLLBACK %', case when bad = 0 then 'all ' || good || ' checks passed' else 'PROBLEMS: ' || bad || ' of ' || (good + bad) end || E'\n' || out;
+end $t$;
