@@ -1,4 +1,4 @@
--- 080: the nightly portal copy, the portal's side (Tim, 25 December 2026: "Build it, AWS Auckland"). The number is provisional until go-live.
+-- 080: the nightly portal copy, the portal's side (Tim, 25 December 2026: "Build it, AWS Auckland").
 --   A job in a private repository copies the whole database and every uploaded file to storage in Auckland each night. This file gives it:
 --   1. portal_copy, a database role that can read everything and change nothing. It can't sign in at all, except while a copy runs: the
 --      portal-copy function asks for it to be opened with a one-time password (only its SCRAM verifier ever reaches the database), and it

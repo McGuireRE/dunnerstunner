@@ -33,7 +33,7 @@ DwellHub in again. The steps are in the private repository's RESTORE.md.
 1. Practice run on live: `node onboarding/tests/portal-copy-rollback.js`, sent with a 20 second statement timeout. It raises, so nothing stays.
 2. Tim opens the AWS account (Paid plan: the Free plan closes itself after six months), turns on two-step sign-in and the Auckland region
    (ap-southeast-6), and uploads `aws/setup.yaml` in CloudFormation with that region chosen (it refuses any other). If it fails, he stops and says so. He sends the 12-digit account number, which is not a key.
-3. The migration (check its number against main first), then merge to main, then deploy `portal-copy` pinned to the merge commit, JWT check
+3. The migration (080), then merge to main, then deploy `portal-copy` pinned to the merge commit, JWT check
    off, as its header says.
 4. The private repository: the variable AWS_ACCOUNT, then its own pull request to main. That starts the timed job.
 5. The job tries both of Supabase's pooler addresses and drops the wrong one; its log says which, so leave only that one in
