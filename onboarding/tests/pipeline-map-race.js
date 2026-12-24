@@ -7,12 +7,18 @@
 //   undo      Undo against a step being added to a lead it made: whichever is first, nothing is half undone.
 //   settle    the same waiting row settled twice at once: once done, once refused.
 //   point     a pin dropped by hand against the finder's answer, each way round: the pin stands.
+//   clash     one LockedOn id with two addresses at the same moment: one lead, and one question for Tim.
+//   mark      a do-not-contact mark against Tim editing the same person, each way round: both hold, no deadlock. The same unsure marked person
+//             in two messages at once: one question.
+//   runs      two imports undone at the same moment, each way round, and one undone twice: no deadlock, and nothing half undone.
 //   later     (not a race) Undo in a later moment, across real transactions: a person put on a lead that was already here comes off it again.
+//   second    (not a race) a second import over the first: refused with the reason while it stands, then each undone by itself, newest first.
 // Makes a scratch database from a stand-in with 081 (SR_TEMPLATE, default a1chain, 081 applied here), applies 082, then invented rows.
+// SR_PREFIX names the scratch database (default a2_race_). SR_082 is another copy of the migration to try, to see a check fail on older code.
 // Run: TZ=Pacific/Auckland node onboarding/tests/pipeline-map-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
-const T = process.env.SR_TEMPLATE || 'a1chain', DB = 'a2_race_' + process.pid;
+const T = process.env.SR_TEMPLATE || 'a1chain', DB = (process.env.SR_PREFIX || 'a2_race_') + process.pid;
 const cmd = (v, d) => (process.env[v] || d).split(' ');
 const [P0, ...PA] = cmd('SR_PSQL', 'sudo -u postgres psql'), [C0, ...CA] = cmd('SR_CREATEDB', 'sudo -u postgres createdb'), [D0, ...DA] = cmd('SR_DROPDB', 'sudo -u postgres dropdb');
 const psql = sql => new Promise(res => { const p = spawn(P0, [...PA, '-d', DB, '-Atq', '-v', 'ON_ERROR_STOP=1', '-f', '-'], { cwd: '/tmp' }); let o = '', e = ''; p.stdout.on('data', d => o += d); p.stderr.on('data', d => e += d); p.on('close', c => res({ c, o: o.trim(), e: e.trim() })); p.stdin.end(sql); });
@@ -32,7 +38,7 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    for (const f of ['081_leads_cards.sql', '082_pipeline_map.sql']) { const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
+    for (const f of ['081_leads_cards.sql', '082_pipeline_map.sql']) { const m = await psql(fs.readFileSync(f.startsWith('082') && process.env.SR_082 || path.join(__dirname, '..', 'migrations', f), 'utf8')); if (m.c) throw new Error(f + ' did not apply: ' + m.e); }
     const row = (n, id, no, x) => Object.assign({ n, id, status: 'Prospect', address: `${no} Rbrace Street, Rbvale` }, x);
     const leadsAt = no => one(`select count(*) from public.leads l join public.properties p on p.id = l.property_id where p.address ilike '${no} Rbrace%'`), places = no => one(`select count(*) from public.properties where address ilike '${no} Rbrace%'`);
     // import
@@ -57,6 +63,19 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
     // settle
     await as(await marked([row(1, 'R9110', 9110, { status: 'Rb odd word' })])); const wid = await one(`select id from public.lockedon_records where lockedon_id = 'R9110' and state = 'check'`), S2 = `select public.agent_lockedon_settle('${wid}', '{"stage":"appr"}');`;
     r = await race(S2, S2); out.settle = await leadsAt(9110); ok(r[0].c === 0 && r[1].c && /settled already/.test(r[1].e) && out.settle === '1', 'settle: ' + out.settle + ' ' + r.map(x => x.e.slice(0, 200)).join(' | '));
+    // clash
+    { const C = no => feed({ type: 'property', id: 'F9', said_at: AT, status: 'Prospect', address: `${no} Rbrace Street, Rbvale`, name: 'Ida Rbrace' + no, email: `rb-race-ida${no}@example.com` });
+      fine(await race(C(9120), C(9121)), 'clash'); out.clash = `${+await leadsAt(9120) + +await leadsAt(9121)} lead, ${await one(`select count(*) from public.lockedon_records where lockedon_id = 'F9' and state = 'check' and asks->0->>'ask' = 'property'`)} question, ${await one(`select count(*) from public.crm_property_links l join public.properties p on p.id = l.property_id where p.address ilike '9120 Rbrace%'`)} owner`; ok(out.clash === '1 lead, 1 question, 1 owner', 'clash: ' + out.clash); }
+    // mark
+    for (const flip of [false, true]) { const em = `rb-race-jon${+flip}@example.com`, cid = (await as(`select public.agent_lead_create('{"kind":"seller","address":"${flip ? 9123 : 9122} Rbrace Street, Rbvale","name":"Jon Rbrace${+flip}x","email":"${em}"}');`), await one(`select contact_id from public.crm_contact_methods where value_norm = '${em}'`));
+      const K = feed({ type: 'property', id: 'M' + +flip, said_at: AT, status: 'Sold', address: '9124 Rbrace Street, Rbvale', name: `Jon Rbrace${+flip}x`, email: em, dnc: true }), Ed = `select public.agent_contact_method('${cid}', '{"kind":"mobile","value":"021 000 009${+flip}","got":"given"}');`;
+      fine(await race(flip ? Ed : K, flip ? K : Ed), 'mark'); const s = await one(`select c.status || ' ' || (select count(*) from public.crm_contact_methods m where m.contact_id = c.id) from public.crm_contacts c where c.id = '${cid}'`); ok(s === 'do_not_contact 2', 'mark: ' + s); out['mark' + (flip ? 2 : '')] = s; }
+    { const K = id => feed({ type: 'property', id, said_at: AT, status: 'Sold', address: '9125 Rbrace Street, Rbvale', name: 'Kay Notjon', email: 'rb-race-jon0@example.com', dnc: true }); fine(await race(K('M8'), K('M9')), 'mark, unsure'); out.asked = await one(`select count(*) from public.lockedon_records where state = 'check' and fields->>'name' = 'Kay Notjon'`); ok(out.asked === '1', 'one question for one marked person: ' + out.asked); }
+    // runs
+    const bring = async rows => await as((await marked(rows)).replace(/;$/, `->>'run';`)), undo = r => `select public.agent_lockedon_undo('${r}');`;
+    for (const flip of [false, true]) { const no = flip ? 9128 : 9126, A = await bring([row(1, 'R' + no, no, { name: 'Lou Rbrace' + no, email: `rb-race-lou${no}@example.com` })]), B = await bring([row(1, 'R' + (no + 1), no + 1, { name: 'Mae Rbrace' + no, email: `rb-race-mae${no}@example.com` })]);
+      fine(await race(undo(flip ? B : A), undo(flip ? A : B)), 'runs'); const n = `${await places(no)},${await places(no + 1)}`; ok(n === '0,0', 'two runs undone at once: ' + n); out['runs' + (flip ? 2 : '')] = n; }
+    { const A = await bring([row(1, 'R9130', 9130)]); r = await race(undo(A), undo(A)); ok(r[0].c === 0 && r[1].c && /not there now/.test(r[1].e) && await places(9130) === '0', 'one run undone twice at once: ' + r.map(x => x.e.slice(0, 160)).join(' | ')); }
     // point
     for (const flip of [false, true]) { const ad = `911${flip ? 2 : 1} Rbrace Street, Rbvale`, H = `select public.agent_map_point('{"address":"${ad}","from":"hand","lon":170.5,"lat":-45.9}');`, F = `select public.agent_map_point('{"address":"${ad}","state":"found","lon":170.6,"lat":-45.8}');`; fine(await race(flip ? F : H, flip ? H : F), 'point'); const s = await one(`select came_from || ' ' || lon from public.map_points where address = '${ad}'`); ok(s === 'hand 170.5', 'point: ' + s); out['point' + (flip ? 2 : '')] = s; }
     // later
@@ -65,6 +84,16 @@ const feed = (o) => `select public.lockedon_feed((select value from public.app_s
     const before = await one(snap), run = await as((await marked([row(1, 'R9113', 9113, { name: 'Hana Rbraceput', email: 'rb-race-hana@example.com' }), row(2, 'R9114', 9114, { name: 'Gil Rbracekept', email: 'rb-race-gil@example.com', phone: '021 000 0081', client_id: 'RC1' }), row(3, 'R9115', 9115, { name: 'Hana Rbraceput', email: 'rb-race-hana@example.com', phone: '021 000 0082' })])).replace(/;$/, `->>'run';`));
     ok(await one(`select c.display_name from public.leads l join public.crm_contacts c on c.id = l.contact_id where l.id = '${old}'`) === 'Hana Rbraceput', 'later: the blank person was filled'); await wait(50); await as(`select public.agent_lockedon_undo('${run}');`);
     out.later = (await one(snap)) === before ? 'every row as it was' : 'NOT AS IT WAS'; ok(out.later === 'every row as it was', 'later: ' + out.later);
+    // second: more is filled on the same people, someone is put on a home that had nobody, and a new one is made
+    const start = await one(snap), one_ = [row(1, 'R9140', 9140, { name: 'Ned Rbracetwice', email: 'rb-race-ned@example.com' }), row(2, 'R9141', 9141)], R1 = await bring(one_), mid = await one(snap); await wait(20);
+    const R2 = await bring([Object.assign({}, one_[0], { phone: '021 000 0085', client_id: 'RCN1' }), Object.assign({}, one_[1], { name: 'Oli Rbracelate', email: 'rb-race-oli@example.com' }), row(3, 'R9142', 9142)]);
+    ok(await one(`select count(*) from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id where c.display_name = 'Ned Rbracetwice'`) === '2' && await leadsAt(9142) === '1', 'second: it filled and made');
+    const first = await psql(tx(undo(R1))); out.second = (first.e.match(/ERROR: +([^\n]*)/) || [])[1]; ok(first.c && /^A later import has added at 9140 Rbrace Street, Rbvale too\. Undo that one first$|^A later import has added to Ned Rbracetwice too\. Undo that one first$|^A later import has added at 9141/.test(out.second), 'second: the first waits, and says why: ' + out.second); await wait(20);
+    await as(undo(R2)); out.second2 = (await one(snap)) === mid ? 'as the first left it' : 'NOT AS THE FIRST LEFT IT'; ok(out.second2 === 'as the first left it', 'second undone: ' + out.second2); ok(await one(`select string_agg(state, ',' order by lockedon_id) from public.lockedon_records where lockedon_id in ('R9140', 'R9141', 'R9142')`) === 'added,added', 'and LockedOn\'s rows are as the first left them'); await wait(20);
+    await as(undo(R1)); out.first = (await one(snap)) === start ? 'every row as it was' : 'NOT AS IT WAS'; ok(out.first === 'every row as it was' && await one(`select count(*) from public.lockedon_records where lockedon_id in ('R9140', 'R9141', 'R9142')`) === '0', 'then the first: ' + out.first);
+    // his own correction, across real transactions, still holds it
+    const F = await bring([row(1, 'R9143', 9143, { name: 'Gil Rbracekept', email: 'rb-race-gil@example.com', phone: '021 000 0086' })]), [mid_, gil] = (await one(`select id || ' ' || contact_id from public.crm_contact_methods where value_norm = '0210000086'`)).split(' '); await as(`select public.agent_contact_method('${gil}', '{"edit":{"id":"${mid_}","value":"021 000 0087"}}');`);
+    const f = await psql(tx(undo(F))); ok(f.c && /has been changed since, so this import stays/.test(f.e) && await one(`select value_norm from public.crm_contact_methods where id = '${mid_}'`) === '0210000087', 'a number he corrected holds the import: ' + f.e.slice(0, 200)); out.corrected = await one(`select value from public.crm_contact_methods where id = '${mid_}'`);
   } catch (e) { errs.push(String(e.message || e)); } finally { execFileSync(D0, [...DA, DB], { cwd: '/tmp' }); }
   console.log(JSON.stringify({ out, errs }, null, 1)); process.exit(errs.length ? 1 : 0);
 })();

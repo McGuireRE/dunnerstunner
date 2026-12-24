@@ -13,7 +13,8 @@ declare out text := ''; j jsonb; j2 jsonb; x text; y text; n int; fnn text; ok b
   stranger text := '{"email":"rb-pm-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   tims text[] := array['agent_pipeline', 'agent_map_point', 'agent_lockedon', 'agent_lockedon_check', 'agent_lockedon_import', 'agent_lockedon_undo', 'agent_lockedon_settle'];
   inner_ text[] := array['map_key', 'map_key_street', 'map_point_put', 'map_point_json', 'map_point_from_lookup', 'lockedon_never', 'lockedon_text', 'lockedon_word_stage', 'lockedon_name', 'lockedon_just_made', 'lockedon_homes', 'lockedon_person_is', 'lockedon_no_contact',
-    'lockedon_person_fill', 'lockedon_person_make', 'lockedon_lead_person', 'lockedon_property_put', 'lockedon_take', 'lockedon_run', 'lockedon_touched'];
+    'lockedon_person_fill', 'lockedon_person_make', 'lockedon_lead_person', 'lockedon_property_put', 'lockedon_take', 'lockedon_run', 'lockedon_touched',
+    'map_same_house', 'lockedon_marked', 'lockedon_flagged', 'lockedon_details', 'lockedon_held', 'lockedon_client_put', 'lockedon_mark_key', 'lockedon_mark', 'lockedon_mark_done', 'lockedon_mark_keep', 'lockedon_as_left', 'lockedon_method_left', 'lockedon_hold'];
   fns_before text; trg_before text; pol_before text; sig_before text; before_ jsonb := '{}'; t text; sec text;
   p1 uuid; p2 uuid; p3 uuid; p4 uuid; p5 uuid; l1 uuid; l2 uuid; l3 uuid; l4 uuid; c1 uuid; c2 uuid; c3 uuid; c4 uuid; c5 uuid; ag uuid; run_ uuid; rid uuid; rid2 uuid; req jsonb; words jsonb := '{"prospect":"lead","appraised":"appr","signed up":"list","old":"out","sold":"lead"}';
   counts_before jsonb; said timestamptz := now() - interval '1 day';
@@ -83,12 +84,16 @@ begin
   return r;
 end $$;
 
+create function public.map_same_house(p_asked text, p_matched text) returns boolean language sql immutable set search_path = public as $$
+  select coalesce((public.council_addr_key(p_asked)->>'number') = (public.council_addr_key(p_matched)->>'number'), false)
+$$;
+
 create function public.map_point_from_lookup() returns trigger language plpgsql security definer set search_path = public as $$
 begin
   begin
     if new.status = 'ok' and new.result->'point'->>'wkid' = '4326' and jsonb_typeof(new.result->'point'->'x') = 'number' and jsonb_typeof(new.result->'point'->'y') = 'number'
        and (new.result->'point'->>'x')::double precision between 165 and 180 and (new.result->'point'->>'y')::double precision between -48 and -34 then
-      perform public.map_point_put(new.asked, 'found', (new.result->'point'->>'x')::double precision, (new.result->'point'->>'y')::double precision, 'lookup', new.matched_address, null);
+      perform public.map_point_put(new.asked, case when public.map_same_house(new.asked, new.matched_address) then 'found' else 'check' end, (new.result->'point'->>'x')::double precision, (new.result->'point'->>'y')::double precision, 'lookup', new.matched_address, null);
     end if;
   exception when others then
     insert into public.shared_record_log (what, detail) values ('map_point_from_lookup', jsonb_build_object('lookup', new.id, 'error', sqlerrm));
@@ -98,12 +103,12 @@ end $$;
 create trigger map_point_from_lookup after insert on public.council_lookups for each row execute function public.map_point_from_lookup();
 
 insert into public.map_points (addr_key, address, state, lon, lat, came_from, matched, looked_at)
-select distinct on (q.k) q.k, left(public.lead_addr(q.asked), 300), 'found', q.x, q.y, 'lookup', left(coalesce(q.matched_address, ''), 300), q.created_at
-  from (select public.map_key(c.asked) k, c.asked, c.matched_address, c.created_at, c.id, (c.result->'point'->>'x')::double precision x, (c.result->'point'->>'y')::double precision y
+select distinct on (q.k) q.k, left(public.lead_addr(q.asked), 300), case when q.same then 'found' else 'check' end, case when q.same then q.x end, case when q.same then q.y end, 'lookup', left(coalesce(q.matched_address, ''), 300), q.created_at
+  from (select public.map_key(c.asked) k, c.asked, c.matched_address, c.created_at, c.id, (c.result->'point'->>'x')::double precision x, (c.result->'point'->>'y')::double precision y, public.map_same_house(c.asked, c.matched_address) same
           from public.council_lookups c
          where c.status = 'ok' and c.result->'point'->>'wkid' = '4326' and jsonb_typeof(c.result->'point'->'x') = 'number' and jsonb_typeof(c.result->'point'->'y') = 'number') q
  where q.k is not null and q.x between 165 and 180 and q.y between -48 and -34
- order by q.k, q.created_at desc, q.id;
+ order by q.k, q.same desc, q.created_at desc, q.id;
 
 create function public.agent_map_point(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare k text; st text; lo double precision; la double precision; fr text; op jsonb := '[]'::jsonb; r public.map_points;
@@ -152,12 +157,11 @@ create table public.lockedon_records (
   came text not null check (came in ('file', 'feed')),
   digest text not null default '',
   run_id uuid,
-  made jsonb not null default '{}'::jsonb check (jsonb_typeof(made) = 'object'),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (kind, lockedon_id)
 );
-comment on table public.lockedon_records is '082: what LockedOn has told the portal, one row per LockedOn id and kind. fields: the few used; a name, email or number is here only while state is check. stage: Tim''s choice for LockedOn''s own status word (lead, appr, list) or out. made: what this row made or filled, for Undo.';
+comment on table public.lockedon_records is '082: what LockedOn has told the portal, one row per LockedOn id and kind. fields: the few used; a name, email or number is here only while state is check. A client''s do-not-contact mark (fields.dnc) stays against their LockedOn id for good. fields.ak: the address Tim said is this home, though written another way. stage: Tim''s choice for LockedOn''s own status word (lead, appr, list) or out. run_id: the import that first made this row, until Tim settles it.';
 create index lockedon_records_lead on public.lockedon_records (lead_id) where lead_id is not null;
 create index lockedon_records_property on public.lockedon_records (property_id) where property_id is not null;
 create index lockedon_records_contact on public.lockedon_records (contact_id) where contact_id is not null;
@@ -170,12 +174,35 @@ revoke all on public.lockedon_records from public, anon, authenticated;
 grant select on public.lockedon_records to authenticated;
 create trigger touch_lockedon_records before update on public.lockedon_records for each row execute function public.touch_updated();
 
+create table public.lockedon_runs (
+  id uuid primary key,
+  at timestamptz not null default now(),
+  rows integer not null check (rows > 0),
+  leads integer not null default 0 check (leads >= 0),
+  made jsonb not null default '[]'::jsonb check (jsonb_typeof(made) = 'array'),
+  undone_at timestamptz
+);
+comment on table public.lockedon_runs is '082: one row per file part brought in from LockedOn. made: for each line that did something, the lead, place and person it made, the blanks it filled as it left them, and the LockedOn row as it was before (no name, email or number). Emptied once undone; the row stays, so an earlier import knows that moment was LockedOn''s and not Tim''s.';
+alter table public.lockedon_runs enable row level security;
+create policy "lockedon_runs_agent_read" on public.lockedon_runs for select to authenticated using (public.is_agent());
+revoke all on public.lockedon_runs from public, anon, authenticated;
+grant select on public.lockedon_runs to authenticated;
+
 create function public.lockedon_never(p_status text) returns boolean language sql immutable set search_path = public as $$
   select regexp_replace(lower(coalesce(p_status, '')), '(not yet|not|never|pre)[ -]+(sold|settled|live|on the market|for sale|unconditional)', '', 'g')
     ~ '\m(sold|settled|live|for sale|on the market|under offer|under contract|unconditional|conditional)\M'
 $$;
 create function public.lockedon_text(r jsonb, k text, n int) returns text language sql immutable set search_path = public as $$
   select left(btrim(regexp_replace(coalesce(case when jsonb_typeof(r->k) in ('string', 'number') then r->>k end, ''), '[[:cntrl:][:space:]]+', ' ', 'g')), n)
+$$;
+create function public.lockedon_marked(r jsonb, k text) returns boolean language sql immutable set search_path = public as $$
+  select case coalesce(jsonb_typeof(r->k), 'null') when 'null' then false when 'string' then btrim(lower(r->>k), E' \t\r\n.-–—') not in ('', 'no', 'n', 'false', 'f', '0') else r->>k not in ('false', '0') end
+$$;
+create function public.lockedon_flagged(p_client text) returns boolean language sql stable set search_path = public as $$
+  select coalesce(p_client, '') <> '' and exists (select 1 from public.lockedon_records x where x.kind = 'client' and x.lockedon_id = p_client and x.fields->>'dnc' = 'true')
+$$;
+create function public.lockedon_details(r jsonb) returns text language sql immutable set search_path = public as $$
+  select md5(lower(concat_ws('|', public.lockedon_text(r, 'name', 200), public.lockedon_text(r, 'email', 200), public.lockedon_text(r, 'phone', 40))))
 $$;
 create function public.lockedon_word_stage(p_status text) returns text language sql stable set search_path = public as $$
   select x.stage from public.lockedon_records x where x.kind = 'property' and x.stage is not null and lower(x.status) = lower(btrim(coalesce(p_status, ''))) order by x.updated_at desc, x.id limit 1
@@ -246,7 +273,8 @@ begin
 end $$;
 
 create function public.lockedon_just_made(p_contact uuid) returns boolean language sql stable set search_path = public as $$
-  select exists (select 1 from public.crm_contacts c where c.id = p_contact and c.lead_source = 'lockedon' and c.created_at = now())
+  select exists (select 1 from public.crm_contacts c where c.id = p_contact and c.lead_source = 'lockedon'
+    and (c.created_at = now() or (current_setting('app.lockedon_run', true) = 'on' and not exists (select 1 from public.crm_contact_changes h where h.contact_id = c.id))))
 $$;
 
 create function public.lockedon_no_contact(p_contact uuid) returns boolean language plpgsql security definer set search_path = public as $$
@@ -288,21 +316,75 @@ begin
     ms := ms || to_jsonb(mid);
   end loop;
   if jsonb_array_length(ms) > 0 then out_ := out_ || jsonb_build_object('methods', ms); end if;
+  if public.lockedon_marked(r, 'dnc') or public.lockedon_flagged(cl) or public.lockedon_flagged(c.lockedon_client_id) then perform public.lockedon_no_contact(c.id);
+  elsif c.status = 'do_not_contact' then update public.crm_contact_methods set opted_out_at = now() where opted_out_at is null and id in (select x::uuid from jsonb_array_elements_text(ms) x); end if;
   return out_;
+end $$;
+
+create function public.lockedon_held(r jsonb) returns text language plpgsql stable set search_path = public as $$
+declare em text := lower(public.lockedon_text(r, 'email', 200)); ph text := public.crm_norm_value('mobile', public.lockedon_text(r, 'phone', 40)); e uuid; h uuid;
+begin
+  if em <> '' then select m.contact_id into e from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id where m.kind = 'email' and m.value_norm = em order by c.archived_at nulls first, c.created_at, c.id limit 1; end if;
+  if length(regexp_replace(ph, '[^0-9]', '', 'g')) >= 7 then select m.contact_id into h from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id where m.kind in ('mobile', 'phone') and m.value_norm = ph order by c.archived_at nulls first, c.created_at, c.id limit 1; end if;
+  return case when e is not null and e = h then 'The email and number are ' || public.lockedon_name(e) || '''s here, so they were left off'
+    when e is not null and h is not null then 'The email is ' || public.lockedon_name(e) || '''s here and the number is ' || public.lockedon_name(h) || '''s, so they were left off'
+    when e is not null then 'The email is ' || public.lockedon_name(e) || '''s here, so it was left off' when h is not null then 'The number is ' || public.lockedon_name(h) || '''s here, so it was left off' end;
 end $$;
 
 create function public.lockedon_person_make(r jsonb) returns uuid language plpgsql security definer set search_path = public as $$
 declare cid uuid; nm text := public.lockedon_text(r, 'name', 200); em text := lower(public.lockedon_text(r, 'email', 200)); ph text := public.lockedon_text(r, 'phone', 40); cl text := nullif(public.lockedon_text(r, 'client_id', 200), '');
+  mark boolean := public.lockedon_marked(r, 'dnc') or public.lockedon_flagged(public.lockedon_text(r, 'client_id', 200));
 begin
+  if exists (select 1 from public.crm_contact_methods m where em <> '' and m.kind = 'email' and m.value_norm = em) then em := ''; end if;
+  if exists (select 1 from public.crm_contact_methods m where ph <> '' and m.kind in ('mobile', 'phone') and m.value_norm = public.crm_norm_value('mobile', ph)) then ph := ''; end if;
+  if nm = '' and em = '' and ph = '' then raise exception 'There is no name, and the email or number is someone else''s, so there is nobody new to make'; end if;
   if cl is not null and exists (select 1 from public.crm_contacts where lockedon_client_id = cl) then cl := null; end if;
   insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship, lockedon_client_id) values ('person', nm, 'lockedon', 'unknown', 'lead', cl) returning id into cid;
   if em ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then perform public.lead_method(cid, 'email', em, null, 'found', 'LockedOn', null); end if;
   if length(regexp_replace(ph, '[^0-9]', '', 'g')) >= 7 then perform public.lead_method(cid, 'phone', ph, null, 'found', 'LockedOn', null); end if;
-  if coalesce((r->>'dnc')::boolean, false) then
+  if mark then
     update public.crm_contacts set status = 'do_not_contact', marketing_consent = 'opted_out', consent_source = 'LockedOn: do not contact', consent_at = now() where id = cid;
     update public.crm_contact_methods set opted_out_at = now() where contact_id = cid;
   end if;
   return cid;
+end $$;
+
+
+create function public.lockedon_client_put(r jsonb, p_lid text, p_dnc boolean, p_who jsonb, p_said timestamptz, p_came text) returns text language plpgsql security definer set search_path = public as $$
+declare rec public.lockedon_records; who jsonb := p_who; dnc boolean; dg text; de text := public.lockedon_details(r); i text;
+begin
+  select * into rec from public.lockedon_records where kind = 'client' and lockedon_id = p_lid for update;
+  dnc := p_dnc or coalesce(rec.fields->>'dnc' = 'true', false); dg := de || case when dnc then '!' else '' end;
+  if who->>'is' = 'check' and rec.state = 'matched' and left(rec.digest, 32) = de and exists (select 1 from public.crm_contacts c where c.id = rec.contact_id and c.archived_at is null) then
+    who := jsonb_build_object('is', 'known', 'id', rec.contact_id); if dnc then perform public.lockedon_no_contact(rec.contact_id); end if; end if;
+  if who->>'is' = 'check' and rec.digest = dg and rec.fields->>'left' = 'true' then return 'left'; end if;
+  i := case who->>'is' when 'known' then 'known' when 'check' then 'check' else 'out' end;
+  insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, reason, asks, contact_id, came, digest)
+  values ('client', p_lid, case when i = 'check' then jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''),
+        'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''))) else '{}'::jsonb end || case when dnc then '{"dnc":true}'::jsonb else '{}'::jsonb end,
+      p_said, case i when 'known' then 'matched' else i end, left(case i when 'known' then '' when 'check' then case when dnc then 'LockedOn says do not contact. ' else '' end || (who->>'why') else 'Not in the portal' end, 400),
+      case when i = 'check' then jsonb_build_array(jsonb_build_object('ask', 'person', 'options', coalesce(who->'options', '[]'::jsonb))) else '[]'::jsonb end, case when i = 'known' then (who->>'id')::uuid end, p_came, dg)
+  on conflict (kind, lockedon_id) do update set fields = excluded.fields, said_at = greatest(q.said_at, excluded.said_at), state = excluded.state, reason = excluded.reason, asks = excluded.asks, contact_id = coalesce(excluded.contact_id, q.contact_id), digest = excluded.digest;
+  return i;
+end $$;
+create function public.lockedon_mark_key(r jsonb) returns text language sql immutable set search_path = public as $$
+  select coalesce(nullif(public.lockedon_text(r, 'client_id', 200), ''), 'mark:' || public.lockedon_details(r))
+$$;
+create function public.lockedon_mark(r jsonb, p_lead uuid) returns jsonb language plpgsql security definer set search_path = public as $$
+declare who jsonb := public.lockedon_person_is(case when r->'choices'->>'person' = 'none' then r - 'choices' else r end, p_lead);
+begin
+  if who->>'is' = 'known' then perform public.lockedon_no_contact((who->>'id')::uuid); perform public.lockedon_mark_done(r, (who->>'id')::uuid); end if;
+  return who;
+end $$;
+create function public.lockedon_mark_done(r jsonb, p_contact uuid) returns void language sql security definer set search_path = public as $$
+  update public.lockedon_records set state = 'matched', reason = '', asks = '[]'::jsonb, fields = '{"dnc":true}'::jsonb, contact_id = p_contact where kind = 'client' and lockedon_id = public.lockedon_mark_key(r) and state = 'check' and fields->>'dnc' = 'true'
+$$;
+create function public.lockedon_mark_keep(r jsonb, p_who jsonb, p_said timestamptz, p_came text) returns text language plpgsql security definer set search_path = public as $$
+declare i text;
+begin
+  if p_who->>'is' <> 'check' and public.lockedon_text(r, 'client_id', 200) = '' then return 'none'; end if;
+  i := public.lockedon_client_put(r, public.lockedon_mark_key(r), true, p_who, p_said, p_came);
+  return case i when 'check' then 'asks' when 'known' then 'carried' else 'kept' end;
 end $$;
 
 create function public.lockedon_lead_person(p_lead uuid, p_contact uuid, p_by text) returns void language plpgsql security definer set search_path = public as $$
@@ -320,11 +402,16 @@ begin
   on conflict (contact_id, property_id, role) do update set is_current = case when x.source = 'lead' then true else x.is_current end, ended_on = case when x.source = 'lead' then null else x.ended_on end;
 end $$;
 
+create function public.lockedon_as_left(x public.lockedon_records) returns text language sql immutable set search_path = public as $$
+  select md5(concat_ws('|', x.state, x.reason, x.digest, x.status, x.stage, x.property_id, x.lead_id, x.contact_id, x.fields))
+$$;
+
 create function public.lockedon_property_put(r jsonb, p_said timestamptz, p_homes jsonb, p_came text, p_run uuid, p_settling boolean) returns jsonb language plpgsql security definer set search_path = public as $$
 <<b>> declare lid text := public.lockedon_text(r, 'id', 200); st text := public.lockedon_text(r, 'status', 100); ch jsonb := coalesce(r->'choices', '{}'::jsonb); ad text; k text; ks text; sg text; never_ boolean;
   rec public.lockedon_records; dg text; pid uuid; pr public.properties; l public.leads; gone boolean; n int; ex uuid[]; nr uuid[]; w jsonb; who jsonb; cid uuid; made jsonb := '{}'::jsonb; f jsonb; res text; why text := ''; asks jsonb := '[]'::jsonb;
-  dnc boolean := coalesce((r->>'dnc')::boolean, false); has_person boolean; keep boolean := false;
+  own_ boolean := public.lockedon_marked(r, 'dnc'); dnc boolean; mk jsonb; mark_ text; has_person boolean; keep boolean := false; ak text; hk text; clash boolean := false; was jsonb;
 begin
+  dnc := own_ or public.lockedon_flagged(public.lockedon_text(r, 'client_id', 200));
   ad := public.lead_addr(public.lockedon_text(case when ch ? 'address' then ch else r end, 'address', 300));
   k := public.map_key(ad); ks := public.map_key_street(ad);
   never_ := public.lockedon_never(st) or public.lockedon_never(r->>'sub_status');
@@ -335,20 +422,16 @@ begin
   if rec.id is null and k is not null and lid not like 'key:%' then
     select * into rec from public.lockedon_records where kind = 'property' and lockedon_id = 'key:' || k for update;
   end if;
-  dg := md5(concat_ws('|', lower(st), never_, sg, ad, r->>'name', r->>'email', r->>'phone', r->>'client_id', dnc));
+  was := case when rec.id is not null then to_jsonb(rec) end;
+  dg := md5(concat_ws('|', lower(st), never_, sg, ad, r->>'name', r->>'email', r->>'phone', r->>'client_id', own_));
+  ak := coalesce(case when p_settling then r->>'ak' end, case when ad <> '' then md5(coalesce(k, lower(ad))) end);
   has_person := public.lockedon_text(r, 'name', 200) <> '' or public.lockedon_text(r, 'email', 200) <> '' or public.lockedon_text(r, 'phone', 40) <> '' or public.lockedon_text(r, 'client_id', 200) <> '';
-  if rec.id is not null and not p_settling then
-    if rec.said_at > p_said then
-      if dnc then who := public.lockedon_person_is(r, rec.lead_id); if who->>'is' = 'known' then perform public.lockedon_no_contact((who->>'id')::uuid); end if; end if;
-      return jsonb_build_object('is', 'here', 'why', 'LockedOn has said something newer', 'record', rec.id, 'old', true);
-    end if;
-    if rec.digest = dg then
-      update public.lockedon_records set said_at = p_said where id = rec.id and said_at < p_said;
-      return jsonb_build_object('is', case rec.state when 'check' then 'check' when 'out' then 'out' else 'here' end, 'why', case when rec.state = 'check' then rec.reason else 'Nothing new' end, 'record', rec.id, 'asks', rec.asks, 'same', true);
-    end if;
-  end if;
-
-  if rec.property_id is not null and not ch ? 'property' then pid := rec.property_id;
+  if rec.property_id is not null and not ch ? 'property' then
+    select public.map_key(p.address) into hk from public.properties p where p.id = rec.property_id;
+    if ad = '' or coalesce(k = hk, false) then pid := rec.property_id;
+    elsif coalesce(ak = rec.fields->>'ak' and (rec.state <> 'check' or rec.fields->'choices'->>'property' = rec.property_id::text), false) then
+      pid := rec.property_id; ch := ch || jsonb_build_object('property', pid);   -- Tim has said this address is that home
+    else clash := true; end if;
   elsif ch ? 'property' and ch->>'property' <> 'different' then
     select p.id into pid from public.properties p where p.id::text = ch->>'property';
     if pid is null then raise exception 'That home is not on record now'; end if;
@@ -368,7 +451,23 @@ begin
     end if;
   end if;
 
-  if pid is not null and gone then
+  if dnc then mk := public.lockedon_mark(r || jsonb_build_object('choices', ch), coalesce(l.id, case when not clash then rec.lead_id end)); mark_ := case when mk->>'is' = 'known' then 'carried' end; end if;
+  if rec.id is not null and not p_settling then
+    if rec.said_at > p_said or rec.digest = dg then
+      if dnc and mark_ is null then mark_ := case when rec.digest = dg and rec.state = 'check' then 'waits' else public.lockedon_mark_keep(r, mk, p_said, p_came) end; end if;
+      if rec.said_at > p_said then return jsonb_strip_nulls(jsonb_build_object('is', 'here', 'why', 'LockedOn has said something newer', 'record', rec.id, 'old', true, 'dnc', mark_)); end if;
+      update public.lockedon_records set said_at = p_said where id = rec.id and said_at < p_said;
+      return jsonb_strip_nulls(jsonb_build_object('is', case rec.state when 'check' then 'check' when 'out' then 'out' else 'here' end, 'why', case when rec.state = 'check' then rec.reason else 'Nothing new' end, 'record', rec.id, 'asks', rec.asks, 'same', true, 'dnc', mark_));
+    end if;
+    if rec.state = 'check' and rec.fields->>'dnc' = 'true' and not (own_ and public.lockedon_details(rec.fields) = public.lockedon_details(r)) then
+      w := public.lockedon_mark(rec.fields - 'choices', rec.lead_id); if w->>'is' <> 'known' then perform public.lockedon_mark_keep(rec.fields, w, rec.said_at, p_came); end if; end if;
+  end if;
+
+  if clash then
+    res := 'check'; why := 'LockedOn gave this same number to ' || coalesce((select nullif(p.address, '') from public.properties p where p.id = rec.property_id), 'another home') || ' before. Check whether it is the same home';
+    ex := array(select p.id from public.properties p where p.id <> rec.property_id and p.id in (select x::uuid from jsonb_array_elements_text(coalesce(p_homes->'s'->ks, '[]'::jsonb) || coalesce(p_homes->'k'->k, '[]'::jsonb)) x) order by p.created_at, p.id limit 5);
+    asks := jsonb_build_array(jsonb_build_object('ask', 'property', 'options', to_jsonb(rec.property_id || ex)));
+  elsif pid is not null and gone then
     res := case when sg = 'out' then 'out' else 'check' end; why := case when sg = 'out' then 'Left out' else 'That home is a property file in Removed' end; if res = 'check' then asks := '[{"ask":"out"}]'; end if;
   elsif pid is not null and (not pr.profile_only or (l.id is not null and l.status = 'open' and l.became_file_at is null)) then
     res := 'here'; if not pr.profile_only then why := 'You have a property file here'; end if;
@@ -383,14 +482,12 @@ begin
         if ch->>'other' = 'skip' then who := '{"is":"none"}';
         elsif coalesce(ch->>'other', '') <> 'add' then res := 'check'; why := 'You have ' || public.lockedon_name(l.contact_id) || ' here, and LockedOn has someone else'; asks := asks || jsonb_build_object('ask', 'other'); end if;
       end if;
-    elsif who->>'is' = 'check' then
-      if dnc then res := 'check'; why := 'LockedOn says do not contact. ' || (who->>'why'); asks := asks || jsonb_build_object('ask', 'person', 'options', coalesce(who->'options', '[]'::jsonb)); end if;
-    end if;
+    end if;   -- (a property file keeps its own people)
     if res = 'here' then
       cid := case when who->>'is' = 'known' then (who->>'id')::uuid end;
-      if cid is not null then made := made || jsonb_build_object('filled', public.lockedon_person_fill(cid, r)); if dnc then perform public.lockedon_no_contact(cid); end if; end if;
+      if cid is not null then made := made || jsonb_build_object('filled', public.lockedon_person_fill(cid, r)); end if;
       if pr.profile_only then
-        if who->>'is' = 'new' then cid := public.lockedon_person_make(r); made := made || jsonb_build_object('contact', cid); end if;
+        if who->>'is' = 'new' then why := concat_ws('. ', nullif(why, ''), public.lockedon_held(r)); cid := public.lockedon_person_make(r); made := made || jsonb_build_object('contact', cid); end if;
         if cid is not null and not exists (select 1 from public.lead_people lp where lp.lead_id = l.id and lp.contact_id = cid) then
           perform public.lockedon_lead_person(l.id, cid, case who->>'by' when 'email' then 'email' when 'tim' then 'tim' when 'record' then 'record' else 'new' end); made := made || jsonb_build_object('person_on_lead', cid); end if;
         if l.lockedon_added_at is null then update public.leads set lockedon_added_at = now() where id = l.id; made := made || jsonb_build_object('stamp', true); end if;
@@ -419,29 +516,33 @@ begin
         'LockedOn' || case when st <> '' then ': ' || st else '' end || '. Brought in ' || public.contact_day((now() at time zone 'Pacific/Auckland')::date) || '.'
           || case when public.lockedon_text(r, 'appraisal_on', 10) ~ '^\d{4}-\d{2}-\d{2}$' then ' Appraisal ' || public.contact_day((r->>'appraisal_on')::date) || '.' else '' end, now()) returning * into l;
       made := made || jsonb_build_object('lead', l.id);
-      if who->>'is' = 'known' then cid := (who->>'id')::uuid; made := made || jsonb_build_object('filled', public.lockedon_person_fill(cid, r)); if dnc then perform public.lockedon_no_contact(cid); end if;
-      elsif who->>'is' = 'new' then cid := public.lockedon_person_make(r); made := made || jsonb_build_object('contact', cid); end if;
+      if who->>'is' = 'known' then cid := (who->>'id')::uuid; made := made || jsonb_build_object('filled', public.lockedon_person_fill(cid, r));
+      elsif who->>'is' = 'new' then why := coalesce(public.lockedon_held(r), ''); cid := public.lockedon_person_make(r); made := made || jsonb_build_object('contact', cid); end if;
       if cid is not null then perform public.lockedon_lead_person(l.id, cid, case who->>'by' when 'email' then 'email' when 'tim' then 'tim' when 'record' then 'record' else 'new' end); end if;
     end if;
   end if;
-  if res = 'out' and dnc then who := public.lockedon_person_is(r, null); if who->>'is' = 'known' then perform public.lockedon_no_contact((who->>'id')::uuid); end if; end if;
+  if dnc and mark_ is null then
+    if cid is not null then perform public.lockedon_mark_done(r, cid); mark_ := 'carried'; elsif res = 'check' then mark_ := 'waits'; else mark_ := public.lockedon_mark_keep(r, mk, p_said, p_came); end if;
+  end if;
 
-  f := jsonb_strip_nulls(jsonb_build_object('appraisal_on', nullif(public.lockedon_text(r, 'appraisal_on', 10), ''), 'listed_on', nullif(public.lockedon_text(r, 'listed_on', 10), ''), 'keep', case when keep then true end));
+  f := jsonb_strip_nulls(jsonb_build_object('appraisal_on', nullif(public.lockedon_text(r, 'appraisal_on', 10), ''), 'listed_on', nullif(public.lockedon_text(r, 'listed_on', 10), ''), 'keep', case when keep then true end,
+      'ak', case when res = 'check' or (pid is not null and (ch ? 'address' or ch ? 'property')) then ak end));
   if res = 'check' then f := f || jsonb_strip_nulls(jsonb_build_object('address', nullif(ad, ''), 'name', nullif(public.lockedon_text(r, 'name', 200), ''), 'email', nullif(public.lockedon_text(r, 'email', 200), ''), 'phone', nullif(public.lockedon_text(r, 'phone', 40), ''),
-      'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''), 'dnc', case when dnc then true end, 'stage', nullif(r->>'stage', ''), 'choices', case when ch <> '{}'::jsonb then ch end)); end if;
+      'client_id', nullif(public.lockedon_text(r, 'client_id', 200), ''), 'dnc', case when dnc then true end, 'stage', nullif(r->>'stage', ''), 'status', case when clash then nullif(st, '') end, 'choices', case when ch <> '{}'::jsonb then ch end)); end if;
   made := case when made ? 'filled' and made->'filled' = '{}'::jsonb then made - 'filled' else made end;
-  if made <> '{}'::jsonb then made := made || jsonb_build_object('at', now()); end if;
   if rec.id is null then
-    insert into public.lockedon_records (kind, lockedon_id, fields, status, stage, said_at, state, reason, asks, property_id, lead_id, contact_id, came, digest, run_id, made)
-    values ('property', lid, f, st, sg, p_said, case res when 'here' then 'matched' when 'new' then 'added' else res end, left(why, 400), asks, pid, l.id, cid, p_came, dg, p_run, made) returning * into rec;
+    insert into public.lockedon_records (kind, lockedon_id, fields, status, stage, said_at, state, reason, asks, property_id, lead_id, contact_id, came, digest, run_id)
+    values ('property', lid, f, st, sg, p_said, case res when 'here' then 'matched' when 'new' then 'added' else res end, left(why, 400), asks, pid, l.id, cid, p_came, dg, p_run) returning * into rec;
   else
-    update public.lockedon_records x set lockedon_id = case when x.lockedon_id like 'key:%' then lid else x.lockedon_id end, fields = f, status = st, stage = sg, said_at = greatest(x.said_at, p_said),
-        state = case res when 'here' then case when x.state = 'added' then 'added' else 'matched' end when 'new' then 'added' else res end, reason = left(why, 400), asks = b.asks,
-        property_id = coalesce(pid, x.property_id), lead_id = coalesce(l.id, x.lead_id), contact_id = coalesce(cid, x.contact_id), digest = dg, made = x.made || b.made,
-        run_id = case when p_settling then null when res = 'new' then p_run else x.run_id end
+    update public.lockedon_records x set lockedon_id = case when x.lockedon_id like 'key:%' then lid else x.lockedon_id end, fields = f, status = case when clash then x.status else st end, stage = case when clash then x.stage else sg end, said_at = greatest(x.said_at, p_said),
+        state = case res when 'here' then case when x.state = 'added' then 'added' else 'matched' end when 'new' then 'added' else res end, reason = left(why, 400), asks = b.asks, property_id = coalesce(pid, x.property_id),
+        lead_id = case when pid is distinct from x.property_id and pid is not null then l.id else coalesce(l.id, x.lead_id) end, contact_id = case when pid is distinct from x.property_id and pid is not null then cid else coalesce(cid, x.contact_id) end,
+        digest = case when p_settling then x.digest else dg end, run_id = case when p_settling then null else x.run_id end
      where x.id = rec.id returning * into rec;
   end if;
-  return jsonb_strip_nulls(jsonb_build_object('is', res, 'why', nullif(why, ''), 'asks', case when res = 'check' then asks end, 'record', rec.id, 'person', who->>'is', 'homes', case when made ? 'property' then jsonb_build_object('id', pid, 'k', k, 's', ks) end));
+  return jsonb_strip_nulls(jsonb_build_object('is', res, 'why', nullif(why, ''), 'asks', case when res = 'check' then asks end, 'record', rec.id, 'person', who->>'is', 'dnc', mark_, 'homes', case when made ? 'property' then jsonb_build_object('id', pid, 'k', k, 's', ks) end,
+    'entry', jsonb_build_object('record', rec.id, 'made', made, 'home', pid, 'lead', l.id, 'person', cid, 'after', public.lockedon_as_left(rec), 'was', case when was is not null then
+      case when was->>'state' = 'check' then was || jsonb_build_object('state', 'out', 'reason', 'Taken back out', 'asks', '[]'::jsonb, 'digest', '', 'fields', '{}'::jsonb) else was end end)));
 end $$;
 
 create function public.lockedon_take(p_rows jsonb, p_homes jsonb) returns void language plpgsql security definer set search_path = public as $$
@@ -453,8 +554,11 @@ begin
   for a in select distinct 'lw0-person:' || lower(public.lockedon_text(x, 'email', 200)) q from jsonb_array_elements(p_rows) x where public.lockedon_text(x, 'email', 200) <> '' order by q loop perform pg_advisory_xact_lock(hashtext(a)); end loop;
 end $$;
 
+create function public.lockedon_method_left(m public.crm_contact_methods) returns jsonb language sql immutable set search_path = public as $$
+  select jsonb_build_object('id', m.id, 'of', m.contact_id, 'value', m.value, 'label', m.label, 'main', m.is_primary, 'out', m.opted_out_at, 'got', m.got)
+$$;
 create function public.lockedon_run(p jsonb, p_run uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare rows_ jsonb := p->'rows'; w jsonb := coalesce(p->'words', '{}'::jsonb); x jsonb; r jsonb; hs jsonb; res jsonb := '[]'::jsonb; cn jsonb := '{"here":0,"new":0,"check":0,"out":0}'; said timestamptz; one text; s text;
+declare rows_ jsonb := p->'rows'; w jsonb := coalesce(p->'words', '{}'::jsonb); x jsonb; r jsonb; hs jsonb; res jsonb := '[]'::jsonb; cn jsonb := '{"here":0,"new":0,"check":0,"out":0}'; mk jsonb := '{"found":0,"carried":0,"waits":0,"asks":0,"kept":0,"none":0}'; es jsonb := '[]'::jsonb; said timestamptz; one text; s text;
 begin
   if jsonb_typeof(p) is distinct from 'object' or jsonb_typeof(rows_) is distinct from 'array' or jsonb_array_length(rows_) = 0 then raise exception 'There are no rows to look at'; end if;
   if jsonb_array_length(rows_) > 250 then raise exception 'That is too many rows at once. Bring in 250 at a time'; end if;   -- well inside the 8 seconds a call has
@@ -463,21 +567,30 @@ begin
   if said is null or said > now() + interval '1 day' then raise exception 'Say when the file was made'; end if;
   said := least(said, now());
   for x in select jsonb_array_elements(rows_) loop if jsonb_typeof(x) <> 'object' then raise exception 'A row could not be read'; end if; end loop;
+  perform set_config('app.lockedon_run', 'on', true);
   hs := public.lockedon_homes();
   perform public.lockedon_take(rows_, hs);
   hs := public.lockedon_homes();   -- again: another session may have added one while this waited
   for x in select jsonb_array_elements(rows_) loop
     s := w->>lower(public.lockedon_text(x, 'status', 100));
-    x := (x - 'choices' - 'stage') || jsonb_build_object('stage', s, 'dnc', lower(public.lockedon_text(x, 'dnc', 10)) in ('true', 'yes', 'y', '1') or x->'dnc' = 'true'::jsonb);
+    x := (x - array['choices', 'stage', 'ak']) || jsonb_build_object('stage', s, 'dnc', public.lockedon_marked(x, 'dnc'));
     foreach one in array array['appraisal_on', 'listed_on'] loop
       if x ? one then begin perform (x->>one)::date; if x->>one !~ '^\d{4}-\d{2}-\d{2}$' then x := x - one; end if; exception when others then x := x - one; end; end if;
     end loop;
     r := public.lockedon_property_put(x, said, hs, 'file', p_run, false);
     if r ? 'homes' then hs := jsonb_set(jsonb_set(hs, array['k', r->'homes'->>'k'], coalesce(hs->'k'->(r->'homes'->>'k'), '[]'::jsonb) || (r->'homes'->'id')), array['s', r->'homes'->>'s'], coalesce(hs->'s'->(r->'homes'->>'s'), '[]'::jsonb) || (r->'homes'->'id')); end if;
     cn := jsonb_set(cn, array[r->>'is'], to_jsonb((cn->>(r->>'is'))::int + 1));
-    res := res || (jsonb_build_object('n', x->'n') || (r - 'homes' - 'record' - 'asks'));
+    if x->'dnc' = 'true'::jsonb then mk := jsonb_set(jsonb_set(mk, '{found}', to_jsonb((mk->>'found')::int + 1)), array[coalesce(r->>'dnc', 'none')], to_jsonb((mk->>coalesce(r->>'dnc', 'none'))::int + 1)); end if;
+    if r ? 'entry' then es := es || (r->'entry'); end if;
+    res := res || (jsonb_build_object('n', x->'n') || (r - array['homes', 'record', 'asks', 'entry']));
   end loop;
-  return jsonb_build_object('rows', res, 'counts', cn, 'mark', md5((select string_agg(concat_ws(':', q->>'n', q->>'is', q->>'person', q->>'why'), '|' order by o) from jsonb_array_elements(res) with ordinality z(q, o))));
+  if jsonb_array_length(es) > 0 then
+    insert into public.lockedon_runs (id, at, rows, leads, made)
+    select p_run, now(), jsonb_array_length(rows_), count(*) filter (where q.e->'made' ? 'lead'),
+           jsonb_agg(case when q.e->'made'->'filled' ? 'methods' then jsonb_set(q.e, '{made,filled,methods}', (select coalesce(jsonb_agg(public.lockedon_method_left(m) order by m.id), '[]'::jsonb) from public.crm_contact_methods m where q.e->'made'->'filled'->'methods' ? m.id::text)) else q.e end order by q.o)
+      from jsonb_array_elements(es) with ordinality q(e, o);
+  end if;
+  return jsonb_build_object('rows', res, 'counts', cn, 'marks', mk, 'mark', md5((select string_agg(concat_ws(':', q->>'n', q->>'is', q->>'person', q->>'why', q->>'dnc'), '|' order by o) from jsonb_array_elements(res) with ordinality z(q, o))));
 end $$;
 create function public.agent_lockedon_check(p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
 declare r jsonb;
@@ -499,79 +612,107 @@ begin
   return r || jsonb_build_object('run', run);
 end $$;
 
-create function public.lockedon_touched(p_table regclass, p_id uuid, p_at timestamptz) returns boolean language plpgsql stable security definer set search_path = public as $$
+create function public.lockedon_touched(p_table regclass, p_id uuid, p_ok timestamptz[]) returns boolean language plpgsql stable security definer set search_path = public as $$
 declare c record; hit boolean; t uuid;
 begin
-  execute format('select exists (select 1 from %s x where x.id = $1 and coalesce((to_jsonb(x)->>''updated_at'')::timestamptz, ''-infinity'') <> $2)', p_table) into hit using p_id, p_at;
+  execute format('select exists (select 1 from %s x where x.id = $1 and coalesce((to_jsonb(x)->>''updated_at'')::timestamptz, ''-infinity'') <> all ($2))', p_table) into hit using p_id, p_ok;
   if hit then return true; end if;
   for c in select k.conrelid::regclass t, a.attname from pg_constraint k join pg_attribute a on a.attrelid = k.conrelid and a.attnum = k.conkey[1] where k.contype = 'f' and k.confrelid = p_table and k.conrelid <> 'public.lockedon_records'::regclass loop
-    execute format('select exists (select 1 from %s x where x.%I = $1 and coalesce(to_jsonb(x)->>''updated_at'', to_jsonb(x)->>''created_at'', to_jsonb(x)->>''at'', ''-infinity'')::timestamptz <> $2)', c.t, c.attname) into hit using p_id, p_at;
+    execute format('select exists (select 1 from %s x where x.%I = $1 and coalesce(to_jsonb(x)->>''updated_at'', to_jsonb(x)->>''created_at'', to_jsonb(x)->>''at'', ''-infinity'')::timestamptz <> all ($2))', c.t, c.attname) into hit using p_id, p_ok;
     if hit then return true; end if;
     if c.t = 'public.property_timelines'::regclass then
-      for t in select id from public.property_timelines where property_id = p_id loop if public.lockedon_touched('public.property_timelines', t, p_at) then return true; end if; end loop;
+      for t in select id from public.property_timelines where property_id = p_id loop if public.lockedon_touched('public.property_timelines', t, p_ok) then return true; end if; end loop;
     end if;
   end loop;
   return false;
 end $$;
+create function public.lockedon_hold(p_table regclass, p_id uuid, p_ok timestamptz[], p_later timestamptz[], p_where text) returns void language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.lockedon_touched(p_table, p_id, p_ok) then return; end if;
+  if not public.lockedon_touched(p_table, p_id, p_ok || p_later) then raise exception 'A later import has added % too. Undo that one first', p_where; end if;
+  raise exception 'Something has been added % since, so this import stays', p_where;
+end $$;
 
 create function public.agent_lockedon_undo(p_run uuid) returns jsonb language plpgsql security definer set search_path = public as $$
-declare x public.lockedon_records; at_ timestamptz; leads_ uuid[] := '{}'; people_ uuid[] := '{}'; homes_ uuid[] := '{}'; u uuid; m jsonb; mt public.crm_contact_methods; n int := 0; b jsonb;
+declare rn public.lockedon_runs; e jsonb; m jsonb; q jsonb; ok_ timestamptz[]; later timestamptz[]; leads_ uuid[]; people_ uuid[]; homes_ uuid[]; u uuid; cid uuid; lid uuid; mt public.crm_contact_methods; x public.lockedon_records; w public.lockedon_records; b jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   perform pg_advisory_xact_lock(hashtext('lockedon'));
-  if not exists (select 1 from public.lockedon_records where run_id = p_run) then raise exception 'That import is not there now'; end if;
-  perform 1 from public.leads l where l.id in (select q.lead_id from public.lockedon_records q where q.run_id = p_run) order by l.id for update;
-  perform 1 from public.crm_contacts c where c.id::text in (select q.made->>'contact' from public.lockedon_records q where q.run_id = p_run) order by c.id for update;
-  perform 1 from public.properties c where c.id::text in (select q.made->>'property' from public.lockedon_records q where q.run_id = p_run) order by c.id for update;
-  for x in select * from public.lockedon_records where run_id = p_run order by created_at, id for update loop
-    n := n + 1; at_ := (x.made->>'at')::timestamptz; if at_ is null then continue; end if;
-    if x.made ? 'lead' then u := (x.made->>'lead')::uuid; leads_ := leads_ || u; if public.lockedon_touched('public.leads', u, at_) then raise exception 'Something has been added at % since, so this import stays', (select place from public.leads where id = u); end if; end if;
-    if x.made ? 'contact' then u := (x.made->>'contact')::uuid; people_ := people_ || u; if public.lockedon_touched('public.crm_contacts', u, at_) then raise exception 'Something has been added to % since, so this import stays', public.lockedon_name(u); end if; end if;
-    if x.made ? 'person_on_lead' and exists (select 1 from public.leads l where l.id = x.lead_id and l.updated_at <> at_) then raise exception 'Something has been added at % since, so this import stays', (select place from public.leads where id = x.lead_id); end if;
-    if x.made ? 'property' then u := (x.made->>'property')::uuid; homes_ := homes_ || u; if public.lockedon_touched('public.properties', u, at_) then raise exception 'Something has been added at % since, so this import stays', (select address from public.properties where id = u); end if; end if;
-  end loop;
-  for x in select * from public.lockedon_records where run_id = p_run order by created_at, id loop
-    at_ := (x.made->>'at')::timestamptz; if at_ is null then continue; end if;
-    if x.made ? 'person_on_lead' and x.lead_id is not null then   -- a lead that was here before: the person comes off it again
-      u := (x.made->>'person_on_lead')::uuid;
-      delete from public.person_links where source = 'lead_person' and source_id in (select id from public.lead_people where lead_id = x.lead_id and contact_id = u and created_at = at_);
-      delete from public.lead_people where lead_id = x.lead_id and contact_id = u and created_at = at_;
-      delete from public.person_links where source = 'lead' and source_id = x.lead_id and contact_id = u and created_at = at_;
-      update public.leads set contact_id = null, connected_at = null where id = x.lead_id and contact_id = u and not exists (select 1 from public.lead_people lp where lp.lead_id = x.lead_id and lp.contact_id = u);
-      delete from public.crm_property_links where contact_id = u and property_id = x.property_id and role = 'owner' and source = 'lead' and created_at = at_;
-    end if;
-    if x.made ? 'stamp' then update public.leads set lockedon_added_at = null where id = x.lead_id and lockedon_added_at = at_; end if;
-    m := x.made->'filled';
-    if m is not null and x.contact_id is not null and not x.contact_id = any (people_) then
-      perform public.contact_take(x.contact_id, false);
-      if m ? 'client_id' then update public.crm_contacts set lockedon_client_id = null where id = x.contact_id and lockedon_client_id = m->>'client_id'; end if;
-      if m ? 'name' then b := public.contact_change_state(x.contact_id, 'names', null); update public.crm_contacts set display_name = '' where id = x.contact_id and display_name = m->>'name';
-        if found then perform public.contact_change_put(x.contact_id, 'names', null, 'LockedOn import undone', b, public.contact_change_state(x.contact_id, 'names', null)); end if; end if;
-      for u in select q::uuid from jsonb_array_elements_text(coalesce(m->'methods', '[]'::jsonb)) q loop
-        select * into mt from public.crm_contact_methods where id = u and contact_id = x.contact_id and created_at = at_ and got = 'found';
-        if mt.id is not null then
-          delete from public.crm_contact_methods where id = mt.id;
-          perform public.contact_change_put(x.contact_id, 'method_remove', mt.id, 'LockedOn import undone: removed ' || public.contact_lbl(mt.value), to_jsonb(mt), '{}'::jsonb);
-        end if;
+  select * into rn from public.lockedon_runs where id = p_run for update;
+  if rn.id is null or rn.undone_at is not null then raise exception 'That import is not there now'; end if;
+  perform set_config('app.lockedon_run', 'on', true);
+  leads_ := array(select distinct (z->'made'->>'lead')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'lead');
+  people_ := array(select distinct (z->'made'->>'contact')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'contact');
+  homes_ := array(select distinct (z->'made'->>'property')::uuid from jsonb_array_elements(rn.made) z where z->'made' ? 'property');
+  perform 1 from public.leads l where l.id = any (leads_) or l.id in (select (z->>'lead')::uuid from jsonb_array_elements(rn.made) z) order by l.id for update;
+  perform 1 from public.crm_contacts c where c.id = any (people_) order by c.id for update;
+  perform 1 from public.properties c where c.id = any (homes_) order by c.id for update;
+  ok_ := rn.at || array(select r.at from public.lockedon_runs r where r.undone_at is not null) || array(select r.undone_at from public.lockedon_runs r where r.undone_at is not null);
+  later := array(select r.at from public.lockedon_runs r where r.undone_at is null and r.id <> rn.id);
+  foreach u in array leads_ loop perform public.lockedon_hold('public.leads', u, ok_, later, 'at ' || coalesce((select place from public.leads where id = u), 'a lead')); end loop;
+  foreach u in array people_ loop perform public.lockedon_hold('public.crm_contacts', u, ok_, later, 'to ' || coalesce(public.lockedon_name(u), 'someone')); end loop;
+  foreach u in array homes_ loop perform public.lockedon_hold('public.properties', u, ok_, later, 'at ' || coalesce((select address from public.properties where id = u), 'a home')); end loop;
+  for e in select z from jsonb_array_elements(rn.made) z loop
+    m := e->'made'; cid := (e->>'person')::uuid;
+    if m ? 'person_on_lead' and exists (select 1 from public.leads l where l.id = (e->>'lead')::uuid and l.updated_at <> all (ok_)) then
+      raise exception '%', case when exists (select 1 from public.leads l where l.id = (e->>'lead')::uuid and l.updated_at <> all (ok_ || later)) then 'Something has been added at ' || (select place from public.leads where id = (e->>'lead')::uuid) || ' since, so this import stays'
+        else 'A later import has added at ' || (select place from public.leads where id = (e->>'lead')::uuid) || ' too. Undo that one first' end; end if;
+    if m ? 'filled' and not cid = any (people_) then
+      perform public.contact_take(cid, false);
+      for q in select z from jsonb_array_elements(coalesce(m->'filled'->'methods', '[]'::jsonb)) z loop
+        select * into mt from public.crm_contact_methods y where y.id = (q->>'id')::uuid;
+        if mt.id is not null and public.lockedon_method_left(mt) <> q then raise exception 'What this import filled on % has been changed since, so this import stays', public.lockedon_name(cid); end if;
       end loop;
+    end if;
+  end loop;
+  for e in select z from jsonb_array_elements(rn.made) with ordinality y(z, o) order by o desc loop
+    m := e->'made'; lid := (e->>'lead')::uuid; cid := (e->>'person')::uuid;
+    if m ? 'person_on_lead' then   -- a lead that was here before: the person comes off it again
+      u := (m->>'person_on_lead')::uuid;
+      delete from public.person_links where source = 'lead_person' and source_id in (select id from public.lead_people where lead_id = lid and contact_id = u and created_at = rn.at);
+      delete from public.lead_people where lead_id = lid and contact_id = u and created_at = rn.at;
+      delete from public.person_links where source = 'lead' and source_id = lid and contact_id = u and created_at = rn.at;
+      update public.leads set contact_id = null, connected_at = null where id = lid and contact_id = u and not exists (select 1 from public.lead_people lp where lp.lead_id = lid and lp.contact_id = u);
+      delete from public.crm_property_links where contact_id = u and property_id = (e->>'home')::uuid and role = 'owner' and source = 'lead' and created_at = rn.at;
+    end if;
+    if m ? 'stamp' then update public.leads set lockedon_added_at = null where id = lid and lockedon_added_at = rn.at; end if;
+    if m ? 'filled' and not cid = any (people_) then
+      m := m->'filled';
+      if m ? 'client_id' then update public.crm_contacts set lockedon_client_id = null where id = cid and lockedon_client_id = m->>'client_id'; end if;
+      if m ? 'name' then b := public.contact_change_state(cid, 'names', null); update public.crm_contacts set display_name = '' where id = cid and display_name = m->>'name';
+        if found and not public.lockedon_just_made(cid) then perform public.contact_change_put(cid, 'names', null, 'LockedOn import undone', b, public.contact_change_state(cid, 'names', null)); end if; end if;
+      for q in select z from jsonb_array_elements(coalesce(m->'methods', '[]'::jsonb)) z loop
+        delete from public.crm_contact_methods where id = (q->>'id')::uuid and contact_id = cid returning * into mt;
+        if mt.id is not null and not public.lockedon_just_made(cid) then perform public.contact_change_put(cid, 'method_remove', mt.id, 'LockedOn import undone: removed ' || public.contact_lbl(mt.value), to_jsonb(mt), '{}'::jsonb); end if;
+      end loop;
+    end if;
+    if e->'made' ? 'lead' then delete from public.crm_property_links where property_id = (e->>'home')::uuid and source = 'lead' and role = 'owner' and created_at = rn.at; end if;
+    select * into x from public.lockedon_records where id = (e->>'record')::uuid for update;
+    if x.id is not null then
+      select * into w from jsonb_populate_record(null::public.lockedon_records, case when jsonb_typeof(e->'was') = 'object' then e->'was' else '{}'::jsonb end);
+      if w.id is not null and public.lockedon_as_left(x) = e->>'after' and not exists (select 1 from public.lockedon_runs r where r.id = w.run_id and r.undone_at is not null) then
+        update public.lockedon_records set lockedon_id = w.lockedon_id, fields = w.fields, status = w.status, stage = w.stage, said_at = w.said_at, state = w.state, reason = w.reason, asks = w.asks, digest = w.digest, run_id = w.run_id,
+          property_id = (select p.id from public.properties p where p.id = w.property_id), lead_id = (select l.id from public.leads l where l.id = w.lead_id), contact_id = (select c.id from public.crm_contacts c where c.id = w.contact_id) where id = x.id;
+      elsif (w.id is null and x.run_id = rn.id and not exists (select 1 from public.lockedon_runs r where r.undone_at is null and r.id <> rn.id and r.made @> jsonb_build_array(jsonb_build_object('record', x.id))))
+         or (w.id is not null and public.lockedon_as_left(x) = e->>'after') then delete from public.lockedon_records where id = x.id; end if;
     end if;
   end loop;
   delete from public.person_links where source = 'lead' and source_id = any (leads_);
   delete from public.person_links where source = 'lead_person' and source_id in (select id from public.lead_people where lead_id = any (leads_));
   delete from public.lead_people where lead_id = any (leads_);
-  delete from public.crm_property_links l using public.lockedon_records r where r.run_id = p_run and r.made ? 'lead' and l.property_id = r.property_id and l.source = 'lead' and l.role = 'owner' and l.created_at = (r.made->>'at')::timestamptz;
-  delete from public.lockedon_records where run_id = p_run;
+  perform public.lockedon_client_put(jsonb_build_object('client_id', c.lockedon_client_id), c.lockedon_client_id, true, '{"is":"none"}', rn.at, 'file') from public.crm_contacts c where c.id = any (people_) and c.status = 'do_not_contact' and c.lockedon_client_id is not null;
   delete from public.leads where id = any (leads_);
   delete from public.crm_contacts where id = any (people_);
   delete from public.properties where id = any (homes_);
-  return jsonb_build_object('undone', n, 'leads', cardinality(leads_), 'people', cardinality(people_), 'homes', cardinality(homes_));
+  update public.lockedon_runs set undone_at = now(), made = '[]'::jsonb where id = rn.id;
+  return jsonb_build_object('undone', rn.rows, 'leads', cardinality(leads_), 'people', cardinality(people_), 'homes', cardinality(homes_));
 end $$;
 
 create function public.agent_lockedon() returns jsonb language plpgsql stable security definer set search_path = public as $$
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return jsonb_build_object(
-    'checks', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'kind', x.kind, 'status', x.status, 'stage', x.stage, 'reason', x.reason, 'said_at', x.said_at, 'came', x.came, 'fields', x.fields - 'choices', 'lead_id', x.lead_id, 'property_id', x.property_id,
+    'checks', (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'kind', x.kind, 'status', coalesce(x.fields->>'status', x.status), 'stage', x.stage, 'reason', x.reason, 'said_at', x.said_at, 'came', x.came, 'fields', x.fields - array['choices', 'ak', 'status'], 'lead_id', x.lead_id, 'property_id', x.property_id,
         'asks', (select coalesce(jsonb_agg(a || jsonb_build_object('options', case a->>'ask'
             when 'person' then (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'label', public.lockedon_name(c.id)) order by c.created_at, c.id), '[]'::jsonb) from public.crm_contacts c where a->'options' ? c.id::text and c.archived_at is null)
             when 'property' then (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'label', p.address) order by p.created_at, p.id), '[]'::jsonb) from public.properties p where a->'options' ? p.id::text)
@@ -579,11 +720,11 @@ begin
       from (select * from public.lockedon_records where state = 'check' order by said_at desc, created_at, id limit 200) x),
     'waiting', (select count(*) from public.lockedon_records where state = 'check'),
     'words', (select coalesce(jsonb_object_agg(q.w, q.stage), '{}'::jsonb) from (select distinct on (lower(x.status)) lower(x.status) w, x.stage from public.lockedon_records x where x.kind = 'property' and x.stage is not null and not public.lockedon_never(x.status) order by lower(x.status), x.updated_at desc, x.id) q),
-    'runs', (select coalesce(jsonb_agg(jsonb_build_object('run', q.run_id, 'at', q.at, 'rows', q.n, 'made', q.made) order by q.at desc), '[]'::jsonb) from (select x.run_id, min(x.created_at) at, count(*) n, count(*) filter (where x.made ? 'lead') made from public.lockedon_records x where x.run_id is not null group by x.run_id order by 2 desc limit 5) q));
+    'runs', (select coalesce(jsonb_agg(jsonb_build_object('run', q.id, 'at', q.at, 'rows', q.rows, 'made', q.leads) order by q.at desc, q.id), '[]'::jsonb) from (select r.id, r.at, r.rows, r.leads from public.lockedon_runs r where r.undone_at is null order by r.at desc, r.id limit 5) q));
 end $$;
 
 create function public.agent_lockedon_settle(p_id uuid, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare x public.lockedon_records; ch jsonb; r jsonb; hs jsonb; k text; v text; cid uuid;
+declare x public.lockedon_records; ch jsonb; r jsonb; hs jsonb; k text; v text; cid uuid; dnc boolean; out_ boolean;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   if jsonb_typeof(p) is distinct from 'object' then raise exception 'Nothing to save'; end if;
@@ -591,15 +732,16 @@ begin
   select * into x from public.lockedon_records where id = p_id for update;
   if x.id is null or x.state <> 'check' then raise exception 'That one is settled already'; end if;
   if coalesce(public.contact_bool(p, 'out'), false) or coalesce(public.contact_bool(p, 'seen'), false) then
-    if coalesce((x.fields->>'dnc')::boolean, false) then r := public.lockedon_person_is(x.fields, x.lead_id); if r->>'is' = 'known' then perform public.lockedon_no_contact((r->>'id')::uuid); end if; end if;
-    update public.lockedon_records set state = case when coalesce(public.contact_bool(p, 'out'), false) then 'out' else 'matched' end, reason = case when coalesce(public.contact_bool(p, 'out'), false) then 'You left this out' else 'You have seen this' end, asks = '[]'::jsonb,
-      fields = x.fields - array['name', 'email', 'phone', 'client_id', 'address', 'dnc', 'choices', 'stage'], run_id = null where id = x.id;
+    dnc := coalesce(x.fields->>'dnc' = 'true', false); out_ := coalesce(public.contact_bool(p, 'out'), false);
+    if dnc then r := public.lockedon_mark(x.fields, x.lead_id); if x.kind = 'property' and r->>'is' <> 'known' then perform public.lockedon_mark_keep(x.fields - 'choices', r, x.said_at, x.came); end if; end if;
+    update public.lockedon_records set state = case when out_ and not (x.property_id is not null and x.asks @> '[{"ask":"property"}]') then 'out' else 'matched' end, reason = case when out_ then 'You left this out' else 'You have seen this' end, asks = '[]'::jsonb,
+      fields = case when x.kind = 'client' then case when dnc then '{"dnc":true,"left":true}'::jsonb else '{"left":true}'::jsonb end else x.fields - array['name', 'email', 'phone', 'client_id', 'address', 'dnc', 'choices', 'stage', 'status', 'ak'] end, run_id = null where id = x.id;
     return jsonb_build_object('is', case when coalesce(public.contact_bool(p, 'out'), false) then 'out' else 'here' end);
   end if;
   if x.kind = 'client' and p ? 'person' then
     select c.id into cid from public.crm_contacts c where c.id::text = p->>'person' and c.archived_at is null; if cid is null then raise exception 'That person is not on record now'; end if;
-    perform public.lockedon_person_fill(cid, x.fields); if coalesce((x.fields->>'dnc')::boolean, false) then perform public.lockedon_no_contact(cid); end if;
-    update public.lockedon_records set state = 'matched', reason = '', asks = '[]'::jsonb, contact_id = cid, fields = '{}'::jsonb where id = x.id;
+    perform public.lockedon_person_fill(cid, x.fields);   -- (and the mark, when it has one)
+    update public.lockedon_records set state = 'matched', reason = '', asks = '[]'::jsonb, contact_id = cid, fields = case when x.fields->>'dnc' = 'true' then '{"dnc":true}'::jsonb else '{}'::jsonb end where id = x.id;
     return jsonb_build_object('is', 'here', 'left', (select count(*) from public.lockedon_records where state = 'check'));
   end if;
   if x.kind <> 'property' then raise exception 'Leave that one out, or put it in by hand'; end if;
@@ -613,18 +755,18 @@ begin
     end if;
   end loop;
   if ch->>'stage' = 'out' then return public.agent_lockedon_settle(p_id, '{"out":true}'); end if;
-  r := x.fields || jsonb_build_object('id', x.lockedon_id, 'status', x.status, 'choices', ch);
+  r := x.fields || jsonb_build_object('id', x.lockedon_id, 'status', coalesce(x.fields->>'status', x.status), 'choices', ch);
   hs := public.lockedon_homes();
   perform public.lockedon_take(jsonb_build_array(r || case when ch ? 'address' then jsonb_build_object('address', ch->>'address') else '{}'::jsonb end), hs);
   hs := public.lockedon_homes();
   r := public.lockedon_property_put(r, x.said_at, hs, x.came, x.run_id, true);
-  return (r - 'homes') || jsonb_build_object('left', (select count(*) from public.lockedon_records where state = 'check'), 'lead_id', (select lead_id from public.lockedon_records where id = p_id));
+  return (r - array['homes', 'entry']) || jsonb_build_object('left', (select count(*) from public.lockedon_records where state = 'check'), 'lead_id', (select lead_id from public.lockedon_records where id = p_id));
 end $$;
 
 insert into public.app_secrets (name, value) values ('lockedon_feed', encode(extensions.gen_random_bytes(32), 'hex')) on conflict (name) do nothing;
 
 create function public.lockedon_feed(p_secret text, p jsonb) returns jsonb language plpgsql security definer set search_path = public as $$
-declare ty text := p->>'type'; lid text := public.lockedon_text(p, 'id', 200); said timestamptz; hs jsonb; r jsonb; who jsonb; rec public.lockedon_records; cid uuid; pid uuid; d date; ad text; k text; dnc boolean := coalesce((p->>'dnc')::boolean, false); lk uuid; ob jsonb; nb jsonb; x uuid[]; dg text;
+declare ty text := p->>'type'; lid text := public.lockedon_text(p, 'id', 200); said timestamptz; hs jsonb; r jsonb; who jsonb; rec public.lockedon_records; cid uuid; pid uuid; d date; ad text; k text; hk text; dnc boolean := public.lockedon_marked(p, 'dnc'); gone boolean := public.lockedon_marked(p, 'deleted'); clash boolean := false; mk text; lk uuid; ob jsonb; nb jsonb; x uuid[]; dg text;
 begin
   if coalesce(p_secret, '') = '' or sha256(convert_to(p_secret, 'UTF8')) is distinct from (select sha256(convert_to(s.value, 'UTF8')) from public.app_secrets s where s.name = 'lockedon_feed') then return '{"refused":"secret"}'; end if;
   if ty not in ('property', 'client', 'inspection') or lid = '' then return '{"refused":"fields"}'; end if;
@@ -637,7 +779,8 @@ begin
   select * into rec from public.lockedon_records where kind = ty and lockedon_id = lid for update;
 
   if ty = 'property' then
-    if coalesce((p->>'deleted')::boolean, false) then
+    if gone then
+      if dnc then who := public.lockedon_mark(p - 'choices', rec.lead_id); if who->>'is' <> 'known' then perform public.lockedon_mark_keep(p - 'choices', who, said, 'feed'); end if; end if;
       if rec.id is null or rec.said_at > said or rec.state = 'out' then return '{"is":"out"}'; end if;
       if rec.lead_id is not null and exists (select 1 from public.leads l where l.id = rec.lead_id and l.status = 'open' and l.became_file_at is null) then
         update public.lockedon_records set state = 'check', reason = 'LockedOn has deleted this property, and your lead here is still open', asks = '[{"ask":"seen"}]', said_at = said, digest = 'deleted' where id = rec.id and digest <> 'deleted';
@@ -645,37 +788,38 @@ begin
       update public.lockedon_records set state = 'out', reason = 'Deleted in LockedOn', asks = '[]', fields = '{}', said_at = said, digest = 'deleted' where id = rec.id;
       return '{"is":"out"}';
     end if;
-    r := p - array['choices', 'stage', 'type', 'said_at', 'deleted'];
+    r := p - array['choices', 'stage', 'type', 'said_at', 'deleted', 'ak'];
     r := public.lockedon_property_put(r || jsonb_build_object('stage', public.lockedon_word_stage(p->>'status')), said, hs, 'feed', null, false);
     return jsonb_build_object('is', r->>'is');
   end if;
 
   if ty = 'client' then
-    dg := md5(concat_ws('|', p->>'name', p->>'email', p->>'phone', dnc));
-    if rec.id is not null and rec.said_at > said and not dnc then return '{"is":"here","old":true}'; end if;
-    if rec.id is not null and rec.digest = dg and rec.state <> 'out' then return '{"is":"here","same":true}'; end if;
-    if coalesce((p->>'deleted')::boolean, false) then return '{"is":"out"}'; end if;
-    who := public.lockedon_person_is((p - 'choices') || jsonb_build_object('client_id', lid), null);
-    if who->>'is' = 'known' then
-      cid := (who->>'id')::uuid; r := public.lockedon_person_fill(cid, p || jsonb_build_object('client_id', lid)); if dnc then perform public.lockedon_no_contact(cid); end if;
+    ob := (p - 'choices') || jsonb_build_object('client_id', lid); dg := public.lockedon_details(ob) || case when dnc or coalesce(rec.fields->>'dnc' = 'true', false) then '!' else '' end;
+    who := case when dnc or public.lockedon_flagged(lid) then public.lockedon_mark(ob, null) else public.lockedon_person_is(ob, null) end;
+    if gone or (rec.id is not null and rec.said_at > said) then
+      if dnc and who->>'is' <> 'known' then
+        if gone or rec.state = 'out' then perform public.lockedon_mark_keep(ob, who, said, 'feed'); else update public.lockedon_records set fields = fields || '{"dnc":true}' where id = rec.id; end if; end if;
+      return case when gone then '{"is":"out"}' else '{"is":"here","old":true}' end::jsonb;
     end if;
-    insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, reason, asks, contact_id, came, digest)
-    values ('client', lid, case when who->>'is' = 'check' then jsonb_strip_nulls(jsonb_build_object('name', nullif(public.lockedon_text(p, 'name', 200), ''), 'email', nullif(public.lockedon_text(p, 'email', 200), ''), 'phone', nullif(public.lockedon_text(p, 'phone', 40), ''), 'client_id', lid, 'dnc', case when dnc then true end)) else '{}'::jsonb end,
-      said, case who->>'is' when 'known' then 'matched' when 'check' then 'check' else 'out' end, left(case who->>'is' when 'known' then '' when 'check' then who->>'why' else 'Not in the portal' end, 400),
-      case when who->>'is' = 'check' then jsonb_build_array(jsonb_build_object('ask', 'person', 'options', coalesce(who->'options', '[]'::jsonb))) else '[]'::jsonb end, cid, 'feed', dg)
-    on conflict (kind, lockedon_id) do update set fields = excluded.fields, said_at = greatest(q.said_at, excluded.said_at), state = excluded.state, reason = excluded.reason, asks = excluded.asks, contact_id = coalesce(excluded.contact_id, q.contact_id), digest = excluded.digest;
-    return jsonb_build_object('is', case who->>'is' when 'known' then 'here' when 'check' then 'check' else 'out' end);
+    if rec.id is not null and rec.digest = dg and (rec.state <> 'out' or rec.fields->>'left' = 'true') then return '{"is":"here","same":true}'; end if;
+    if who->>'is' = 'known' then perform public.lockedon_person_fill((who->>'id')::uuid, ob); end if;
+    mk := public.lockedon_client_put(ob, lid, dnc, who, said, 'feed');
+    return jsonb_build_object('is', case mk when 'known' then 'here' when 'check' then 'check' else 'out' end);
   end if;
 
-  if coalesce((p->>'deleted')::boolean, false) then return '{"is":"out"}'; end if;
-  who := public.lockedon_person_is(p - 'choices', null);
-  if who->>'is' <> 'known' then return '{"is":"dropped"}'; end if;
+  ob := p - 'choices'; dnc := dnc or public.lockedon_flagged(public.lockedon_text(p, 'client_id', 200));
+  who := case when dnc then public.lockedon_mark(ob, null) else public.lockedon_person_is(ob, null) end;
+  if dnc and who->>'is' <> 'known' then mk := public.lockedon_mark_keep(ob, who, said, 'feed'); end if;
+  if gone then return '{"is":"out"}'; end if;
+  if who->>'is' <> 'known' then return jsonb_build_object('is', case when mk = 'asks' then 'check' else 'dropped' end); end if;
   cid := (who->>'id')::uuid; ad := public.lead_addr(public.lockedon_text(p, 'address', 300)); k := public.map_key(ad);
   begin d := (p->>'on')::date; exception when others then d := null; end;
   if d is null or d > (now() at time zone 'Pacific/Auckland')::date then return '{"refused":"on"}'; end if;
   if rec.id is not null and (rec.said_at > said or rec.digest = md5(concat_ws('|', cid, d, ad, p->>'property_id'))) then return '{"is":"here","same":true}'; end if;
-  select q.property_id into pid from public.lockedon_records q where q.kind = 'property' and q.lockedon_id = public.lockedon_text(p, 'property_id', 200) and q.property_id is not null;
-  if pid is null and k is not null then
+  select q.property_id, public.map_key(h.address), not coalesce(ad = '' or k = public.map_key(h.address) or (q.state <> 'check' and q.fields->>'ak' = md5(coalesce(k, lower(ad)))), false) or q.asks @> '[{"ask":"property"}]' into pid, hk, clash
+    from public.lockedon_records q join public.properties h on h.id = q.property_id where q.kind = 'property' and q.lockedon_id = public.lockedon_text(p, 'property_id', 200);
+  clash := coalesce(clash, false); if clash then pid := null; end if;
+  if pid is null and not clash and k is not null then
     x := array(select i::uuid from jsonb_array_elements_text(coalesce(hs->'k'->k, '[]'::jsonb)) i);
     if cardinality(x) = 1 then pid := x[1]; end if;
     if cardinality(x) = 0 and not (coalesce(hs->'s', '{}'::jsonb) ? public.map_key_street(ad)) and coalesce((public.appraisal_addr_parts(public.sales_addr_fold(ad))->>'known')::boolean, false) then select z.property_id into pid from public.lead_property_for(ad) z; end if;
@@ -690,7 +834,6 @@ begin
     nb := public.contact_own_state(lk);
     if nb is distinct from coalesce(ob, '{}'::jsonb) then
       perform public.contact_change_put(cid, 'interest_add', lk, 'Open home, from LockedOn: ' || public.contact_lbl((select address from public.properties where id = pid)) || ' (' || public.contact_day(d) || ')', coalesce(ob, '{}'::jsonb), nb); end if;
-    if dnc then perform public.lockedon_no_contact(cid); end if;
   end if;
   insert into public.lockedon_records as q (kind, lockedon_id, fields, said_at, state, reason, asks, property_id, contact_id, came, digest)
   values ('inspection', lid, jsonb_strip_nulls(jsonb_build_object('on', d, 'address', case when pid is null then nullif(ad, '') end)), said, case when pid is null then 'check' else 'matched' end, case when pid is null then 'An open home visit by ' || left(public.lockedon_name(cid), 80) || ', at a home that could not be placed for certain' else '' end,
@@ -700,7 +843,7 @@ begin
 end $$;
 
 create function public.agent_pipeline(p_near uuid default null) returns jsonb language plpgsql stable security definer set search_path = public as $$
-declare hs jsonb; ls jsonb; nr jsonb; ks text[]; t text;
+declare hs jsonb; ls jsonb; nr jsonb; ks text[]; t text; ss jsonb; st jsonb;
 begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   with h as (select p.*, exists (select 1 from public.agreements g where g.property_id = p.id and g.status = 'countersigned') cs from public.properties p
@@ -734,7 +877,12 @@ begin
   end if;
   ks := array(select distinct q.k from (select x->>'key' k from jsonb_array_elements(hs) x union all select v->>'key' from jsonb_each(ls) e(i, v) union all select nr->>'key') q where q.k is not null);
   select s.value into t from public.app_secrets s where s.name = 'map_tiles';
-  return jsonb_build_object('homes', hs, 'leads', ls, 'near', nr, 'points', (select coalesce(jsonb_object_agg(m.addr_key, public.map_point_json(m)), '{}'::jsonb) from public.map_points m where m.addr_key = any (ks)), 'tiles', t,
+  select coalesce(jsonb_agg(q.s order by q.s), '[]'::jsonb) into ss from (select btrim(m.suburb) s from public.market_sales m union select btrim(u) from public.suburb_groups g cross join lateral unnest(g.suburbs) u) q where q.s <> '';
+  select coalesce(jsonb_agg(distinct a.k), '[]'::jsonb) into st
+    from (select public.map_key(z.d) k, regexp_replace(public.map_key_street(z.d), '^\S+ ', '') s from (select x->>'address' d from jsonb_array_elements(hs) x union select nr->>'address'
+            union select coalesce(nullif(p.address, ''), l.place) from public.leads l left join public.properties p on p.id = l.property_id where l.kind = 'seller' and l.status = 'open' and l.became_file_at is null) z) a
+    join (select distinct regexp_replace(split_part(m.addr_key, '|', 1), '^\S+ ', '') s from public.market_sales m where m.addr_key like '%|%') b on b.s = a.s where a.k is not null;
+  return jsonb_build_object('homes', hs, 'leads', ls, 'near', nr, 'points', (select coalesce(jsonb_object_agg(m.addr_key, public.map_point_json(m)), '{}'::jsonb) from public.map_points m where m.addr_key = any (ks)), 'tiles', t, 'suburbs', ss, 'streets', st,
     'waiting', (select count(*) from public.lockedon_records where state = 'check'));
 end $$;
 
@@ -742,10 +890,12 @@ revoke all on function public.agent_pipeline(uuid), public.agent_map_point(jsonb
 grant execute on function public.agent_pipeline(uuid), public.agent_map_point(jsonb), public.agent_lockedon(), public.agent_lockedon_check(jsonb), public.agent_lockedon_import(jsonb), public.agent_lockedon_undo(uuid), public.agent_lockedon_settle(uuid, jsonb) to authenticated;
 revoke all on function public.lockedon_feed(text, jsonb) from public, anon, authenticated;
 grant execute on function public.lockedon_feed(text, jsonb) to service_role;
-revoke all on function public.map_key(text), public.map_key_street(text), public.map_point_put(text, text, double precision, double precision, text, text, jsonb), public.map_point_json(public.map_points), public.map_point_from_lookup(),
+revoke all on function public.map_key(text), public.map_key_street(text), public.map_point_put(text, text, double precision, double precision, text, text, jsonb), public.map_point_json(public.map_points), public.map_same_house(text, text), public.map_point_from_lookup(),
   public.lockedon_never(text), public.lockedon_text(jsonb, text, int), public.lockedon_word_stage(text), public.lockedon_name(uuid), public.lockedon_just_made(uuid), public.lockedon_homes(), public.lockedon_person_is(jsonb, uuid), public.lockedon_no_contact(uuid),
   public.lockedon_person_fill(uuid, jsonb), public.lockedon_person_make(jsonb), public.lockedon_lead_person(uuid, uuid, text), public.lockedon_property_put(jsonb, timestamptz, jsonb, text, uuid, boolean), public.lockedon_take(jsonb, jsonb),
-  public.lockedon_run(jsonb, uuid), public.lockedon_touched(regclass, uuid, timestamptz) from public, anon, authenticated;$mig$;
+  public.lockedon_run(jsonb, uuid), public.lockedon_touched(regclass, uuid, timestamptz[]), public.lockedon_hold(regclass, uuid, timestamptz[], timestamptz[], text), public.lockedon_marked(jsonb, text), public.lockedon_flagged(text), public.lockedon_details(jsonb),
+  public.lockedon_held(jsonb), public.lockedon_client_put(jsonb, text, boolean, jsonb, timestamptz, text), public.lockedon_mark_key(jsonb), public.lockedon_mark(jsonb, uuid), public.lockedon_mark_done(jsonb, uuid), public.lockedon_mark_keep(jsonb, jsonb, timestamptz, text),
+  public.lockedon_as_left(public.lockedon_records), public.lockedon_method_left(public.crm_contact_methods) from public, anon, authenticated;$mig$;
 
   -- ── applying 082 changes nothing already here ──
   foreach t in array array['properties', 'leads', 'crm_contacts', 'crm_contact_methods', 'crm_property_links', 'council_lookups', 'property_timelines', 'agreements', 'signatures', 'person_links'] loop
@@ -757,7 +907,7 @@ revoke all on function public.map_key(text), public.map_key_street(text), public
   out := out || 'the functions 082 makes are the ones named: ' || ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_ || 'lockedon_feed'::text)) = cardinality(tims || inner_) + 1) || '; ';
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal and tgname not in ('map_point_from_lookup', 'touch_map_points', 'touch_lockedon_records');
   out := out || 'no other trigger changed: ' || (x = trg_before) || '; ';
-  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into x from pg_policies q where q.tablename not in ('map_points', 'lockedon_records');
+  select md5(coalesce(string_agg(to_jsonb(q)::text, '|' order by q.schemaname, q.tablename, q.policyname), '')) into x from pg_policies q where q.tablename not in ('map_points', 'lockedon_records', 'lockedon_runs');
   out := out || 'no other policy changed: ' || (x = pol_before) || '; ';
   out := out || 'Tim''s functions: definer, search path public, signed-in only: ' || (select bool_and(p.prosecdef and 'search_path=public' = any (p.proconfig) and has_function_privilege('authenticated', p.oid, 'EXECUTE') and not has_function_privilege('anon', p.oid, 'EXECUTE'))
       from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims)) || '; ';
@@ -766,11 +916,15 @@ revoke all on function public.map_key(text), public.map_key_street(text), public
   out := out || 'the feed: the service role only: ' || (has_function_privilege('service_role', 'public.lockedon_feed(text,jsonb)', 'EXECUTE') and not has_function_privilege('authenticated', 'public.lockedon_feed(text,jsonb)', 'EXECUTE') and not has_function_privilege('anon', 'public.lockedon_feed(text,jsonb)', 'EXECUTE')) || '; ';
   out := out || 'nothing 082 makes is open to everyone: ' || (not exists (select 1 from pg_proc p, aclexplode(p.proacl) a where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_ || 'lockedon_feed'::text) and a.grantee = 0)
       and (select bool_and(p.proacl is not null) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || inner_ || 'lockedon_feed'::text))) || '; ';
-  out := out || 'both tables: row security on, read only: ' || (select bool_and(c.relrowsecurity and has_table_privilege('authenticated', c.oid, 'SELECT') and not has_table_privilege('authenticated', c.oid, 'INSERT') and not has_table_privilege('authenticated', c.oid, 'UPDATE') and not has_table_privilege('authenticated', c.oid, 'DELETE') and not has_table_privilege('anon', c.oid, 'SELECT'))
-      from pg_class c where c.oid in ('public.map_points'::regclass, 'public.lockedon_records'::regclass)) || '; ';
+  out := out || 'the three tables: row security on, read only: ' || (select bool_and(c.relrowsecurity and has_table_privilege('authenticated', c.oid, 'SELECT') and not has_table_privilege('authenticated', c.oid, 'INSERT') and not has_table_privilege('authenticated', c.oid, 'UPDATE') and not has_table_privilege('authenticated', c.oid, 'DELETE') and not has_table_privilege('anon', c.oid, 'SELECT'))
+      from pg_class c where c.oid in ('public.map_points'::regclass, 'public.lockedon_records'::regclass, 'public.lockedon_runs'::regclass)) || '; ';
   out := out || 'the feed''s secret is made, and no map setting is: ' || ((select length(value) from public.app_secrets where name = 'lockedon_feed') = 64 and not exists (select 1 from public.app_secrets where name = 'map_tiles')) || '; ';
-  out := out || 'every point comes from a good lookup, one a home: ' || (not exists (select 1 from public.map_points m where m.came_from <> 'lookup' or m.state <> 'found' or not exists (select 1 from public.council_lookups c where c.status = 'ok' and c.result->'point'->>'wkid' = '4326' and public.map_key(c.asked) = m.addr_key))) || '; ';
+  out := out || 'every point comes from a good lookup, one a home: ' || (not exists (select 1 from public.map_points m where m.came_from <> 'lookup' or m.state = 'none' or not exists (select 1 from public.council_lookups c where c.status = 'ok' and c.result->'point'->>'wkid' = '4326' and public.map_key(c.asked) = m.addr_key))) || '; ';
   out := out || 'and none was missed: ' || (not exists (select 1 from public.council_lookups c where c.status = 'ok' and c.result->'point'->>'wkid' = '4326' and public.map_key(c.asked) is not null and not exists (select 1 from public.map_points m where m.addr_key = public.map_key(c.asked)))) || '; ';
+
+  out := out || 'a dot only where the lookup matched the same house number, else one to check: ' || (not exists (select 1 from public.map_points m where (m.state = 'found') <> public.map_same_house(m.address, m.matched))) || '; ';
+  out := out || 'the same house: a flat is at its number, next door and 14A for 14 are not: ' || (public.map_same_house('Flat 2, 14 Rbmap Street, Rbvale', '14 Rbmap Street, Rbvale') and public.map_same_house('14a Rbmap St', '14A RBMAP STREET') and not public.map_same_house('14 Rbmap Street', '16 Rbmap Street')
+    and not public.map_same_house('14 Rbmap Street', '14A Rbmap Street') and not public.map_same_house('14 Rbmap Street', '') and not public.map_same_house('Rbmap Street', 'Rbmap Street')) || '; ';
 
   -- ── the key ──
   out := out || 'the key is the portal''s own: ' || (public.map_key('9001 Rbmap Street, Rbvale') = replace(public.sales_prop_key('9001 Rbmap Street, Rbvale'), '|', ' ') and public.map_key('9001 rbmap st, Rbvale, Dunedin 9012') = public.map_key('9001 Rbmap Street, Rbvale')
@@ -799,10 +953,12 @@ revoke all on function public.map_key(text), public.map_key_street(text), public
   perform public.agent_map_point('{"address":"9001 Rbmap Street, Rbvale","from":"hand","lon":170.51,"lat":-45.91}');
   perform public.agent_map_point('{"address":"9001 Rbmap Street, Rbvale","state":"found","lon":170.6,"lat":-45.8}');
   insert into public.council_lookups (asked, matched_address, status, result, created_by) values ('9001 Rbmap Street, Rbvale', '9001 Rbmap Street', 'ok', '{"point":{"x":170.7,"y":-45.7,"wkid":4326}}', 'rb'), ('9002 Rbmap Street, Rbvale', '9002 Rbmap Street', 'ok', '{"point":{"x":170.52,"y":-45.92,"wkid":4326}}', 'rb'),
-    ('9003 Rbmap Street, Rbvale', null, 'ok', '{"point":{"x":1406000,"y":4917000,"wkid":2193}}', 'rb'), ('9004 Rbmap Street, Rbvale', null, 'weak', '{"point":{"x":170.52,"y":-45.92,"wkid":4326}}', 'rb'), ('9005 Rbmap Street, Rbvale', null, 'ok', '{"point":{"x":"no","y":{},"wkid":4326}}', 'rb');
+    ('9003 Rbmap Street, Rbvale', null, 'ok', '{"point":{"x":1406000,"y":4917000,"wkid":2193}}', 'rb'), ('9004 Rbmap Street, Rbvale', null, 'weak', '{"point":{"x":170.52,"y":-45.92,"wkid":4326}}', 'rb'), ('9005 Rbmap Street, Rbvale', null, 'ok', '{"point":{"x":"no","y":{},"wkid":4326}}', 'rb'),
+    ('9007 Rbmap Street, Rbvale', '9009 Rbmap Street, Rbvale', 'ok', '{"point":{"x":170.53,"y":-45.92,"wkid":4326}}', 'rb');
+  out := out || 'a lookup that matched next door is one to check, never a dot: ' || ((select state = 'check' and lon is null and matched = '9009 Rbmap Street, Rbvale' from public.map_points where addr_key = public.map_key('9007 Rbmap Street, Rbvale'))) || '; ';
   out := out || 'a pin by hand is never written over: ' || ((select lon from public.map_points where addr_key = public.map_key('9001 Rbmap Street, Rbvale')) = 170.51) || '; ';
   out := out || 'a new lookup gives its point, and one not in 4326, unsure or broken gives none, and is still kept: ' || (exists (select 1 from public.map_points where addr_key = public.map_key('9002 Rbmap Street, Rbvale') and came_from = 'lookup' and lat = -45.92)
-    and not exists (select 1 from public.map_points where addr_key in (public.map_key('9003 Rbmap Street, Rbvale'), public.map_key('9004 Rbmap Street, Rbvale'), public.map_key('9005 Rbmap Street, Rbvale'))) and (select count(*) from public.council_lookups where created_by = 'rb') = 5) || '; ';
+    and not exists (select 1 from public.map_points where addr_key in (public.map_key('9003 Rbmap Street, Rbvale'), public.map_key('9004 Rbmap Street, Rbvale'), public.map_key('9005 Rbmap Street, Rbvale'))) and (select count(*) from public.council_lookups where created_by = 'rb') = 6) || '; ';
   n := 0;
   begin perform public.agent_map_point('{"address":"Rbmap Street, Rbvale","lon":170.5,"lat":-45.9}'); exception when others then n := n + 1; end;
   begin perform public.agent_map_point('{"address":"9006 Rbmap Street, Rbvale","lon":10,"lat":50}'); exception when others then n := n + 1; end;
@@ -835,6 +991,10 @@ revoke all on function public.map_key(text), public.map_key_street(text), public
   out := out || 'live and removed files are not in it: ' || (not exists (select 1 from jsonb_array_elements(j->'homes') h where h->>'property_id' in (p3::text, p4::text))) || '; ';
   out := out || 'an open seller lead has its key and note: ' || (j->'leads'->l1::text->>'key' = public.map_key('9014 Rbmap Street, Rbvale') and j->'leads'->l1::text->>'note' = 'Rb note') || '; ';
   out := out || 'a buyer has only the suburbs recorded: ' || (j->'leads'->l2::text->'suburbs' = '["Rbvale","Rbhill"]'::jsonb) || '; ';
+  insert into public.market_sales (suburb, sold_on, price, address, source_ref) values ('Rbvale', current_date - 30, 500000, '7 Rbmap Street', 'rb-pm-1');
+  insert into public.suburb_groups (name, suburbs) values ('Rb group', array['Rblisted']);
+  j2 := public.agent_pipeline();
+  out := out || 'the suburbs and streets Buyer-safe may say are the Sales library''s and his lists'', and never a word typed in an address: ' || (j2->'suburbs' @> '["Rbvale","Rblisted"]'::jsonb and not j2->'suburbs' ? 'Rbhill' and j2->'streets' ? public.map_key('9014 Rbmap Street, Rbvale') and jsonb_array_length(j->'streets') < jsonb_array_length(j2->'streets')) || '; ';
   out := out || 'the background map is not set: ' || (j->'tiles' = 'null'::jsonb) || '; ';
   out := out || 'looking around from a live file works, from a removed one does not: ' || (public.agent_pipeline(p3)->'near'->>'key' = public.map_key('9012 Rbmap Street, Rbvale')) || '; ';
   begin perform public.agent_pipeline(p4); out := out || 'A REMOVED FILE WAS LOOKED AROUND FROM; '; exception when others then null; end;
@@ -971,6 +1131,108 @@ revoke all on function public.map_key(text), public.map_key_street(text), public
   select id into rid from public.lockedon_records where lockedon_id = 'RBC11';
   j := public.agent_lockedon_settle(rid, jsonb_build_object('person', c4));
   out := out || 'a client put with the person chosen, do not contact with it: ' || (j->>'is' = 'here' and (select status from public.crm_contacts where id = c4) = 'do_not_contact') || '; ';
+
+  -- ── one LockedOn id, two addresses ──
+  perform set_config('request.jwt.claims', agent, true);
+  words := '{"rb prospect":"lead","rb gone":"out"}';
+  req := jsonb_build_object('said_at', now() - interval '20 minutes', 'words', words, 'rows', '[{"n":1,"id":"RBX1","status":"Rb prospect","address":"9050 Rbmap Street, Rbvale","name":"Una Rbmapfirst","email":"rb-pm-una@example.com"},
+    {"n":2,"id":"RBX1","status":"Rb prospect","address":"9051 Rbmap Street, Rbvale","name":"Vic Rbmapsecond","email":"rb-pm-vic@example.com"}]'::jsonb);
+  j := public.agent_lockedon_check(req); j2 := public.agent_lockedon_import(req || jsonb_build_object('mark', j->>'mark'));
+  select l.id, l.property_id into l4, p5 from public.leads l where l.place = '9050 Rbmap Street, Rbvale';
+  out := out || 'one id on two addresses in a file: the second is asked about, and nobody is put on the first: ' || (j2->'counts' = '{"here":0,"new":1,"check":1,"out":0}'::jsonb and l4 is not null and (select count(*) from public.lead_people where lead_id = l4) = 1
+    and not exists (select 1 from public.crm_contacts where display_name = 'Vic Rbmapsecond') and (select asks->0->>'ask' = 'property' and asks->0->'options' ? p5::text from public.lockedon_records where kind = 'property' and lockedon_id = 'RBX1')) || '; ';
+  out := out || 'and the first home''s lead keeps LockedOn''s stage while he is asked: ' || (public.agent_pipeline()->'leads'->(l4::text)->>'lo' = 'lead') || '; ';
+  j := public.lockedon_feed(sec, jsonb_build_object('type', 'inspection', 'id', 'RBXI', 'said_at', now(), 'on', '2026-12-01', 'property_id', 'RBX1', 'name', 'Una Rbmapfirst', 'email', 'rb-pm-una@example.com'));
+  out := out || 'a visit under that id is not put on either home: ' || (j->>'is' = 'check' and not exists (select 1 from public.crm_property_links where role = 'open_home_attendee' and property_id = p5)) || '; ';
+  select id into rid from public.lockedon_records where kind = 'property' and lockedon_id = 'RBX1';
+  j := public.agent_lockedon_settle(rid, '{"property":"different"}');
+  out := out || 'another home, said by Tim: its own lead and person, and the first is as it was: ' || (j->>'is' = 'new' and exists (select 1 from public.leads l join public.crm_contacts c on c.id = l.contact_id where l.place = '9051 Rbmap Street, Rbvale' and c.display_name = 'Vic Rbmapsecond') and (select count(*) from public.lead_people where lead_id = l4) = 1
+    and (select r.lead_id <> l4 and r.property_id <> p5 from public.lockedon_records r where r.id = rid)) || '; ';
+  -- the same through the feed; and an address written another way that Tim says is the same home is not asked about again
+  j := public.lockedon_feed(sec, jsonb_build_object('type', 'property', 'id', 'RBX2', 'said_at', now() - interval '9 minutes', 'status', 'Rb prospect', 'address', '9052 Rbmap Street, Rbvale', 'name', 'Una Rbmapfirst', 'email', 'rb-pm-una@example.com'));
+  j := public.lockedon_feed(sec, jsonb_build_object('type', 'property', 'id', 'RBX2', 'said_at', now() - interval '8 minutes', 'status', 'Rb prospect', 'address', '9053 Rbmap Street, Rbvale', 'name', 'Wyn Rbmapthird', 'email', 'rb-pm-wyn@example.com'));
+  out := out || 'the feed asks too: ' || (j->>'is' = 'check' and not exists (select 1 from public.crm_contacts where display_name = 'Wyn Rbmapthird') and (select count(*) from public.crm_property_links l join public.properties p on p.id = l.property_id where p.address = '9052 Rbmap Street, Rbvale') = 1) || '; ';
+  select id, property_id into rid, p5 from public.lockedon_records where kind = 'property' and lockedon_id = 'RBX2';
+  j := public.agent_lockedon_settle(rid, jsonb_build_object('property', p5));
+  out := out || 'the same home, said by Tim: the next question is the person: ' || (j->>'is' = 'check' and j->'asks'->0->>'ask' = 'other') || '; ';
+  j := public.agent_lockedon_settle(rid, '{"other":"skip"}');
+  j := public.lockedon_feed(sec, jsonb_build_object('type', 'property', 'id', 'RBX2', 'said_at', now() - interval '7 minutes', 'status', 'Rb prospect', 'address', '9053 Rbmap Street, Rbvale', 'name', 'Wyn Rbmapthird', 'email', 'rb-pm-wyn@example.com', 'phone', '021 000 0090'));
+  out := out || 'and is not asked again: ' || (j->>'is' = 'here') || '; ';
+  j := public.lockedon_feed(sec, jsonb_build_object('type', 'property', 'id', 'RBX2', 'said_at', now() - interval '6 minutes', 'status', 'Rb prospect', 'name', 'Una Rbmapfirst', 'email', 'rb-pm-una@example.com', 'phone', '021 000 0091'));
+  out := out || 'a message with no address is still that home''s: ' || (j->>'is' = 'here' and (select property_id from public.lockedon_records where id = rid) = p5) || '; ';
+
+  -- ── do not contact ──
+  out := out || 'anything written there is a mark but a plain no: ' || ((select bool_and(public.lockedon_marked(jsonb_build_object('d', v), 'd')) from unnest(array['Yes - do not contact', 'Do not call', 'Unsubscribed', 'opt-out', '12/03/2026', 'Y', '1', 'TRUE', '✓']) v)
+    and not (select bool_or(public.lockedon_marked(jsonb_build_object('d', v), 'd')) from unnest(array['', ' ', '-', 'No', 'n', 'FALSE', '0', 'no.']) v) and public.lockedon_marked('{"d":true}', 'd') and not public.lockedon_marked('{"d":false}', 'd') and not public.lockedon_marked('{"d":null}', 'd') and not public.lockedon_marked('{}', 'd')) || '; ';
+  -- people of his own, each to be marked another way; and a lead with someone on it
+  for n in 1..7 loop
+    insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Mark' || n || ' Rbmapmark' || n, 'rb', 'unknown', 'contact') returning id into c1;
+    insert into public.crm_contact_methods (contact_id, kind, value, source) values (c1, 'email', 'rb-pm-mark' || n || '@example.com', 'rb');
+  end loop;
+  l1 := (public.agent_lead_create('{"kind":"seller","address":"9060 Rbmap Street, Rbvale","name":"Own Rbmapown","email":"rb-pm-own@example.com"}')->>'id')::uuid;
+  j := public.lockedon_feed(sec, '{"type":"property","id":"RBD1","status":"Rb prospect","address":"9060 Rbmap Street, Rbvale","name":"Mark1 Rbmapmark1","email":"rb-pm-mark1@example.com","dnc":true}'::jsonb || jsonb_build_object('said_at', now() - interval '5 minutes'));
+  out := out || '(e) someone certain is marked at once, though the row waits: ' || (j->>'is' = 'check' and (select status from public.crm_contacts where display_name = 'Mark1 Rbmapmark1') = 'do_not_contact') || '; ';
+  select id into rid from public.lockedon_records where kind = 'property' and lockedon_id = 'RBD1';
+  j := public.agent_lockedon_settle(rid, '{"other":"skip"}');
+  j := public.lockedon_feed(sec, '{"type":"property","id":"RBD1","status":"Rb prospect","address":"9060 Rbmap Street, Rbvale","name":"Mark2 Rbmapmark2","email":"rb-pm-mark2@example.com","dnc":true}'::jsonb || jsonb_build_object('said_at', now() - interval '4 minutes'));
+  out := out || '(a) after Keep just yours, a later mark is still carried, and nobody joins the lead: ' || (j->>'is' = 'here' and (select status from public.crm_contacts where display_name = 'Mark2 Rbmapmark2') = 'do_not_contact' and (select count(*) from public.lead_people where lead_id = l1) = 1) || '; ';
+  j := public.lockedon_feed(sec, '{"type":"inspection","id":"RBD2","on":"2026-12-01","address":"Somewhere Rbmap","name":"Mark3 Rbmapmark3","email":"rb-pm-mark3@example.com","dnc":true}'::jsonb || jsonb_build_object('said_at', now()));
+  out := out || '(b) a visit whose home is not placed carries it: ' || (j->>'is' = 'check' and (select status from public.crm_contacts where display_name = 'Mark3 Rbmapmark3') = 'do_not_contact') || '; ';
+  j := public.lockedon_feed(sec, '{"type":"inspection","id":"RBD3","on":"2026-12-01","address":"9010 Rbmap Street, Rbvale","name":"Mark4 Rbmapmark4","email":"rb-pm-mark4@example.com"}'::jsonb || jsonb_build_object('said_at', now()));
+  j := public.lockedon_feed(sec, '{"type":"inspection","id":"RBD3","on":"2026-12-01","address":"9010 Rbmap Street, Rbvale","name":"Mark4 Rbmapmark4","email":"rb-pm-mark4@example.com","dnc":true}'::jsonb || jsonb_build_object('said_at', now()));
+  out := out || '(c) the same visit sent again, marked now, carries it: ' || ((select status from public.crm_contacts where display_name = 'Mark4 Rbmapmark4') = 'do_not_contact') || '; ';
+  req := jsonb_build_object('said_at', now() - interval '3 minutes', 'words', words, 'rows', '[{"n":1,"id":"RBD4","status":"Rb gone","address":"9061 Rbmap Street, Rbvale","name":"Other Rbmapnotfive","email":"rb-pm-mark5@example.com","dnc":"Unsubscribed"},
+    {"n":2,"id":"RBD5","status":"Sold","address":"9062 Rbmap Street, Rbvale","name":"Mark6 Rbmapmark6","email":"rb-pm-mark6@example.com","dnc":"3/02/2026"},
+    {"n":3,"id":"RBD6","status":"Sold","address":"9063 Rbmap Street, Rbvale","name":"Nobody Rbmaphere","email":"rb-pm-nobody@example.com","dnc":"Do not call","client_id":"RBDC6"},
+    {"n":4,"id":"RBD7","status":"Sold","address":"9064 Rbmap Street, Rbvale","name":"Mark7 Rbmapmark7","email":"rb-pm-mark7@example.com","dnc":"No"}]'::jsonb);
+  j := public.agent_lockedon_check(req); j2 := public.agent_lockedon_import(req || jsonb_build_object('mark', j->>'mark'));
+  out := out || 'the check list counts the marks, and what became of them: ' || (j->'marks' = '{"found":3,"carried":1,"waits":0,"asks":1,"kept":1,"none":0}'::jsonb and j->'counts'->>'out' = '4' and j2->'marks' = j->'marks') || '; ';
+  out := out || 'a mark on a home left out is carried, and a plain No is none: ' || ((select status from public.crm_contacts where display_name = 'Mark6 Rbmapmark6') = 'do_not_contact' and (select status from public.crm_contacts where display_name = 'Mark7 Rbmapmark7') = 'active') || '; ';
+  select id into rid from public.lockedon_records where state = 'check' and kind = 'client' and fields->>'email' = 'rb-pm-mark5@example.com';
+  out := out || '(d) a marked person he must be asked about waits in To check, though the home is left out: ' || (rid is not null and (select reason like 'LockedOn says do not contact.%' and fields->>'dnc' = 'true' from public.lockedon_records where id = rid) and (select status from public.crm_contacts where display_name = 'Mark5 Rbmapmark5') = 'active') || '; ';
+  j := public.agent_lockedon_check(req); out := out || 'the same file asks nothing twice: ' || (j->'marks'->>'found' = '3' and (select count(*) from public.lockedon_records where fields->>'email' = 'rb-pm-mark5@example.com') = 1) || '; ';
+  j := public.agent_lockedon_settle(rid, jsonb_build_object('person', (select id from public.crm_contacts where display_name = 'Mark5 Rbmapmark5')));
+  out := out || 'answered, it is carried, and no name or email is left: ' || ((select status from public.crm_contacts where display_name = 'Mark5 Rbmapmark5') = 'do_not_contact' and (select fields = '{"dnc":true}'::jsonb from public.lockedon_records where id = rid)) || '; ';
+  -- (f) not in the portal: only the flag, against their LockedOn id, never lifted, and read the day they come in
+  j := public.lockedon_feed(sec, '{"type":"client","id":"RBDC1","name":"Zed Rbmaplater","email":"rb-pm-zed@example.com","dnc":true}'::jsonb || jsonb_build_object('said_at', now() - interval '3 minutes'));
+  j2 := public.lockedon_feed(sec, '{"type":"client","id":"RBDC1","name":"Zed Rbmaplater","email":"rb-pm-zed@example.com","dnc":false}'::jsonb || jsonb_build_object('said_at', now() - interval '2 minutes'));
+  out := out || '(f) a client not in the portal leaves only the flag, and a later message does not lift it: ' || (j->>'is' = 'out' and (select state = 'out' and fields = '{"dnc":true}'::jsonb from public.lockedon_records where kind = 'client' and lockedon_id = 'RBDC1') and (select fields = '{"dnc":true}'::jsonb from public.lockedon_records where kind = 'client' and lockedon_id = 'RBDC6')) || '; ';
+  j := public.lockedon_feed(sec, '{"type":"property","id":"RBD8","status":"Rb prospect","address":"9065 Rbmap Street, Rbvale","name":"Zed Rbmaplater","email":"rb-pm-zed@example.com","client_id":"RBDC1"}'::jsonb || jsonb_build_object('said_at', now()));
+  out := out || 'made later from an unmarked row, they are do not contact: ' || (j->>'is' = 'new' and (select status || marketing_consent from public.crm_contacts where display_name = 'Zed Rbmaplater') = 'do_not_contactopted_out' and not exists (select 1 from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id where c.display_name = 'Zed Rbmaplater' and m.opted_out_at is null)) || '; ';
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Nobody Rbmaphere', 'rb', 'unknown', 'contact') returning id into c1;
+  insert into public.crm_contact_methods (contact_id, kind, value, source) values (c1, 'email', 'rb-pm-nobody@example.com', 'rb');
+  j := public.lockedon_feed(sec, '{"type":"client","id":"RBDC6","name":"Nobody Rbmaphere","email":"rb-pm-nobody@example.com","phone":"021 000 0092"}'::jsonb || jsonb_build_object('said_at', now()));
+  out := out || 'put in by hand and then matched, they are too, with the number it filled opted out: ' || (j->>'is' = 'here' and (select status from public.crm_contacts where id = c1) = 'do_not_contact' and (select count(*) = 2 and bool_and(opted_out_at is not null) from public.crm_contact_methods where contact_id = c1)) || '; ';
+
+  -- ── Someone new, with an email someone else has ──
+  j := public.lockedon_feed(sec, '{"type":"property","id":"RBN1","status":"Rb prospect","address":"9066 Rbmap Street, Rbvale","name":"Fresh Rbmapfresh","email":"rb-pm-mark7@example.com","phone":"021 000 0093"}'::jsonb || jsonb_build_object('said_at', now()));
+  select id into rid from public.lockedon_records where kind = 'property' and lockedon_id = 'RBN1';
+  j := public.agent_lockedon_settle(rid, '{"person":"new"}');
+  out := out || 'someone new never takes another''s email, and it says whose: ' || (j->>'is' = 'new' and j->>'why' = 'The email is Mark7 Rbmapmark7''s here, so it was left off' and (select count(*) from public.crm_contact_methods where value_norm = 'rb-pm-mark7@example.com') = 1
+    and (select count(*) from public.crm_contact_methods m join public.crm_contacts c on c.id = m.contact_id where c.display_name = 'Fresh Rbmapfresh') = 1) || '; ';
+
+  -- ── two imports, each undone by itself ──
+  insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', 'Twice Rbmaptwice', 'rb', 'unknown', 'contact') returning id into c2;
+  insert into public.crm_contact_methods (contact_id, kind, value, source) values (c2, 'email', 'rb-pm-twice@example.com', 'rb');
+  req := jsonb_build_object('said_at', now() - interval '2 minutes', 'words', words, 'rows', '[{"n":1,"id":"RBU1","status":"Rb prospect","address":"9070 Rbmap Street, Rbvale","name":"Twice Rbmaptwice","email":"rb-pm-twice@example.com","phone":"021 000 0094"}]'::jsonb);
+  j := public.agent_lockedon_check(req); j2 := public.agent_lockedon_import(req || jsonb_build_object('mark', j->>'mark')); run_ := (j2->>'run')::uuid;
+  j := public.agent_lockedon_check(req); j2 := public.agent_lockedon_import(req || jsonb_build_object('mark', j->>'mark'));
+  out := out || 'the same file again leaves nothing to undo: ' || (not exists (select 1 from public.lockedon_runs where id = (j2->>'run')::uuid)) || '; ';
+  select id into rid from public.crm_contact_methods where contact_id = c2 and value_norm = '0210000094';
+  foreach t in array array['{"edit":{"id":"%s","value":"021 000 0095"}}', '{"edit":{"id":"%s","value":"021 000 0094","label":"Work"}}', '{"opt_out":{"id":"%s","on":true}}', '{"id":"%s","given_now":true}'] loop
+    begin
+      perform public.agent_contact_method(c2, format(t, rid)::jsonb);
+      begin perform public.agent_lockedon_undo(run_); out := out || 'AN IMPORT WAS UNDONE OVER HIS OWN CHANGE; '; exception when others then
+        out := out || 'a number he has changed since holds the import: ' || (sqlerrm = 'What this import filled on Twice Rbmaptwice has been changed since, so this import stays' and exists (select 1 from public.crm_contact_methods where id = rid)) || '; '; end;
+      raise exception using errcode = 'LO002', message = 'put back';
+    exception when sqlstate 'LO002' then null; end;
+  end loop;
+  insert into public.crm_contact_methods (contact_id, kind, value, source) values (c2, 'mobile', '021 000 0096', 'rb') returning id into rid2;
+  begin perform public.contact_method_main(c2, rid2); perform public.agent_lockedon_undo(run_); out := out || 'AN IMPORT WAS UNDONE THOUGH HE HAD MADE ANOTHER NUMBER THE MAIN ONE; '; exception when others then out := out || 'one that is no longer the main one holds it too: ' || (sqlerrm like 'What this import filled%') || '; '; end;
+  delete from public.crm_contact_methods where id = rid2;
+  j := public.agent_lockedon_undo(run_);
+  out := out || 'as the import left it, it comes off: ' || (j->>'leads' = '1' and (select count(*) from public.crm_contact_methods where contact_id = c2) = 1) || '; ';
+  begin perform public.agent_lockedon_undo(run_); out := out || 'UNDONE TWICE; '; exception when others then null; end;
 
   -- ── signed records ──
   out := out || 'the signing guard is the same: ' || (md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534') || '; ';
