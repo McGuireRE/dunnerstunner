@@ -1757,7 +1757,7 @@ tests/settings-where-practice.sql, built from it).
 Tests: tests/texts-suburbs-rollback.js/.sql (the live practice run reads tests/texts-suburbs-practice.sql, built from it; `--all-of-071` runs
 071's whole rollback test with 077 on top, local only), tests/sales-report.test.js, sales-report-texts-fn.test.js, sales-report-leads.test.js.
 
-## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; written and tested on the local stand-in to 077 only, NOT applied)
+## 078_text_signup.sql (The sale texts' own sign-up: a name and a mobile, no email; one home per link, and the full report by email; 23 December 2026; applied to live 24 December 2026, 9:32pm NZDT, version 20261224083158)
 - `report_signups.way_in`: `report` (the emailed report, every sign-up before 078), `texts_page` (/sale-texts/), `texts_panel` (the panel on
   the public report). `via` (print, online) is as it was. `report_signups.email` MAY BE EMPTY, only with a mobile and one of the two new ways
   in (check `report_signups_reach_check`): every reader must allow for none. One a mobile among those that have proven no email either
