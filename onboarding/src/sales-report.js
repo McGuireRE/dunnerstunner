@@ -12,6 +12,7 @@
 // (078, onboarding/TEXT-SIGNUP-PLAN.md) What a text's link opens: one home with its price, or "Your texts are on", then "see more": their
 // report at once when their email is proven, else the email step. The door decides what each may see (with no proven email, never a row of
 // the report). The code is kept only in this tab's history, never in the address bar, so a reload shows the same home and Back works.
+// (079, onboarding/ADDRESS-QUESTIONS-PLAN.md) Before the email step: do they own a home here, then their address, or one somewhere else.
 (function () {
   'use strict';
   const C = window.SR_CONF || {}, MK = window.MKT, LB = window.LBX;
@@ -83,7 +84,8 @@
   // the weather layer is asked for the first time the page is in fun (never in elegant), then follows the look by itself
   let wxAsked = false;
   function wxLoad() {
-    if (wxAsked || !isFun() || !C.wx || document.body.classList.contains('early')) return;   // 078: the pages a text opens have no header
+    // 078: the pages a text opens have no header
+    if (wxAsked || !isFun() || !C.wx || document.body.classList.contains('early')) return;
     wxAsked = true;
     const sc = document.createElement('script'); sc.src = C.wx; sc.async = true;
     sc.onload = () => {
@@ -112,7 +114,8 @@
     }
   }
   document.addEventListener('ds-look', () => { heroMedia(); heroScene(); wxLoad(); });
-  if (here().s) document.body.classList.add('early');   // 078: no header to flash by while a text's link is opened
+  // 078: no header to flash by while a text's link is opened
+  if (here().s) document.body.classList.add('early');
   heroScene(); wxLoad();
   function look(l) {
     l = l || {};
@@ -142,7 +145,8 @@
     const list = X.entries(D.groups, names).map(e => rows ? Object.assign(e, { R: rows.filter(x => e.subs.includes(x.s)) }) : Object.assign(e, { n: e.subs.reduce((a, s) => a + (+counts[s] || 0), 0) }));
     bySlug = new Map(list.map(e => [e.slug, e]));
     groups.forEach(g => { const e = bySlug.get(slug(g.name)); if (e) g.suburbs.forEach(s => bySlug.set(slug(s), e)); });
-    list.forEach(e => { if (e.slug.startsWith('saint-')) bySlug.set('st-' + e.slug.slice(6), e); });   // "st-clair" opens Saint Clair too
+    // "st-clair" opens Saint Clair too
+    list.forEach(e => { if (e.slug.startsWith('saint-')) bySlug.set('st-' + e.slug.slice(6), e); });
     $('pick').innerHTML = '<option value="">All suburbs</option>' + list.map(e => `<option value="${esc(e.slug)}">${esc(e.name)}</option>`).join('');
     $('whoBox').hidden = false;
     return list;
@@ -188,7 +192,7 @@
         <div><label class="f" for="ln">Last name</label><input class="t" id="ln" name="last_name" autocomplete="family-name" required maxlength="60"></div></div>
         <label class="f" for="em">Email</label><input class="t" id="em" name="email" type="email" autocomplete="email" inputmode="email" required maxlength="254">
         <fieldset><legend>I'm mainly (optional)</legend><div class="seg">${[['buying', 'Buying'], ['selling', 'Selling'], ['curious', 'Just curious']].map(([v, t]) => `<label><input type="radio" name="mainly" value="${v}">${t}</label>`).join('')}</div></fieldset>
-        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${esc(privacyName.split(' ')[0])}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
+        <div class="chk"><input type="checkbox" id="ok" name="wants"><label for="ok" id="okWords">I'd also like ${tim1()}'s monthly Dunedin market update. You can say yes to it on your report.</label></div>
         <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input type="text" id="website" name="website" tabindex="-1" autocomplete="off"></div>
         <p class="err" id="wallErr" role="alert" hidden></p>
         <div class="ask" id="nameAsk" hidden><p id="nameQ"></p><div class="row"><button class="btn ghost" type="button" id="nameFix">Fix my name</button><button class="btn" type="button" id="nameYes">Yes, that's my name</button></div></div>
@@ -226,7 +230,8 @@
     if (focus) { $('wallBand').scrollIntoView({ block: 'start' }); }
   }
   function sent(v) {
-    $('txPanel').hidden = true;   // (078) one way in at a time: their own report has the texts card
+    // (078) one way in at a time: their own report has the texts card
+    $('txPanel').hidden = true;
     $('wall').innerHTML = `<div class="sent" role="status"><h2 tabindex="-1" id="sentH">Check your email, ${esc(v.first_name)}</h2>
       <p>We've sent your link to <b>${esc(v.email)}</b>. It opens the full report on any device, and it keeps working, so you can come back any time.</p>
       <p class="small">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
@@ -380,7 +385,8 @@
     if (!T.ask || !T.ask.button) { box.innerHTML = ''; return; }
     const A = T.ask, failed = st === 'waiting' && T.texted === false;
     if (failed && !msg) msg = TX_RETRY;
-    const had = txHas(T);   // (second review) one with no sale left in the year stays chosen until they take it off
+    // (second review) one with no sale left in the year stays chosen until they take it off
+    const had = txHas(T);
     const pick = txPick || (had.length ? had : cur ? [cur.name] : []), PK = X.picker(E, pick, txList), select = PK.html;
     // (078) opened with the emailed link of a sale texts' sign-up (hidden): the page isn't told the mobile, and can't change it
     const own = T.hidden === true, ask = (more) => `${select}
@@ -417,7 +423,8 @@
       const h = $('txBox'); if (h) h.querySelector('[role="status"]')?.setAttribute('tabindex', '-1');
     };
     // (077) the picker: a tick or a chip changes only what is chosen here; nothing is sent before the button
-    if ($('txMo')) $('txMo').addEventListener('input', () => { txMob = $('txMo').value; });   // (review) kept when they open another suburb too
+    // (review) kept when they open another suburb too
+    if ($('txMo')) $('txMo').addEventListener('input', () => { txMob = $('txMo').value; });
     const keepMo = () => { if ($('txMo')) txMob = $('txMo').value; };
     PK.wire((next, open) => { txPick = next; txList = open; textsCard(); }, keepMo);
     const some = () => { if (pick.length) return true; const e = $('txErr'); e.textContent = 'Please choose at least one suburb.'; e.hidden = false; return false; };
@@ -447,18 +454,18 @@
     // (078) none on file (the sale texts' own way in): the monthly email isn't offered.
     // the market update: asked here only (this page is reached through their own emailed link), with the door's exact words; first
     // when they ticked "I'd also like" on the form. Their tap is the yes ("more" with consent), never the form's tick.
-    const ask = D.consent_ask || {}, tim = esc(privacyName.split(' ')[0]);
+    const ask = D.consent_ask || {}, tim = tim1();
     const upd = m.consent ? `<div class="card" id="updCard"><h3>${tim}'s monthly market update</h3><p class="ok" role="status">Thanks. ${tim} has your yes to the monthly Dunedin market update.</p></div>`
       : ask.button && m.email !== false ? `<div class="card${m.wants ? ' soft upd-first' : ''}" id="updCard"><h3>Would you like ${tim}'s monthly Dunedin market update?</h3>
         <button class="btn" type="button" id="updYes">${esc(ask.button)}</button><p class="small" id="updNote" style="margin-top:8px">${esc(ask.note || '')}</p><p class="err" id="updErr" role="alert" hidden></p></div>` : '';
     $('moreSteps').innerHTML = (m.wants && !m.consent ? upd : '') + `<div class="card soft"><h3>Want it about your own street?</h3>
-      ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${esc(privacyName.split(' ')[0])} can pick out the sales most like your home for you.</p>`}
+      ${m.address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p>` : `<p>Add your address and when you might move, and ${tim1()} can pick out the sales most like your home for you.</p>`}
       <form id="moreForm" novalidate>${m.address ? '' : '<label class="f" for="ad">Your address</label><input class="t" id="ad" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Mornington">'}
       <label class="f" for="wh">Thinking of moving?</label><select class="t" id="wh"><option value="">Choose one</option>${[['soon', 'In the next 6 months'], ['year', 'In 6 to 12 months'], ['watching', 'Just keeping an eye on things']].map(([v, t]) => `<option value="${v}"${m.timing === v ? ' selected' : ''}>${t}</option>`).join('')}</select>
       <p class="err" id="moreErr" role="alert" hidden></p><p class="ok" id="moreOk" role="status" hidden></p>
       <button class="btn" type="submit" id="moreGo" style="margin-top:12px">Save</button></form></div>
-      <div class="card"><h3>Prefer a proper written appraisal?</h3><p>${esc(privacyName.split(' ')[0])} will come and see the home. No cost.</p>
-      ${m.call ? `<p class="ok" role="status">Thanks. ${esc(privacyName.split(' ')[0])} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${esc(privacyName.split(' ')[0])} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${m.wants && !m.consent ? '' : upd}${forget}`;
+      <div class="card"><h3>Prefer a proper written appraisal?</h3><p>${tim1()} will come and see the home. No cost.</p>
+      ${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `<button class="btn ghost" type="button" id="callMe">Ask ${tim1()} to call me</button><p class="err" id="callErr" role="alert" hidden></p>`}</div>${m.wants && !m.consent ? '' : upd}${forget}`;
     wireForget();
     $('moreForm').addEventListener('submit', async ev => {
       ev.preventDefault();
@@ -486,11 +493,12 @@
     };
     if ($('callMe')) $('callMe').addEventListener('click', () => {
       const T = D.texts || {};
-      if (T.call_checked === true || T.hidden === true) return callGo();   // 078: hidden, a mobile typed here is not looked at
-      $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${esc(privacyName.split(' ')[0])} can call you</label>
+      // 078: hidden, a mobile typed here is not looked at
+      if (T.call_checked === true || T.hidden === true) return callGo();
+      $('callMe').outerHTML = `<label class="f" for="callMo">Your mobile, so ${tim1()} can call you</label>
         <input class="t" id="callMo" type="tel" autocomplete="tel" inputmode="tel" maxlength="20" placeholder="021 123 4567" value="${esc(T.call_mobile || T.mobile || '')}">
         ${T.on === true && T.ask && T.ask.call_words ? `<p class="fine" id="callWords">${esc(T.ask.call_words)}</p>` : ''}
-        <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${esc(privacyName.split(' ')[0])} to call me</button>`;
+        <button class="btn" type="button" id="callGo" style="margin-top:12px">Ask ${tim1()} to call me</button>`;
       $('callMo').focus();
       $('callGo').addEventListener('click', () => {
         const mo = $('callMo').value.trim();
@@ -515,9 +523,34 @@
 
   /* ───────── (078, second part) the pages a text opens ───────── */
   // Y: what the door gave (a text's link, or a kept link with no report behind it yet). Its views: home (one home with its price, and the
-  // text's other homes by address only), on ("Your texts are on", also with the texts stopped or paused), email and sent.
+  // text's other homes by address only), on ("Your texts are on", also with the texts stopped or paused), own, addr, away (079), email and sent.
   let Y = null, chEdit = false, chPick = null, chList = false;
   const tim1 = () => esc(privacyName.split(' ')[0]);
+  const step = (v, em, push) => { place({ s: here().s || undefined, v, em }, push); early(v, { em, focus: true }); };
+  // (079, onboarding/ADDRESS-QUESTIONS-PLAN.md) between "see more" and the email, for someone with no proven email, one question at a time
+  // and none of them needed: own (do they own a home here), then addr (their address) or away (one outside Dunedin). A: what was answered or
+  // skipped in this visit (this tab only); Y.more says what the door has kept from before. With their lead gone there is nothing to keep an
+  // answer on, so they go straight to the email.
+  const STEP = /^(own|addr|away|email|sent)$/;
+  // drawn, soon: a second tap of a double tap lands on the page just drawn, so for half a second its buttons take none
+  let A = {}, unsaved = {}, saving = Promise.resolve(), drawn = 0;
+  const soon = () => performance.now() - drawn < 500;
+  const askKey = () => 'mreAsk' + token.slice(0, 8);
+  const mark = (k, v) => { A[k] = v; try { sessionStorage.setItem(askKey(), JSON.stringify(A)); } catch (e) { } };
+  function nextQ() {
+    const m = Y.more || {}, own = A.own || m.own;
+    step(m.off ? 'email' : !own ? 'own' : own === 'no' ? (A.away || m.away ? 'email' : 'away') : A.addr || m.address ? 'email' : 'addr', undefined, true);
+  }
+  // one answer at a time, in the order given. One that didn't save goes again with the next,
+  // a skip or the email (again); nobody waits for it, or is told (it is an aside)
+  const keep = (p, aside) => saving = saving.then(async () => {
+    const b = Object.assign({}, unsaved, p);
+    if (!Object.keys(b).length) return;
+    const j = await more(b), ok = !!j && j.ok === true;
+    if (ok) { unsaved = {}; if (Y) Y.more = Object.assign({}, Y.more, j.more); } else if (aside) Object.assign(unsaved, p);
+    return j;
+  });
+  const again = () => keep({}, true);
   const orList = a => a.length < 2 ? a.join('') : a.length > 5 ? a.slice(0, 4).join(', ') + ' and ' + (a.length - 4) + ' more suburbs' : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
   // the suburb they are looking at: the one the text was about, else the first they chose
   const inSub = () => Y.suburb || txHas(Y.texts || {})[0] || '';
@@ -525,10 +558,10 @@
   const TITLE = document.title;
   // "Ask Tim for a free appraisal": the same "Ask Tim to call me" as on the report, one tap with the mobile their text checked. With no
   // lead to keep it on any more (Tim removed it), Tim's public phone and email instead.
-  function invite() {
+  function invite(ask) {
     const m = Y.more || {}, c = (Y.look || {}).contact || {};
     if (m.off) { const r = X.reach(c); return r ? `<p class="small inv">Thinking about your own home? Ask ${tim1()} for a free appraisal: ${r}.</p>` : ''; }
-    return `<div class="small inv" id="inv">${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `Thinking about your own home? <button class="linkbtn" type="button" id="invGo">Ask ${tim1()} for a free appraisal</button><p class="err" id="invErr" role="alert" hidden></p>`}</div>`;
+    return `<div class="small inv" id="inv">${m.call ? `<p class="ok" role="status">Thanks. ${tim1()} will call you soon.</p>` : `${ask || 'Thinking about your own home?'} <button class="linkbtn" type="button" id="invGo">Ask ${tim1()} for a free appraisal</button><p class="err" id="invErr" role="alert" hidden></p>`}</div>`;
   }
   function wireInvite() {
     if ($('invGo')) $('invGo').addEventListener('click', async () => {
@@ -550,11 +583,18 @@
       html = `<p class="small" style="margin:0 0 4px">Just sold in ${esc(h.s)}</p>${homeTile(h)}`
         + (n ? `<div class="card" id="others"><h2 class="h3">${n} more sold${same ? ' in ' + esc(h.s) : ''}</h2><p>${show.map(x => esc(x.address + (same || !x.suburb ? '' : ', ' + x.suburb))).join('<br>')}${n > show.length ? '<br>and ' + (n - show.length) + ' more' : ''}</p><button class="btn wide" type="button" id="seeMore">See these and more</button></div>` : card);
       document.title = h.a + ', ' + h.s + ' · McGuire Real Estate';
+    } else if (view === 'own' || view === 'away') {
+      const mine = view === 'own', at = 'in ' + (esc(sub) || 'Dunedin'), b = (v, t) => `<button class="btn ghost wide" type="button" data-own="${v}">${t}</button>`;
+      html = mine ? `<h1 tabindex="-1">Do you own a home ${at}?</h1><p class="lede">Tell us and we'll set your report up to suit.</p>` + (sub ? b('here', 'Yes, ' + at) + b('elsewhere', 'Yes, somewhere else in Dunedin') : b('here', 'Yes')) + b('no', 'I don\'t own a home in Dunedin')
+        : `<h1 tabindex="-1">Do you own a home somewhere else?</h1><p class="lede">Outside Dunedin, in New Zealand or overseas.</p>${b('yes', 'Yes') + b('no', 'No')}<p class="skip"><button class="linkbtn" type="button" id="skip">Skip</button></p>`;
+    } else if (view === 'addr') {
+      html = `<h1 tabindex="-1">What's your address?</h1>` + ((Y.more || {}).address ? `<p class="ok" role="status">Thanks. ${esc(privacyName)} has your address.</p><button class="btn wide" type="button" id="skip">Next</button>`
+        : `<p class="lede">${tim1()} can pick out the sales most like your home.</p><form class="card" id="adForm" novalidate><label class="f" for="adIn" style="margin-top:0">Your address</label><input class="t" id="adIn" autocomplete="street-address" maxlength="300" placeholder="12 Sample Street, Roslyn">
+        <p class="err" id="adErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="adGo">Next</button><p class="skip"><button class="linkbtn" type="button" id="skip">Skip for now</button></p></form>`);
     } else if (view === 'email') {
       html = `<h1 tabindex="-1">Where should we send your report?</h1><p class="lede">Every home sold ${sub ? `in ${esc(sub)} and across Dunedin` : 'across Dunedin'} in the past year, with prices.</p>${note}
         <form class="card" id="mailForm" novalidate><label class="f" for="mailEm" style="margin-top:0">Email</label><input class="t" id="mailEm" type="email" autocomplete="email" inputmode="email" required maxlength="254" value="${esc(o.em || '')}">
         <p class="err" id="mailErr" role="alert" style="margin-top:10px" hidden></p><button class="btn wide" type="submit" id="mailGo">Email me the report</button><p class="fine">Your link arrives by email. We already have your name and mobile.</p></form>`;
-      document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     } else if (view === 'sent') {
       html = `<div role="status"><h1 tabindex="-1">Check your email${name}</h1><p class="lede">Your link is on its way${o.em ? ` to <b>${esc(o.em)}</b>` : ''}. It opens the full report on any device, and it keeps working, so you can come back any time.</p></div>
         <p class="small" style="margin:12px 0 0">It can take a minute or two. If it isn't there, check your spam or promotions folder.</p>
@@ -578,9 +618,11 @@
       }
       document.title = 'Your home sale texts · McGuire Real Estate';
     }
+    if (/^(own|addr|away|email)$/.test(view)) document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     // on a shared device, opened with the link kept here (not a text just tapped): a way to put it away, as on the report
     const away = view === 'on' && !here().s && !chEdit ? `<p class="small forget" style="margin-top:14px">Not ${esc(Y.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>` : '';
-    main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${invite()}${away}</div></div></section>`;
+    drawn = performance.now();
+    main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${view === 'own' || view === 'away' ? '' : invite(view === 'addr' && 'Want to know what it could sell for?')}${away}</div></div></section>`;
     wireInvite(); wireForget(); if (o.wire) o.wire();
     if ($('seeMore')) $('seeMore').addEventListener('click', seeMore);
     const texts = async (body, btn) => {
@@ -598,16 +640,32 @@
       if (!o.pick.length) { $('txErr').textContent = 'Please choose at least one suburb.'; $('txErr').hidden = false; return; }
       chPick = o.pick; texts({ suburb: o.pick[0], suburbs: o.pick, mobile: '' }, $('txSave'));
     });
+    main.querySelectorAll('[data-own]').forEach(b => b.addEventListener('click', () => { if (soon()) return; const v = b.dataset.own; mark(view, v); keep(view === 'away' ? { away: v } : { own: v, own_in: v === 'here' && sub || undefined }, true); nextQ(); }));
+    if ($('skip')) $('skip').addEventListener('click', () => { if (soon()) return; again(); mark(view, 1); nextQ(); });
+    if ($('adForm')) $('adForm').addEventListener('submit', async ev => {
+      ev.preventDefault();
+      const ad = $('adIn').value.trim(), err = $('adErr'), go = $('adGo'), bad = m => { err.textContent = m; err.hidden = false; };
+      if (!ad) { bad('Add your address, or tap Skip for now.'); $('adIn').focus(); return; }
+      err.hidden = true; go.disabled = true; go.textContent = 'Saving…';
+      const j = await keep({ address: ad });
+      // they skipped, or went back, meanwhile
+      if ($('adGo') !== go) return;
+      if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Next'; return bad(sorry(j)); }
+      mark(view, 1); nextQ();
+    });
     if ($('mailForm')) $('mailForm').addEventListener('submit', async ev => {
       ev.preventDefault();
+      if (soon()) return;
       const em = $('mailEm').value.trim(), err = $('mailErr'), go = $('mailGo');
       if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { err.textContent = 'Please check your email address'; err.hidden = false; $('mailEm').focus(); return; }
       err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
+      again();
       const j = await call({ action: 'text_email', token, email: em });
-      if (mode !== 'early' || !$('mailGo')) return;   // they went back meanwhile
+      // they went back meanwhile
+      if (mode !== 'early' || !$('mailGo')) return;
       if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
       if (!j || j.ok !== true) { go.disabled = false; go.textContent = 'Email me the report'; err.textContent = sorry(j); err.hidden = false; return; }
-      place({ s: here().s || undefined, v: 'sent', em }); early('sent', { em, focus: true });
+      step('sent', em);
     });
     if ($('mailAgain')) $('mailAgain').addEventListener('click', async () => {
       $('mailAgain').disabled = true;
@@ -615,7 +673,7 @@
       if (j && j.ok === true && j.open === true) { Y.open = true; return showReport(); }
       if ($('mailMsg')) $('mailMsg').textContent = j && j.ok === true ? 'On its way again.' : sorry(j);
     });
-    if ($('mailOther')) $('mailOther').addEventListener('click', () => { place({ s: here().s || undefined, v: 'email' }); early('email', { em: o.em, focus: true }); });
+    if ($('mailOther')) $('mailOther').addEventListener('click', () => { step('email', o.em); });
     if (o.focus) { window.scrollTo(0, 0); const h = $('own').querySelector('h1[tabindex]'); if (h) h.focus({ preventScroll: true }); }
     if (view === 'home') homePhoto();
   }
@@ -640,7 +698,7 @@
   // "Yes, show me more": their report at once, on that suburb, when it is open to them; else the email step
   function seeMore() {
     if (Y.open) { showReport(true); return; }
-    place({ s: here().s || undefined, v: 'email' }, true); early('email', { focus: true });
+    nextQ();
   }
   async function showReport(push) {
     const was = Y.suburb || '';
@@ -663,7 +721,8 @@
     const b = ev.target.closest('#chips button');
     if (b) { showAll = false; sel = b.dataset.k === 'recent' ? { type: 'recent', key: 'recent' } : Object.assign({ type: 'band', key: b.dataset.k }, bands[+b.dataset.k]); feature(); return; }
     if (ev.target.closest('#moreTiles')) { showAll = true; feature(); return; }
-    const ph = ev.target.closest('#tiles .ph[data-id], #oneHome .ph[data-id]');   // 078: also the one home a text opens
+    // 078: also the one home a text opens
+    const ph = ev.target.closest('#tiles .ph[data-id], #oneHome .ph[data-id]');
     if (ph && P[ph.dataset.id] && P[ph.dataset.id].length && LB) {
       const x = ph.closest('#oneHome') ? Y && Y.home : cur.R.find(r => r.id === ph.dataset.id);
       if (x) LB.open({ items: P[ph.dataset.id].map((src, i) => ({ src, alt: x.a + ', photo ' + (i + 1), caption: x.a + ', ' + money(x.p) + ', sold ' + date(x.d) })), start: 0, label: 'Photos of ' + x.a, opener: ph });
@@ -695,7 +754,8 @@
         if (j.view === 'home' || j.view === 'on') { showEarly(j, st); return; }
         landOn = typeof j.suburb === 'string' ? j.suburb : ''; place(null);
       } else if (j && j.reason === 'closed') { place(null); if (!token) note = TX_OLD; }
-      else return failed(j);   // the code stays with this tab, so "Try again" tries the same text
+      // the code stays with this tab, so "Try again" tries the same text
+      else return failed(j);
     }
     if (token) return load();
     document.body.classList.remove('early'); wxLoad();
@@ -707,9 +767,11 @@
     const st = here();
     const ask = { action: 'report', token, mine: before };
     let j = await call(ask);
-    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }   // (seventh review) as the steps do
+    // (seventh review) as the steps do
+    if (j && j.reason === 'busy') { await pause(1500); j = await call(ask); }
     if (j && j.mine === true) { token = before; kept.set(token); }
-    if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }   // (078) texts only, so far
+    // (078) texts only, so far
+    if (j && j.ok === true && j.limited === true) { showEarly(Object.assign({ view: 'on', open: false }, j), st, BEFORE); return; }
     if (j && j.ok === true) { D = j; Y = null; look(j.look); leaveEarly(); report(); return; }
     // (078) an emailed link that is closed, on a device that held another before it: that one is put back, and says so if it can
     if (j && j.reason === 'closed' && before) { token = before; before = ''; kept.set(token); BEFORE = 'That emailed link isn\'t working any more. You can ask for a new one below.'; return load(); }
@@ -720,13 +782,14 @@
   let BEFORE = '';
   // (078) one of a text's pages, from what the door gave; a reload shows the page that was showing
   function showEarly(j, st, note) {
-    Y = j; const h = j.home;
+    Y = j; const h = j.home; A = {}; try { A = JSON.parse(sessionStorage.getItem(askKey())) || {}; } catch (e) { }
     Y.home = Array.isArray(h) && h.length >= 10 && +h[4] > 0 ? { id: String(h[0]), a: String(h[1] || ''), s: String(h[2] || ''), d: String(h[3] || '').slice(0, 10), p: +h[4], b: h[5] == null ? null : +h[5], f: h[6] == null ? null : +h[6], l: h[7] == null ? null : +h[7], t: h[8] == null ? null : +h[8], ph: +h[9] || 0 } : null;
     Y.others = Array.isArray(j.others) ? j.others.filter(x => x && x.address) : [];
     const n = j.suburbs || {}; E = X.entries(j.groups, Object.keys(n).filter(k => +n[k] > 0));
     D = { texts: j.texts, more: j.more, first_name: j.first_name, to: j.to }; look(j.look);
-    if (Y.open && (st.v === 'email' || st.v === 'sent')) return showReport();   // opened on another device since
-    const v = !Y.open && (st.v === 'email' || st.v === 'sent') ? st.v : Y.home ? 'home' : 'on';
+    // opened on another device since
+    if (Y.open && STEP.test(st.v)) return showReport();
+    const v = STEP.test(st.v) ? st.v : Y.home ? 'home' : 'on';
     place({ s: st.s || undefined, v, em: st.em || undefined }); early(v, { em: st.em, note });
   }
   // Back and forward between a text's pages, and between them and the report
@@ -735,15 +798,16 @@
     if (st.s || st.v) {
       if (!Y) { document.body.classList.add('early'); main.innerHTML = '<div class="band"><div class="wrap busy">Loading…</div></div>'; start(); return; }
       // a screen reader is taken to the page's heading, as on the way there
-      chEdit = false; early(st.v === 'email' || st.v === 'sent' ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });
-    } else if (mode === 'early') location.reload();   // forward to the report again
+      chEdit = false; early(STEP.test(st.v) ? st.v : Y.home ? 'home' : 'on', { em: st.em, focus: true });
+    // forward to the report again
+    } else if (mode === 'early') location.reload();
   });
   // a text's link that isn't live: it may have expired, or its number may have stopped our texts, which signing up again doesn't undo. The
   // page can't tell which, and doesn't say.
   const TX_OLD = 'That text link has expired or been turned off. Ask for your report below and it comes straight to your email.';
   async function open(note) {
     const j = await call({ action: 'open' });
-    if (!j || j.ok !== true) { main.innerHTML = `<div class="band"><div class="wrap"><p class="err" role="alert">${esc(sorry(j))}</p><p><button class="btn" type="button" onclick="location.reload()">Try again</button></p></div></div>`; return; }
+    if (!j || j.ok !== true) return failed(j);
     D = j; X.setStamp(j.stamp); look(j.look);
     if (note === TX_OLD && D.texts && D.texts.on === true) {
       const c = (D.look || {}).contact || {}, nm = String(c.name || 'Tim').split(' ')[0];
