@@ -162,8 +162,8 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   await go(p, 'leads'); expect(!(await p.$(`#ldRows li[data-lead="${L2.id}"]`)) && !!(await p.$(`#ldClosed li[data-lead="${L2.id}"]`)) && /No reply/.test(await txt(p, '#ldClosed')), 'under Closed on Leads, with its reason');
   await go(p, 'leads/' + L2.id); await p.click('#ldReopen'); await wait(p, 900);
   d = await db(p); expect(d.leads.find(l => l.id === L2.id).status === 'open', 'reopened');
-  await go(p, 'leads/new'); await p.check('input[name="ldKind"][value="buyer"]'); await wait(p, 200);
-  expect(!(await p.isVisible('#ldShotRow')) && (await p.isVisible('#ldBuyerNote')), 'a buyer: no screenshot, a short note why');
+  await go(p, 'leads/new'); await p.click('[data-ldfrom="person"]'); await p.check('input[name="ldKind"][value="buyer"]'); await wait(p, 200);
+  expect(!(await p.isVisible('#ldSignRow')) && /filed with the person: add their name/.test(await txt(p, '#ldBuyerNote')), 'a buyer (080: chosen under A person): no signs, and a short note on where a photo goes');
   await p.fill('#ldPlace', 'Mornington, Kenmure'); await p.fill('#ldNotes', 'Wants 3 bedrooms and a garage'); await p.click('#ldSave'); await wait(p, 1200);
   d = await db(p); const L3 = d.leads.find(l => l.kind === 'buyer');
   // (Lead photos part 2, 063) a buyer goal with nobody on it yet asks who it is before anything can be filed with them
@@ -661,7 +661,9 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   // Contact profiles (072, 21 December 2026): the person panel now shows every fact with its pen (likes to be called, legal name,
   // temperature, how you met, emails from you, "+ Add what they want" and "Every change is kept on their page"), about a third of a
   // screen more even with the new facts paired two to a row, so this page's limit moves from 3.4 to 3.8
-  expect(out.heights.lead <= 3.8, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 3.8 phone screens: ' + out.heights.lead);
+  // 080 (Tim's storyboard, 22 December 2026, screen 5): the lead's photo is large now, with its source and signs on one row under it: about
+  // 0.2 of a phone screen, so the limit moves from 3.8 to 4
+  expect(out.heights.lead <= 4, '(review) the lead page (one photo, one person, two touches, with its picture strip) is at most about 4 phone screens: ' + out.heights.lead);
   await p.emulateMedia({ colorScheme: 'dark' }); out.heights.leadDark = await pic('lead_dark', 'leads/' + S1.id, 'dark', 2500);
   expect(!(await side(p)), 'dark lead page: no sideways scroll');
   await A.ctx.close();

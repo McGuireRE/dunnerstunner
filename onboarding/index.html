@@ -2403,8 +2403,39 @@ a.p-person strong { text-decoration: underline; text-decoration-color: var(--lin
 .lt-sug .needs .what .small { display: block; }
 .lt-sug select { margin-top: 6px; font-size: 16px; padding: 8px 10px; }
 .lt-sug .btn { margin-top: 10px; }
+@media (max-width: 699px) { .lt-scroll, .lt-fv:has(> .lt-chip) { padding-right: 26px; -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent); } }   /* a fade says there is more to the right */
 @media (min-width: 700px) { .lt-grid { grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; } .lt-fv { flex-wrap: wrap; } .lt-frow { grid-template-columns: 120px minmax(0, 1fr); } }
 @media (min-width: 900px) { body.pnav-on .lt-find { max-width: 620px; } body.pnav-on .lt-scroll { flex-wrap: wrap; } .lt-sug .needs { max-width: 720px; } }
+/* 080: New lead, the photo first */
+.ln-cancel { padding: 10px 16px; }
+.ln-shot { position: relative; display: grid; place-items: center; min-height: 132px; margin: 12px 0 0; border: 2px dashed var(--accent); border-radius: 12px; background: var(--accent-soft); overflow: hidden; cursor: pointer; text-align: center; }
+.ln-shot img { width: 100%; max-height: 260px; object-fit: cover; display: block; }
+.ln-shot img[hidden], .ln-shot .small[hidden] { display: none; }
+.ln-shott strong { display: block; color: var(--accent); }
+.ln-shot.has { border-style: solid; border-color: var(--line); background: var(--bg); }
+.ln-shot.has .ln-shott { position: absolute; right: 10px; bottom: 10px; background: var(--surface); border-radius: 999px; padding: 4px 12px; font-size: 14.5px; box-shadow: 0 0 0 1px var(--line); }
+.ln-shotn { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin: 2px 0 0; min-width: 0; }
+.ln-shotn span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ln-shotn .btn { flex: none; padding: 6px 0; font-size: 14.5px; }
+.ln-start { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 6px 0 0; }
+.ln-start .chip { justify-content: center; padding: 6px 4px; }
+.ln-any { text-transform: none; letter-spacing: 0; }
+#ldKindRow[hidden] { display: none; }
+/* 080: about this lead (storyboard screen 5) */
+.ld-pics:has(> .ld-ptile.first) { flex-wrap: wrap; }
+.ld-pics > .ld-ptile.first { flex: 0 0 100%; width: 100%; max-width: 560px; height: auto; aspect-ratio: 2 / 1; border-radius: 12px; }
+.la-ed[hidden] { display: none; }
+.la-ed .chip-row { margin-top: 0; }
+.la-ed .small { margin: 6px 0 0; }
+.la-find { display: grid !important; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 10px; }
+.la-find .k { grid-column: 1; }
+.la-find .v { grid-column: 1; }
+.la-find .btn { grid-column: 2; grid-row: 1 / span 2; padding: 9px 14px; font-size: 15px; }
+.ld-about .small { font-weight: 400; }
+.card.ld-about { padding: 6px 16px 8px; }
+.ld-about .pf-fact { padding: 5px 0; }
+.ld-about .pp-f { padding-right: 36px; }
+.ld-about .pf-facts > .pf-fact:last-child { border-bottom: 0; }
 /* Wide layout, step 1 (Tim, 20 December 2026): the frame, Leads and Home. Only Tim's portal pages (body.pnav-on, the portal menu showing),
    only from 900 px up. Phones, tablets upright, vendor and buyer pages, signing, sealed and print pages are untouched. */
 @media (min-width: 900px) {
@@ -22145,8 +22176,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // an item held on this phone goes to its property now on file: the property id and the paths corrected, then it may send (the First
   // visit's photos, and 060's quick capture screenshot)
-  async function rqRehome(it, pid) {
-    if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
+  // 080: cid, a buyer's kept photo goes with the person the capture made (063: a buyer's files are filed with the person)
+  async function rqRehome(it, pid, cid) {
+    if (cid) { const p = REPO.paths(cid, it.key, it.kind, it.name, it.mime, !!it.thumb_path, 'people'); it.pid = null; it.cid = cid; it.path = p.path; it.thumb_path = p.thumb; }
+    else if (it.pid !== pid) { const p = REPO.paths(pid, it.key, it.kind, it.name, it.mime, !!it.thumb_path); it.pid = pid; it.path = p.path; it.thumb_path = p.thumb; }
     it.hold = null; try { await rqPut(it); } catch (_) { }
   }
   // send what has changed, one item at a time. A network failure stops it (it tries again when the signal returns); any other answer
@@ -23557,7 +23590,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (!p.length) return atBtn(b, 'Tick the ones to save first.', 'err');
       const r = await leadCall(b, 'agent_lead_sources', { p }); if (!r) return; const n = +r.saved || 0; toast(`${n} source${n === 1 ? '' : 's'} saved.`); redo(); });
   }
-  async function viewLeads() {
+  async function viewLeads(q0) {
+    q0 = typeof q0 === 'string' ? q0 : '';   // the search words, when the page is read again under him
     header('Leads', '', 0); actions(false);
     const head = `<span class="agent-flag af-plain">Only you see this</span>
       <div class="p-head"><h1>Leads ${qm('Each tile is a person, a property or only a description, with its photo. Tap a source to see only those; tap it again to go back. A person with several goals has one tile, and "+ 1 more" counts the others. A goal shared by several people shows once, under the person to connect with first. A lead becomes a property file when you start a First visit or an appraisal from it. Sellers who come to you go straight to People.')}</h1>${plink('leads/new', '+ New', 'btn primary')}</div>
@@ -23577,7 +23611,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // a place's suburb is in its address; a buyer or a description speaks of one when its words name a suburb the other leads are in
     const adSub = l => { const a = TL.hasAddress(l) ? l.address : looksLikeAddress(l.place) ? l.place : ''; return a ? String(APPR.suburbOf(a) || '').trim() : ''; };
     const subs = [...new Set(all.map(adSub).filter(Boolean))], subBy = new Map(all.map(l => { const s = adSub(l), f = ' ' + String(l.find || l.place || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ') + ' '; return [l.id, s ? [s] : TL.hasAddress(l) ? [] : subs.filter(x => f.includes(' ' + x.toLowerCase() + ' '))]; }));
-    const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: '', moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
+    const L = LEADS = { st, all, rsBy, docs: null, fresh: new Map(), q: q0, moves: null, ctx: { q: '', suburbs: l => subBy.get(l.id) || [], photo: l => LEADS.fresh.has(leadOwnKey(l)) || !!leadTilePic(l, LEADS.docs) } };
     const only = part => Object.assign(TL.leadNone(), part), tilesOf = (s, skip) => { const x = Object.assign({}, L.ctx, { q: s === st ? L.q : '' }), scope = l => TL.leadFits(l, only({ show: s.show }), {}); return TL.leadTiles(all, all.filter(l => TL.leadFits(l, s, x, skip)), TL.leadOrder(s.by, L.ctx), scope); };
     const stepLine = l => `<span class="small ld-step${leadDue(l) ? ' due' : ''}">${leadStepTxt(l)}</span>`;
     const livesLine = l => { const f = rsBy.get(l.id), t = f ? rsLivesHTML(f.lives, f.looked_at) : ''; return t ? `<span class="small ld-lives">${t}</span>` : ''; };
@@ -23587,7 +23621,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       return `<li class="ld-card"${c.cid ? ` data-person="${esc(c.cid)}"` : ''}><div class="ld-head">${nm}<span class="ld-meta">${c.cid && c.rel && c.rel !== 'lead' ? '<span class="pill okp ld-conn">Connected</span>' : ''}${c.goals.length > 1 ? `<span class="small">${c.goals.length} goals</span>` : ''}</span></div><ul class="ld-goals">${c.goals.map(l => goal(c, l)).join('')}</ul></li>`; };
     // the closed ones, and those now property files, as their one-line rows (Show: Closed or All, in the List view)
     const closedRow = l => `<li data-lead="${esc(l.id)}"><div class="what">${plink('leads/' + l.id, `<strong translate="no">${esc(leadPlace(l))}</strong>`)}<span class="small">${l.name ? `<span translate="no">${esc(l.name)}</span> · ` : ''}${l.became_file_at ? 'Now a property file' : esc(lbl(LEAD_CLOSE, l.closed_reason) || 'Closed')}</span></div>${l.became_file_at && okId(l.property_id) ? `<span class="needbtns">${plink('properties/' + l.property_id, 'Property file', 'btn ghost')}</span>` : ''}</li>`;
-    main().innerHTML = `<div class="view-pad" id="ldList">${head}${tileFindHTML('ld', 'Search names, places, notes', st, '')}
+    main().innerHTML = `<div class="view-pad" id="ldList">${head}${tileFindHTML('ld', 'Search names, places, notes', st, q0)}
       <div id="ldTop"></div>${leadSuggestHTML(all)}<div id="ldOut"></div></div>`;
     const box = $('#ldList');
     // the source row, the kind chips with the Tiles or List switch, and what is on. A source's count is its tiles under the kind chosen,
@@ -23649,29 +23683,53 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     header('New lead', '', 0); actions(false);
     let chosen = null, shot = null, fromCap = null;
     const from = CAP_OPEN; CAP_OPEN = null;   // 060: a kept capture the database refused, put back here to fix ("Open it")
-    main().innerHTML = `<div class="view-pad" id="ldNew"><span class="agent-flag af-plain">Only you see this</span><h1>New lead</h1>
+    // 080 (Tim, 22 December 2026): the photo first, then what he starts from (a person, a property or only a description), where it came
+    // from and what tipped him off. A place is always a seller's; Selling or Buying is asked only of a person
+    let start = 'property', src = '', signs = [];
+    const chips = (attr, list, name) => `<div class="lt-scroll" role="group" aria-label="${esc(name)}">${list.map(([k, t]) => `<button class="chip lt-chip" type="button" ${attr}="${k}" aria-pressed="false">${esc(t)}</button>`).join('')}</div>`;
+    main().innerHTML = `<div class="view-pad" id="ldNew"><span class="agent-flag af-plain">Only you see this</span><div class="p-head"><h1>New lead</h1>${plink('leads', 'Cancel', 'btn ghost ln-cancel')}</div>
       <div data-capbox></div>
       ${from ? `<p class="small ld-fromcap" id="ldFromCap">From a capture kept on this phone${from.reason ? ` (it didn't save: ${esc(from.reason)})` : ''}. It stays kept until you save it here.</p>` : ''}
-      <div class="chip-row" role="radiogroup" aria-label="Seller or buyer"><label class="chip"><input type="radio" name="ldKind" value="seller" checked>A seller I spotted</label><label class="chip"><input type="radio" name="ldKind" value="buyer">A buyer looking</label></div>
-      <label class="f" for="ldPlace">Place or address</label><input type="text" id="ldPlace" maxlength="300" autocomplete="off" placeholder="12 Sample Place, Kenmure, or just Kenmure">
+      <div id="ldShotRow"><label class="ln-shot file-btn" id="ldShotBox"><img id="ldShotPic" alt="The picture you chose" hidden><span class="ln-shott"><strong id="ldShotT">Take or add a photo</strong><span class="small" id="ldShotOpt">optional</span></span><input type="file" accept="image/*" id="ldShot"></label>
+        <p class="small ln-shotn"><span id="ldShotName"></span><button class="btn link" type="button" id="ldShotOff" hidden>Take it off</button></p></div>
+      <p class="lt-k">I'm starting from</p><div class="ln-start" role="group" aria-label="I'm starting from">${[['person', 'A person'], ['property', 'A property'], ['description', 'A description']].map(([k, t]) => `<button class="chip lt-chip" type="button" data-ldfrom="${k}" aria-pressed="false">${t}</button>`).join('')}</div>
+      <div class="chip-row" id="ldKindRow" role="radiogroup" aria-label="Seller or buyer" hidden><label class="chip"><input type="radio" name="ldKind" value="seller" checked>May be selling</label><label class="chip"><input type="radio" name="ldKind" value="buyer">Looking to buy</label></div>
+      <div id="ldWhoTop"></div>
+      <label class="f" for="ldPlace" id="ldPlaceL"></label><input type="text" id="ldPlace" maxlength="300" autocomplete="off">
       <p class="small" id="ldNoSig"${navigator.onLine === false || OFF.on ? '' : ' hidden'}>No signal. Matches are checked when it sends.</p>
       <div id="ldMatches"></div><p class="small ld-was" id="ldWasFile" hidden></p>
-      <label class="f" for="ldNotes">A line of notes</label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
+      <p class="lt-k">Where it came from</p>${chips('data-ldsrc', TL.SOURCES.filter(x => x[0] !== 'sales_report'), 'Where it came from')}
+      <div id="ldSignRow"><p class="lt-k">What tipped you off <span class="ln-any">(tap any)</span></p>${chips('data-ldsign', TL.SIGNS, 'What tipped you off')}</div>
+      <label class="f" for="ldNotes">A line of detail <span class="opt">(optional)</span></label><textarea id="ldNotes" rows="2" maxlength="20000"></textarea>
       <label class="f" for="ldLink">Link to the post or listing <span class="opt">(optional)</span></label><input type="url" id="ldLink" maxlength="1000" inputmode="url" placeholder="https://">
-      <div class="toolbar" id="ldShotRow"><label class="btn ghost file-btn">Add a screenshot<input type="file" accept="image/*" id="ldShot"></label><span class="small" id="ldShotName"></span></div>
-      <p class="small" id="ldBuyerNote" hidden>A buyer has no property yet, so keep the link and paste their words in the notes. Files come later.</p>
+      <p class="small" id="ldBuyerNote" hidden>A buyer has no property yet, so a photo is filed with the person: add their name. Paste their words in the detail.</p>
+      <div id="ldWhoEnd"></div>
       <details class="pf-edit" id="ldWho"><summary>Who, if you know</summary>
         <label class="f" for="ldName">Name</label><input type="text" id="ldName" maxlength="200" autocomplete="off">
         <div class="row2 stack"><div><label class="f" for="ldEmail">Email</label><input type="email" id="ldEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPhone">Phone</label><input type="tel" id="ldPhone" maxlength="40" autocomplete="off"></div></div>
         <div class="row2 stack"><div><label class="f" for="ldSocial">Message them on</label><input type="text" id="ldSocial" maxlength="300" autocomplete="off" placeholder="Their profile name or link"></div><div><label class="f" for="ldSocialL">Platform</label><input type="text" id="ldSocialL" maxlength="60" list="ldSocialList" placeholder="Messenger"><datalist id="ldSocialList">${LEAD_SOCIAL.map(s => `<option value="${esc(s)}">`).join('')}</datalist></div></div>
         <div class="chip-row" role="radiogroup" aria-label="How you got their details"><label class="chip"><input type="radio" name="ldGot" value="given" checked>They gave me these</label><label class="chip"><input type="radio" name="ldGot" value="found">I found these</label></div>
         <label class="f" for="ldWhere">Where you found them <span class="opt">(if found)</span></label><input type="text" id="ldWhere" maxlength="200" placeholder="Facebook profile, Relab, a letterbox">
-        <div class="row2 stack"><div><label class="f" for="ldFrom">Where it came from</label><input type="text" id="ldFrom" maxlength="200" placeholder="Facebook group, Trade Me, word of mouth"></div><div><label class="f" for="ldTold">Who told you</label><input type="text" id="ldTold" maxlength="200"></div></div>
+        <div class="row2 stack"><div><label class="f" for="ldFrom">A note on where it came from</label><input type="text" id="ldFrom" maxlength="200" placeholder="Which group, round or event"></div><div><label class="f" for="ldTold">Who told you</label><input type="text" id="ldTold" maxlength="200"></div></div>
       </details>
       <div class="toolbar"><button class="btn primary" type="button" id="ldSave">Save lead</button></div>
       <div class="toolbar" id="ldRefDiffRow" style="display:none"><button class="btn ghost" type="button" id="ldRefDiff">It's a different property</button></div>
     </div>`;
     const kind = () => ($('input[name="ldKind"]:checked') || {}).value || 'seller';
+    const pressed = () => { $$('[data-ldfrom]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ldfrom === start))); $$('[data-ldsrc]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ldsrc === src))); $$('[data-ldsign]').forEach(b => b.setAttribute('aria-pressed', String(signs.includes(b.dataset.ldsign)))); };
+    // what the page asks for, by what he starts from; anything typed stays where it is
+    const setStart = s => { start = s; const who = $('#ldWho'), per = s === 'person', at = $(per ? '#ldWhoTop' : '#ldWhoEnd'); if (who.parentElement !== at) at.appendChild(who); if (per) who.open = true;
+      $('#ldKindRow').hidden = !per; if (!per && kind() === 'buyer') $('input[name="ldKind"][value="seller"]').checked = true;
+      $('#ldPlaceL').innerHTML = per ? 'Their place, or where they are looking <span class="opt">(if you know)</span>' : s === 'property' ? 'Address, or as much as you know' : 'Describe it';
+      $('#ldPlace').placeholder = s === 'description' ? 'The house over the road, next to the chapel' : '12 Sample Place, Kenmure, or just Kenmure'; pressed(); forKind(); };
+    const forKind = () => { const b = kind() === 'buyer'; $('#ldBuyerNote').hidden = !b; $('#ldSignRow').hidden = b; $('#ldMatches').hidden = b || start === 'description'; };
+    $('#ldNew').addEventListener('click', e => { const b = e.target.closest('[data-ldfrom],[data-ldsrc],[data-ldsign]'); if (!b) return; leaveKept(); JDIRTY = true;
+      if (b.dataset.ldfrom) { setStart(b.dataset.ldfrom); return wasFile(); }
+      if (b.dataset.ldsrc) src = src === b.dataset.ldsrc ? '' : b.dataset.ldsrc; else { const k = b.dataset.ldsign; signs = signs.includes(k) ? signs.filter(x => x !== k) : signs.concat(k); } pressed(); });
+    let shotUrl = '';
+    const shotPaint = () => { const im = $('#ldShotPic'); if (shotUrl) { try { URL.revokeObjectURL(shotUrl); } catch (_) { } shotUrl = ''; } if (shot) { try { shotUrl = URL.createObjectURL(shot); } catch (_) { } }
+      im.hidden = !shotUrl; if (shotUrl) im.src = shotUrl; else im.removeAttribute('src'); $('#ldShotBox').classList.toggle('has', !!shot); $('#ldShotT').textContent = shot ? 'Change it' : 'Take or add a photo'; $('#ldShotOpt').hidden = !!shot; $('#ldShotName').textContent = shot ? shot.name : ''; $('#ldShotOff').hidden = !shot; };
+    $('#ldShotOff').addEventListener('click', () => { shot = null; $('#ldShot').value = ''; shotPaint(); });
     // the same matching as the later save and the Appraisal and address flow: an exact or loose match is offered, and a second record is
     // saved only after "It's a different property"
     const po = { input: $('#ldPlace'), box: $('#ldMatches'), props: [], attr: 'ld-prop', pick: 'Use this one', differId: 'ldDiffer',
@@ -23679,7 +23737,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const pick = addrPicker(po);
     let removed = [];
     // a Removed file's old address, still within its 30 days: said with the date before he saves (he can carry on)
-    const wasFile = () => { const box = $('#ldWasFile'); if (!box) return; const a = addrNorm($('#ldPlace').value), s = a.length >= 3 && kind() === 'seller' ? removed.find(x => addrNorm((x.kept || {}).address) === a || APPR.addrMatch((x.kept || {}).address || '', $('#ldPlace').value) === 'same') : null;
+    const wasFile = () => { const box = $('#ldWasFile'); if (!box) return; const a = addrNorm($('#ldPlace').value), s = a.length >= 3 && kind() === 'seller' && start !== 'description' ? removed.find(x => addrNorm((x.kept || {}).address) === a || APPR.addrMatch((x.kept || {}).address || '', $('#ldPlace').value) === 'same') : null;
       box.hidden = !s; box.textContent = s ? `This address was a property file you removed on ${shortDay(s.at)}. You can bring it back from Properties, under Removed, until ${shortDay(shelfGoneOn(s.at))}. Saving here starts a lead instead, and the file then can't come back while the lead has the address.` : ''; };
     // the database's refusal of a loose match ("Choose it, or say it is a different property") when the records on file never came
     // (weak signal): the records are read again and the match shown, and "It's a different property" is offered beside the refusal
@@ -23690,7 +23748,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // The kept card keeps its own copy of the screenshot. From then on nothing he types or picks is cleared: his first input on any
     // field turns Save back on and removes only the kept card. A screenshot is never uploaded onto a property file.
     let keptView = false;
-    const clearForm = () => { shot = null; chosen = null; $('#ldShot').value = ''; $('#ldShotName').textContent = '';
+    const clearForm = () => { shot = null; chosen = null; src = ''; signs = []; $('#ldShot').value = ''; shotPaint(); pressed();
       ['ldPlace', 'ldNotes', 'ldLink', 'ldName', 'ldEmail', 'ldPhone', 'ldSocial', 'ldSocialL', 'ldWhere', 'ldFrom', 'ldTold'].forEach(i => { $('#' + i).value = ''; }); const g = $('input[name="ldGot"][value="given"]'); if (g) g.checked = true;
       forceDiff = false; refRow.style.display = 'none'; wasFile(); pick.draw(); };
     const leaveKept = () => { if (!keptView) return; keptView = false; const k = $('#ldShotKept'); if (k) k.remove(); $('#ldSave').disabled = false; };
@@ -23703,32 +23761,37 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (from) {   // 060: everything the kept capture held, back in the form; it stays kept on the phone until this saves or is kept again
       const q = from.p || {}, set = (id, x) => { const el = $('#' + id); if (el && x != null) el.value = x; };
       const kr = $(`input[name="ldKind"][value="${q.kind === 'buyer' ? 'buyer' : 'seller'}"]`); if (kr) kr.checked = true;
-      set('ldPlace', from.place || q.address || q.place || ''); set('ldNotes', q.notes); set('ldLink', q.link); set('ldFrom', q.came_from); set('ldTold', q.told_by);
+      src = TL.word(TL.SOURCES, q.source) ? q.source : ''; signs = (Array.isArray(q.signs) ? q.signs : []).filter(k => TL.word(TL.SIGNS, k));
+      setStart(['person', 'property', 'description'].includes(from.start) ? from.start : q.kind === 'buyer' ? 'person' : 'property'); if (kr) { kr.checked = true; forKind(); }
+      set('ldPlace', q.address || q.place || (okId(q.property_id) || !from.start ? from.place : '') || ''); set('ldNotes', q.notes); set('ldLink', q.link); set('ldFrom', q.came_from); set('ldTold', q.told_by);
       set('ldName', q.name); set('ldEmail', q.email); set('ldPhone', q.phone); set('ldSocial', q.social); set('ldSocialL', q.social_label); set('ldWhere', q.email_where);
       const gr = $(`input[name="ldGot"][value="${q.email_got === 'found' ? 'found' : 'given'}"]`); if (gr) gr.checked = true;
       if (q.name || q.email || q.phone || q.social || q.came_from || q.told_by) $('#ldWho').open = true;
       if (okId(q.property_id)) chosen = q.property_id;
       fromCap = from.key;
       const it = from.shot ? RQ.items.get(from.shot) : null;
-      if (it && it.blob) { try { shot = new File([it.blob], it.name || 'screenshot', { type: it.mime }); $('#ldShotName').textContent = shot.name; } catch (_) { } }
-    }
+      if (it && it.blob) { try { shot = new File([it.blob], it.name || 'screenshot', { type: it.mime }); shotPaint(); } catch (_) { } }
+    } else setStart('property');
     (async () => {
       if (!(await readProps()) && (OFF.on || navigator.onLine === false)) return;   // 060: no signal, nothing to read
       removed = (await shelfRows('property')).filter(s => s.state === 'removed' && !shelfDue(s) && String((s.kept || {}).address || '').trim());
       if ($('#ldNew')) { pick.draw(); wasFile(); }
     })();
-    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', () => { const b = kind() === 'buyer'; $('#ldShotRow').style.display = b ? 'none' : ''; $('#ldBuyerNote').hidden = !b; $('#ldMatches').hidden = b; }));
-    if (from && kind() === 'buyer') { $('#ldShotRow').style.display = 'none'; $('#ldBuyerNote').hidden = false; $('#ldMatches').hidden = true; }
-    $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; $('#ldShotName').textContent = shot ? shot.name : ''; });
+    $$('input[name="ldKind"]').forEach(r => r.addEventListener('change', forKind));
+    $('#ldShot').addEventListener('change', () => { shot = ($('#ldShot').files || [])[0] || null; shotPaint(); });
     $('#ldSave').addEventListener('click', async () => {
       const b = $('#ldSave'), v = $('#ldPlace').value.replace(/\s+/g, ' ').trim(), k = kind();
       const p = { kind: k, notes: $('#ldNotes').value.trim(), link: $('#ldLink').value.trim(), came_from: $('#ldFrom').value.trim(), told_by: $('#ldTold').value.trim(),
         name: $('#ldName').value.trim(), email: $('#ldEmail').value.trim(), phone: $('#ldPhone').value.trim(), social: $('#ldSocial').value.trim(), social_label: $('#ldSocialL').value.trim() };
       const got = ($('input[name="ldGot"]:checked') || {}).value || 'given'; p.email_got = p.phone_got = p.social_got = got; if (got === 'found') p.email_where = p.phone_where = p.social_where = $('#ldWhere').value.trim();
-      if (k === 'seller' && chosen) p.property_id = chosen;
-      else if (k === 'seller' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
+      if (src) p.source = src; if (k === 'seller' && signs.length) p.signs = signs.slice();   // 080
+      if (k === 'seller' && chosen && start !== 'description') p.property_id = chosen;
+      else if (k === 'seller' && start !== 'description' && looksLikeAddress(v)) { const st = pick.state(), blk = forceDiff && !st.exact ? null : addrPickerBlock(st); if (blk) return atBtn(b, blk, 'err'); p.address = v; if (st.differ || forceDiff) p.different = true; }
       else p.place = v;
       if (p.link && !/^https?:\/\//i.test(p.link)) return atBtn(b, 'A link starts with https://', 'err');
+      if (k === 'buyer' && shot && ![p.name, p.email, p.phone, p.social].some(Boolean)) return atBtn(b, 'Add their name, so the photo can be filed with them, or take the photo off.', 'err');
+      // 080: a photo is enough to start with (Tim: "The image often forms the most identifiable part of the profile until I explore more")
+      if (k === 'seller' && shot && !p.property_id && !p.address && ![p.place, p.notes, p.link, p.name, p.email, p.phone, p.social].some(Boolean)) p.place = `Photo taken ${new Date().toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', timeZone: 'Pacific/Auckland' })}`;
       // 060: a fresh key made on this phone for every Save: sent again (after a lost reply, or kept and sent later) it is the same lead
       // (after the review) a capture back from the phone ("Open it") keeps ITS key: if its first send had in fact saved (an answer that
       // was not a lost signal, after the database had finished), this Save is that same lead, never a second one
@@ -23736,7 +23799,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const keepIt = async () => {
         b.disabled = true; atBtn(b, 'Keeping it on this phone...', 'busy');
         const old = fromCap ? CAP.mem.get(fromCap) : null;
-        let c; try { c = await capKeep(p, k === 'seller' ? shot : null, v || p.name || p.notes.slice(0, 60)); }   // the same key: it takes the old record's place
+        let c; try { c = await capKeep(p, shot, v || p.name || p.notes.slice(0, 60) || p.place, start); }   // the same key: it takes the old record's place
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
@@ -23756,12 +23819,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (shot && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
-        box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
+        box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the ${leadShotKind(shot) === 'Photo' ? 'photo' : 'screenshot'} stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your ${leadShotKind(shot) === 'Photo' ? 'photo' : 'screenshot'}" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
         if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
       }
-      if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: LEAD_SHOT });   // the one store, on the lead's property; it uploads by itself
+      if (shot && okId(r.property_id)) rqAdd([shot], { pid: r.property_id, kind: leadShotKind(shot) });   // the one store, on the lead's property; it uploads by itself
+      else if (shot && k === 'buyer' && r.person && okId(r.person.contact_id)) rqAdd([shot], { cid: r.person.contact_id, kind: leadShotKind(shot) });   // 080: a buyer's goes with the person
       const kept = r.person && r.person.kept_found, again = !!r.already_saved;
       JDIRTY = false; setAddr('leads/' + r.id, 'replace'); viewLead(r.id).then(() => { if (!$('#ldPage')) return;
         if (again) toast('This capture had already saved, so this is that lead. Any change you made just now is not on it: change it here.');
@@ -23769,8 +23833,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         else if (r.person && r.person.doubt_contact) toast('Saved. They may be someone you already had: answer "Same person?" on this lead.'); });
     });
     $('#ldRefDiff').addEventListener('click', () => { forceDiff = true; refRow.style.display = 'none'; $('#ldSave').click(); });
-    capPaint(); top(); $('#ldPlace').focus();
+    capPaint(); top(); if (window.matchMedia('(min-width: 900px)').matches) $('#ldPlace').focus();   // 080: on a phone the photo comes first, so the keyboard waits
   }
+  // 080: what a picture on a new lead is filed as: a phone's screenshot is a PNG (or says so in its name), anything else is a photo
+  const leadShotKind = f => /png|webp/i.test((f && f.type) || '') || /screen ?shot/i.test((f && f.name) || '') ? LEAD_SHOT : 'Photo';
 
   /* ───────── 060: quick captures kept on this phone (Tim, 7 December 2026: "Yes. Save offline") ─────────
      The First visit's pattern (IndexedDB 'mre-fv': kept on the phone first, sent by itself on the online event, every 30 seconds, when
@@ -23804,9 +23870,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (L) { const m = new Map(); L.forEach(c => { const here = CAP.mem.get(c.key); m.set(c.key, here || (c.state === 'sending' ? Object.assign(c, { state: 'waiting' }) : c)); }); CAP.mem.forEach((c, k) => { if (c.memOnly) m.set(k, c); }); CAP.mem = m; }
     return [...CAP.mem.values()].filter(c => c.by && c.by === capMe()).sort((a, b) => a.at < b.at ? -1 : 1);
   }
-  async function capKeep(p, shot, place) {
-    const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), state: 'waiting', reason: '', match: '', shot: null };
-    if (shot) { const r = await rqAdd([shot], { pid: null, kind: LEAD_SHOT, hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
+  async function capKeep(p, shot, place, start) {
+    const c = { key: p.client_key, by: capMe(), at: new Date().toISOString(), p: JSON.parse(JSON.stringify(p)), place: String(place || '').trim(), start: start || '', state: 'waiting', reason: '', match: '', shot: null };   // 080: start, for the form if it comes back
+    if (shot) { const r = await rqAdd([shot], { pid: null, kind: leadShotKind(shot), hold: 'cap:' + c.key }); c.shot = (r.keys || [])[0] || null; }
     // (after the review) the browser is asked to keep this site's storage, so kept captures are less likely to be cleared when the phone
     // runs short of space (as the upload queue asks when a file is added)
     try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => { }); } catch (_) { }
@@ -23844,13 +23910,14 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       c.state = 'file'; c.lead = d.id; c.pid = d.property_id; c.reason = ''; await capPut(c);
     } else {
       if (held && okId(d.property_id)) { await rqRehome(it, d.property_id); rqPaint(); rqPump(); }   // to the lead's property; it uploads by itself
-      else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
+      else if (held && d.person && okId(d.person.contact_id)) { await rqRehome(it, null, d.person.contact_id); rqPaint(); rqPump(); }   // 080: a buyer's goes with the person
+      else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer with no name has nobody to hold it (the form asks for a name first)
       await capDel(c.key);
     }
     capPaint(); capSavedOne(); return 'ok';
   }
   // a capture saved while the Leads list is on screen: the list is read again
-  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(); }, 400); }
+  function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(LEADS && LEADS.q); }, 400); }   // 080: a search being typed stays
   // every kept capture waiting, one at a time; a second call while one runs makes it go round again
   async function capSendAll() {
     if (!IS_AGENT || OFF.on) return;
@@ -23885,20 +23952,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (n) parts.push(CAP.running && !off ? `Saving ${n} kept ${w1 ? 'capture' : 'captures'}...` : `${n} ${w1 ? 'capture' : 'captures'} kept on this phone. ${w1 ? 'It saves' : 'They save'} when the signal returns.`);
       if (tap.length) parts.push(`${tap.length} ${tap.length === 1 ? 'needs' : 'need'} your tap.`);
       if (bad.length) parts.push(`${bad.length} didn't save.`);
-      if (file.length) parts.push(`${file.length} saved, with a screenshot to add on the file.`);
+      const said = c => (RQ.items.get(c.shot) || {}).kind === 'Photo' ? 'photo' : 'screenshot';   // 080: a quick capture carries either
+      if (file.length) parts.push(`${file.length} saved, with a ${file.every(c => said(c) === 'photo') ? 'photo' : 'screenshot'} to add on the file.`);
       if (CAP.noStore && L.length) parts.push('This browser can\'t keep them if the page closes, so keep it open until they are saved.');
-      const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your screenshot" src="${esc(u)}">`; };
+      const pic = c => { const it = c.shot ? RQ.items.get(c.shot) : null; if (!it || !it.blob) return ''; let u = CAP.urls.get(c.shot); if (!u) { try { u = URL.createObjectURL(it.blob); CAP.urls.set(c.shot, u); } catch (_) { return ''; } } return `<img class="cap-shot" alt="Your ${said(c)}" src="${esc(u)}">`; };
       const where = c => `<strong translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</strong>`;
       const card = c => c.state === 'tap' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)} looks like one on record as "<span translate="no">${esc(c.match)}</span>". Is it the same place?</p>
           <div class="toolbar"><button class="btn primary" type="button" data-cap-same="${esc(c.key)}" id="capSame_${esc(c.key)}">Same place</button><button class="btn ghost" type="button" data-cap-diff="${esc(c.key)}" id="capDiff_${esc(c.key)}">It's a different property</button></div></div>`
         : c.state === 'refused' ? `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: <span class="rq-err">${esc(c.reason)}</span></p>
           <div class="toolbar"><button class="btn primary" type="button" data-cap-open="${esc(c.key)}" id="capOpen_${esc(c.key)}">Open it</button><button class="btn link" type="button" data-cap-drop="${esc(c.key)}" id="capDrop_${esc(c.key)}">Don't keep</button></div></div>`
-        : `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + c.pid, 'Open the property file')} · ${plink('leads/' + c.lead, 'Open the lead')}</p>${pic(c)}
+        : `<div class="cap-card" data-cap="${esc(c.key)}"><p class="small">${where(c)}: lead saved. This address is a property file, so the ${said(c)} stays here: add it on the file if you want it kept. ${plink('properties/' + c.pid, 'Open the property file')} · ${plink('leads/' + c.lead, 'Open the lead')}</p>${pic(c)}
           <div class="toolbar"><button class="btn ghost" type="button" data-cap-done="${esc(c.key)}" id="capDone_${esc(c.key)}">Done</button></div></div>`;
       const html = !L.length ? '' : `<div class="card tight cap-box" role="region" aria-label="Captures kept on this phone">
         <p class="small cap-sum" role="status">${esc(parts.join(' '))}${n && !off && !CAP.running ? ' <button class="btn link" type="button" data-cap-send>Send now</button>' : ''}</p>
         ${tap.concat(bad, file).map(card).join('')}
-        <details class="cap-fold"><summary>Kept on this phone <span class="small">${L.length}</span></summary><ul class="cap-list">${L.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller'} · ${esc(capWhen(c))}${c.shot ? ' · with a screenshot' : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details></div>`;
+        <details class="cap-fold"><summary>Kept on this phone <span class="small">${L.length}</span></summary><ul class="cap-list">${L.map(c => `<li data-cap-row="${esc(c.key)}"><span class="cap-t">${where(c)}<span class="small">${c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Seller'} · ${esc(capWhen(c))}${c.shot ? ` · with a ${said(c)}` : ''}${c.reason && c.state === 'waiting' ? ' · ' + esc(c.reason) : ''}</span></span><span class="rq-chip">${esc(capSay(c))}</span></li>`).join('')}</ul></details></div>`;
       // on Home (data-capbox="line") only the line and the fold: what needs him is on Needs you there
       $$('[data-capbox]').forEach(box => { const open = !!$('details.cap-fold[open]', box); box.innerHTML = html; if (box.dataset.capbox === 'line') $$('.cap-card', box).forEach(x => x.remove()); if (open) { const f = $('details.cap-fold', box); if (f) f.open = true; } });
     })();
@@ -24432,6 +24500,38 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       + (s.dismissed_at ? f('This goal', esc('Gone since ' + rsDay(s.dismissed_at) + '. Their link still opens the report; nothing is made again.'), true) : '')
       + '</div>' + pick;
   }
+  // 080 (storyboard screen 5): what this lead starts from, where it came from and what tipped him off, and the two things still to find. A
+  // tap on a chip saves it at once. What it starts from is read, never stored: add the owner and it is a person, find the address and it is
+  // a property. A database without 080 (no signs in the answer) shows the page as it was
+  const leadKindOf = (d, c) => TL.startOf({ contact_id: c && c.id, address: (d.property || {}).address, property_id: (d.property || {}).id, profile_only: (d.property || {}).profile_only });
+  function leadAboutHTML(d, c, pFile) {
+    if (!('signs' in d)) return '';
+    const src = TL.sourceOf(d), sell = d.kind === 'seller', signs = d.signs || [], p = d.property, noAddr = sell && p && !pFile && !TL.hasAddress(p), noOwner = sell && !c;
+    const ed = (key, label, list, on, any) => `<div class="pf-fact w la-ed" id="laEd-${key}" role="group" aria-label="${esc(label)}" hidden><div class="chip-row">${list.map(([k, t]) => `<button class="chip lt-chip" type="button" data-la="${key}" data-v="${k}" aria-pressed="${on(k)}">${esc(t)}</button>`).join('')}</div>${any ? `<p class="small">${any}</p>` : ''}</div>`;
+    const pen = (key, what) => `<button class="pp-pen" type="button" data-lapen="${key}" aria-label="${esc('Change ' + what)}" aria-expanded="false" aria-controls="laEd-${key}">${PP_PEN}</button>`;
+    return `<section class="card tight ld-about" id="ldAbout" aria-label="About this lead"><div class="pf-facts">
+      <div class="pf-fact pp-f${sell ? '' : ' w'}"><span class="k">Source</span><span class="v" id="laSrcV">${leadSourceTxt(d)}</span>${pen('source', 'where it came from')}</div>
+      ${sell ? `<div class="pf-fact pp-f"><span class="k">Tipped off by</span><span class="v" id="laSignsV">${leadSignsTxt(signs)}</span>${pen('signs', 'what tipped you off')}</div>` : ''}
+      ${ed('source', 'Where it came from', TL.SOURCES, k => k === src, 'Tap the one it is, or tap it again to take it off. Your own note is under Edit the sighting.')}${sell ? ed('signs', 'What tipped you off', TL.SIGNS, k => signs.includes(k), '') : ''}
+      ${noAddr ? '<div class="pf-fact w la-find" id="laAddr"><span class="k">Address</span><span class="v">Not known yet</span><button class="btn ghost" type="button" id="laAddrGo">Find the address</button></div>' : ''}
+      ${noOwner ? '<div class="pf-fact w la-find" id="laOwner"><span class="k">Owner</span><span class="v">Not known yet</span><button class="btn ghost" type="button" id="laOwnerGo">Add the owner</button></div>' : ''}
+    </div></section>`;
+  }
+  const leadSourceTxt = d => { const t = TL.word(TL.SOURCES, TL.sourceOf(d)), n = String(d.came_from || '').trim(); return [t ? esc(t) : '', n && n.toLowerCase() !== t.toLowerCase() ? `<span class="${t ? 'small' : ''}">${esc(n)}</span>` : ''].filter(Boolean).join(' · ') || 'Not noted'; };
+  const leadSignsTxt = s => esc((s || []).map(k => TL.word(TL.SIGNS, k)).filter(Boolean).join(', ') || 'Not noted');
+  function leadAboutWire(d) {
+    const box = $('#ldAbout'); if (!box) return;
+    const openAt = (fold, field) => { const f = $(fold); if (!f) return; f.open = true; f.scrollIntoView({ block: 'center' }); const n = $(field); if (n) n.focus({ preventScroll: true }); };
+    box.addEventListener('click', async e => { const pen = e.target.closest('[data-lapen]'), b = e.target.closest('[data-la]');
+      if (e.target.closest('#laAddrGo')) return openAt('#ldAddrFold', '#ldAddr'); if (e.target.closest('#laOwnerGo')) return openAt('#ldAddP', '#ldPName');
+      if (pen) { const ed = $('#laEd-' + pen.dataset.lapen), on = ed.hidden; ed.hidden = !on; pen.setAttribute('aria-expanded', String(on)); return; }
+      if (!b) return;
+      const key = b.dataset.la, v = b.dataset.v, was = key === 'source' ? TL.sourceOf(d) : (d.signs || []);
+      const now = key === 'source' ? (was === v ? '' : v) : was.includes(v) ? was.filter(x => x !== v) : was.concat(v);
+      const r = await leadCall(b, 'agent_lead_save', { p_id: d.id, p: { [key]: now } }); if (!r || !box.isConnected) return;
+      if (key === 'source') { d.source = now || (TL.isReport(d) ? 'sales_report' : null); $('#laSrcV').innerHTML = leadSourceTxt(d); } else { d.signs = TL.SIGNS.map(x => x[0]).filter(k => now.includes(k)); $('#laSignsV').innerHTML = leadSignsTxt(d.signs); }
+      $$(`[data-la="${key}"]`, box).forEach(x => x.setAttribute('aria-pressed', String(key === 'source' ? x.dataset.v === d.source : d.signs.includes(x.dataset.v)))); atBtn(b, 'Saved.', 'ok'); });
+  }
   // a lead's page: the status and what to do next at the top, the sighting, the property half and the person half
   async function viewLead(id, msg) {
     header('Lead', '', 0); actions(false);
@@ -24468,10 +24568,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     REPO_VIEW = p && !pFile ? Object.assign({ pid: p.id, docs }, repoX) : bc ? Object.assign({ pid: 'c:' + bc, docs }, repoX) : null;
     main().innerHTML = `<div class="view-pad ld-page" id="ldPage" data-lead="${esc(d.id)}"><span class="agent-flag af-plain">Only you see this</span>
       <h1 translate="no">${esc(leadPlace(d))}</h1>
-      <p class="small ld-sub">${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
+      <p class="small ld-sub">${'signs' in d ? `<span class="ld-tag" id="ldKindTag">${TL.word(TL.STARTS, leadKindOf(d, c))}</span>` : ''}${d.kind === 'buyer' ? 'A buyer looking' : 'A seller you spotted'} · ${gp.length > 1 ? `${gp.length} people working together${!d.connected_at && leadConnN(gp) ? ' · ' + leadConnN(gp) : ''}` : 'captured ' + esc(shortDay(d.created_at))}${d.connected_at ? ' · <span class="pill okp">Connected</span>' : ''}${!open ? ' · <span class="pill">Closed: ' + esc(lbl(LEAD_CLOSE, d.closed_reason)) + '</span>' : ''}${d.became_file_at ? ' · <span class="pill okp">Now a property file</span>' : ''}</p>
       <div class="ld-two"><div class="ld-l">
       ${(p && !pFile) || bc ? leadStripHTML() : d.kind === 'buyer' && !p ? '<p class="small ld-nowho" id="ldNoWho"><button class="btn link" type="button" id="ldNoWhoGo">Add who this is to file photos and documents here</button></p>' : ''}
       ${pFile ? `<div class="card okc tight" id="ldFileCard"><p class="small" style="margin:0">${d.became_file_at ? `This lead became a property file ${(() => { const s = shortDay(d.became_file_at), nz = x => new Date(x).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }); return s === 'today' ? 'today' : nz(d.became_file_at) === nz(Date.now() - 864e5) ? 'yesterday' : 'on ' + esc(s); })()}.` : 'This place is a property file.'} Its photos, documents, notes and profile are kept on the file.</p><div class="toolbar" style="margin:6px 0 0">${plink('properties/' + p.id, 'Open the property file', 'btn ghost')}</div></div>` : ''}
+      ${leadAboutHTML(d, c, pFile)}
       <section class="card tight ld-work" id="ldWork">
         <div class="ld-next"><span class="k">Next step</span> <span class="v" id="ldStepV">${step ? `${esc(step.title)} <span class="small">${esc(shortDay(step.due_at))}</span>` : 'None set'}</span>${open && step ? ' <button class="btn link" type="button" id="ldStepDone">Done</button>' : ''}</div>
         ${open ? `<details class="pf-edit" id="ldStepFold"><summary>${step ? 'Change the next step' : 'Set the next step'}</summary>
@@ -24510,7 +24611,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <section class="card tight ld-seen" id="ldSeen"><h2>The sighting</h2>
         ${c && wantWords(d.want) ? `<div class="pf-facts"><div class="pf-fact w"><span class="k">What they want for this goal ${qm('Each goal keeps its own. Changing it never changes another goal of theirs or what is on their own record. Change it under Edit the sighting.')}</span><span class="v ld-v" id="ldWantV">${esc(wantWords(d.want))}</span></div></div>` : ''}
         <div class="pf-facts">
-          ${d.came_from ? `<div class="pf-fact"><span class="k">Where it came from</span><span class="v">${esc(d.came_from)}</span></div>` : ''}
+          ${d.came_from && !('signs' in d) ? `<div class="pf-fact"><span class="k">Where it came from</span><span class="v">${esc(d.came_from)}</span></div>` : ''}
           ${d.told_by || d.told_by_person ? `<div class="pf-fact"><span class="k">Who told you</span><span class="v">${d.told_by_person ? plink('people/' + d.told_by_person.id, esc(d.told_by_person.name)) : esc(d.told_by)}</span></div>` : ''}
           ${d.link ? `<div class="pf-fact w"><span class="k">Link</span><span class="v"><a href="${esc(d.link)}" target="_blank" rel="noopener noreferrer">${esc(d.link.replace(/^https?:\/\//, '').slice(0, 60))}</a></span></div>` : ''}
           ${d.said ? `<div class="pf-fact w"><span class="k">What they said</span><span class="v" style="font-weight:400;white-space:pre-wrap">${esc(d.said)}</span></div>` : ''}
@@ -24519,7 +24620,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         ${rsu.length ? `<details class="pf-edit ld-report" id="ldReport" open><summary>From the sales report</summary>${rsu.map(reportSignupHTML).join('')}</details>` : ''}
         <details class="pf-edit" id="ldSeenFold"><summary>Edit the sighting</summary>
           <label class="f" for="ldEPlace">Place</label><input type="text" id="ldEPlace" maxlength="300" value="${esc(d.place || '')}">
-          <div class="row2 stack"><div><label class="f" for="ldEFrom">Where it came from</label><input type="text" id="ldEFrom" maxlength="200" value="${esc(d.came_from || '')}"></div><div><label class="f" for="ldETold">Who told you</label><input type="text" id="ldETold" maxlength="200" value="${esc(d.told_by || '')}"></div></div>
+          <div class="row2 stack"><div><label class="f" for="ldEFrom">${'signs' in d ? 'A note on where it came from' : 'Where it came from'}</label><input type="text" id="ldEFrom" maxlength="200" value="${esc(d.came_from || '')}"></div><div><label class="f" for="ldETold">Who told you</label><input type="text" id="ldETold" maxlength="200" value="${esc(d.told_by || '')}"></div></div>
           <label class="f" for="ldELink">Link</label><input type="url" id="ldELink" maxlength="1000" value="${esc(d.link || '')}">
           <label class="f" for="ldESaid">What they said <span class="opt">(paste their words)</span></label><textarea id="ldESaid" rows="3" maxlength="4000">${esc(d.said || '')}</textarea>
           <label class="f" for="ldENotes">Your notes</label><textarea id="ldENotes" rows="4" maxlength="20000">${esc(d.notes || '')}</textarea>
@@ -24544,7 +24645,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     function aroundOf() { return `
         ${pc ? '' : `<p class="small ld-line" id="ppNone"><strong>Person to connect with:</strong> ${d.kind === 'buyer' ? 'name not known yet' : 'owner not known yet'}</p>`}
         ${(d.around || []).length || (!Array.isArray(d.people) && (d.owners || []).length) ? `<h2>People around them ${qm('The people around the person you are connecting with first: partner, family, who referred them and so on. Each is their own person, in your person record only; nothing opens a page for them. The people working on this goal are under People on this goal.')}</h2><ul class="needs">${(Array.isArray(d.people) ? [] : (d.owners || [])).map(who).concat((d.around || []).map(who)).join('')}</ul>` : ''}
-        <details class="pf-edit" id="ldAddP"><summary>${c ? 'Add someone around them' : 'Add the person to connect with'}</summary>
+        <details class="pf-edit" id="ldAddP"><summary>${c ? 'Add someone around them' : 'signs' in d && d.kind === 'seller' ? 'Add the owner, or the person to connect with' : 'Add the person to connect with'}</summary>
           ${c ? `<label class="f" for="ldPAs">Who are they</label><select id="ldPAs">${LEAD_AROUND.map(([k, t]) => `<option value="${k}">${t}</option>`).join('')}<option value="told_by">Told you about it</option></select>` : '<input type="hidden" id="ldPAs" value="main">'}
           <label class="f" for="ldPName">Name</label><input type="text" id="ldPName" maxlength="200" autocomplete="off">
           <div class="row2 stack"><div><label class="f" for="ldPEmail">Email</label><input type="email" id="ldPEmail" maxlength="200" autocomplete="off"></div><div><label class="f" for="ldPPhone">Phone</label><input type="tel" id="ldPPhone" maxlength="40" autocomplete="off"></div></div>
@@ -24554,6 +24655,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <div id="ldTouches">${(d.touches || []).length || apVis.length ? `<h2>Touches${apVis.length ? ' and appraisal visits' : ''}</h2>${leadTouchesHTML(d.touches || [], apVis, { who: true })}` : '<p class="small ld-line"><strong>Touches:</strong> none yet</p>'}
         ${(d.steps || []).some(s => s.done_at) ? `<details class="pf-edit"><summary>Steps done</summary><ul class="needs">${d.steps.filter(s => s.done_at).map(s => `<li><div class="what"><strong>${esc(s.title)}</strong><span class="small">Done ${esc(shortDay(s.done_at))}</span></div></li>`).join('')}</ul></details>` : ''}</div>`; }
     const redraw = m => viewLead(id, m || true).then(() => { if (typeof m === 'string' && $('#ldPage')) toast(m); });
+    leadAboutWire(d);   // 080
     // the next step, a touch in one tap, connect, LockedOn, close and reopen
     // 069: Tim's tick on Relab's finds (once): a home, or None of these
     $$('[data-rstick]').forEach(b => b.addEventListener('click', async () => { const none = b.dataset.rsc === '-1';
