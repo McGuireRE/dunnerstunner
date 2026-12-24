@@ -118,7 +118,7 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
     await ctx.route(PIC + '**', r => r.fulfill({ contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 200"><path fill="#bcd6df" d="M0 0h300v200H0z"/><path fill="#8fae86" d="M0 142q80-26 160-8t140-10v76H0z"/><path fill="#f5efe4" d="M85 92h130v66H85z"/><path fill="#a5513f" d="M72 94l78-46 78 46z"/></svg>' }));
     const p = await ctx.newPage(), perr = []; p.on('pageerror', e => perr.push(String(e)));
     // (079) a question's buttons take no tap for half a second after it is drawn (a double tap, tested below): these tests read it first, as people do
-    p.tapNow = p.click.bind(p); p.click = async (sel, opt) => { if (/data-own|#skip/.test(sel)) { await p.waitForSelector(sel); await p.waitForTimeout(520); } return p.tapNow(sel, opt); };
+    p.tapNow = p.click.bind(p); p.click = async (sel, opt) => { if (/data-own|#skip|#mailGo/.test(sel)) { await p.waitForSelector(sel); await p.waitForTimeout(520); } return p.tapNow(sel, opt); };
     if (o.token || o.fun) await p.addInitScript(([t, f]) => { try { if (t && !sessionStorage.getItem('once')) { localStorage.setItem('mreSalesReport', t); sessionStorage.setItem('once', '1'); } if (f) localStorage.setItem('ds-look', 'fun'); } catch (e) { } }, [o.token || '', !!o.fun]);
     await p.goto(url);
     return { ctx, p, perr, asked };
@@ -497,6 +497,12 @@ expect(pageT.length < 72000 && pageF.length < 5000, 'both are light: ' + pageT.l
         // and the next real tap is taken
         await p.click('#skip'); await onto(p, MAIL, 'double tap, then a skip'); await ctx.close();
       }
+      // the same for "Use a different email": never sent again to the address they are changing
+      ({ ctx, p, perr } = await begin(CODES.one, () => { more.own = 'no'; more.away = 'no'; })); await onto(p, MAIL, 'the email'); await p.fill('#mailEm', 'rb-wrong@example.com'); await p.click('#mailGo'); await p.waitForSelector('#mailOther'); calls = [];
+      await p.tapNow('#mailOther'); await p.waitForSelector('#mailForm'); await p.tapNow('#mailGo'); await p.waitForTimeout(300); expect(!of('text_email').length && await p.isHidden('#mailErr') && await view(p) === 'email', 'double tap, a different email: nothing sent, nothing said'); await ctx.close();
+      // a skip before the failure is known: tried again all the same, once
+      ({ ctx, p, perr } = await begin(CODES.one, () => { moreFail = { ok: false, reason: 'error' }; moreWait = 900; })); await p.click('[data-own="here"]'); await onto(p, ADDR, 'slow, not saved'); await p.click('#skip'); moreFail = false; await onto(p, MAIL, 'skipped first'); await p.waitForTimeout(2200);
+      expect(more.own === 'here' && !of('more').some(c => !c.own) && !perr.length, 'a slow failure, skipped: it goes again: ' + saved()); await ctx.close();
       // back to the address once it is kept: said so, not an empty box
       ({ ctx, p, perr } = await begin(CODES.one)); await p.click('[data-own="here"]'); await p.waitForSelector('#adForm'); await p.fill('#adIn', '12 Sample Street, Rbvale'); await p.click('#adGo'); await onto(p, MAIL, 'kept'); await p.goBack(); await onto(p, ADDR, 'back to it');
       expect(!(await p.$('#adIn')) && /Thanks\. .+ has your address\./.test(await p.innerText('#own')) && await p.textContent('#skip') === 'Next' && !(await side(p)), 'address, kept: ' + await p.innerText('#own')); await p.click('#skip'); await onto(p, MAIL, 'and on'); expect(!perr.length, 'no page errors: ' + perr.join(' | ')); await ctx.close();

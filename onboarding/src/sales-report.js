@@ -534,7 +534,7 @@
   const STEP = /^(own|addr|away|email|sent)$/;
   // drawn, soon: a second tap of a double tap lands on the page just drawn, so for half a second its buttons take none
   let A = {}, unsaved = {}, saving = Promise.resolve(), drawn = 0;
-  const soon = () => Date.now() - drawn < 500;
+  const soon = () => performance.now() - drawn < 500;
   const askKey = () => 'mreAsk' + token.slice(0, 8);
   const mark = (k, v) => { A[k] = v; try { sessionStorage.setItem(askKey(), JSON.stringify(A)); } catch (e) { } };
   function nextQ() {
@@ -544,11 +544,13 @@
   // one answer at a time, in the order given. One that didn't save goes again with the next,
   // a skip or the email (again); nobody waits for it, or is told (it is an aside)
   const keep = (p, aside) => saving = saving.then(async () => {
-    const j = await more(Object.assign({}, unsaved, p)), ok = !!j && j.ok === true;
+    const b = Object.assign({}, unsaved, p);
+    if (!Object.keys(b).length) return;
+    const j = await more(b), ok = !!j && j.ok === true;
     if (ok) { unsaved = {}; if (Y) Y.more = Object.assign({}, Y.more, j.more); } else if (aside) Object.assign(unsaved, p);
     return j;
   });
-  const again = () => { if (Object.keys(unsaved).length) keep({}, true); };
+  const again = () => keep({}, true);
   const orList = a => a.length < 2 ? a.join('') : a.length > 5 ? a.slice(0, 4).join(', ') + ' and ' + (a.length - 4) + ' more suburbs' : a.slice(0, -1).join(', ') + ' or ' + a[a.length - 1];
   // the suburb they are looking at: the one the text was about, else the first they chose
   const inSub = () => Y.suburb || txHas(Y.texts || {})[0] || '';
@@ -619,7 +621,7 @@
     if (/^(own|addr|away|email)$/.test(view)) document.title = 'Your Dunedin Sales Report · McGuire Real Estate';
     // on a shared device, opened with the link kept here (not a text just tapped): a way to put it away, as on the report
     const away = view === 'on' && !here().s && !chEdit ? `<p class="small forget" style="margin-top:14px">Not ${esc(Y.first_name || 'you')}? <button class="linkbtn" type="button" id="forget">Forget this link on this device</button></p>` : '';
-    drawn = Date.now();
+    drawn = performance.now();
     main.innerHTML = `<section class="band own"><div class="wrap"><div class="page" id="own" data-view="${view}">${html}${view === 'own' || view === 'away' ? '' : invite(view === 'addr' && 'Want to know what it could sell for?')}${away}</div></div></section>`;
     wireInvite(); wireForget(); if (o.wire) o.wire();
     if ($('seeMore')) $('seeMore').addEventListener('click', seeMore);
@@ -653,6 +655,7 @@
     });
     if ($('mailForm')) $('mailForm').addEventListener('submit', async ev => {
       ev.preventDefault();
+      if (soon()) return;
       const em = $('mailEm').value.trim(), err = $('mailErr'), go = $('mailGo');
       if (em.length > 254 || !EMAIL_OK.test(em.toLowerCase())) { err.textContent = 'Please check your email address'; err.hidden = false; $('mailEm').focus(); return; }
       err.hidden = true; go.disabled = true; go.textContent = 'Sending…';
