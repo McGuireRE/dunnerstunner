@@ -11,6 +11,8 @@
 //   ap_doc_sweep  051: Tim's Home asks (his token) for every batch that is due, so a batch goes even after the vendor has left the page.
 //             052: or the database's five-minute cron job asks, with mode "cron" and the secret only the database and this function know
 //             (compared in constant time). Either way each batch is claimed once, so it can never go twice.
+//             086: the same list names the people whose changed answers (Your priorities) are due, so the same call claims those too and
+//             sends Tim one email for each: the questions changed and where to look, never an answer.
 //   ap_event  A vendor's own event (opened, proceeded, plan_built), asked with their own token (appraisal_event_mine): Tim is
 //             emailed once (notified_at is taken first, so a second call sends nothing). Only ever to Tim. 070: an 'opened' row is a
 //             visit (one per person per appraisal per hour); a later visit (detail.visit > 1) reads "came back to their appraisal".
@@ -35,6 +37,8 @@ export type ApDeps = {
   docMine?: (authorization: string, snapshotId: string) => Promise<boolean>;
   claimDocOpens?: (snapshotId: string, email: string) => Promise<any | null>;
   dueDocOpens?: () => Promise<{ snapshot_id: string; actor: string }[]>;
+  // 086: claim one person's changed answers on one copy, when due (appraisal_changes_claim, service role)
+  claimChanges?: (snapshotId: string, email: string) => Promise<any | null>;
   // 052: the cron job's secret (appraisal_cron_secret, service role only); "" if it can't be read
   cronSecret?: () => Promise<string>;
 };
@@ -74,6 +78,11 @@ export function makeAppraisalNotify(d: ApDeps) {
       const n = d.MAIL.appraisalDocNotice({ who: b.who || b.email, address: b.address || "", docs: b.opens || [], portalUrl: d.portalUrl + "appraisals/" + (b.appraisal_id || "") });
       await d.send("appraisal_doc_open", { to: d.timEmail, subject: n.subject, html: d.MAIL.toHtml(n.body) });
     };
+    // 086: one email to Tim per batch of a seller's changed answers
+    const sendChanges = async (c: any) => {
+      const n = d.MAIL.appraisalChangesNotice({ who: c.who || c.email, address: c.address || "", questions: c.questions || [], portalUrl: d.portalUrl + "appraisals/" + (c.appraisal_id || "") });
+      await d.send("appraisal_answer_changed", { to: d.timEmail, subject: n.subject, html: d.MAIL.toHtml(n.body) });
+    };
     if (body.type === "ap_doc_open") {
       const sid = String(body.snapshot_id || "");
       if (!UUID_RE.test(sid) || !d.docMine || !d.callerEmail || !d.claimDocOpens) return d.json({ error: "Bad request" }, 400);
@@ -93,8 +102,10 @@ export function makeAppraisalNotify(d: ApDeps) {
       if (!d.dueDocOpens || !d.claimDocOpens) return d.json({ error: "Bad request" }, 400);
       let sent = 0;
       for (const x of (await d.dueDocOpens().catch(() => [])).slice(0, 50)) {
-        const b = await d.claimDocOpens(x.snapshot_id, x.actor).catch(() => null); if (!b) continue;
-        try { await sendDocBatch(b); sent++; } catch (_) { }
+        const b = await d.claimDocOpens(x.snapshot_id, x.actor).catch(() => null);
+        if (b) try { await sendDocBatch(b); sent++; } catch (_) { }
+        const c = d.claimChanges ? await d.claimChanges(x.snapshot_id, x.actor).catch(() => null) : null;
+        if (c) try { await sendChanges(c); sent++; } catch (_) { }
       }
       return d.json({ ok: true, sent });
     }

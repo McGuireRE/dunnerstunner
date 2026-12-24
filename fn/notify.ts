@@ -36,6 +36,8 @@ const appraisalNotify = makeAppraisalNotify({
   },
   claimDocOpens: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_doc_opens_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
   dueDocOpens: async () => { const { data, error } = await admin().rpc("appraisal_doc_opens_due"); return error || !Array.isArray(data) ? [] : data; },
+  // 086: a seller's changed answers, taken once when due
+  claimChanges: async (sid, email) => { const { data, error } = await admin().rpc("appraisal_changes_claim", { p_snapshot: sid, p_actor: email }); return error ? null : data || null; },
   // 052: the five-minute cron job's secret, read by the service role only
   cronSecret: async () => { const { data, error } = await admin().rpc("appraisal_cron_secret"); return error ? "" : String(data || ""); },
 });

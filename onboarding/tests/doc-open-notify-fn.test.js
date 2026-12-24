@@ -60,6 +60,17 @@ const path = require('path');
   expect(r.status === 200 && r.body.sent === 1 && sent.length === before + 1 && sent[before].to === 'tim-test@example.com', 'cron with the secret sends the due batch to Tim: ' + JSON.stringify(r.body));
   r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.body.sent === 0 && sent.length === before + 1, 'cron never sends a batch twice');
   r = await call({ type: 'ap_doc_sweep' }, 'Bearer tim'); expect(r.body.sent === 0 && sent.length === before + 1, 'nor does Tim\'s Home after the cron job sent it');
+  // 086: the same call carries a seller's changed answers: claimed once, one email to Tim, the questions and never an answer
+  { const n0 = sent.length, took = [], C = { questions: ['When would you like to be sold?', 'Are you ready to start now?'], address: 'RB 6 Library Lane, Rbvale', appraisal_id: AID, version: 1, who: 'Robin Rbowner', email: 'rb-owner@example.com' };
+    deps.dueDocOpens = async () => [{ snapshot_id: SID3, actor: 'rb-owner@example.com' }]; deps.claimDocOpens = async () => null; deps.claimChanges = async (sid, em) => { if (took.length) return null; took.push([sid, em]); return C; };
+    r = await call({ type: 'ap_doc_sweep' }, 'Bearer owner'); expect(r.status === 403 && !took.length, 'changed answers: never on a seller\'s own say');
+    r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); const x = sent[n0] || {}; out.changed = x.html;
+    expect(r.body.sent === 1 && sent.length === n0 + 1 && took[0][0] === SID3 && x.kind === 'appraisal_answer_changed' && x.to === 'tim-test@example.com' && x.subject === 'Robin changed 2 answers: RB 6 Library Lane, Rbvale' && /When would you like to be sold\?/.test(x.html) && /ready to start now/.test(x.html) && x.html.includes('/appraisals/' + AID), 'one email naming both questions and where to look: ' + x.subject);
+    r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.body.sent === 0 && sent.length === n0 + 1, 'and never twice');
+    // both kinds due for one person, and the first failing to send, still carries the other
+    took.length = 0; deps.claimDocOpens = async () => batch; const s0 = deps.send; deps.send = async (k, m) => { if (k === 'appraisal_doc_open') throw new Error('no'); return s0(k, m); }; r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.body.sent === 1 && sent.length === n0 + 2, 'one failing never stops the other'); deps.send = s0;
+    // the database change not there yet: nothing to claim, nothing breaks
+    delete deps.claimChanges; deps.claimDocOpens = async () => null; r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: kept }); expect(r.status === 200 && r.body.sent === 0, 'without the new function it carries on as before'); }
   const k0 = kept; kept = '';
   r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: '' }); expect(r.status === 403, 'an unreadable secret refuses everything, even an empty one');
   kept = 'short'; r = await call({ type: 'ap_doc_sweep', mode: 'cron', secret: 'short' }); expect(r.status === 403, 'a stored secret under 32 characters is never accepted');

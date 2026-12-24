@@ -2762,7 +2762,12 @@ function apNotifyInvoke(b){ const me=S&&S.user, res=(d,st)=>st&&st>=400?Promise.
     const bt=claim(s.id,apEmail()); if(!bt){ save(); return ok({ok:true,note:'nothing due yet'}); } mailBatch(bt); save(); return ok({ok:true,sent:bt.opens.length}); }
   if(b.type==='ap_doc_sweep'){ if(!isAgentMe()) return res({error:'Not allowed'},403); const M=(DB.appraisal_doc_mail||=[]); let n=0;
     const pairs=[...new Set((DB.appraisal_doc_opens||[]).map(o=>o.snapshot_id+'|'+o.actor))].map(k=>k.split('|'));
-    pairs.forEach(([sid,em])=>{ const bt=claim(sid,em); if(bt){ mailBatch(bt); n++; } }); save(); return ok({ok:true,sent:n}); }
+    pairs.forEach(([sid,em])=>{ const bt=claim(sid,em); if(bt){ mailBatch(bt); n++; } });
+    // 086: a seller's changed answers, in the same call: taken once, ten minutes after the first (appraisal_changes_claim)
+    [...new Set((DB.appraisal_events||[]).filter(e=>e.kind==='answer_changed'&&!e.notified_at).map(e=>e.snapshot_id+'|'+e.actor))].map(k=>k.split('|')).forEach(([sid,em])=>{ const s=APS().find(x=>x.id===sid);
+      const E=(DB.appraisal_events||[]).filter(e=>e.kind==='answer_changed'&&!e.notified_at&&e.snapshot_id===sid&&e.actor===em).sort((x,y)=>x.at<y.at?-1:1); if(!s||!E.length||Date.now()-new Date(E[0].at).getTime()<600e3) return;
+      E.forEach(e=>{ e.notified_at=now(); }); const nt=window.MAIL.appraisalChangesNotice({who:((s.recipients||[]).find(r=>r.email===em)||{}).name||em,address:s.content.address,questions:[...new Set(E.map(e=>e.detail.question))],portalUrl:'https://portal.dunnerstunner.co.nz/appraisals/'+s.appraisal_id});
+      log({kind:'appraisal_answer_changed',to:'tim',subject:nt.subject,body:nt.body}); n++; }); save(); return ok({ok:true,sent:n}); }
   return res({error:'Unknown type'},400); }
 // ── 085: Buyer development (mirrors migrations/085_buyer_development.sql) ──
 // buyer_plans and buyer_profiles: Tim reads them; nobody writes them directly; a vendor reads none. The three agent_buyers_* functions,

@@ -1875,6 +1875,7 @@ No new table. Rollback test `tests/campaign-rollback.js` (+ `.sql`; output kept 
   only), ten minutes after the first; `appraisal_doc_opens_due()` names those people too, so 052's job carries both.
 - Tim: `agent_campaign_part(p_timeline, p_part, p_key)`, `agent_campaign_package(p_timeline, p_package)`, `agent_campaign_share(p_timeline, p_on)`,
   `agent_campaign_show(p_property)`, `agent_timeline_template_part(p_key, p_part)`. Sellers: `vendor_campaign_read(p_property)` (this round's
-  sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places` and `shared`).
+  sellers, only while shared), `vendor_timelines_mine` (now with `campaign`), `vendor_priorities_read` (now with `places`, `shared` and `campaign`).
   Both campaign reads answer from `campaign_seller_view`: the seller's timeline, the shot list and the package's items, never a price.
 - `appraisal_snapshot_build` seals look 13, and the closing panel's earlier standard button as "Let's plan your campaign".
+- Email: `fn/notify.ts` (`appraisal_notify_handler.ts`) claims changed answers in the same five-minute sweep (`appraisal_changes_claim`): deploy it after the migration.

@@ -883,11 +883,14 @@
     let pls = []; try { pls = (await must(sb.from('prelistings').select('id,address,status,agreement_id').order('created_at', { ascending: false }))).filter(p => p.status !== 'closed' && !(p.status === 'accepted' && ids.includes(p.agreement_id))); } catch (_) { }
     // LW3 phase E (037): the appraisals Tim has sent them (the newest version of each); never in the way of anything to sign
     let aps = []; try { const { data, error } = await sb.rpc('vendor_appraisals_mine'); if (!error && Array.isArray(data)) aps = data.filter(x => x && okId(x.chain_id)); } catch (_) { }
-    if (aps.length === 1 && !ids.length && !pls.length) return viewVendorAppraisal(aps[0].chain_id);
-    if (pls.length && !ids.length && pls.length === 1 && !aps.length) return viewPrelisting(pls[0].id);
-    if ((pls.length || aps.length) && ids.length + pls.length + aps.length > 1) {
+    // 086: the homes whose campaign Tim has shared with them. Not asked when there is only an agreement: that opens as it always has
+    let tls = []; if (!ids.length || pls.length || aps.length) try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
+    const cps = tls.filter(x => x.campaign === true), cpRow = r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your campaign</span></div><button class="btn ghost" type="button" data-opencp="${esc(r.property_id)}">Open</button></div>`, cpWire = () => $$('[data-opencp]').forEach(b => b.addEventListener('click', () => viewVendorCampaign(b.dataset.opencp)));
+    if (aps.length === 1 && !ids.length && !pls.length && !cps.length) return viewVendorAppraisal(aps[0].chain_id);
+    if (pls.length && !ids.length && pls.length === 1 && !aps.length && !cps.length) return viewPrelisting(pls[0].id);
+    if ((pls.length || aps.length) && ids.length + pls.length + aps.length + cps.length > 1) {
       const rows = ids.length ? await must(sb.from('agreements').select('id,ref,address,status').in('id', ids)) : [];
-      main().innerHTML = `<h1>Your properties</h1>${aps.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your property')}</div><span class="small">Your appraisal${r.version > 1 ? ', updated' : ''}</span></div><button class="btn ghost" data-openap="${esc(r.chain_id)}">Open</button></div>`).join('')}${pls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address)}</div><span class="small">Your appraisal and plan</span></div><button class="btn ghost" data-openpl="${r.id}">Open</button></div>`).join('')}${rows.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${esc(r.address || r.ref)}</div><span class="small">Agency agreement</span></div><button class="btn ghost" data-open="${r.id}">Open</button></div>`).join('')}`;
+      main().innerHTML = `<h1>Your properties</h1>${aps.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your property')}</div><span class="small">Your appraisal${r.version > 1 ? ', updated' : ''}</span></div><button class="btn ghost" data-openap="${esc(r.chain_id)}">Open</button></div>`).join('')}${pls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address)}</div><span class="small">Your appraisal and plan</span></div><button class="btn ghost" data-openpl="${r.id}">Open</button></div>`).join('')}${rows.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${esc(r.address || r.ref)}</div><span class="small">Agency agreement</span></div><button class="btn ghost" data-open="${r.id}">Open</button></div>`).join('')}${cps.map(cpRow).join('')}`; cpWire();
       $$('[data-openap]').forEach(b => b.addEventListener('click', () => viewVendorAppraisal(b.dataset.openap)));
       $$('[data-openpl]').forEach(b => b.addEventListener('click', () => viewPrelisting(b.dataset.openpl)));
       $$('[data-open]').forEach(b => b.addEventListener('click', () => loadVendor(b.dataset.open)));
@@ -895,10 +898,9 @@
     }
     if (!ids || !ids.length) {
       // 073: their home's timeline, when Tim has one for a home they are a party to
-      let tls = []; try { const { data, error } = await sb.rpc('vendor_timelines_mine'); if (!error && Array.isArray(data)) tls = data.filter(x => x && okId(x.property_id)); } catch (_) { }
       main().innerHTML = `<div class="login-card"><h1>Nothing to sign yet</h1><p class="lede">There's no agreement waiting for ${esc(SESSION.user.email)}. If Tim has sent you a link, check he has the right email address for you.</p><p class="small">Call or text Tim on <strong>027 562 7207</strong>.</p></div>
-        ${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
-      $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
+        ${cps.map(cpRow).join('')}${tls.map(r => `<div class="card tight" style="display:flex;justify-content:space-between;align-items:center;gap:12px"><div><div style="font-weight:600">${nt(r.address || 'Your home')}</div><span class="small">Your timeline</span></div><button class="btn ghost" type="button" data-opentl="${esc(r.property_id)}">Open</button></div>`).join('')}`;
+      cpWire(); $$('[data-opentl]').forEach(b => b.addEventListener('click', () => viewVendorTimeline(b.dataset.opentl)));
       return;
     }
     if (ids.length > 1) {
@@ -2842,6 +2844,12 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         const n = +((e.detail || {}).visit) || 1, again = g.length > 1 || n > 1;
         needs.push({ what: (apWho(s, e.actor) || 'A vendor') + ' ' + (again ? 'opened the appraisal again' : AP_EV.opened), where: (pr && pr.address) || 'Appraisal',
           sub: g.length > 1 ? `${g.length} visits since you last looked, latest ${fmtDT(e.at)}` : again ? `Visit ${n}, ${fmtDT(e.at)}` : 'Their appraisal, ' + fmtDT(e.at), apEvent: e.id, apVisits: g.map(x => x.id),
+          go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
+        return; }
+      // 086: a seller changed answers he already had: one line for each person, naming the questions and never the answers
+      if (e.kind === 'answer_changed') { const g = aevs.filter(x => x.kind === e.kind && x.chain_id === e.chain_id && x.actor === e.actor); if (g[0] !== e) return;
+        const qs = [...new Set(g.map(x => String((x.detail || {}).question || '')).filter(Boolean))];
+        needs.push({ what: (apWho(s, e.actor) || 'A seller') + ' changed ' + (qs.length > 1 ? qs.length + ' answers' : 'an answer'), where: (pr && pr.address) || 'Appraisal', sub: `${qs.join(' ')}${qs.length ? ' ' : ''}What they say now is on the appraisal, ${fmtDT(e.at)}`, apEvent: e.id,
           go: apOpenPage(s.appraisal_id), done: async () => { await must(sb.rpc('agent_appraisal_events_seen', { p_ids: g.map(x => x.id) })); } });
         return; }
       const cur = e.kind === 'plan_built' ? aplans.find(p => p.chain_id === e.chain_id && p.email === e.actor) : null;
@@ -14335,7 +14343,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   const apWho = (snap, email) => { const r = ((snap && snap.recipients) || []).find(x => String(x.email || '').toLowerCase() === String(email || '').toLowerCase()); return (r && r.name) || email; };
   // what was left out of a sent copy, in words: a review, another agency's advertisement, or Tim's picture that couldn't be copied
   const apLeftWhat = x => x.what === 'review' ? 'a review by ' + (x.reviewer || 'someone') : x.what === 'picture' ? (x.which || 'a picture') : x.what === 'header' ? 'the header video' : x.what === 'document' ? 'the document "' + (x.title || '') + '"' : 'the advertisement wording for ' + (x.comp || 'a comparable');
-  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal' };
+  const AP_EV = { opened: 'opened it', proceeded: 'pressed "I\'d like to proceed"', plan_built: 'built their own marketing plan', update_asked: 'asked for an updated appraisal', answer_changed: 'changed an answer' };
   const AP_MAIL = { queued: 'Waiting to go', sending: 'May have gone: not confirmed', sent: 'Email sent', failed: 'The email didn\'t go' };
   // a plan the vendor built: its items from the shared catalogue (catalogue.js), and its total
   function apPlanLines(plan) {
