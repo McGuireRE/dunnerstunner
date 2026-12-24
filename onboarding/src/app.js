@@ -806,7 +806,7 @@
     if (LK.codeDue(SESSION)) return viewCode();   // 100: his account has a sign-in code and this sign-in hasn't given it. Read from the sign-in itself, so a vendor's path has no call and no wait
     const mine = !!(await must(sb.rpc('is_agent')));
     if (!mine && await lkStale()) return;
-    IS_AGENT = mine; if (IS_AGENT) lkArm(); JREADY = true; setAgentNav();   // 100: covered before anything of his is drawn
+    IS_AGENT = mine; if (IS_AGENT) lkArm(); if (LK_OUT) return; JREADY = true; setAgentNav();   // 100: covered before anything of his is drawn
     try { if (IS_AGENT) localStorage.setItem(AGENT_MARK, String(SESSION.user.email || '').toLowerCase()); else if (PORTAL) localStorage.removeItem(AGENT_MARK); } catch (_) { }   // 060
     if (PORTAL && !IS_AGENT) return viewPortalNotAgent();   // the portal is Tim's alone: vendors keep their own page
     if (IS_AGENT) rqSignedIn();   // photos and documents waiting on this phone for this sign-in carry on sending
@@ -11584,7 +11584,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   async function portalOffline() {
     const s = offSession(); if (!s) return viewLogin();
-    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm();   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
+    OFF.on = true; SESSION = s; IS_AGENT = true; JREADY = true; lkArm(); if (LK_OUT) return;   // 100: the lock holds with no signal too; a code that is due is asked for when the signal returns
     $('#signOut').hidden = false; setAgentNav(); offBar();
     clearInterval(OFF.t); OFF.t = setInterval(portalResume, 30000);   // a phone that says it has signal but had none: tried again every 30 seconds
     CUR = null;

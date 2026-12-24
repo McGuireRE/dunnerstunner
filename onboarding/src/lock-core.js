@@ -71,7 +71,7 @@
   /* ───────── state ───────── */
   const settings = () => { try { const s = JSON.parse(get(K.set) || 'null'); return s && s.hash && s.salt ? s : null; } catch (_) { return null; } };
   const save = s => put(K.set, JSON.stringify(s));
-  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, fresh: false, checking: false };
+  const S = { on: false, o: {}, last: 0, wrote: 0, up: false, locked: false, pane: '', pin: '', pin1: '', msg: '', busy: false, flow: '', dlg: null, back: null, title: null, code: null, waiting: false, eat: 0, fresh: false, checking: false };
   const doc = root.document, html = doc.documentElement;
   // came here from the link in the sign-in email: the token in the address, matched later with the sign-in it became
   const FROM_LINK = (/[#&]access_token=([^&]+)/.exec(root.location.hash) || [])[1] || '';
@@ -153,10 +153,11 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   }
   // the dots and the line under them alone, so a quick second tap never lands on a key that has just been drawn again
   function dots() { if (!S.dlg) return; const d = S.dlg.querySelector('.lk-dots'), m = S.dlg.querySelector('.lk-msg'); if (d) { d.setAttribute('aria-label', `${S.pin.length} of 6 numbers typed`); [...d.children].forEach((x, i) => { x.className = i < S.pin.length ? 'on' : ''; }); } if (m && m.textContent !== S.msg) m.textContent = S.msg; }
+  const caret = e => { try { return e && e.selectionStart != null ? [e.selectionStart, e.selectionEnd] : null; } catch (_) { return null; } };
   function cover(pane) {
     css(); wire();
     if (!S.up) {
-      S.back = { el: doc.activeElement, x: root.scrollX, y: root.scrollY, url: location.href, state: history.state };
+      S.back = { el: doc.activeElement, sel: caret(doc.activeElement), x: root.scrollX, y: root.scrollY, url: location.href, state: history.state };
       S.up = true; html.classList.add('lk-on'); S.dlg = raise();
       clearInterval(S.t1); S.t1 = setInterval(hold1, 1000);
     }
@@ -191,7 +192,8 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
     const b = S.back, d = S.dlg; S.up = false; S.locked = false; S.busy = false; S.dlg = null; S.pane = ''; S.pin = S.pin1 = S.msg = ''; clearInterval(S.t1); titled();
     html.classList.remove('lk-on'); try { d.close(); } catch (_) { } d.remove();
     if (root.scrollX !== b.x || root.scrollY !== b.y) root.scrollTo(b.x, b.y);
-    if (b.el && b.el.isConnected && b.el !== doc.body && doc.activeElement !== b.el) { try { b.el.focus({ preventScroll: true }); } catch (_) { } }
+    // the cursor too: the dialog hands the focus back while the page is still out of reach, and what he types would then go nowhere
+    if (b.el && b.el.isConnected && b.el !== doc.body) { try { if (doc.activeElement === b.el) b.el.blur(); b.el.focus({ preventScroll: true }); if (b.sel) b.el.setSelectionRange(b.sel[0], b.sel[1]); } catch (_) { } }
   }
   // what comes after a lock is opened or a set-up is finished: a code that is due, or the page
   function next() { S.locked = false; if (S.code && !holding()) cover('code'); else uncover(); }
@@ -358,8 +360,10 @@ html.lk-on body > *:not(.lk-cover), html.lk-veil body > *:not(.lk-cover), html.l
   }
   function heard(e) {
     const hand = HAND.includes(e.type);
-    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); } return; }
-    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); return; }
+    if (!S.up) { if (hand && touched(e)) { if (e.cancelable && !SCROLL.test(e.type)) e.preventDefault(); e.stopImmediatePropagation(); S.eat = performance.now(); } return; }
+    if (hand && !S.locked && touched(e)) { e.stopImmediatePropagation(); S.eat = performance.now(); return; }
+    // the touch that brought the cover up ends on it: the rest of that same touch, or a click begun as it came up, never presses a key of the cover
+    if ((e.type === 'pointerdown' || e.type === 'keydown') && performance.now() - S.eat > 400) S.eat = 0; else if (S.eat && e.type === 'click') { e.preventDefault(); e.stopImmediatePropagation(); return; }
     const inside = e.target instanceof Node && S.dlg && S.dlg.contains(e.target);
     if (inside || e.type === 'keydown') ours(e);
     else if ((e.type === 'change' || e.type === 'input') && !inside) return;
