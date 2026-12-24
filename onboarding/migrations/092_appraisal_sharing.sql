@@ -768,8 +768,11 @@ begin
     if a.status not in ('draft', 'sent', 'parked') or exists (select 1 from public.agreement_people where agreement_id = aid and signed_at is not null) then
       raise exception 'The agreement has been signed, so it stays as it is. Untick it, then withdraw the appraisal'; end if;
   end loop;
-  -- Questions before we meet holds a copy of the price, method and campaign (vendor_appraisal_proceed): taken out, and kept here for Tim
-  for pl in select id, appraisal from public.prelistings where property_id = s.property_id and appraisal->>'from_appraisal' = p_chain::text for update loop
+  -- Questions before we meet holds a copy of the price, method and campaign, from "I'd like to proceed" (vendor_appraisal_proceed) or put there
+  -- by Tim with this appraisal's link: taken out of every one tied to this appraisal, and kept here for Tim
+  for pl in select id, appraisal from public.prelistings where property_id = s.property_id and appraisal ?| array['price', 'method', 'marketing']
+      and (appraisal->>'from_appraisal' = p_chain::text or appraisal->>'link' like 'https://packages.dunnerstunner.co.nz/onboarding/?appraisal=' || p_chain::text || '%'
+        or (appraisal_id is not null and public.appraisal_chain_of(appraisal_id) = p_chain)) for update loop
     hold := hold || jsonb_build_object('prelisting_id', pl.id, 'appraisal', pl.appraisal);
     update public.prelistings set appraisal = (appraisal - 'price' - 'method' - 'marketing') || '{"withdrawn": true}'::jsonb where id = pl.id;
   end loop;

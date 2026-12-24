@@ -2599,4 +2599,23 @@ body.tl-showing main { max-width: 760px; padding-top: 28px; padding-bottom: 48px
   .tl-sheet { align-items: center; }
   .tl-sheet-in { border-radius: 12px; max-width: 760px; }
 }
+/* 092: sharing, updating and withdrawing a sent appraisal */
+.apv-changed p, .ap-quote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.apv-changed h2, #apvShare h2, #apvChange h2, #apvEarlier h2 { margin-top: 0; }
+.apv-changed p { margin: 0; }
+p.f.aps-l { font-weight: 600; font-size: 15px; margin: 18px 0 6px; }
+#apsAsL + .ipick, #apsForL + .ipick { margin-bottom: 14px; }
+.ap-quote { margin: 8px 0; padding-left: 12px; border-left: 3px solid var(--line); }
+#apvShare .needs .what, #apvEarlier .needs .what { overflow-wrap: anywhere; }
+/* a person it is shared with: on screen the table is only a box; printed, its heading row is their name at the top of every page */
+.ap-conf, .ap-conf > tbody, .ap-conf > tbody > tr, .ap-conf > tbody > tr > td { display: block; width: 100%; padding: 0; border: 0; }
+.ap-conf > thead { display: none; }
+@media print {
+  .ap-conf { display: table; table-layout: fixed; border-collapse: collapse; }
+  .ap-conf > thead { display: table-header-group; }
+  .ap-conf > thead td { padding: 0 0 3mm; font-size: 10pt; font-weight: 600; color: #000; }
+  .ap-conf > tbody { display: table-row-group; }
+  .ap-conf > tbody > tr { display: table-row; }
+  .ap-conf > tbody > tr > td { display: table-cell; }
+}
 </style>

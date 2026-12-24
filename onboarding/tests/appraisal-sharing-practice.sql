@@ -13,7 +13,7 @@ declare out text := ''; bad text := ''; x text; j jsonb; e jsonb; n int; r recor
     'appraisal_vendor_can_read', 'a6c8a87dc92a085e8d006cc1615af730', 'appraisal_vendor_ok', '5370c51d0d703b10aa6e5fc536e21651', 'vendor_appraisal_ask_update', '79a507a1e64400f6fdba2ad6110a3aac',
     'vendor_appraisal_doc_open', '4aa26bf9e4c74a79289e3bf24f791a28', 'vendor_appraisal_read', '6dbd55222ba9b134ace6ee6f46af484d', 'vendor_appraisals_mine', 'dfb4ffecfda058461dc3bc1919459dcf', 'vendor_doc_opens_mine', '86ebebe95af9b3250a28fe917111494f');
   names text[]; others text; acl text; trg text; snaps text; snap_ids uuid[]; guard text;
-  pid uuid; doc uuid; ph text; v1 uuid; v2 uuid; v3 uuid; s1 uuid; s2 uuid; s3 uuid; chain uuid; ag uuid; ag2 uuid; ag3 uuid; sh_sam uuid; sh_una uuid; sh_eve uuid; sh_pat uuid; pl uuid; wid uuid; m1 uuid; m2 uuid; c0 int; c1 int;
+  pid uuid; doc uuid; ph text; v1 uuid; v2 uuid; v3 uuid; s1 uuid; s2 uuid; s3 uuid; chain uuid; ag uuid; ag2 uuid; ag3 uuid; sh_sam uuid; sh_una uuid; sh_eve uuid; sh_pat uuid; pl uuid; plb uuid; plc uuid; wid uuid; m1 uuid; m2 uuid; c0 int; c1 int;
   mail text := E'Hello,\n\nYour appraisal is ready.\n\n[the appraisal link]\n\nTim'; seal1 text; cfg text; perma text;
   a_s text := 'list=own read=seller readv=seller readid=seller file=y doc=y docs=y pri=y pris=y prif=y proceed=y plan=y ask=current change=- share=y shares=y stop=y price=n tables=0 agent=0';
   a_no text := 'list=none read=- readv=- readid=- file=n doc=- docs=n pri=- pris=- prif=- proceed=- plan=- ask=- change=- share=- shares=- stop=- price=n tables=0 agent=0';
@@ -803,8 +803,11 @@ begin
     if a.status not in ('draft', 'sent', 'parked') or exists (select 1 from public.agreement_people where agreement_id = aid and signed_at is not null) then
       raise exception 'The agreement has been signed, so it stays as it is. Untick it, then withdraw the appraisal'; end if;
   end loop;
-  -- Questions before we meet holds a copy of the price, method and campaign (vendor_appraisal_proceed): taken out, and kept here for Tim
-  for pl in select id, appraisal from public.prelistings where property_id = s.property_id and appraisal->>'from_appraisal' = p_chain::text for update loop
+  -- Questions before we meet holds a copy of the price, method and campaign, from "I'd like to proceed" (vendor_appraisal_proceed) or put there
+  -- by Tim with this appraisal's link: taken out of every one tied to this appraisal, and kept here for Tim
+  for pl in select id, appraisal from public.prelistings where property_id = s.property_id and appraisal ?| array['price', 'method', 'marketing']
+      and (appraisal->>'from_appraisal' = p_chain::text or appraisal->>'link' like 'https://packages.dunnerstunner.co.nz/onboarding/?appraisal=' || p_chain::text || '%'
+        or (appraisal_id is not null and public.appraisal_chain_of(appraisal_id) = p_chain)) for update loop
     hold := hold || jsonb_build_object('prelisting_id', pl.id, 'appraisal', pl.appraisal);
     update public.prelistings set appraisal = (appraisal - 'price' - 'method' - 'marketing') || '{"withdrawn": true}'::jsonb where id = pl.id;
   end loop;
@@ -1068,6 +1071,9 @@ grant execute on function public.agent_appraisal_withdraw(uuid, integer, text, t
   if pg_temp.rb_probe('ann', chain, s2, 2, ph, sh_sam) !~ 'price=y' then bad := bad || 'the probe can''t see the figures before they go; '; end if;
 
   perform pg_temp.rb_as('gus');
+  -- Questions before we meet that Tim made himself, with this appraisal's link and figures; and one with figures of another kind
+  insert into public.prelistings (address, contact_name, contact_email, property_id, status, appraisal) values ('RB 22 Sharing Street, Rbvale', 'Bob Rbshare', 'rb-bob@example.com', pid, 'appraisal', jsonb_build_object('price', '$1 to $2', 'marketing', 'RB', 'note', 'RB kept', 'link', perma || '1')) returning id into plb;
+  insert into public.prelistings (address, contact_name, contact_email, property_id, status, appraisal) values ('RB 22 Sharing Street, Rbvale', 'Bob Rbshare', 'rb-bob@example.com', pid, 'closed', '{"price":"RB other"}') returning id into plc;
   -- ── withdrawing ──
   begin perform public.agent_appraisal_withdraw(chain, 1, 'market', 'RB'); bad := bad || 'withdrew without seeing version 2; '; exception when others then null; end;
   begin perform public.agent_appraisal_withdraw(chain, 2, 'rubbish', 'RB'); bad := bad || 'no reason chosen; '; exception when others then null; end;
@@ -1111,7 +1117,8 @@ grant execute on function public.agent_appraisal_withdraw(uuid, integer, text, t
   if (select to_jsonb(a)::text || (select to_jsonb(p)::text from public.agreement_people p where p.agreement_id = a.id) from public.agreements a where a.id = ag) is distinct from cfg then bad := bad || 'the signed agreement changed; '; end if;
   begin update public.agreements set config = config || jsonb_build_object('apprUrl', perma || '2') where id = ag2; bad := bad || 'a withdrawn version''s link went on an agreement; '; exception when others then null; end;
   perform pg_temp.rb_as('ann'); execute 'set local role authenticated'; select count(*) into n from public.agreements where id = ag2; execute 'reset role'; if n <> 0 then bad := bad || 'Ann still reads the agreement taken back; '; end if;
-  if not exists (select 1 from public.appraisal_withdrawals w where w.id = wid and w.held->0->'appraisal'->>'price' is not null and w.held->0->>'prelisting_id' = pl::text) then bad := bad || 'the held figures; '; end if;
+  if not exists (select 1 from public.appraisal_withdrawals w where w.id = wid and exists (select 1 from jsonb_array_elements(w.held) h where h->'appraisal'->>'price' is not null and h->>'prelisting_id' = pl::text) and exists (select 1 from jsonb_array_elements(w.held) h where h->'appraisal'->>'price' = '$1 to $2' and h->>'prelisting_id' = plb::text)) then bad := bad || 'the held figures; '; end if;
+  if (select appraisal - 'link' from public.prelistings where id = plb) is distinct from '{"note":"RB kept","withdrawn":true}'::jsonb or (select appraisal->>'price' from public.prelistings where id = plc) is distinct from 'RB other' then bad := bad || 'the figures Tim put in Questions before we meet; '; end if;
   -- Tim keeps the sealed copy, and its fingerprint still matches
   perform pg_temp.rb_as('gus'); if not (public.agent_appraisal_seal_check(s1)->>'ok')::boolean or not (public.agent_appraisal_seal_check(s2)->>'ok')::boolean then bad := bad || 'a withdrawn copy''s seal; '; end if;
   begin perform public.agent_appraisal_share(s2, 'rb-ann@example.com', 'Xi Rb', 'rb-x@example.com', 'Family'); bad := bad || 'Tim shared a withdrawn copy; '; exception when others then null; end;
