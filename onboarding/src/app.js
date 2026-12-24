@@ -821,7 +821,11 @@
     if (IS_AGENT) { const io = inspOpenGet(); if (io) { const [iid, sec] = io.split(':'); if (sec !== 'finish') return viewInspection(iid, +sec || 0); await viewInspection(iid); return INS && INS.id === iid ? viewInspectionFinish() : undefined; } inspSyncAll(); return viewAgentHome(); }
     return viewVendorHome();
   }
-  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') { SESSION = null; boot(); } });
+  sb.auth.onAuthStateChange((ev, s) => { if (ev === 'SIGNED_IN' && !SESSION) { SESSION = s; boot(); } if (ev === 'SIGNED_OUT') {
+    SESSION = null;
+    // a real sign-out reached while opened with no signal: that state is over, and its "No signal" bar goes with it
+    if (OFF.on) { OFF.on = false; OFF.needed = false; clearInterval(OFF.t); offBar(); IS_AGENT = false; }
+    boot(); } });
   $('#signOut').addEventListener('click', async () => {
     const waiting = pendingAll();
     if (waiting && !window.confirm(`${waiting} inspection ${waiting === 1 ? 'answer hasn\'t' : 'answers haven\'t'} been saved yet. If you sign out now, ${waiting === 1 ? 'it is' : 'they are'} lost. Sign out anyway?`)) return;
@@ -838,7 +842,7 @@
     IS_AGENT = false; setAgentNav(); await (wasOff ? sb.auth.signOut({ scope: 'local' }) : sb.auth.signOut()); location.hash = ''; });
 
   function viewLogin() {
-    header('', '', 0); actions(false);
+    header('', '', 0); actions(false); const cs = $('#capSent'); if (cs) cs.remove();
     main().innerHTML = `
       <div class="login-card">
         ${PORTAL ? '<h1>Your portal</h1><p class="lede">Sign in with your email address. We\'ll email you a link. No password needed. After signing in you come back to the page you asked for.</p>' : apOpenPeek() ? `<h1>Your appraisal</h1>
@@ -2062,10 +2066,15 @@ function lawyerForm(id, title, blurb) {
   }
   async function repoRefresh(pid) {
     const box = document.getElementById('repoSaved'); if (!box || !REPO_VIEW || REPO_VIEW.pid !== pid) return;
-    try { const q = sb.from('property_documents').select('*'), { data, error } = await (REPO_VIEW.cids ? q.in('contact_id', REPO_VIEW.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; REPO_VIEW.docs = data || []; }   // 063: everyone on a buyer's goal
+    const view = REPO_VIEW;
+    let docs; try { const q = sb.from('property_documents').select('*'), { data, error } = await (view.cids ? q.in('contact_id', view.cids) : q.eq('property_id', pid)).order('created_at', { ascending: false }); if (error) return; docs = data || []; }   // 063: everyone on a buyer's goal
     catch (_) { return; }
-    box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs();   // REPO_VIEW is this page's own here (its pid matched above, set by repoWire)
-    const fn =document.getElementById('ldRepoN'); if (fn) fn.textContent = String(REPO_VIEW.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
+    // he may have moved on while this was read: another page's count, strip and pictures are never touched. The same place drawn
+    // afresh meanwhile is read again, under its own view
+    if (REPO_VIEW !== view || !box.isConnected) return REPO_VIEW !== view && REPO_VIEW && REPO_VIEW.pid === pid ? repoRefresh(pid) : undefined;
+    view.docs = docs;
+    box.innerHTML = repoSavedHTML(view.docs, view); repoThumbs();
+    const fn = document.getElementById('ldRepoN'); if (fn) fn.textContent = String(view.docs.filter(x => !x.archived_at).length);   // 063: the fold's count (a person's page has no strip)
     leadStripPaint();   // a lead's picture strip shows the same records
   }
   // 063: on a person's view a new file goes with REPO_VIEW.cid (the person to connect with first, on a buyer's goal); a document is
@@ -2559,9 +2568,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           ${c.where === 'signed_agreement' ? '' : `<label class="cr-ch"><input type="radio" name="crch_${esc(v.key)}" value="replace" data-cr-ch="${esc(v.key)}" ${ch === 'replace' ? 'checked' : ''}> Use the public record</label>`}</div>` : ''}
       </div>`; };
     const groups = CR_GROUPS.map(g => { const vs = vals.filter(v => v.group === g); return vs.length ? `<h4 class="cr-g">${esc(g)}</h4>${vs.map(row).join('')}` : ''; }).join('');
-    const down = (r.sources || []).filter(s => s.status === 'failed' || s.status === 'timeout');   // never "skipped" (not asked)
     // (15 Dec 2026) found the second way: what Tim typed beside the council's record, with the warning, right under the address
     const dccLine = r.finder === 'dcc' ? (r.info || []).find(i => /found by house number and street/.test(i)) : null;
+    // never "skipped" (not asked); and the regional address finder is left out when the warning above has already said it is not answering
+    const down = (r.sources || []).filter(s => (s.status === 'failed' || s.status === 'timeout') && !(dccLine && s.id === 'orc_locator'));
     const downNames = [...new Set(down.map(s => s.name.replace(/:.*$/, '').replace(/ \(.*\)$/, '')))];
     return shell(`<div class="cr-head"><h3>Found on public records</h3><span class="cr-flag">Not checked</span></div>
       <div class="cr-match"><span class="small">Rating unit</span><strong>${nt(r.unit_address || r.matched_address)}</strong><span class="small">${esc(r.council || '')}${r.valuation_ref ? ` · valuation <span class="cr-ref">${nt(r.valuation_ref)}</span>` : ''}${r.units_here > 1 ? ` · one of ${r.units_here} rating units here` : ''}</span>${r.unit_address && crNorm(r.unit_address) !== crNorm(r.matched_address) ? `<span class="small">The address finder matched ${nt(r.matched_address)}</span>` : ''}</div>
@@ -7231,7 +7241,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     c.classList.remove('flash'); void c.offsetWidth; c.classList.add('flash'); c.focus({ preventScroll: true });
   }
   const jActivate = k => JLINKS[k] ? jGo(k) : jReveal(k);
-  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
+  // an Accept tick box (the council values, the public records card) is a choice of what to use, not typing: nothing is lost by leaving
+  document.addEventListener('input', e => { if (PORTAL && (e.target.type === 'file' || (e.target.closest && e.target.closest('[data-nodirty]')))) return; if (e.target.matches && e.target.matches('[data-pfct], [data-cr-tick]')) return; if (e.target.closest && e.target.closest('#main')) JDIRTY = true; });
   $('#journeyBtn').addEventListener('click', openJourney);
   $('#journey').addEventListener('click', async e => {
     if (e.target.closest('#jClose')) return closeJourney();
@@ -11211,6 +11222,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     tlShowEnd();   // Show the campaign ends when an address opens, and only then
     const hit = ROUTES.map(([re, view, open]) => [re.exec(path), view, open]).find(x => x[0]);
     NAV_SEQ++; NAV_FRESH = null; CUR = path; PAD_STARTED = padStartedKept(path); portalView(hit ? hit[1] : '');
+    { const cs = $('#capSent'); if (cs && cs.dataset.at !== path) cs.remove(); }   // "Saved to Leads" belonged to the page he was on
     if (!hit) { portalChrome(); return viewPortalMissing(); }
     // 060: opened with no signal: a page that needs the records says so in one line, and opens by itself when the signal returns
     OFF.needed = OFF.on && !offOk(path);
@@ -11454,6 +11466,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     } finally { OFF.resuming = false; }
   }
   ['online', 'offline'].forEach(t => window.addEventListener(t, () => { const l = $('#loginOff'); if (l) l.hidden = navigator.onLine !== false; if (t === 'online' && OFF.on) portalResume(); }));
+  // a start that failed for want of signal says so in red under its button (or under the sign-in button): when the signal returns
+  // the line goes. A failed start never leaves its button off, so it is there to press again
+  const NO_SIG_START = /^No signal\. (Starting needs a connection|Try again when you have signal; nothing was made|Signing in needs signal)/;
+  window.addEventListener('online', () => {
+    $$('.btn-note[data-kind="err"]').forEach(n => { if (NO_SIG_START.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } });
+    const le = $('#loginErr'); if (le && NO_SIG_START.test(le.textContent)) le.textContent = '';
+  });
 
   // Home: what needs Tim, and today's shortcuts
   async function viewPortalHome() {
@@ -11613,8 +11632,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function leadCardPick(btn, docId) {
     if (!REPO_VIEW || !REPO_VIEW.lead) return;
     if (navigator.onLine === false || OFF.on) return atBtn(btn, 'This needs signal. Nothing has changed.', 'err');
-    const r = await leadCall(btn, 'agent_lead_card', { p_id: REPO_VIEW.lead.id, p_doc: docId }, 'Changing...');
-    if (!r || !REPO_VIEW || !REPO_VIEW.lead) return;
+    const goal = REPO_VIEW.lead.id;
+    const r = await leadCall(btn, 'agent_lead_card', { p_id: goal, p_doc: docId }, 'Changing...');
+    if (!r || !REPO_VIEW || !REPO_VIEW.lead || REPO_VIEW.lead.id !== goal) return;   // he has moved to another goal: that page is left as it is
     REPO_VIEW.lead.card_doc_id = okId(r.card_doc_id) ? r.card_doc_id : docId;
     const box = document.getElementById('repoSaved'); if (box) { box.innerHTML = repoSavedHTML(REPO_VIEW.docs, REPO_VIEW); repoThumbs(); }
     leadStripPaint(); toast('This picture shows on the card now.');
@@ -11863,7 +11883,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         catch (e) { b.disabled = false; return atBtn(b, 'Not kept: ' + ((e && e.message) || 'something went wrong') + '. Everything you typed is still here.', 'err'); }
         if (fromCap) { if (old && old.shot && old.shot !== c.shot) capShotGone(old.shot, fromCap); fromCap = null; const fc = $('#ldFromCap'); if (fc) fc.remove(); }
         b.disabled = false; JDIRTY = false; clearForm(); capPaint();
-        atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); $('#ldPlace').focus();
+        const said = atBtn(b, 'Kept on this phone. It saves by itself when the signal returns. Ready for the next one.', 'ok'); if (said) said.dataset.cap = c.key; $('#ldPlace').focus();   // the line goes once that one has sent
       };
       if (navigator.onLine === false || OFF.on) return keepIt();
       const r = await leadCall(b, 'agent_lead_create', { p });
@@ -11879,7 +11899,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       if (shot && r.file && okId(r.property_id)) {
         JDIRTY = false; b.disabled = true; atBtn(b, ''); $('#ldRefDiffRow').style.display = 'none'; keptView = true;
         const box = document.createElement('div'); box.className = 'card okc tight'; box.id = 'ldShotKept';
-        box.innerHTML = `<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
+        box.innerHTML = `${r.already_saved ? '<p class="small" id="ldCapAgain" style="margin:0 0 6px">This capture had already saved, so this is that lead. Any change you made just now is not on it: open the lead to change it.</p>' : ''}<p class="small" style="margin:0 0 6px">Lead saved. This address is a property file, so the screenshot stays here: add it on the file if you want it kept. ${plink('properties/' + r.property_id, 'Open the property file')} · ${plink('leads/' + r.id, 'Open the lead')}</p><img alt="Your screenshot" style="max-width:100%;max-height:240px;border-radius:8px" src="${URL.createObjectURL(shot)}"><div id="ldCapDoubt"></div>`;
         // 061: the "Same person?" row here too, when the new person may be someone already on record
         if (r.person && r.person.doubt_contact) (async () => { try { const { data } = await sb.rpc('agent_lead_get', { p_id: r.id }); const q = (data && data.doubts) || [], el = $('#ldCapDoubt'); if (!el || !q.length) return; el.innerHTML = q.map(doubtRowHTML).join(''); doubtWire(el, m => { el.innerHTML = `<p class="small">${esc(m)}</p>`; }); } catch (_) { } })();
         b.closest('.toolbar').after(box); clearForm(); $('#ldPlace').focus(); return;
@@ -11957,10 +11977,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const lm = /looks like one on record as "(.*)"\. Choose it/i.exec(m);
       if (lm && !c.p.different && !c.p.property_id) { c.state = 'tap'; c.match = lm[1]; }
       else { c.state = 'refused'; c.reason = m || 'Something went wrong'; }
+      capLineDown(c.key);   // it won't save by itself now: its card says what it needs
       await capPut(c); capPaint(); return 'fail';
     }
     const d = r.data || {};
-    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; await capPut(c); capPaint(); return 'fail'; }
+    if (!okId(d.id)) { c.state = 'refused'; c.reason = 'The answer from your records wasn\'t right. Open it and save it again.'; capLineDown(c.key); await capPut(c); capPaint(); return 'fail'; }
     await rqLoad();
     const it = c.shot ? RQ.items.get(c.shot) : null, held = it && it.hold === 'cap:' + c.key;
     if (held && d.file && okId(d.property_id)) {   // never onto a property file: the screenshot stays here until he taps Done
@@ -11970,7 +11991,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       else if (held) { RQ.items.delete(it.key); try { await rqDel(it.key); } catch (_) { } }      // a buyer has no property to hold it
       await capDel(c.key);
     }
+    capLineDown(c.key); capSaid(c, d.id);
     capPaint(); capSavedOne(); return 'ok';
+  }
+  // the "Kept on this phone" line under Save, taken down once the capture it speaks of is no longer waiting
+  function capLineDown(key) { const n = btnNote($('#ldSave')); if (n && n.dataset.cap === key && /^Kept on this phone/.test(n._msg || '')) { n.hidden = true; n._msg = ''; n.textContent = ''; } }
+  // a kept capture that has just sent itself: said where he is, with the way to the lead. It stays while he stays on that page
+  function capSaid(c, leadId) {
+    if (!PORTAL) return;
+    let box = $('#capSent');
+    if (!box) { box = document.createElement('div'); box.id = 'capSent'; box.className = 'cap-sent no-print'; box.setAttribute('role', 'status'); main().parentNode.insertBefore(box, main()); }
+    box.dataset.at = CUR || '';
+    box.insertAdjacentHTML('beforeend', `<p>Saved to Leads: ${plink('leads/' + leadId, `<span translate="no">${esc(c.place || (c.p && c.p.kind === 'buyer' ? 'Buyer' : 'Place not noted'))}</span>`)}</p>`);
   }
   // a capture saved while the Leads list is on screen: the list is read again
   function capSavedOne() { clearTimeout(capSavedOne.t); capSavedOne.t = setTimeout(() => { if (CUR === 'leads' && $('#ldList') && !OFF.on) viewLeads(); }, 400); }
@@ -13837,12 +13869,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const m = (src || []).find(x => x.path === p.from), to = `appraisals/${nid}/comps/${p.comp}/${base(p.from)}`;
       if (!m || !okId(p.comp)) { still.push(p); continue; }
       if ((mine || []).some(x => x.path === to)) { done++; continue; }
+      if (await cmpSentNow(nid)) { still.push(p); continue; }
       try { const c = await sb.storage.from(AMB).copy(m.path, to); if (c.error && !/exist/i.test(c.error.message || '')) throw c.error;
         const ins = await sb.from('appraisal_media').insert({ appraisal_id: nid, comp_id: p.comp, path: to, file_name: m.file_name || '', width: m.width || null, height: m.height || null, position: m.position || 0, cover: !!m.cover, source: m.source || 'upload', source_url: m.source_url || null, page_url: m.page_url || null });
-        // 095: the same library photo is on it already under another file name: this copy isn't needed, so it is taken back, never left waiting
-        // (only the copy made just now: a file that was there before may be in use)
-        if (ins.error && cmpThere(ins.error)) { if (!c.error) { try { await sb.storage.from(AMB).remove([to]); } catch (_) { } } done++; continue; }
-        if (ins.error) throw ins.error; done++; } catch (_) { still.push(p); }
+        if (ins.error) {
+          // refused: the copy just made is cleared away, unless it is filed after all. The same photo already on the comparable (the
+          // library photo rule, 095: cmpThere; or the same name and size) counts as there
+          const r = await sb.from('appraisal_media').select('path,file_name,size_bytes').eq('comp_id', p.comp); if (r.error) throw r.error;
+          if ((r.data || []).some(x => x.path === to)) { done++; continue; }
+          await sb.storage.from(AMB).remove([to]);
+          if (!cmpThere(ins.error) && (!m.file_name || !(r.data || []).some(x => x.file_name === m.file_name && (m.size_bytes == null || x.size_bytes === m.size_bytes)))) throw ins.error; }
+        done++; } catch (_) { still.push(p); }
     }
     return { done, still };
   }
@@ -13925,7 +13962,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const safe = async q => { try { const { data, error } = await q; return error ? [] : (data || []); } catch (_) { return []; } };
     const [people, pls, sd, comps] = await Promise.all([okId(rec.property_id) ? safe(sb.from('property_people').select('id,legal_name,pref_name,email,role,position').eq('property_id', rec.property_id)) : [],
       okId(rec.property_id) ? safe(sb.from('prelistings').select('id,contact_name,contact_email,status,created_at').eq('property_id', rec.property_id)) : [], apSentData(rec.id),
-      safe(sb.from('appraisal_comps').select('id,shown,compare_text,compare_ticked,ad_text').eq('appraisal_id', rec.id))]);
+      safe(sb.from('appraisal_comps').select('id,shown,compare_text,compare_ticked,ad_text,address,sale_id').eq('appraisal_id', rec.id))]);
     if (!$('#main .loading')) return;
     const cands = [], seenE = new Set(), add = (email, name, role) => { const e = String(email || '').trim().toLowerCase(); if (!EMAIL_RE.test(e) || seenE.has(e)) return; seenE.add(e); cands.push({ email: e, name: String(name || '').trim(), role }); };
     people.filter(p => p.role === 'owner').sort((a, b) => a.position - b.position).forEach(p => add(p.email, callName(p) || p.legal_name, 'Owner'));
@@ -13950,10 +13987,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <p class="small">In your voice. Change anything you like. ${esc(AP_LINK)} becomes their own button when it goes, to their private page on packages.dunnerstunner.co.nz.</p>
       <label class="f" for="apSub">Subject</label><input type="text" id="apSub" maxlength="300">
       <label class="f" for="apBody">Email</label><textarea id="apBody" rows="16" style="width:100%;font-size:15px"></textarea>
+      <div id="apLibGap"></div>
       <label class="choice cb" style="margin-top:14px"><input type="checkbox" id="apRead"><span class="mark"></span><span><span class="ct">I've read the appraisal and this email</span><span class="cd">${plink(`appraisals/${rec.id}/present`, 'Read the appraisal as they will see it')}</span></span></label>
       <div class="toolbar"><button class="btn primary" type="button" id="apSendBtn" data-busy="Sending...">${isUpdate ? 'Send updated version' : 'Send it'}</button>${plink(`appraisals/${rec.id}`, 'Back to the appraisal', 'btn ghost')}</div>
       <div id="apSendDone"></div></div>`;
     apPendingWire(rec, () => viewAppraisalSend(rec.id));
+    // a note, never a block: a shown comparable with fewer photos than its sale has in the library (not counting any he took off).
+    // Photos still arriving in this tab are waited for first
+    (async () => { const box = $('#apLibGap'), shown = comps.filter(c => c.shown !== false && c.sale_id);
+      await Promise.allSettled(Object.values(CMP_RUN).filter(r => r.aid === rec.id).map(r => r.p));
+      const gaps = await cmpLibGaps(rec.id, shown), short = shown.filter(c => gaps[c.id] && gaps[c.id].ask > 0);
+      if (!box.isConnected || !short.length) return;
+      box.innerHTML = `<div class="card note tight"><p class="small" style="margin:0">${short.map(c => `<span translate="no">${esc(c.address)}</span> has ${gaps[c.id].have} of the ${cmpPlural(gaps[c.id].n)} in the Sales library.`).join(' ')} You can ${plink(`appraisals/${rec.id}/comps`, 'bring the rest on Comparables')}, or send it as it is.</p></div>`;
+    })().catch(() => { });
     let edited = false;
     const chosen = () => $$('[data-apto]').filter(x => x.checked).map(x => cands[+x.dataset.apto]);
     // the "any questions" line follows Tim's switches (off means off): today's public profile, which is what Send seals
@@ -14806,7 +14852,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const ms = (data || []).filter(m => compIds.includes(m.comp_id)).sort(cmpMediaSort);
       if (!ms.length) return out;
       const { data: urls } = await sb.storage.from(AMB).createSignedUrls(ms.map(m => m.path), 3600);
-      ms.forEach(m => { const u = (urls || []).find(x => x.path === m.path); if (u && u.signedUrl) (out[m.comp_id] ||= []).push({ id: m.id, url: u.signedUrl, path: m.path, cover: !!m.cover, position: m.position || 0 }); });
+      ms.forEach(m => { const u = (urls || []).find(x => x.path === m.path); if (u && u.signedUrl) (out[m.comp_id] ||= []).push({ id: m.id, url: u.signedUrl, path: m.path, cover: !!m.cover, position: m.position || 0, file_name: m.file_name || '' }); });
     } catch (_) { }
     return out;
   }
@@ -15127,6 +15173,43 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // the database's refusal of the same Sales library photo twice on one comparable (095: unique index appraisal_media_library_once)
   const cmpThere = e => /appraisal_media_library_once/.test(String((e && e.message) || ''));
   const cmpPlural = n => n + ' photo' + (n === 1 ? '' : 's');
+  // The photos of a comparable's sale that it doesn't hold. Ones Tim took off it (and ones that can never come across) are remembered
+  // on this device, by the same file name, so he isn't offered them again. Forgotten when he brings them onto an empty comparable.
+  const cmpOffAll = () => { try { const o = JSON.parse(localStorage.getItem('mreCmpOff') || '{}'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; } };
+  const cmpOff = cid => { const l = cmpOffAll()[cid]; return Array.isArray(l) ? l : []; };
+  const cmpOffSet = (cid, list) => { try { const o = cmpOffAll(); if (list.length) o[cid] = Array.from(new Set(list)); else delete o[cid]; localStorage.setItem('mreCmpOff', JSON.stringify(o)); } catch (_) { } };
+  // { compId: { n: photos the library has, have: how many of those it holds, ask: how many it lacks and he didn't take off } }
+  async function cmpLibGaps(aid, comps, cache) {
+    const out = {}, linked = comps.filter(c => c.sale_id); if (!linked.length) return out;
+    let rows; try { const r = await sb.from('appraisal_media').select('comp_id,file_name').eq('appraisal_id', aid); if (r.error) return out; rows = r.data || []; } catch (_) { return out; }
+    await Promise.all(linked.map(async c => { try {
+      let names = cache && cache[c.sale_id];
+      if (!names) { const { data } = await sb.rpc('agent_sale_get', { p_id: c.sale_id }); if (!data) return;
+        names = (data.photos || []).filter(p => p && p.path).map(p => cmpLibName(p.path)); if (cache) cache[c.sale_id] = names; }
+      const held = new Set(rows.filter(m => m.comp_id === c.id).map(m => m.file_name)), off = new Set(cmpOff(c.id));
+      out[c.id] = { n: names.length, have: names.filter(x => held.has(x)).length, ask: names.filter(x => !held.has(x) && !off.has(x)).length };
+    } catch (_) { } }));
+    return out;
+  }
+  let CMP_LIB = {};   // the library's photo names per sale, read once a visit to the Comparables screen
+  // the offer under a comparable from the library: all of them when it shows none, else the rest
+  const cmpOfferHTML = (cid, g, shown) => { if (!g || !g.n || (shown && !g.ask)) return '';
+    const btn = t => `<button class="btn ghost" type="button" data-cmp-bring="${esc(cid)}" id="cmpBringBtn-${esc(cid)}">${t}</button>`;
+    return `<p class="small cmp-bring" id="cmpBringOffer-${esc(cid)}">${!shown ? btn('Bring the photos from the Sales library') : `The Sales library has ${g.have ? g.ask + ' more photo' + (g.ask === 1 ? '' : 's') : cmpPlural(g.ask)} of this home. <br>${btn('Bring the rest')}`}</p>`; };
+  // a sent appraisal keeps every file in its folder, so a photo the database then refused could never be cleared away: ask first
+  async function cmpSentNow(aid) { try { const { data } = await sb.from('appraisal_views').select('status').eq('id', aid); const r = Array.isArray(data) ? data[0] : data; return !!r && r.status === 'sent'; } catch (_) { return false; } }
+  // The line about an earlier listing in Tim's private note. Writes of one comparable's note take turns, and an open editor is given
+  // the line whatever he has typed, so neither his typing nor his Save can drop it. Once his box has shown it, deleting it is his call.
+  const CMP_EARLIER = 'Photos from an earlier listing.';
+  const cmpHasEarlier = v => /Photos from an earlier listing/.test(String(v || ''));
+  const CMP_NOTE_Q = {};
+  const cmpNoteTurn = (cid, fn) => { const p = (CMP_NOTE_Q[cid] || Promise.resolve()).then(fn); CMP_NOTE_Q[cid] = p.catch(() => { }); return p; };
+  const cmpNoteRead = async cid => { const c = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0]; return c ? String(c.private_note || '') : null; };
+  const cmpBoxEarlier = box => { if (box.dataset.earlier) return; box.dataset.earlier = '1';
+    const v = box.value; if (cmpHasEarlier(v)) return;
+    const on = document.activeElement === box, from = box.selectionStart, to = box.selectionEnd;
+    box.value = !v.trim() ? (on ? '\n' : '') + CMP_EARLIER : v + (v.endsWith('\n') ? '' : '\n') + CMP_EARLIER;
+    if (on) box.setSelectionRange(from, to); };   // the caret stays where he was typing
   const cmpBringHTML = cid => { const b = CMP_BRING[cid]; if (!b || b.state === 'look') return '';
     const retry = b.state === 'partial' && b.retry !== false;   // no Try again when what failed can never work (too big, wrong type, gone from the library)
     return `<p class="small cmp-bring" id="cmpBring-${esc(cid)}" data-state="${b.state}" role="status"><span class="cmp-bring-t">${esc(b.text)}</span>${b.state === 'done' && b.earlier ? '<span class="cmp-bring-earlier">. Photos from an earlier listing.</span>' : ''}${retry ? ` <button class="btn link" type="button" data-cmp-bring="${esc(cid)}" id="cmpBringBtn-${esc(cid)}">Try again</button>` : ''}</p>`; };
@@ -15143,7 +15226,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function viewAppraisalComps(id, keep, opt) {
     const gen = ++CMP_GEN;
     header('Comparables', '', 0); actions(false); document.body.classList.remove('apv-present');
-    if (!keep) { CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_FS = null; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
+    if (!keep) { CMP_ORD_BUSY = false; CMP_EDIT = null; CMP_PICK = null; CMP_FS = null; CMP_LIB = {}; CMP_BRING = Object.fromEntries(Object.entries(CMP_BRING).filter(([, v]) => v.state === 'busy')); main().innerHTML = '<div class="loading">Loading...</div>'; }
     let rec = null, readFailed = false; try { const d = await must(sb.from('appraisal_views').select('*').eq('id', id)); rec = Array.isArray(d) ? d[0] : d; } catch (_) { rec = null; readFailed = true; }
     await siteReady();   // the contact switches, for the {{reach}} check on save and draft
     if (!keep && !$('#main .loading')) return;
@@ -15158,10 +15241,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // 065: listed as the vendor sees them: sold and for-context homes first, then the homes for sale now, each in Tim's order
     try { comps = APPR.grouped(APPR.compsInOrder((await must(sb.from('appraisal_comps').select('*').eq('appraisal_id', id).order('position'))) || [])).filter(c => okId(c.id)); groups = (await must(sb.from('suburb_groups').select('*').order('name'))) || []; } catch (_) { failed = true; }
     if (!failed) photos = await cmpPhotoUrls(id, comps.map(c => c.id));
-    // a comparable from the Sales library with no photos of its own: has its sale photos to bring? (never on a sent appraisal)
-    const slInfo = {};
-    if (!failed && rec.status !== 'sent') await Promise.all(comps.filter(c => c.sale_id && !(photos[c.id] || []).length && !CMP_BRING[c.id]).map(async c => {
-      try { const { data } = await sb.rpc('agent_sale_get', { p_id: c.sale_id }); if (data) slInfo[c.id] = { n: (data.photos || []).filter(p => p && p.path).length }; } catch (_) { } }));
+    // a comparable from the Sales library holding fewer photos than its sale has: offer to bring them (never on a sent appraisal)
+    const slInfo = !failed && rec.status !== 'sent' ? await cmpLibGaps(id, comps.filter(c => !CMP_BRING[c.id]), CMP_LIB) : {};
     // C2 (035): readings of uploaded reports still to be ticked, and the latest case-by-case check (Tim's alone)
     let reports = [], buyers = null;
     if (!failed) {
@@ -15300,7 +15381,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <label class="f" for="cfCmp">How it compares with their home <span class="opt">(the vendor sees this once ticked)</span></label><textarea id="cfCmp" rows="3">${esc(v.compare_text || '')}</textarea>
         <p class="small" id="cfCmpHint" style="margin:4px 0 0">Compare and contrast: say something about this home and something about theirs ("this home" and "yours"), where they are alike and where they differ.</p>
         <label class="choice cb"><input type="checkbox" id="cfTick"${isNew || v.compare_ticked ? ' checked' : ''}><span class="mark"></span><span><span class="ct">Ticked: show how it compares to the vendor</span></span></label>
-        <label class="f" for="cfPriv">Your private note <span class="opt">(only you see this: never on their page or in print)</span></label><textarea id="cfPriv" rows="2">${esc(v.private_note || '')}</textarea>
+        <label class="f" for="cfPriv">Your private note <span class="opt">(only you see this: never on their page or in print)</span></label><textarea id="cfPriv" rows="2"${cmpHasEarlier(v.private_note) ? ' data-earlier="1"' : ''}>${esc(v.private_note || '')}</textarea>
         <div class="row2"><div><label class="f" for="cfSrc">Source</label>${sel('cfSrc', CMP_SRC, v.source || 'tim')}</div>${inp('cfGot', 'Gathered on', v.gathered_at ? new Date(v.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }) : '', { type: 'date' })}</div>
         ${inp('cfUrl', 'Link to it <span class="opt">(optional)</span>', v.source_url, { ph: 'https://' })}
         <div class="toolbar"><button class="btn primary" type="button" id="cfSave">${isNew ? 'Add this comparable' : 'Save changes'}</button><button class="btn ghost" type="button" id="cfCancel">Cancel</button></div></div>`; };
@@ -15363,7 +15444,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         <p class="small cmp-src">Source: ${esc(srcName(c.source))}${c.gathered_at ? ', gathered ' + esc(fmtDate(new Date(c.gathered_at).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' }))) : ''}${c.source_url ? ` · <a href="${esc(c.source_url)}" target="_blank" rel="noopener">open the link</a>` : ''}</p>
         ${scaleHTML(c)}
         ${ph.length ? `${!ro && ph.length > 1 ? `<p class="small cmp-ordhint" id="cmpOrdHint-${esc(c.id)}" style="margin:10px 0 0">The first photo is the one in print. Drag a photo to move it (on a phone, press and hold it first), or use the arrows.</p>` : ''}${ordGrid(c.id, ph)}` : ''}
-        ${ro || !c.sale_id ? '' : cmpBringHTML(c.id) || (slInfo[c.id] && slInfo[c.id].n && !ph.length ? `<p class="small cmp-bring" id="cmpBringOffer-${esc(c.id)}"><button class="btn ghost" type="button" data-cmp-bring="${esc(c.id)}" id="cmpBringBtn-${esc(c.id)}">Bring the photos from the Sales library</button></p>` : '')}
+        ${ro || !c.sale_id ? '' : CMP_BRING[c.id] ? cmpBringHTML(c.id) : cmpOfferHTML(c.id, slInfo[c.id], ph.length)}
         ${ro ? '' : `<div class="toolbar cmp-tools"><button class="btn ghost" type="button" data-cmp-edit="${esc(c.id)}" id="cmpEdit-${esc(c.id)}">Edit</button><button class="btn ghost" type="button" data-cmp-hide="${esc(c.id)}" id="cmpHide-${esc(c.id)}">${c.shown === false ? 'Show' : 'Hide'}</button>
           <button class="btn ghost" type="button" data-cmp-move="-1" data-id="${esc(c.id)}" id="cmpUp-${esc(c.id)}"${i === 0 || grpOf(comps[i - 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move up">Up</button><button class="btn ghost" type="button" data-cmp-move="1" data-id="${esc(c.id)}" id="cmpDown-${esc(c.id)}"${i === comps.length - 1 || grpOf(comps[i + 1]) !== grpOf(c) ? ' disabled' : ''} aria-label="Move down">Down</button>
           <label class="btn ghost cmp-addph" id="cmpPh-${esc(c.id)}">Add photos<input type="file" accept="image/jpeg,image/png,image/webp" multiple data-cmp-photos="${esc(c.id)}" hidden></label><button class="btn ghost" type="button" data-cmp-fetch="${esc(c.id)}" id="cmpFetch-${esc(c.id)}">Photos from a listing</button><button class="btn ghost" type="button" data-cmp-draft="${esc(c.id)}" id="cmpDraft-${esc(c.id)}">Draft the comparison</button><button class="btn link" type="button" data-cmp-rm="${esc(c.id)}" id="cmpRm-${esc(c.id)}">Remove</button></div>`}
@@ -15547,8 +15628,10 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       const r = j.result || {}, note = String(r.private_note || '').trim();
       const off = APPR.reachOffProblem([r.text, r.private_note]); if (off) return { ok: false, msg: off };
       const upd = { compare_text: String(r.text || '').trim(), compare_ticked: false };
-      if (note) upd.private_note = (String(c.private_note || '').trim() ? c.private_note.trim() + '\n' : '') + 'AI: ' + note;
-      let rows; try { rows = await must(sb.from('appraisal_comps').update(upd).eq('id', c.id).eq('compare_ticked', false).eq('compare_text', String(c.compare_text || '')).select()); } catch (e) { return { ok: false, msg: 'Drafted, but not saved: ' + ((e && e.message) || 'try again.') }; }
+      let rows; try { rows = await cmpNoteTurn(c.id, async () => {
+        // added to the note as the database holds it now, not as this screen drew it (the earlier-listing line may have arrived since)
+        if (note) { const pn = String((await cmpNoteRead(c.id)) || '').trim(); upd.private_note = (pn ? pn + '\n' : '') + 'AI: ' + note; }
+        return must(sb.from('appraisal_comps').update(upd).eq('id', c.id).eq('compare_ticked', false).eq('compare_text', String(c.compare_text || '')).select()); }); } catch (e) { return { ok: false, msg: 'Drafted, but not saved: ' + ((e && e.message) || 'try again.') }; }
       if (!rows || !rows.length) return { ok: false, ticked: true, msg: 'Not changed: its wording was ticked or changed meanwhile, so it is kept.' };
       return { ok: true, problems: r.problems || [] };
     };
@@ -15756,6 +15839,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         days_to_sell: n('cfDays', 1), agency: v('cfAgency'), bedrooms: n('cfBeds', 1), bathrooms: n('cfBaths'), living_areas: v('cfLiving') === '' ? null : /^[0-9]$/.test(v('cfLiving')) ? +v('cfLiving') : NaN, floor_m2: n('cfFloor'), land_m2: n('cfLand'), cv: n('cfCv', 1), ring: v('cfRing') || null, distance_m: n('cfDist', 1),
         sold_by_tim: $('#cfTim').checked, ad_text: $('#cfAd').value.trim(), compare_text: $('#cfCmp').value.trim(), compare_ticked: $('#cfTick').checked, private_note: $('#cfPriv').value.trim(),
         source: v('cfSrc') || 'tim', source_url: v('cfUrl') || null, gathered_at: v('cfGot') ? new Date(v('cfGot') + 'T12:00:00').toISOString() : null };
+      const sawEarlier = !!$('#cfPriv').dataset.earlier;   // had the box shown the earlier-listing line when these words were read?
       // 065: a home for sale: the method, advertised price, date listed, days on market and agency from its own box (the sale fields kept)
       if (row_.status === 'listed') { const ls = lsRead('cfLs'); if (ls.err) return atBtn(cs, ls.err, 'err'); Object.assign(row_, ls, { agency: v('cfLsAgency') }); }
       if (row_.address.length < 3) return atBtn(cs, 'Add the address.', 'err');
@@ -15786,13 +15870,16 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           // wording: the form's own tick, read before that move, must not put it back
           // A tick is only written beside the step he was looking at: when the scale was moved on another screen meanwhile (his phone,
           // say), the form's words are saved unticked and he is told.
-          const put = async () => { if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
+          const put = () => cmpNoteTurn(eid, async () => {
+            // the line written since the box was filled (photos arriving from the library): his words are saved with it
+            if (lc && !sawEarlier && !cmpHasEarlier(row_.private_note) && cmpHasEarlier(await cmpNoteRead(eid))) row_.private_note = (row_.private_note ? row_.private_note + '\n' : '') + CMP_EARLIER;
+            if (Sq && Sq.saved.compare_step !== step0) row_.compare_ticked = false;
             if (!row_.compare_ticked) return must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
             let qy = sb.from('appraisal_comps').update(row_).eq('id', eid); qy = step0 == null ? qy.is('compare_step', null) : qy.eq('compare_step', step0);
             const got = await must(qy.select()); if (got && got.length) return got;
             row_.compare_ticked = false; const g2 = await must(sb.from('appraisal_comps').update(row_).eq('id', eid).select());
             if (!g2 || !g2.length) throw { message: 'this comparable is no longer here. Open the page again.' };
-            stepElsewhere = true; return g2; };
+            stepElsewhere = true; return g2; });
           if (Sq) { Sq.busy++; const pr = Sq.q.then(put); Sq.q = pr.catch(() => { }).finally(() => { Sq.busy--; }); await pr;
             // the row now holds the form's own tick. A move of the scale tapped while the form was saving is still to be written, and
             // it unticks, as every move does; otherwise the form's tick is what this page knows from here on
@@ -15835,10 +15922,15 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         if (!CMP_PHOTO_TYPES.includes(f.type)) { why.push(f.name + ' is not a JPEG, PNG or WebP photo'); continue; }
         if (f.size > CMP_PHOTO_MAX) { why.push(f.name + ' is over 15 MB'); continue; }
         const ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' }[f.type], path = `appraisals/${rec.id}/comps/${cid}/${ngUuid()}.${ext}`;
+        if (await cmpSentNow(rec.id)) { why.push('This appraisal has been sent, and a sent copy never changes'); break; }
         const { error } = await sb.storage.from(AMB).upload(path, f, { contentType: f.type, upsert: false, cacheControl: '3600' });
         if (error) { why.push(f.name + (netErr(error) ? ': no signal' : ': ' + error.message)); continue; }
         const { error: e2 } = await sb.from('appraisal_media').insert({ appraisal_id: rec.id, comp_id: cid, path, file_name: String(f.name || '').slice(0, 200), position: have + n + 1, source });
-        if (e2) { if (cmpThere(e2)) { there++; why.push(f.name + ' is already on this comparable'); } else why.push(f.name + ': ' + e2.message); try { await sb.storage.from(AMB).remove([path]); } catch (_) { } continue; }
+        if (e2) {
+          // did it file after all (the answer was lost)? Then the file stays. Otherwise the file just uploaded is cleared away
+          let filed = null; try { const r = await sb.from('appraisal_media').select('id').eq('path', path); if (!r.error) filed = (r.data || []).length > 0; } catch (_) { }
+          if (!filed) { if (cmpThere(e2)) { there++; why.push(f.name + ' is already on this comparable'); } else why.push(f.name + ': ' + e2.message);
+            if (filed === false || !netErr(e2)) { try { await sb.storage.from(AMB).remove([path]); } catch (_) { } } continue; } }
         n++; }
       return { n, there, why }; };
     // the Sales library's photos for one comparable, in the library's order. Only the ones not already there are brought (told by file
@@ -15859,18 +15951,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try {
         const { data: s, error: e1 } = await sb.rpc('agent_sale_get', { p_id: saleId });
         if (e1 || !s) throw e1 || new Error('The sale could not be read');
-        const lib = (s.photos || []).filter(p => p && p.path).slice().sort((a, b2) => (a.position || 0) - (b2.position || 0));
-        if (!lib.length) { delete CMP_BRING[cid]; return redraw(); }
+        const all = (s.photos || []).filter(p => p && p.path).slice().sort((a, b2) => (a.position || 0) - (b2.position || 0));
+        if (!all.length) { delete CMP_BRING[cid]; return redraw(); }
         const names = async () => (await must(sb.from('appraisal_media').select('file_name,position').eq('comp_id', cid))) || [];
         let rows = await names();
-        const had = new Set(rows.map(m => m.file_name)), todo = lib.filter(p => !had.has(cmpLibName(p.path)));
-        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 };
-        // the earlier-listing note goes into Tim's own note FIRST, before any photo, so nothing after can lose it; an editor open on this
-        // comparable that still holds the note as last saved gets it too, so its Save cannot wipe it
-        if (s.photos_earlier) { try { const cur = (await must(sb.from('appraisal_comps').select('private_note').eq('id', cid)))[0], pn = String((cur || {}).private_note || '');
-          if (cur && !/Photos from an earlier listing/.test(pn)) { const next = (pn.trim() ? pn.trim() + '\n' : '') + 'Photos from an earlier listing.';
-            await must(sb.from('appraisal_comps').update({ private_note: next }).eq('id', cid));
-            const box = CMP_EDIT === cid && document.getElementById('cfPriv'); if (box && box.value.trim() === pn.trim()) box.value = next; } } catch (_) { } }
+        if (!rows.length) cmpOffSet(cid, []);   // an empty comparable: its button brings them all, whatever was taken off before
+        const had = new Set(rows.map(m => m.file_name)), off = new Set(cmpOff(cid));
+        const lib = all.filter(p => had.has(cmpLibName(p.path)) || !off.has(cmpLibName(p.path))), todo = lib.filter(p => !had.has(cmpLibName(p.path)));   // what he took off stays off
+        st.earlier = !!s.photos_earlier; let got = lib.length - todo.length; const bad = { big: 0, type: 0, gone: 0, net: 0 }, never = [];
+        // the earlier-listing note goes into Tim's own note FIRST, before any photo, so nothing after can lose it
+        if (s.photos_earlier) { try { await cmpNoteTurn(cid, async () => { const pn = await cmpNoteRead(cid); if (pn == null) return;
+          if (!cmpHasEarlier(pn)) await must(sb.from('appraisal_comps').update({ private_note: (pn.trim() ? pn.trim() + '\n' : '') + CMP_EARLIER }).eq('id', cid));
+          const box = CMP_EDIT === cid && document.getElementById('cfPriv'); if (box) cmpBoxEarlier(box); }); } catch (_) { } }
         if (todo.length) { st.state = 'busy'; st.text = 'Bringing ' + cmpPlural(todo.length) + ' from the Sales library...'; show(); }
         for (const p of todo) {
           if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }   // the comparable was removed meanwhile
@@ -15878,16 +15970,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             const { data: blob, error: e2 } = await sb.storage.from(SL_BUCKET).download(p.path);
             if (e2 || !blob) { if (/not found|no longer|does not exist|404/i.test(String((e2 || {}).message || ''))) bad.gone++; else bad.net++; continue; }
             const ext = (/\.(jpe?g|png|webp)$/i.exec(p.path) || [])[1], t = CMP_PHOTO_TYPES.includes(blob.type) ? blob.type : ({ jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp' }[String(ext || '').toLowerCase()] || blob.type);
-            if (blob.size > CMP_PHOTO_MAX) { bad.big++; continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; continue; }
+            if (blob.size > CMP_PHOTO_MAX) { bad.big++; never.push(cmpLibName(p.path)); continue; } if (!CMP_PHOTO_TYPES.includes(t)) { bad.type++; never.push(cmpLibName(p.path)); continue; }
             rows = await names(); if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
             if (rows.some(m => m.file_name === cmpLibName(p.path))) { got++; continue; }   // already there (another tab brought it)
             const r = await upload(cid, [new File([blob], cmpLibName(p.path), { type: t })], 'upload', rows.reduce((mx, m) => Math.max(mx, m.position || 0), 0));   // after everything there now
             if (r.n || r.there) { got++; if (todo.length > 1) say('Bringing ' + cmpPlural(todo.length) + ' from the Sales library... ' + (got - (lib.length - todo.length)) + ' done'); }
             else if (r.why.some(w => /\bsent\b|can't be changed|cannot be changed|never changes/i.test(w))) { delete CMP_BRING[cid]; return; }   // sent meanwhile: stop quietly
+            // refused, whatever the words (a second copy of a library photo is): if it is on the comparable, it is already there
+            else if ((await names()).some(m => m.file_name === cmpLibName(p.path))) got++;
             else bad.net++;
           } catch (_) { bad.net++; }
         }
         if (CMP_STOP[cid]) { delete CMP_BRING[cid]; return; }
+        if (never.length) cmpOffSet(cid, cmpOff(cid).concat(never));   // too big or the wrong kind: not offered again
         const perm = bad.big + bad.type + bad.gone, sayParts = [bad.big && bad.big + (bad.big === 1 ? ' is' : ' are') + ' over 15 MB', bad.type && bad.type + (bad.type === 1 ? ' is not a JPEG, PNG or WebP photo' : ' are not JPEG, PNG or WebP photos'), bad.gone && bad.gone + (bad.gone === 1 ? ' is' : ' are') + ' no longer in the Sales library'].filter(Boolean);
         const why = !sayParts.length ? '' : ' ' + (sayParts.length > 2 ? sayParts.slice(0, -1).join(', ') + ' and ' + sayParts[sayParts.length - 1] : sayParts.join(' and ')) + ', so ' + (perm === 1 ? 'it was' : 'they were') + ' left out.';
         st.state = got >= lib.length ? 'done' : 'partial'; st.retry = bad.net > 0 || got + perm < lib.length;   // Try again only when something that failed could work next time
@@ -15903,6 +15998,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       try { const m = (photos[cid] || []).find(x => x.id === mid); if (b) atBtn(b, 'Removing...', 'busy');
         try { await must(sb.from('appraisal_media').delete().eq('id', mid)); } catch (e) { return fail(b, e, 'Not removed'); }
         try { if (m) await sb.storage.from(AMB).remove([m.path]); } catch (_) { }
+        // taken off on purpose: a library photo is not offered again, and the line about what was brought no longer holds
+        if (m && m.file_name && comps.some(x => x.id === cid && x.sale_id)) cmpOffSet(cid, cmpOff(cid).concat(m.file_name));
+        if (CMP_BRING[cid] && !CMP_RUN[cid]) delete CMP_BRING[cid];
         await again('cmpPh-' + cid, 'Photo removed.', 'ok');
       } finally { CMP_ORD_BUSY = false; } };
     // one request to the database, with no pop-up of its own: the move says in one place what happened
@@ -16603,9 +16701,11 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     // page asks APPR.sendAdProblem, the same rule). The hint says before what can't go in; when a save or a draft meets something
     // refused, a note at the box names it. Nothing is ever cut: the box keeps what is typed or drafted.
     const adHint = () => 'Can\'t go in the advertisement: a phone number, email, web link or your contact line, the words "as is", or fee or commission wording. The advertisement doesn\'t say how to reach you. End with a call to action, such as "' + APPR.adCta('today') + '" or "' + APPR.adCta('now') + '"';
-    let adNoteOn = null;   // null, 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right)
+    // null, 'open', 'save' or 'draft': why the note is up (it follows the box while Tim fixes the wording, and clears when it is right).
+    // 'open': wording already held that can't go in is named as soon as the page is first shown, not only after a save
+    let adNoteOn = APPR.adRefusals(S.home.ad.title, S.home.ad.body).length ? 'open' : null;
     const adNoteHTML = () => { if (!adNoteOn || sent) return ''; const r = APPR.adRefusals(S.home.ad.title, S.home.ad.body); if (!r.length) return '';
-      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. Change it, then save.</p>`; };
+      return r.map(x => `<p class="small">${esc(x.text)}</p>`).join('') + `<p class="small">${adNoteOn === 'open' ? '' : `Nothing was cut: ${adNoteOn === 'draft' ? 'the draft' : 'your wording'} is still in the box. `}Change it, then save.</p>`; };
     const refreshAdNote = scroll => { const n = $('#absAdNote'); if (!n) return; n.innerHTML = adNoteHTML();
       if (scroll && n.firstChild) { const rc = n.getBoundingClientRect(); if (rc.top < 70 || rc.bottom > window.innerHeight) n.scrollIntoView({ block: 'center' }); } };
     const byRoom = {}; photos.slice().sort((a, b) => (a.created_at < b.created_at ? -1 : 1)).forEach(d => { (byRoom[d.room || 'Other photos'] ||= []).push(d); });
