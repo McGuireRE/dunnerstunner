@@ -17,7 +17,7 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   const texts = { ready: () => ready, replies: async () => [], confirm: async () => true, send: async m => { sent.push(m); return mode === 'ok' ? { ok: true, provider_id: 'x' } : mode === 'unknown' ? { ok: false, unknown: true } : { ok: false, error: 'no' }; } };
   const make = o => H.makeHandler(Object.assign({ cors: { 'Access-Control-Allow-Origin': '*' }, rpc, sign: async () => ({}), mail: async (k, m) => { mails.push([k, m]); }, texts, signupMs: 0 }, o || {}));
   let h = make();
-  const ask = async (body, hdr) => { const r = await h(new Request('https://x.example.com/', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', Origin: 'https://packages.dunnerstunner.co.nz', 'x-forwarded-for': '203.0.113.9' }, hdr || {}), body: typeof body === 'string' ? body : JSON.stringify(body) })); return { status: r.status, j: await r.json(), text: JSON.stringify(r) }; };
+  const ask = async (body, hdr) => { const r = await h(new Request('https://x.example.com/', { method: 'POST', headers: Object.assign({ 'Content-Type': 'application/json', Origin: 'https://packages.dunnerstunner.co.nz', 'x-forwarded-for': '203.0.113.9' }, hdr || {}), body: typeof body === 'string' ? body : JSON.stringify(body) })); const j = await r.json(); return { status: r.status, j, text: JSON.stringify(j) }; };
   const reset = () => { calls = []; mails = []; sent = []; mode = 'ok'; ready = true; answer = {}; };
   const F = { action: 'text_signup', first_name: 'Rbtest', last_name: 'Rbdoor', mobile: '029 9999 9901', suburbs: ['Rbvale', 'Rbhill'], stamp: 'stamp', tag: 'facebook', via: 'online', website: '' };
   const SEND = { log_id: 'rb-log-1', to: '+642999999901', body: 'You\'re signed up for home sale texts in Rbvale and Rbhill. Tap to confirm: https://x', purpose: 'report_first' };
@@ -201,7 +201,21 @@ const path = require('path'), fs = require('fs'), { execFileSync } = require('ch
   call({ way_in: 'texts_panel', via: 'print', tag: 'flyer' }); await ask({ action: 'more', token: TK, call: true }); expect(mails[0][1].subject === 'Sales report: Rbtest Rbdoor asked you to call' && /the sale texts panel on the report, from the printed QR code \(flyer\)/.test(mails[0][1].html) && /from the Dunedin Sales Report\./.test(mails[0][1].html), 'a call from the report: as before, with their way in: ' + mails[0][1].html);
   call(); answer.report_public_texts.data.hidden = true; r = await ask({ action: 'more', token: ETK, call: true }); expect(!/9901/.test(r.text) && r.j.mobile.checked === true && r.j.mobile.hidden === true && /9901/.test(mails[0][1].html), 'asked with an emailed link: the page is not told the mobile, Tim is: ' + r.text);
 
-  // ---- the practice block is the builder's output
+  // ---- 079: the address questions: each answer as it was tapped, a suburb only beside an answer, and nothing that isn't text
+  const PM = { data: { ok: true, more: { call: false, own: 'here', away: null, address: false } }, error: null }, put = () => JSON.stringify((calls.find(c => c[0] === 'report_public_more') || [0, {}])[1].p);
+  for (const [b, want] of [[{ own: 'here', own_in: 'Rbvale' }, '{"own":"here","own_in":"Rbvale"}'], [{ own: 'elsewhere' }, '{"own":"elsewhere"}'], [{ own: 'no' }, '{"own":"no"}'], [{ away: 'yes' }, '{"away":"yes"}'], [{ own: 'no', away: 'no' }, '{"own":"no","away":"no"}'],
+    [{ own: 'here', own_in: 'Rbvale', address: '12 Rb Street' }, '{"address":"12 Rb Street","own":"here","own_in":"Rbvale"}'], [{ own_in: 'Rbvale' }, '{}'], [{ own: '', own_in: 'Rbvale', away: '' }, '{}'], [{ own: ['no'], away: true, own_in: { a: 1 } }, '{}'], [{ own: 'no', own_in: 7 }, '{"own":"no"}'],
+    [{ own: 'x'.repeat(500), own_in: 'y'.repeat(500), away: 'z'.repeat(500) }, JSON.stringify({ own: 'x'.repeat(20), own_in: 'y'.repeat(120), away: 'z'.repeat(20) })]]) {
+    reset(); answer.report_public_more = PM; r = await ask(Object.assign({ action: 'more', token: TK }, b));
+    expect(put() === want && JSON.stringify(r.j) === '{"ok":true,"more":{"call":false,"own":"here","away":null,"address":false}}' && !mails.length && !sent.length && !calls.some(c => c[0] === 'report_public_texts'), 'the address questions: ' + JSON.stringify(b).slice(0, 80) + ' gives ' + String(put()).slice(0, 200) + ' ' + r.text.slice(0, 200));
+  }
+  reset(); answer.report_public_more = { data: null, error: { code: 'P0001', message: 'Please choose one' } }; r = await ask({ action: 'more', token: TK, own: 'maybe' }); expect(r.j.ok !== true && r.j.error === 'Please choose one', 'an answer that isn\'t one: said plainly: ' + r.text);
+  // (078's own database, which takes neither answer: its "more" has none of these, and the page goes on)
+  reset(); answer.report_public_more = { data: { ok: true, more: { call: false } }, error: null }; r = await ask({ action: 'more', token: TK, own: 'no' }); expect(r.text === '{"ok":true,"more":{"call":false}}', 'an older database: ' + r.text);
+
+  // ---- the practice blocks are their builders' output
+  const built9 = execFileSync('node', [path.join(__dirname, 'address-questions-rollback.js')], { encoding: 'utf8', maxBuffer: 1 << 26 });
+  expect(built9 === fs.readFileSync(path.join(__dirname, 'address-questions-practice.sql'), 'utf8') && /raise exception 'ROLLBACK %', out;\s*end \$t\$;\s*$/.test(built9), '079\'s practice block is up to date and raises at the end');
   const built = execFileSync('node', [path.join(__dirname, 'text-signup-rollback.js')], { encoding: 'utf8', maxBuffer: 1 << 26 });
   expect(built === fs.readFileSync(path.join(__dirname, 'text-signup-practice.sql'), 'utf8') && /raise exception 'ROLLBACK %', out;\s*end \$t\$;\s*$/.test(built), 'the practice block is up to date and raises at the end');
   console.log(JSON.stringify(Object.assign(out, { errs }), null, 1));
