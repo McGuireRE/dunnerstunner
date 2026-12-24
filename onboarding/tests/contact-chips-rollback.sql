@@ -9,7 +9,7 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
@@ -392,6 +392,38 @@ begin
   CHECK(r->>'contact_id' = a1::text and not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a1::text) and (select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is not null), 'r6 one done clears both meetings');
   perform public.agent_met_tidied(t2, false);
   CHECK((select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is null), 'r6 undone: both back');
+
+  -- ══ part 2 (25 December 2026) ══
+  -- ── P1. met living at a home, and later "They own it" there: the owner, and no longer "lives there" ──
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwown","address":"40 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  CHECK((select role = 'occupier' and is_current from public.crm_property_links where contact_id = a1) and jsonb_array_length(public.agent_met_about(a1)->'lives') = 1, 'p1 met living there');
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwown","address":"40 Rbchip Street, Rbvale","owns":true}');
+  CHECK(r->>'contact_id' = a1::text and (select is_current and source = 'relab_tim' from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner') and (select not is_current and ended_on = today and source = 'met' from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier'), 'p1 they own it: the owner link made, the lives there link ended and kept');
+  CHECK(jsonb_array_length(public.agent_met_about(a1)->'lives') = 0 and (select count(*) = 1 from jsonb_array_elements(public.agent_person_get(a1)->'owns') q where (q->>'is_current')::boolean), 'p1 their page says owns, not lives');
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwown","address":"40 Rbchip Street, Rbvale"}');
+  CHECK((select not is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier') and (select is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner'), 'p1 met again without the tick: still the owner only');
+  -- another home of theirs, and somebody else living at this one, are left as they are
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwlodger","address":"40 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rwown', 'property_id', pid, 'owns', true));
+  CHECK(jsonb_array_length(public.agent_met_about(a2)->'lives') = 1, 'p1 somebody else living there still lives there');
+  -- the same when they might sell it (the lead makes them the owner), and when he types on their page that they own it
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwsell","address":"41 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rwsell","address":"41 Rbchip Street, Rbvale"}');
+  CHECK(r->>'contact_id' = a1::text and (select is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner') and (select not is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier'), 'p1 might sell where they were living: the owner only');
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwpage","address":"42 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  perform public.agent_contact_owns(a1, '{"address":"42 Rbchip Street, Rbvale","current":true}');
+  CHECK(jsonb_array_length(public.agent_met_about(a1)->'lives') = 0, 'p1 marked the owner on their page: not listed as living there');
+  -- and when two records are joined, one living there and one owning it
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwjoin","phone":"021 000 0760","address":"43 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Neighbour","name":"Rwjoin","phone":"021 000 0761","address":"43 Rbchip Street, Rbvale","owns":true}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  CHECK(a1 <> a2 and (select is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner') and (select not is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier'), 'p1 joined onto the owner''s record: the owner only');
+  -- ── P2. every list on Comparables and the First visit can be edited, and no home changes ──
+  for x in select unnest(array['comp_lifted', 'comp_held', 'room_features', 'ideal_for', 'property_type', 'title_type', 'cladding', 'roofing', 'insulation', 'flooring', 'glazing', 'levels', 'extra_spaces', 'chattels_std', 'chattels_featured', 'chattels_removed', 'outdoor', 'outlook']) loop
+    perform public.agent_tap_hide(x, 'Rb p2 standard', true); perform public.agent_tap_extra(x, 'Rb p2 own', true); perform public.agent_tap_rename(x, 'Rb p2 own', 'Rb p2 named');
+  end loop;
+  CHECK((select count(*) filter (where hidden and item = 'Rb p2 standard' and archived_at is null) = 18 and count(*) filter (where not hidden and item = 'Rb p2 named' and archived_at is null) = 18 and count(*) filter (where item = 'Rb p2 own' and archived_at is not null) = 18 from public.tap_list_extras where item like 'Rb p2 %'), 'p2 every list takes a hide, one of his own and a new name');
+  REFUSED(perform public.agent_tap_hide('pType', 'House', true), 'Not a list', 'p2 a list name with a capital, as ever');
 
   perform set_config('request.jwt.claims', '', true);
   CHECK(md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534', 'the signing guard unchanged');

@@ -21,10 +21,13 @@
 --     lead_doubts_json             429da250d8880c782112e8830530c773   (read 24 December 2026) a lead from a meeting doesn't ask about someone archived
 --   New, Tim's (security definer, is_agent first, closed to PUBLIC and anon): agent_tap_hide, agent_tap_rename, agent_met_save,
 --     agent_met_add, agent_met_tidy, agent_met_tidied, agent_met_doubts, agent_met_about.
---   New, internal (nobody may call them): met_no, met_name_here, met_join_take, met_person_join, met_carry, met_consent, met_answer.
+--   New, internal (nobody may call them): met_no, met_name_here, met_join_take, met_person_join, met_carry, met_consent, met_answer,
+--     met_lives_end.
 -- Review 1 (25 December 2026, onboarding/CONTACT-CHIPS-PLAN.md): anyone with no name is findable; a first name with a number that is not
 -- theirs is asked about, never joined silently; "Same person" on a meeting joins all of it or nothing; nobody archived is asked about or
 -- joined onto; a yes to updates is never recorded over a no; one Done clears every meeting of that person.
+-- Part 2 (25 December 2026): someone met living at a home who owns it now is its owner only (met_lives_end). "Edit these chips" on
+-- Comparables and the First visit needs nothing more here: agent_tap_hide and agent_tap_rename take any list.
 -- Nothing here sends anything, and nothing goes to LockedOn or ActivePipe. No trigger, guard or policy on signed records is touched.
 --
 -- Locks (as 072): rows of a person already on record are taken without waiting (contact_take: 8 tries, about 2.4 s, then "Busy, try
@@ -133,6 +136,14 @@ create function public.met_no(p_contact uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.crm_contacts c where c.id = p_contact and (c.marketing_consent = 'opted_out' or c.status = 'do_not_contact'
     or exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.opted_out_at is not null)));
+$$;
+
+-- whoever owns a home is not also "living there": the link a meeting made is ended (kept, never deleted). Only where they own it now
+create function public.met_lives_end(p_contact uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.crm_property_links o set is_current = false, ended_on = coalesce(o.ended_on, (now() at time zone 'Pacific/Auckland')::date)
+   where o.contact_id = p_contact and o.role = 'occupier' and o.source = 'met' and o.is_current
+     and exists (select 1 from public.crm_property_links w where w.contact_id = o.contact_id and w.property_id = o.property_id and w.role = 'owner' and w.is_current);
 $$;
 
 -- how they met and their yes or no to emails, from a record being joined to the one Tim already had, before it is archived. Only what is
@@ -312,6 +323,7 @@ begin
   end if;
   if (select custom->>'joined_to' from public.crm_contacts where id = p_dup) is distinct from p_target::text then
     raise exception 'Something still names the newer record, so the two can''t be joined. Nothing has changed, and the question stays'; end if;
+  perform public.met_lives_end(p_target);   -- living there on one record, owning it on the other: the owner
   -- the questions left: one between these two is answered; one that asked about the newer record asks about the kept one now
   update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now()
    where contact_id = p_target and doubt is not null and doubt_contact_id in (p_dup, p_target);
@@ -638,6 +650,7 @@ begin
       on conflict (contact_id, property_id, role) do update set is_current = case when y.source = 'met' then true else y.is_current end, ended_on = case when y.source = 'met' then null else y.ended_on end;
     end if;
   end if;
+  perform public.met_lives_end(cid);   -- met living there before, and now they own it (or might sell it)
 
   -- ── how they met: only when they have none (a person made just now may have been given the bare source by the lead's own save) ──
   select * into c from public.crm_contacts where id = cid;
@@ -757,7 +770,8 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return jsonb_build_object('doubts', public.agent_met_doubts(p_contact),
     'lives', (select coalesce(jsonb_agg(jsonb_build_object('property_id', p.id, 'address', p.address, 'file', not p.profile_only) order by x.created_at desc), '[]'::jsonb)
-      from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = p_contact and x.role = 'occupier' and x.source = 'met' and x.is_current and not public.property_is_removed(p.id)),
+      from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = p_contact and x.role = 'occupier' and x.source = 'met' and x.is_current and not public.property_is_removed(p.id)
+       and not exists (select 1 from public.crm_property_links w where w.contact_id = x.contact_id and w.property_id = x.property_id and w.role = 'owner' and w.is_current)),   -- marked the owner on their page since
     'met', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'at', m.occurred_at, 'how', m.met->>'how', 'run', m.met->>'run', 'place', m.met->>'place', 'sit', m.met->'sit') order by m.occurred_at desc), '[]'::jsonb)
       from public.crm_communications m where m.met is not null and exists (select 1 from public.crm_communication_links x where x.communication_id = m.id and x.contact_id = p_contact)));
 end $$;
@@ -767,4 +781,4 @@ revoke all on function public.agent_tap_hide(text, text, boolean), public.agent_
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) from public, anon;
 grant execute on function public.agent_tap_hide(text, text, boolean), public.agent_tap_rename(text, text, text), public.agent_met_save(jsonb), public.agent_met_add(uuid, jsonb), public.agent_met_tidy(),
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) to authenticated;
-revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid) from public, anon, authenticated;
+revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid), public.met_lives_end(uuid) from public, anon, authenticated;

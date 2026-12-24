@@ -9,7 +9,7 @@ declare out text := ''; good int := 0; bad int := 0; j jsonb; j2 jsonb; r jsonb;
   agent text := json_build_object('email', (select email from public.agents order by created_at limit 1), 'sub', '22222222-2222-2222-2222-222222222222', 'role', 'authenticated')::text;
   stranger text := '{"email":"rb-chip-stranger@example.com","sub":"33333333-3333-3333-3333-333333333333","role":"authenticated"}';
   mine text[] := array['agent_tap_extra', 'agent_person_link_resolve', 'lead_person_join', 'agent_people', 'agent_person_archive', 'lead_doubts_json', 'agent_tap_hide', 'agent_tap_rename', 'agent_met_save', 'agent_met_add',
-    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer'];
+    'agent_met_tidy', 'agent_met_tidied', 'agent_met_doubts', 'agent_met_about', 'met_no', 'met_name_here', 'met_join_take', 'met_person_join', 'met_carry', 'met_consent', 'met_answer', 'met_lives_end'];
   fns_before text; trg_before text; pol_before text; acl_before text; comm_before text; tap_before text; con_before text; link_before text;
   pat uuid; pat2 uuid; jo uuid; own uuid; ll uuid; nb uuid; sam uuid; a1 uuid; a2 uuid; a3 uuid; c1 uuid; c2 uuid; c3 uuid; t1 uuid; t2 uuid; lk uuid; pid uuid; fpid uuid; lid uuid; tl int; pr_n int; ld_n int; today date := (now() at time zone 'Pacific/Auckland')::date;
 begin
@@ -118,6 +118,13 @@ create function public.met_no(p_contact uuid) returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.crm_contacts c where c.id = p_contact and (c.marketing_consent = 'opted_out' or c.status = 'do_not_contact'
     or exists (select 1 from public.crm_contact_methods m where m.contact_id = c.id and m.opted_out_at is not null)));
+$$;
+
+create function public.met_lives_end(p_contact uuid) returns void
+language sql security definer set search_path = public as $$
+  update public.crm_property_links o set is_current = false, ended_on = coalesce(o.ended_on, (now() at time zone 'Pacific/Auckland')::date)
+   where o.contact_id = p_contact and o.role = 'occupier' and o.source = 'met' and o.is_current
+     and exists (select 1 from public.crm_property_links w where w.contact_id = o.contact_id and w.property_id = o.property_id and w.role = 'owner' and w.is_current);
 $$;
 
 create function public.met_carry(p_dup uuid, p_target uuid) returns void
@@ -268,6 +275,7 @@ begin
   end if;
   if (select custom->>'joined_to' from public.crm_contacts where id = p_dup) is distinct from p_target::text then
     raise exception 'Something still names the newer record, so the two can''t be joined. Nothing has changed, and the question stays'; end if;
+  perform public.met_lives_end(p_target);   -- living there on one record, owning it on the other: the owner
   update public.person_links set matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now()
    where contact_id = p_target and doubt is not null and doubt_contact_id in (p_dup, p_target);
   update public.person_links set doubt_contact_id = p_target, updated_at = now() where doubt_contact_id = p_dup and doubt is not null and contact_id <> p_target;
@@ -568,6 +576,7 @@ begin
       on conflict (contact_id, property_id, role) do update set is_current = case when y.source = 'met' then true else y.is_current end, ended_on = case when y.source = 'met' then null else y.ended_on end;
     end if;
   end if;
+  perform public.met_lives_end(cid);   -- met living there before, and now they own it (or might sell it)
 
   select * into c from public.crm_contacts where id = cid;
   if c.how_met is null or (isnew and c.met_on is null and c.how_met_note is null) then
@@ -673,7 +682,8 @@ begin
   if not public.is_agent() then raise exception 'Agent only'; end if;
   return jsonb_build_object('doubts', public.agent_met_doubts(p_contact),
     'lives', (select coalesce(jsonb_agg(jsonb_build_object('property_id', p.id, 'address', p.address, 'file', not p.profile_only) order by x.created_at desc), '[]'::jsonb)
-      from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = p_contact and x.role = 'occupier' and x.source = 'met' and x.is_current and not public.property_is_removed(p.id)),
+      from public.crm_property_links x join public.properties p on p.id = x.property_id where x.contact_id = p_contact and x.role = 'occupier' and x.source = 'met' and x.is_current and not public.property_is_removed(p.id)
+       and not exists (select 1 from public.crm_property_links w where w.contact_id = x.contact_id and w.property_id = x.property_id and w.role = 'owner' and w.is_current)),   -- marked the owner on their page since
     'met', (select coalesce(jsonb_agg(jsonb_build_object('id', m.id, 'at', m.occurred_at, 'how', m.met->>'how', 'run', m.met->>'run', 'place', m.met->>'place', 'sit', m.met->'sit') order by m.occurred_at desc), '[]'::jsonb)
       from public.crm_communications m where m.met is not null and exists (select 1 from public.crm_communication_links x where x.communication_id = m.id and x.contact_id = p_contact)));
 end $$;
@@ -682,7 +692,7 @@ revoke all on function public.agent_tap_hide(text, text, boolean), public.agent_
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) from public, anon;
 grant execute on function public.agent_tap_hide(text, text, boolean), public.agent_tap_rename(text, text, text), public.agent_met_save(jsonb), public.agent_met_add(uuid, jsonb), public.agent_met_tidy(),
   public.agent_met_tidied(uuid, boolean), public.agent_met_doubts(uuid), public.agent_met_about(uuid) to authenticated;
-revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid) from public, anon, authenticated;$mig$;
+revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, text), public.met_carry(uuid, uuid), public.met_join_take(uuid, uuid), public.met_person_join(uuid, uuid), public.met_consent(uuid, uuid, text, date), public.met_answer(uuid), public.met_lives_end(uuid) from public, anon, authenticated;$mig$;
 
   -- ── applying it changes nothing stored, and no other function, trigger or policy ──
   if coalesce(((select md5(coalesce(string_agg((to_jsonb(q) - 'client_key' - 'met' - 'met_said' - 'met_tidied_at')::text, '|' order by q.id), '')) from public.crm_communications q) = comm_before), false) then out := out || 'no touch changed; '; good := good + 1; else bad := bad + 1; out := out || 'NO TOUCH CHANGED IS WRONG; '; end if;
@@ -1050,6 +1060,38 @@ revoke all on function public.met_no(uuid), public.met_name_here(text, uuid, tex
   if coalesce((r->>'contact_id' = a1::text and not exists (select 1 from jsonb_array_elements(public.agent_met_tidy()) q where q->>'contact_id' = a1::text) and (select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is not null)), false) then out := out || 'r6 one done clears both meetings; '; good := good + 1; else bad := bad + 1; out := out || 'R6 ONE DONE CLEARS BOTH MEETINGS IS WRONG; '; end if;
   perform public.agent_met_tidied(t2, false);
   if coalesce(((select count(*) = 2 from public.crm_communications where id in (t1, t2) and met_tidied_at is null)), false) then out := out || 'r6 undone: both back; '; good := good + 1; else bad := bad + 1; out := out || 'R6 UNDONE: BOTH BACK IS WRONG; '; end if;
+
+  -- ══ part 2 (25 December 2026) ══
+  -- ── P1. met living at a home, and later "They own it" there: the owner, and no longer "lives there" ──
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwown","address":"40 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  if coalesce(((select role = 'occupier' and is_current from public.crm_property_links where contact_id = a1) and jsonb_array_length(public.agent_met_about(a1)->'lives') = 1), false) then out := out || 'p1 met living there; '; good := good + 1; else bad := bad + 1; out := out || 'P1 MET LIVING THERE IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwown","address":"40 Rbchip Street, Rbvale","owns":true}');
+  if coalesce((r->>'contact_id' = a1::text and (select is_current and source = 'relab_tim' from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner') and (select not is_current and ended_on = today and source = 'met' from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier')), false) then out := out || 'p1 they own it: the owner link made, the lives there link ended and kept; '; good := good + 1; else bad := bad + 1; out := out || 'P1 THEY OWN IT: THE OWNER LINK MADE, THE LIVES THERE LINK ENDED AND KEPT IS WRONG; '; end if;
+  if coalesce((jsonb_array_length(public.agent_met_about(a1)->'lives') = 0 and (select count(*) = 1 from jsonb_array_elements(public.agent_person_get(a1)->'owns') q where (q->>'is_current')::boolean)), false) then out := out || 'p1 their page says owns, not lives; '; good := good + 1; else bad := bad + 1; out := out || 'P1 THEIR PAGE SAYS OWNS, NOT LIVES IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwown","address":"40 Rbchip Street, Rbvale"}');
+  if coalesce(((select not is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier') and (select is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner')), false) then out := out || 'p1 met again without the tick: still the owner only; '; good := good + 1; else bad := bad + 1; out := out || 'P1 MET AGAIN WITHOUT THE TICK: STILL THE OWNER ONLY IS WRONG; '; end if;
+  -- another home of theirs, and somebody else living at this one, are left as they are
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwlodger","address":"40 Rbchip Street, Rbvale"}'); a2 := (r->>'contact_id')::uuid;
+  r := public.agent_met_save(jsonb_build_object('how', 'Door knock', 'who', 'Neighbour', 'name', 'Rwown', 'property_id', pid, 'owns', true));
+  if coalesce((jsonb_array_length(public.agent_met_about(a2)->'lives') = 1), false) then out := out || 'p1 somebody else living there still lives there; '; good := good + 1; else bad := bad + 1; out := out || 'P1 SOMEBODY ELSE LIVING THERE STILL LIVES THERE IS WRONG; '; end if;
+  -- the same when they might sell it (the lead makes them the owner), and when he types on their page that they own it
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwsell","address":"41 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  r := public.agent_met_save('{"how":"Door knock","who":"Might sell","name":"Rwsell","address":"41 Rbchip Street, Rbvale"}');
+  if coalesce((r->>'contact_id' = a1::text and (select is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner') and (select not is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier')), false) then out := out || 'p1 might sell where they were living: the owner only; '; good := good + 1; else bad := bad + 1; out := out || 'P1 MIGHT SELL WHERE THEY WERE LIVING: THE OWNER ONLY IS WRONG; '; end if;
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwpage","address":"42 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid;
+  perform public.agent_contact_owns(a1, '{"address":"42 Rbchip Street, Rbvale","current":true}');
+  if coalesce((jsonb_array_length(public.agent_met_about(a1)->'lives') = 0), false) then out := out || 'p1 marked the owner on their page: not listed as living there; '; good := good + 1; else bad := bad + 1; out := out || 'P1 MARKED THE OWNER ON THEIR PAGE: NOT LISTED AS LIVING THERE IS WRONG; '; end if;
+  -- and when two records are joined, one living there and one owning it
+  r := public.agent_met_save('{"how":"Door knock","who":"Neighbour","name":"Rwjoin","phone":"021 000 0760","address":"43 Rbchip Street, Rbvale"}'); a1 := (r->>'contact_id')::uuid; pid := (r->>'property_id')::uuid;
+  r := public.agent_met_save('{"how":"Event","who":"Neighbour","name":"Rwjoin","phone":"021 000 0761","address":"43 Rbchip Street, Rbvale","owns":true}'); a2 := (r->>'contact_id')::uuid;
+  select id into lk from public.person_links where source = 'met' and source_id = (r->>'id')::uuid; perform public.agent_person_link_resolve(lk, true);
+  if coalesce((a1 <> a2 and (select is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'owner') and (select not is_current from public.crm_property_links where contact_id = a1 and property_id = pid and role = 'occupier')), false) then out := out || 'p1 joined onto the owner''s record: the owner only; '; good := good + 1; else bad := bad + 1; out := out || 'P1 JOINED ONTO THE OWNER''S RECORD: THE OWNER ONLY IS WRONG; '; end if;
+  -- ── P2. every list on Comparables and the First visit can be edited, and no home changes ──
+  for x in select unnest(array['comp_lifted', 'comp_held', 'room_features', 'ideal_for', 'property_type', 'title_type', 'cladding', 'roofing', 'insulation', 'flooring', 'glazing', 'levels', 'extra_spaces', 'chattels_std', 'chattels_featured', 'chattels_removed', 'outdoor', 'outlook']) loop
+    perform public.agent_tap_hide(x, 'Rb p2 standard', true); perform public.agent_tap_extra(x, 'Rb p2 own', true); perform public.agent_tap_rename(x, 'Rb p2 own', 'Rb p2 named');
+  end loop;
+  if coalesce(((select count(*) filter (where hidden and item = 'Rb p2 standard' and archived_at is null) = 18 and count(*) filter (where not hidden and item = 'Rb p2 named' and archived_at is null) = 18 and count(*) filter (where item = 'Rb p2 own' and archived_at is not null) = 18 from public.tap_list_extras where item like 'Rb p2 %')), false) then out := out || 'p2 every list takes a hide, one of his own and a new name; '; good := good + 1; else bad := bad + 1; out := out || 'P2 EVERY LIST TAKES A HIDE, ONE OF HIS OWN AND A NEW NAME IS WRONG; '; end if;
+  begin perform public.agent_tap_hide('pType', 'House', true); bad := bad + 1; out := out || 'P2 A LIST NAME WITH A CAPITAL, AS EVER WAS ALLOWED; '; exception when others then if position('Not a list' in sqlerrm) > 0 then out := out || 'p2 a list name with a capital, as ever: refused; '; good := good + 1; else bad := bad + 1; out := out || 'P2 A LIST NAME WITH A CAPITAL, AS EVER FAILED IN OTHER WORDS: ' || sqlerrm || '; '; end if; end;
 
   perform set_config('request.jwt.claims', '', true);
   if coalesce((md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) = '760e3d102c39745128881f89f0bf8534'), false) then out := out || 'the signing guard unchanged; '; good := good + 1; else bad := bad + 1; out := out || 'THE SIGNING GUARD UNCHANGED IS WRONG; '; end if;
