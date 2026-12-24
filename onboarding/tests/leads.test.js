@@ -70,7 +70,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR
   let A = await mk(390, 'light'), p = A.p;
   await signIn(p, AGENT); await go(p, 'leads');
   expect((await txt(p, '#ldList h1')).startsWith('Leads') && !!(await p.$('#ldList a[data-plink="leads/new"]')), 'Leads has its page and + New');
-  expect(JSON.stringify(await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()))) === JSON.stringify(['Home', 'Properties', 'People', 'Leads', 'Appraisals']), 'the menu: Leads in the Processes place');
+  expect(JSON.stringify(await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()))) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Leads', 'Appraisals']), 'the menu: Leads in the Processes place, and the Diary after Home (100)');
   await p.click('#ldList a[data-plink="leads/new"]'); await wait(p);
   expect((await at(p)) === '/portal/leads/new', 'quick capture has its own address');
   await p.fill('#ldPlace', '12 Sample Place, Kenmure, Dunedin');

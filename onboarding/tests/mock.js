@@ -608,7 +608,7 @@ function shelfRpc(name,a,me){
 // A lead's property is a property row marked profile_only; it becomes the file when a first visit, disclosures check, appraisal,
 // agreement or Questions before we meet is started on it (leadFileSync, from save(), as the after-insert trigger does). Nothing here
 // writes property_people, prelistings or agreement_people.
-const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks','lead_people','crm_contact_changes'];   // 061: lead_people; 072: crm_contact_changes
+const LEAD_TABLES=['leads','crm_relationships','crm_communications','crm_communication_links','crm_tasks','lead_people','crm_contact_changes','diary_tag_changes','diary_answers','diary_accounts','diary_personal'];   // 061: lead_people; 072: crm_contact_changes; 100: the diary's four
 const LD=()=>(DB.leads||=[]), CRR=()=>(DB.crm_relationships||=[]), CCM=()=>(DB.crm_communications||=[]), CCL=()=>(DB.crm_communication_links||=[]), CTK=()=>(DB.crm_tasks||=[]);
 const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agent_contact_save','agent_contact_method','agent_contact_owns','agent_lead_touch','agent_lead_step','agent_lead_close','agent_lead_reopen','agent_lead_connect','agent_lead_lockedon','agent_lead_council','agent_lead_note','agent_leads','agent_lead_get','agent_person_get','agent_people','agent_lead_people_for',
   // 061
@@ -1404,6 +1404,117 @@ function leadRpcSync(name,a,me){ try{
     if(!CRR().some(r=>r.from_contact_id===of&&r.to_contact_id===cid&&r.relationship===as)) CRR().push({id:uid(),from_contact_id:of,to_contact_id:cid,relationship:as,notes:lTxt(p,'note',500)||null,started_on:now().slice(0,10),created_at:stamp()}); }
   l.updated_at=now(); return {data:{contact_id:cid,matched_by:mb,doubt:dbt,kept_found:kf}};
   }catch(e){ return {error:e.message}; } }
+// ── 100: the Diary (mirrors migrations/100_diary.sql, section 5, with its refusals word for word) ──
+// An entry IS a crm_communications row, its tags crm_communication_links rows. Only these functions write; a kept row never changes. The
+// four diary tables are Tim's to read. basis stands for the database's md5 of the words, the answers given and the corrections.
+// localStorage: mockDiaryBusy = n: the next n adds answer "Busy, try again". diaryAi = 'off' | 'fail' | 'nothing' | 'changed'; diaryQuestions
+// = the questions; diaryAccount = {body, gaps, flags}; diaryAiDelay = ms.
+const DIARY_RPCS=['agent_diary_add','agent_diary_get','agent_diary_list','agent_diary_tags','agent_diary_answer','agent_diary_personal','agent_diary_account_edit','agent_diary_account_approve','agent_diary_steps','agent_diary_step_done'];
+const DAN=()=>(DB.diary_answers||=[]), DAC=()=>(DB.diary_accounts||=[]), DPE=()=>(DB.diary_personal||=[]), DTC=()=>(DB.diary_tag_changes||=[]);
+const dyUuid=x=>UUIDX.test(String(x||''))?String(x).toLowerCase():null, nzDate=t=>new Date(t).toLocaleDateString('en-CA',{timeZone:'Pacific/Auckland'});
+function dyWords(t,n){ const v=String(t==null?'':t).replace(/\r\n?/g,'\n').replace(/[\x01-\x08\x0b\x0c\x0e-\x1f\x7f]/g,''); if(v.replace(/^[ \n\t]+|[ \n\t]+$/g,'')==='') return ''; if(Array.from(v).length>n) throw new Error('That is too long ('+n+' characters at most)'); return v; }
+const dyName=c=>[c.display_name,c.legal_name,c.preferred_name].map(x=>String(x||'').trim()).find(Boolean)||'Someone';
+function dyTags(eid){ const k=CCL().filter(x=>x.communication_id===eid), of=f=>[...new Set(k.map(x=>x[f]).filter(Boolean))], out=[];
+  of('contact_id').forEach(i=>{ const c=CT().find(x=>x.id===i); if(c) out.push({o:1,kind:'person',id:i,label:dyName(c),removed:!!c.archived_at}); });
+  of('property_id').forEach(i=>{ const p=PT().find(x=>x.id===i); if(p) out.push({o:2,kind:'property',id:i,label:String(p.address||'').trim()||'A place with no address now',removed:propRemoved(i)}); });
+  of('lead_id').forEach(i=>{ const l=LD().find(x=>x.id===i); if(l) out.push({o:3,kind:'lead',id:i,label:String(l.place||'').trim()||(l.kind==='seller'?'Seller lead':'Buyer lead'),removed:false}); });
+  of('offer_id').forEach(i=>{ const f=(DB.property_offers||[]).find(x=>x.id===i); if(f) out.push({o:4,kind:'offer',id:i,label:'Offer, '+new Date(f.received_at).toLocaleDateString('en-NZ',{day:'numeric',month:'short',year:'numeric',timeZone:'Pacific/Auckland'}),removed:false}); });
+  k.forEach(x=>Object.entries(x.gone||{}).forEach(([g,v])=>{ if(!out.some(o=>o.o===5&&o.kind===g&&o.label===v)) out.push({o:5,kind:g,id:null,label:v,removed:true}); }));
+  return out.sort((a,b)=>a.o-b.o||(a.label<b.label?-1:a.label>b.label?1:0)||((a.id||'')<(b.id||'')?-1:1)).map(({o,...t})=>t); }
+const dyBasis=eid=>JSON.stringify([(CCM().find(m=>m.id===eid)||{}).summary||'',DAN().filter(a=>a.communication_id===eid&&a.answer!=='').map(a=>a.id).sort(),CCM().filter(m=>m.corrects===eid).map(m=>m.id).sort()]);
+const dyVers=eid=>DAC().filter(a=>a.communication_id===eid).sort((a,b)=>b.version-a.version);
+function dyJson(eid,full){ const m=CCM().find(x=>x.id===eid); if(!m) return null; const v=dyVers(eid), a=v[0], ap=v.find(x=>x.approved_at), T=t=>Date.parse(t);
+  const st=CTK().filter(t=>t.communication_id===eid).sort((x,y)=>x.created_at<y.created_at?-1:1)[0];
+  const o={id:m.id,channel:m.channel,direction:m.direction,words:m.summary||'',happened_at:m.occurred_at,day_only:!!m.day_only,recorded_at:m.created_at,phone_at:m.phone_at||null,pre_diary:!!m.pre_diary,corrects:m.corrects||null,source:m.source||'',
+    days_late:Math.max(0,Math.round((T(nzDate(m.created_at))-T(nzDate(m.occurred_at)))/864e5)), tags:dyTags(eid),
+    corrections:CCM().filter(c=>c.corrects===eid).sort((x,y)=>x.created_at<y.created_at?-1:1).map(c=>({id:c.id,words:c.summary||'',recorded_at:c.created_at})),
+    files:(m.pre_diary||!m.client_key?[]:m.attachments||[]).map(k=>{ const d=PD().find(x=>x.client_key===k)||{}; return {key:k,id:d.id||null,kind:d.kind||null,name:d.name||null,path:d.path||null,thumb_path:d.thumb_path||null,mime_type:d.mime_type||null,removed:!!d.archived_at}; }),
+    step:st?{id:st.id,title:st.title,due_at:st.due_at,done_at:st.done_at||null}:null, to_approve:!!a&&!a.approved_at, approved_at:ap?ap.approved_at:null};
+  if(!full) return o; const b=dyBasis(eid);
+  return Object.assign(o,{answers:DAN().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:x.at>y.at?1:x.batch<y.batch?-1:x.batch>y.batch?1:x.n-y.n).map(x=>({question:x.question,answer:x.answer,at:x.at})),
+    versions:v.map(x=>({id:x.id,version:x.version,made_by:x.made_by,body:x.body,gaps:x.gaps,flags:x.flags,made_at:x.made_at,approved_at:x.approved_at||null,stale:x.basis!==b})),
+    personal:DPE().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:1).map(x=>({id:x.id,body:x.body,at:x.at})),
+    tag_changes:DTC().filter(x=>x.communication_id===eid).sort((x,y)=>x.at<y.at?-1:1).map(x=>({at:x.at,before:x.before.length,after:x.after.length}))}); }
+function dyClean(tags){ if(tags==null) return []; if(!Array.isArray(tags)||tags.length>30) throw new Error('Too many people and places on one entry'); const out=[];
+  for(const t of tags){ const k=(t||{}).kind, i=dyUuid((t||{}).id); if(!['person','property','lead','offer'].includes(k)||!i) throw new Error('Choose who or where from the list');
+    const hit=({person:CT(),property:PT(),lead:LD(),offer:DB.property_offers||[]})[k].some(x=>x.id===i), lb=String(t.label||'').replace(/[\x00-\x1f\x7f]/g,' ').trim().slice(0,300);
+    const one=hit?{kind:k,id:k==='person'?personKept(i):i}:{kind:k,id:null,label:lb||{person:'Someone',property:'A property',lead:'A lead',offer:'An offer'}[k]};
+    if(!out.some(x=>x.kind===one.kind&&x.id===one.id&&(one.id||x.label===one.label))) out.push(one); }
+  return out; }
+function dyPut(eid,tags){ const L=o=>CCL().push(Object.assign({id:uid(),communication_id:eid,contact_id:null,property_id:null,lead_id:null,offer_id:null,role:'about',matched_by:'manual',gone:{},created_at:now()},o));
+  const props=tags.filter(t=>t.kind==='property'&&t.id).map(t=>t.id), used=[];
+  tags.filter(t=>t.id&&['lead','offer'].includes(t.kind)).forEach(t=>{ const r=(t.kind==='lead'?LD():DB.property_offers||[]).find(x=>x.id===t.id)||{}, p=props.includes(r.property_id)?r.property_id:null; if(p) used.push(p); L({property_id:p,[t.kind+'_id']:t.id}); });
+  props.filter(p=>!used.includes(p)).forEach(p=>L({property_id:p})); tags.filter(t=>t.kind==='person'&&t.id).forEach(t=>L({contact_id:t.id})); tags.filter(t=>!t.id).forEach(t=>L({gone:{[t.kind]:t.label}})); }
+// a record deleted outright: its tags keep its name (the database's before-delete triggers). For the tests: window.__diaryGone(kind, id)
+window.__diaryGone=(kind,id)=>{ const f={person:'contact_id',property:'property_id',lead:'lead_id',offer:'offer_id'}[kind], T={person:'crm_contacts',property:'properties',lead:'leads',offer:'property_offers'}[kind], r=(DB[T]||[]).find(x=>x.id===id); if(!r) return;
+  const nm=kind==='person'?dyName(r):kind==='property'?String(r.address||'').trim()||'A property':kind==='lead'?String(r.place||'').trim()||'A lead':'An offer';
+  CCL().filter(x=>x[f]===id).forEach(x=>{ x[f]=null; x.gone=Object.assign({},x.gone||{},{[kind]:nm}); }); DB[T]=DB[T].filter(x=>x!==r); save(); };
+const dyDay=(v,m)=>{ if(!/^\d{4}-\d{2}-\d{2}$/.test(String(v||''))||isNaN(Date.parse(v+'T12:00:00Z'))||new Date(v+'T12:00:00Z').toISOString().slice(0,10)!==v) throw new Error(m); return v; };
+const dyNoon=d=>{ for(const h of ['00','23']){ const t=new Date((h==='23'?new Date(Date.parse(d+'T00:00:00Z')-864e5).toISOString().slice(0,10):d)+'T'+h+':00:00Z'); if(new Date(t).toLocaleString('en-NZ',{timeZone:'Pacific/Auckland',hour:'numeric',hourCycle:'h23'}).startsWith('12')&&nzDate(t)===d) return t.toISOString(); } return new Date(d+'T00:00:00Z').toISOString(); };
+function diaryRpc(name,a){ if(!isAgentMe()) return bad('Agent only');
+  const E=id=>{ if(!CCM().some(m=>m.id===id)) throw new Error('Entry not found'); return id; }, me=S.user.email;
+  try{
+  if(name==='agent_diary_add'){ const p=a.p||{}, w=dyWords(p.words,20000), k=dyUuid(p.client_key); if(!k) throw new Error('The entry needs its own key');
+    const ex=CCM().find(m=>m.client_key===k); if(ex) return ok(Object.assign(dyJson(ex.id,true),{existing:true}));
+    const ch=p.channel; if(!['call','meeting','sms','email','open_home','door_knock','letter','note','direct_message','sighting','other'].includes(ch)) throw new Error('Choose how');
+    let cor=null; if(String(p.corrects||'')){ cor=CCM().find(m=>m.id===p.corrects); if(!cor) throw new Error('The entry to correct is not there'); if(cor.corrects) cor=CCM().find(m=>m.id===cor.corrects); }
+    if(!w&&(ch==='note'||ch==='other'||cor)) throw new Error('Write a few words first');
+    let at, dayOnly=false; const T=Date.now();
+    if(String(p.on||'')){ dyDay(p.on,'Check the date'); if(p.on>nzDate(T)) throw new Error('That date is in the future'); dayOnly=true; at=new Date(Math.min(Date.parse(dyNoon(p.on)),T)).toISOString(); }
+    else if(String(p.at||'')){ const t=Date.parse(p.at); if(isNaN(t)) throw new Error('Check the date'); if(t>T+36e5) throw new Error('That date is in the future'); at=new Date(Math.min(t,T)).toISOString(); }
+    else at=now(); if(at<'1990-01-01') throw new Error('Check the date');
+    let ph=Date.parse(p.phone_at); ph=isNaN(ph)||ph>T+36e5||ph<T-365*864e5?null:new Date(ph).toISOString();
+    let files=[]; if(Array.isArray(p.files)){ if(p.files.length>20) throw new Error('Up to 20 photos on one entry'); if(p.files.some(f=>!dyUuid(f))) throw new Error('Each photo needs its own key'); files=p.files.slice(); }
+    const src=['diary','person','property','lead'].includes(p.source)?p.source:'diary', dir=['note','sighting'].includes(ch)?'internal':['in','out','internal'].includes(p.direction)?p.direction:'out';
+    const ti=lTxt(p.step||{},'title',200); if(ti) dyDay((p.step||{}).due_on,'Choose the day');
+    const tags=dyClean(cor&&p.tags==null?dyTags(cor.id).filter(t=>t.id):p.tags);
+    const busy=+localStorage.getItem('mockDiaryBusy')||0; if(busy>0){ localStorage.setItem('mockDiaryBusy',String(busy-1)); throw new Error('Busy, try again'); }
+    const m={id:uid(),channel:ch,direction:dir,occurred_at:at,day_only:dayOnly,phone_at:ph,summary:w||null,source:src,client_key:k,corrects:cor?cor.id:null,attachments:files,pre_diary:false,created_at:stamp()}; CCM().push(m); dyPut(m.id,tags);
+    if(!['sighting','note'].includes(ch)&&!cor) tags.filter(t=>t.kind==='person'&&t.id).forEach(t=>{ const c=CT().find(x=>x.id===t.id); if(!c.last_contacted_at||c.last_contacted_at<at) c.last_contacted_at=at; });
+    if(ti){ let ld=(tags.find(t=>t.kind==='lead'&&t.id)||{}).id||null; if(ld&&CTK().some(t=>t.lead_id===ld&&!t.done_at)) ld=null;
+      CTK().push({id:uid(),title:ti,due_at:nzDue(p.step.due_on),done_at:null,contact_id:(tags.find(t=>t.kind==='person'&&t.id)||{}).id||null,property_id:(tags.find(t=>t.kind==='property'&&t.id)||{}).id||null,source:'diary',lead_id:ld,communication_id:m.id,created_at:stamp(),updated_at:now()}); }
+    save(); return ok(Object.assign(dyJson(m.id,true),{existing:false})); }
+  if(name==='agent_diary_get') return ok(dyJson(E(a.p_id),true));
+  if(name==='agent_diary_list'){ const p=a.p||{}, f=p.filter||'', n=/^\d{1,3}$/.test(String(p.limit??''))?Math.max(1,Math.min(100,+p.limit)):40, b=p.before||{}, bat=Date.parse(b.at), ws=String(p.q||'').slice(0,200).trim().toLowerCase().split(/\s+/).filter(Boolean);
+    const links=m=>CCL().filter(x=>x.communication_id===m.id), pend=m=>{ const v=dyVers(m.id)[0]; return !!v&&!v.approved_at; };
+    const L=CCM().filter(m=>(isNaN(bat)||!b.id||Date.parse(m.occurred_at)<bat||(Date.parse(m.occurred_at)===bat&&m.id<b.id))&&(f!=='calls'||m.channel==='call')&&(f!=='in_person'||['meeting','open_home','door_knock'].includes(m.channel))&&(f!=='to_approve'||pend(m))
+      &&(!p.person||links(m).some(x=>x.contact_id===p.person))&&(!p.lead||links(m).some(x=>x.lead_id===p.lead))
+      &&(!p.property||links(m).some(x=>x.property_id===p.property||(LD().find(l=>l.id===x.lead_id)||{}).property_id===p.property||((DB.property_offers||[]).find(o=>o.id===x.offer_id)||{}).property_id===p.property))
+      &&ws.every(w=>[m.summary,m.subject].concat(dyTags(m.id).map(t=>t.label),DAN().filter(x=>x.communication_id===m.id).map(x=>x.answer)).some(x=>String(x||'').toLowerCase().includes(w))))
+      .sort((x,y)=>Date.parse(y.occurred_at)-Date.parse(x.occurred_at)||(x.id<y.id?1:-1));
+    return ok({entries:L.slice(0,n).map(m=>dyJson(m.id,false)),more:L.length>n,to_approve:CCM().filter(pend).length}); }
+  if(name==='agent_diary_tags'){ const id=E(a.p_id), tags=dyClean(a.p_tags); if(tags.some(t=>!t.id)) throw new Error('One of those has been removed. Choose again');
+    const was=dyTags(id).filter(t=>t.id).map(t=>({kind:t.kind,id:t.id})), K=t=>t.kind+t.id; if(was.map(K).sort().join()===tags.map(K).sort().join()) return ok(dyJson(id,true));
+    DB.crm_communication_links=CCL().filter(x=>x.communication_id!==id||Object.keys(x.gone||{}).length); CCL().filter(x=>x.communication_id===id).forEach(x=>Object.assign(x,{contact_id:null,property_id:null,lead_id:null,offer_id:null}));
+    dyPut(id,tags); DTC().push({id:uid(),communication_id:id,at:stamp(),by:me,before:was,after:tags}); save(); return ok(dyJson(id,true)); }
+  if(name==='agent_diary_answer'){ const id=E(a.p_id), it=a.p_items; if(!dyUuid(a.p_batch)||!Array.isArray(it)||it.length<1||it.length>20) throw new Error('Nothing to save');
+    const had=DAN().find(x=>x.batch===a.p_batch); if(had){ if(had.communication_id!==id) throw new Error('Those answers are on another entry'); return ok(dyJson(id,true)); }
+    const at=stamp(), rows=it.map((x,i)=>{ const q=dyWords(x.question,400).trim(); if(!q) throw new Error('Nothing to save'); return {id:uid(),communication_id:id,batch:a.p_batch,n:i+1,question:q,answer:dyWords(x.answer,5000),at,by:me}; }); DAN().push(...rows); save(); return ok(dyJson(id,true)); }
+  if(name==='agent_diary_personal'){ const w=dyWords(a.p_body,10000), id=E(a.p_id); if(!dyUuid(a.p_key)||!w) throw new Error('Write a few words first');
+    const had=DPE().find(x=>x.client_key===a.p_key); if(had&&had.communication_id!==id) throw new Error('That note is on another entry'); if(!had) DPE().push({id:uid(),communication_id:id,client_key:a.p_key,body:w,at:stamp(),by:me}); save(); return ok(dyJson(id,true)); }
+  if(name==='agent_diary_account_edit'){ const w=dyWords(a.p_body,20000).replace(/^[ \n\t]+|[ \n\t]+$/g,''), id=E(a.p_id); if(!w) throw new Error('Write a few words first'); const v=dyVers(id)[0];
+    if((v?v.id:null)!==(a.p_from||null)) throw new Error('There is a newer version. Open it and try again'); if(v&&v.body===w) return ok(dyJson(id,true));
+    DAC().push({id:uid(),communication_id:id,version:v?v.version+1:1,made_by:'tim',model:null,body:w,gaps:v?v.gaps:[],flags:[],basis:dyBasis(id),made_at:stamp(),approved_at:null,approved_by:null}); save(); return ok(dyJson(id,true)); }
+  if(name==='agent_diary_account_approve'){ const v=DAC().find(x=>x.id===a.p_account); if(!v) throw new Error('Account not found'); if(v.approved_at) return ok(dyJson(v.communication_id,true));
+    if(DAC().some(x=>x.communication_id===v.communication_id&&x.version>v.version)) throw new Error('There is a newer version. Open it and try again');
+    if(v.basis!==dyBasis(v.communication_id)) throw new Error('You have added to this entry since the account was written. Write it up again, or edit it, then approve it');
+    v.approved_at=now(); v.approved_by=me; save(); return ok(dyJson(v.communication_id,true)); }
+  const steps=()=>CTK().filter(t=>t.source==='diary'&&!t.lead_id&&t.communication_id&&!t.done_at).sort((x,y)=>x.due_at<y.due_at?-1:x.due_at>y.due_at?1:x.id<y.id?-1:1).map(t=>({id:t.id,title:t.title,due_at:t.due_at,entry_id:t.communication_id,tags:dyTags(t.communication_id)}));
+  if(name==='agent_diary_steps') return ok(steps());
+  if(name==='agent_diary_step_done'){ const t=CTK().find(x=>x.id===a.p_task&&x.source==='diary'&&!x.lead_id&&!x.done_at); if(t){ t.done_at=now(); t.updated_at=now(); save(); } return ok(steps()); }
+  }catch(e){ return bad(e.message); }
+  return bad('unknown rpc '+name); }
+// fn/diary_ai_handler.ts, as the page sees it: the soft answers are ok:false with the message to show
+function diaryAiInvoke(b){ const w=+localStorage.getItem('diaryAiDelay')||0; if(w&&!b._late) return new Promise(r=>setTimeout(r,w)).then(()=>diaryAiInvoke(Object.assign({},b,{_late:1})));
+  if(offline()) return Promise.resolve({data:null,error:{name:'FunctionsFetchError',message:'Failed to send a request to the Edge Function'}}); if(!isAgentMe()) return fnErr(403,{error:'Not allowed'});
+  if(!dyUuid(b.entry_id)) return fnErr(400,{error:'Bad request'}); const m=CCM().find(x=>x.id===b.entry_id); if(!m) return fnErr(404,{ok:false,error:'Entry not found'});
+  const md=localStorage.getItem('diaryAi'), soft=(reason,message)=>ok({ok:false,reason,message}); if(!m.summary||md==='nothing') return soft('nothing','There are no words on this entry yet.');
+  if(md==='off') return soft('off',"The AI isn't switched on yet."); (DB.ai_calls||=[]).push({id:DB.ai_calls.length+1,at:now(),purpose:b.mode==='diary_questions'?'diary questions':'diary account',model:'claude-sonnet-5-5',ok:md!=='fail',files:0,agent:S.user.email}); save();
+  if(md==='fail') return soft('failed',"The AI didn't answer this time. Your words are safe. Try again in a minute.");
+  if(b.mode==='diary_questions') return ok({ok:true,questions:JSON.parse(localStorage.getItem('diaryQuestions')||'[]')});
+  if(md==='changed') return soft('changed','You added to this entry while it was being written up. Try again.');
+  const r=Object.assign({body:'A tidied account.',gaps:[],flags:[]},JSON.parse(localStorage.getItem('diaryAccount')||'{}')), v=dyVers(m.id)[0], x={id:uid(),communication_id:m.id,version:v?v.version+1:1,made_by:'ai',model:'claude-sonnet-5-5',body:r.body,gaps:r.gaps,flags:r.flags,basis:dyBasis(m.id),made_at:stamp(),approved_at:null,approved_by:null};
+  DAC().push(x); save(); return ok({ok:true,account_id:x.id}); }
 function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc:'+name,'args',a); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}
   // mockFailNth = '<function name>:<n>': only the n-th call to it since it was set fails (the signal drops for one call); it clears itself after
   try{ const f=(localStorage.getItem('mockFailNth')||'').split(':'); if(f[0]===name){ const c=(+localStorage.getItem('mockFailNthSeen')||0)+1; localStorage.setItem('mockFailNthSeen',String(c)); if(c===+f[1]){ localStorage.removeItem('mockFailNth'); localStorage.removeItem('mockFailNthSeen'); return bad('Failed to fetch'); } } }catch(_){}   // mockFailRpc = a function name: calling it fails, as with no signal
@@ -1413,8 +1524,8 @@ function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc
   try{ const w=(JSON.parse(localStorage.getItem('mockSlowRpc')||'null')||{})[name]; if(w&&!(o&&o._late)) return new Promise(r=>setTimeout(r,w)).then(()=>rpc(name,a,Object.assign({},o,{_late:true}))); }catch(_){}
   if(SHELF_RPCS.includes(name)) return shelfRpc(name,a||{},S&&S.user);   // 058
   if(TL_RPCS.includes(name)) return tlRpc(name,a||{},S&&S.user);   // 073: its writers save for themselves; a read stores nothing else
-  if(LEAD_RPCS.includes(name)){ if(offline()) return bad('Failed to fetch');   // 060: no signal, the lead functions fail as they would
-    const r=leadRpc(name,a||{},S&&S.user);   // 059
+  if(LEAD_RPCS.includes(name)||DIARY_RPCS.includes(name)){ if(offline()) return bad('Failed to fetch');   // 060: no signal, the lead functions fail as they would
+    const r=DIARY_RPCS.includes(name)?diaryRpc(name,JSON.parse(JSON.stringify(a||{}))):leadRpc(name,a||{},S&&S.user);   // 059, 100
     // 060: mockLoseReply = a function name: the next call to it is done by the database, but its reply is lost on the way back (clears itself)
     // mockLoseReplyMsg: the answer that comes back instead (default a lost signal; e.g. a gateway error after the database had finished)
     try{ if(localStorage.getItem('mockLoseReply')===name){ localStorage.removeItem('mockLoseReply'); const m=localStorage.getItem('mockLoseReplyMsg')||'Failed to fetch'; localStorage.removeItem('mockLoseReplyMsg'); return r.then(()=>({data:null,error:{message:m}})); } }catch(_){}
@@ -4643,7 +4754,7 @@ window.supabase={createClient(){ return {
   // 072 (review): with mockRpcLog '1', each call's name is kept in mockRpcCalls, so a test can count the calls one tap makes
   from:q, rpc:(n,a)=>{ try{ if(localStorage.getItem('mockRpcLog')==='1'){ const l=JSON.parse(localStorage.getItem('mockRpcCalls')||'[]'); l.push(n); localStorage.setItem('mockRpcCalls',JSON.stringify(l)); } }catch(_){}
     const p=rpc(n,a); return {then:(f,r)=>Promise.resolve(p).then(f,r)}; }, functions:{invoke:(n,o)=>{ if(n==='dwellhub') return dhInvoke(o);   // 056: before the call log and the email log, which other tests count
-    logCall('fn:'+n+(o&&o.body&&o.body.mode?':'+o.body.mode:'')); if(n==='property-lookup') return councilInvoke(o); if(n==='appraisal-fetch') return fetchInvoke(o); if(n==='doc-prefill'&&o&&o.body&&o.body.mode==='priorities_prefill') return priPrefillInvoke(o); if(n==='doc-prefill'&&o&&o.body&&['appraisal_report','buyer_check','appraisal_draft'].includes(o.body.mode)) return apprAiInvoke(o); if(n==='offer-public') return offerInvoke(o); if(n==='offer-draft') return draftInvoke(o); if(n==='offer-sign') return signInvoke(o); if(n==='repo-link') return repoLinkInvoke(o); if(n==='doc-prefill'&&o.body&&o.body.mode==='translate'){ const reqs=JSON.parse(localStorage.getItem('trReqs')||'[]'); reqs.push(o.body); localStorage.setItem('trReqs',JSON.stringify(reqs)); const m=localStorage.getItem('translateMode'); if(m==='off') return Promise.resolve({data:null,error:{message:'503',context:{json:async()=>({error:'not_set_up'})}}}); if(m==='noTool') return ok({ok:false,reason:'no_tool',message:"The AI didn't give a usable answer. Try again."}); const src=o.body.sources; const rej=m==='rejectFirst'?[src[0]]:[]; let cutL=[]; let use=src.filter(x=>!rej.includes(x)); if(m==='cutOff'){ const h=src.length>1?Math.floor(src.length/2):0; cutL=src.slice(h); use=src.slice(0,h); } const resp={ok:true,model:o.body.kind==='screens'||o.body.kind==='guide'?'claude-sonnet-5-5':'claude-haiku-5-5',cut_off:m==='cutOff',translations:use.map(x=>({source:x,text:'<'+o.body.lang+'> '+x})),rejected:rej.map(x=>({source:x,reason:'number changed'})).concat(cutL.map(x=>({source:x,reason:'cut off'}))),usage:{input:10,output:10}}; const D=+localStorage.getItem('translateDelay')||0; return D?new Promise(r=>setTimeout(()=>r({data:resp,error:null}),D)):ok(resp); }
+    logCall('fn:'+n+(o&&o.body&&o.body.mode?':'+o.body.mode:'')); if(n==='property-lookup') return councilInvoke(o); if(n==='appraisal-fetch') return fetchInvoke(o); if(n==='doc-prefill'&&o&&o.body&&['diary_questions','diary_account'].includes(o.body.mode)) return diaryAiInvoke(o.body); if(n==='doc-prefill'&&o&&o.body&&o.body.mode==='priorities_prefill') return priPrefillInvoke(o); if(n==='doc-prefill'&&o&&o.body&&['appraisal_report','buyer_check','appraisal_draft'].includes(o.body.mode)) return apprAiInvoke(o); if(n==='offer-public') return offerInvoke(o); if(n==='offer-draft') return draftInvoke(o); if(n==='offer-sign') return signInvoke(o); if(n==='repo-link') return repoLinkInvoke(o); if(n==='doc-prefill'&&o.body&&o.body.mode==='translate'){ const reqs=JSON.parse(localStorage.getItem('trReqs')||'[]'); reqs.push(o.body); localStorage.setItem('trReqs',JSON.stringify(reqs)); const m=localStorage.getItem('translateMode'); if(m==='off') return Promise.resolve({data:null,error:{message:'503',context:{json:async()=>({error:'not_set_up'})}}}); if(m==='noTool') return ok({ok:false,reason:'no_tool',message:"The AI didn't give a usable answer. Try again."}); const src=o.body.sources; const rej=m==='rejectFirst'?[src[0]]:[]; let cutL=[]; let use=src.filter(x=>!rej.includes(x)); if(m==='cutOff'){ const h=src.length>1?Math.floor(src.length/2):0; cutL=src.slice(h); use=src.slice(0,h); } const resp={ok:true,model:o.body.kind==='screens'||o.body.kind==='guide'?'claude-sonnet-5-5':'claude-haiku-5-5',cut_off:m==='cutOff',translations:use.map(x=>({source:x,text:'<'+o.body.lang+'> '+x})),rejected:rej.map(x=>({source:x,reason:'number changed'})).concat(cutL.map(x=>({source:x,reason:'cut off'}))),usage:{input:10,output:10}}; const D=+localStorage.getItem('translateDelay')||0; return D?new Promise(r=>setTimeout(()=>r({data:resp,error:null}),D)):ok(resp); }
     if(n==='notify'&&o&&o.body&&/^ap_/.test(String(o.body.type||''))){ const a=JSON.parse(localStorage.getItem('inv')||'[]');a.push(n+':'+o.body.type);localStorage.setItem('inv',JSON.stringify(a)); return apNotifyInvoke(o.body); }
     if(n==='doc-prefill'){ const mode=localStorage.getItem('prefillMode'); if(mode==='off') return Promise.resolve({data:null,error:{message:'503',context:{json:async()=>({error:'not_set_up'})}}}); return ok({ok:true,skipped:[],result:JSON.parse(localStorage.getItem('prefillResult'))}); }const a=JSON.parse(localStorage.getItem('inv')||'[]');a.push(n+':'+o.body.type);localStorage.setItem('inv',JSON.stringify(a));
     if(n==='notify'&&o.body.type==='form_signed'){ const fm=(DB.property_forms||[]).find(x=>x.id===o.body.form_id); if(fm&&fm.status==='signed'&&(fm.kind==='healthy_homes'||fm.countersigned_at)&&!fm.document_id&&fm.agreement_id===o.body.agreement_id){ const d={id:uid(),property_id:fm.property_id,kind:fm.kind==='healthy_homes'?'Healthy Homes checklist and statement':'Vendor Declaration',name:(fm.kind==='healthy_homes'?'Healthy-Homes-Checklist-and-Statement':'Vendor-Declaration')+'.pdf',path:'properties/'+fm.property_id+'/generated/'+fm.id+'.pdf',source:'generated',created_by:'system',created_at:now(),bucket:'private',folder:'agency'}; (DB.property_documents||=[]).push(d); fm.document_id=d.id; save(); } }

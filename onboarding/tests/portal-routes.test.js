@@ -124,6 +124,10 @@ const out = {}; const errs = [];
     'processes': async () => !!(await p.$('#pHome')) && (await p.$$('#pStart .p-step')).length === 7 && JSON.stringify(await p.$$eval('#pSoon p strong', l => l.map(x => x.textContent))) === JSON.stringify(['Improvements and preparation assessment', 'Desktop analysis']) && !(await p.$('#pProc')),
     'leads': async () => !!(await p.$('#ldList')),
     'leads/new': async () => !!(await p.$('#ldNew')) && !!(await p.$('#ldPlace')),
+    // 100: the Diary, a new entry, and an entry that isn't there (?property= and the rest are in diary.test.js)
+    'diary': async () => !!(await p.$('#dyPage')) && !!(await p.$('#dyList')) && !(await p.$('#dyList .loading')),
+    'diary/new': async () => !!(await p.$('#dyNew')) && (await p.inputValue('#dyWords')) === '',
+    'diary/00000000-0000-4000-8000-000000000000': async () => !!(await p.$('#pMissing')) && !(await p.$('#dyEntry')),
     'processes/appraisal': async () => (await p.inputValue('#plAddr')) === '',
     'processes/agreement': async () => !!(await p.$('.ttabs')) && (await p.inputValue('#tAddr')) === '',
     'processes/inspection': async () => !!(await p.$('#insAddr')),
@@ -136,7 +140,7 @@ const out = {}; const errs = [];
   // what the menu and up link should be on each: [current menu item, up link] (null: none). In person: no menu and no up link.
   const UP = { '': ['Home', null], 'properties': ['Properties', null], 'properties/P1': ['Properties', 'properties'], 'properties/P1/agreement/A1': ['Properties', 'properties/P1'],
     'properties/P1/offers/O1/correct': ['Properties', 'properties/P1/offers/O1'], 'properties/P1/offers/clauses': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/blank/B1': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/O1/draft/D1': ['Properties', 'properties/P1/offers/O1'], 'processes/inspection': [null, ''], 'processes/first-visit': [null, ''],
-    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Leads', null], 'leads/new': ['Leads', 'leads'], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
+    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Leads', null], 'leads/new': ['Leads', 'leads'], 'diary': ['Diary', null], 'diary/new': ['Diary', 'diary'], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
   out.direct = {};
   for (const [addr, check] of Object.entries(T)) {
     await open(p, addr, addr.includes('inspection') ? 1000 : 800);
@@ -254,7 +258,7 @@ const out = {}; const errs = [];
     // Needs you is untouched, and the footer menu is as it was
     expect(/Write their updated plan/.test(await p.textContent('#pNeeds')) && !!(await p.$('#pNeeds [data-need]')), `${scheme} Home: Needs you still lists what needs Tim`);
     out.menuText = await p.$$eval('#pNav a', l => l.map(a => a.textContent.trim()));
-    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Properties', 'People', 'Leads', 'Appraisals']), `${scheme} 059: the footer menu has Leads in the Processes place: ${JSON.stringify(out.menuText)}`);
+    expect(JSON.stringify(out.menuText) === JSON.stringify(['Home', 'Diary', 'Properties', 'People', 'Leads', 'Appraisals']), `${scheme} 059: the footer menu has Leads in the Processes place, and the Diary after Home (100): ${JSON.stringify(out.menuText)}`);
     // the old Processes address opens Home
     await open(p, 'processes');
     expect((await at(p)) === '/portal/' && !!(await p.$('#pHome')) && !(await p.$('#pProc')), `${scheme} 059: /processes opens Home: ${await at(p)}`);
