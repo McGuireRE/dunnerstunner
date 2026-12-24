@@ -42,9 +42,20 @@ RLS on all: `is_agent()` reads, nobody writes directly, anon and vendors nothing
   - Only a full batch marks rows gone, and a full batch holding under 80% of the rows now current is refused in plain words, so a half
     read register can't empty the list. `allow_fewer: true` overrides it.
   - A blank in the batch never wipes a value the register gave before; it leaves it as it was. An explicit `clear` list may.
-  - Matching a lawyer: same name (case, macrons, punctuation and spacing folded), and the firm when two share a name. A lawyer who
-    changed firm keeps their row. Matching a licensee: licence number first, but only if the name also fits; else name + agency; else
-    a single current row with that name. Two rows in one batch never land on one record. When it can't tell, it adds and says so in the run.
+  - Matching a lawyer. First the same email, at any firm, with a name that fits (the same, or a middle name more or less), when exactly one
+    record and one row have it; where others share the mailbox the name must be the same. Then the same name (case, macrons, punctuation and
+    spacing folded) at the same firm, the email and then the phone telling two apart. Then the one record left with that name anywhere: a lawyer
+    who changed firm keeps their row. A name or email Tim corrected counts as theirs. A record that has an email is never given to a row of the
+    same name with another email while anyone else of that name is about (a record, on the register or off it, or a row): it is added, and
+    noted. The only one of a name who has a new email stays the same record. So Tim's corrections never pass to someone else of that name.
+  - Matching a licensee: licence number first, but only if the name also fits; else name + agency; else a single current row with that name.
+    The same name at the same office with another licence number is taken as the same person, and noted.
+  - Two rows in one batch never land on one record. When it can't tell, it adds and says so in the run.
+  - An agency's office is found by the register's name, else by the one Tim corrected it to, but never so that it would become another office.
+    When the rows for one office name different licensed companies, the one most of them name is used (then the first by name), and the run says so.
+  - A whole register marks gone only those who came from a register. Someone Tim added (`tim`) stays until a register lists them; from then they
+    are the register's. The page's heading is the last whole register's (before there is one, the last run's).
+  - At most 2,000 rows. A refusal is always in plain words.
   - `own` agencies are recognised by the licensed company McGuire Real Estate Limited.
   - Two refreshes at once: one waits or is refused; never both half applied.
 - `agent_directory(p_list, p_q, p_opts)`: the one reader, with corrections applied and each corrected field's register value beside it.

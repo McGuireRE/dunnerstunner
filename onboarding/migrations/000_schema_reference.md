@@ -1832,10 +1832,12 @@ Migration `*_directory.sql`. Additive: no existing object is touched. `agents` (
 - `directory_corrections`: Tim's values, one open per (kind, record_id, field), with what the register said then. `directory_runs`: one row a refresh.
 - RLS on all six: `is_agent()` reads; nobody, the service role included, writes a table directly.
 - `agent_directory_refresh(p_batch)`: files one register (`mre.directory/1`, see DIRECTORY-RUN.md). One advisory lock, `public.directory`, for
-  refreshes and corrections. Everything is matched before anything is written: lawyers by name at the firm (email, then phone, telling two
-  apart), then a sole name anywhere; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
+  refreshes and corrections. Everything is matched before anything is written: lawyers by the same email with a name that fits, at any firm, when one
+  record and one row have it; then by name at the firm (email, then phone, telling two apart), then a sole name anywhere, never a record with another
+  email while someone else of that name is about; licensees by licence number with a name that fits, then name at the agency, then a sole name with no other licence
   number. In each step the record that already says what the row says is tried first, so the same batch again changes nobody.
-- `agent_directory(p_list, p_q, p_opts)`: the one reader for pages. `agent_directory_correct` / `agent_directory_uncorrect`.
+  At most 2,000 rows. A full batch marks gone only people from its own source, so never those Tim added (`tim`); one the register lists becomes the register's.
+- `agent_directory(p_list, p_q, p_opts)`: the one reader for pages; `last` is the last whole register filed, else the last run of any kind. `agent_directory_correct` / `agent_directory_uncorrect`.
 - Everything else that needs a lawyer or an agent reads `directory_lawyers_read()` or `directory_licensees_read()` (internal, corrections applied, gone
   left out unless asked), never the tables.
 Tests: tests/directory-rollback.js/.sql (the live practice block, tests/directory-practice.sql, is made from them: make it again after any change to

@@ -12,7 +12,7 @@ const shell = fs.readFileSync(path.join(ROOT, 'portal', 'index.html'), 'utf8');
 const cat = fs.readFileSync(path.join(ROOT, 'catalogue.js'), 'utf8');
 const mock = fs.readFileSync(path.join(__dirname, 'mock.js'), 'utf8');
 const PK = 'https://packages.dunnerstunner.co.nz', PB = PK + '/portal/', TIM = 'agent-test@example.com', VENDOR = 'rb-owner@example.com';
-const out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
+let stay = false; const dialogs = [], out = {}, errs = [], expect = (c, m) => { if (!c) errs.push(m); };
 const day = n => new Date(Date.now() - n * 864e5).toLocaleDateString('en-CA', { timeZone: 'Pacific/Auckland' });
 const nice = d => new Date(d + 'T12:00:00').toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: 'numeric' });
 fs.mkdirSync(path.join(__dirname, 'out'), { recursive: true });
@@ -40,7 +40,7 @@ const SEED = { properties: [], property_people: [], agreements: [], agreement_pe
     await ctx.route(PK + '/onboarding/portal.js', r => r.fulfill({ contentType: 'application/javascript', headers: { 'Access-Control-Allow-Origin': '*' }, body: bundle }));
     await ctx.route(PK + '/onboarding/assets/**', r => r.fulfill({ status: 404, body: '' }));
     await ctx.route(PK + '/catalogue.js', r => r.fulfill({ contentType: 'application/javascript', body: cat }));
-    const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message)); p.on('dialog', d => d.accept());
+    const p = await ctx.newPage(); p.on('pageerror', e => errs.push('page: ' + e.message)); p.on('dialog', d => { dialogs.push(d.message()); return stay ? d.dismiss() : d.accept(); });
     p.on('console', m => { if (m.type() === 'error' && !/Failed to load resource|permission denied|Failed to fetch|net::ERR|Agent only/.test(m.text())) errs.push('console: ' + m.text()); });
     return { ctx, p };
   };
@@ -102,6 +102,34 @@ const SEED = { properties: [], property_people: [], agreements: [], agreement_pe
   await p.click('#dirCorrectPlace'); await wait(p, 300); expect((await txt(p, '#dirAll')) === 'This changes the firm for all 2 of its people.', 'a firm says who else it changes');
   await p.fill('#dirI-name', 'Rb Partners Rbgroup'); await p.click('#dirSave'); await wait(p, 700); await fill(p, 'rbgroup');
   expect((await names(p)).join('|') === 'Anna Rbtest|Ben Rbtest', 'a firm corrected once shows, and is found, for all its people'); await row(p, 'Ben').click(); await wait(p); expect(/Rb Partners Rbgroup Yours The register says Rb And Partners/.test(await fact(p, 'firm.name')), 'and reads as his on each'); await fill(p, '');
+  // the register's own value typed back takes his correction off, and it says so
+  await row(p, 'Ben').click(); await wait(p); await p.click('#dirCorrect'); await p.fill('#dirI-phone', '021 999 955'); await p.click('#dirSave'); await wait(p, 700); expect((await txt(p, '#dirFlash')) === 'Saved as yours.', 'a correction to take off');
+  await p.click('#dirCorrect'); await p.fill('#dirI-phone', '03 999 9002'); await p.click('#dirSave'); await wait(p, 700); out.off = await txt(p, '#dirFlash');
+  expect(out.off === 'One value is the register\'s own, so your correction there was taken off.' && !/Yours|register says/.test(await fact(p, 'lawyer.phone')), 'typing the register\'s value back says the correction was taken off: ' + out.off);
+  await p.click('#dirCorrect'); await p.fill('#dirI-phone', '021 999 955'); await p.click('#dirSave'); await wait(p, 700); await p.click('#dirCorrect'); await p.fill('#dirI-phone', '03 999 9002'); await p.fill('#dirI-address', '9 Rbtest Street'); await p.click('#dirSave'); await wait(p, 700);
+  expect((await txt(p, '#dirFlash')) === 'Saved as yours. One value is the register\'s own, so your correction there was taken off.', 'one of each: both said: ' + await txt(p, '#dirFlash')); await p.click('#dirUn-lawyer-address'); await wait(p, 700);
+  // something typed and not saved is never lost without asking, in the page
+  dialogs.length = 0; await p.click('#dirCorrect'); await p.fill('#dirI-phone', '021 999 977'); await row(p, 'Anna').click(); await wait(p, 300);
+  expect(await p.isVisible('#dirUnsaved') && (await p.inputValue('#dirI-phone')) === '021 999 977' && !dialogs.length, 'another row tapped: asked in the page, nothing lost'); await shot(p, 'unsaved_390_light'); expect(!(await side(p)), 'the question: no sideways scroll');
+  await p.click('#dirStay'); expect(!(await p.isVisible('#dirUnsaved')) && (await p.inputValue('#dirI-phone')) === '021 999 977', 'Keep typing keeps it');
+  await p.fill('#dirQ', 'anna'); await wait(p, 600); expect(await p.isVisible('#dirUnsaved') && (await p.inputValue('#dirI-phone')) === '021 999 977', 'so does a search'); await p.click('#dirStay'); expect((await p.inputValue('#dirQ')) === '', 'and the search box goes back');
+  await p.check('#dirProp').catch(() => { }); await wait(p, 300); expect(await p.isVisible('#dirUnsaved'), 'so does the chip'); await p.click('#dirStay'); expect(!(await p.isChecked('#dirProp')), 'and the chip goes back');
+  stay = true; await p.click('#dirTab-agents'); await wait(p, 500); stay = false; expect(dialogs.length === 1 && (await at(p)) === '/portal/directory' && (await p.inputValue('#dirI-phone')) === '021 999 977', 'leaving the page asks as every page in the portal does: ' + dialogs.length);
+  await row(p, 'Anna').click(); await wait(p, 300); await p.click('#dirLeave'); await wait(p); expect((await p.$$('#dirMore')).length === 1 && (await p.getAttribute('.fs-row[aria-expanded="true"] strong', 'translate')) === 'no' && /Anna/.test(await txt(p, '.fs-row[aria-expanded="true"]')) && !(await p.$('#dirForm')), 'Leave without saving goes to the row he tapped');
+  await p.click('#dirCorrect'); const kept = await p.inputValue('#dirI-phone'); await p.fill('#dirI-phone', '1'); await p.fill('#dirI-phone', kept); await row(p, 'Ben').click(); await wait(p, 300); expect(/Ben/.test(await txt(p, '.fs-row[aria-expanded="true"]')), 'typed and put back is nothing to ask about');
+  dialogs.length = 0; await p.click('#dirCorrect'); await p.fill('#dirI-phone', '021 999 966'); await p.click('#dirCancel'); await p.click('#dirTab-agents'); await wait(p, 800); expect(!dialogs.length && (await at(p)) === '/portal/directory/agents', 'after Cancel nothing asks'); await p.click('#dirTab-lawyers'); await wait(p, 800);
+  // it saved, and then the list didn't come back
+  await row(p, 'Ben').click(); await wait(p, 300); await p.click('#dirCorrect'); await p.fill('#dirI-phone', '021 999 944'); await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_directory')); await p.click('#dirSave'); await wait(p, 700); out.savedErr = await txt(p, '#dirErr');
+  expect(/^Saved as yours\. Only the list didn't come back\./.test(out.savedErr || ''), 'a save that worked says so when the list doesn\'t load after it: ' + out.savedErr); await p.evaluate(() => localStorage.removeItem('mockFailRpc')); await open(p, 'directory');
+  await row(p, 'Ben').click(); await wait(p, 300); expect(/021 999 944 Yours/.test(await fact(p, 'lawyer.phone')), 'and it had saved'); await p.click('#dirUn-lawyer-phone'); await wait(p, 700);
+  // what a tap on a phone rings, and an email opens
+  out.tel = [];
+  for (const [t, want] of [['03 999 9001', '+6439999001'], ['(03) 999-9001', '+6439999001'], ['+64 (0)3 999 9001', '+6439999001'], ['+64 3 999 9001', '+6439999001'], ['0064 3 999 9001', '+6439999001'], ['64 21 999 902', '+6421999902'], ['021 999 9020', '+64219999020'], ['0800 999 999', '+64800999999'],
+    ['03 999 9001 or 021 999 902', '+6439999001,+6421999902'], ['03 999 9001 / 021 999 902', '+6439999001,+6421999902'], ['03 999 9001 ext 12', ''], ['03 999 9001 x12', ''], ['477 1234', ''], ['03 999 9001/2', ''], ['03 999 9001 or 9002', ''], ['03 999 9001 021 999 902', ''], ['+61 2 9999 9001', ''], ['03 999 900', ''], ['ring 03 999 9001', '']]) {
+    const id = await p.evaluate(() => document.querySelector('.fs-row[aria-expanded="true"]').dataset.dirOpen); await rpc(p, 'agent_directory_correct', { p_kind: 'lawyer', p_id: id, p_field: 'phone', p_value: t }); await open(p, 'directory'); await row(p, 'Ben').click(); await wait(p, 200);
+    const got = await p.$$eval('[data-dirf="lawyer.phone"] .v a', l => l.map(a => a.getAttribute('href')).join()), shown = await fact(p, 'lawyer.phone'); out.tel.push(t + ' -> ' + (got || 'words')); expect(got === want.split(',').filter(Boolean).map(x => 'tel:' + x).join() && shown.includes(t), `"${t}" rings ${want || 'nobody'}: ${got} (${shown})`); }
+  { const id = await p.evaluate(() => document.querySelector('.fs-row[aria-expanded="true"]').dataset.dirOpen); await rpc(p, 'agent_directory_uncorrect', { p_kind: 'lawyer', p_id: id, p_field: 'phone' }); await rpc(p, 'agent_directory_correct', { p_kind: 'lawyer', p_id: id, p_field: 'email', p_value: 'a?bcc=z@example.com' }); await open(p, 'directory'); await row(p, 'Ben').click(); await wait(p, 200);
+    out.mail = await p.getAttribute('[data-dirf="lawyer.email"] a', 'href'); expect(out.mail === 'mailto:a%3Fbcc%3Dz@example.com', 'an address is the whole address, never a hidden copy: ' + out.mail); await rpc(p, 'agent_directory_uncorrect', { p_kind: 'lawyer', p_id: id, p_field: 'email' }); }
   // off the register
   expect(!(await names(p)).includes('Dee Rbtest') && (await txt(p, '#dirGoneChip')) === 'Show 1 other no longer on the register', 'someone gone is left out, and counted: ' + await txt(p, '#dirGoneChip'));
   await p.check('#dirShowGone'); await wait(p); expect(/Off the register/.test(await row(p, 'Dee').textContent()), 'and there when asked for'); await row(p, 'Dee').click(); await wait(p); expect((await txt(p, '#dirGone')) === `Not on the register now. Last seen on it ${nice(day(10))}.`, 'with the day they were last seen'); await p.uncheck('#dirShowGone'); await wait(p);
@@ -113,9 +141,14 @@ const SEED = { properties: [], property_people: [], agreements: [], agreement_pe
   await fill(p, 'rbhill ada'); await row(p, 'Ada').click(); await wait(p); out.ada = await txt(p, '#dirMore'); expect(/Licence number ?99900001/.test(out.ada) && /Licensed company ?Rbgroup Realty Limited/.test(out.ada), 'found by office and name, with the licence number: ' + out.ada);
   expect(!(await side(p)), 'agents: no sideways scroll'); await shot(p, 'agents_390_light');
   expect((await txt(p, '#pUp')).endsWith('Home'), 'the up link goes Home'); await p.goBack(); await wait(p, 900); expect((await at(p)) === '/portal/directory', 'Back returns to Lawyers');
+  // the run note's own steps for the first load, on an invented Sheet: pasted, headings read, made into rows
+  { const md = fs.readFileSync(path.join(__dirname, '..', 'DIRECTORY-RUN.md'), 'utf8'), step = k => md.split('\n' + k)[1].split('```js\n')[1].split('```')[0], go = k => p.evaluate(c => (0, eval)(c), step(k));
+    await go('PASTE BOX'); await p.fill('#dirPaste', 'Name\tFirm\tAreas of practice\tProperty Law Section\tPhone\tEmail\tNotes\nIda Rbsheet\tRb, Sons\tProperty, Wills\tYes\t03 999 9031\t\tx\n"Jo ""J"" Rbsheet"\t"Rb\nLaw"\t\tNo\t\tjo@example.com\t\n');
+    const h = JSON.parse(await go('READ HEADINGS')), m = JSON.parse(await go('MAKE ROWS')); out.sheet = await p.evaluate(() => window.__rows);
+    expect(h.rows === 2 && h.headings.length === 7 && m.rows === 2 && m.noName === 0 && m.notMapped.join() === 'Notes' && !m.missing.length && !(await p.$('#dirPaste')) && JSON.stringify(out.sheet) === JSON.stringify([{ name: 'Ida Rbsheet', firm: 'Rb, Sons', areas: ['Property', 'Wills'], property_section: true, phone: '03 999 9031' }, { name: 'Jo "J" Rbsheet', firm: 'Rb\nLaw', property_section: false, email: 'jo@example.com' }]), 'the run note\'s steps turn a pasted Sheet into rows: ' + JSON.stringify([h, m, out.sheet])); }
   // a page at a time
   r = await rpc(p, 'agent_directory_refresh', { p_batch: batch('lawyers', Array.from({ length: 60 }, (_, i) => ({ name: 'Rbmany Person' + String(i).padStart(2, '0') })), day(4), false) }); expect(!r.error && r.data.gone === 0, 'a part batch marks nobody gone');
-  await open(p, 'directory'); expect(/^1 to 50 of 64$/.test(await txt(p, '#dirPager .small')) && (await names(p)).length === 50, 'fifty at a time'); await p.click('#dirNext'); await wait(p, 700); expect((await names(p)).length === 14 && (await p.isDisabled('#dirNext')), 'then the rest');
+  await open(p, 'directory'); expect((await txt(p, '#dirLine')).startsWith(`From the NZ Law Society register, ${nice(day(5))}. `), 'the heading keeps the day of the last whole register, not of a part list: ' + await txt(p, '#dirLine')); expect(/^1 to 50 of 64$/.test(await txt(p, '#dirPager .small')) && (await names(p)).length === 50, 'fifty at a time'); await p.click('#dirNext'); await wait(p, 700); expect((await names(p)).length === 14 && (await p.isDisabled('#dirNext')), 'then the rest');
   await fill(p, 'anna'); expect((await names(p)).join() === 'Anna Rbtest', 'a new search starts at the first page');
   // the signal drops
   await p.evaluate(() => localStorage.setItem('mockFailRpc', 'agent_directory')); await fill(p, 'ben'); expect(/didn't load/.test(await txt(p, '#dirErr') || ''), 'a failed look up says so'); await p.evaluate(() => localStorage.removeItem('mockFailRpc')); await p.click('#dirGo'); await wait(p, 600); expect((await names(p)).join() === 'Ben Rbtest', 'and Search tries again');

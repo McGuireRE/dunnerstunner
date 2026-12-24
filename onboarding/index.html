@@ -27585,11 +27585,19 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     : (k ? { kind: 'agency', id: r.agency_id, v: { agency: r.agency, office: r.office, company: r.company }, c: r.agency_corrected || {}, n: +r.agency_people || 0 } : { kind: 'licensee', id: r.id, v: r, c: r.corrected || {} });
   const dirBlank = v => v == null || v === '' || v === false || (Array.isArray(v) && !v.length);
   const dirText = v => v === true ? 'Yes' : v === false ? 'No' : Array.isArray(v) ? v.join(', ') : String(v == null ? '' : v);
+  // a phone as the register writes it: a link to tap only for what is plainly a New Zealand number, so a tap never rings a stranger. Two
+  // numbers, each plain, are a link each; an extension, a number with no area code, or anything else in the way is left as words
+  const DIR_NZ = /^0(?:[34679][2-9]\d{6}|21\d{6,8}|2[02-9]\d{7,8}|(?:800|508)\d{6,7})$/;
+  const dirDial = t => { if (!/^\s*\+?[\d\s().\u2010-\u2013-]+$/.test(t)) return ''; let d = t.replace(/[^\d+]/g, ''); d = d.replace(/^(?:\+|00)?64(?=0?[2-9]\d{7})0?/, '0'); return DIR_NZ.test(d) ? '+64' + d.slice(1) : ''; };
+  const dirTel = t => { const bits = t.split(/(\s*(?:[\/,;|&]|\bor\b|\band\b)\s*)/i), nums = bits.map((x, i) => i % 2 ? '' : dirDial(x));
+    return nums.every((x, i) => i % 2 || x) ? bits.map((x, i) => i % 2 ? esc(x) : `<a href="tel:${nums[i]}" translate="no">${esc(x)}</a>`).join('') : `<span translate="no">${esc(t)}</span>`; };
+  // the whole of it is the address: a "?" in one never starts a subject or a hidden copy
+  const dirMailto = t => 'mailto:' + encodeURIComponent(t).replace(/%40/g, '@');
   // one value: a phone to tap, an email to write to; a corrected one reads as Tim's, with the register's under it while they differ. The
   // name, the firm and the agency's office are on the row itself, so they are here only when they differ
   function dirFactHTML(P, [f, label, type]) {
     const v = P.v[f], c = P.c[f], differs = !!(c && c.differs); if (!differs && (dirBlank(v) || ['name', 'agency', 'office'].includes(f))) return '';
-    const t = dirText(v), shown = dirBlank(v) && type !== 'flag' ? 'None' : type === 'tel' ? `<a href="tel:${esc(nzIntl(t))}" translate="no">${esc(t)}</a>` : type === 'email' ? `<a href="mailto:${esc(t)}" translate="no">${esc(t)}</a>` : `<span${type ? '' : ' translate="no"'}>${esc(t)}</span>`;
+    const t = dirText(v), shown = dirBlank(v) && type !== 'flag' ? 'None' : type === 'tel' ? dirTel(t) : type === 'email' ? `<a href="${esc(dirMailto(t))}" translate="no">${esc(t)}</a>` : `<span${type ? '' : ' translate="no"'}>${esc(t)}</span>`;
     return `<div class="pf-fact${type === 'list' || type === 'email' || /address/.test(f) ? ' w' : ''}" data-dirf="${esc(P.kind + '.' + f)}"><span class="k">${esc(label)}</span><span class="v">${shown}${differs ? ' <span class="pill okp">Yours</span>' : ''}</span>
       ${differs ? `<span class="small dir-reg">${dirBlank(c.register) && type !== 'flag' ? 'The register has none.' : `The register says ${esc(dirText(c.register))}`}</span><button class="btn link" type="button" data-dir-un="${esc(f)}" data-kind="${esc(P.kind)}" data-id="${esc(P.id)}" id="dirUn-${esc(P.kind + '-' + f)}">Use the register's</button>` : ''}</div>`;
   }
@@ -27600,6 +27608,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
           : type === 'list' ? `<label class="f" for="${id}">${esc(label)} <span class="opt">(one on each line)</span></label><textarea id="${id}" rows="4" data-nodirty>${esc((v || []).join('\n'))}</textarea>`
           : `<label class="f" for="${id}">${esc(label)}</label><input type="${type || 'text'}" id="${id}" data-nodirty autocomplete="off" value="${esc(v || '')}">`; }).join('')}
       <p class="small" style="margin:8px 0 0">What you change here is kept as yours: a register update never changes it.</p>
+      <div class="card warnc tight" id="dirUnsaved" role="alert" tabindex="-1" hidden><p class="small" style="margin:0">What you typed here isn't saved yet.</p><div class="toolbar"><button class="btn ghost" type="button" id="dirStay">Keep typing</button><button class="btn ghost" type="button" id="dirLeave">Leave without saving</button></div></div>
       <div class="toolbar"><button class="btn primary" type="button" id="dirSave">Save</button><button class="btn ghost" type="button" id="dirCancel">Cancel</button></div></div>`;
   }
   function dirOpenHTML(law, r) {
@@ -27632,38 +27641,52 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       box.innerHTML = `${flash ? `<p class="small fs-flash" id="dirFlash" role="status">${esc(flash)}</p>` : ''}${none ? '' : `${narrowed ? `<p class="small" id="dirCount" role="status">${total ? n(total, 'match', 'matches') + '.' : 'No one matches.'}</p>` : ''}
         ${rows.length ? `<ul class="fs-list" id="dirList">${rows.map(item).join('')}</ul>` : ''}
         ${total > DIR_SIZE ? `<div class="toolbar sl-pager" id="dirPager"><button class="btn ghost" type="button" id="dirPrev"${off ? '' : ' disabled'}>Previous</button><span class="small">${off + 1} to ${Math.min(total, off + DIR_SIZE)} of ${total.toLocaleString('en-NZ')}</span><button class="btn ghost" type="button" id="dirNext"${off + DIR_SIZE >= total ? ' disabled' : ''}>Next</button></div>` : ''}`}`;
-      wire();
+      JDIRTY = false; wire();
     };
+    // the form on screen: what he has changed on it and not saved, as [field, label, value]
+    const typed = () => { const r = $('#dirForm') && DIR_EDIT && res && (res.rows || []).find(x => x.id === DIR_OPEN); if (!r) return [];
+      const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), L = [];
+      DIR_F[P.kind].forEach(([f, label, type]) => { const el = $('#dirI-' + f), was = P.v[f], v = type === 'flag' ? el.checked : type === 'list' ? el.value.split('\n').map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean) : el.value.replace(/\s+/g, ' ').trim();
+        if (JSON.stringify(v) !== JSON.stringify(type === 'list' ? was || [] : type === 'flag' ? !!was : was || '')) L.push([f, label, v]); });
+      return L; };
+    // anything on this page that would take the form away asks first, in the form itself; leaving the page asks as every page does (JDIRTY)
+    const leaving = (go, stay) => { if (!typed().length) return go(); const w = $('#dirUnsaved'); w.hidden = false; w.scrollIntoView({ block: 'nearest' }); w.focus({ preventScroll: true });
+      $('#dirStay').onclick = () => { w.hidden = true; if (stay) stay(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
+      $('#dirLeave').onclick = async () => { DIR_EDIT = null; if (half) await load(); else draw(); go(); }; };
     const load = async (flash, back) => {
       const s = ++DIR_SEQ; let err = null, d = null;
       try { const r = await sb.rpc('agent_directory', { p_list: list, p_q: F.q, p_opts: { property_only: F.prop, include_gone: F.gone, limit: DIR_SIZE, offset: F.page * DIR_SIZE } }); d = r.data; err = r.error; } catch (e) { err = e; }
       if (s !== DIR_SEQ || !$('#dirBody') || !$(`#dirTab-${list}[aria-selected="true"]`)) return;   // a newer search, or he has moved on
-      if (err || !d) { res = null; $('#dirLine').textContent = ''; $('#dirBody').innerHTML = `<div class="card warnc tight" id="dirErr"><p class="small" style="margin:0">${netErr(err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load: ' + esc((err && err.message) || 'try again.')}</p></div>`; return; }
+      if (typed().length) { half = true; return; }   // he opened a form and typed while this was coming: it waits until the form is done with
+      if (err || !d) { res = null; $('#dirLine').textContent = ''; $('#dirBody').innerHTML = `<div class="card warnc tight" id="dirErr">${flash ? `<p class="small" id="dirFlash" role="status" style="margin:0 0 4px"><strong>${esc(flash)}</strong> Only the list didn't come back.</p>` : ''}<p class="small" style="margin:0">${netErr(err) ? 'The list didn\'t load. Check you have signal, then open this page again.' : 'The list didn\'t load: ' + esc((err && err.message) || 'try again.')}</p></div>`; JDIRTY = false; return; }
       if (!(d.rows || []).length && +d.total && F.page) { F.page = 0; return load(flash, back); }   // the page he was on is no longer there
       res = d; half = false; draw(flash); if (back) { const b = $('#' + back); if (b) b.focus({ preventScroll: true }); }
     };
-    const look = () => { const q = $('#dirQ').value.trim(), g = $('#dirShowGone').checked, p = law && $('#dirProp').checked; if (q === F.q && g === F.gone && p === F.prop && res) return; Object.assign(F, { q, gone: g, prop: p, page: 0 }); DIR_OPEN = null; DIR_EDIT = null; load(); };
+    const look = () => { const q = $('#dirQ').value.trim(), g = $('#dirShowGone').checked, p = law && $('#dirProp').checked; if (q === F.q && g === F.gone && p === F.prop && res) return;
+      leaving(() => { Object.assign(F, { q, gone: g, prop: p, page: 0 }); DIR_OPEN = null; DIR_EDIT = null; load(); }, () => { $('#dirQ').value = F.q; $('#dirShowGone').checked = F.gone; if (law) $('#dirProp').checked = F.prop; }); };
     function wire() {
-      const at = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); }, page = k => { F.page = Math.max(0, F.page + k); DIR_OPEN = null; DIR_EDIT = null; load().then(() => top()); };
+      const at = (id, f) => { const b = $('#' + id); if (b) b.addEventListener('click', () => f(b)); }, page = k => leaving(() => { F.page = Math.max(0, F.page + k); DIR_OPEN = null; DIR_EDIT = null; load().then(() => top()); });
       at('dirPrev', () => page(-1)); at('dirNext', () => page(1));
-      $$('[data-dir-open]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.dirOpen; DIR_OPEN = DIR_OPEN === id ? null : id; DIR_EDIT = null;
-        const y = b.getBoundingClientRect().top; draw(); const nb = $('#dirOpen-' + id); if (nb) { window.scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({ preventScroll: true }); } }));   // the row he tapped stays under his finger
+      $$('[data-dir-open]').forEach(b => b.addEventListener('click', () => { const id = b.dataset.dirOpen; leaving(() => { const b1 = $('#dirOpen-' + id), y = b1 ? b1.getBoundingClientRect().top : 0; DIR_OPEN = DIR_OPEN === id ? null : id; DIR_EDIT = null;
+        draw(); const nb = $('#dirOpen-' + id); if (nb) { window.scrollBy(0, nb.getBoundingClientRect().top - y); nb.focus({ preventScroll: true }); } }); }));   // the row he tapped stays under his finger
       const r = (res.rows || []).find(x => x.id === DIR_OPEN); if (!r) return;
+      const form = $('#dirForm'); if (form) ['input', 'change'].forEach(k => form.addEventListener(k, () => { JDIRTY = typed().length > 0; if (!JDIRTY) $('#dirUnsaved').hidden = true; }));
       const edit = to => { DIR_EDIT = to; draw(); const i = $('#dirForm input, #dirForm textarea'); if (i) i.focus({ preventScroll: true }); };
       at('dirCorrect', () => edit('one')); at('dirCorrectPlace', () => edit('place')); at('dirCancel', () => { DIR_EDIT = null; if (half) load(); else draw(); });
+      const saved = new Map();   // each field this form has saved, and whether that took a correction off
       const said = e => netErr(e) ? 'Not saved. Check you have signal, then try again.' : 'Not saved: ' + ((e && e.message) || 'try again.');
-      const send = async (fn, args) => { try { const x = await sb.rpc(fn, args); return x.error || (x.data ? null : { message: 'try again.' }); } catch (e) { return e || { message: 'try again.' }; } };
-      $$('[data-dir-un]').forEach(b => b.addEventListener('click', async () => { b.disabled = true; const e = await send('agent_directory_uncorrect', { p_kind: b.dataset.kind, p_id: b.dataset.id, p_field: b.dataset.dirUn });
-        if (e) { b.disabled = false; return atBtn(b, said(e), 'err'); } load('The register\'s value is back.', 'dirOpen-' + r.id); }));
+      const send = async (fn, args) => { try { const x = await sb.rpc(fn, args); return x.error ? { e: x.error } : x.data ? { d: x.data } : { e: { message: 'try again.' } }; } catch (e) { return { e: e || { message: 'try again.' } }; } };
+      $$('[data-dir-un]').forEach(b0 => b0.addEventListener('click', () => leaving(async () => { const b = $('#' + b0.id); if (!b) return; b.disabled = true; const { e } = await send('agent_directory_uncorrect', { p_kind: b.dataset.kind, p_id: b.dataset.id, p_field: b.dataset.dirUn });
+        if (e) { b.disabled = false; return atBtn(b, said(e), 'err'); } DIR_EDIT = null; load('The register\'s value is back.', 'dirOpen-' + r.id); })));
       at('dirSave', async b => {
-        const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), todo = [];
-        DIR_F[P.kind].forEach(([f, label, type]) => { const el = $('#dirI-' + f), was = P.v[f], v = type === 'flag' ? el.checked : type === 'list' ? el.value.split('\n').map(t => t.replace(/\s+/g, ' ').trim()).filter(Boolean) : el.value.replace(/\s+/g, ' ').trim();
-          if (JSON.stringify(v) !== JSON.stringify(type === 'list' ? was || [] : type === 'flag' ? !!was : was || '')) todo.push([f, label, v]); });
+        const P = dirPart(law, r, DIR_EDIT === 'place' ? 1 : 0), todo = typed();
         if (!todo.length) return atBtn(b, 'Nothing changed.', 'ok');
-        b.disabled = true; atBtn(b, 'Saving...', 'busy');
-        for (const [f, label, v] of todo) { const e = await send('agent_directory_correct', { p_kind: P.kind, p_id: P.id, p_field: f, p_value: v });
-          if (e) { b.disabled = false; return atBtn(b, `${label}: ${said(e)}`, 'err'); } half = true; }   // what saved before it is kept; Save sends the rest again
-        DIR_EDIT = null; load('Saved as yours.', 'dirOpen-' + r.id); });
+        $('#dirUnsaved').hidden = true; b.disabled = true; atBtn(b, 'Saving...', 'busy');
+        for (const [f, label, v] of todo) { const { e, d } = await send('agent_directory_correct', { p_kind: P.kind, p_id: P.id, p_field: f, p_value: v });
+          if (e) { b.disabled = false; return atBtn(b, `${label}: ${said(e)}`, 'err'); } half = true; saved.set(f, !(d.c && d.c[f])); }   // what saved before it is kept; Save sends the rest again
+        // the register's own value typed back takes his correction off, so it isn't said to be his
+        const off = [...saved.values()].filter(Boolean).length, all = off === saved.size;
+        DIR_EDIT = null; load(!off ? 'Saved as yours.' : `${all ? '' : 'Saved as yours. '}${off === 1 ? 'One value is' : off + ' values are'} the register's own, so your correction${off === 1 ? '' : 's'} there ${off === 1 ? 'was' : 'were'} taken off.`, 'dirOpen-' + r.id); });
     }
     $$('[data-dirtab]').forEach(b => b.addEventListener('click', () => { if (b.getAttribute('aria-selected') !== 'true') portalNav(b.dataset.dirtab); }));
     let t = null; const soon = () => { clearTimeout(t); t = setTimeout(() => { if ($('#dirQ')) look(); }, 300); };
