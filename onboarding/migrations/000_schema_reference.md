@@ -1839,3 +1839,5 @@ tests/text-signup.test.js, text-signup-fn.test.js.
   `advert` to a sale that has one. Off: what is sent, and each fingerprint, is exactly as before.
 Tests: tests/comparable-adverts-rollback.js/.sql (the live practice run reads tests/comparable-adverts-practice.sql, built from it),
 tests/comparable-adverts.test.js.
+- The monthly Dunedin figures (Part 4 of the appraisals bundle) needed no database change: the run files them through `agent_market_import` (054), which
+  already lets a newer gathering replace a month and never an older one. Home's Needs you reads `market_months`. Test: tests/market-behind.test.js.

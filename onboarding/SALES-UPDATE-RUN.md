@@ -249,11 +249,60 @@ added, updated, unchanged and photos come from FILE (skipped is the number of sk
 counts the library itself: each month's `agrees` says whether its count equals REINZ's total less anything left out by rule (nothing
 now) less the sales Tim removed. After the 7th of a month the first finished run closes off the month before.
 
-## 7. Tell Tim and tidy up
+## 7. The Dunedin market figures (after the sales, every run)
+The month's median, sales and days to sell for the appraisals' market report. The run is already finished (step 6), so nothing here can
+fail it: on any trouble, stop this step, say so in the message, and go on to step 8. The steps up to the table were done by hand on
+16 December 2026. The scripts below have not been run yet: watch the first one.
+Read only what is on the screen: no export, and nothing fetched behind the page. The middle half and the price bands are NOT read here (they
+come from the Sales library), so they are left out of the pack.
+1. New tab: https://statistics.reinz.co.nz/ (the plain address, as in step 2). "Log In", then "Go To Market Intelligence", then "Market Insights
+   Report". Choose "Dunedin City (TA)", monthly, then "Search", and wait for the table of months. Signed out: say so, skip to step 8.
+2. MARKET TABLE brings back the table's headings and first two rows. By sight, find which columns hold the month, the median price, the number of sales and the
+   days to sell, and that it says Dunedin City (TA) and monthly. If the headings are not plainly these, stop.
+3. Set COLS to those four headings, exactly as the page writes them, and run MARKET READ: the latest 13 months. Check two of them against the screen.
+4. In the first portal tab, put that answer in `__page` and run MARKET COMPARE. It changes nothing.
+   - The months more than three months older than the page's newest should equal the stored ones. If `different` is not empty, another series is being read (seasonally
+     adjusted, or another area): file nothing, and tell Tim which month differs, with both figures.
+   - `revised` lists newer months REINZ has changed since: expected, and the newer figures replace the stored ones.
+   - `gap` true: the page starts after the stored months end. File nothing; tell Tim.
+5. If `different` is empty and `gap` is false, run MARKET FILE. `skipped` must be empty. A month whose median is missing on the page is not sent.
+
+MARKET TABLE (REINZ tab)
+```js
+window.__tbl = [...document.querySelectorAll('table')].filter(t => t.offsetParent && t.querySelectorAll('tbody tr').length > 5).map(t => ({ h: [...t.querySelectorAll('thead th')].map(x => x.innerText.replace(/\s+/g, ' ').trim()), r: [...t.querySelectorAll('tbody tr')].map(tr => [...tr.querySelectorAll('td,th')].map(x => x.innerText.replace(/\s+/g, ' ').trim())) }));
+JSON.stringify(__tbl.map(t => ({ h: t.h, rows: t.r.length, first: t.r.slice(0, 2) }))).slice(0, 900)
+```
+MARKET READ (REINZ tab; T is which of the tables, COLS the four headings as confirmed by sight)
+```js
+const T = 0, COLS = { month: '', median: '', sales: '', days_to_sell: '' }, t = __tbl[T], ix = Object.fromEntries(Object.entries(COLS).map(([k, h]) => [k, h ? t.h.indexOf(h) : -1]));
+const mons = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'], ymOf = s => { let m = /([A-Za-z]{3})[a-z]*[ '-]*(\d{4}|\d{2})$/.exec(s || ''); if (m) { const i = mons.indexOf(m[1].toLowerCase()); return i < 0 ? null : (m[2].length === 2 ? '20' + m[2] : m[2]) + '-' + String(i + 1).padStart(2, '0'); } m = /^(20\d\d)-(\d\d)/.exec(s || ''); return m ? m[1] + '-' + m[2] : null; };
+const n = s => { const v = String(s || '').replace(/[$,\s]/g, ''); return /^\d+(\.\d+)?$/.test(v) ? Math.round(+v) : null; };
+const bad = Object.keys(COLS).filter(k => ix[k] < 0), rows = bad.length ? [] : t.r.map(r => ({ month: ymOf(r[ix.month]), median: n(r[ix.median]), sales: n(r[ix.sales]), days_to_sell: n(r[ix.days_to_sell]) })).filter(r => r.month && r.median).sort((a, b) => a.month < b.month ? 1 : -1).slice(0, 13);
+JSON.stringify({ notFound: bad, months: rows.map(r => [r.month, r.median, r.sales, r.days_to_sell]) })
+```
+MARKET COMPARE (first portal tab)
+```js
+window.__page = [ /* the months from MARKET READ, as [month, median, sales, days_to_sell] */ ];
+const r = await __c.from('market_months').select('area,month,median,sales,days_to_sell').in('area', ['Dunedin', 'Dunedin City']).order('month', { ascending: false }).limit(60), ix = s => +s.slice(0, 4) * 12 + +s.slice(5, 7);
+window.__area = (r.data || []).some(x => x.area === 'Dunedin') ? 'Dunedin' : (r.data || [])[0]?.area || 'Dunedin';
+const st = new Map((r.data || []).filter(x => x.area === __area).map(x => [x.month.slice(0, 7), x])), newest = Math.max(...__page.map(p => ix(p[0]))), dif = p => { const s = st.get(p[0]); return s && (s.median !== p[1] || (s.sales != null && p[2] != null && s.sales !== p[2]) || (s.days_to_sell != null && p[3] != null && s.days_to_sell !== p[3])); };
+const say = p => p[0] + ': stored ' + [st.get(p[0]).median, st.get(p[0]).sales, st.get(p[0]).days_to_sell] + ', page ' + p.slice(1), old = p => newest - ix(p[0]) > 3, last = [...st.keys()].sort().pop();
+JSON.stringify({ err: r.error?.message || null, area: __area, storedTo: last || null, months: __page.length, compared: __page.filter(p => old(p) && st.has(p[0])).length, different: __page.filter(p => old(p) && dif(p)).map(say), revised: __page.filter(p => !old(p) && dif(p)).map(say), isNew: __page.filter(p => !st.has(p[0])).map(p => p[0]), gap: !!last && Math.min(...__page.map(p => ix(p[0]))) > ix(last) + 1 })
+```
+`compared` must be at least 3. If it is not, too few stored months overlap to know it is the same series: file nothing and tell Tim.
+MARKET FILE (first portal tab)
+```js
+const r = await __c.rpc('agent_market_import', { p_pack: { format: 'mre.market/1', gathered_at: new Date().toISOString(), url: 'https://statistics.reinz.co.nz/', months: __page.map(([month, median, sales, days_to_sell]) => ({ area: __area, month, median, ...(sales != null ? { sales } : {}), ...(days_to_sell != null ? { days_to_sell } : {}) })) } });
+JSON.stringify({ err: r.error?.message || null, added: r.data?.months_added, updated: r.data?.months_updated, skipped: r.data?.skipped, reaches: __page.map(p => p[0]).sort().pop() })
+```
+
+## 8. Tell Tim and tidy up
 Close every tab this session opened. One message, for example: "Sales library update, Sat 12 Dec: 23 new, with 190 photos. November:
 197 here, 197 on REINZ, agrees. December: ..." Then up to 10 of the new sales (address, suburb, price), any
-month that does not agree, any held sale whose REINZ price differs, anything in `libUnused`, and "November closed off" when it was.
+month that does not agree, how many new sales came without an advert (once adverts are read), any held sale whose REINZ price differs, anything in `libUnused`, and "November closed off" when it was.
 With no new sales, one line is enough.
+Always one more line on the market figures: "Dunedin market figures now reach November 2026." (or "still reach", when no newer month is out), or, if step 7
+stopped, why, in plain words, and which month they reach now. While they are more than about six weeks behind, Home says so in Needs you.
 
 ## The adverts of the last six months: once only, on its own
 A separate job for one sitting, never part of a Saturday run, and only once migration 091 is on and "Where the advert sits" is confirmed. It
@@ -293,4 +342,5 @@ the Saturday run's business, not this one's. Then tell Tim in one line: how many
   writes differently, and they would be filed twice; the table also rounds big land areas to hectares.
 - If REINZ moves a held sale's date, the next run files it as a new sale and the month reads one over (it then shows in Needs you).
 - Where the advert sits in REINZ's panel has not been seen, so no run reads one yet ("Where the advert sits", step 5).
+- Step 7's scripts have been written from the hand steps but not yet run on REINZ's page: the first run is watched.
 - Photos are fetched only for new sales, never again for a held sale that had none.

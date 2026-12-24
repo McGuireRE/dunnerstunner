@@ -2808,6 +2808,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
         go: () => PORTAL ? portalNav('appraisals/sales') : null, done: async () => { const { error } = await sb.rpc('agent_storage_alert_seen', { p_id: x.id }); if (error) throw error; } })); } catch (_) { }
     // 062 SL2: the Sales library update run: a run failed, none finished in 10 days, or a month's count still differs from REINZ
     try { const { data: R, error } = await sb.rpc('agent_sales_runs'); if (!error && R) slrNeeds(R).forEach(n => needs.push(n)); } catch (_) { }
+    // the Dunedin market figures have fallen behind (the Saturday run brings them in): one line, gone as soon as a newer month is loaded
+    try { const mm = (await must(sb.from('market_months').select('area,month').order('month', { ascending: false }).limit(200))) || [], n = mktNeeds(mm, todayNZ()); if (n) needs.push(n); } catch (_) { }
     // 067: a home for sale on a draft appraisal has sold (never a sent one: a sent copy never changes)
     try { const { data: F, error } = await sb.rpc('agent_for_sale_needs'); if (!error && Array.isArray(F)) fsNeeds(F).forEach(n => needs.push(n)); } catch (_) { }
     // a party asked Tim to stop or withdraw: urgent, at the top
@@ -16464,6 +16466,13 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
             <span class="small" id="mktOutNote-${id}" role="status"></span>` : ''}</div></li>`; }).join('')}</ul></div>`;
   }
   let MKT_PREVIEW_TURN = 0;   // 064: counts the preview's redraws after a "Leave out" switch, so only the newest answer draws
+  // Needs you: the newest Dunedin month ended more than six weeks ago. Null when it has not, or when no Dunedin month is stored at all
+  const MKT_BEHIND_DAYS = 42;
+  function mktNeeds(months, today) {
+    const last = (months || []).filter(m => m && /^dunedin( city)?$/i.test(String(m.area || '').trim()) && /^\d{4}-\d{2}/.test(String(m.month || ''))).map(m => String(m.month).slice(0, 7)).sort().pop(); if (!last) return null;
+    const [y, m] = last.split('-').map(Number), end = Date.UTC(y, m, 0), now_ = Date.parse(today + 'T00:00:00Z'); if (!(now_ - end > MKT_BEHIND_DAYS * 864e5)) return null;
+    return { what: 'The Dunedin market figures stop at ' + MKT.monthName(last + '-01'), where: 'Market figures', sub: 'Newer ones from REINZ haven\'t come in. Ask for a Sales library update from a computer: it brings them too.', marketBehind: last, go: () => PORTAL ? portalNav('appraisals/market') : null };
+  }
   async function viewMarketFigures(keep) {
     header('Market figures', '', 0); actions(false); document.body.classList.remove('apv-present');
     if (!keep) main().innerHTML = '<div class="loading">Loading...</div>';
