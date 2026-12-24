@@ -45,7 +45,7 @@ begin
   words := replace(lower(concat_ws(' ', d.kind, d.title, d.name)), '_', ' ');
   if d.kind in ('Agency agreement', 'Variation', 'Notice', 'Vendor Declaration', 'Healthy Homes checklist and statement', 'Offer', 'Identity document', 'AML record',
                 'REINZ agreement blank', 'Sale and purchase agreement', 'Tenancy agreement', 'Property management agreement')
-     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|s and p\M|\mdeed\M|\mlease\M|listing authority)' then
+     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|s and p\M|\mdeed\M|(?<!cross[ -])\mlease\M|listing authority)' then
     return nm || ' is a formal paper';
   end if;
   mine := exists (select 1 from public.agents a where lower(a.email) = lower(btrim(coalesce(d.created_by, ''))))

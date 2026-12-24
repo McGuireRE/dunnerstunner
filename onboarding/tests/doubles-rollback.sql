@@ -260,6 +260,29 @@ __MIGRATION__
   update public.property_people set email = 'rb-db-old@example.com' where property_id = f1;
   CHECK(public.home_appointment_off(f1, f2) = 'Pat Rbdb', 'someone taken off, known by name');
   update public.property_people set email = '' where property_id = f1; CHECK(public.home_appointment_off(f1, f2) = 'Pat Rbdb', 'someone taken off, with no email there');
+  -- the whole of it, by the plan and the join: taken off under an old email, back on the double under a new one
+  declare f1 uuid; f2 uuid; u uuid; ag uuid; begin
+    insert into public.properties (address) values ('26 Rbdb Road, Rbvale, Dunedin') returning id into f1; insert into public.properties (address) values ('26 Rbdb Rd, Rbvale, Dunedin') returning id into f2;
+    insert into public.property_people (property_id, position, legal_name, email, role) values (f1, 1, 'Ari Rbdb', 'rb-db-ari-old@example.com', 'former');
+    insert into public.prelistings (address, contact_name, contact_email, property_id, status) values ('26 Rbdb Rd, Rbvale, Dunedin', 'Ari Rbdb', 'rb-db-ari-new@example.com', f2, 'appraisal');
+    j := public.agent_double_get('home', f1, f2); j2 := (case when j->'a'->>'id' = f1::text then j->'a' else j->'b' end)->'keep';
+    x := (j2->'emails')::text || (j2->'moves')::text || (public.agent_home_double_join(f1, f2, j->>'seen')->>'state');
+    x := x || (select count(*) from public.property_people y where y.property_id = f1 and y.role <> 'former') || (select count(*) from public.prelistings y where y.property_id = f1);
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(x = '[][]joined00', 'someone taken off never comes back by a join: ' || x);
+  -- a First visit that comes across leaves the count he typed, at its next save too; a room added later still counts
+  declare f1 uuid; f2 uuid; u uuid; ag uuid; begin
+    insert into public.properties (address) values ('28 Rbdb Road, Rbvale, Dunedin') returning id into f1; insert into public.properties (address) values ('28 Rbdb Rd, Rbvale, Dunedin') returning id into f2;
+    perform public.profile_record(f1, 'pBed', '"3"', 'tim', null, 'today', 'Typed', null, null, 'rb-db-agent@example.com', 'tim');
+    u := gen_random_uuid(); ag := gen_random_uuid(); insert into public.first_visits (id, property_id, started_from) values (u, f2, 'address');
+    for k in 1..4 loop perform public.agent_fv_room(u, jsonb_build_object('id', gen_random_uuid(), 'base', 'bedroom', 'label', 'Bed ' || k, 'tim_class', 'bedroom', 'position', k)); end loop;
+    perform public.agent_fv_room(u, jsonb_build_object('id', ag, 'base', 'kitchen', 'label', 'Kitchen', 'position', 9));
+    x := (select p.description->>'pBed' from public.properties p where p.id = f2);
+    j := public.agent_double_get('home', f1, f2); x := x || (public.agent_home_double_join(f1, f2, j->>'seen')->>'state') || (select p.description->>'pBed' from public.properties p where p.id = f1);
+    perform public.agent_fv_room(u, jsonb_build_object('id', ag, 'base', 'kitchen', 'label', 'Kitchen', 'position', 9, 'notes', 'New bench')); x := x || (select p.description->>'pBed' from public.properties p where p.id = f1);
+    perform public.agent_fv_room(u, jsonb_build_object('id', gen_random_uuid(), 'base', 'bedroom', 'label', 'Bed 5', 'tim_class', 'bedroom', 'position', 5)); x := x || (select p.description->>'pBed' from public.properties p where p.id = f1);
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(x = '4joined335', 'the count he typed stays until a room really changes: ' || x);
   -- an appointment on the one kept that opens nothing (closed, or before this time round) never hides an email that will
   update public.property_people set role = 'owner' where property_id = f1; insert into public.prelistings (address, contact_name, contact_email, property_id, status) values ('24 Rbdb Road, Rbvale, Dunedin', 'Kim Rbdb', 'rb-db-kim2@example.com', f1, 'closed') returning id into c3;
   delete from public.property_people where property_id = f1 and email = 'rb-db-kim2@example.com';   -- the file made them from the appointment

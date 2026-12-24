@@ -64,7 +64,7 @@ begin
   words := replace(lower(concat_ws(' ', d.kind, d.title, d.name)), '_', ' ');
   if d.kind in ('Agency agreement', 'Variation', 'Notice', 'Vendor Declaration', 'Healthy Homes checklist and statement', 'Offer', 'Identity document', 'AML record',
                 'REINZ agreement blank', 'Sale and purchase agreement', 'Tenancy agreement', 'Property management agreement')
-     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|s and p\M|\mdeed\M|\mlease\M|listing authority)' then
+     or words ~ '(agreement|contract|signed|signature|identity|passport|licen[cs]e|power of attorney|statutory declaration|vendor declaration|authority to list|appraisal given|\maml\M|\mcdd\M|\ms ?& ?p\M|s and p\M|\mdeed\M|(?<!cross[ -])\mlease\M|listing authority)' then
     return nm || ' is a formal paper';
   end if;
   mine := exists (select 1 from public.agents a where lower(a.email) = lower(btrim(coalesce(d.created_by, ''))))
@@ -356,6 +356,10 @@ create policy pd_agent_not_removed on public.property_documents as restrictive f
       raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
     n := n + 1; if not coalesce((x like '%is a formal paper'), false) then bad := bad || 'a formal paper by its name: ' || coalesce((it)::text, '') || '; '; end if;
   end loop;
+  begin
+    update public.property_documents set title = 'Cross lease plan' where id = d1; x := public.property_doc_block(d1);
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  n := n + 1; if not coalesce((x = ''), false) then bad := bad || 'a cross lease plan is an ordinary title paper: ' || coalesce((x)::text, '') || '; '; end if;
   -- something is added between looking and tapping: refused, nothing changes, the list comes back
   insert into public.property_documents (property_id, kind, name, path, bucket, source, created_by, mime_type) values
     (p1, 'LIM report', 'rb-lim.pdf', 'properties/' || p1 || '/docs/rb-lim.pdf', 'property-files', 'uploaded', 'rb-rf-agent@example.com', 'application/pdf') returning id into d2;

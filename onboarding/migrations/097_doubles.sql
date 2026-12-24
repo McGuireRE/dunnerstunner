@@ -307,7 +307,8 @@ revoke all on function public.want_words(public.crm_profiles) from public, anon,
 create function public.home_person_there(p_keep uuid, p_row uuid, p_live boolean default false) returns boolean language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.property_people g join public.property_people k on k.property_id = p_keep
     where g.id = p_row and (not p_live or k.role <> 'former') and ((g.contact_id is not null and k.contact_id = g.contact_id) or (btrim(g.email) <> '' and lower(btrim(k.email)) = lower(btrim(g.email)))
-      or (btrim(g.legal_name) <> '' and public.norm_name(k.legal_name) = public.norm_name(g.legal_name) and (btrim(g.email) = '' or btrim(k.email) = ''))))
+      or (btrim(g.legal_name) <> '' and public.norm_name(k.legal_name) = public.norm_name(g.legal_name) and (btrim(g.email) = '' or btrim(k.email) = ''))
+      or (k.role = 'former' and btrim(g.legal_name) <> '' and public.norm_name(g.legal_name) in (public.norm_name(k.legal_name), public.norm_name(k.pref_name)))))   -- taken off: known by name alone, or they come back
 $$;
 revoke all on function public.home_person_there(uuid, uuid, boolean) from public, anon, authenticated;
 
@@ -319,7 +320,8 @@ create function public.home_appointment_off(p_keep uuid, p_go uuid) returns text
      and exists (select 1 from public.property_people k where k.property_id = p_keep and k.role = 'former' and (lower(btrim(k.email)) = lower(btrim(l.contact_email))
        or k.contact_id in (select x.contact_id from public.person_links x where x.source = 'prelisting' and x.source_id = l.id)
        or (btrim(coalesce(l.contact_name, '')) <> '' and public.norm_name(l.contact_name) in (public.norm_name(k.legal_name), public.norm_name(k.pref_name)))))
-     and not exists (select 1 from public.property_people k where k.property_id = p_keep and k.role <> 'former' and lower(btrim(k.email)) = lower(btrim(l.contact_email)))
+     and not exists (select 1 from public.property_people k where k.property_id = p_keep and k.role <> 'former' and (lower(btrim(k.email)) = lower(btrim(l.contact_email))
+       or k.contact_id in (select x.contact_id from public.person_links x where x.source = 'prelisting' and x.source_id = l.id)))
 $$;
 revoke all on function public.home_appointment_off(uuid, uuid) from public, anon, authenticated;
 
@@ -901,6 +903,8 @@ begin
   insert into public.crm_contact_methods as t (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
     select p_keep, x.kind, x.label, x.value, x.value_norm, false, x.opted_out_at, x.bounced_at, x.source, x.got, x.found_where, x.found_on from public.crm_contact_methods x where x.contact_id = p_go
     on conflict (contact_id, kind, value_norm) do update set opted_out_at = coalesce(t.opted_out_at, excluded.opted_out_at), bounced_at = coalesce(t.bounced_at, excluded.bounced_at) where (t.opted_out_at is null and excluded.opted_out_at is not null) or (t.bounced_at is null and excluded.bounced_at is not null);
+  -- the same email, noticed on one and given on the other: given
+  update public.crm_contact_methods t set got = x.got from public.crm_contact_methods x where t.contact_id = p_keep and x.contact_id = p_go and t.kind = 'email' and x.kind = 'email' and t.value_norm = x.value_norm and t.got = 'found' and x.got is distinct from 'found';
   update public.crm_contact_methods t set opted_out_at = (select min(z.opted_out_at) from public.crm_contact_methods z where z.contact_id in (p_keep, p_go) and z.value_norm = t.value_norm and z.kind in ('mobile', 'phone'))   -- a mobile kept as a phone is one number
    where t.contact_id = p_keep and t.kind in ('mobile', 'phone') and t.opted_out_at is null and exists (select 1 from public.crm_contact_methods z where z.contact_id in (p_keep, p_go) and z.value_norm = t.value_norm and z.kind in ('mobile', 'phone') and z.opted_out_at is not null);
   update public.crm_contact_methods t set is_primary = true where t.id in (select distinct on (case when x.kind in ('mobile', 'phone') then 'phone' else x.kind end) x.id from public.crm_contact_methods x where x.contact_id = p_keep
@@ -986,7 +990,14 @@ begin
   -- drafts
   update public.appraisal_views set property_id = p_keep where property_id = p_go and status <> 'sent';
   update public.record_shelf set kept = kept - 'with_property' where kind = 'appraisal' and record_id in (select v.id from public.appraisal_views v where v.property_id = p_keep) and kept->>'with_property' = p_go::text;
-  if 'visit' <> all (hold) then update public.first_visits set property_id = p_keep where property_id = p_go; update public.property_rooms set property_id = p_keep where property_id = p_go; end if;
+  if 'visit' <> all (hold) then
+    -- what this First visit already noted goes with it, beside the facts on the one kept and never chosen: or its next save, of anything,
+    -- would look like something new and take the place of what he typed there (031 fv_record)
+    for r in select distinct on (f.key) f.* from public.property_fact_values f join public.first_visits v on v.id = f.source_ref where v.property_id = p_go and f.property_id = p_go and f.source = 'tim' order by f.key, f.recorded_at desc, f.id desc loop
+      if r.value is not null then perform public.profile_record(p_keep, r.key, r.value, 'tim', r.source_ref, r.as_of, r.source_name, r.display, r.label, me, 'never'); end if;
+    end loop;
+    update public.first_visits set property_id = p_keep where property_id = p_go; update public.property_rooms set property_id = p_keep where property_id = p_go;
+  end if;
   if 'appointment' <> all (hold) and public.home_appointment_off(p_keep, p_go) = '' then update public.prelistings set property_id = p_keep where property_id = p_go; end if;
   if 'check' <> all (hold) then update public.property_inspections set property_id = p_keep where property_id = p_go and sent_at is null; end if;
   -- people not already on the one kept, and never one taken off a file. Each row's link to its person is held still while the file changes (072)

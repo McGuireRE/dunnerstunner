@@ -77,6 +77,10 @@ __MIGRATION__
       raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
     CHECK(x like '%is a formal paper', 'a formal paper by its name: ' || it);
   end loop;
+  begin
+    update public.property_documents set title = 'Cross lease plan' where id = d1; x := public.property_doc_block(d1);
+    raise exception using errcode = 'RB001'; exception when sqlstate 'RB001' then null; end;
+  CHECK(x = '', 'a cross lease plan is an ordinary title paper: ' || x);
   -- something is added between looking and tapping: refused, nothing changes, the list comes back
   insert into public.property_documents (property_id, kind, name, path, bucket, source, created_by, mime_type) values
     (p1, 'LIM report', 'rb-lim.pdf', 'properties/' || p1 || '/docs/rb-lim.pdf', 'property-files', 'uploaded', 'rb-rf-agent@example.com', 'application/pdf') returning id into d2;
