@@ -623,7 +623,7 @@ const LEAD_RPCS=['agent_lead_create','agent_lead_save','agent_lead_person','agen
   'agent_report_text_stop','agent_report_text_start',
   // 072
   'agent_person_around','agent_person_change_undo','agent_person_pick',
-  // 080
+  // 081
   'agent_lead_sources','agent_tags','agent_person_tag','agent_person_interest','agent_person_card','agent_people_cards'];
 // 071 (review) text_stopped: the newest stop or lift note for the number decides (a stop wins a tie)
 function textStopped(to){ const n=(DB.text_log||[]).filter(g=>g.to_norm===to&&g.status==='note'&&(g.purpose==='stop'||g.purpose==='stop_lifted'))
@@ -715,7 +715,7 @@ const ccToday=()=>new Date().toLocaleDateString('en-CA',{timeZone:'Pacific/Auckl
 const ccNoonNZ=d=>{ let t=Date.parse(d+'T00:00:00Z'); if(+new Date(t).toLocaleString('en-NZ',{hour:'numeric',hour12:false,timeZone:'Pacific/Auckland'})===13) t-=36e5; return new Date(t).toISOString(); };   // noon in New Zealand that day
 const ccDate=v=>{ const s=String(v??''); if(!/^\d{4}-\d{2}-\d{2}$/.test(s)||isNaN(Date.parse(s+'T00:00:00Z'))||new Date(s+'T00:00:00Z').toISOString().slice(0,10)!==s) throw new Error('Check the date'); return s; };
 const CC_TEMP={dormant:'Dormant',warming:'Warming',timeframe:'Has a timeframe',in_transaction:'In a transaction'};
-// 080 crm_sources, in contact_how_word's words: the one list for a lead's source and how you met; lead_sign_keys
+// 081 crm_sources, in contact_how_word's words: the one list for a lead's source and how you met; lead_sign_keys
 const CC_HOW={spotted:'Spotted it',letter:'Golden Letters',door_knocking:'Door knocking',event:'Event',community_group:'Community group',referral:'Referral',relationship:'Relationship',online:'Online',sales_report:'Sales report',phone:'Phoned in',open_home:'Open home',other:'Other'};
 const LC_SIGNS=['vacant','skip','tidy','garden','building','scaffolding','painting','other'];
 const CC_AS={partner:'Partner',family:'Family',referred_by:'Referred them',lawyer:'Lawyer',neighbour:'Neighbour',friend:'Friend',other:'Other'};
@@ -868,8 +868,8 @@ function ccState(cid,what,target){ const c=CT().find(x=>x.id===cid)||{};
   if(what==='names') return ccNames(c); if(what==='temperature') return {temperature:ctTemp(c)}; if(what==='how_met') return {how:c.how_met??null,on:c.met_on??null,note:c.how_met_note??null};
   if(what==='consent') return {state:c.marketing_consent||'unknown',how:c.consent_source??null,at:c.consent_at??null}; if(what==='notes') return {notes:c.notes??null}; if(what==='want') return ccWant(target);
   if(/^method/.test(what)) return ccRow(CM().find(m=>m.id===target&&m.contact_id===cid));
-  if(/^tag/.test(what)){ const t=(DB.crm_contact_tags||[]).some(x=>x.contact_id===cid&&x.tag_id===target)?LCT().find(x=>x.id===target):null; return t?{tag_id:t.id,name:t.name}:{}; }   // 080
-  if(what==='picture') return {card_doc_id:c.card_doc_id??null};   // 080
+  if(/^tag/.test(what)){ const t=(DB.crm_contact_tags||[]).some(x=>x.contact_id===cid&&x.tag_id===target)?LCT().find(x=>x.id===target):null; return t?{tag_id:t.id,name:t.name}:{}; }   // 081
+  if(what==='picture') return {card_doc_id:c.card_doc_id??null};   // 081
   if(/^(owns|interest)/.test(what)){ const x=CPL().find(y=>y.id===target); return x&&x.contact_id===cid?ccOwn(x.id):{}; }
   return ccRow(CRR().find(r=>r.id===target&&(r.from_contact_id===cid||r.to_contact_id===cid))); }
 function ccFits(ch){ const s=ccState(ch.contact_id,ch.what,ch.target)||{}, a=ch.after||{}, has=Object.keys(s).length>0;
@@ -886,9 +886,9 @@ function ccCanUndo(id){ if(!ccOpen(id)) return false; const ch=CCH().find(x=>x.i
   if(['method_edit','method_remove'].includes(ch.what)&&b.kind==='email'&&String(b.value||'').trim().toLowerCase()!==String(a.value||'').trim().toLowerCase()&&ccEmailHolder(ch.contact_id,b.value)) return false;
   if(ch.what==='names'&&b.legal==null&&a.legal!=null&&ccLegalOnFile(ch.contact_id,ch.copies)) return false;
   if(ch.what==='around_remove'&&CT().some(o=>o.archived_at&&o.id!==ch.contact_id&&(o.id===b.from_contact_id||o.id===b.to_contact_id))) return false;
-  if(ch.what==='tag_remove'&&!LCT().some(t=>t.id===ch.target)) return false;   // 080
-  if(ch.what==='interest_remove'&&(!PT().some(p=>p.id===b.property_id)||propRemoved(b.property_id)||CPL().some(y=>y.contact_id===ch.contact_id&&y.property_id===b.property_id&&y.role===b.role))) return false;   // 080
-  if(ch.what==='picture'&&b.card_doc_id&&!lcCardFits(ch.contact_id,b.card_doc_id)) return false;   // 080
+  if(ch.what==='tag_remove'&&!LCT().some(t=>t.id===ch.target)) return false;   // 081
+  if(ch.what==='interest_remove'&&(!PT().some(p=>p.id===b.property_id)||propRemoved(b.property_id)||CPL().some(y=>y.contact_id===ch.contact_id&&y.property_id===b.property_id&&y.role===b.role))) return false;   // 081
+  if(ch.what==='picture'&&b.card_doc_id&&!lcCardFits(ch.contact_id,b.card_doc_id)) return false;   // 081
   return true; }
 // agent_contact_save: name, notes and want as before; names, temperature, how_met and consent new; each change kept
 function ccContactSave(a,me){ const c=CT().find(x=>x.id===a.p_contact&&!x.archived_at); if(!c) throw new Error('Person not found'); let p=a.p;
@@ -1019,7 +1019,7 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
     if(!Object.keys(b).length){ if(!lk||lk.source!=='relab_tim') throw new Error('This link came from a property file or a lead, so it stays'); DB.crm_property_links=CPL().filter(x=>x!==lk); }
     else if(lk) Object.assign(lk,{is_current:b.is_current,started_on:b.started_on??null,ended_on:b.ended_on??null,notes:b.notes??null,updated_at:now()}); }
   else if(ch.what==='owns_remove'){ if(CPL().some(y=>y.id===ch.target||(y.contact_id===c.id&&y.property_id===b.property_id&&y.role===b.role))) throw new Error('They already have this'); if(propRemoved(b.property_id)) throw new Error('That address is a property file in Removed'); CPL().push(Object.assign(ccRow(b),{updated_at:now()})); }
-  // 080: tags, interest and their picture
+  // 081: tags, interest and their picture
   else if(ch.what==='tag_add') DB.crm_contact_tags=(DB.crm_contact_tags||[]).filter(x=>!(x.contact_id===c.id&&x.tag_id===ch.target));
   else if(ch.what==='tag_remove'){ if(!LCT().some(t=>t.id===ch.target)) throw new Error('That tag is not there now'); (DB.crm_contact_tags||=[]).push({contact_id:c.id,tag_id:ch.target,created_at:now()}); }
   else if(ch.what==='interest_add'){ if(!Object.keys(b).length) DB.crm_property_links=CPL().filter(x=>!(x.id===ch.target&&x.contact_id===c.id&&LC_HOW[x.role])); else { const lk=CPL().find(x=>x.id===ch.target&&x.contact_id===c.id&&LC_HOW[x.role]); if(lk) Object.assign(lk,{started_on:b.started_on??null,ended_on:b.ended_on??null,is_current:b.is_current,updated_at:now()}); } }
@@ -1031,7 +1031,7 @@ function ccChangeUndo(a,me){ const ch=CCH().find(x=>x.id===a.p_change); if(!ch) 
     if(CRR().some(y=>y.id===ch.target||(y.relationship===b.relationship&&((y.from_contact_id===b.from_contact_id&&y.to_contact_id===b.to_contact_id)||(y.from_contact_id===b.to_contact_id&&y.to_contact_id===b.from_contact_id))))) throw new Error('Already there'); CRR().push(ccRow(b)); }
   const nid=ccPut(c.id,ch.what,ch.target,'Undid: '+ch.label,s0||{},ccState(c.id,ch.what,ch.target)||{},back,ch.id,me.email);
   return {ok:true,id:nid,copied_back:[...new Set(back.map(e=>e.address))]}; }
-// ── 080: Leads and People as picture tiles (mirrors migrations/080_leads_cards.sql) ──
+// ── 081: Leads and People as picture tiles (mirrors migrations/081_leads_cards.sql) ──
 const LCT=()=>(DB.crm_tags||=[]), LC_HOW={enquirer:'enquired',open_home_attendee:'open_home',viewing:'viewing'}, LC_ROLE={enquired:'enquirer',open_home:'open_home_attendee',viewing:'viewing'};
 const lcFold=t=>String(t||'').replace(/[\s\u0085]+/g,' ').trim().toLowerCase();   // every Unicode space is one (crm_tag_clean)
 const lcSource=v=>{ v=String(v??'').trim()||null; if(v&&!(v in CC_HOW)) throw new Error('Choose where it came from'); return v; };
@@ -1148,7 +1148,7 @@ function leadPersonJoin(lid,dup,to){ if(!lid||!dup||!to||dup===to) return; const
   // 063: their photos and documents come across too (the records; where each file is kept never changes)
   PERSON_JOIN=true; try { (DB.property_documents||[]).filter(x=>x.contact_id===dup).forEach(x=>pdUpdate(x,{contact_id:to})); } finally { PERSON_JOIN=false; }
   D.custom=Object.assign({},D.custom||{},{joined_to:to}); }
-// 080 (person_join_carry): "Same person", whatever raised the question, when the duplicate is about to be archived: tags, interests (the later
+// 081 (person_join_carry): "Same person", whatever raised the question, when the duplicate is about to be archived: tags, interests (the later
 // date for the same how and home) and the picked picture, only when the kept person has none and the photo is filed with them now
 function personJoinCarry(dup,to){ if(!dup||!to||dup===to) return; const D=CT().find(c=>c.id===dup)||{}, T=CT().find(c=>c.id===to); if(!T) return; const X=(DB.crm_contact_tags||=[]);
   X.filter(x=>x.contact_id===dup).forEach(x=>{ if(!X.some(y=>y.contact_id===to&&y.tag_id===x.tag_id)) X.push({contact_id:to,tag_id:x.tag_id,created_at:now()}); });
@@ -1175,7 +1175,7 @@ function leadRpc(name,a,me){
     if(!cid0&&!pl&&!ad&&!p.property_id&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
     const link=lTxt(p,'link',1000); if(link&&!/^https?:\/\//i.test(link)) return bad('A link starts with https://');
     if(!cid0&&!pl&&!ad&&!p.property_id&&!String(p.social||'').trim()&&!lTxt(p,'notes',20000)&&!lTxt(p,'said',4000)&&!lTxt(p,'link',1000)&&!String(p.name||'').trim()&&!String(p.email||'').trim()&&!String(p.phone||'').trim()) return bad('Add a place, a name, a link or a line of notes');
-    const newSource=lcSource(p.source), newSigns=lcSigns(p.signs);   // 080
+    const newSource=lcSource(p.source), newSigns=lcSigns(p.signs);   // 081
     let pid=null, made=false, matched=false;
     if(k==='seller'){ if(p.property_id){ if(!PT().some(x=>x.id===p.property_id)) return bad('Property not found'); if(propRemoved(p.property_id)) return bad('This property file is in Removed. Bring it back first'); pid=p.property_id; matched=true; }
       else { // the same matching as the later save: exact is that record; written another way, refused until chosen or "different"
@@ -1195,7 +1195,7 @@ function leadRpc(name,a,me){
     save(); return ok({id:l.id,property_id:pid,matched,made,person,file:!!pid&&!(PT().find(x=>x.id===pid)||{}).profile_only}); }
   if(name==='agent_lead_person'){ const r=leadRpcSync(name,a,me); return r.error?bad(r.error):(save(),ok(r.data)); }
   if(name==='agent_lead_save'){ const l=L(a.p_id), p=a.p||{};
-    const sv80=Object.assign({},'source' in p?{source:lcSource(p.source)}:{},'signs' in p?{signs:lcSigns(p.signs)}:{}); Object.assign(l,sv80);   // 080
+    const sv80=Object.assign({},'source' in p?{source:lcSource(p.source)}:{},'signs' in p?{signs:lcSigns(p.signs)}:{}); Object.assign(l,sv80);   // 081
     ['place','came_from','link','told_by','said','notes'].forEach(k=>{ if(k in p) l[k]=lTxt(p,k,{place:300,came_from:200,link:1000,told_by:200,said:4000,notes:20000}[k]); });
     if('link' in p&&l.link&&!/^https?:\/\//i.test(l.link)) return bad('A link starts with https://');
     if('address' in p){ if(!l.property_id) return bad('A buyer lead has no property address'); const pr=PT().find(x=>x.id===l.property_id); if(!pr.profile_only) return bad('This property is a file now. Change its address on the property file');
@@ -1212,7 +1212,7 @@ function leadRpc(name,a,me){
   if(name==='agent_contact_owns') return ccTx(()=>ccContactOwns(a,me));
   if(name==='agent_person_around') return ccTx(()=>ccPersonAround(a,me));
   if(name==='agent_person_change_undo') return ccTx(()=>ccChangeUndo(a,me));
-  // 080
+  // 081
   if(name==='agent_person_tag') return ccTx(()=>lcPersonTag(a,me));
   if(name==='agent_person_interest') return ccTx(()=>lcInterest(a,me));
   if(name==='agent_person_card') return ccTx(()=>lcPersonCard(a,me));
@@ -1294,7 +1294,7 @@ function leadRpc(name,a,me){
     if(!l.place||l.place===old.address) l.place=String(tg.address).slice(0,300); l.property_id=tg.id; l.updated_at=now();
     const rows=LPP().filter(x=>x.lead_id===l.id).map(x=>x.id); PLK().filter(x=>x.property_id===old.id&&((x.source==='lead'&&x.source_id===l.id)||(x.source==='lead_person'&&rows.includes(x.source_id)))).forEach(x=>{ x.property_id=tg.id; });
     CPL().filter(o=>o.property_id===old.id&&o.role==='owner'&&o.is_current&&o.source==='lead').forEach(o=>ownerLinkLead(o.contact_id,tg.id)); CPL().filter(o=>o.property_id===old.id&&o.source==='lead').forEach(o=>{ o.is_current=false; o.ended_on=o.ended_on||now().slice(0,10); });
-    // 080: whoever was interested in the old place was interested in this one, the later date kept
+    // 081: whoever was interested in the old place was interested in this one, the later date kept
     CPL().filter(o=>o.property_id===old.id&&o.is_current&&LC_HOW[o.role]).forEach(o=>{ const y=CPL().find(z=>z.contact_id===o.contact_id&&z.property_id===tg.id&&z.role===o.role); if(!y) CPL().push(Object.assign({},o,{id:uid(),property_id:tg.id})); else Object.assign(y,{is_current:true,ended_on:null,started_on:(y.started_on||'')>(o.started_on||'')?y.started_on:o.started_on}); o.is_current=false; o.ended_on=o.ended_on||now().slice(0,10); });
     CTK().filter(x=>x.lead_id===l.id&&x.property_id===old.id).forEach(x=>{ x.property_id=tg.id; }); CCL().filter(x=>x.lead_id===l.id&&x.property_id===old.id).forEach(x=>{ x.property_id=tg.id; });
     const k0=slPropKey(old.address), k1=slPropKey(tg.address); if(k0&&k1&&k0!==k1) PNT().filter(n=>n.lead_id===l.id&&n.prop_key===k0).forEach(n=>{ n.prop_key=k1; n.updated_at=now(); });
@@ -1325,7 +1325,7 @@ function leadRpc(name,a,me){
     const n={id:uid(),prop_key:k,body:b.trim(),audience:'private',created_by:me.email,created_at:stamp(),updated_at:now(),removed_at:null,lead_id:l.id}; PNT().push(n); save(); return ok({id:n.id,body:n.body,created_at:n.created_at}); }
   if(name==='agent_leads') return ok(LD().slice().sort((x,y)=>x.created_at<y.created_at?1:-1).map(l=>{ const p=PT().find(x=>x.id===l.property_id), c=CT().find(x=>x.id===l.contact_id), t=CTK().find(x=>x.lead_id===l.id&&!x.done_at);
     return Object.assign(lcTile(l),{id:l.id,kind:l.kind,status:l.status,place:l.place,property_id:l.property_id,address:p?p.address:null,profile_only:p?!!p.profile_only:null,contact_id:l.contact_id,name:c?ctName(c):null,connected_at:l.connected_at,lockedon_added_at:l.lockedon_added_at,became_file_at:l.became_file_at,closed_at:l.closed_at,closed_reason:l.closed_reason,created_at:l.created_at,updated_at:l.updated_at,step:t?{id:t.id,title:t.title,due_at:t.due_at}:null,
-      relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null,came_from:l.came_from||''}); }));   // 080: lcTile; 061; 063: card_doc_id while the pick still fits (lead_card_doc); 068: came_from
+      relationship:c?ctRel(c):null,people:leadPeopleJson(l.id),doubts:leadDoubtsJson(l.id),card_doc_id:l.card_doc_id&&leadCardFits(l,l.card_doc_id)?l.card_doc_id:null,came_from:l.came_from||''}); }));   // 081: lcTile; 061; 063: card_doc_id while the pick still fits (lead_card_doc); 068: came_from
   // 068 agent_report_signups: the Dunedin Sales Report sign-ups behind a lead (report_signups, written only by the sales-report door), oldest first
   if(name==='agent_report_signups') return ok((DB.report_signups||[]).filter(s=>s.lead_id===a.p_lead).sort((x,y)=>x.created_at<y.created_at?-1:1).map(s=>({id:s.id,first_name:s.first_name,last_name:s.last_name,email:s.email,mobile:s.mobile,mainly:s.mainly||null,
     wants_update:!!s.wants_update,consent:!!s.consent,consent_at:s.consent_at||null,consent_words:s.consent_words||null,via:s.via,way_in:s.way_in||'report',tag:s.tag||'',created_at:s.created_at,opened_at:s.opened_at||null,last_opened_at:s.last_opened_at||null,open_count:s.open_count||0,
@@ -1446,7 +1446,7 @@ function leadRpc(name,a,me){
       typed_name:(()=>{ const s=(DB.report_signups||[]).filter(x=>x.contact_id===c.id).sort((x,y)=>(x.created_at||'')<(y.created_at||'')?1:-1)[0]; return s&&s.first_name!=null&&s.last_name!=null?((s.first_name+' '+s.last_name).trim()||null):null; })(),
       changes:CCH().filter(x=>x.contact_id===c.id).sort((x,y)=>x.at<y.at?1:-1).slice(0,50).map(x=>({id:x.id,at:x.at,by:x.by,what:x.what,label:x.label,undo_of:x.undo_of,undone:CCH().some(u=>u.undo_of===x.id),can_undo:ccCanUndo(x.id)})),
       changes_total:CCH().filter(x=>x.contact_id===c.id).length,
-      tags:lcTags([c.id]),interests:lcInterests(c.id),card_doc_id:lcCard(c.id)})); }   // 080
+      tags:lcTags([c.id]),interests:lcInterests(c.id),card_doc_id:lcCard(c.id)})); }   // 081
   // People adds only people who came through a lead and are now contacts (P4 brings the rest)
   if(name==='agent_people') return ok(CT().filter(c=>!c.archived_at&&ctRel(c)!=='lead'&&(c.lead_source==='lead'||LD().some(l=>l.contact_id===c.id)||CPL().some(x=>x.contact_id===c.id&&x.source==='lead'))&&!(PLK().some(x=>x.contact_id===c.id)&&!PLK().some(x=>x.contact_id===c.id&&(!x.property_id||!propRemoved(x.property_id)))))
     .sort((x,y)=>ctName(x).toLowerCase()<ctName(y).toLowerCase()?-1:1).map(c=>({id:c.id,name:ctName(c),legal_name:c.legal_name||null,preferred_name:c.preferred_name||null,relationship:ctRel(c),temperature:ctTemp(c)})));
@@ -1469,7 +1469,7 @@ function leadRpcSync(name,a,me){ try{
     if(!nm&&!em){ const c={id:uid(),kind:'person',display_name:'',legal_name:null,preferred_name:null,lead_source:'lead',marketing_consent:'unknown',status:'active',aml_status:'none',relationship:'lead',temperature:'dormant',created_at:stamp(),updated_at:now()}; CT().push(c); cid=c.id; mb='new'; }   // "Name not known", never named after the number
     else { const f=personFind(nm,null,em,l.property_id,true,'lead'); if(!f) return {error:'Add a name or an email'}; cid=f.id; mb=f.by; dbt=f.doubt||null; var dcx=f.dc||null;
       if(mb==='new'){ const c=CT().find(x=>x.id===cid); c.relationship='lead'; c.temperature='dormant'; if(!nm) c.display_name=''; } } }
-  if(mb==='new'&&['main','owner'].includes(as)&&l.source){ const c=CT().find(x=>x.id===cid); if(!c.how_met) c.how_met=l.source; }   // 080: someone new was met the way the lead came in
+  if(mb==='new'&&['main','owner'].includes(as)&&l.source){ const c=CT().find(x=>x.id===cid); if(!c.how_met) c.how_met=l.source; }   // 081: someone new was met the way the lead came in
   const fnd=CM().filter(x=>x.contact_id===cid&&x.got==='found').map(x=>x.id); let kf=false;
   if(em) kf=fnd.includes(leadMethod(cid,'email',em,null,p.email_got||'given',p.email_where,null))||kf;
   if(ph) kf=fnd.includes(leadMethod(cid,'phone',ph,null,p.phone_got||'given',p.phone_where,null))||kf;
@@ -1584,7 +1584,7 @@ function appraisalRpc(name,a,me){ if(offline()) return bad('Failed to fetch');
 // localStorage mockLw3cCalls: every 034 function call, for the tests. mockSendFlag = '1' stands for phase E's send function (it
 // alone may set 'sent'). Photos: bucket 'appraisal-media', kept in DB.storage_objects with the bucket named, as storage.objects.
 const LW3C_TABLES=['header_clips','appraisal_comps','appraisal_media','suburb_groups','market_months','market_sales','appraisal_reports','appraisal_buyer_checks','appraisal_assets','appraisal_drafts','tim_reviews',
-  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes'];   // 067: Tim reads; only the functions write   // 054: Tim reads; only the functions write   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
+  'appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes','copy_alerts'];   // 081: Tim reads; only the functions write   // 067: Tim reads; only the functions write   // 054: Tim reads; only the functions write   // 051: Tim reads; only the functions write   // 050: Tim reads; only the functions write   // 049: what a vendor opened (Tim reads; only the function writes)   // 037: Tim reads; only the functions write; vendors none   // 035: reports and buyer checks (Tim reads; only the functions write); 036: assets (Tim adds, reads, removes; never updates), drafts and reviews (Tim reads; only the functions write)
 const AVB='appraisal-video', AV_MIME=['video/mp4','video/webm','video/quicktime'];
 const AMB='appraisal-media', AM_MIME=['image/jpeg','image/png','image/webp'];
 const SENT_MSG='This appraisal has been sent, and a sent copy never changes';
@@ -1613,7 +1613,7 @@ function lw3cTable(table,op,payload,rows,single){
   // the API's row limit (max rows, 1,000 on the project; localStorage mockRowCap sets a smaller one for a test): a read of
   // market_sales gives back at most that many rows, with no error, as PostgREST does
   if(op==='select'&&table==='market_sales'&&!single){ const cap=+localStorage.getItem('mockRowCap')||1000; if(rows.length>cap) return {data:JSON.parse(JSON.stringify(rows.slice(0,cap))),error:null}; }
-  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
+  if(['appraisal_reports','appraisal_buyer_checks','appraisal_drafts','tim_reviews','appraisal_snapshots','appraisal_versions','appraisal_mail','appraisal_events','appraisal_vendor_plans','appraisal_doc_opens','appraisal_priorities','std_documents','std_document_versions','appraisal_doc_mail','sale_corrections','property_notes','storage_alerts','storage_watch_settings','sale_removals','for_sale_homes','copy_alerts'].includes(table)&&op!=='select') throw new Error('permission denied for table '+table);   // 035, 036: written only by doc-prefill or the agent functions
   // 036 guard_appraisal_asset: in its own appraisal's folder for its role, in storage in the right bucket (type and size from storage),
   // a photo or a video up to 150 MB, a video's still frame a photo in the same folder; never updated; nothing once sent
   if(table==='appraisal_assets'){
@@ -2457,7 +2457,7 @@ function slrRpc(name,a,who){ const C=x=>JSON.parse(JSON.stringify(x));
     const ff=fin.map(r=>r.finished_at).sort()[0]||null;
     return C({last,open,failed,closed,first_finished_at:ff}); }
   throw new Error('unknown'); }
-const SL_RPCS=['agent_sales_removed','agent_sale_restore','agent_sales_medians','agent_sale_past_year','agent_sales_import','agent_sales_library','agent_sale_get','agent_sale_correct','agent_property_note_add','agent_property_note_set','agent_property_note_remove','agent_comp_from_sale','agent_storage_watch','agent_storage_alert_seen','agent_storage_settings_save'].concat(SLR_RPCS);
+const SL_RPCS=['agent_sales_removed','agent_sale_restore','agent_sales_medians','agent_sale_past_year','agent_sales_import','agent_sales_library','agent_sale_get','agent_sale_correct','agent_property_note_add','agent_property_note_set','agent_property_note_remove','agent_comp_from_sale','agent_storage_watch','agent_storage_alert_seen','agent_storage_settings_save','agent_copy_alert_seen'].concat(SLR_RPCS);
 function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) return bad('Agent only');
   const who=me.email;
   if(name==='agent_sales_import'){ const B=a.p_batch; if(!B||typeof B!=='object'||Array.isArray(B)||B.format!=='mre.sales/1') return bad("That isn't a sales batch (format mre.sales/1)"); if(!Array.isArray(B.sales)) return bad('The batch has no list of sales'); if(B.sales.length>5000) return bad('At most 5,000 sales in one batch');
@@ -2513,6 +2513,7 @@ function slRpc(name,a,me){ if(offline()) return netFail(); if(!isAgentMe()) retu
     slCompHook(n,null); SLCP().push(n); save(); return ok({id:n.id,appraisal_id:av.id,sale_id:x.id,position:pos}); }
   if(name==='agent_storage_watch'){ slWatchCheck(); return ok(Object.assign(slUsage(),{alerts:(DB.storage_alerts||[]).filter(x=>!x.seen_at).map(x=>({id:x.id,kind:x.kind,used:x.used_bytes,limit:x.limit_bytes,pct:x.pct,raised_at:x.raised_at}))})); }
   if(name==='agent_storage_alert_seen'){ const x=(DB.storage_alerts||[]).find(y=>y.id===a.p_id&&!y.seen_at); if(!x) return bad('That alert is already done'); x.seen_at=now(); x.seen_by=who; save(); return ok({id:x.id,seen_at:x.seen_at}); }
+  if(name==='agent_copy_alert_seen'){ const x=(DB.copy_alerts||[]).find(y=>y.id===a.p_id&&!y.seen_at); if(!x) return bad('That alert is already done'); x.seen_at=now(); x.seen_by=who; save(); return ok(null); }   // 081
   if(name==='agent_storage_settings_save'){ const st=SWS(); if(a.p_db_gb!=null&&!(a.p_db_gb>0)) return bad('The database limit must be more than 0 GB'); if(a.p_storage_gb!=null&&!(a.p_storage_gb>0)) return bad('The file storage limit must be more than 0 GB'); if(a.p_alert_pct!=null&&!(a.p_alert_pct>=1&&a.p_alert_pct<=100)) return bad('The alert level must be 1 to 100 per cent');
     if(a.p_plan) st.plan=String(a.p_plan).trim(); if(a.p_db_gb!=null) st.db_limit_bytes=Math.round(a.p_db_gb*1073741824); if(a.p_storage_gb!=null) st.storage_limit_bytes=Math.round(a.p_storage_gb*1073741824); if(a.p_alert_pct!=null) st.alert_pct=a.p_alert_pct;
     if(a.p_plan!=null||a.p_db_gb!=null||a.p_storage_gb!=null) st.note='Set by you.'; st.updated_at=now(); st.updated_by=who; save(); return slRpc('agent_storage_watch',{},me); }

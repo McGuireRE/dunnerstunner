@@ -1,7 +1,7 @@
-// Leads and People as picture tiles (080; Tim, 22 December 2026: "Storyboard nailed it"): the one source list, the signs, what a search and
+// Leads and People as picture tiles (081; Tim, 22 December 2026: "Storyboard nailed it"): the one source list, the signs, what a search and
 // the filters keep, the order, one tile per person, and the source suggested from a note. Rules only: no page, no database, no storage.
 // Pages: viewLeads, viewLeadNew, viewLead, viewPortalPeople and the person page in app.js. The keys are the database's own
-// (crm_sources, lead_sign_keys in migrations/080_leads_cards.sql).
+// (crm_sources, lead_sign_keys in migrations/081_leads_cards.sql).
 (function () {
   const SOURCES = [['spotted', 'Spotted it'], ['letter', 'Golden Letters'], ['door_knocking', 'Door knocking'], ['event', 'Event'], ['community_group', 'Community group'], ['referral', 'Referral'],
     ['relationship', 'Relationship'], ['online', 'Online'], ['sales_report', 'Sales report'], ['phone', 'Phoned in'], ['open_home', 'Open home'], ['other', 'Other']];
@@ -89,7 +89,7 @@
     if (!addedIn(p.created_at, st, ctx.now) || !anyOf(st.tags, (p.tags || []).map(t => t.name)) || !homeIs(st.home, p.interests)) return false;
     if (st.suburb && !(ctx.suburbs && ctx.suburbs(p).includes(st.suburb))) return false;
     return findIn(ctx.q, p.find || String(p.name || '').toLowerCase()); }
-  // everyone on People, each once: the person records (agent_people_cards, or before 080 the plain list), and the names on property files.
+  // everyone on People, each once: the person records (agent_people_cards, or before 081 the plain list), and the names on property files.
   // files: [{ contact_id, name, pref, role, property_id, address }]. A name with no person record is its own tile, once however many files
   function peopleAll(cards, files) { const by = new Map(), out = cards.map(c => { const p = Object.assign({ tags: [], interests: [], leads: [] }, c, { homes: (c.homes || []).slice(), pref: '' }); by.set(p.id, p); return p; });
     const low = v => String(v || '').replace(/\s+/g, ' ').trim().toLowerCase();

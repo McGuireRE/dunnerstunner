@@ -142,13 +142,13 @@ const seed0 = seed; const seedAll = () => { const s = seed0(); more.forEach(x =>
   out.chips = await p.$$eval('[data-ldtab]', l => l.map(b => b.textContent.replace(/\s+/g, ' ').trim()));
   out.cards = await p.$$eval('#ldRows > li.ld-card', l => l.map(x => x.textContent.replace(/\s+/g, ' ').trim()));
   const maryCard = await txt(`#ldRows li[data-person="${mary}"]`), nedCard = await txt(`#ldRows li[data-person="${ned}"]`);
-  expect(JSON.stringify(out.chips) === JSON.stringify(['Selling 2', 'Buying 1']), 'chips Selling, Buying counted in people (080: All is on the source row): ' + JSON.stringify(out.chips));
+  expect(JSON.stringify(out.chips) === JSON.stringify(['Selling 2', 'Buying 1']), 'chips Selling, Buying counted in people (081: All is on the source row): ' + JSON.stringify(out.chips));
   expect(/Mary Sample/.test(maryCard) && /Connected/.test(maryCard) && /2 goals/.test(maryCard) && /Buy/.test(maryCard) && /Mosgiel, 3 bedrooms or more/.test(maryCard) && /A third place, address to find/.test(maryCard) && !/12 Sample Road/.test(maryCard), 'Mary\'s card: Connected, 2 goals, her own goals inside: ' + maryCard);
   expect(/12 Sample Road/.test(nedCard) && /With Mary Sample and Dev Builder · 2 of 3 connected/.test(nedCard) && !/goals/.test(nedCard), 'the shared goal shows once, under Ned (connect first), "With Mary Sample and Dev Builder": ' + nedCard);
   expect(/Send her new listings/.test(maryCard) && !!(await p.$(`#ldRows li[data-lead="${gBuy.id}"] .ld-step.due`)), 'the next step under the goal, due in the accent colour');
   await p.click('[data-ldtab="buyer"]'); await wait(400);
   expect((await p.$$('#ldRows > li.ld-card')).length === 1 && !/A third place/.test(await txt('#ldRows')), 'Buying shows only buy goals');
-  await p.click('[data-ldtab="buyer"]'); await wait(300);   // 080: the choice is kept on the phone
+  await p.click('[data-ldtab="buyer"]'); await wait(300);   // 081: the choice is kept on the phone
   await go('', 1200); out.needs = await txt('#pNeeds');
   expect(/Send her new listings/.test(out.needs), 'Home\'s Needs you still lists each due step by itself: ' + out.needs);
   expect(!(await side()), 'Home: no sideways scroll');

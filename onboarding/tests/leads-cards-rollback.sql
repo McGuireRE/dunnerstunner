@@ -1,4 +1,4 @@
--- Rollback test for migration 080 (Leads and People as picture tiles: sources, signs, tags, interest, a person's picture).
+-- Rollback test for migration 081 (Leads and People as picture tiles: sources, signs, tags, interest, a person's picture).
 -- Run with onboarding/tests/leads-cards-rollback.js, which puts the whole migration inside the block, so one statement applies it, runs
 -- the checks and then raises, which undoes it all. Nothing is kept: no column, check, index, function or row.
 -- Each check ends "true" when it is right; "false", or words in CAPITALS, mean something was wrong; the first line counts them.
@@ -6,7 +6,7 @@
 -- builder) as well as on the local stand-in. It only reads what is already there (to show nothing stored changes) and writes invented
 -- rows of its own inside the block (names Rbsomething, emails at example.com, addresses "900n Rbtile Street, Rbvale", numbers 021 000
 -- 00xx), all undone by the final raise. Nothing is emailed or texted. It prints true or false only: never a name, number, address or
--- email from a real row. Applying 080 inside it takes the locks of leads, crm_contacts and crm_property_links (columns and checks), so on
+-- email from a real row. Applying 081 inside it takes the locks of leads, crm_contacts and crm_property_links (columns and checks), so on
 -- live it is run at a quiet time.
 do $t$
 declare out text := ''; j jsonb; j2 jsonb; ok boolean; x text; y text; n int; fnn text; b0 text;
@@ -24,14 +24,14 @@ begin
   if md5(pg_get_functiondef('public.guard_signed_agreement'::regproc)) is distinct from '760e3d102c39745128881f89f0bf8534' then
     raise exception 'STOPPED: the signing guard is not the one expected (md5 %), so nothing was run', md5(pg_get_functiondef('public.guard_signed_agreement'::regproc));
   end if;
-  if to_regclass('public.crm_contact_changes') is null or to_regclass('public.for_sale_homes') is null then raise exception 'STOPPED: 067 or 072 is not here, so 080 was not run'; end if;
-  if to_regprocedure('public.crm_sources()') is not null then raise exception 'STOPPED: 080 is already applied here'; end if;
+  if to_regclass('public.crm_contact_changes') is null or to_regclass('public.for_sale_homes') is null then raise exception 'STOPPED: 067 or 072 is not here, so 081 was not run'; end if;
+  if to_regprocedure('public.crm_sources()') is not null then raise exception 'STOPPED: 081 is already applied here'; end if;
 
-  -- ── before 080 ──
+  -- ── before 081 ──
   for fnn in select jsonb_object_keys(was) loop
     select p.prosrc, coalesce(p.proacl::text, '') into b0, x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = fnn;
     acl_before := acl_before || jsonb_build_object(fnn, x);
-    if md5(b0) is distinct from was->>fnn then out := out || upper(fnn) || ' HERE IS NOT THE LIVE BODY 080 WAS WRITTEN FROM; '; end if;
+    if md5(b0) is distinct from was->>fnn then out := out || upper(fnn) || ' HERE IS NOT THE LIVE BODY 081 WAS WRITTEN FROM; '; end if;
   end loop;
   select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into fns_before from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not p.proname = any (replaced);
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || ':' || md5(pg_get_functiondef(tgfoid)), ',' order by tgrelid::regclass::text, tgname) into trg_before from pg_trigger where not tgisinternal;
@@ -44,7 +44,7 @@ begin
 
   execute $mig$__MIGRATION__$mig$;
 
-  -- ── applying 080 changes nothing stored, and no other function, trigger or policy ──
+  -- ── applying 081 changes nothing stored, and no other function, trigger or policy ──
   select md5(coalesce(string_agg((to_jsonb(q) - 'source' - 'signs')::text, '|' order by q.id), '')) into x from public.leads q;
   out := out || 'no lead changed: ' || (x = leads_before) || '; ';
   out := out || 'every lead has no source and no signs yet: ' || (not exists (select 1 from public.leads where source is not null or signs <> '{}')) || '; ';
@@ -54,7 +54,7 @@ begin
   out := out || 'no link to a home changed: ' || (x = links_before) || '; ';
   select string_agg(p.proname || ':' || md5(pg_get_functiondef(p.oid)), ',' order by p.oid) into x from pg_proc p where p.pronamespace = 'public'::regnamespace and p.prokind = 'f' and not p.proname = any (replaced || tims || lists || inner_);
   out := out || 'no other function changed: ' || (x = fns_before) || '; ';
-  out := out || 'the functions 080 makes are the ones named, none here before: ' || ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || lists || inner_)) = cardinality(tims || lists || inner_)
+  out := out || 'the functions 081 makes are the ones named, none here before: ' || ((select count(*) from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (tims || lists || inner_)) = cardinality(tims || lists || inner_)
     and not exists (select 1 from unnest(string_to_array(fns_before, ',')) f where split_part(f, ':', 1) = any (tims || lists || inner_))) || '; ';
   select string_agg(tgrelid::regclass::text || '.' || tgname || ':' || md5(pg_get_triggerdef(oid)) || ':' || md5(pg_get_functiondef(tgfoid)), ',' order by tgrelid::regclass::text, tgname) into x from pg_trigger where not tgisinternal;
   out := out || 'no trigger changed, the signed-record guards among them: ' || (x = trg_before) || '; ';

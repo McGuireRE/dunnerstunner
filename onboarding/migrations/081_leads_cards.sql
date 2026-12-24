@@ -1,4 +1,4 @@
--- 080: Leads and People as picture tiles (onboarding/PIPELINE-PLAN.md, part A1): sources, signs, tags, interest, a person's picture.
+-- 081: Leads and People as picture tiles (onboarding/PIPELINE-PLAN.md, part A1): sources, signs, tags, interest, a person's picture.
 -- Tim, 22 December 2026: 7:24am "Yes to all. Storyboard nailed it"; 10:09am "9 yes 10 yes 11 yes 12 yes 13 ok 14 ok"; the go-ahead to
 -- build, 25 December 2026, 7:45am. Written and tested on the local stand-in only (tests/leads-cards-rollback.js); NOT applied.
 --
@@ -17,7 +17,7 @@
 --   person_join_carry       new, internal: "Same person" carries tags, interests and the picture to the person kept, whatever kind of question
 --                           it was. Called once, by agent_person_link_resolve; lead_person_join (063) is not replaced.
 --   crm_tag_clean           new: every kind of space in a tag is one ordinary space. crm_tag_fold is that in lower case.
--- Replaced from their LIVE definitions with only the lines marked 080 changed or added (same signature, security, search_path, grants);
+-- Replaced from their LIVE definitions with only the lines marked 081 changed or added (same signature, security, search_path, grants);
 -- md5 of each live body before:
 --   contact_how_word 9c57ca1b157e19de94d93156d25e34ac, agent_contact_save f53ede07cdf1be3649aadfabf574bc63, agent_lead_create
 --   c801a33c2398f894aaf899cf268d1eae, agent_lead_save e21127acedcc5f5e1b93acfd60c37bdd, agent_lead_person
@@ -44,13 +44,13 @@
 -- ── 1. One source list ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 do $$ begin
   if exists (select 1 from public.crm_contacts where how_met = 'letter') then
-    raise exception '080: someone already has how_met "letter" (it read "Letter"). Settle those first: it is about to read "Golden Letters"';
+    raise exception '081: someone already has how_met "letter" (it read "Letter"). Settle those first: it is about to read "Golden Letters"';
   end if;
 end $$;
 create function public.crm_sources() returns text[] language sql immutable set search_path = public as $$
   select array['spotted', 'letter', 'door_knocking', 'event', 'community_group', 'referral', 'relationship', 'online', 'sales_report', 'phone', 'open_home', 'other']
 $$;
-comment on function public.crm_sources() is '080: the one source list, for a lead''s source and a person''s "How you met". Words: contact_how_word, and SOURCES in onboarding/src/tiles-core.js.';
+comment on function public.crm_sources() is '081: the one source list, for a lead''s source and a person''s "How you met". Words: contact_how_word, and SOURCES in onboarding/src/tiles-core.js.';
 alter table public.crm_contacts drop constraint crm_contacts_how_met_check;
 alter table public.crm_contacts add constraint crm_contacts_how_met_check check (how_met is null or how_met = any (public.crm_sources()));
 
@@ -64,8 +64,8 @@ $$;
 alter table public.leads add column source text, add column signs text[] not null default '{}';
 alter table public.leads add constraint leads_source_check check (source is null or source = any (public.crm_sources()));
 alter table public.leads add constraint leads_signs_check check (public.lead_signs_ok(signs));
-comment on column public.leads.source is '080: how Tim found it (crm_sources); came_from stays beside it as his own words. Null reads as sales_report when came_from says the Dunedin sales report (lead_source_read).';
-comment on column public.leads.signs is '080: what tipped Tim off (lead_sign_keys), in the list''s order.';
+comment on column public.leads.source is '081: how Tim found it (crm_sources); came_from stays beside it as his own words. Null reads as sales_report when came_from says the Dunedin sales report (lead_source_read).';
+comment on column public.leads.signs is '081: what tipped Tim off (lead_sign_keys), in the list''s order.';
 -- as sent from the page: empty clears it, anything not on the list is refused
 create function public.lead_source_in(v text) returns text language plpgsql immutable set search_path = public as $$
 begin
@@ -96,7 +96,7 @@ create function public.crm_tag_fold(t text) returns text language sql immutable 
 $$;
 create unique index crm_tags_fold on public.crm_tags (public.crm_tag_fold(name));
 alter table public.crm_tags add constraint crm_tags_name_length check (length(btrim(name)) between 1 and 40);
-comment on index public.crm_tags_fold is '080: "Church", "church" and " Church " are one tag.';
+comment on index public.crm_tags_fold is '081: "Church", "church" and " Church " are one tag.';
 
 -- ── 4. Interested in: one more role ──────────────────────────────────────────────────────────────────────────────────────────────────
 alter table public.crm_property_links drop constraint crm_property_links_role_check;
@@ -105,7 +105,7 @@ alter table public.crm_property_links add constraint crm_property_links_role_che
 
 -- ── 5. A person's picture, and the changes kept ──────────────────────────────────────────────────────────────────────────────────────
 alter table public.crm_contacts add column card_doc_id uuid references public.property_documents(id) on delete set null;
-comment on column public.crm_contacts.card_doc_id is '080: the photo Tim picked as their picture (agent_person_card); read only while it is still a picture filed with them (person_card_doc).';
+comment on column public.crm_contacts.card_doc_id is '081: the photo Tim picked as their picture (agent_person_card); read only while it is still a picture filed with them (person_card_doc).';
 create index crm_contacts_card_doc on public.crm_contacts (card_doc_id) where card_doc_id is not null;
 alter table public.crm_contact_changes drop constraint crm_contact_changes_what_check;
 alter table public.crm_contact_changes add constraint crm_contact_changes_what_check check (what in ('names', 'temperature', 'how_met', 'consent', 'notes', 'want', 'method_add', 'method_edit',
@@ -167,7 +167,7 @@ CREATE OR REPLACE FUNCTION public.contact_how_word(h text)
  IMMUTABLE
  SET search_path TO 'public'
 AS $$
-  -- 080: the one source list's words (crm_sources)
+  -- 081: the one source list's words (crm_sources)
   select case h when 'spotted' then 'Spotted it' when 'letter' then 'Golden Letters' when 'door_knocking' then 'Door knocking' when 'event' then 'Event'
     when 'community_group' then 'Community group' when 'referral' then 'Referral' when 'relationship' then 'Relationship' when 'online' then 'Online'
     when 'sales_report' then 'Sales report' when 'phone' then 'Phoned in' when 'open_home' then 'Open home' when 'other' then 'Other' else 'Not noted' end
@@ -258,7 +258,7 @@ begin
     hx := p->'how_met';   -- 072
     if jsonb_typeof(hx) is distinct from 'object' then raise exception 'Nothing to save'; end if;   -- 072
     v := nullif(coalesce(hx->>'how', ''), ''); d := null;   -- 072
-    if v is not null and not v = any (public.crm_sources()) then raise exception 'Choose how you met'; end if;   -- 072, 080: the one source list
+    if v is not null and not v = any (public.crm_sources()) then raise exception 'Choose how you met'; end if;   -- 072, 081: the one source list
     if v is not null and coalesce(hx->>'on', '') <> '' then   -- 072
       if coalesce(hx->>'on', '') !~ '^\d{4}-\d{2}-\d{2}$' then raise exception 'Check the date'; end if;   -- 072
       begin d := (hx->>'on')::date; exception when others then raise exception 'Check the date'; end;   -- 072
@@ -349,9 +349,9 @@ begin
   else
     if ad <> '' and pl = '' then pl := left(ad, 300); end if;
   end if;
-  insert into public.leads (kind, place, property_id, came_from, link, told_by, said, notes, source, signs)   -- 080
+  insert into public.leads (kind, place, property_id, came_from, link, told_by, said, notes, source, signs)   -- 081
   values (k, left(pl, 300), pid, public.lead_text(p, 'came_from', 200), public.lead_text(p, 'link', 1000), public.lead_text(p, 'told_by', 200),
-          public.lead_text(p, 'said', 4000), public.lead_text(p, 'notes', 20000), public.lead_source_in(p->>'source'), public.lead_signs_in(p->'signs'))   -- 080
+          public.lead_text(p, 'said', 4000), public.lead_text(p, 'notes', 20000), public.lead_source_in(p->>'source'), public.lead_signs_in(p->'signs'))   -- 081
   returning id into lid;
   if ck is not null then update public.leads set client_key = ck where id = lid; end if;   -- 060
   -- Leads holds only what has no file yet: a lead at an address that is already a property file is "Now a property file" at once
@@ -394,8 +394,8 @@ begin
     told_by = case when p ? 'told_by' then public.lead_text(p, 'told_by', 200) else told_by end,
     said = case when p ? 'said' then public.lead_text(p, 'said', 4000) else said end,
     notes = case when p ? 'notes' then public.lead_text(p, 'notes', 20000) else notes end,
-    source = case when p ? 'source' then public.lead_source_in(p->>'source') else source end,   -- 080
-    signs = case when p ? 'signs' then public.lead_signs_in(p->'signs') else signs end   -- 080
+    source = case when p ? 'source' then public.lead_source_in(p->>'source') else source end,   -- 081
+    signs = case when p ? 'signs' then public.lead_signs_in(p->'signs') else signs end   -- 081
   where id = l.id;
   if p ? 'address' then
     if l.property_id is null then raise exception 'A buyer lead has no property address'; end if;
@@ -453,8 +453,8 @@ begin
       if mb = 'new' then update public.crm_contacts set relationship = 'lead', display_name = case when nm = '' then '' else display_name end where id = cid; end if;
     end if;
   end if;
-  -- 080: someone made new here, to connect with or as an owner, was met the way the lead came in; someone already on record never changes
-  if mb = 'new' and a in ('main', 'owner') and l.source is not null then update public.crm_contacts set how_met = l.source where id = cid and how_met is null; end if;   -- 080
+  -- 081: someone made new here, to connect with or as an owner, was met the way the lead came in; someone already on record never changes
+  if mb = 'new' and a in ('main', 'owner') and l.source is not null then update public.crm_contacts set how_met = l.source where id = cid and how_met is null; end if;   -- 081
   -- an avenue sent that the person already has marked found keeps that mark; the page says so
   fnd := array(select x.id from public.crm_contact_methods x where x.contact_id = cid and x.got = 'found');
   if em <> '' then kf := public.lead_method(cid, 'email', em, null, coalesce(p->>'email_got', 'given'), p->>'email_where', null) = any(fnd); end if;
@@ -517,7 +517,7 @@ begin
       || jsonb_build_object('relationship', c.relationship, 'people', public.lead_people_json(l.id), 'doubts', public.lead_doubts_json(l.id))
       || jsonb_build_object('card_doc_id', public.lead_card_doc(l.id))   -- 063: the picture Tim picked for the card, while it is still one of the goal's pictures
       || jsonb_build_object('came_from', l.came_from)   -- 068: where the lead came from (the sales report's leads say so on the list)
-      || public.lead_tile_json(l.id)   -- 080: source, signs, last touch, open tasks, the people's tags and interests, their picked picture and the search text
+      || public.lead_tile_json(l.id)   -- 081: source, signs, last touch, open tasks, the people's tags and interests, their picked picture and the search text
       order by l.created_at desc), '[]'::jsonb)
     from public.leads l left join public.properties p on p.id = l.property_id left join public.crm_contacts c on c.id = l.contact_id);
 end $$;
@@ -559,7 +559,7 @@ begin
         order by lp.connect_first desc, lp.created_at), '[]'::jsonb) from public.lead_people lp where lp.lead_id = l.id),
     'doubts', public.lead_doubts_json(l.id),
     'want', public.lead_want_json(l.id),
-    'source', public.lead_source_read(l.source, l.came_from));   -- 080: a sales report lead reads as one until Tim sets a source
+    'source', public.lead_source_read(l.source, l.came_from));   -- 081: a sales report lead reads as one until Tim sets a source
   return out;
 end $$;
 
@@ -595,11 +595,11 @@ begin
     is_current = case when x.source = 'lead' then true else x.is_current end,
     ended_on = case when x.source = 'lead' then null else x.ended_on end;
   update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = old.id and source = 'lead';
-  -- 080: whoever was interested in the old place was interested in this one: one record for the place, the later date kept
-  insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, notes, source)   -- 080
-  select o.contact_id, tg.id, o.role, true, o.started_on, o.notes, o.source from public.crm_property_links o where o.property_id = old.id and o.is_current and o.role in ('enquirer', 'open_home_attendee', 'viewing')   -- 080
-  on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null, started_on = greatest(x.started_on, excluded.started_on);   -- 080
-  update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = old.id and is_current and role in ('enquirer', 'open_home_attendee', 'viewing');   -- 080
+  -- 081: whoever was interested in the old place was interested in this one: one record for the place, the later date kept
+  insert into public.crm_property_links as x (contact_id, property_id, role, is_current, started_on, notes, source)   -- 081
+  select o.contact_id, tg.id, o.role, true, o.started_on, o.notes, o.source from public.crm_property_links o where o.property_id = old.id and o.is_current and o.role in ('enquirer', 'open_home_attendee', 'viewing')   -- 081
+  on conflict (contact_id, property_id, role) do update set is_current = true, ended_on = null, started_on = greatest(x.started_on, excluded.started_on);   -- 081
+  update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where property_id = old.id and is_current and role in ('enquirer', 'open_home_attendee', 'viewing');   -- 081
   update public.crm_tasks set property_id = tg.id where lead_id = l.id and property_id = old.id;
   update public.crm_communication_links set property_id = tg.id where lead_id = l.id and property_id = old.id;
   k0 := public.sales_prop_key(old.address); k1 := public.sales_prop_key(tg.address);
@@ -638,10 +638,10 @@ begin
   if p_same then
     target := l.doubt_contact_id;
     if target is null then raise exception 'There is no other person to join this to'; end if;
-    -- 080: both people held before anything of theirs changes, after this row and in id order: a tag or an interest being saved for either is in
+    -- 081: both people held before anything of theirs changes, after this row and in id order: a tag or an interest being saved for either is in
     -- before the carry reads them, or waits. No key update: a row that only points at them never waits. A lead's question is left as it was:
     -- lead_person_join takes both itself, in the same order
-    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 080
+    if l.source not in ('lead', 'lead_person') then perform 1 from public.crm_contacts where id in (l.contact_id, target) order by id for no key update; end if;   -- 081
     update public.person_links set contact_id = target, matched_by = 'tim', doubt = null, doubt_contact_id = null, resolved_at = now(), resolved_by = auth.jwt()->>'email', updated_at = now() where id = l.id;
     insert into public.crm_contact_methods (contact_id, kind, label, value, value_norm, is_primary, opted_out_at, bounced_at, source, got, found_where, found_on)
       select target, m.kind, m.label, m.value, m.value_norm, false, m.opted_out_at, m.bounced_at, m.source, m.got, m.found_where, m.found_on from public.crm_contact_methods m where m.contact_id = l.contact_id
@@ -661,7 +661,7 @@ begin
       end if;
     end if;
     if not exists (select 1 from public.person_links where contact_id = l.contact_id) and not exists (select 1 from public.aml_files where contact_id = l.contact_id) then
-      perform public.person_join_carry(l.contact_id, target);   -- 080: before their links end, whatever the question came from
+      perform public.person_join_carry(l.contact_id, target);   -- 081: before their links end, whatever the question came from
       update public.crm_property_links set is_current = false, ended_on = coalesce(ended_on, current_date) where contact_id = l.contact_id;
       update public.crm_contacts set archived_at = now(), status = 'archived', notes = concat_ws(E'\n', notes, 'Joined to another record by Tim on ' || to_char(now() at time zone 'Pacific/Auckland', 'FMDD Mon YYYY')) where id = l.contact_id;
     end if;
@@ -688,7 +688,7 @@ begin
     when 'offer_signer' then 'They are on an offer, so they stay' when 'prelisting' then 'They are on a Questions before we meet, so they stay' when 'lawyer_link' then 'They are a lawyer on a file, so they stay'
     else 'They are on The Quiet List, so they stay' end; end if;
   if exists (select 1 from public.property_people x where x.contact_id = c.id) then raise exception 'They are on a property file, so they stay'; end if;
-  -- 080: an interest in a home (enquired, open home, private viewing) is not being on its file
+  -- 081: an interest in a home (enquired, open home, private viewing) is not being on its file
   if exists (select 1 from public.crm_property_links x join public.properties pr on pr.id = x.property_id where x.contact_id = c.id and x.is_current and not pr.profile_only and x.role not in ('enquirer', 'open_home_attendee', 'viewing')) then raise exception 'They are on a property file, so they stay'; end if;
   if exists (select 1 from public.aml_files x where x.contact_id = c.id) then raise exception 'They have an AML file, so they stay'; end if;
   if exists (select 1 from public.leads l where l.status = 'open' and l.became_file_at is null and (l.contact_id = c.id or l.id in (select lp.lead_id from public.lead_people lp where lp.contact_id = c.id))) then
@@ -745,7 +745,7 @@ begin
         'undone', exists (select 1 from public.crm_contact_changes u where u.undo_of = x.id), 'can_undo', public.contact_change_can_undo(x.id)) order by x.at desc), '[]'::jsonb)   -- 072
         from (select * from public.crm_contact_changes y where y.contact_id = c.id order by y.at desc limit 50) x),   -- 072
     'changes_total', (select count(*) from public.crm_contact_changes y where y.contact_id = c.id))   -- 072
-    || jsonb_build_object('tags', public.person_tags_json(c.id), 'interests', public.person_interests_json(c.id), 'card_doc_id', public.person_card_doc(c.id));   -- 080
+    || jsonb_build_object('tags', public.person_tags_json(c.id), 'interests', public.person_interests_json(c.id), 'card_doc_id', public.person_card_doc(c.id));   -- 081
 end $$;
 
 CREATE OR REPLACE FUNCTION public.contact_change_group(p_what text, p_target uuid, p_before jsonb, p_after jsonb)
@@ -758,9 +758,9 @@ AS $$
     when p_what = 'want' then 'want:' || coalesce(p_after->>'type', p_before->>'type', '')
     when p_what like 'method%' then 'method:' || coalesce(p_target::text, '')
     when p_what like 'owns%' then 'owns:' || coalesce(p_target::text, '')
-    when p_what like 'tag%' then 'tag:' || coalesce(p_target::text, '')   -- 080
-    when p_what like 'interest%' then 'interest:' || coalesce(p_target::text, '')   -- 080
-    when p_what = 'picture' then p_what   -- 080
+    when p_what like 'tag%' then 'tag:' || coalesce(p_target::text, '')   -- 081
+    when p_what like 'interest%' then 'interest:' || coalesce(p_target::text, '')   -- 081
+    when p_what = 'picture' then p_what   -- 081
     when p_what like 'around%' then 'around:' || coalesce(p_target::text, '') end
 $$;
 
@@ -781,9 +781,9 @@ begin
     when p_what = 'notes' then jsonb_build_object('notes', c.notes)
     when p_what = 'want' then public.contact_want_state(p_target)
     when p_what like 'method%' then coalesce((select to_jsonb(m) from public.crm_contact_methods m where m.id = p_target and m.contact_id = p_contact), '{}'::jsonb)
-    when p_what like 'tag%' then coalesce((select jsonb_build_object('tag_id', t.id, 'name', t.name) from public.crm_contact_tags x join public.crm_tags t on t.id = x.tag_id where x.contact_id = p_contact and x.tag_id = p_target), '{}'::jsonb)   -- 080
-    when p_what = 'picture' then jsonb_build_object('card_doc_id', c.card_doc_id)   -- 080
-    when p_what like 'owns%' or p_what like 'interest%' then (select case when x.contact_id = p_contact then public.contact_own_state(x.id) else '{}'::jsonb end from (select p_target as id) q left join public.crm_property_links x on x.id = q.id)   -- 080: interest
+    when p_what like 'tag%' then coalesce((select jsonb_build_object('tag_id', t.id, 'name', t.name) from public.crm_contact_tags x join public.crm_tags t on t.id = x.tag_id where x.contact_id = p_contact and x.tag_id = p_target), '{}'::jsonb)   -- 081
+    when p_what = 'picture' then jsonb_build_object('card_doc_id', c.card_doc_id)   -- 081
+    when p_what like 'owns%' or p_what like 'interest%' then (select case when x.contact_id = p_contact then public.contact_own_state(x.id) else '{}'::jsonb end from (select p_target as id) q left join public.crm_property_links x on x.id = q.id)   -- 081: interest
     when p_what like 'around%' then coalesce((select to_jsonb(r) from public.crm_relationships r where r.id = p_target and p_contact in (r.from_contact_id, r.to_contact_id)), '{}'::jsonb)
   end;
 end $$;
@@ -805,10 +805,10 @@ begin
     when 'method_remove' then s = '{}'::jsonb
     when 'owns_add' then s <> '{}'::jsonb and s = a
     when 'owns_remove' then s = '{}'::jsonb
-    when 'tag_add' then s <> '{}'::jsonb   -- 080
-    when 'tag_remove' then s = '{}'::jsonb   -- 080
-    when 'interest_add' then s <> '{}'::jsonb and s = a   -- 080
-    when 'interest_remove' then s = '{}'::jsonb   -- 080
+    when 'tag_add' then s <> '{}'::jsonb   -- 081
+    when 'tag_remove' then s = '{}'::jsonb   -- 081
+    when 'interest_add' then s <> '{}'::jsonb and s = a   -- 081
+    when 'interest_remove' then s = '{}'::jsonb   -- 081
     when 'around_add' then s <> '{}'::jsonb
     when 'around_remove' then s = '{}'::jsonb
     else s = a end;
@@ -832,11 +832,11 @@ begin
   -- (review 4) the other person archived since
   if ch.what = 'around_remove' and exists (select 1 from public.crm_contacts o where o.archived_at is not null and o.id <> ch.contact_id
        and o.id::text in (ch.before->>'from_contact_id', ch.before->>'to_contact_id')) then return false; end if;
-  -- 080: the tag has gone; the home has gone, or is in Removed, or they have the same interest there again; the picture is not theirs now
-  if ch.what = 'tag_remove' and not exists (select 1 from public.crm_tags t where t.id = ch.target) then return false; end if;   -- 080
-  if ch.what = 'interest_remove' and (not exists (select 1 from public.properties pr where pr.id::text = ch.before->>'property_id') or public.property_is_removed((ch.before->>'property_id')::uuid)   -- 080
-       or exists (select 1 from public.crm_property_links y where y.contact_id = ch.contact_id and y.property_id::text = ch.before->>'property_id' and y.role = ch.before->>'role')) then return false; end if;   -- 080
-  if ch.what = 'picture' and ch.before->>'card_doc_id' is not null and not public.person_card_fits(ch.contact_id, (ch.before->>'card_doc_id')::uuid) then return false; end if;   -- 080
+  -- 081: the tag has gone; the home has gone, or is in Removed, or they have the same interest there again; the picture is not theirs now
+  if ch.what = 'tag_remove' and not exists (select 1 from public.crm_tags t where t.id = ch.target) then return false; end if;   -- 081
+  if ch.what = 'interest_remove' and (not exists (select 1 from public.properties pr where pr.id::text = ch.before->>'property_id') or public.property_is_removed((ch.before->>'property_id')::uuid)   -- 081
+       or exists (select 1 from public.crm_property_links y where y.contact_id = ch.contact_id and y.property_id::text = ch.before->>'property_id' and y.role = ch.before->>'role')) then return false; end if;   -- 081
+  if ch.what = 'picture' and ch.before->>'card_doc_id' is not null and not public.person_card_fits(ch.contact_id, (ch.before->>'card_doc_id')::uuid) then return false; end if;   -- 081
   return true;
 end $$;
 
@@ -948,22 +948,22 @@ begin
     if exists (select 1 from public.crm_property_links y where y.id = ch.target or (y.contact_id = c.id and y.property_id::text = b->>'property_id' and y.role = b->>'role')) then raise exception 'They already have this'; end if;
     if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;
     insert into public.crm_property_links select * from jsonb_populate_record(null::public.crm_property_links, b || jsonb_build_object('updated_at', now()));
-  elsif ch.what = 'tag_add' then   -- 080
-    delete from public.crm_contact_tags where contact_id = c.id and tag_id = ch.target;   -- 080
-  elsif ch.what = 'tag_remove' then   -- 080
-    if not exists (select 1 from public.crm_tags t where t.id = ch.target) then raise exception 'That tag is not there now'; end if;   -- 080
-    insert into public.crm_contact_tags (contact_id, tag_id) values (c.id, ch.target) on conflict do nothing;   -- 080
-  elsif ch.what = 'interest_add' then   -- 080
-    if b = '{}'::jsonb then delete from public.crm_property_links where id = ch.target and contact_id = c.id and role in ('enquirer', 'open_home_attendee', 'viewing');   -- 080
-    else update public.crm_property_links set started_on = (b->>'started_on')::date, ended_on = (b->>'ended_on')::date, is_current = (b->>'is_current')::boolean where id = ch.target and contact_id = c.id and role in ('enquirer', 'open_home_attendee', 'viewing'); end if;   -- 080
-  elsif ch.what = 'interest_remove' then   -- 080
-    if exists (select 1 from public.crm_property_links y where y.id = ch.target or (y.contact_id = c.id and y.property_id::text = b->>'property_id' and y.role = b->>'role')) then raise exception 'They already have this'; end if;   -- 080
-    if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id') then raise exception 'That home is not on record now'; end if;   -- 080
-    if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 080
-    insert into public.crm_property_links select * from jsonb_populate_record(null::public.crm_property_links, b || jsonb_build_object('updated_at', now()));   -- 080
-  elsif ch.what = 'picture' then   -- 080
-    if b->>'card_doc_id' is not null and not public.person_card_fits(c.id, (b->>'card_doc_id')::uuid) then raise exception 'That picture is not with them now'; end if;   -- 080
-    update public.crm_contacts set card_doc_id = (b->>'card_doc_id')::uuid where id = c.id;   -- 080
+  elsif ch.what = 'tag_add' then   -- 081
+    delete from public.crm_contact_tags where contact_id = c.id and tag_id = ch.target;   -- 081
+  elsif ch.what = 'tag_remove' then   -- 081
+    if not exists (select 1 from public.crm_tags t where t.id = ch.target) then raise exception 'That tag is not there now'; end if;   -- 081
+    insert into public.crm_contact_tags (contact_id, tag_id) values (c.id, ch.target) on conflict do nothing;   -- 081
+  elsif ch.what = 'interest_add' then   -- 081
+    if b = '{}'::jsonb then delete from public.crm_property_links where id = ch.target and contact_id = c.id and role in ('enquirer', 'open_home_attendee', 'viewing');   -- 081
+    else update public.crm_property_links set started_on = (b->>'started_on')::date, ended_on = (b->>'ended_on')::date, is_current = (b->>'is_current')::boolean where id = ch.target and contact_id = c.id and role in ('enquirer', 'open_home_attendee', 'viewing'); end if;   -- 081
+  elsif ch.what = 'interest_remove' then   -- 081
+    if exists (select 1 from public.crm_property_links y where y.id = ch.target or (y.contact_id = c.id and y.property_id::text = b->>'property_id' and y.role = b->>'role')) then raise exception 'They already have this'; end if;   -- 081
+    if not exists (select 1 from public.properties pr where pr.id::text = b->>'property_id') then raise exception 'That home is not on record now'; end if;   -- 081
+    if public.property_is_removed((b->>'property_id')::uuid) then raise exception 'That address is a property file in Removed'; end if;   -- 081
+    insert into public.crm_property_links select * from jsonb_populate_record(null::public.crm_property_links, b || jsonb_build_object('updated_at', now()));   -- 081
+  elsif ch.what = 'picture' then   -- 081
+    if b->>'card_doc_id' is not null and not public.person_card_fits(c.id, (b->>'card_doc_id')::uuid) then raise exception 'That picture is not with them now'; end if;   -- 081
+    update public.crm_contacts set card_doc_id = (b->>'card_doc_id')::uuid where id = c.id;   -- 081
   elsif ch.what = 'around_add' then
     delete from public.crm_relationships where id = ch.target;
   elsif ch.what = 'around_remove' then

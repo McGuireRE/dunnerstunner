@@ -1,4 +1,4 @@
-// Race test for migration 080 (Leads and People as picture tiles), on a LOCAL PostgreSQL stand-in only (never the live project). Two real
+// Race test for migration 081 (Leads and People as picture tiles), on a LOCAL PostgreSQL stand-in only (never the live project). Two real
 // sessions at the same moment; the first of each pair pauses 0.8 s with its work done but not kept, the second starts 0.3 s in.
 //   tag       the same new tag typed two ways on two people: the second waits its turn (tries again), and there is one tag on both.
 //   place     the same new address under Interested in for two people: the second waits on the address, and there is one place.
@@ -12,7 +12,7 @@
 //             answered against a lead's for the same two people, each way round.
 //   busy      a person held 3.5 s (longer than the tries): "Busy, try again", with no tag, no place and nothing kept.
 // Makes a scratch database from the stand-in (SR_TEMPLATE, default a1chain: tests/leads-cards-rollback.js says how it is built, 079 on top),
-// applies 080, then invented rows. Nothing is emailed or texted.
+// applies 081, then invented rows. Nothing is emailed or texted.
 // Run: TZ=Pacific/Auckland node onboarding/tests/leads-cards-race.js   (SR_PSQL, SR_CREATEDB, SR_DROPDB as in sales-report-race.js).
 // Named .js, not .test.js, so run-all.js doesn't run it (it needs PostgreSQL).
 const { spawn, execFileSync } = require('child_process'), fs = require('fs'), path = require('path');
@@ -30,7 +30,7 @@ const fine = (rs, what) => ok(rs.every(r => r.c === 0), what + ': ' + rs.map(r =
 (async () => {
   execFileSync(C0, [...CA, '-T', T, DB], { cwd: '/tmp' });
   try {
-    const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '080_leads_cards.sql'), 'utf8')); if (m.c) throw new Error('080 did not apply: ' + m.e);
+    const m = await psql(fs.readFileSync(path.join(__dirname, '..', 'migrations', '081_leads_cards.sql'), 'utf8')); if (m.c) throw new Error('081 did not apply: ' + m.e);
     const person = n => one(`insert into public.crm_contacts (kind, display_name, lead_source, marketing_consent, relationship) values ('person', '${n}', 'lead', 'unknown', 'lead') returning id`);
     const a = await person('Ada Rbrace'), b = await person('Ben Rbrace');
     fine(await race(`select public.agent_person_tag('${a}', 'Rb Choir');`, `select public.agent_person_tag('${b}', 'rb  choir');`), 'tag');

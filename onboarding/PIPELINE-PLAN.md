@@ -27,7 +27,7 @@ numbers are provisional until go-live.
 - Every change to a person is logged in `crm_contact_changes`, with Undo (072's rule).
 - The free note `came_from` stays beside the source. Sales report leads are still recognised by `came_from`.
 
-### Database: `080_leads_cards.sql` (additive; NOT applied)
+### Database: `081_leads_cards.sql` (additive; NOT applied)
 Read each live function body first (`pg_get_functiondef`, read only) and replace from it, changing only what is needed.
 1. One source list, keys and labels: spotted "Spotted it", letter "Golden Letters", door_knocking "Door knocking", event "Event",
    community_group "Community group", referral "Referral", relationship "Relationship", online "Online", sales_report "Sales report",
