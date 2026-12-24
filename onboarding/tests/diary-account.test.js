@@ -59,7 +59,7 @@ const LONG = Array.from({ length: 40 }, (_, i) => 'word' + i).join(' '), SHORT =
   // ── 3. the AI not answering, and no signal ──
   await part('3', async () => {
     const k = await K.kit(b, errs, { scheme: 'dark' }), { p, wait, text, go } = k; await k.signIn(); await go('diary/new?person=' + ID.JO); await k.write('A short talk', 'call'); const id = await idOf(k);
-    for (const [md, say] of [['off', /isn't switched on yet/], ['fail', /didn't answer this time/], ['changed', /added to this entry while/]]) { await k.set({ diaryAi: md }); await p.click('#dyWrite'); await wait(700); expect(say.test(await text('#dyEntry')) && !(await get(k, id)).versions.length, `3: the AI ${md}, said plainly`); }
+    for (const [md, say] of [['off', /isn't switched on yet/], ['fail', /didn't answer this time/], ['changed', /changed while it was being written up/]]) { await k.set({ diaryAi: md }); await p.click('#dyWrite'); await wait(700); expect(say.test(await text('#dyEntry')) && !(await get(k, id)).versions.length, `3: the AI ${md}, said plainly`); }
     await k.set({ diaryAi: null }); await k.signal(false); await p.click('#dyWrite'); await wait(700); expect(/The AI needs signal\. Your words are safe/.test(await text('#dyEntry')), '3: no signal: ' + await text('#bn-dyWrite')); await k.signal(true);
     await k.set({ diaryAccount: { body: 'Dark.', gaps: ['the time'], flags: [{ kind: 'say', text: 'a line', find: 'a line' }] } }); await go('diary/' + id); await p.click('#dyWrite'); await wait(1500); await k.shot('account'); expect(!(await k.side()), '3: dark: no sideways scroll'); await k.ctx.close();
   });

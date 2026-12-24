@@ -2696,6 +2696,8 @@ a.dy-row { color: inherit; text-decoration: none; }
 .ld-touches a.dy-row strong { text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 3px; }
 [data-dyblock] .ld-touches > li { padding: 9px 0; border-top: 1px solid var(--line); margin: 0; }
 [data-dyblock] .ld-touches > li:first-child { border-top: 0; }
+[data-dyblock^="lead:"] .ld-touches > li { padding: 6px 0; }
+[data-dyblock^="lead:"] .dy-w { display: inline; margin: 0 0 0 6px; }
 .ld-touches li > .pill { margin-top: 4px; }
 .dy-list h2 { margin: 0; }
 </style>
@@ -23937,13 +23939,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     await capDel(c.key); dyPaint(); dyTell(c.key, { id: d.id, entry: d }); dySavedOne(c, d);
     return 'ok';
   }
+  // a photo waiting on this phone: this tab read the queue once, so one added in another tab is looked for in the phone's own store
+  async function dyShot(key) {
+    await rqLoad(); if (RQ.items.has(key)) return RQ.items.get(key); let r = null; try { r = await rqStore('readonly', x => x.get(key)); } catch (_) { }
+    if (r && !RQ.items.has(key)) { if (r.state === 'uploading') r.state = 'waiting'; RQ.items.set(key, r); } return RQ.items.get(key) || null;
+  }
   async function dyShotsGo(c) {
-    if (!(c.shots || []).length) return; await rqLoad();
-    for (const s of c.shots) { const it = RQ.items.get(s.key); if (!it || it.hold !== 'diary:' + c.key || !okId(s.id)) continue;
+    if (!(c.shots || []).length) return;
+    for (const s of c.shots) { const it = await dyShot(s.key); if (!it || it.hold !== 'diary:' + c.key || !okId(s.id)) continue;
       if (s.to === 'property') await rqRehome(it, s.id); else await rqRehomePerson(it, s.id); }
     rqPaint(); rqPump();
   }
-  async function dyShotDrop(key, hold) { await rqLoad(); const it = RQ.items.get(key); if (it && it.hold === hold) { RQ.items.delete(key); try { await rqDel(key); } catch (_) { } } }
+  async function dyShotDrop(key, hold) { const it = await dyShot(key); if (it && it.hold === hold) { RQ.items.delete(key); try { await rqDel(key); } catch (_) { } } }
   // an entry sent while a page that lists entries is open: the list is read again (never one with something being typed on it)
   function dySavedOne(c) { clearTimeout(dySavedOne.t); dySavedOne.t = setTimeout(() => { if (OFF.on) return; if (CUR === 'diary' && $('#dyList')) return dyListLoad(true); if (DYB.key && $('[data-dyblock]')) dyBlockLoad(); if (c && c.p.corrects && CUR === 'diary/' + c.p.corrects && $('#dyEntry') && !(document.activeElement || {}).matches?.('#dyEntry textarea')) viewDiaryEntry(c.p.corrects, true); }, 350); }
 
@@ -23991,13 +23998,21 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   window.addEventListener('online', () => setTimeout(() => { if (CUR === 'diary' && $('#dyListOff')) dyListLoad(); }, 1500));
 
   // ── drafts: what he is typing, kept on this phone as he types. One for each place he starts from (origin: '', 'person:<id>', ...)
-  let DY_OPEN = null, DY_SEED = null;
+  let DY_OPEN = null, DY_SEED = null, DY_LIVE = null;   // DY_LIVE: the note on the page now, { d, draw }
+  const DY_PREP = new Map();   // photos still being got ready: the note's key -> { n, done }
+  // a photo ready now goes on its note as it stands: he may have moved on, or closed it and come back, while the phone was shrinking it
+  function dyShotOn(d, key) { const kept = dyDraftGet(d.origin), t = DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : kept && kept.key === d.key ? kept : d; t.photos.push({ key }); dyTouched(t); dyDraftPut(t); if (DY_LIVE && DY_LIVE.d === t) DY_LIVE.draw(); }
   const DY_MEM = new Map();   // where the browser won't keep it, at least while this page is open
   const dyDraftK = o => 'mreDiaryDraft:' + capMe() + ':' + (o || 'blank');
   const dyEmpty = d => !DY.clean(d.words) && !d.photos.length && !(d.step && String(d.step.title || '').trim());
   function dyDraftGet(o) { const k = dyDraftK(o), d = dyLS.get(k) || DY_MEM.get(k); return d && d.key && Array.isArray(d.photos) && Array.isArray(d.tags) ? d : null; }
-  function dyDraftPut(d) { const k = dyDraftK(d.origin); if (dyEmpty(d)) { dyLS.del(k); DY_MEM.delete(k); return; } d.saved = new Date().toISOString(); DY_MEM.set(k, JSON.parse(JSON.stringify(d))); d.noStore = !dyLS.put(k, d); }
-  function dyDraftDrop(d) { const k = dyDraftK(d.origin); dyLS.del(k); DY_MEM.delete(k); }
+  // another note may be in this place already, begun in another tab: that one is never written over or taken away, this one is kept beside it
+  const dyTheirs = d => { const x = dyDraftGet(d.origin); return !!x && x.key !== d.key; };
+  function dyDraftPut(d) {
+    if (dyEmpty(d)) return dyDraftDrop(d); if (dyTheirs(d)) d.origin = 'aside-' + d.key;
+    const k = dyDraftK(d.origin); d.saved = new Date().toISOString(); d.noStore = !dyLS.put(k, d); if (d.noStore) DY_MEM.set(k, JSON.parse(JSON.stringify(d))); else DY_MEM.delete(k);
+  }
+  function dyDraftDrop(d) { if (dyTheirs(d)) return; const k = dyDraftK(d.origin); dyLS.del(k); DY_MEM.delete(k); }
   function dyDrafts() {
     const pre = dyDraftK('').replace(/blank$/, ''), ks = new Set([...DY_MEM.keys()].filter(k => k.startsWith(pre)));
     try { for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); if (k && k.startsWith(pre)) ks.add(k); } } catch (_) { }
@@ -24007,7 +24022,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // an entry his records refused, opened to be put right: the same key, so it is still the one entry
   function dyFromKept(c) {
     const p = c.p, day = p.on || (p.at ? DY.day(p.at) : ''), other = !!c.savedId;
-    return { key: other ? crypto.randomUUID() : c.key, origin: 'kept-' + c.key, replaces: c.key, source: p.source || 'diary', words: p.words || '', how: p.channel, corrects: other ? c.savedId : p.corrects || null,
+    return { key: other ? crypto.randomUUID() : c.key, origin: 'kept-' + c.key, replaces: c.key, left: other ? (c.shots || []).length : 0, source: p.source || 'diary', words: p.words || '', how: p.channel, corrects: other ? c.savedId : p.corrects || null,
       when: { mode: day === DY.day(Date.now()) ? 'today' : 'day', day, time: p.on || !p.at ? '' : DY.clock(p.at) }, step: p.step ? { title: p.step.title, due: p.step.due_on } : null, photos: other ? [] : (c.shots || []).map(s => ({ key: s.key })), tags: (c.tags || []).map(t => Object.assign({ on: true }, t)), began: p.at || null };
   }
 
@@ -24032,8 +24047,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (!d) d = { key: crypto.randomUUID(), origin, source: ['person', 'property', 'lead'].includes(kind) ? kind : 'diary', words: '', how: '', when: { mode: 'now', day: '', time: '' }, step: null, photos: [], began: null, corrects: kind === 'corrects' ? id : null,
       tags: (seed ? seed.tags : ['person', 'property', 'lead'].includes(kind) ? [{ kind, id, label: '' }] : []).filter(t => okId(t.id)).map(t => Object.assign({ on: true }, t)) };
     if (d.corrects) return dyCorrectShow(d, seed && seed.entry);
+    const line = DY.clean(seed && seed.words); if (line && !d.words.includes(line)) { d.words = d.words ? d.words + '\n' + line : line; dyTouched(d); dyDraftPut(d); }   // what he had typed on the page he came from
     const back = kind === 'person' ? 'people/' + id : kind === 'property' ? 'properties/' + id : kind === 'lead' ? 'leads/' + id : 'diary';
-    const st = { d, back, here, old: d.saved && Date.now() - Date.parse(d.saved) > 600000 && !d.replaces ? d.saved : '' }; await rqLoad(); if (CUR !== here) return;
+    const st = { d, back, here, old: d.saved && Date.now() - Date.parse(d.saved) > 600000 && !d.replaces ? d.saved : '' }; await rqLoad(); for (const x of d.photos) await dyShot(x.key); if (CUR !== here) return;
     dyWriteShow(st);
   }
   const dyTouched = d => { if (!d.began && !dyEmpty(d)) d.began = new Date().toISOString(); };
@@ -24058,9 +24074,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
       <div class="err" id="dyErr" role="alert"></div>
       <button class="btn primary dy-go" type="button" id="dyNext">Next: who and where</button></div>`;
     const keep = () => { dyTouched(d); dyDraftPut(d); const n = $('#dyKeepErr'); if (n) { n.hidden = !d.noStore; if (d.noStore) n.textContent = 'This browser can\'t keep a draft, so finish and save this before you close the page.'; } };
-    const say = () => { roll(); const m = d.when.mode; $('#dyWhenBox').hidden = m === 'now'; $('#dyDayBox').hidden = m !== 'day'; $('#dyDay').max = DY.day(Date.now()); const c = $(`input[name="dyWhen"][value="${m}"]`); if (c) c.checked = true;
+    const say = () => { if (!$('#dyWhenBox')) return; roll(); const m = d.when.mode; $('#dyWhenBox').hidden = m === 'now'; $('#dyDayBox').hidden = m !== 'day'; $('#dyDay').max = DY.day(Date.now()); const c = $(`input[name="dyWhen"][value="${m}"]`); if (c) c.checked = true;
       const w = dyWhen(d); $('#dyWhenSay').textContent = w.err ? '' : m === 'now' && dyEmpty(d) ? '' : 'Kept as ' + w.text + '.'; };
-    const shots = () => { const box = $('#dyShots'); if (!box) return; box.innerHTML = d.photos.length ? `<ul class="dy-shots">${d.photos.map((x, i) => { const it = RQ.items.get(x.key), th = it ? rqThumb(it) : ''; return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : '<span class="small">No longer on this phone</span>'}<button class="btn link" type="button" data-dyshot="${esc(x.key)}" aria-label="Take photo ${i + 1} off">Take off</button></li>`; }).join('')}</ul>` : '';
+    const shots = () => { const box = $('#dyShots'); if (!box) return; box.innerHTML = d.photos.length ? `<ul class="dy-shots">${d.photos.map((x, i) => { const it = RQ.items.get(x.key), th = it ? rqThumb(it) : ''; return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : '<span class="small">No longer on this phone</span>'}<button class="btn link" type="button" data-dyshot="${esc(x.key)}" aria-label="Take photo ${i + 1} off">Take off</button></li>`; }).join('')}</ul>` : ''; const pr = DY_PREP.get(d.key); if (pr) box.insertAdjacentHTML('beforeend', `<p class="small" id="dyPrep" role="status">Getting ${pr.n === 1 ? 'the photo' : pr.n + ' photos'} ready...</p>`);
       $$('[data-dyshot]', box).forEach(b => b.addEventListener('click', async () => { d.photos = d.photos.filter(x => x.key !== b.dataset.dyshot); keep(); await dyShotDrop(b.dataset.dyshot, hold); shots(); })); };
     $('#dyWords').addEventListener('input', () => { d.words = $('#dyWords').value; keep(); say(); });
     $$('input[name="dyHow"]').forEach(r => r.addEventListener('change', () => { d.how = r.value; keep(); }));
@@ -24071,17 +24087,25 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const step = () => { d.step = { title: $('#dyStepT').value, due: $('#dyStepD').value }; keep(); };
     $('#dyStepGo').addEventListener('click', () => { const b = $('#dyStepBox'); b.hidden = !b.hidden; $('#dyStepGo').setAttribute('aria-expanded', String(!b.hidden)); if (b.hidden) { d.step = null; keep(); } else { if ($('#dyStepT').value || $('#dyStepD').value) step(); $('#dyStepT').focus(); } });
     ['dyStepT', 'dyStepD'].forEach(x => $('#' + x).addEventListener('input', step));
-    $('#dyPhoto').addEventListener('change', async () => { const inp = $('#dyPhoto'), fs = Array.from(inp.files || []); inp.value = ''; const err = $('#dyShotErr'); err.textContent = '';
-      for (const f of fs) { if (d.photos.length >= 20) { err.textContent = 'Up to 20 photos on one entry.'; break; }
-        const r = await rqAdd([f], { pid: null, kind: /png$/i.test(f.type) ? 'Other' : 'Photo', caption: 'From the diary', hold }), k = (r.keys || [])[0], it = k && RQ.items.get(k);
-        if (it && !it.thumb) { await dyShotDrop(k, hold); if (err.isConnected) err.textContent = 'Only a photo or a screenshot can go on an entry.'; continue; }
-        if (!k) { if (err.isConnected) err.textContent = (r.refused || [])[0] || 'That picture couldn\'t be added.'; continue; }
-        d.photos.push({ key: k }); if (st.done) { await dyShotDrop(k, hold); return; } keep(); shots(); say(); } });
+    DY_LIVE = { d, draw: () => { shots(); say(); } };
+    $('#dyPhoto').addEventListener('change', () => { const inp = $('#dyPhoto'), fs = Array.from(inp.files || []); inp.value = ''; const bad = m => { const e = $('#dyShotErr'); if (e && DY_LIVE && DY_LIVE.d.key === d.key) e.textContent = m; }; bad(''); if (!fs.length) return;
+      const pr = DY_PREP.get(d.key) || { n: 0, done: Promise.resolve() }; pr.n += fs.length; DY_PREP.set(d.key, pr);
+      pr.done = pr.done.then(async () => { for (const f of fs) {
+        try {
+          if (((DY_LIVE && DY_LIVE.d.key === d.key ? DY_LIVE.d : dyDraftGet(d.origin)) || d).photos.length >= 20) { bad('Up to 20 photos on one entry.'); continue; }
+          const r = await rqAdd([f], { pid: null, kind: /png$/i.test(f.type) ? 'Other' : 'Photo', caption: 'From the diary', hold }), k = (r.keys || [])[0], it = k && RQ.items.get(k);
+          if (it && !it.thumb) { await dyShotDrop(k, hold); bad('Only a photo or a screenshot can go on an entry.'); } else if (!k) bad((r.refused || [])[0] || 'That picture couldn\'t be added.'); else dyShotOn(d, k);
+        } catch (_) { bad('That picture couldn\'t be added. Try it again.'); }
+        finally { pr.n--; if (!pr.n) DY_PREP.delete(d.key); if (DY_LIVE && DY_LIVE.d.key === d.key) DY_LIVE.draw(); }
+      } });
+      shots(); });
     $('#dyClose').addEventListener('click', () => portalNav(st.back));
     // the old one stays under "Not finished" in the Diary
-    const fresh = $('#dyFresh'); if (fresh) fresh.addEventListener('click', () => { const o = d.origin; dyDraftDrop(d); dyDraftPut(Object.assign({}, d, { origin: 'aside-' + d.key }));
+    const fresh = $('#dyFresh'); if (fresh) fresh.addEventListener('click', () => { const o = d.origin; dyDraftDrop(d); d.origin = 'aside-' + d.key; dyDraftPut(d);
       DY_SEED = { origin: o, tags: d.tags.map(t => ({ kind: t.kind, id: t.id, label: t.label, sub: t.sub })) }; const m = /^(person|property|lead):(.+)$/.exec(o); if (!m) DY_SEED = null; viewDiaryNew(m && m[1], m && m[2]); });
-    $('#dyNext').addEventListener('click', () => { const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; const f = $(bad[1]); if (f) f.focus(); return; } $('#dyErr').textContent = ''; keep(); dyWhoShow(st); });
+    $('#dyNext').addEventListener('click', async () => { const b = $('#dyNext');
+      if (DY_PREP.has(d.key)) { b.disabled = true; atBtn(b, 'Getting the photo ready...', 'busy'); while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; if (!b.isConnected) return; b.disabled = false; atBtn(b, '', 'ok'); if ($('#dyShotErr').textContent) return; }   // never on without it
+      const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; const f = $(bad[1]); if (f) f.focus(); return; } $('#dyErr').textContent = ''; keep(); dyWhoShow(st); });
     shots(); say(); top(); if (!d.words) $('#dyWords').focus();
   }
   function dyCheck(d) {
@@ -24133,17 +24157,17 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // a photo sits with the place it is of; with no place ticked, with the person
   const dyPhotoHome = tags => tags.find(t => t.on && t.kind === 'property') || tags.find(t => t.on && t.kind === 'person') || null;
   function dyWhoShow(st) {
-    const d = st.d, n = d.photos.length;
+    const d = st.d;
     main().innerHTML = `<div class="view-pad dy-pad" id="dyWho" data-nodirty><div class="p-head dy-top"><h1>Who is it about?</h1><button class="btn link" type="button" id="dyBack">Back</button></div>
-      <div id="dyPick"></div>${n ? '<p class="small" id="dyPhotoSay" role="status"></p>' : ''}
+      <div id="dyPick"></div><p class="small" id="dyPhotoSay" role="status"></p>
       <p class="small">Start from someone's page, or a property's, and it's already ticked.</p>
       <div class="err" id="dyErr" role="alert"></div>
       <button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
-    const changed = () => { dyDraftPut(d); $('#dyErr').textContent = ''; const s = $('#dyPhotoSay'), h = dyPhotoHome(d.tags); if (s) s.textContent = h ? `${n === 1 ? 'The photo goes' : 'The photos go'} with ${dyLbl(h)}.` : `Tick a person or a property for the photo${n === 1 ? '' : 's'} to sit with.`; };
-    dyPicker($('#dyPick'), d, changed); changed();
+    const changed = () => { dyDraftPut(d); $('#dyErr').textContent = ''; const s = $('#dyPhotoSay'), h = dyPhotoHome(d.tags), n = d.photos.length; if (s) s.hidden = !n; if (s) s.textContent = !n ? '' : h ? `${n === 1 ? 'The photo goes' : 'The photos go'} with ${dyLbl(h)}.` : `Tick a person or a property for the photo${n === 1 ? '' : 's'} to sit with.`; };
+    DY_LIVE = { d, draw: changed }; dyPicker($('#dyPick'), d, changed); changed();
     $('#dyBack').addEventListener('click', () => dyWriteShow(st));
     $('#dySave').addEventListener('click', () => {
-      const h = dyPhotoHome(d.tags); if (n && !h) { $('#dyErr').textContent = `Tick a person or a property first. A photo needs somewhere to sit.`; return; }
+      const h = dyPhotoHome(d.tags); if (d.photos.length && !h) { $('#dyErr').textContent = `Tick a person or a property first. A photo needs somewhere to sit.`; return; }
       const bad = dyCheck(d); if (bad) { $('#dyErr').textContent = bad[0]; return; } $('#dyErr').textContent = '';
       dyPress($('#dySave'), st, d.photos.map(x => ({ key: x.key, to: h.kind, id: h.id })));
     });
@@ -24152,7 +24176,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   async function dyCorrectShow(d, entry) {
     const here = CUR, st = { d, back: 'diary/' + d.corrects, here };
     main().innerHTML = `<div class="view-pad dy-pad" id="dyFix" data-nodirty><div class="p-head dy-top"><h1>Add a correction</h1><button class="btn link" type="button" id="dyClose">Close</button></div>
-      <p class="small">Your first words stay as they are. This is kept under them, with today's date.</p><div id="dyWas"></div>
+      <p class="small">Your first words stay as they are. This is kept under them, with today's date.</p>${d.replaces ? `<p class="small" id="dyLeft">Only these words go in. The day, the tags and any next step stay as they were first saved.${d.left ? ` ${d.left === 1 ? 'The photo is' : 'The photos are'} still filed with the property or person.` : ''}</p>` : ''}<div id="dyWas"></div>
       <label class="f" for="dyWords">What is right</label><textarea id="dyWords" rows="5" autocapitalize="sentences">${esc(d.words)}</textarea><p class="small dy-hint">Type it, or tap the microphone on your keyboard and talk.</p>
       <div class="err" id="dyErr" role="alert"></div><button class="btn primary dy-go" type="button" id="dySave">Save and lock</button><p class="small dy-mid">Your words can't be changed after this.</p></div>`;
     const was = e => { if (e && $('#dyWas')) $('#dyWas').innerHTML = `<div class="dy-said"><span class="k">Your words, locked</span><div class="dy-full" translate="no">${esc(e.words || 'No words were written.')}</div></div>`; };
@@ -24170,16 +24194,18 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     if (d.step && d.step.title.trim()) p.step = { title: d.step.title.trim(), due_on: d.step.due };
     return p;
   }
+  // a second copy put in as a correction: its photos still go to the property or person he ticked, then it leaves the phone
+  async function dyReplaced(d) { const o = CAP.mem.get(d.replaces); if (o) await dyShotsGo(o); await capDel(d.replaces); }
   // "Save and lock": the phone has it first, then the box is cleared, then it is sent
   async function dyPress(btn, st, shots) {
     if (st.done) return; st.done = true; btn.disabled = true; atBtn(btn, 'Saving...', 'busy');
     const d = st.d, c = await dyQueue(dyBuild(d), d.tags.filter(t => t.on), shots);
-    if (!c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) { await capDel(d.replaces); dyPaint(); } }
+    if (!c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) { await dyReplaced(d); dyPaint(); } }
     const r = await dySendNow(c);
     if (c.memOnly && !r.id) {   // this browser can't keep it: his words stay in the box until his records have them
       CAP.mem.delete(c.key); st.done = false; btn.disabled = false; dyDraftPut(d);
       return atBtn(btn, r.refused ? r.refused : 'Not saved yet. This browser can\'t keep it without signal, so your words are still here. Try again when you have signal.', 'err'); }
-    if (c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) await capDel(d.replaces); }
+    if (c.memOnly) { dyDraftDrop(d); if (d.replaces && d.replaces !== d.key) await dyReplaced(d); }
     if (CUR !== st.here) return;   // he has moved on
     const go = p => { try { history.replaceState({ portal: p }, '', PORTAL_BASE + p); } catch (_) { } return portalOpen(p); };
     if (r.id) { if (d.corrects) { await go('diary/' + ((r.entry || {}).corrects || d.corrects)); return toastOnly('Correction saved and locked.'); }
@@ -24205,7 +24231,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     await dyAll(); const box = $('#dyDrafts'); if (!box) return; const L = dyDrafts().filter(d => !(d.replaces && CAP.mem.has(d.replaces)));   // one being put right shows with its entry above
     box.innerHTML = L.length ? `<section class="card tight" aria-label="Not finished"><h2>Not finished</h2><ul class="dy-rows">${L.map((d, i) => `<li>${d.corrects ? '<strong>Correction</strong>' : d.how ? `<strong>${esc(DY.how(d.how))}</strong>` : '<strong>Note</strong>'}${dyWordsHTML(DY.clean(d.words))}<span class="small">Last typed ${esc(DY.when(d.saved))}${d.photos.length ? ` · ${d.photos.length} photo${d.photos.length === 1 ? '' : 's'}` : ''}</span><div class="toolbar"><button class="btn ghost" type="button" id="dyCarry${i}" data-dycarry="${i}">Carry on</button><button class="btn link" type="button" id="dyBin${i}" data-dybin="${i}">Don't keep</button></div></li>`).join('')}</ul></section>` : '';
     $$('[data-dycarry]', box).forEach(b => b.addEventListener('click', () => { const d = L[+b.dataset.dycarry]; DY_OPEN = d.origin; portalNav(dyDraftPath(d)); }));
-    $$('[data-dybin]', box).forEach(b => b.addEventListener('click', async () => { const d = L[+b.dataset.dybin]; if (!window.confirm('Don\'t keep this note? Its words are taken off this phone and are not saved anywhere.')) return; dyDraftDrop(d); for (const x of d.photos) await dyShotDrop(x.key, 'diary:' + d.key); dyDraftsDraw(); }));
+    $$('[data-dybin]', box).forEach(b => b.addEventListener('click', async () => { const d = L[+b.dataset.dybin]; if (!window.confirm('Don\'t keep this note? Its words are taken off this phone and are not saved anywhere.')) return; while (DY_PREP.has(d.key)) await DY_PREP.get(d.key).done; const x0 = dyDraftGet(d.origin) || d; dyDraftDrop(d); for (const x of x0.photos) await dyShotDrop(x.key, 'diary:' + d.key); dyDraftsDraw(); }));
   }
   const dyListArgs = x => ({ p: Object.assign({ limit: 40 }, DYL.filter ? { filter: DYL.filter } : {}, DYL.q ? { q: DYL.q } : {}, x) });
   async function dyListLoad(quiet) {
@@ -24274,7 +24300,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   }
   // its photos: filed ones, and any still on this phone (with Try again when one was refused)
   async function dyFilesDraw(e) {
-    const box = $('#dyFiles'); if (!box) return; await rqLoad(); if (!box.isConnected) return;
+    const box = $('#dyFiles'); if (!box) return; for (const f of e.files || []) if (!f.id) await dyShot(f.key); if (!box.isConnected) return;
     box.innerHTML = (e.files || []).map((f, i) => { const it = RQ.items.get(f.key), th = it ? rqThumb(it) : '';
       if (f.id) return f.removed ? '<li><span class="small">Photo removed</span></li>' : `<li><button type="button" class="dy-ph" data-dyphoto="${i}" aria-label="Open photo ${i + 1}"><img alt="" ${f.thumb_path ? `data-th="${esc(f.thumb_path)}" data-bk="${RBUCKET}"` : ''}></button></li>`;
       return `<li>${th ? `<img src="${esc(th)}" alt="Photo ${i + 1}">` : ''}<span class="small${it && it.error ? ' rq-err' : ''}">${it ? esc(it.error || (it.state === 'uploading' ? 'Uploading' : it.state === 'saved' ? 'Saved' : 'On this phone, not sent yet')) : 'Still to come from the phone it was taken on'}</span>${it && (it.state === 'failed' || it.error) ? `<button class="btn link" type="button" data-rq-retry="${esc(f.key)}">Try again</button>` : ''}</li>`; }).join('');
@@ -24362,7 +24388,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const e = await dyEntry(id, here); if (!e) return; const V = e.versions || [], v = V[0], k = dyAccK(id); let dr = dyLS.get(k); if (dr && !DY.clean(dr.body)) dr = null;
     const ans = (e.answers || []).filter(a => a.answer), open = !!v && (edit || !!dr), moved = open && dr && dr.from !== v.id;
     main().innerHTML = `<div class="view-pad dy-pad" id="dyAcc" data-nodirty><div class="p-head dy-top"><h1>${v && v.approved_at ? 'The account' : 'Check this account'}</h1>${v ? `<span class="pill ${v.approved_at ? 'okp' : 'lead-pill'}">${v.approved_at ? 'Approved' : 'Not approved'}</span>` : ''}</div>
-      ${v ? `${v.stale ? '<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">You have added to this entry since this was written, so it can\'t be approved as it is. Write it up again, edit it, or if it still stands, say so.</p><div class="toolbar"><button class="btn ghost" type="button" id="dyStands">It still stands</button></div></div>' : ''}
+      ${v ? `${v.stale ? `<div class="card warnc tight" id="dyStale"><p class="small" style="margin:0">${v.approved_at ? 'You have added to this entry since you approved this.' : 'You have added to this entry since this was written, so it can\'t be approved as it is.'} Write it up again, edit it, or if it still stands, say so.</p><div class="toolbar"><button class="btn ghost" type="button" id="dyStands">It still stands</button></div></div>` : ''}
       ${open ? `<section class="card tight" id="dyEditBox">${moved ? '<p class="small" id="dyMoved">There is a newer version than the one you were editing. Yours is still here, and the newer one is below.</p>' : ''}<label class="f" for="dyBody">Your version</label><textarea id="dyBody" rows="10">${esc(dr ? dr.body : v.body)}</textarea><div class="toolbar"><button class="btn primary" type="button" id="dyEditSave">Save my version</button><button class="btn link" type="button" id="dyEditNo">Leave it as it was</button></div></section>` : ''}
       ${!open || moved ? `<section class="card tight" id="dyBodyBox"><p class="small">${dyBy(v)}</p><div class="dy-full" translate="no">${esc(v.body)}</div>${(v.gaps || []).map(g => `<span class="pill lead-pill dy-gappill">${esc(dyGapText(g))}</span>`).join('')}</section>` : ''}
       ${(v.flags || []).length ? `<section class="card warnc tight" id="dyFlags"><h2>Check against your words</h2><ul>${v.flags.map(f => `<li>${esc(String((f && f.text) || f || ''))}</li>`).join('')}</ul></section>` : ''}` : '<div class="card note tight"><p class="small" style="margin:0">Nothing written up yet. The AI tidies your own words and adds nothing. It counts only once you approve it.</p></div>'}
@@ -24401,8 +24427,9 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
   // o: { key 'person:<id>', filters, visits, vo (leadTouchesHTML's options), all (every name shown: a lead page) }
   function dyListHTML(o) {
     const D = o.res || { entries: [] }, me = o.key.slice(o.key.indexOf(':') + 1);
-    const line = e => { const T = (e.tags || []).filter(t => t.id !== me), h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.how(e.channel))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyPlaces(T);
-      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${dyWordsHTML(e.words)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? '<span class="pill okp">Account approved</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
+    const line = e => { const T = (e.tags || []).filter(t => t.id !== me && !(o.known || []).includes(t.id)),   // known: what the page is about already says
+       h = o.all ? dyHeadHTML(e, T) : `<strong>${esc(e.corrects ? 'Correction' : DY.how(e.channel))}</strong>`, others = o.all ? [] : T.filter(t => t.kind === 'person').map(dyLbl), pl = dyPlaces(T);
+      return `<li data-dy="${esc(e.id)}">${plink('diary/' + e.id, h, 'dy-row')}<span class="small">, ${esc(DY.happened(e))}${others.length ? `, with <span translate="no">${esc(joinNames(others))}</span>` : ''}</span>${dyWordsHTML(e.words)}${pl.length ? `<span class="small" translate="no">${esc(pl.join(', '))}</span>` : ''}${e.to_approve ? '<span class="pill lead-pill">Account to approve</span>' : e.approved_at ? e.approved_stale ? '<span class="pill lead-pill">Account approved, added to since</span>' : '<span class="pill okp">Account approved</span>' : ''}${e.pre_diary ? '<span class="pill">From before the diary</span>' : ''}</li>`; };
     const fail = !D.err ? '' : `<p class="small" data-dyfail>${netErr(D.err) ? 'The diary needs signal to show.' : 'The diary didn\'t load.'} <button class="btn link" type="button" data-dyreload>Try again</button></p>`;
     if (!o.res) return '<p class="small" role="status">Loading...</p>'; if (fail && !D.entries.length && !(o.visits || []).length) return fail;
     return fail + leadTouchesHTML(D.entries.map(e => ({ at: e.happened_at, h: line(e) })), o.visits || [], o.vo) + (D.more ? `<p class="small"><button class="btn link" type="button" data-dyolder>Older entries are in the Diary</button></p>` : '');
@@ -24429,7 +24456,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     atBtn(b, r.refused ? 'It didn\'t save. The reason is with it below.' : 'Kept on this phone. It sends by itself when you have signal.', r.refused ? 'err' : 'ok');
   }
   // "Write a note" from a page: who or where he came from is ticked already
-  function dyNoteFrom(kind, id, tags) { DY_SEED = { origin: `${kind}:${id}`, tags }; portalNav(`diary/new?${kind}=${id}`); }
+  function dyNoteFrom(kind, id, tags, words) { DY_SEED = { origin: `${kind}:${id}`, tags, words }; portalNav(`diary/new?${kind}=${id}`); }
   function dyPageWire(kind, id, tags, redraw) {
     $$('[data-dytap]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.dytap, { source: kind, tags, words: '', sent: redraw })));
     $$('[data-dynote]').forEach(b => b.addEventListener('click', () => dyNoteFrom(kind, id, tags)));
@@ -24972,7 +24999,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const docsOf = q => (async () => { try { return (await must(q.order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })();
     // 100: the Diary where Touches were: this lead's entries and every one with any of its people (logged once on a person, shown on all their
     // goals), read here and nowhere else, so nothing shows twice
-    const dyB = { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, filters: [{ lead: d.id }].concat([...new Set((Array.isArray(d.people) ? d.people : c ? [c] : []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) };
+    const dyB = { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, known: [p && p.id].concat((d.people || []).length > 1 ? [] : [d.contact_id]).filter(Boolean), filters: [{ lead: d.id }].concat([...new Set((Array.isArray(d.people) ? d.people : c ? [c] : []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) };
     const dyR = dyRead(dyB.filters);
     const [facts, docs, pc, apVis] = await Promise.all([p && !pFile ? profileLoad(p.id) : [], p && !pFile ? docsOf(sb.from('property_documents').select('*').eq('property_id', p.id)) : bc ? docsOf(sb.from('property_documents').select('*').in('contact_id', bcids)) : [],
       c ? (async () => { try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: c.id }); return !error && data ? data : c; } catch (_) { return c; } })() : null,
@@ -25101,7 +25128,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
     $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; }, sent: redraw })));
-    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => dyNoteFrom('lead', id, dyT())));
+    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
     dyBlockSet(dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;

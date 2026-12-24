@@ -1524,7 +1524,7 @@ function diaryAiInvoke(b){ const w=+localStorage.getItem('diaryAiDelay')||0; if(
   if(md==='off') return soft('off',"The AI isn't switched on yet."); (DB.ai_calls||=[]).push({id:DB.ai_calls.length+1,at:now(),purpose:b.mode==='diary_questions'?'diary questions':'diary account',model:'claude-sonnet-5-5',ok:md!=='fail',files:0,agent:S.user.email}); save();
   if(md==='fail') return soft('failed',"The AI didn't answer this time. Your words are safe. Try again in a minute.");
   if(b.mode==='diary_questions') return ok({ok:true,questions:JSON.parse(localStorage.getItem('diaryQuestions')||'[]')});
-  if(md==='changed') return soft('changed','You added to this entry while it was being written up. Try again.');
+  if(md==='changed') return soft('changed','This entry changed while it was being written up. Open it again to see what is there now.');
   const r=Object.assign({body:'A tidied account.',gaps:[],flags:[]},JSON.parse(localStorage.getItem('diaryAccount')||'{}')), v=dyVers(m.id)[0], x={id:uid(),communication_id:m.id,version:v?v.version+1:1,made_by:'ai',model:'claude-sonnet-5-5',body:r.body,gaps:r.gaps,flags:r.flags,basis:dyBasis(m.id),made_at:stamp(),approved_at:null,approved_by:null};
   DAC().push(x); save(); return ok({ok:true,account_id:x.id}); }
 function rpc(name,a,o){ logCall('rpc:'+name); if(o&&(o.get||o.head)) urlArg('rpc:'+name,'args',a); try{ if(localStorage.getItem('mockFailRpc')===name) return bad('Failed to fetch'); }catch(_){}

@@ -140,7 +140,7 @@ const out = {}; const errs = [];
   // what the menu and up link should be on each: [current menu item, up link] (null: none). In person: no menu and no up link.
   const UP = { '': ['Home', null], 'properties': ['Properties', null], 'properties/P1': ['Properties', 'properties'], 'properties/P1/agreement/A1': ['Properties', 'properties/P1'],
     'properties/P1/offers/O1/correct': ['Properties', 'properties/P1/offers/O1'], 'properties/P1/offers/clauses': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/blank/B1': ['Properties', 'properties/P1/offers'], 'properties/P1/offers/O1/draft/D1': ['Properties', 'properties/P1/offers/O1'], 'processes/inspection': [null, ''], 'processes/first-visit': [null, ''],
-    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Leads', null], 'leads/new': ['Leads', 'leads'], 'diary': ['Diary', null], 'diary/new': ['Diary', 'diary'], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
+    'people': ['People', null], 'processes': ['Home', null], 'leads': ['Leads', null], 'leads/new': ['Leads', 'leads'], 'diary': ['Diary', null], 'diary/new': ['Diary', null], 'properties/P2/agreement/A2/edit': 'inperson', 'properties/P2/agreement/new': 'inperson', 'processes/agreement': 'inperson' };
   out.direct = {};
   for (const [addr, check] of Object.entries(T)) {
     await open(p, addr, addr.includes('inspection') ? 1000 : 800);
@@ -430,7 +430,7 @@ const out = {}; const errs = [];
   await p.goto(PR + 'properties/P1'); await wait(p, 800);
   out.rootLinks = await p.$$eval('#pNav a', l => l.map(a => a.getAttribute('href')));
   c = await chrome(p);
-  expect(JSON.stringify(out.rootLinks) === JSON.stringify(['/', '/properties', '/people', '/leads', '/appraisals']) && c.up === '/properties', 'at the root the menu and up link have no /portal/: ' + JSON.stringify(out.rootLinks) + ' ' + c.up);
+  expect(JSON.stringify(out.rootLinks) === JSON.stringify(['/', '/diary', '/properties', '/people', '/leads', '/appraisals']) && c.up === '/properties', 'at the root the menu and up link have no /portal/: ' + JSON.stringify(out.rootLinks) + ' ' + c.up);
   await p.click('#pNav a:has-text("Leads")'); await wait(p, 600); expect((await at(p)) === '/leads', 'root: the menu moves to /leads');
   await p.goto(PR + 'processes'); await wait(p, 800); expect((await at(p)) === '/', 'root: /processes opens Home');
   await p.click('#pSoon summary'); await wait(p, 200);

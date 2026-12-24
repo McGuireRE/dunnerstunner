@@ -12605,7 +12605,7 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const docsOf = q => (async () => { try { return (await must(q.order('created_at', { ascending: false }))) || []; } catch (_) { return []; } })();
     // 100: the Diary where Touches were: this lead's entries and every one with any of its people (logged once on a person, shown on all their
     // goals), read here and nowhere else, so nothing shows twice
-    const dyB = { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, filters: [{ lead: d.id }].concat([...new Set((Array.isArray(d.people) ? d.people : c ? [c] : []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) };
+    const dyB = { key: 'lead:' + d.id, label: leadPlace(d), all: true, vo: { who: true }, known: [p && p.id].concat((d.people || []).length > 1 ? [] : [d.contact_id]).filter(Boolean), filters: [{ lead: d.id }].concat([...new Set((Array.isArray(d.people) ? d.people : c ? [c] : []).map(x => x.id).filter(okId))].map(x => ({ person: x }))) };
     const dyR = dyRead(dyB.filters);
     const [facts, docs, pc, apVis] = await Promise.all([p && !pFile ? profileLoad(p.id) : [], p && !pFile ? docsOf(sb.from('property_documents').select('*').eq('property_id', p.id)) : bc ? docsOf(sb.from('property_documents').select('*').in('contact_id', bcids)) : [],
       c ? (async () => { try { const { data, error } = await sb.rpc('agent_person_get', { p_contact: c.id }); return !error && data ? data : c; } catch (_) { return c; } })() : null,
@@ -12734,7 +12734,8 @@ const TR_ALL = { running: false, stop: false, text: '' };   // "Translate everyt
     const dyT = () => { const tw = $('#ldTouchWho'), w = tw && okId(tw.value) ? gp.find(x => x.id === tw.value) : gp.find(x => x.connect_first) || gp[0] || c;
       return [{ kind: 'lead', id: d.id, label: String(d.place || '').trim() || (d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead'), sub: d.kind === 'buyer' ? 'Buyer lead' : 'Seller lead' }].concat(w && okId(w.id) ? [{ kind: 'person', id: w.id, label: w.name || '', sub: LEAD_REL[w.relationship] || 'Contact' }] : [], p && okId(p.id) ? [{ kind: 'property', id: p.id, label: p.address || '', sub: pFile ? 'Property file' : 'Their place' }] : []); };
     $$('[data-touch]').forEach(b => b.addEventListener('click', () => dyTap(b, b.dataset.touch, { source: 'lead', tags: dyT(), words: $('#ldTouchSum').value, clear: () => { const s = $('#ldTouchSum'); if (s) s.value = ''; JDIRTY = false; }, sent: redraw })));
-    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => dyNoteFrom('lead', id, dyT())));
+    $$('[data-dynote]').forEach(b => b.addEventListener('click', () => { const s = $('#ldTouchSum'), line = s ? s.value : '';   // a line he had begun goes with him; anything else typed on the page is still asked about
+      if (!$$('#main input, #main textarea').some(x => x !== s && !/^(checkbox|radio)$/.test(x.type) && x.value !== x.defaultValue)) JDIRTY = false; dyNoteFrom('lead', id, dyT(), line); }));
     dyBlockSet(dyB);
     // starting a First visit or an appraisal makes this the property file: asked once, in the page, before it happens
     const ask = $('#ldStartAsk'); let goTo = null;
